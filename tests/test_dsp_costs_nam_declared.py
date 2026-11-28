@@ -69,10 +69,11 @@ class DeclaredCostTests(unittest.TestCase):
         self.assertEqual(FW3600.declared, {NAM: 36.0})                       # (no NAM Pedal block on it)
         self.assertEqual(dsp_costs.declared_of(FW3250), {NAM: 32.5, PEDAL: 7.5})
         self.assertEqual(dsp_costs.declared_of(None), {})
-        self.assertEqual(dsp_costs.NAM_ENGINES, ('HD2_AmpNAMLite', 'HD2_AmpNAMPedal'))
+        self.assertEqual(dsp_costs.NAM_ENGINES, ('HD2_AmpNAMLite', 'HD2_AmpNAMPedal', 'HD2_AmpNAMLite16'))
         import focus_view
         self.assertEqual(dsp_costs.NAM_ENGINES, tuple(focus_view.NAM_ENGINES))
-        self.assertEqual((floor_firmware.NAM_SYMBOL, floor_firmware.PEDAL_SYMBOL), dsp_costs.NAM_ENGINES)
+        self.assertEqual((floor_firmware.NAM_SYMBOL, floor_firmware.PEDAL_SYMBOL, floor_firmware.LITE16_SYMBOL),
+                         dsp_costs.NAM_ENGINES)
 
     def test_nicks_old_file_loads_without_its_nam_figures_and_is_rewritten(self):
         self.file.write_text(json.dumps(OLD_FILE), encoding='utf-8')

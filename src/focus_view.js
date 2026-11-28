@@ -302,7 +302,7 @@ function focusAssign(tree, block, keys) {
 // capture's ("<model>#<capture id>", kept before v0.7.3): every NAM block counts the firmware's declared cost, HX
 // Edit's own catalog figure (costs.admit), whatever capture it plays; the Floor's meter counts declared costs.
 function focusMeasured(found, nam) {
-  const kept = {}, engines = Array.isArray(nam) ? nam : ['HD2_AmpNAMLite', 'HD2_AmpNAMPedal'];
+  const kept = {}, engines = Array.isArray(nam) ? nam : ['HD2_AmpNAMLite', 'HD2_AmpNAMPedal', 'HD2_AmpNAMLite16'];
   if (!found || typeof found !== 'object') return kept;
   for (const [key, cost] of Object.entries(found).slice(0, 4000)) {
     if (/^[A-Za-z0-9_]{3,64}$/.test(key) && !engines.includes(key) && typeof cost === 'number' && Number.isFinite(cost) && cost > 0 && cost <= 75) kept[key] = cost;
@@ -1212,9 +1212,11 @@ function installFocusView(options, parts) {
   function focusSteer(cursor) {
     let shown = cursor, steerTo = null;
     if (!known || !toneView.steerPreview) return {shown, steerTo};
-    // (a NAM Pedal block is listed as one, marked: it plays pedal versions only and is never a preview target, U6)
+    // (a NAM Pedal block is listed as one, marked: it plays pedal versions only and is never a preview target, U6; a
+    // NAM Lite 16 block likewise: it plays Light versions only, a full capture there is silence)
     const nams = known.filter(block => namEngines.includes(block.model) && /^block\d{1,2}$/.test(block.id))
-      .map(block => block.model === 'HD2_AmpNAMPedal' ? {...block, pedal: true} : block);
+      .map(block => block.model === 'HD2_AmpNAMPedal' ? {...block, pedal: true} :
+        block.model === 'HD2_AmpNAMLite16' ? {...block, pedal: true, light: true} : block);
     const mine = cursor && cursor.block ? {dsp: cursor.dsp, id: cursor.block} : null;
     const steer = toneView.steerPreview({nams, cursor: mine});
     if (!steer) return {shown, steerTo};

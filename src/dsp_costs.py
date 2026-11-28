@@ -55,7 +55,7 @@ _CODE = re.compile(r'\((-\d+)\)')
 _CHAIN = re.compile(r'block\d{1,2}')
 _KEY = re.compile(r'[A-Za-z0-9_]{3,64}')
 # The NAM engines' models (focus_view.NAM_ENGINES): their cost is the firmware's declared one, never measured
-NAM_ENGINES = ('HD2_AmpNAMLite', 'HD2_AmpNAMPedal')
+NAM_ENGINES = ('HD2_AmpNAMLite', 'HD2_AmpNAMPedal', 'HD2_AmpNAMLite16')
 
 
 def key_of(block, captures=()):

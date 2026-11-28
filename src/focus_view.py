@@ -35,7 +35,7 @@ PAGE = 'focus_view.html'
 HOSTS = {'app': 'app.focus.example', 'models': 'models.focus.example', 'full': 'full.focus.example',
          'captures': 'captures.focus.example', 'capturesfull': 'capturesfull.focus.example',
          'scenes': 'scenes.focus.example', 'plates': 'plates.focus.example'}
-NAM_ENGINES = ('HD2_AmpNAMLite', 'HD2_AmpNAMPedal')
+NAM_ENGINES = ('HD2_AmpNAMLite', 'HD2_AmpNAMPedal', 'HD2_AmpNAMLite16')
 NAM_TINT = (0xB0, 0x70, 0xE0)          # nam_catalog.NAM_CATEGORY_COLOR: HX Edit shows NAM blocks in this colour
 # The kinds of NAM capture, as the block picker's NAM categories file them by a capture's gear (tone_view.js
 # captureGroup; the names are nam_catalog.NAM_CATEGORY_GROUPS). A gear in none of them is "NAM Other".

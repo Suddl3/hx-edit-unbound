@@ -4517,22 +4517,24 @@ function libFloorActions(row) {
 }
 // A capture's versions (stage 5 part 3): the library page's own, run in the session. The original and the lighter ones
 // made from it: which one Put on the Floor uses (what the Floor's firmware cannot play is greyed out, the reason on
-// hover), Hear (your recorded guitar through it, on this PC), Put on block (a Pedal version on a NAM Pedal block),
+// hover), Hear (your recorded guitar through it, on this PC), Put on block (a Pedal version on a NAM Pedal block, a Light
+// one on a NAM Lite 16 block),
 // Delete; Make a lighter version (Pedal or Light) and the older trainer (layers and training time), with progress.
 const VERSION_INFO = {
   original: {name: 'Original', detail: 'The capture as it is. Plays in a NAM A2 Lite block.'},
   pedal: {name: 'Pedal', detail: 'A small model of the capture. Plays in a NAM Pedal block (pedal firmware).'},
-  light16: {name: 'Light', detail: 'The same NAM model with 16 of its 23 layers, in a NAM A2 Lite block. It saves DSP once the Floor firmware skips the unused layers.'},
+  light16: {name: 'Light', detail: 'The same NAM model with 16 of its 23 layers. Plays in a NAM Lite 16 block, which needs a Floor firmware that skips the unused layers.'},
 };
 const share1 = units => unitShare(units) + '% of a DSP';     // (units of 75: 32.5 -> "43% of a DSP")
 function libVersions(row) {
   const fs = floorStatus || {}, connected = !!fs.navigation && levelSession === 'open', busy = !!fs.busy;
   const namLoad = Number.isFinite(fs.nam_load) ? fs.nam_load : 36, pedalLoad = Number.isFinite(fs.pedal_load) ? fs.pedal_load : 7.5, pedalBlock = fs.pedal_block === true;
-  const notYet = key => key === 'pedal' && !pedalBlock ? 'Needs the pedal firmware' : key === 'light16' ? 'Needs a firmware that skips layers' : '';
+  const lite16Load = Number.isFinite(fs.lite16_load) ? fs.lite16_load : 27.5, lite16Block = fs.lite16_block === true;
+  const notYet = key => key === 'pedal' && !pedalBlock ? 'Needs the pedal firmware' : key === 'light16' && !lite16Block ? 'Needs a firmware that skips layers' : '';
   const chosen = row.defaultVersion || 'original', plays = chosen !== 'original' && notYet(chosen) ? 'original' : chosen;
-  // (the original's DSP: the Floor firmware's declared NAM cost, the same for every capture; a Light version's is an
-  // estimate, the LT's 29-of-36 ratio applied to it)
-  const meta = key => key === 'original' ? share1(namLoad) : key === 'pedal' ? share1(pedalLoad) : '~' + unitShare(namLoad * 29 / 36) + '% after a firmware update';
+  // (the original's DSP: the Floor firmware's declared NAM cost, the same for every capture; a Light version's is the
+  // NAM Lite 16 block's when the firmware has it, else an estimate, the LT's 29-of-36 ratio applied to it)
+  const meta = key => key === 'original' ? share1(namLoad) : key === 'pedal' ? share1(pedalLoad) : lite16Block ? share1(lite16Load) : '~' + unitShare(namLoad * 29 / 36) + '% after a firmware update';
   const ask2 = (doing, key) => ask('levels', {do: doing, arg: row.id, key});
   const listening = fs.listen && fs.listen.id === row.id ? fs.listen : null, source = typeof fs.listen_source === 'string' ? fs.listen_source : null;
   const box = el('div'); box.style.cssText = 'display:grid;gap:7px';
@@ -4556,9 +4558,10 @@ function libVersions(row) {
       hear.onclick = () => active ? ask('levels', {do: 'listenStop'}) : ask2('listen', v.key);
       acts.append(hear);
     }
-    if (connected && pedalBlock && (v.key === 'pedal' || (v.key === 'original' && (row.versions || []).some(x => x.key === 'pedal')))) {
+    if (connected && (v.key === 'original' ? (row.versions || []).some(x => VERSION_INFO[x.key] && !notYet(x.key)) : !reason)) {
       const use = el('button', 'btn sm', 'Put on block'); use.disabled = busy || !fs.can_install;
       use.title = !fs.can_install ? 'Select a NAM block in the chain first.' : v.key === 'pedal' ? 'Put the Pedal version on the selected block (HX Edit makes it a NAM Pedal block). The preset is not saved.'
+        : v.key === 'light16' ? 'Put the Light version on the selected block (HX Edit makes it a NAM Lite 16 block). The preset is not saved.'
         : 'Put the original back on the selected block (a NAM A2 Lite block). The preset is not saved.';
       use.onclick = () => ask2('useVersion', v.key);
       acts.append(use);
@@ -4586,7 +4589,7 @@ function libVersions(row) {
   const make = el('div', 'btnrow');
   if (fs.can_optimize && row.canTrain !== false) {
     const b = el('button', 'btn sm', '\uff0b Make a lighter version\u2026'); b.disabled = busy || !!(opt && opt.running) || !!(light && light.running);
-    b.onclick = () => chooseLighter(row, {namLoad, pedalLoad, pedalBlock});
+    b.onclick = () => chooseLighter(row, {namLoad, pedalLoad, pedalBlock, lite16Load, lite16Block});
     make.append(b);
   }
   if (fs.can_train && row.canTrain !== false) {
@@ -4614,7 +4617,7 @@ function libVersions(row) {
   return box;
 }
 // "Make a lighter version": Pedal (about 30 s, pedals only) or Light (about 10 min, any capture)
-function chooseLighter(row, {namLoad, pedalLoad, pedalBlock}) {
+function chooseLighter(row, {namLoad, pedalLoad, pedalBlock, lite16Load = 27.5, lite16Block = false}) {
   const shade = el('div', 'modal'), box = el('div'), close = () => shade.remove();
   const pedalSuits = row.gear === 'pedal', full = unitShare(namLoad) + '%';
   const option = (key, title, words, enabled) => {
@@ -4628,7 +4631,7 @@ function chooseLighter(row, {namLoad, pedalLoad, pedalBlock}) {
   const row2 = el('div', 'btnrow'); row2.style.justifyContent = 'flex-end'; row2.append(cancel);
   box.append(el('p', '', 'Make a lighter version of \u201c' + row.name + '\u201d. The original is kept.'),
     option('pedal', 'Pedal version', (pedalSuits ? '' : 'Pedal captures only. ') + 'About 30 seconds. ' + share1(pedalLoad) + ' instead of ' + full + '. Very close for boosts and overdrives, not for fuzz. ' + (pedalBlock ? 'Plays in the NAM Pedal block on your Floor.' : 'Plays once the Floor has the pedal firmware.'), pedalSuits),
-    option('light16', 'Light version', 'About 10 minutes. Works for any capture. Saves nothing on the Floor until a firmware update; then about ' + share1(namLoad * 29 / 36) + ' instead of ' + full + '.', true),
+    option('light16', 'Light version', 'About 10 minutes. Works for any capture. ' + (lite16Block ? share1(lite16Load) + ' instead of ' + full + '. Plays in the NAM Lite 16 block on your Floor.' : 'Saves nothing on the Floor until a firmware update; then about ' + share1(namLoad * 29 / 36) + ' instead of ' + full + '.'), true),
     row2);
   shade.append(box); shade.onclick = e => { if (e.target === shade) close(); };
   document.body.append(shade);
@@ -4896,7 +4899,7 @@ function drawLibrary() {
   if (!rows.some(r => r.id === libSelected)) libSelected = rows.length ? rows[0].id : '';   // (the side shows one of those listed)
   const key = JSON.stringify([lib, libWhere, libGear, libInstrument, libQuery, libSort, libLayout, libSelected, (state.captures || []).length, (state.irs || []).length,
                               floorStatus && [floorStatus.text, floorStatus.busy, floorStatus.can_install, floorStatus.can_audition, floorStatus.trial, floorStatus.replace, floorStatus.navigation,
-                                              floorStatus.light, floorStatus.optimize, floorStatus.listen, floorStatus.listen_source, floorStatus.can_train, floorStatus.can_optimize, floorStatus.pedal_block], levelSession]);
+                                              floorStatus.light, floorStatus.optimize, floorStatus.listen, floorStatus.listen_source, floorStatus.can_train, floorStatus.can_optimize, floorStatus.pedal_block, floorStatus.lite16_block], levelSession]);
   if (key === shownLib && body.querySelector('.lib2')) return;
   shownLib = key;
   // the frame is made once: the search box keeps its caret

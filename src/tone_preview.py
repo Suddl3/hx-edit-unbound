@@ -90,7 +90,8 @@ class WorkbenchSession:
              'can_install', 'can_audition', 'trial', 'free_slots', 'replace', 'installed', 'navigation',
              'block_model', 'block_slot', 'inventory',
              # (its versions: making them, hearing them on this PC, what the Floor's firmware plays)
-             'light', 'optimize', 'listen', 'listen_source', 'can_train', 'can_optimize', 'pedal_block', 'nam_load', 'pedal_load')
+             'light', 'optimize', 'listen', 'listen_source', 'can_train', 'can_optimize', 'pedal_block', 'nam_load', 'pedal_load',
+             'lite16_block', 'lite16_load')
 
     def __init__(self, detached, forward):
         self.actions = Queue()
@@ -219,9 +220,13 @@ def render_card(tone=None, models=(), library=False, tray=False):
 class TonePreview:
     def __init__(self, script, workspace, converter, detached, message, *, browser_factory=ToneBrowser, client_id='',
                  library=None, payload_callback=None, trace_callback=None, optimize=False, pedal_block=False,
-                 level=False, level_di=None, level_files=None, listen_folder=None, nam_load=36.0, pedal_load=7.5):
+                 level=False, level_di=None, level_files=None, listen_folder=None, nam_load=36.0, pedal_load=7.5,
+                 lite16_block=False, lite16_load=27.5):
         self.script = script
         self.nam_load, self.pedal_load = float(nam_load), float(pedal_load)   # the Floor firmware's DSP shares (%)
+        # The Floor's firmware has the NAM Lite 16 block (floor_firmware.FloorFirmware.lite16): a Light version (16
+        # layers) goes on a block of its own there, at its declared load.
+        self.lite16_block, self.lite16_load = bool(lite16_block), float(lite16_load)
         # Level presets (HX Unbound): the player's recorded playing (or NAM's input file, when found)
         # played through each snapshot to bring every preset to one output standard (nam_level_flow).
         # level_di: one more place a build says NAM's input file is.
@@ -872,6 +877,7 @@ class TonePreview:
                          can_train=not self.navigation,
                          optimize=optimizing, can_optimize=self.optimize, pedal_block=self.pedal_block,
                          nam_load=self.nam_load, pedal_load=self.pedal_load,
+                         lite16_block=self.lite16_block, lite16_load=self.lite16_load,
                          listen=listening, listen_source=listen_source_name() if self.optimize else None,
                          block_model=self.navigation_state.get('blockModel'),
                          block_slot=self.navigation_state.get('blockSlot'),
@@ -1066,9 +1072,10 @@ class TonePreview:
                 status(message)
 
         def install_local(identity, use_only=False, capture_version=None):
-            """capture_version 'pedal': the kept NAM Pedal version instead of the original. On a NAM Pedal firmware
-            the block's model follows what goes on it (a Pedal model in a NAM A2 Lite block is silent, and the
-            other way round), so HX Edit changes the block's model first when it differs."""
+            """capture_version 'pedal': the kept NAM Pedal version instead of the original; 'light16': the kept Light
+            version (16 layers). On a NAM Pedal or NAM Lite 16 firmware the block's model follows what goes on it (a
+            Pedal model in a NAM A2 Lite block is silent, a full capture in a NAM Lite 16 block too, and the other way
+            round for the pedal), so HX Edit changes the block's model first when it differs."""
             nonlocal current
             version = self.navigation_state.get('version')
             if not self.navigation_state.get('bound'):
@@ -1080,9 +1087,24 @@ class TonePreview:
             status('Using the installed capture…' if use_only else 'Loading the capture into the lowest empty User IR slot…', busy=True)
             try:
                 values = dict(identity=identity, targetVersion=version)
-                if self.pedal_block:
-                    values['model'] = 'HD2_AmpNAMPedal' if capture_version == 'pedal' else 'HD2_AmpNAMLite'
-                if capture_version == 'pedal':
+                if self.pedal_block or self.lite16_block:
+                    values['model'] = {'pedal': 'HD2_AmpNAMPedal', 'light16': 'HD2_AmpNAMLite16'}.get(capture_version,
+                                                                                                    'HD2_AmpNAMLite')
+                if capture_version == 'light16':
+                    if not self.library.version_path(identity, 'light16').is_file():
+                        raise ToneError('This capture has no Light version yet. Make it first.')
+                    # Converted like any .nam, then marked as 16 layers (IR word 7) so the NAM Lite 16 block plays it
+                    made = self.library.export_version(identity, 'light16',
+                                                       tempfile.mkdtemp(prefix='library-', dir=self.workspace))
+                    path = convert_batch([made], self.workspace, self.converter)[0]
+                    from floor_capture import LIGHT_LAYERS, mark_layers, validate_floor_capture_files
+                    mark_layers(path, LIGHT_LAYERS)
+                    validate_floor_capture_files([path], pedal=self.pedal_block, lite16=True)
+                    self.library.register_version_payload(identity, 'light16', path)
+                    values.update(version='light16', file=str(path))
+                    if self.payload_callback is not None:      # its slot is then recognized as this capture's Light version
+                        self.payload_callback(self.library.payload_metadata())
+                elif capture_version == 'pedal':
                     if not self.library.version_path(identity, 'pedal').is_file():
                         raise ToneError('This capture has no Pedal version yet. Optimize it first.')
                     # (a copy in the working folder: HX Edit is given no file from the library's own folder)
@@ -1110,6 +1132,8 @@ class TonePreview:
                 current = None
                 if capture_version == 'pedal':
                     status(f'The Pedal version plays in User IR {destination} on a NAM Pedal block. Preset remains unsaved.')
+                elif capture_version == 'light16':
+                    status(f'The Light version plays in User IR {destination} on a NAM Lite 16 block. Preset remains unsaved.')
                 elif result.get('loadedSlot'):
                     self.library.mark_pending(identity, destination)
                     status(f'Loaded into User IR {destination}; verifying capture content. Preset remains unsaved.')
@@ -1227,7 +1251,8 @@ class TonePreview:
                                'before using it.' if quality == 'different' else f'{label} ready.')
                     message += ((' It plays in a NAM Pedal block.' if self.pedal_block else
                                  ' It plays in a NAM Pedal block, which needs Floor firmware with that block.') if pedal else
-                                ' It saves DSP once the Floor firmware skips the unused layers.')
+                                (' It plays in a NAM Lite 16 block.' if self.lite16_block else
+                                 ' It saves DSP once the Floor firmware skips the unused layers.'))
                 except (OSError, ValueError, KeyError) as error:
                     optimizing['error'] = str(error)
                     message = f'Could not keep the optimized version: {error}'
@@ -1654,10 +1679,12 @@ class TonePreview:
                         audition_local(identity)
                     elif self.navigation and command in ('use', 'load') and identity in self.library.entries():
                         # The capture's default version, where the Floor's firmware plays it (a Pedal version needs
-                        # the NAM Pedal block; a Light one saves nothing until the firmware skips layers).
+                        # the NAM Pedal block; a Light one the NAM Lite 16 block, a firmware that skips layers).
                         default = self.library.default_version(identity)
                         if default == 'pedal' and self.pedal_block:
                             install_local(identity, capture_version='pedal')
+                        elif default == 'light16' and self.lite16_block:
+                            install_local(identity, capture_version='light16')
                         else:
                             install_local(identity, use_only=command == 'use')
                     elif self.navigation and command == 'nativeDrag' and identity in self.library.entries():
@@ -1672,20 +1699,25 @@ class TonePreview:
                         else:
                             self.drop_handler(identity, int(x), int(y))
                     elif self.navigation and command == 'useVersion' and identity in self.library.entries():
-                        # Optimize: put the Pedal version (or the original again) on the selected NAM block
-                        if not self.pedal_block:
-                            status('The Pedal version needs NAM Pedal firmware on the Floor.')
-                        elif value not in ('pedal', 'original'):
+                        # Optimize: put the Pedal or Light version (or the original again) on the selected NAM block
+                        if value not in ('pedal', 'light16', 'original'):
                             status('Unknown version.')
+                        elif value == 'pedal' and not self.pedal_block:
+                            status('The Pedal version needs NAM Pedal firmware on the Floor.')
+                        elif value == 'light16' and not self.lite16_block:
+                            status('The Light version needs Floor firmware with the NAM Lite 16 block.')
+                        elif value == 'original' and not (self.pedal_block or self.lite16_block):
+                            status('The Pedal version needs NAM Pedal firmware on the Floor.')
                         else:
-                            install_local(identity, capture_version='pedal' if value == 'pedal' else None)
+                            install_local(identity, capture_version=None if value == 'original' else value)
                     elif command == 'gear':
                         self.library.update(identity, gear=value)
                     elif command == 'versionDefault' and identity in self.library.entries():
                         self.library.set_default(identity, value)
                         import nam_library
                         name = 'the original' if value in ('', 'original') else f'the {nam_library.VERSIONS[value][0]} version'
-                        playable = value in ('', 'original') or (value == 'pedal' and self.pedal_block)
+                        playable = (value in ('', 'original') or (value == 'pedal' and self.pedal_block)
+                                    or (value == 'light16' and self.lite16_block))
                         status(f'Load on Floor now uses {name} of this capture.' if playable else
                                f'Load on Floor will use {name} once the Floor can play it; until then the original.')
                     elif command == 'instrument' and identity in self.library.entries():

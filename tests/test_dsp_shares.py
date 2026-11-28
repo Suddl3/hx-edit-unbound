@@ -54,11 +54,13 @@ class ShareTests(unittest.TestCase):
 @unittest.skipUnless(NODE, 'node is not installed')
 class PageShareTests(unittest.TestCase):
 
-    def workbench_versions(self, nam_load, pedal_load):
-        """The Workbench library panel's version lines (libVersions meta) and the "Make a lighter version" texts."""
+    def workbench_versions(self, nam_load, pedal_load, lite16=False):
+        """The Workbench library panel's version lines (libVersions meta) and the "Make a lighter version" texts.
+        lite16: the Floor's firmware has the NAM Lite 16 block (at 27.5)."""
         page = text('workbench.html')
         source = (piece(page, 'const unitShare = units =>', ';\n') + piece(page, 'const share1 = units =>', ';')
                   + f'\nconst namLoad = {nam_load}, pedalLoad = {pedal_load}, pedalBlock = true, pedalSuits = true;\n'
+                  + f'const lite16Load = 27.5, lite16Block = {str(lite16).lower()};\n'
                   + piece(page, "  const meta = key => key === 'original'", ';\n')
                   + piece(page, "  const pedalSuits = row.gear === 'pedal', full =", ';\n').replace('const pedalSuits = row.gear === \'pedal\', ', 'const ')
                   + 'const option = (key, title, words) => words;\n')
@@ -75,10 +77,16 @@ class PageShareTests(unittest.TestCase):
         self.assertEqual((original, pedal, light), ('48% of a DSP', '10% of a DSP', '~39% after a firmware update'))
         self.assertIn('10% of a DSP instead of 48%.', pedal_text)
         self.assertIn('then about 39% of a DSP instead of 48%.', light_text)
+        # with the NAM Lite 16 block: its own declared figure, not the estimate
+        original, pedal, light, pedal_text, light_text = self.workbench_versions(32.5, 7.5, lite16=True)
+        self.assertEqual((original, light), ('43% of a DSP', '37% of a DSP'))
+        self.assertIn('37% of a DSP instead of 43%. Plays in the NAM Lite 16 block on your Floor.', light_text)
+        self.assertNotIn('firmware update', light_text)
 
-    def library_card(self, nam_load, pedal_load):
+    def library_card(self, nam_load, pedal_load, lite16=False):
         card = text('library_card.html')
-        source = (piece(card, 'let namLoad = 36, pedalLoad = 7.5;', '\n')
+        source = (piece(card, 'let namLoad = 36, pedalLoad = 7.5, lite16Load = 27.5;', '\n')
+                  + f'let lite16Block = {str(lite16).lower()};\n'
                   + piece(card, 'const unitShare = units =>', ';\n') + piece(card, 'const share = units =>', ';\n')
                   + piece(card, 'function versionMeta(key) {', '\n  }\n') + f'namLoad = {nam_load}; pedalLoad = {pedal_load};\n')
         return run_js_source(source, '[versionMeta("original"), versionMeta("pedal"), versionMeta("light16")]')
@@ -86,6 +94,7 @@ class PageShareTests(unittest.TestCase):
     def test_the_library_window_on_3250_and_3600(self):
         self.assertEqual(self.library_card(32.5, 7.5), ['43% DSP', '10% DSP', '~35% DSP after a firmware update'])
         self.assertEqual(self.library_card(36, 7.5), ['48% DSP', '10% DSP', '~39% DSP after a firmware update'])
+        self.assertEqual(self.library_card(32.5, 7.5, lite16=True), ['43% DSP', '10% DSP', '37% DSP'])
         card = text('library_card.html')
         self.assertIn("then about ' + unitShare(namLoad * 29 / 36) + '% of a DSP instead of ' + full + '.'", card)
         self.assertNotIn('Math.round(namLoad * 29 / 36)', card)
