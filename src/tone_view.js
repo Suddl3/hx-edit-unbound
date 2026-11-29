@@ -540,7 +540,7 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
         // A NAM block is selected and Preview binds it: after a snapshot change or reselecting the
         // block the card said "Select a NAM block" while Preview worked (Floor, November 13).
         payloadCanBind(selected) ? 'Ready to audition on the selected NAM block.' :
-        steer?.pedalOnly ? 'This preset has only NAM Pedal or NAM Lite 16 blocks: they play versions only. Add a NAM A2 Lite block to hear a tone here.' :
+        steer?.pedalOnly ? 'This preset has only NAM Pedal or NAM Lite 16 / 14 blocks: they play versions only. Add a NAM A2 Lite block to hear a tone here.' :
         steer?.none ? 'This preset has no NAM block: add one to hear a tone here.' :
         steer?.target ? `Pick a tone to hear it on ${steer.target.name}, Path ${steer.target.dsp + 1}.` :
         steer?.ask ? 'Which block should play it? Choose one of the preset’s NAM blocks.' :
@@ -769,7 +769,8 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
       .map(b => ({dsp: b.dsp, id: b.id, slot: Number.isInteger(b.slot) ? b.slot : null, lane: b.path === 1 ? 1 : 0,
                   position: Number.isInteger(b.position) ? b.position : null, name: blockName(b), own: ownSlot(b), enabled: b.enabled !== false,
                   pedal: b.pedal === true, light: b.light === true}));
-    // (a NAM Pedal block plays pedal versions only, a NAM Lite 16 block Light versions only: shown, never a target, U6)
+    // (a NAM Pedal block plays pedal versions only, a NAM Lite 16 / 14 block its Light / Lighter versions only: shown,
+    // never a target, U6)
     const playable = nams.filter(b => !b.pedal);
     const page = previewHold ? previewHold.page : cursor;
     if (active.choice && !playable.some(b => sameBlock(b, active.choice))) active.choice = null;
@@ -825,7 +826,7 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
     }
     const nam = (active.steer?.nams || []).find(b => b.dsp === request.dsp && b.id === request.block);
     if (!nam) throw new Error('That block is not one of this preset\u2019s NAM blocks now.');
-    if (nam.pedal) throw new Error(nam.light ? 'That is a NAM Lite 16 block: it plays Light versions only.' :
+    if (nam.pedal) throw new Error(nam.light ? 'That is a NAM Lite 16 / 14 block: it plays lighter versions only.' :
       'That is a NAM Pedal block: it plays pedal versions only.');
     active.choice = plainBlock(nam);
     steerClick = null; steerAside = false;
@@ -4879,9 +4880,10 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
     }, 3500);
   }
 
-  // Optimize versions (NAM Pedal / NAM Lite 16 firmware builds): the NAM block a capture plays in, by model symbol.
-  const NAM_BLOCKS = {HD2_AmpNAMLite: 'NAM A2 Lite', HD2_AmpNAMPedal: 'NAM Pedal', HD2_AmpNAMLite16: 'NAM Lite 16'};
-  const VERSION_BLOCKS = {pedal: 'HD2_AmpNAMPedal', light16: 'HD2_AmpNAMLite16'};   // nam_library.VERSIONS
+  // Optimize versions (NAM Pedal / NAM Lite 16 / 14 firmware builds): the NAM block a capture plays in, by model symbol.
+  const NAM_BLOCKS = {HD2_AmpNAMLite: 'NAM A2 Lite', HD2_AmpNAMPedal: 'NAM Pedal', HD2_AmpNAMLite16: 'NAM Lite 16',
+                      HD2_AmpNAMLite14: 'NAM Lite 14'};
+  const VERSION_BLOCKS = {pedal: 'HD2_AmpNAMPedal', light16: 'HD2_AmpNAMLite16', light14: 'HD2_AmpNAMLite14'};   // nam_library.VERSIONS
 
   function boundSlot() {
     try { const slot = namView.modelSlot(); return Number.isInteger(slot) ? slot : null; } catch (_) { return null; }
@@ -5003,9 +5005,10 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
       if (request.action === 'audition' && request.pedal !== true && boundModel() === 'HD2_AmpNAMPedal') {
         throw new Error('This is a NAM Pedal block: it plays pedal versions only. Pick a NAM A2 Lite block, or the Pedal version of this capture.');
       }
-      // (a NAM Lite 16 block plays 16-layer captures only: a full capture there is silence)
-      if (request.action === 'audition' && boundModel() === 'HD2_AmpNAMLite16') {
-        throw new Error('This is a NAM Lite 16 block: it plays Light versions only. Pick a NAM A2 Lite block to hear a tone here.');
+      // (a NAM Lite 16 / 14 block plays 16- / 14-layer captures only: a full capture there is silence)
+      const lite = boundModel();
+      if (request.action === 'audition' && (lite === 'HD2_AmpNAMLite16' || lite === 'HD2_AmpNAMLite14')) {
+        throw new Error(`This is a ${NAM_BLOCKS[lite]} block: it plays lighter versions only. Pick a NAM A2 Lite block to hear a tone here.`);
       }
     }
     if (request.action === 'save') {

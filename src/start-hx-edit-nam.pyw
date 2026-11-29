@@ -216,6 +216,7 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
     floor_pedal = floor_reference and built.pedal and running.pedal
     # (the same for the NAM Lite 16 block: a Light version is put on it only when both have it)
     floor_lite16 = floor_reference and built.lite16 and running.lite16
+    floor_lite14 = floor_reference and built.lite14 and running.lite14
     if navigation and not floor_reference:
         raise ValueError('Navigation requires the Floor reference profile.')
     library = library if library is not None else Library()
@@ -390,6 +391,8 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                               pedal_load=running.pedal_load if floor_reference else 7.5,
                               lite16_block=bool(navigation and floor_lite16),
                               lite16_load=running.lite16_load if floor_reference else 27.5,
+                              lite14_block=bool(navigation and floor_lite14),
+                              lite14_load=running.lite14_load if floor_reference else 25.5,
                               level=bool(navigation), level_di=level_di(exe) if navigation else None)
         if navigation:
             from nam_sidebar import NamSidebar
@@ -1063,7 +1066,7 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                         result = {'cancelled': True} if files is None else \
                             {'files': convert_batch(files, workspace, CONVERTER)}
                         if floor_reference and files is not None:
-                            validate_floor_capture_files(result['files'], floor_pedal, floor_lite16)
+                            validate_floor_capture_files(result['files'], floor_pedal, floor_lite16, floor_lite14)
                         for index, file in enumerate(payload['files'] if files is not None else []):
                             if file.lower().endswith('.nam'):
                                 try:
@@ -1075,12 +1078,12 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                                     print(f'Could not add {file} to the NAM library: {error}')
                     elif payload['type'] == 'stageTone':
                         if floor_reference:
-                            validate_floor_capture_files([payload['file']], floor_pedal, floor_lite16)
+                            validate_floor_capture_files([payload['file']], floor_pedal, floor_lite16, floor_lite14)
                         staged = stage_tone_import(payload['file'], workspace, audition=payload['audition'])
                         result = {'file': str(staged)}
                     else:
                         if floor_reference:
-                            validate_floor_capture_files(payload['files'], floor_pedal, floor_lite16)
+                            validate_floor_capture_files(payload['files'], floor_pedal, floor_lite16, floor_lite14)
                         imported = validate_import(payload['files'], payload['firstSlot'],
                                                    set(payload['occupied']), payload['namOnly'])
                         result = {'profiles': imported}

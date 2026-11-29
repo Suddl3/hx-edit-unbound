@@ -345,8 +345,12 @@ class PageAndNativeTests(unittest.TestCase):
         tone = self.text('tone_view.js')
         self.assertIn("HD2_AmpNAMLite16: 'NAM Lite 16'", tone)
         self.assertIn("light16: 'HD2_AmpNAMLite16'", tone)
-        self.assertIn("boundModel() === 'HD2_AmpNAMLite16'", tone)         # no full-capture preview on it
-        self.assertIn("'HD2_AmpNAMLite16' ? {...block, pedal: true, light: true}", self.text('focus_view.js'))
+        # no full-capture preview on a NAM Lite 16 / 14 block
+        self.assertIn("(lite === 'HD2_AmpNAMLite16' || lite === 'HD2_AmpNAMLite14')", tone)
+        self.assertIn("['HD2_AmpNAMLite16', 'HD2_AmpNAMLite14'].includes(block.model) ? {...block, pedal: true, light: true}",
+                      self.text('focus_view.js'))
+        self.assertIn("HD2_AmpNAMLite14: 'NAM Lite 14'", tone)
+        self.assertIn("light14: 'HD2_AmpNAMLite14'", tone)
 
     def test_the_pages_offer_light_when_the_floor_has_the_block(self):
         card, bench = self.text('library_card.html'), self.text('workbench.html')
@@ -354,7 +358,7 @@ class PageAndNativeTests(unittest.TestCase):
             self.assertIn("key === 'light16' && !lite16Block ? 'Needs a firmware that skips layers'", page)
             self.assertIn('Plays in the NAM Lite 16 block on your Floor.', page)
         self.assertIn('lite16Block = data.lite16_block === true;', card)
-        self.assertIn("(pedalBlock || lite16Block)) host?.postMessage('useVersion:'", card)
+        self.assertIn("(pedalBlock || lite16Block || lite14Block)) host?.postMessage('useVersion:'", card)
         self.assertIn("lite16Block = fs.lite16_block === true", bench)
 
     def test_the_target_binding_takes_every_nam_block(self):

@@ -26,8 +26,9 @@ INSTRUMENTS = {'guitar': 'Guitar', 'bass': 'Bass', 'any': 'Both'}   # 'any' is s
 # Optimized versions of one capture (PRODUCT-VISION "Optimize: versions of one capture"): kept next to
 # the original as <identity>.<key><ext>, recorded under the original's catalog entry; the original is
 # never replaced. key -> (chip label, file type, the Floor block that plays it)
-VERSIONS = {'pedal': ('Pedal', '.wav', 'NAM Pedal'), 'light16': ('Light', '.nam', 'NAM Lite 16')}
-VERSION_TAGS = {'pedal': ' PED', 'light16': ' L16'}     # the end of a version's User IR name (nam_modes.light_name)
+VERSIONS = {'pedal': ('Pedal', '.wav', 'NAM Pedal'), 'light16': ('Light', '.nam', 'NAM Lite 16'),
+            'light14': ('Lighter', '.nam', 'NAM Lite 14')}
+VERSION_TAGS = {'pedal': ' PED', 'light16': ' L16', 'light14': ' L14'}     # the end of a version's User IR name (nam_modes.light_name)
 # A version whose fit error (ESR against the original) is above this is shown as "may sound different".
 # Upstream measured boosts and overdrives at 0.4-1.7%, a fuzz at 6%, amps at 10-18%.
 SOUNDS_SAME_ERROR = 0.03

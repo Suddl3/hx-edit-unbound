@@ -92,7 +92,7 @@ class CaptureVersionTests(unittest.TestCase):
         self.assertEqual(version_quality(SOUNDS_SAME_ERROR + 0.001), 'different')
         for unknown in (None, float('nan'), -1, 'low'):
             self.assertEqual(version_quality(unknown), 'unknown')
-        self.assertEqual(set(VERSIONS), {'pedal', 'light16'})
+        self.assertEqual(set(VERSIONS), {'pedal', 'light16', 'light14'})
 
 
 FAKE_FITTER = '''

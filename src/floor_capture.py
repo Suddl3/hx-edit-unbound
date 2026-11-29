@@ -4,7 +4,7 @@ Format source: andreidevs/helix-lt-nam, helix-lt-2026-11-13,
 tools/nam2ir.py. Header word7 is layers/32 (zero means all23). The Floor
 reference supports the ordinary23-layer payload, not the newer shorter engines;
 the627-word pedal model only with a NAM Pedal firmware (pedal=True, floor_firmware.py), and a 16-layer capture
-(word7 = 16/32) only with a NAM Lite 16 firmware (lite16=True). This verifies format compatibility, not audio quality
+(word7 = 16/32) only with a NAM Lite 16 firmware (lite16=True), a 14-layer one (14/32) only with NAM Lite 14 (lite14=True). This verifies format compatibility, not audio quality
 or that a particular image is installed. Normal cabinet IRs remain native imports.
 """
 
@@ -19,16 +19,17 @@ FORMAT = (3, 1, 48000, 192000, 4, 32)
 
 
 LIGHT_LAYERS = 16       # the Floor's NAM Lite 16 block (floor_firmware.LITE16_ID) and a Light version (nam_optimize)
+LIGHTER_LAYERS = 14     # the Floor's NAM Lite 14 block (floor_firmware.LITE14_ID) and a Lighter version
 
 
-def validate_floor_capture_files(files, pedal=False, lite16=False):
+def validate_floor_capture_files(files, pedal=False, lite16=False, lite14=False):
     """pedal: the Floor's firmware has the NAM Pedal block, so pedal models (627 words) are accepted too. lite16: it
-    has the NAM Lite 16 block (layer skipping), so a capture marked as 16 layers (word7 = 16/32) is accepted too."""
+    has the NAM Lite 16 block (layer skipping), so a capture marked as 16 layers (word7 = 16/32) is accepted too; lite14 likewise for NAM Lite 14 (14/32)."""
     for filename in files:
         path = Path(filename)
         if path.suffix.lower() != '.wav':
             continue
-        _validate_wav(path, pedal, lite16)
+        _validate_wav(path, pedal, lite16, lite14)
 
 
 def _capture_offset(raw, name):
@@ -70,7 +71,7 @@ def mark_layers(path, layers=LIGHT_LAYERS):
     return path
 
 
-def _validate_wav(path, pedal=False, lite16=False):
+def _validate_wav(path, pedal=False, lite16=False, lite14=False):
     with path.open('rb') as stream:
         header = stream.read(12)
         if len(header) != 12 or header[:4] != b'RIFF' or header[8:] != b'WAVE':
@@ -107,5 +108,6 @@ def _validate_wav(path, pedal=False, lite16=False):
             if not (0x3F800000 <= words[3] <= 0x42800000 and words[3] & 0x007FFFFF == 0):
                 raise ValueError(f'{path.name}: invalid NAM capture scale.')
             layers = struct.unpack_from('<f', head, 28)[0]
-            if words[4] == A2_WORDS and layers not in (0.0, 23 / 32) + ((LIGHT_LAYERS / 32,) if lite16 else ()):
+            marks = ((LIGHT_LAYERS / 32,) if lite16 else ()) + ((LIGHTER_LAYERS / 32,) if lite14 else ())
+            if words[4] == A2_WORDS and layers not in (0.0, 23 / 32) + marks:
                 raise ValueError(f'{path.name}: shortened NAM layers need matching firmware; use the original A2 Lite capture.')

@@ -1341,7 +1341,8 @@ class NickTryTests(unittest.TestCase):
     def test_u6_a_nam_pedal_block_is_never_a_preview_target(self):
         script = text('focus_view.js')
         self.assertIn(".map(block => block.model === 'HD2_AmpNAMPedal' ? {...block, pedal: true} :", script)
-        self.assertIn("block.model === 'HD2_AmpNAMLite16' ? {...block, pedal: true, light: true} : block);", script)
+        self.assertIn("['HD2_AmpNAMLite16', 'HD2_AmpNAMLite14'].includes(block.model) ? {...block, pedal: true, light: true} : block);",
+                      script)
         tone = text('tone_view.js')
         piece = between(tone, '  let previewHold = null;', '  function parameterPanel(')
         stubs = PreviewTargetTests.STUBS + 'let selectedController = null; const controllerReady = () => false, block = () => "", releaseTarget = () => {}; let targetVersion = 0;\n'
