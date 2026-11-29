@@ -23,8 +23,8 @@ from pathlib import Path
 RECORD = 'floor-firmware.json'
 NAM_COSTS = (2000, 5000)       # sane bounds for a declared NAM block cost (the Floor's budget is 9000 a DSP)
 PEDAL_COSTS = (300, 3000)
-LITE16_COSTS = (1500, 5000)    # NAM Lite 16: 2750 provisional (~0.83 of A2 Lite's 3250; the LT measured 0.81)
-LITE14_COSTS = (1500, 5000)    # NAM Lite 14: 2550 provisional (~0.77 of 3250; the LT measured 0.76)
+LITE16_COSTS = (1500, 5000)    # NAM Lite 16: 2800 (measured on the Floor 2026-11-29: 0.857 of A2 Lite's cycles x 3250)
+LITE14_COSTS = (1500, 5000)    # NAM Lite 14: 2575 (measured the same way: 0.787 x 3250)
 
 
 BUDGET = 75                    # a DSP's block units on the Floor's meter (dsp_meter.js), as HX Edit counts them
@@ -42,9 +42,9 @@ class FloorFirmware:
     pedal: bool = False        # HD2_AmpNAMPedal, id 768 (NAM_PEDAL=1 builds)
     pedal_cost: int = 750      # the Floor's, measured on the faster pedal loop (hx-unbound-floor#15, November 18)
     lite16: bool = False       # HD2_AmpNAMLite16, id 516 (NAM_LAYERS=1 builds): plays captures of at most 16 layers
-    lite16_cost: int = 2750
+    lite16_cost: int = 2800
     lite14: bool = False       # HD2_AmpNAMLite14, id 572 (NAM_LAYERS=1 builds since 2026-11-28): at most 14 layers
-    lite14_cost: int = 2550
+    lite14_cost: int = 2575
     source: str = 'default'
 
     @property
@@ -97,8 +97,8 @@ def from_dict(data, source):
             raise ValueError(f'Floor firmware: {name} must be true or false.')
     return FloorFirmware(nam_cost=_cost(data.get('namCost', 3600), NAM_COSTS, 'namCost'), pedal=pedal,
                          pedal_cost=_cost(data.get('pedalCost', 750), PEDAL_COSTS, 'pedalCost'), lite16=lite16,
-                         lite16_cost=_cost(data.get('lite16Cost', 2750), LITE16_COSTS, 'lite16Cost'), lite14=lite14,
-                         lite14_cost=_cost(data.get('lite14Cost', 2550), LITE14_COSTS, 'lite14Cost'), source=source)
+                         lite16_cost=_cost(data.get('lite16Cost', 2800), LITE16_COSTS, 'lite16Cost'), lite14=lite14,
+                         lite14_cost=_cost(data.get('lite14Cost', 2575), LITE14_COSTS, 'lite14Cost'), source=source)
 
 
 def profile(settings=None):
@@ -277,6 +277,6 @@ def recorded(resources):
         data = json.loads(path.read_text(encoding='utf-8'))
         return from_dict({'namCost': data['nam_cost'], 'pedal': data['pedal'], 'pedalCost': data['pedal_cost'],
                           # (a record from before NAM Lite 16 has neither: no Lite 16 block in its catalog)
-                          'lite16': data.get('lite16', False), 'lite16Cost': data.get('lite16_cost', 2750),
-                          'lite14': data.get('lite14', False), 'lite14Cost': data.get('lite14_cost', 2550)}, 'build')
+                          'lite16': data.get('lite16', False), 'lite16Cost': data.get('lite16_cost', 2800),
+                          'lite14': data.get('lite14', False), 'lite14Cost': data.get('lite14_cost', 2575)}, 'build')
     return FloorFirmware(pedal=Path(resources, 'nam-pedal.flag').is_file(), source='build')

@@ -71,7 +71,7 @@ class Lite16ProfileTests(unittest.TestCase):
         firmware = floor_firmware.profile({'floorFirmware': {'namCost': 3250, 'lite16': True, 'lite16Cost': 2600}})
         self.assertEqual((firmware.lite16, firmware.lite16_cost, firmware.source), (True, 2600, 'settings'))
         os.environ['HX_EDIT_FLOOR_FIRMWARE'] = '{"lite16": true}'
-        self.assertEqual(floor_firmware.profile({}).lite16_cost, 2750)          # the provisional figure
+        self.assertEqual(floor_firmware.profile({}).lite16_cost, 2800)          # the figure measured on the Floor
         del os.environ['HX_EDIT_FLOOR_FIRMWARE']
         for data in ({'lite16': 'yes'}, {'lite16': 1}, {'lite16Cost': 1000}, {'lite16Cost': 6000},
                      {'lite16Cost': 27.5}, {'lite16Cost': True}, {'lite20': True}):
