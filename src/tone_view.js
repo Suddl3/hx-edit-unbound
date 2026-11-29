@@ -4251,6 +4251,8 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
       }
       if (!namView.previewName(transfer)) {
         if (!expired && (active.navigation || request.action === 'save' || atTarget())) return null;
+        try { send({type: 'toneTrace', reason: 'import-unconfirmed', slot: transfer.slot, ...namView.importEvidence(transfer)}); }
+        catch (_) { /* evidence only */ }
         finishTransfer(transfer);
         if (active.navigation) { active.orphanTransfer = transfer; active.pendingTransfer = null; }
         throw new Error(`HX Edit did not confirm the import. Check User IR ${transfer.slot} before retrying.`);

@@ -5,7 +5,9 @@ commands."""
 import json
 import os
 from pathlib import Path
+import shutil
 import struct
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
@@ -354,6 +356,34 @@ class PageAndNativeTests(unittest.TestCase):
         self.assertIn('lite16Block = data.lite16_block === true;', card)
         self.assertIn("(pedalBlock || lite16Block)) host?.postMessage('useVersion:'", card)
         self.assertIn("lite16Block = fs.lite16_block === true", bench)
+
+    def test_the_target_binding_takes_every_nam_block(self):
+        # (Floor, 2026-11-28 21:27: the binding was installed with no list, so only NAM A2 Lite was a target and the
+        # Light version's "Put on block" stopped at "block is no longer a supported NAM engine".)
+        import dsp_costs
+        self.assertIn(LITE16, dsp_costs.NAM_ENGINES)
+        launcher = self.text('start-hx-edit-nam.pyw')
+        self.assertIn("binding_options = {'supportedEngines': list(NAM_ENGINES)}", launcher)
+        self.assertIn("installTargetBinding({json.dumps(binding_options)})", launcher)
+        self.assertIn('options.supportedEngines', self.text('target_binding.js'))
+
+    @unittest.skipUnless(shutil.which('node'), 'Node runs the name check')
+    def test_a_shortened_ir_name_is_still_the_upload(self):
+        # HX Edit shows keep_end's "~" as "?" (Floor, 2026-11-28 22:23: the Light version's upload was not confirmed).
+        source = self.text('nam_view.js')
+        start = source.index('function irNameMatches(')
+        check = source[start:source.index('\n}\n', start) + 2]
+        cases = [['Octavo by?Charm Audio octa L16', 'Octavo by~Charm Audio octa L16', True],
+                 ['LA-2A Classic ? Medium', 'LA-2A Classic – Medium', True],
+                 ['Deluxe Reverb', 'Deluxe Reverb', True],
+                 ['A name HX Edit cut at 31 chars!', 'A name HX Edit cut at 31 chars! and more', True],
+                 ['Octavo by?Charm Audio octa L16', 'Octavo by Charm Audio octa L16', False],
+                 ['Deluxe Reverb', 'Deluxe Reverb 2', False], ['', 'Deluxe Reverb', False]]
+        code = check + f'\nconst cases = {json.dumps(cases)};\n' + \
+            'for (const [shown, staged, want] of cases) if (irNameMatches(shown, staged) !== want) ' \
+            '{ console.error(shown, staged); process.exit(1); }\n'
+        run = subprocess.run(['node'], input=code, capture_output=True, text=True, encoding='utf-8', timeout=15)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
 
 
 if __name__ == '__main__':

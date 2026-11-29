@@ -370,9 +370,12 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                      # Focus Mode is optional: a failed byte guard leaves the editor as it was.
                      f"\ntry {{ installFocusView({json.dumps(focus_options)}, {{targetBinding, namView, toneView, setlists}}); }}"
                      " catch (error) { send({type: 'toneTrace', reason: 'focus-view', stage: 'unavailable', error: String(error.message)}); }")
+        from dsp_costs import NAM_ENGINES
+        binding_options = {'supportedEngines': list(NAM_ENGINES)}
         script = session.create_script(
             f"{before}{view}\n{imports}\n{tone}\n{initialize}const namView = installNamView({json.dumps(profiles)}, {sidebar_width()}, {json.dumps(ir_parameters(exe.parent / 'res'))}, {json.dumps(options)});"
-            f"\nconst targetBinding = {'installTargetBinding()' if navigation else 'null'};"
+            # Every NAM engine the firmware may have (A2 Lite, Pedal, Lite 16): a version put on its block is bound to it.
+            f"\nconst targetBinding = {f'installTargetBinding({json.dumps(binding_options)})' if navigation else 'null'};"
             f"\nconst toneView = installToneView({json.dumps(nam_modes.tiles(firmware))}, {json.dumps(options)}, targetBinding);{after}\nsend({{ type: 'ready' }});"
         )
         if navigation:
