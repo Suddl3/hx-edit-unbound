@@ -69,6 +69,7 @@ Coming from an older clone (folder `hx-edit-nam`, or the `floor` / `floor-naviga
 - Without the art pack the editor uses the smaller pictures kept in git (up to 256 px). Folders named in `settings.json` (`"focusArt": {"models", "captures", "scenes"}`) come before `art\`.
 - The TONE3000 key is saved in `%LOCALAPPDATA%\HX Edit NAM\tone3000-publishable-key`. The `T3K_PUBLISHABLE_KEY` environment variable, if set, wins.
 - Stock HX Edit's export/backup has omitted NAM data before. Keep your own copies of NAM presets.
+- **Lighter versions and Hear need the training tools**, downloaded the first time you use them: the editor asks first. They are PyTorch (CPU) and Neural Amp Modeler in `%LOCALAPPDATA%\HX Edit NAM	rain-venv` (about 1.4 GB, pinned in `requirements-train.txt`) and helix-lt-nam's helper scripts in `helix-lt-nam-fit` next to the converter. **Remove the training tools** in the Make a lighter version window frees the space. Set `HX_EDIT_NO_OPTIMIZE=1` to hide both features.
 
 ## Without the scripts
 
@@ -82,3 +83,4 @@ Coming from an older clone (folder `hx-edit-nam`, or the `floor` / `floor-naviga
 | Desktop | Windows HX Edit 3.82 (`HX Edit.exe` SHA-256 `f7faac4996164f9039c9ae3ca8d85cd135c5bceae8a511c8921a1244046cab66`) |
 | Converter | andreidevs/helix-lt-nam at `c94834768546393420692794fdbb27c9cc31d718` (tools only; never flash LT firmware onto a Floor) |
 | Python packages | frida 17.5.2, msgpack 1.2.4, numpy, sounddevice 0.5.6, soundfile 0.14.0 |
+| Training tools (first use) | `requirements-train.txt` (torch 2.15.0 CPU, neural-amp-modeler 0.13.0); helper scripts andreidevs/helix-lt-nam at `9688e64debf3d667a98ad6cb438346255fc4b0fe` |

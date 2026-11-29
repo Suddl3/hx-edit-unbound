@@ -385,7 +385,7 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                               client_id=client_id, browser_factory=partial(ToneBrowser, mode=tone_window),
                               payload_callback=(lambda _: host.metadata_changed()) if host else None,
                               trace_callback=trace if navigation else None,
-                              optimize=bool(navigation and (exe.parent / 'res' / 'nam-optimize.flag').is_file()),
+                              optimize=bool(navigation and os.environ.get('HX_EDIT_NO_OPTIMIZE') != '1'),   # (tools: nam_tools, on first use)
                               pedal_block=bool(navigation and floor_pedal),
                               nam_load=running.nam_load if floor_reference else 36.0,
                               pedal_load=running.pedal_load if floor_reference else 7.5,

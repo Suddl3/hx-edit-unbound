@@ -6,8 +6,8 @@ firmware that skips zero layers runs it for less DSP. It stays an ordinary A2 Li
 must hold one (a TONE3000 A2 file with Full + Lite, or a standard WaveNet).
 
 Training needs torch and neural-amp-modeler, which the launcher's Python does not carry: the first
-Python here that imports both is used (HX_EDIT_NAM_TRAIN_PYTHON, then helix-lt-nam's .venv, then
-the launcher's own).
+Python here that imports both is used (HX_EDIT_NAM_TRAIN_PYTHON, then the training Python the editor downloads
+(nam_tools: train-venv in the editor's own LOCALAPPDATA folder), then helix-lt-nam's .venv, then the launcher's own).
 """
 
 import os
@@ -34,7 +34,8 @@ DONE = re.compile(r'error against the teacher (?:([\d.]+)%[^>]*-> )?([\d.]+)%')
 
 def python_candidates(refine):
     checkout = Path(refine).resolve().parent.parent
-    names = [os.environ.get('HX_EDIT_NAM_TRAIN_PYTHON', ''),
+    import nam_tools
+    names = [os.environ.get('HX_EDIT_NAM_TRAIN_PYTHON', ''), nam_tools.venv_python(),
              checkout / '.venv' / 'Scripts' / 'python.exe', checkout / '.venv' / 'bin' / 'python', sys.executable]
     return [str(name) for name in names if name and Path(name).is_file()]
 

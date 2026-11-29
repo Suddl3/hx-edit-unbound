@@ -91,7 +91,9 @@ class WorkbenchSession:
              'block_model', 'block_slot', 'inventory',
              # (its versions: making them, hearing them on this PC, what the Floor's firmware plays)
              'light', 'optimize', 'listen', 'listen_source', 'can_train', 'can_optimize', 'pedal_block', 'nam_load', 'pedal_load',
-             'lite16_block', 'lite16_load', 'lite14_block', 'lite14_load')
+             'lite16_block', 'lite16_load', 'lite14_block', 'lite14_load',
+             # (the training tools those need: an offer to download them, the download, Remove)
+             'tools')
 
     def __init__(self, detached, forward):
         self.actions = Queue()
@@ -751,6 +753,22 @@ class TonePreview:
         optimize_job = None
         listening = None     # Optimize A/B on this PC (nam_ab): {id, key, which, running, match, source, error}
         listen_job = None
+        tools = None        # the training tools (nam_tools): {ask: {do, id, key, n}} or the download's state
+        tools_job = None
+        tools_then = None    # what the user asked for when the download was offered: ('optimize'|'listen', id, key)
+        tools_asked = [0]
+
+        def tools_view():
+            """The training tools for the page: ready or not, an offer to download them, or the download's progress."""
+            if not self.optimize or not self.converter:
+                return None
+            import nam_tools
+            try:
+                seen = nam_tools.view(self.converter)
+            except OSError:
+                seen = {'ready': False, 'scripts': False, 'python': 'missing', 'removable': False}
+            return dict(seen, **(tools or {}))
+
         player = None        # nam_ab.Player, made at the first Listen
         leveling = None      # Level presets: a nam_level_flow.LevelFlow while the Level page has been opened
         level_page = False   # the page shows Level instead of the library
@@ -882,6 +900,7 @@ class TonePreview:
                          lite16_block=self.lite16_block, lite16_load=self.lite16_load,
                          lite14_block=self.lite14_block, lite14_load=self.lite14_load,
                          listen=listening, listen_source=listen_source_name() if self.optimize else None,
+                         tools=tools_view(),
                          block_model=self.navigation_state.get('blockModel'),
                          block_slot=self.navigation_state.get('blockSlot'),
                          level=leveling.view() if leveling else None, can_level=self.level,
@@ -1208,6 +1227,8 @@ class TonePreview:
             if not entry.get('canTrain', True):
                 status('A lighter version needs the original .nam capture. This library entry is a converted device capture.')
                 return
+            if not tools_ready(('optimize', identity, kind)):
+                return
             if kind in nam_optimize.LAYER_VERSIONS:
                 layers = nam_optimize.LAYER_VERSIONS[kind][0]
                 folder = Path(tempfile.mkdtemp(prefix='optimize-', dir=self.workspace))
@@ -1300,6 +1321,8 @@ class TonePreview:
             if version_key is None or not entry.get('canTrain'):
                 status('This capture has no lighter version to compare yet. Make one first.')
                 return
+            if listen_job is None and not tools_ready(('listen', identity, which)):
+                return
             which = 'original' if which == 'original' else 'pedal'      # the pair's two files
             label = nam_library.VERSIONS[version_key][0] + ' version'
             if listen_job is not None:
@@ -1357,6 +1380,51 @@ class TonePreview:
             else:
                 listening['match'] = state['match']
                 listen_play()
+
+        def tools_ready(then):
+            """True when the training tools are there; else offer the download (the page asks) and keep what to do
+            once they are."""
+            nonlocal tools, tools_then
+            import nam_tools
+            if tools_job is not None:
+                tools_then = then
+                status('The training tools are still downloading; this starts when they are ready.', busy=True)
+                return False
+            if nam_tools.view(self.converter)['ready']:
+                return True
+            tools_then = then
+            tools_asked[0] += 1
+            tools = {'ask': {'do': then[0], 'id': then[1], 'key': then[2], 'n': tools_asked[0]}}
+            status('Making lighter versions and hearing them needs a one-time download of the training tools.')
+            return False
+
+        def tools_download():
+            nonlocal tools, tools_job
+            import nam_tools
+            if tools_job is not None:
+                return
+            tools = {'running': True, 'text': 'Starting the download'}
+            tools_job = nam_tools.ToolsJob(self.converter, lambda state: browser.actions.put({'tools': state}))
+            status('Downloading the training tools (a few minutes)…', busy=True)
+
+        def tools_event(state):
+            nonlocal tools, tools_job, tools_then
+            tools = dict(state)
+            if state.get('running'):
+                status(state.get('text') or 'Downloading the training tools…', busy=True)
+                return
+            tools_job = None
+            then, tools_then = tools_then, None
+            if 'error' in state:
+                status(state['error'])
+                return
+            tools = None
+            status('The training tools are ready.')
+            if then and then[1] in self.library.entries():
+                if then[0] == 'optimize' and optimize_job is None:
+                    start_optimize(then[1], then[2])
+                elif then[0] == 'listen':
+                    listen(then[1], then[2])
 
         def level_command(action, **data):
             reply = self.command(session, action, **data)
@@ -1532,6 +1600,8 @@ class TonePreview:
                     optimize_event(action['optimize'])
                 if listening is not None and 'listen' in action:
                     listen_event(action['listen'])
+                if 'tools' in action:
+                    tools_event(action['tools'])
                 if leveling is not None and 'levelChanged' in action:
                     view = leveling.view()
                     status(view['progress'] or view['message'], busy=bool(view['running']))
@@ -1777,6 +1847,22 @@ class TonePreview:
                         start_optimize(identity, value or 'pedal')
                     elif command == 'optimizeCancel' and optimize_job is not None:
                         optimize_job.cancel()
+                    elif command == 'toolsDownload' and self.optimize:
+                        tools_download()
+                    elif command == 'toolsCancel' and tools_job is not None:
+                        tools_job.cancel()
+                    elif command == 'toolsDismiss' and tools_job is None:
+                        tools, tools_then = None, None
+                        status('No download. Making a lighter version asks again next time.')
+                    elif command == 'toolsRemove' and self.optimize and tools_job is None and optimize_job is None \
+                            and listen_job is None:
+                        import nam_tools
+                        try:
+                            nam_tools.remove()
+                            status('Removed the training tools (about 1.4 GB). Making a lighter version downloads them '
+                                   'again.')
+                        except OSError as error:
+                            status(f'Could not remove the training tools: {error}')
                     elif command == 'listen' and identity in self.library.entries():
                         listen(identity, value)
                     elif command == 'listenStop' and listening is not None:
@@ -1857,6 +1943,8 @@ class TonePreview:
             optimize_job.cancel()
         if listen_job is not None:
             listen_job.cancel()
+        if tools_job is not None:
+            tools_job.cancel()
         if player is not None:
             player.stop()
         if leveling is not None:

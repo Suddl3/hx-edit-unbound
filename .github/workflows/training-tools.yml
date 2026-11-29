@@ -1,0 +1,24 @@
+name: training tools
+
+# The pins the editor downloads the first time someone makes a lighter version (requirements-train.txt, src/nam_tools.py)
+# must still install on Windows: a PR that changes them installs them once, as the editor would. Only then: the
+# download is over a gigabyte.
+on:
+  pull_request:
+    paths: [requirements-train.txt, src/nam_tools.py, .github/workflows/training-tools.yml]
+  workflow_dispatch:
+
+jobs:
+  install:
+    runs-on: windows-latest
+    strategy:
+      matrix:
+        python: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m venv train-venv
+      - run: train-venv\Scripts\python.exe -m pip install --disable-pip-version-check --no-input --progress-bar off -r requirements-train.txt
+      - run: train-venv\Scripts\python.exe -c "import torch, scipy, importlib.util as u; assert u.find_spec('nam'); print(torch.__version__)"

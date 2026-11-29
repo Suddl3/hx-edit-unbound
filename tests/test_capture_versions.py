@@ -154,7 +154,7 @@ class OptimizeFlowTests(unittest.TestCase):
         browser.next_action = lambda: 'finish' if browser.actions.empty() else browser.actions.get_nowait()
         preview = TonePreview(Mock(), folder, Path(folder, 'tools', 'nam2ir.py'), Event(), Mock(),
                               browser_factory=Mock(), library=library, optimize=optimize, pedal_block=pedal_block)
-        with patch('nam_optimize.OptimizeJob', job or Mock()):
+        with patch('nam_optimize.OptimizeJob', job or Mock()), patch('nam_tools.view', return_value={'ready': True, 'scripts': True, 'python': 'ready', 'removable': False}):   # (the training tools: there)
             preview.browse(browser, 1, '')
         return browser
 

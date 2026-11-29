@@ -347,7 +347,7 @@ class ListenFlowTests(unittest.TestCase):
         source = None if no_source else {'kind': 'guitar', 'path': str(take_file), 'name': 'Strat',
                                          'start': 0.0, 'seconds': None, 'peak': None}
         with patch('nam_ab.RenderJob', job or Mock()), patch('nam_ab.Player', return_value=self.player), \
-                patch('nam_ab.pick_source', return_value=source):
+                patch('nam_ab.pick_source', return_value=source), patch('nam_tools.view', return_value={'ready': True, 'scripts': True, 'python': 'ready', 'removable': False}):
             preview.browse(browser, 1, '')
         return browser
 
