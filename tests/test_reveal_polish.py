@@ -1853,7 +1853,8 @@ class LoadOnFloorNameTests(unittest.TestCase):
         self.assertLess(save.index('namView.noteCapture'), save.index('keepSaved(request, trial, saved);'))   # (before captureTarget's label)
         # the page names and pictures a NAM block by state.captures (installedCaptures): no change there
         page = text('workbench.html')
-        self.assertIn("return (state.captures || []).find(c => c.slot === block.slot) || {slot: block.slot, name: 'IR slot ' + block.slot, icon: ''};", page)
+        self.assertIn("return (state.captures || []).find(c => c.slot === block.slot) || (state.versionCaptures || []).find(c => c.slot === block.slot)\n"
+                      "    || {slot: block.slot, name: 'IR slot ' + block.slot, icon: ''};", page)
 
     def test_m1_tone_preview_sends_the_librarys_name_and_picture_with_the_save(self):
         preview = text('tone_preview.py')

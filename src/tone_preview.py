@@ -1338,8 +1338,11 @@ class TonePreview:
                 player = player or nam_ab.Player()
                 player.play(listen_renders().path(listening['match']['key'], which))
                 listening['playing'] = which
+                # (named: Windows' default output may not be what the player listens on; Floor, 2026-11-29: it played
+                # on a Behringer interface's OUT 1-2 and was taken for silence)
+                device = nam_ab.default_output()
                 status(f'Playing the {"original" if which == "original" else listening.get("label", "version")} on this PC '
-                       f'({listening["source"]}).')
+                       f'({listening["source"]}){f" through {device}" if device else ""}.')
             except (OSError, RuntimeError, ImportError) as error:
                 listening['playing'] = None
                 status(f'Could not play on this PC: {error}')

@@ -2203,6 +2203,19 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
       }
       return result;
     },
+    versionCaptures() {
+      // The verified slots holding a version of a library capture (Pedal, Light, Lighter): [{slot, id, name, gear, icon,
+      // version}], for naming a block that plays one (installedCaptures leaves them out: no NAM A2 Lite capture to pick).
+      const result = [];
+      if (!slotLedger) return result;
+      for (const [slot, contentId] of slotLedger.entries()) {
+        const capture = payloadMetadata[contentId];
+        if (!capture || slot === AUDITION_SLOT || !capture.version) continue;
+        result.push({slot, id: typeof capture.id === 'string' ? capture.id : null, name: capture.name || profiles[slot] || 'Capture',
+                     gear: capture.gear || '', icon: capture.icon || '', version: String(capture.version)});
+      }
+      return result.sort((a, b) => a.slot - b.slot);
+    },
     installedCaptures() {
       // Captures of this PC's library that are on the Floor now, by verified slot: for the NAM
       // category's model list. [{slot, id, name, gear, icon}], lowest slot first (icon: capture_icons id; id: the library's).

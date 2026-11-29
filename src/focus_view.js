@@ -674,6 +674,7 @@ function installFocusView(options, parts) {
   let addFollow = null;
   let plainIrs = [];          // the Floor's plain IRs, read with each full reading (readIrs)
   let otherCaptures = [];     // the slots holding a capture the library does not list (readOthers)
+  let versionCaptures = [];   // the slots holding a version of a library capture (readVersions)
   let lastUndoWord = '';      // HX Edit's undo position and the preset, as last traced (the Workbench's redo button)
   // An Undo or Redo the page asked, until a reading shows HX Edit's undo position moved: {action, at, from, call}; trace
   // "undo-shown" {action, ms from the ask, call: HX Edit's own undo, read, full} (S5)
@@ -945,6 +946,12 @@ function installFocusView(options, parts) {
     try { const found = namView.otherCaptures?.(); return Array.isArray(found) ? found : previous; }
     catch (_) { return previous; }
   }
+  function readVersions(previous) {
+    // The slots holding a version of a library capture (nam_view versionCaptures), so a block playing one is named
+    // after its capture; the last list while it cannot be read.
+    try { const found = namView.versionCaptures?.(); return Array.isArray(found) ? found : previous; }
+    catch (_) { return previous; }
+  }
   function readIrs(previous) {
     // The Floor's plain IRs (nam_view plainIrs: HX Edit's IR list without the captures' slots), for the Workbench's
     // IRs drawer; the last list while it cannot be read.
@@ -1078,11 +1085,13 @@ function installFocusView(options, parts) {
       // The captures on the Floor, for the pane's list (looked up with each full reading), NAM block or not.
       if (full) {
         onFloor = captures(onFloor); header = presetHeader(); plainIrs = readIrs(plainIrs); otherCaptures = readOthers(otherCaptures);
+        versionCaptures = readVersions(versionCaptures);
         try { slot128 = namView.slotName?.(128) || ''; } catch (_) { slot128 = ''; }
       }
       state.captures = onFloor;
       state.irs = plainIrs;
       state.otherCaptures = otherCaptures;
+      state.versionCaptures = versionCaptures;
       state.preset = header.preset; state.presets = header.presets; state.snapshots = header.snapshots; state.tempo = header.tempo; state.topology = header.topology;
       state.setlists = header.setlists;
       state.slot128 = slot128 ? {name: slot128} : null;
