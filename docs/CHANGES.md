@@ -1,5 +1,13 @@
 # What's new
 
+## November 29: v0.7.6
+
+- **NAM Lite 16 and NAM Lite 14 blocks**: on HX Unbound Floor firmware that has them, the editor reads both blocks and their costs from the Floor (37% and 34% of a DSP, against 43% for a full NAM block) and lists them with the other NAM blocks. **Put on block** for a capture's Light (16 layers) or Lighter (14 layers) version switches the selected NAM block to the matching Lite block and loads it in one press. A full capture is never put on a Lite block, because it would play silence. The costs were measured on a Floor. Making Light and Lighter versions is still in experiment builds only.
+- **Versions on the Floor**: the versions panel marks the version the selected block plays (**On the block**), and a block on a version's slot is named after its capture, for example "Deluxe Reverb (Light)", instead of "IR slot 29".
+- **A capture with a long name uploads cleanly**: HX Edit stores the `~` in a shortened name as `?`, so the editor never confirmed the upload and left the capture in its slot. It now recognises the name.
+- **Every NAM block can be the target** of a capture from the library, not only NAM A2 Lite blocks.
+- **Library**: captures whose names are cut to the same 31 characters get distinct slot names, and using a capture's Pedal version on the Floor works. Thanks savedadodo (#26, #27).
+
 ## November 27: v0.7.5
 
 - **Real gear names**: a new choice in the layout menu (top left) shows amps and effects by the gear they model, for example "Vox AC30 Fawn B" for "A30 Fawn Brt", the same names HX Unbound Floor firmware can show on the unit. Off unless you turn it on; it applies the next time you start the editor and only changes displayed names. Your own custom-names.csv still wins. Thanks savedadodo (#20).

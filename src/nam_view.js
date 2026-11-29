@@ -1,5 +1,16 @@
 'use strict';
 
+// Is the User IR name HX Edit shows (`name`) the one an upload was staged with (`staged`)? HX Edit stores a character
+// outside printable ASCII as "?": a name staged with one, an en dash say, is still ours (live check 2026-11-24 10:43;
+// staged names are plain ASCII since: nam_convert ascii_name). A "~" too, the mark nam_convert.keep_end leaves where a
+// long name lost its middle: "Octavo by~Charm Audio octa L16" came back as "Octavo by?Charm Audio octa L16" and the
+// Light version's upload was never confirmed (Floor, 2026-11-28 22:23). HX Edit keeps 31 characters of a longer name.
+function irNameMatches(name, staged) {
+  if (typeof name !== 'string' || !name || !staged) return false;
+  const plain = String(staged).replace(/[^\x20-\x7d]/g, '?');
+  return [String(staged), plain].some(wanted => name === wanted || (name.length >= 31 && wanted.startsWith(name)));
+}
+
 // HX Edit 3.82 x86, verified by the launcher before these offsets are used.
 // Read HX Edit's in-memory edit buffer (SF variant tree) without native calls.
 // Layout from the Helix Floor library contribution (PR #4), pinned to HX Edit 3.82 x86.
@@ -2192,6 +2203,19 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
       }
       return result;
     },
+    versionCaptures() {
+      // The verified slots holding a version of a library capture (Pedal, Light, Lighter): [{slot, id, name, gear, icon,
+      // version}], for naming a block that plays one (installedCaptures leaves them out: no NAM A2 Lite capture to pick).
+      const result = [];
+      if (!slotLedger) return result;
+      for (const [slot, contentId] of slotLedger.entries()) {
+        const capture = payloadMetadata[contentId];
+        if (!capture || slot === AUDITION_SLOT || !capture.version) continue;
+        result.push({slot, id: typeof capture.id === 'string' ? capture.id : null, name: capture.name || profiles[slot] || 'Capture',
+                     gear: capture.gear || '', icon: capture.icon || '', version: String(capture.version)});
+      }
+      return result.sort((a, b) => a.slot - b.slot);
+    },
     installedCaptures() {
       // Captures of this PC's library that are on the Floor now, by verified slot: for the NAM
       // category's model list. [{slot, id, name, gear, icon}], lowest slot first (icon: capture_icons id; id: the library's).
@@ -2441,10 +2465,15 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
       const row = getIrRow(list, transfer.slot - 1);
       if (row.isNull() || !row.add(0x10c).readU32()) return '';
       const name = row.readUtf8String();
-      // (HX Edit stores a character outside printable ASCII as "?": a name staged with one, an en dash say, is still
-      // ours; live check 2026-11-24 10:43. Staged names are plain ASCII since: nam_convert ascii_name.)
-      const plain = String(transfer.name).replace(/[^\x20-\x7e]/g, '?');
-      return [transfer.name, plain].some(wanted => name === wanted || (name.length >= 31 && wanted.startsWith(name))) ? name : '';
+      return irNameMatches(name, transfer.name) ? name : '';
+    },
+    importEvidence(transfer) {
+      // What previewName compared, for the trace when HX Edit's import is not confirmed in time.
+      const list = irList();
+      const row = list.isNull() ? null : getIrRow(list, transfer.slot - 1);
+      return {expected: transfer.name || null, sameController: transfer.controller.equals(irController),
+              filled: !!(row && !row.isNull() && row.add(0x10c).readU32()),
+              row: row && !row.isNull() ? row.readUtf8String() : null};
     },
     registerProfile(transfer) {
       const name = this.previewName(transfer);

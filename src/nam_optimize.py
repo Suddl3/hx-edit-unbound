@@ -44,6 +44,8 @@ def converter_id(fitter):
 
 
 LIGHT_KEY, LIGHT_LAYERS, LIGHT_STEPS = 'light16', 16, 3000   # a Light version: 16 of 23 layers, Standard training
+# The layer versions (nam_library.VERSIONS): key -> (layers, the Floor block that plays them). Lighter = 14 of 23.
+LAYER_VERSIONS = {'light16': (16, 'HD2_AmpNAMLite16'), 'light14': (14, 'HD2_AmpNAMLite14')}
 
 
 def light_trainer(converter):

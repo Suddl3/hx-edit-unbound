@@ -1340,7 +1340,9 @@ class NickTryTests(unittest.TestCase):
 
     def test_u6_a_nam_pedal_block_is_never_a_preview_target(self):
         script = text('focus_view.js')
-        self.assertIn(".map(block => block.model === 'HD2_AmpNAMPedal' ? {...block, pedal: true} : block);", script)
+        self.assertIn(".map(block => block.model === 'HD2_AmpNAMPedal' ? {...block, pedal: true} :", script)
+        self.assertIn("['HD2_AmpNAMLite16', 'HD2_AmpNAMLite14'].includes(block.model) ? {...block, pedal: true, light: true} : block);",
+                      script)
         tone = text('tone_view.js')
         piece = between(tone, '  let previewHold = null;', '  function parameterPanel(')
         stubs = PreviewTargetTests.STUBS + 'let selectedController = null; const controllerReady = () => false, block = () => "", releaseTarget = () => {}; let targetVersion = 0;\n'
@@ -1851,7 +1853,8 @@ class LoadOnFloorNameTests(unittest.TestCase):
         self.assertLess(save.index('namView.noteCapture'), save.index('keepSaved(request, trial, saved);'))   # (before captureTarget's label)
         # the page names and pictures a NAM block by state.captures (installedCaptures): no change there
         page = text('workbench.html')
-        self.assertIn("return (state.captures || []).find(c => c.slot === block.slot) || {slot: block.slot, name: 'IR slot ' + block.slot, icon: ''};", page)
+        self.assertIn("return (state.captures || []).find(c => c.slot === block.slot) || (state.versionCaptures || []).find(c => c.slot === block.slot)\n"
+                      "    || {slot: block.slot, name: 'IR slot ' + block.slot, icon: ''};", page)
 
     def test_m1_tone_preview_sends_the_librarys_name_and_picture_with_the_save(self):
         preview = text('tone_preview.py')

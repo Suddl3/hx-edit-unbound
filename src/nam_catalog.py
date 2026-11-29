@@ -30,6 +30,11 @@ NAM_LAYERS_LOAD = 36.5                    # NAM A2 Lite on that firmware (3650: 
 # On with "namPedal": true or HX_EDIT_NAM_PEDAL=1 (on the Helix LT it implies the three lighter blocks:
 # nam_layers()). The Floor's pedal port has the pedal block only, so patch_catalog takes them apart.
 NAM_PEDAL_MODEL = ('HD2_AmpNAMPedal', 768, 'NAM Pedal', 7.5)    # the firmware's 750 (hx-unbound-floor#15)
+# The HX Unbound Floor's NAM_LAYERS=1 build has two of the LT's lighter blocks, NAM Lite 16 and (since 2026-11-28) NAM
+# Lite 14 (same symbols and preset ids), at their own costs (floor_firmware.FloorFirmware.lite16_cost / lite14_cost); the
+# LT's Lite 20 is not on the Floor.
+NAM_LITE16_MODEL = NAM_LAYER_MODELS[1]
+NAM_LITE14_MODEL = NAM_LAYER_MODELS[2]
 HX_NAM_ID = 555
 HX_NAM_SYMBOL = 'HD2_DistNAMLite'
 DEVICE_IDS = (0x00210004, 0x00210001)  # Helix LT and Helix Floor
@@ -113,9 +118,12 @@ def nam_layers():
             or nam_pedal())
 
 
-def patch_catalog(resources, layers=False, pedal=False, *, nam_load=None, pedal_load=None):
+def patch_catalog(resources, layers=False, pedal=False, *, nam_load=None, pedal_load=None, lite16_load=None,
+                  lite14_load=None):
     """Add the NAM blocks to HX Edit's catalog. nam_load / pedal_load: the firmware's costs / 100 (the Floor's
-    profile, floor_firmware.py); None keeps the defaults (36.0, 36.5 with the LT's layers, the pedal's 7.5)."""
+    profile, floor_firmware.py); None keeps the defaults (36.0, 36.5 with the LT's layers, the pedal's 7.5).
+    lite16_load: the Floor's NAM Lite 16 block at this load (its cost / 100); None: no such block (layers=True, the
+    LT's three lighter blocks, has its own). lite14_load: the same for NAM Lite 14."""
     symbols_path = resources / 'Helix.sym'
     definitions_path = resources / 'HelixModelDefs.bin'
     catalog_path = resources / 'HX_ModelCatalog.bin'
@@ -147,6 +155,8 @@ def patch_catalog(resources, layers=False, pedal=False, *, nam_load=None, pedal_
         nam_load = NAM_LAYERS_LOAD if layers else 36.0
     blocks = [(NAM_SYMBOL, NAM_ID, 'NAM A2 Lite', nam_load)]
     blocks += list(NAM_LAYER_MODELS) if layers else []
+    blocks += [NAM_LITE16_MODEL[:3] + (lite16_load,)] if lite16_load is not None and not layers else []
+    blocks += [NAM_LITE14_MODEL[:3] + (lite14_load,)] if lite14_load is not None and not layers else []
     blocks += [NAM_PEDAL_MODEL[:3] + (NAM_PEDAL_MODEL[3] if pedal_load is None else pedal_load,)] if pedal else []
     for symbol, sym_id, name, load in blocks:
         if sym_id != NAM_ID and not symbols[sym_id]['symbol'].startswith(('Helix', 'HD2_MikeFiller')):
@@ -431,7 +441,13 @@ def patch_nam_category(resources):
         # 5-8, Bass 9-12): tone_view.captureView reads the group and side back from it.
         # The NAM Pedal block (pedal firmware builds) is listed in NAM Pedal only (pedal captures): everywhere else a
         # capture is reached through its own row, and a pedal version through its library chip.
-        rows = models if name == 'NAM Pedal' else [m for m in models if m['id\0'] == nul(NAM_SYMBOL)]
+        # The Floor's NAM Lite 16 block (when its firmware has it) is listed in every category: a Light version can be
+        # made of any capture, and Put on block switches the block to it by this row (tone_view.switchModel).
+        # (NAM Lite 14 likewise, for a Lighter version)
+        lite = [nul(m[0]) for m in (NAM_LITE16_MODEL, NAM_LITE14_MODEL)
+                if any(row['id\0'] == nul(m[0]) for row in models)] \
+            if not any(m['id\0'] == nul(NAM_LAYER_MODELS[0][0]) for m in models) else []
+        rows = models if name == 'NAM Pedal' else [m for m in models if m['id\0'] in [nul(NAM_SYMBOL)] + lite]
         category['subcategories\0'] = [
             {'name\0': nul(side), 'id\0': ident,
              'models\0': nam_category_rows(index + len(NAM_CATEGORY_GROUPS) * position, rows)}
@@ -661,7 +677,9 @@ def prepare_copy(working_directory, scan_error=False, *, hx_nam=None, floor=None
     resources = destination / 'res'
     if floor is not None:
         import floor_firmware
-        patch_catalog(resources, False, floor.pedal, nam_load=floor.nam_load, pedal_load=floor.pedal_load)
+        patch_catalog(resources, False, floor.pedal, nam_load=floor.nam_load, pedal_load=floor.pedal_load,
+                      lite16_load=floor.lite16_load if floor.lite16 else None,
+                      lite14_load=floor.lite14_load if floor.lite14 else None)
         floor_firmware.record(resources, floor)
     else:
         patch_catalog(resources, nam_layers(), nam_pedal())

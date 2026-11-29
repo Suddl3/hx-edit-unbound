@@ -323,6 +323,10 @@
   .vers { display: grid; gap: 5px; }
   .ver { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: 10px; align-items: center; min-height: 44px; padding: 4px 10px; border-radius: 9px; background: var(--panel); border: 1px solid var(--line); }
   .ver.on { border-color: rgb(176 112 224 / .6); background: rgb(176 112 224 / .1); }
+  .ver.playing { box-shadow: inset 3px 0 0 #7fd48a; }
+  .ver .vx { margin-left: auto; width: 22px; height: 22px; padding: 0; border-radius: 6px; border: 0; background: none;
+             color: var(--dim); font-size: 13px; line-height: 22px; }
+  .ver .vx:hover:not(:disabled) { color: #ff8a8a; background: rgb(255 120 120 / .12); }
   .ver .rd { width: 14px; height: 14px; border-radius: 50%; border: 1.5px solid #5a606c; padding: 0; }
   .ver .rd:disabled { opacity: .4; }
   .ver.on .rd { border-color: #b070e0; background: radial-gradient(#b070e0 45%, transparent 50%); }
@@ -1181,7 +1185,9 @@ function namKind(taken) {
 }
 function capture(block) {
   if (!isNam(block) || !Number.isInteger(block.slot)) return null;
-  return (state.captures || []).find(c => c.slot === block.slot) || {slot: block.slot, name: 'IR slot ' + block.slot, icon: ''};
+  // (a version's slot: its capture's name, "Deluxe Reverb (Light)", and picture: state.versionCaptures)
+  return (state.captures || []).find(c => c.slot === block.slot) || (state.versionCaptures || []).find(c => c.slot === block.slot)
+    || {slot: block.slot, name: 'IR slot ' + block.slot, icon: ''};
 }
 const captureUrls = c => c && c.icon ? catalog.captures.pictures.map(url => url.replace('{icon}', encodeURIComponent(c.icon))) : [];
 function pictures(block) {
@@ -4517,29 +4523,45 @@ function libFloorActions(row) {
 }
 // A capture's versions (stage 5 part 3): the library page's own, run in the session. The original and the lighter ones
 // made from it: which one Put on the Floor uses (what the Floor's firmware cannot play is greyed out, the reason on
-// hover), Hear (your recorded guitar through it, on this PC), Put on block (a Pedal version on a NAM Pedal block),
+// hover), Hear (your recorded guitar through it, on this PC), Put on block (a Pedal version on a NAM Pedal block, a Light
+// one on a NAM Lite 16 block),
 // Delete; Make a lighter version (Pedal or Light) and the older trainer (layers and training time), with progress.
 const VERSION_INFO = {
   original: {name: 'Original', detail: 'The capture as it is. Plays in a NAM A2 Lite block.'},
   pedal: {name: 'Pedal', detail: 'A small model of the capture. Plays in a NAM Pedal block (pedal firmware).'},
-  light16: {name: 'Light', detail: 'The same NAM model with 16 of its 23 layers, in a NAM A2 Lite block. It saves DSP once the Floor firmware skips the unused layers.'},
+  light16: {name: 'Light', detail: 'The same NAM model with 16 of its 23 layers. Plays in a NAM Lite 16 block, which needs a Floor firmware that skips the unused layers.'},
+  light14: {name: 'Lighter', detail: 'The same NAM model with 14 of its 23 layers. Plays in a NAM Lite 14 block, which needs a Floor firmware with that block.'},
 };
 const share1 = units => unitShare(units) + '% of a DSP';     // (units of 75: 32.5 -> "43% of a DSP")
 function libVersions(row) {
   const fs = floorStatus || {}, connected = !!fs.navigation && levelSession === 'open', busy = !!fs.busy;
   const namLoad = Number.isFinite(fs.nam_load) ? fs.nam_load : 36, pedalLoad = Number.isFinite(fs.pedal_load) ? fs.pedal_load : 7.5, pedalBlock = fs.pedal_block === true;
-  const notYet = key => key === 'pedal' && !pedalBlock ? 'Needs the pedal firmware' : key === 'light16' ? 'Needs a firmware that skips layers' : '';
+  const lite16Load = Number.isFinite(fs.lite16_load) ? fs.lite16_load : 27.5, lite16Block = fs.lite16_block === true;
+  const lite14Load = Number.isFinite(fs.lite14_load) ? fs.lite14_load : 25.5, lite14Block = fs.lite14_block === true;
+  const notYet = key => key === 'pedal' && !pedalBlock ? 'Needs the pedal firmware' : key === 'light16' && !lite16Block ? 'Needs a firmware that skips layers'
+    : key === 'light14' && !lite14Block ? 'Needs a firmware with the NAM Lite 14 block' : '';
   const chosen = row.defaultVersion || 'original', plays = chosen !== 'original' && notYet(chosen) ? 'original' : chosen;
-  // (the original's DSP: the Floor firmware's declared NAM cost, the same for every capture; a Light version's is an
-  // estimate, the LT's 29-of-36 ratio applied to it)
-  const meta = key => key === 'original' ? share1(namLoad) : key === 'pedal' ? share1(pedalLoad) : '~' + unitShare(namLoad * 29 / 36) + '% after a firmware update';
+  // (the original's DSP: the Floor firmware's declared NAM cost, the same for every capture; a Light version's is the
+  // NAM Lite 16 block's when the firmware has it, else an estimate, the LT's 29-of-36 ratio applied to it)
+  const meta = key => key === 'light14' ? (lite14Block ? share1(lite14Load) : '~' + unitShare(namLoad * 27.7 / 36) + '% after a firmware update')
+    : key === 'original' ? share1(namLoad) : key === 'pedal' ? share1(pedalLoad) : lite16Block ? share1(lite16Load) : '~' + unitShare(namLoad * 29 / 36) + '% after a firmware update';
   const ask2 = (doing, key) => ask('levels', {do: doing, arg: row.id, key});
   const listening = fs.listen && fs.listen.id === row.id ? fs.listen : null, source = typeof fs.listen_source === 'string' ? fs.listen_source : null;
   const box = el('div'); box.style.cssText = 'display:grid;gap:7px';
   box.append(el('h5', '', 'Versions \u00b7 Put on the Floor uses the ticked one'));
   const vers = el('div', 'vers');
+  // the version the selected block plays, when it plays this capture (its model and slot; a version is a payload of its
+  // own in its own slot: versionSlots): marked "On the block", whatever the default is
+  const onBlock = (() => {
+    const slot = fs.block_slot, model = fs.block_model, slots = row.versionSlots || {};
+    if (!Number.isInteger(slot)) return null;
+    const version = {HD2_AmpNAMPedal: 'pedal', HD2_AmpNAMLite16: 'light16', HD2_AmpNAMLite14: 'light14'}[model];
+    if (version) return (slots[version] || []).includes(slot) ? version : null;
+    return model === 'HD2_AmpNAMLite' && (row.irSlots || []).includes(slot) ? 'original' : null;
+  })();
   for (const v of [{key: 'original'}, ...(row.versions || []).filter(v => VERSION_INFO[v.key])]) {
-    const info = VERSION_INFO[v.key], reason = notYet(v.key), line = el('div', 'ver' + (v.key === plays ? ' on' : '')), words = el('div');
+    const info = VERSION_INFO[v.key], reason = notYet(v.key), words = el('div');
+    const line = el('div', 'ver' + (v.key === plays ? ' on' : '') + (connected && v.key === onBlock ? ' playing' : ''));
     const radio = el('button', 'rd'); radio.disabled = !connected || busy || !!reason;
     radio.title = reason || 'Put on the Floor uses the ' + (v.key === 'original' ? 'original' : info.name + ' version');
     radio.onclick = () => { if (v.key !== plays) ask2('versionDefault', v.key); };
@@ -4556,15 +4578,22 @@ function libVersions(row) {
       hear.onclick = () => active ? ask('levels', {do: 'listenStop'}) : ask2('listen', v.key);
       acts.append(hear);
     }
-    if (connected && pedalBlock && (v.key === 'pedal' || (v.key === 'original' && (row.versions || []).some(x => x.key === 'pedal')))) {
+    if (connected && onBlock === v.key) {
+      const here = el('span', 'note2', '\u25cf On the block'); here.style.cssText = 'color:#7fd48a;font-weight:600;align-self:center';
+      here.title = 'The selected block plays this version now.';
+      acts.append(here);
+    } else if (connected && (v.key === 'original' ? (row.versions || []).some(x => VERSION_INFO[x.key] && !notYet(x.key)) : !reason)) {
       const use = el('button', 'btn sm', 'Put on block'); use.disabled = busy || !fs.can_install;
       use.title = !fs.can_install ? 'Select a NAM block in the chain first.' : v.key === 'pedal' ? 'Put the Pedal version on the selected block (HX Edit makes it a NAM Pedal block). The preset is not saved.'
+        : v.key === 'light16' ? 'Put the Light version on the selected block (HX Edit makes it a NAM Lite 16 block). The preset is not saved.'
+        : v.key === 'light14' ? 'Put the Lighter version on the selected block (HX Edit makes it a NAM Lite 14 block). The preset is not saved.'
         : 'Put the original back on the selected block (a NAM A2 Lite block). The preset is not saved.';
       use.onclick = () => ask2('useVersion', v.key);
       acts.append(use);
     }
     if (connected && v.key !== 'original') {
-      const del = el('button', 'btn sm danger', 'Delete'); del.disabled = busy;
+      const del = el('button', 'vx', '\u2715'); del.disabled = busy;
+      del.title = 'Delete the ' + info.name + ' version from this PC'; del.setAttribute('aria-label', del.title);
       del.onclick = async () => { if (await confirmBox('Delete the ' + info.name + ' version from this PC? The original capture stays, and you can make it again.', 'Delete version')) ask2('versionRemove', v.key); };
       acts.append(del);
     }
@@ -4579,14 +4608,16 @@ function libVersions(row) {
     go.onclick = () => setView('open', 'level');
     rec.append(el('span', 'note2', 'Hear needs a recording of your guitar, once.'), go); box.append(rec);
   }
-  if (listening && (listening.running || listening.error)) box.append(el('span', 'note2', listening.running ? 'Rendering your ' + (listening.source || 'guitar') + ' recording through the original and the ' + (listening.label || 'version') + '\u2026' : listening.error));
+  // (a listen error once: the status line above already says "Listen failed: ...")
+  if (listening && (listening.running || (listening.error && !String(fs.text || '').includes(listening.error))))
+    box.append(el('span', 'note2', listening.running ? 'Rendering your ' + (listening.source || 'guitar') + ' recording through the original and the ' + (listening.label || 'version') + '\u2026' : listening.error));
   // making a lighter version: Pedal or Light (Optimize), or the older trainer (layers, training time)
   const opt = fs.optimize && fs.optimize.id === row.id ? fs.optimize : fs.optimize && fs.optimize.running ? fs.optimize : null;
   const light = fs.light && (fs.light.running || fs.light.id === row.id) ? fs.light : null;
   const make = el('div', 'btnrow');
   if (fs.can_optimize && row.canTrain !== false) {
     const b = el('button', 'btn sm', '\uff0b Make a lighter version\u2026'); b.disabled = busy || !!(opt && opt.running) || !!(light && light.running);
-    b.onclick = () => chooseLighter(row, {namLoad, pedalLoad, pedalBlock});
+    b.onclick = () => chooseLighter(row, {namLoad, pedalLoad, pedalBlock, lite16Load, lite16Block, lite14Load, lite14Block});
     make.append(b);
   }
   if (fs.can_train && row.canTrain !== false) {
@@ -4599,7 +4630,7 @@ function libVersions(row) {
   if (make.childElementCount) box.append(make);
   if (opt && opt.running) {
     const line = el('div', 'btnrow'), cancel = el('button', 'btn sm', 'Cancel'); cancel.onclick = () => ask('levels', {do: 'optimizeCancel'});
-    line.append(el('span', 'note2', 'Making a ' + (opt.key === 'light16' ? 'Light' : 'Pedal') + ' version\u2026 step ' + (opt.step || 0) + ' of ' + (opt.steps || 400)), cancel); box.append(line);
+    line.append(el('span', 'note2', 'Making a ' + ((VERSION_INFO[opt.key] || {}).name || 'Pedal') + ' version\u2026 step ' + (opt.step || 0) + ' of ' + (opt.steps || 400)), cancel); box.append(line);
   } else if (opt && opt.error && opt.id === row.id) box.append(el('span', 'note2', 'Could not make the version: ' + opt.error));
   if (light) {
     const pct = v => Number.isFinite(v) ? (100 * v).toFixed(2) + '%' : '';
@@ -4614,7 +4645,7 @@ function libVersions(row) {
   return box;
 }
 // "Make a lighter version": Pedal (about 30 s, pedals only) or Light (about 10 min, any capture)
-function chooseLighter(row, {namLoad, pedalLoad, pedalBlock}) {
+function chooseLighter(row, {namLoad, pedalLoad, pedalBlock, lite16Load = 27.5, lite16Block = false, lite14Load = 25.5, lite14Block = false}) {
   const shade = el('div', 'modal'), box = el('div'), close = () => shade.remove();
   const pedalSuits = row.gear === 'pedal', full = unitShare(namLoad) + '%';
   const option = (key, title, words, enabled) => {
@@ -4628,7 +4659,9 @@ function chooseLighter(row, {namLoad, pedalLoad, pedalBlock}) {
   const row2 = el('div', 'btnrow'); row2.style.justifyContent = 'flex-end'; row2.append(cancel);
   box.append(el('p', '', 'Make a lighter version of \u201c' + row.name + '\u201d. The original is kept.'),
     option('pedal', 'Pedal version', (pedalSuits ? '' : 'Pedal captures only. ') + 'About 30 seconds. ' + share1(pedalLoad) + ' instead of ' + full + '. Very close for boosts and overdrives, not for fuzz. ' + (pedalBlock ? 'Plays in the NAM Pedal block on your Floor.' : 'Plays once the Floor has the pedal firmware.'), pedalSuits),
-    option('light16', 'Light version', 'About 10 minutes. Works for any capture. Saves nothing on the Floor until a firmware update; then about ' + share1(namLoad * 29 / 36) + ' instead of ' + full + '.', true),
+    option('light16', 'Light version', 'About 10 minutes. Works for any capture. ' + (lite16Block ? share1(lite16Load) + ' instead of ' + full + '. Plays in the NAM Lite 16 block on your Floor.' : 'Saves nothing on the Floor until a firmware update; then about ' + share1(namLoad * 29 / 36) + ' instead of ' + full + '.'), true),
+    // (the Lighter one only where the Floor has the NAM Lite 14 block)
+    ...(lite14Block ? [option('light14', 'Lighter version', 'About 10 minutes, like Light, with 2 layers fewer. ' + share1(lite14Load) + ' instead of ' + full + '. Plays in the NAM Lite 14 block on your Floor.', true)] : []),
     row2);
   shade.append(box); shade.onclick = e => { if (e.target === shade) close(); };
   document.body.append(shade);
@@ -4896,7 +4929,8 @@ function drawLibrary() {
   if (!rows.some(r => r.id === libSelected)) libSelected = rows.length ? rows[0].id : '';   // (the side shows one of those listed)
   const key = JSON.stringify([lib, libWhere, libGear, libInstrument, libQuery, libSort, libLayout, libSelected, (state.captures || []).length, (state.irs || []).length,
                               floorStatus && [floorStatus.text, floorStatus.busy, floorStatus.can_install, floorStatus.can_audition, floorStatus.trial, floorStatus.replace, floorStatus.navigation,
-                                              floorStatus.light, floorStatus.optimize, floorStatus.listen, floorStatus.listen_source, floorStatus.can_train, floorStatus.can_optimize, floorStatus.pedal_block], levelSession]);
+                                              floorStatus.light, floorStatus.optimize, floorStatus.listen, floorStatus.listen_source, floorStatus.can_train, floorStatus.can_optimize, floorStatus.pedal_block, floorStatus.lite16_block, floorStatus.lite14_block,
+                                              floorStatus.block_model, floorStatus.block_slot], levelSession]);
   if (key === shownLib && body.querySelector('.lib2')) return;
   shownLib = key;
   // the frame is made once: the search box keeps its caret

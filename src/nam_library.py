@@ -26,7 +26,9 @@ INSTRUMENTS = {'guitar': 'Guitar', 'bass': 'Bass', 'any': 'Both'}   # 'any' is s
 # Optimized versions of one capture (PRODUCT-VISION "Optimize: versions of one capture"): kept next to
 # the original as <identity>.<key><ext>, recorded under the original's catalog entry; the original is
 # never replaced. key -> (chip label, file type, the Floor block that plays it)
-VERSIONS = {'pedal': ('Pedal', '.wav', 'NAM Pedal'), 'light16': ('Light', '.nam', 'NAM Lite 16')}
+VERSIONS = {'pedal': ('Pedal', '.wav', 'NAM Pedal'), 'light16': ('Light', '.nam', 'NAM Lite 16'),
+            'light14': ('Lighter', '.nam', 'NAM Lite 14')}
+VERSION_TAGS = {'pedal': ' PED', 'light16': ' L16', 'light14': ' L14'}     # the end of a version's User IR name (nam_modes.light_name)
 # A version whose fit error (ESR against the original) is above this is shown as "may sound different".
 # Upstream measured boosts and overdrives at 0.4-1.7%, a fuzz at 6%, amps at 10-18%.
 SOUNDS_SAME_ERROR = 0.03
@@ -367,6 +369,27 @@ class Library:
         self._changed()
         return found['contentId']
 
+    def register_version_payload(self, identity, key, wav):
+        """Remember the payload a .nam version (Light) was converted to for the Floor, so the slot it goes in is known as
+        that version (version_payloads), also after a restart. The version's record keeps it until the version is made
+        again or removed."""
+        from floor_inventory import inspect_payload
+        if key not in VERSIONS or VERSIONS[key][1] != '.nam':
+            raise ValueError(f'Not a converted version: {key}')
+        found = inspect_payload(Path(wav).read_bytes())
+        if found['kind'] != 'nam':
+            raise ValueError('Converted version is not a NAM payload')
+        with self.lock:
+            entries = self._read(for_write=True)
+            versions = (entries.get(identity) or {}).get('versions')
+            if not isinstance(versions, dict) or not isinstance(versions.get(key), dict):
+                raise ValueError('This capture has no such version')
+            if versions[key].get('payload') != found['contentId']:
+                versions[key]['payload'] = found['contentId']
+                self._write(entries)
+        self._changed()
+        return found['contentId']
+
     def payload_metadata(self):
         entries = self._read()
         with self.lock:
@@ -387,14 +410,20 @@ class Library:
 
     def version_payloads(self, entries=None):
         """{payload content id: (identity, version key)} of the kept versions that play as a User IR (.wav: the NAM
-        Pedal model). Read from the version files, remembered by size and modification time."""
+        Pedal model). Read from the version files, remembered by size and modification time. A .nam version (Light)
+        is known by the payload it was converted to when it was last put on a block (register_version_payload)."""
         from floor_inventory import inspect_payload
         entries = self._read() if entries is None else entries
         found = {}
         for identity, entry in entries.items():
             versions = entry.get('versions')
             for key in (versions if isinstance(versions, dict) else ()):
-                if key not in VERSIONS or VERSIONS[key][1] != '.wav':
+                if key not in VERSIONS:
+                    continue
+                if VERSIONS[key][1] != '.wav':
+                    payload = versions[key].get('payload') if isinstance(versions[key], dict) else None
+                    if isinstance(payload, str) and re.fullmatch(r'[0-9a-f]{64}', payload):
+                        found[payload] = (identity, key)
                     continue
                 try:
                     path = self.version_path(identity, key)
@@ -708,15 +737,19 @@ class Library:
         self._changed()
 
     def export_pedal(self, identity, directory):
-        """Copy a kept Pedal version for HX Edit, as "<IR name> PED.wav": HX Edit names the User IR after the file, and
-        the editor hands it files from its own working folder only. The kept file is named by the capture's hash."""
-        source = self.version_path(identity, 'pedal')
+        return self.export_version(identity, 'pedal', directory)
+
+    def export_version(self, identity, key, directory):
+        """Copy a kept version for HX Edit, as "<IR name> PED.wav" (Pedal) or "<IR name> L16.nam" (Light, converted
+        afterwards like any .nam): HX Edit names the User IR after the file, and the editor hands it files from its
+        own working folder only. The kept file is named by the capture's hash."""
+        source = self.version_path(identity, key)
         entries = self.entries()
         name = slot_names(entries).get(identity) or str(entries[identity].get('name') or '')
-        tag = ' PED'
+        tag = VERSION_TAGS[key]
         name = keep_end(ascii_name(re.sub(r'[<>:"/\\|?*\x00-\x1f]', '', name)), IR_NAME_LIMIT - len(tag)) + tag
         folder = Path(directory).resolve()
-        destination = folder / (name + '.wav')
+        destination = folder / (name + VERSIONS[key][1])
         if destination.is_symlink() or destination.resolve().parent != folder:
             raise ValueError('Local capture export path changed')
         raw = source.read_bytes()
@@ -780,7 +813,8 @@ def library_row(key, value, pictures=None):
     return dict(id=key, name=value.get('name', ''), gear=value.get('gear', ''),
                 gearLabel=GEARS.get(value.get('gear', ''), 'Unsorted'), aliases=[value.get('irName', '')],
                 added=value.get('added', ''), source=value.get('source', ''),
-                irSlots=value.get('irSlots', []), slotState=value.get('slotState', 'unverified'),
+                irSlots=value.get('irSlots', []), versionSlots=value.get('versionSlots', {}),
+                slotState=value.get('slotState', 'unverified'),
                 rememberedSlots=value.get('rememberedSlots', []),
                 canTrain=value.get('canTrain', True), pendingSlots=value.get('pendingSlots', []),
                 icon=icon, iconChosen=icon == value.get('icon'),

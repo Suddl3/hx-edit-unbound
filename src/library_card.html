@@ -381,6 +381,8 @@
       <small id="choosePedalText"></small></button>
     <button class="option" id="chooseLight"><b>Light version<span class="tags" id="chooseLightTag"></span></b>
       <small id="chooseLightText"></small></button>
+    <button class="option" id="chooseLighter" hidden><b>Lighter version<span class="tags" id="chooseLighterTag"></span></b>
+      <small id="chooseLighterText"></small></button>
     <div class="buttons"><button id="chooseCancel">Cancel</button></div>
   </div>
 </div>
@@ -514,6 +516,8 @@
   let sort = { key: 'name', direction: 1 };
   let selected = null, trial = null, busy = false, light = null, lightShown = false, canInstall = false, canTrain = true;
   let optimizing = null, canOptimize = false, pedalBlock = false;   // pedalBlock: the Floor's firmware has NAM Pedal
+  let lite16Block = false;      // the Floor's firmware has NAM Lite 16 (it skips layers): a Light version plays there
+  let lite14Block = false;      // ... and NAM Lite 14: a Lighter version (14 layers) plays there
   let listenSource = null, blockModel = null, blockSlot = null;   // the guitar Hear on this PC plays; the bound block
   let listening = null;   // Optimize A/B on this PC: {id, which, running, playing, match, source, error}
   let leveling = null, canLevel = false, levelPage = false;
@@ -557,22 +561,27 @@
   const VERSION_INFO = {
     original: {name: 'Original', detail: 'The capture as it is. Plays in a NAM A2 Lite block.'},
     pedal: {name: 'Pedal', detail: 'A small model of the capture. Plays in a NAM Pedal block (pedal firmware).'},
-    light16: {name: 'Light', detail: 'The same NAM model with 16 of its 23 layers, in a NAM A2 Lite block. It saves DSP ' +
-              'once the Floor firmware skips the unused layers (measured on a Helix LT: about a fifth less than the full one).'},
+    light16: {name: 'Light', detail: 'The same NAM model with 16 of its 23 layers. Plays in a NAM Lite 16 block, which ' +
+              'needs a Floor firmware that skips the unused layers (measured on a Helix LT: about a fifth less than the full one).'},
+    light14: {name: 'Lighter', detail: 'The same NAM model with 14 of its 23 layers. Plays in a NAM Lite 14 block, which ' +
+              'needs a Floor firmware with that block (about a quarter less than the full one).'},
   };
   // DSP shares from the Floor's firmware profile: its declared costs in units of a DSP's 75 (nam_load, pedal_load;
   // 3250 -> 32.5), shown as the picker and the Floor show them: units / 75 * 100 (43%; 3600 -> 48%, the pedal's 7.5 ->
-  // 10%; floor_firmware.share). A Light version's is an estimate: the LT's 29-of-36 ratio applied to this NAM block.
-  let namLoad = 36, pedalLoad = 7.5;
+  // 10%; floor_firmware.share). A Light version's is the NAM Lite 16 block's (lite16_load) when the firmware has it,
+  // else an estimate: the LT's 29-of-36 ratio applied to this NAM block.
+  let namLoad = 36, pedalLoad = 7.5, lite16Load = 27.5, lite14Load = 25.5;
   const unitShare = units => Math.round(units / 75 * 100);
   const share = units => unitShare(units) + '% DSP';
   function versionMeta(key) {
-    return key === 'original' ? share(namLoad) : key === 'pedal' ? share(pedalLoad) :
+    if (key === 'light14') return lite14Block ? share(lite14Load) : '~' + unitShare(namLoad * 27.7 / 36) + '% DSP after a firmware update';
+    return key === 'original' ? share(namLoad) : key === 'pedal' ? share(pedalLoad) : lite16Block ? share(lite16Load) :
       '~' + unitShare(namLoad * 29 / 36) + '% DSP after a firmware update';
   }
   function notYet(key) {      // why the Floor cannot use this version ('' when it can)
     return key === 'pedal' && !pedalBlock ? 'Needs the pedal firmware' :
-      key === 'light16' ? 'Needs a firmware that skips layers' : '';
+      key === 'light16' && !lite16Block ? 'Needs a firmware that skips layers' :
+      key === 'light14' && !lite14Block ? 'Needs a firmware with the NAM Lite 14 block' : '';
   }
   function effectiveDefault(capture) {   // the default the Floor plays: a chosen version it cannot play is the original
     const key = capture?.defaultVersion || 'original';
@@ -582,6 +591,8 @@
     if (blockSlot == null || !capture) return null;
     // (a Pedal version is a payload of its own, in its own slot: versionSlots.pedal)
     if (blockModel === 'HD2_AmpNAMPedal') return (capture.versionSlots?.pedal || []).includes(blockSlot) ? 'pedal' : null;
+    if (blockModel === 'HD2_AmpNAMLite16') return (capture.versionSlots?.light16 || []).includes(blockSlot) ? 'light16' : null;
+    if (blockModel === 'HD2_AmpNAMLite14') return (capture.versionSlots?.light14 || []).includes(blockSlot) ? 'light14' : null;
     return (capture.irSlots || []).includes(blockSlot) ? 'original' : null;
   }
   function cell(className, ...content) {
@@ -616,13 +627,17 @@
     }
     const useCell = cell('vusecell');
     if (onBlock === key) useCell.append(cell('von', 'On the block'));
-    else if (key !== 'original' || (pedalBlock && capture.versions?.some(version => version.key === 'pedal'))) {
+    else if (key !== 'original' || capture.versions?.some(version => VERSION_INFO[version.key] && !notYet(version.key))) {
       const reason = notYet(key);
       const use = document.createElement('button');
       use.className = 'vuse'; use.dataset.key = key; use.textContent = 'Put on block';
       use.disabled = !!reason || q('#install').disabled;
       use.title = reason ? reason + '.' : key === 'pedal' ?
         'Put the Pedal version on the selected block (HX Edit changes it to a NAM Pedal block). The preset is not saved.' :
+        key === 'light16' ?
+        'Put the Light version on the selected block (HX Edit changes it to a NAM Lite 16 block). The preset is not saved.' :
+        key === 'light14' ?
+        'Put the Lighter version on the selected block (HX Edit changes it to a NAM Lite 14 block). The preset is not saved.' :
         'Put the original capture back on the selected block (as a NAM A2 Lite block). The preset is not saved.';
       useCell.title = use.title;
       useCell.append(use);
@@ -706,7 +721,7 @@
     q('#optimizeWork').hidden = !running;
     if (running) q('#optimizeBar').value = (optimizing.step || 0) / Math.max(1, optimizing.steps || 400);
     const info = q('#optimizeInfo');
-    info.textContent = running ? 'Making a ' + (optimizing.key === 'light16' ? 'Light' : 'Pedal') + ' version… step ' +
+    info.textContent = running ? 'Making a ' + (VERSION_INFO[optimizing.key]?.name || 'Pedal') + ' version… step ' +
       (optimizing.step || 0) + ' of ' + (optimizing.steps || 400) :
       optimizing?.error && optimizing.id === capture.id ? 'Could not make the version: ' + optimizing.error : '';
     info.hidden = !info.textContent;
@@ -722,8 +737,14 @@
     q('#choosePedalText').textContent = 'About 30 seconds. ' + share(pedalLoad).replace(' DSP', '') + ' of a DSP instead of ' +
       full + '. Very close for boosts and overdrives, not for fuzz. ' +
       (pedalBlock ? 'Plays in the NAM Pedal block on your Floor.' : 'Plays once the Floor has the pedal firmware.');
-    q('#chooseLightText').textContent = 'About 10 minutes. Works for any capture, fuzz and amps too. Saves nothing on the ' +
-      'Floor until a firmware update; then about ' + unitShare(namLoad * 29 / 36) + '% of a DSP instead of ' + full + '.';
+    q('#chooseLightText').textContent = 'About 10 minutes. Works for any capture, fuzz and amps too. ' + (lite16Block ?
+      share(lite16Load).replace(' DSP', '') + ' of a DSP instead of ' + full + '. Plays in the NAM Lite 16 block on your Floor.' :
+      'Saves nothing on the Floor until a firmware update; then about ' + unitShare(namLoad * 29 / 36) + '% of a DSP instead of ' + full + '.');
+    // (the Lighter one only where the Floor has the NAM Lite 14 block)
+    const lighter = capture.versions?.find(version => version.key === 'light14');
+    q('#chooseLighter').hidden = !lite14Block;
+    q('#chooseLighterText').textContent = 'About 10 minutes, like Light, with 2 layers fewer. ' +
+      share(lite14Load).replace(' DSP', '') + ' of a DSP instead of ' + full + '. Plays in the NAM Lite 14 block on your Floor.';
     q('#chooseTitle').textContent = 'Make a lighter version of “' + capture.name + '”. The original is kept.';
     q('#choosePedal').disabled = !pedalSuits;
     const span = (className, text) => { const s = document.createElement('span'); s.className = className; s.textContent = text; return s; };
@@ -735,13 +756,15 @@
       !light ? [span('badge suggested', 'Suggested')] : []));
     q('#chooseLightTag').replaceChildren(...(light ? made(light) :
       !pedalSuits || pedal?.quality === 'different' ? [span('badge suggested', 'Suggested')] : []));
+    q('#chooseLighterTag').replaceChildren(...(lighter ? made(lighter) : []));
     box.hidden = false;
     host?.postMessage('dialog:open');
     q(pedalSuits && !(pedal?.quality === 'different') ? '#choosePedal' : '#chooseLight').focus();
     return new Promise(resolve => {
       const done = answer => {
         box.hidden = true;
-        q('#choosePedal').onclick = q('#chooseLight').onclick = q('#chooseCancel').onclick = box.onkeydown = null;
+        q('#choosePedal').onclick = q('#chooseLight').onclick = q('#chooseLighter').onclick = q('#chooseCancel').onclick =
+          box.onkeydown = null;
         askCancel = null;
         host?.postMessage('dialog:closed');
         resolve(answer);
@@ -749,6 +772,7 @@
       askCancel = () => done(null);
       q('#choosePedal').onclick = () => done('pedal');
       q('#chooseLight').onclick = () => done('light16');
+      q('#chooseLighter').onclick = () => done('light14');
       q('#chooseCancel').onclick = () => done(null);
       box.onkeydown = event => { if (event.key === 'Escape') done(null); };
     });
@@ -1329,7 +1353,7 @@
     if (button.classList.contains('vhear')) {
       if (button.getAttribute('aria-pressed') === 'true') host?.postMessage('listenStop');
       else host?.postMessage('listen:' + id + ':' + key);
-    } else if (button.classList.contains('vuse') && pedalBlock) host?.postMessage('useVersion:' + id + ':' + key);
+    } else if (button.classList.contains('vuse') && (pedalBlock || lite16Block || lite14Block)) host?.postMessage('useVersion:' + id + ':' + key);
     else if (button.classList.contains('vdelete')) {
       const name = VERSION_INFO[key]?.name || 'this';
       if (await ask('Delete the ' + name + ' version from this PC? The original capture stays, and you can make it again.',
@@ -1802,6 +1826,8 @@
     canTrain = data.can_train !== false;
     canOptimize = data.can_optimize === true;
     pedalBlock = data.pedal_block === true;
+    lite16Block = data.lite16_block === true;
+    lite14Block = data.lite14_block === true;
     canLevel = data.can_level === true;
     leveling = data.level || null;
     levelPage = data.levelPage === true;
@@ -1813,6 +1839,8 @@
     blockModel = data.block_model || null;
     if (typeof data.nam_load === 'number') namLoad = data.nam_load;
     if (typeof data.pedal_load === 'number') pedalLoad = data.pedal_load;
+    if (typeof data.lite16_load === 'number') lite16Load = data.lite16_load;
+    if (typeof data.lite14_load === 'number') lite14Load = data.lite14_load;
     blockSlot = Number.isInteger(data.block_slot) ? data.block_slot : null;
     q('#status').textContent = q('#status').title = data.text || '';
     q('#target').textContent = data.target || '';

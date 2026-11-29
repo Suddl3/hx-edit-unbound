@@ -85,7 +85,7 @@ LEVEL_COMMANDS = ('levelOpen', 'levelScan', 'levelApply', 'levelUndo', 'levelGui
 # ... and the NAM library's Floor actions (stage 5 part 2), the library page's own: load / use a capture on the NAM block
 # selected in HX Edit, preview one in User IR 128 there (end: put the block back), replace a taken slot.
 SESSION_PAGES = ('level', 'library')
-VERSION_KEYS = ('original', 'pedal', 'light16')         # nam_library.VERSIONS and the original
+VERSION_KEYS = ('original', 'pedal', 'light16', 'light14')   # nam_library.VERSIONS and the original
 LIGHT_LAYERS = ('23', '20', '16', '14')                  # the older trainer's choices (library_card.html #layers)
 LIGHT_QUALITIES = ('quick', 'standard', 'deep')
 CAPTURE_ID = re.compile(r'[0-9a-f]{64}')
