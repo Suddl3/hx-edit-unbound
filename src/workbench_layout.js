@@ -646,10 +646,17 @@ function workbenchSlotUsers(usage, slot, loaded) {
 // holds the ones the player keeps there): slots, the slots holding it; presets, how many presets this editor has seen
 // use one of them (usage, as workbenchSlotUsers), the loaded one counted when its blocks use one (here: their slots);
 // removable, on the Floor and no preset known to use it (Remove from Floor). Only presets opened here are known.
+// The loaded preset's own record (usage): the slots its blocks play and, while it is unsaved after a change of capture,
+// the slots it saved, which a Don't save goes back to (nam_view's version round; live check 2026-11-30 18:11: slot 127
+// read "no presets" with Remove from Floor while 032 played a Light version unsaved). null: not read.
+function workbenchLoadedUse(usage, loaded) {
+  return (loaded && (Array.isArray(usage) ? usage : []).find(u => u && Array.isArray(u.slots) && u.setlist === loaded.setlist &&
+    u.preset === loaded.number)) || null;
+}
 function workbenchVersionPlace(slots, usage, loaded, here) {
   const where = [...new Set((Array.isArray(slots) ? slots : []).filter(s => Number.isInteger(s) && s >= 1 && s <= 127))].sort((a, b) => a - b);
   if (!where.length) return {slots: [], presets: 0, removable: false, text: 'Only on this PC'};
-  const seen = new Set(), blocks = new Set(Array.isArray(here) ? here : []);
+  const seen = new Set(), blocks = new Set([...(Array.isArray(here) ? here : []), ...(workbenchLoadedUse(usage, loaded)?.slots || [])]);
   for (const slot of where) for (const u of workbenchSlotUsers(usage, slot, loaded)) seen.add(u.setlist + ':' + u.preset);
   const presets = seen.size + (where.some(slot => blocks.has(slot)) ? 1 : 0);
   return {slots: where, presets, removable: presets === 0,
@@ -686,6 +693,6 @@ if (typeof module !== 'undefined' && module.exports) {
                      WORKBENCH_LAYOUTS, workbenchLayoutOf, workbenchSizes, WORKBENCH_SIDE_FIRST, workbenchSwitch, workbenchPlaces, WORKBENCH_NAME_LIMITS, workbenchNameTyped, workbenchNameDone,
                      workbenchPendingNamed, workbenchPendingHere, WORKBENCH_LOAD_SETTLE_MS, workbenchSettledMark, WORKBENCH_PREVIEW_END_MS, workbenchPreviewMark, workbenchPreviewOn, WORKBENCH_PREVIEW_END_WAIT_MS, WORKBENCH_PREVIEW_STEP_MS, workbenchSaveHold, WORKBENCH_BACK_MS,
 
- WORKBENCH_BACK_TRIES, workbenchBackAsk, workbenchSetlistName, workbenchSetlistCount, workbenchSlotRows, workbenchFreeRanges, workbenchSlotUsers, workbenchVersionPlace, workbenchUnusedVersions, workbenchStatusOwner, workbenchStatusFor,
+ WORKBENCH_BACK_TRIES, workbenchBackAsk, workbenchSetlistName, workbenchSetlistCount, workbenchSlotRows, workbenchFreeRanges, workbenchSlotUsers, workbenchLoadedUse, workbenchVersionPlace, workbenchUnusedVersions, workbenchStatusOwner, workbenchStatusFor,
                      workbenchLevelKey, workbenchLevelTarget, workbenchLevelPlan, workbenchLevelChanges, workbenchLibraryWords, workbenchFirmwareNote };
 }

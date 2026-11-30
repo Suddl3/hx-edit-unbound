@@ -239,10 +239,15 @@ const currentPresetHeader=()=>current;
 const presetUses=new Map([['3:12',{setlist:3,preset:12,name:"Bass Pre",slots:[9,24]}],
   ['3:30',{setlist:3,preset:30,name:'New Preset',slots:[24]}],['1:4',{setlist:1,preset:4,name:'Live',slots:[24]}],
   ['3:7',{setlist:3,preset:7,name:'Odd',slots:null}]]);
+let versionRound={key:'3:30',saved:[24],live:[24]};
 ''' + using + r'''
 assert.deepEqual(presetsUsing([24]),['004 Live (another setlist)',"012 Bass Pre"]);   // not the loaded one
 assert.deepEqual(presetsUsing([24],false),['004 Live (another setlist)',"012 Bass Pre",'030 New Preset']);
 assert.deepEqual(presetsUsing([5]),[]);
+// the loaded preset unsaved, a version on its block instead of slot 24: it still uses 24 as saved (version slots)
+versionRound={key:'3:30',saved:[24],live:[29]};
+assert.deepEqual(presetsUsing([24]),['004 Live (another setlist)',"012 Bass Pre",'030 New Preset (as saved)']);
+assert.deepEqual(presetsUsing([29]),[]);
 '''
         run = subprocess.run(['node'], input=code, capture_output=True, text=True, encoding='utf-8', timeout=15)
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)

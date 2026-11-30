@@ -4794,9 +4794,12 @@ function slotFacts() {
   const loaded = state.preset ? {setlist: setlistOf(), number: state.preset.number} : null;
   // (a slot holding a Pedal, Light or Lighter version of a library capture: state.versionCaptures, row.version)
   const versions = new Map((state.versionCaptures || []).filter(v => v && Number.isInteger(v.slot)).map(v => [v.slot, v]));
+  // (the loaded preset unsaved still uses, as saved, the slots it saved: workbenchLoadedUse)
+  const mine = workbenchLoadedUse(usage, loaded);
   for (const row of rows) {
     row.users = workbenchSlotUsers(usage, row.slot, loaded);
     row.here = here.has(row.slot);
+    if (mine && !row.here && mine.slots.includes(row.slot)) row.users.push({setlist: mine.setlist, preset: mine.preset, name: mine.name + ' (as saved)'});
     const version = row.kind === 'capture' ? versions.get(row.slot) : null, all = (lib && lib.rows) || [];
     row.libRow = row.kind !== 'capture' ? null : version ? all.find(r => r.id === version.id) || null : all.find(r => (r.irSlots || []).includes(row.slot)) || null;
     row.version = version ? String(version.version) : row.libRow ? 'original' : null;

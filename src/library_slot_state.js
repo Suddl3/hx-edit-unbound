@@ -91,6 +91,8 @@ function connectNativeExportLibrary(config,namView,env) {
       requestVerification:options=>automatic.requestVerification(options),
       resumeRequestedVerification:options=>automatic.resumeRequestedVerification(options),
       setSessionActive:value=>automatic.setSessionActive(value),
+      // A requested pass is waiting or reading (the version round asks again only when none is).
+      checking:()=>{const s=automatic.inspect();return s.requested||!!s.pending;},
       slotsChanged:slots=>observer.slotsChanged(slots)
     });
   }

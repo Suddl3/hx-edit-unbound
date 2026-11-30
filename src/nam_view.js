@@ -1826,11 +1826,15 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
     // An empty preset uses no slot; a shape presetIrSlots does not read is unknown (null).
     const slots = preset?.slots instanceof Set ? [...preset.slots].filter(slot => slot >= 1 && slot <= 127).sort((a, b) => a - b) : null;
     const key = header.setlist + ':' + header.preset, previous = presetUses.get(key);
-    const entry = {setlist: header.setlist, preset: header.preset, name: header.name, slots};
+    // (the loaded preset unsaved still holds, as saved, the slots of its round: a version put on its block does not make
+    // the slot it played look unused; live check 2026-11-30 18:11, "slot 127 · no presets" with Remove from Floor)
+    const asSaved = slots !== null && versionRound && versionRound.key === key ? versionRound.saved : [];
+    const entry = {setlist: header.setlist, preset: header.preset, name: header.name,
+                   slots: slots === null ? null : [...new Set([...slots, ...asSaved])].sort((a, b) => a - b)};
     presetUses.set(key, entry);
     if (!previous || JSON.stringify(previous) !== JSON.stringify(entry))
       send({type: 'presetUsage', ...entry, reason: slots === null ? String(preset?.reason || 'unknown') : ''});
-    if (slots !== null) noteRound(key, slots);
+    if (slots !== null) { noteRound(key, slots); versionRound.live = slots; }
   }
 
   // --- Version slots at save time (versionRoundPlan): the loaded preset's round ---
@@ -1869,7 +1873,12 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
     }
     const key = header.setlist + ':' + header.preset, slots = [...preset.slots].filter(slot => slot >= 1 && slot <= 127).sort((a, b) => a - b);
     const ended = versionRound;
-    versionRound = {key, saved: slots, filled: new Map(), since: Date.now()};
+    versionRound = {key, saved: slots, live: slots, filled: new Map(), since: Date.now()};
+    const entry = presetUses.get(key);
+    if (entry && JSON.stringify(entry.slots) !== JSON.stringify(slots)) {
+      presetUses.set(key, {...entry, slots: [...slots]});
+      send({type: 'presetUsage', ...entry, slots: [...slots], reason: ''});
+    }
     // (saved somewhere else, or a load came first: the old preset keeps its slots, and nothing is cleared)
     if (!ended || ended.key !== key) { if (ended) restoreSaved(ended); return; }
     roundWork = {kind: 'save', saved: ended.saved, filled: [...ended.filled], now: slots, until: Date.now() + 20000, next: 0, asked: false};
@@ -1886,9 +1895,12 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
       roundWork = null; send({type: 'versionRound', stage: 'busy', kind: work.kind}); return;
     }
     const slots = [...new Set([...work.saved, ...work.filled.map(([slot]) => slot), ...work.now])].filter(s => s >= 1 && s <= 127);
+    // Asked again (at most every 2 s) whenever no slot check is under way: a preset load resets the check and drops a
+    // request made just before it (live check 2026-11-30 18:12, slot 29 kept as "checking" after a discard).
+    const ask = !work.asked || (Date.now() >= work.askAt && discoveryControls?.checking?.() === false);
     const holders = {};
-    for (const slot of slots) holders[slot] = api.slotHolder(slot, !work.asked);
-    work.asked = true;
+    for (const slot of slots) holders[slot] = api.slotHolder(slot, ask);
+    if (ask) { work.asked = true; work.askAt = Date.now() + 2000; }
     const users = {};
     let plan = versionRoundPlan({...work, holders, users});
     if (plan.keep.some(k => k.why === 'checking') && !late) return;   // (read back first)
@@ -1916,12 +1928,19 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
     let current = header === undefined ? null : header;   // (header: the loaded preset's, when the caller has it)
     if (header === undefined) try { current = currentPresetHeader(); } catch (_) { current = null; }
     const users = [];
+    const here = current ? current.setlist + ':' + current.preset : null;
     for (const [key, entry] of presetUses) {
-      if (skipCurrent && current && key === current.setlist + ':' + current.preset) continue;
+      if (skipCurrent && key === here) {
+        // (the loaded preset as saved, while a version plays on its block unsaved: what a Don't save goes back to)
+        if (versionRound && versionRound.key === key &&
+            versionRound.saved.some(slot => slots.includes(slot) && !(versionRound.live || []).includes(slot)))
+          users.push({...entry, asSaved: true});
+        continue;
+      }
       if (Array.isArray(entry.slots) && entry.slots.some(slot => slots.includes(slot))) users.push(entry);
     }
     users.sort((a, b) => a.setlist - b.setlist || a.preset - b.preset);
-    return users.map(entry => presetLabel(entry, current ? current.setlist : null));
+    return users.map(entry => presetLabel(entry, current ? current.setlist : null) + (entry.asSaved ? ' (as saved)' : ''));
   }
   function favoritesNote(slots) {
     let count = 0;
@@ -2581,7 +2600,8 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
       const capture = payloadMetadata[content || shown];
       if (!capture || typeof capture.id !== 'string') return null;
       const checked = !!content && !slotLedger.isRecalled(slot);
-      if (!checked && ask && slotLedger.isRecalled(slot)) discoveryControls?.requestVerification({allowWhileBrowsing:true, slots:[slot]});
+      // (any slot not read back on this connection, remembered or only shown: right after a preset load it is neither)
+      if (!checked && ask) discoveryControls?.requestVerification({allowWhileBrowsing:true, slots:[slot]});
       return {id: capture.id, version: capture.version ? String(capture.version) : null, checked};
     },
     // Who else uses a slot, for a swap in place or a Remove from Floor: {state: 'known', presets: [labels], favorites: n,

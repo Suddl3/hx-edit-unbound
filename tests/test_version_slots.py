@@ -275,14 +275,32 @@ class VersionPlaceTests(unittest.TestCase):
                     f'{{setlist: 2, number: 31}}, {json.dumps(list(here))})));')
 
     def test_the_workbench_lines(self):
-        self.assertEqual(self.place([11]), {'slots': [11], 'presets': 3, 'removable': False, 'text': 'On the Floor: slot 11 · 3 presets'})
+        # (the loaded preset, 031, counts by its blocks and by its own record: what it saved, while it is unsaved)
+        self.assertEqual(self.place([11]), {'slots': [11], 'presets': 4, 'removable': False, 'text': 'On the Floor: slot 11 · 4 presets'})
         self.assertEqual(self.place([11], here=[11])['text'], 'On the Floor: slot 11 · 4 presets')   # the loaded preset's blocks
+        self.assertEqual(self.place([4], here=[4])['text'], 'On the Floor: slot 4 · 2 presets')
         self.assertEqual(self.place([34])['text'], 'On the Floor: slot 34 · 1 preset')
         self.assertEqual(self.place([60]), {'slots': [60], 'presets': 0, 'removable': True, 'text': 'On the Floor: slot 60 · no presets'})
         self.assertEqual(self.place([60], here=[60])['removable'], False)
-        self.assertEqual(self.place([34, 11])['text'], 'On the Floor: slots 11, 34 · 3 presets')
+        self.assertEqual(self.place([34, 11])['text'], 'On the Floor: slots 11, 34 · 4 presets')
         for nothing in ([], None, [128]):
             self.assertEqual(self.place(nothing), {'slots': [], 'presets': 0, 'removable': False, 'text': 'Only on this PC'})
+
+    def test_the_loaded_preset_as_saved(self):
+        # live 2026-11-30 18:11: 032 saved with the original in 127, Light put on its block unsaved (slot 29): its record
+        # (nam_view) holds both, so 127 is not "no presets" and offers no Remove from Floor
+        layout = (SRC / 'workbench_layout.js').as_posix()
+        usage = [{'setlist': 3, 'preset': 32, 'name': 'New Preset', 'slots': [29, 127]}]
+        found = node(f'const L = require({json.dumps(layout)});'
+                     f'const u = {json.dumps(usage)}, loaded = {{setlist: 3, number: 32}};'
+                     'console.log(JSON.stringify([L.workbenchVersionPlace([127], u, loaded, [29]), L.workbenchVersionPlace([29], u, loaded, [29]),'
+                     ' L.workbenchVersionPlace([127], u, {setlist: 3, number: 31}, []), L.workbenchLoadedUse(u, null)]));')
+        self.assertEqual(found[0], {'slots': [127], 'presets': 1, 'removable': False, 'text': 'On the Floor: slot 127 · 1 preset'})
+        self.assertEqual(found[1]['text'], 'On the Floor: slot 29 · 1 preset')
+        self.assertEqual(found[2]['text'], 'On the Floor: slot 127 · 1 preset')      # 032 not loaded: an opened preset
+        self.assertIsNone(found[3])
+        page = text('workbench.html')
+        self.assertIn("if (mine && !row.here && mine.slots.includes(row.slot)) row.users.push({setlist: mine.setlist, preset: mine.preset, name: mine.name + ' (as saved)'});", page)
 
     def test_the_library_card_lines(self):
         page = text('library_card.html')
@@ -357,7 +375,7 @@ class NativeSideTests(unittest.TestCase):
         view = text('nam_view.js')
         self.assertIn("if (event === 'EditBuffer_PresetSavedToDevice') {", view)
         self.assertIn('roundSaveTimer = setTimeout(() => roundSaveRead(), 600);', view)
-        self.assertIn('if (slots !== null) noteRound(key, slots);', view)
+        self.assertIn('if (slots !== null) { noteRound(key, slots); versionRound.live = slots; }', view)
         start = view.index('  function noteRound(key, slots) {')
         note = view[start:view.index('\n  }', start)]
         self.assertIn('if (versionRound && versionRound.key === key) return;', note)          # an edit: the round goes on
@@ -399,6 +417,31 @@ class NativeSideTests(unittest.TestCase):
         self.assertIn('presets: presetsUsing([slot], true, header)', body)
         self.assertIn("!Array.isArray(entry.slots)) return {state: 'unknown', reason: 'unread-preset'", body)
         self.assertIn("if (!raw?.tree) return {state: 'unknown'", body)
+
+
+    def test_the_round_reads_its_slots_back_after_a_preset_load(self):
+        # live 2026-11-30 18:12: a load resets the slot check and dropped the one request; slot 29 stayed "checking"
+        view = text('nam_view.js')
+        self.assertIn('const ask = !work.asked || (Date.now() >= work.askAt && discoveryControls?.checking?.() === false);', view)
+        self.assertIn('if (ask) { work.asked = true; work.askAt = Date.now() + 2000; }', view)
+        self.assertIn('if (!checked && ask) discoveryControls?.requestVerification({allowWhileBrowsing:true, slots:[slot]});', view)
+        state = text('library_slot_state.js')
+        self.assertIn('checking:()=>{const s=automatic.inspect();return s.requested||!!s.pending;},', state)
+
+    def test_the_loaded_preset_keeps_its_saved_slots_while_unsaved(self):
+        # live 2026-11-30 18:11: with Light on 032's block, slot 127 (what 032 saved) read "no presets", Remove from Floor
+        view = text('nam_view.js')
+        self.assertIn('const asSaved = slots !== null && versionRound && versionRound.key === key ? versionRound.saved : [];', view)
+        self.assertIn('slots: slots === null ? null : [...new Set([...slots, ...asSaved])].sort((a, b) => a - b)};', view)
+        self.assertIn('if (slots !== null) { noteRound(key, slots); versionRound.live = slots; }', view)
+        start = view.index('  function presetsUsing(slots, skipCurrent = true, header = undefined) {')
+        body = view[start:view.index('\n  }', start)]
+        self.assertIn("versionRound.saved.some(slot => slots.includes(slot) && !(versionRound.live || []).includes(slot))", body)
+        self.assertIn("(entry.asSaved ? ' (as saved)' : '')", body)
+        start = view.index('  function roundSaveRead(tries = 0) {')
+        save = view[start:view.index('\n  }', start)]
+        self.assertIn('versionRound = {key, saved: slots, live: slots, filled: new Map(), since: Date.now()};', save)
+        self.assertIn("send({type: 'presetUsage', ...entry, slots: [...slots], reason: ''});", save)
 
 
 if __name__ == '__main__':
