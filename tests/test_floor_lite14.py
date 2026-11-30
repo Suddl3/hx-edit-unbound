@@ -191,7 +191,7 @@ class UseLighterVersionTests(unittest.TestCase):
         library.export.return_value = 'source.nam'
         with tempfile.TemporaryDirectory() as folder:
             p.workspace = folder
-            with patch('tone_preview.Thread'), patch('nam_light.LightJob') as job:
+            with patch('tone_preview.Thread'), patch('nam_light.LightJob') as job, patch('nam_tools.view', return_value={'ready': True, 'scripts': True, 'python': 'ready', 'removable': False}):
                 p.browse(b, 5, 't3k_pub_test')
         self.assertEqual(job.call_args.args[3], 14)
         self.assertTrue(any('Making a Lighter version' in x.get('text', '') for x in b.sent))

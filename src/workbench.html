@@ -4129,6 +4129,7 @@ function levelSessionMessage(kind, data) {
     levelSession = 'open'; leveling = data.level || leveling; levelText = workbenchStatusFor(statusOwner, 'level'); levelBusy = !!data.busy;
     floorStatus = {...data, text: workbenchStatusFor(statusOwner, 'library')};
     shownLevels = ''; drawLevels(); shownLib = ''; drawLibrary();
+    offerTools(floorStatus.tools);
   } else if (kind === 'closed') {
     const was = levelSession;
     levelSession = ''; leveling = null; floorStatus = null; sessionPage = ''; statusOwner = null;
@@ -4614,10 +4615,10 @@ function libVersions(row) {
   // making a lighter version: Pedal or Light (Optimize), or the older trainer (layers, training time)
   const opt = fs.optimize && fs.optimize.id === row.id ? fs.optimize : fs.optimize && fs.optimize.running ? fs.optimize : null;
   const light = fs.light && (fs.light.running || fs.light.id === row.id) ? fs.light : null;
-  const make = el('div', 'btnrow');
+  const make = el('div', 'btnrow'), tools = fs.tools || null;
   if (fs.can_optimize && row.canTrain !== false) {
-    const b = el('button', 'btn sm', '\uff0b Make a lighter version\u2026'); b.disabled = busy || !!(opt && opt.running) || !!(light && light.running);
-    b.onclick = () => chooseLighter(row, {namLoad, pedalLoad, pedalBlock, lite16Load, lite16Block, lite14Load, lite14Block});
+    const b = el('button', 'btn sm', '\uff0b Make a lighter version\u2026'); b.disabled = busy || !!(opt && opt.running) || !!(light && light.running) || !!(tools && tools.running);
+    b.onclick = () => chooseLighter(row, {namLoad, pedalLoad, pedalBlock, lite16Load, lite16Block, lite14Load, lite14Block, tools});
     make.append(b);
   }
   if (fs.can_train && row.canTrain !== false) {
@@ -4627,6 +4628,11 @@ function libVersions(row) {
     make.append(b);
   }
   if (row.canTrain === false) box.append(el('span', 'note2', 'This kept capture is a converted WAV: its original .nam file is needed to make a lighter version.'));
+  // (the training tools downloading: the first Make a lighter version or Hear asked for them)
+  if (tools && tools.running) {
+    const line = el('div', 'btnrow'), cancel = el('button', 'btn sm', 'Cancel'); cancel.onclick = () => ask('levels', {do: 'toolsCancel'});
+    line.append(el('span', 'note2', 'Training tools: ' + (tools.text || 'downloading') + '\u2026'), cancel); box.append(line);
+  } else if (tools && tools.error && !tools.cancelled && !String(fs.text || '').includes(tools.error)) box.append(el('span', 'note2', tools.error));
   if (make.childElementCount) box.append(make);
   if (opt && opt.running) {
     const line = el('div', 'btnrow'), cancel = el('button', 'btn sm', 'Cancel'); cancel.onclick = () => ask('levels', {do: 'optimizeCancel'});
@@ -4645,7 +4651,7 @@ function libVersions(row) {
   return box;
 }
 // "Make a lighter version": Pedal (about 30 s, pedals only) or Light (about 10 min, any capture)
-function chooseLighter(row, {namLoad, pedalLoad, pedalBlock, lite16Load = 27.5, lite16Block = false, lite14Load = 25.5, lite14Block = false}) {
+function chooseLighter(row, {namLoad, pedalLoad, pedalBlock, lite16Load = 27.5, lite16Block = false, lite14Load = 25.5, lite14Block = false, tools = null}) {
   const shade = el('div', 'modal'), box = el('div'), close = () => shade.remove();
   const pedalSuits = row.gear === 'pedal', full = unitShare(namLoad) + '%';
   const option = (key, title, words, enabled) => {
@@ -4656,7 +4662,14 @@ function chooseLighter(row, {namLoad, pedalLoad, pedalBlock, lite16Load = 27.5, 
     return b;
   };
   const cancel = el('button', 'btn', 'Cancel'); cancel.onclick = close;
-  const row2 = el('div', 'btnrow'); row2.style.justifyContent = 'flex-end'; row2.append(cancel);
+  const row2 = el('div', 'btnrow'); row2.style.justifyContent = 'flex-end';
+  if (tools && tools.ready && tools.removable) {       // (the training tools: 1.4 GB, downloaded on first use)
+    const remove = el('button', 'linkish', 'Remove the training tools (1.4 GB)'); remove.style.marginRight = 'auto';
+    remove.title = 'Frees the space. Making a lighter version or Hear downloads them again.';
+    remove.onclick = () => { close(); ask('levels', {do: 'toolsRemove'}); };
+    row2.append(remove);
+  }
+  row2.append(cancel);
   box.append(el('p', '', 'Make a lighter version of \u201c' + row.name + '\u201d. The original is kept.'),
     option('pedal', 'Pedal version', (pedalSuits ? '' : 'Pedal captures only. ') + 'About 30 seconds. ' + share1(pedalLoad) + ' instead of ' + full + '. Very close for boosts and overdrives, not for fuzz. ' + (pedalBlock ? 'Plays in the NAM Pedal block on your Floor.' : 'Plays once the Floor has the pedal firmware.'), pedalSuits),
     option('light16', 'Light version', 'About 10 minutes. Works for any capture. ' + (lite16Block ? share1(lite16Load) + ' instead of ' + full + '. Plays in the NAM Lite 16 block on your Floor.' : 'Saves nothing on the Floor until a firmware update; then about ' + share1(namLoad * 29 / 36) + ' instead of ' + full + '.'), true),
@@ -4664,6 +4677,23 @@ function chooseLighter(row, {namLoad, pedalLoad, pedalBlock, lite16Load = 27.5, 
     ...(lite14Block ? [option('light14', 'Lighter version', 'About 10 minutes, like Light, with 2 layers fewer. ' + share1(lite14Load) + ' instead of ' + full + '. Plays in the NAM Lite 14 block on your Floor.', true)] : []),
     row2);
   shade.append(box); shade.onclick = e => { if (e.target === shade) close(); };
+  document.body.append(shade);
+}
+// The training tools: the first Make a lighter version or Hear without them asks to download them (once per ask)
+const TOOLS_DOWNLOAD = 'about 300 MB';
+let toolsAsked = 0;
+function offerTools(tools) {
+  const offer = tools && tools.ask;
+  if (!offer || offer.n === toolsAsked) return;
+  toolsAsked = offer.n;
+  const what = offer.do, shade = el('div', 'modal'), box = el('div'), close = () => shade.remove();
+  const go = el('button', 'btn pri', 'Download'), no = el('button', 'btn', 'Not now');
+  go.style.setProperty('--c', '176 112 224');
+  go.onclick = () => { close(); ask('levels', {do: 'toolsDownload'}); };
+  no.onclick = () => { close(); ask('levels', {do: 'toolsDismiss'}); };
+  const buttons = el('div', 'btnrow'); buttons.style.justifyContent = 'flex-end'; buttons.append(no, go);
+  box.append(el('p', '', 'Making lighter versions and hearing them needs the training tools: a one-time download of ' + TOOLS_DOWNLOAD + ' (about 1.4 GB on this PC once installed). It takes a few minutes, then ' + (what === 'listen' ? 'Hear' : 'the version you chose') + ' starts by itself. The tools are PyTorch and Neural Amp Modeler, with helper scripts from helix-lt-nam, and they stay for every capture.'), buttons);
+  shade.append(box); shade.onclick = e => { if (e.target === shade) no.onclick(); };
   document.body.append(shade);
 }
 // The older trainer: how many of the capture's layers to keep, and how long it trains
@@ -4930,7 +4960,7 @@ function drawLibrary() {
   const key = JSON.stringify([lib, libWhere, libGear, libInstrument, libQuery, libSort, libLayout, libSelected, (state.captures || []).length, (state.irs || []).length,
                               floorStatus && [floorStatus.text, floorStatus.busy, floorStatus.can_install, floorStatus.can_audition, floorStatus.trial, floorStatus.replace, floorStatus.navigation,
                                               floorStatus.light, floorStatus.optimize, floorStatus.listen, floorStatus.listen_source, floorStatus.can_train, floorStatus.can_optimize, floorStatus.pedal_block, floorStatus.lite16_block, floorStatus.lite14_block,
-                                              floorStatus.block_model, floorStatus.block_slot], levelSession]);
+                                              floorStatus.block_model, floorStatus.block_slot, floorStatus.tools], levelSession]);
   if (key === shownLib && body.querySelector('.lib2')) return;
   shownLib = key;
   // the frame is made once: the search box keeps its caret

@@ -104,7 +104,8 @@ def checked_floor(value, entries):
     if do == 'replace':
         return f'replace:{argument}' if isinstance(argument, int) and not isinstance(argument, bool) and 1 <= argument <= 128 else None
     # its versions (stage 5 part 3): the library page's own commands, for a capture of the library
-    if do in ('listenStop', 'optimizeCancel', 'lightCancel'):
+    if do in ('listenStop', 'optimizeCancel', 'lightCancel', 'toolsDownload', 'toolsCancel', 'toolsDismiss',
+              'toolsRemove'):
         return do
     key, capture = value.get('key'), argument
     if not (isinstance(capture, str) and CAPTURE_ID.fullmatch(capture) and capture in entries):

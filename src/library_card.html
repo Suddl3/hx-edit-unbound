@@ -520,6 +520,8 @@
   let lite14Block = false;      // ... and NAM Lite 14: a Lighter version (14 layers) plays there
   let listenSource = null, blockModel = null, blockSlot = null;   // the guitar Hear on this PC plays; the bound block
   let listening = null;   // Optimize A/B on this PC: {id, which, running, playing, match, source, error}
+  let tools = null, toolsAsked = 0;   // the training tools (nam_tools): an offer to download them, or the download
+  const TOOLS_DOWNLOAD = 'about 300 MB';
   let leveling = null, canLevel = false, levelPage = false;
   let look = null, lookPage = false, lookShown = '';   // the Floor look page (HX Unbound menu)
   const lighter = q('#lighter'), lightPanel = q('#light');
@@ -718,10 +720,12 @@
     q('#listenMatch').textContent = rendering ? 'Rendering your ' + (mine.source || 'guitar') + ' recording through the original and the ' +
       (mine.label || 'version') + '…' : mine?.error ? mine.error : '';
     q('#listenMatch').hidden = !q('#listenMatch').textContent;
-    q('#optimizeWork').hidden = !running;
-    if (running) q('#optimizeBar').value = (optimizing.step || 0) / Math.max(1, optimizing.steps || 400);
+    const fetching = !!tools?.running;   // (the training tools downloading: the same bar and Cancel)
+    q('#optimizeWork').hidden = !running && !fetching;
+    if (fetching) q('#optimizeBar').value = (tools.step || 0) / Math.max(1, tools.steps || 1);
+    else if (running) q('#optimizeBar').value = (optimizing.step || 0) / Math.max(1, optimizing.steps || 400);
     const info = q('#optimizeInfo');
-    info.textContent = running ? 'Making a ' + (VERSION_INFO[optimizing.key]?.name || 'Pedal') + ' version… step ' +
+    info.textContent = fetching ? 'Training tools: ' + (tools.text || 'downloading') + '…' : running ? 'Making a ' + (VERSION_INFO[optimizing.key]?.name || 'Pedal') + ' version… step ' +
       (optimizing.step || 0) + ' of ' + (optimizing.steps || 400) :
       optimizing?.error && optimizing.id === capture.id ? 'Could not make the version: ' + optimizing.error : '';
     info.hidden = !info.textContent;
@@ -1336,7 +1340,11 @@
     const kind = await chooseVersion(capture);
     if (kind && capture.id === selected) host?.postMessage('optimize:' + capture.id + ':' + kind);
   };
-  q('#optimizeCancel').onclick = () => host?.postMessage('optimizeCancel');
+  q('#optimizeCancel').onclick = () => host?.postMessage(tools?.running ? 'toolsCancel' : 'optimizeCancel');
+  async function offerTools(offer) {
+    const what = offer.do;
+    host?.postMessage(await ask('Making lighter versions and hearing them needs the training tools: a one-time download of ' + TOOLS_DOWNLOAD + ' (about 1.4 GB on this PC once installed). It takes a few minutes, then ' + (what === 'listen' ? 'Hear' : 'the version you chose') + ' starts by itself. The tools are PyTorch and Neural Amp Modeler, with helper scripts from helix-lt-nam, and they stay for every capture.', 'Download') ? 'toolsDownload' : 'toolsDismiss');
+  }
   q('#listenRecord').onclick = () => host?.postMessage('levelOpen');   // record once there; Hear then uses it
   q('#versionRows').addEventListener('change', event => {
     const pick = event.target.closest('input.vdefault'), capture = rows.find(row => row.id === selected);
@@ -1835,6 +1843,8 @@
     look = data.look || null;
     optimizing = data.optimize || null;
     listening = data.listen || null;
+    tools = data.tools || null;
+    if (tools?.ask && tools.ask.n !== toolsAsked) { toolsAsked = tools.ask.n; offerTools(tools.ask); }
     listenSource = typeof data.listen_source === 'string' ? data.listen_source : null;
     blockModel = data.block_model || null;
     if (typeof data.nam_load === 'number') namLoad = data.nam_load;

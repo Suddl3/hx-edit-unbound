@@ -700,6 +700,7 @@ class LevelsTests(unittest.TestCase):
         asked = set(__import__('re').findall(r"ask\('levels', \{do: '([a-zA-Z]+)'", page))
         self.assertEqual(asked, {'open', 'close', 'levelScan', 'levelApply', 'levelUndo', 'levelGuitar', 'levelGuitarRemove', 'levelCancel', 'replace',
                                  'listenStop', 'optimizeCancel', 'lightCancel', 'optimize', 'light',
+                                 'toolsDownload', 'toolsDismiss', 'toolsCancel', 'toolsRemove',
                                  'end'})    # (a Save while the library's preview plays ends it first: Batch 3, 13:09)
 
         # the NAM library's Floor actions go through the same session (stage 5 part 2)

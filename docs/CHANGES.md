@@ -1,5 +1,9 @@
 # What's new
 
+## November 29: v0.7.7
+
+- **Make lighter versions yourself**: **Make a lighter version** (Pedal, Light, Lighter) and **Hear** are now in every install. The first time you use either, the editor asks to download the training tools once: about 300 MB, 1.4 GB on this PC, a few minutes. Then the version you chose starts by itself. Progress shows in the versions panel with Cancel, and **Remove the training tools** in the Make a lighter version window frees the space. Light and Lighter versions play on the NAM Lite 16 and Lite 14 blocks of HX Unbound Floor firmware that has them (#29).
+
 ## November 29: v0.7.6
 
 - **NAM Lite 16 and NAM Lite 14 blocks**: on HX Unbound Floor firmware that has them, the editor reads both blocks and their costs from the Floor (37% and 34% of a DSP, against 43% for a full NAM block) and lists them with the other NAM blocks. **Put on block** for a capture's Light (16 layers) or Lighter (14 layers) version switches the selected NAM block to the matching Lite block and loads it in one press. A full capture is never put on a Lite block, because it would play silence. The costs were measured on a Floor. Making Light and Lighter versions is still in experiment builds only.
