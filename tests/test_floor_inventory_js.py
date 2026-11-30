@@ -110,7 +110,7 @@ assert.equal(friendlyNamCaption(128,raw,raw,undefined),raw);
 
     def test_use_on_floor_requires_current_content_identity(self):
         source = (ROOT / 'nam_view.js').read_text(encoding='utf-8')
-        begin = source.index('    verifiedCaptureSlot(identity, requestedSlot, version) {')
+        begin = source.index('    verifiedCaptureSlot(identity, requestedSlot, version, ask = true) {')
         getter = source[begin:source.index('\n    },', begin) + 7]
         self.node(['library_slot_state.js'], r'''
 const assert=require('node:assert/strict'), slotLedger=createLibrarySlotLedger();

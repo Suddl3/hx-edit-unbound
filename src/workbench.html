@@ -4839,7 +4839,7 @@ function askClearUnused(rows) {
   const done = go => { shade.remove(); removeEventListener('keydown', keys, true); if (go) { ask('clear', {slots: rows.map(r => r.slot)}); rows.forEach(r => slotChecked.delete(r.slot)); shownSlots = ''; drawLibrary(); } };
   const keys = e => { if (e.key === 'Escape') { e.stopPropagation(); done(false); } };
   box.append(el('h4', '', one ? 'Clear the unused version in slot ' + rows[0].slot + '?' : 'Clear ' + rows.length + ' unused versions?'));
-  for (const r of rows) { const li = el('li'); li.append(el('i'), el('b', '', 'Slot ' + r.slot), el('span', '', (r.name || 'Capture') + (VERSION_INFO[r.version] ? ' · ' + VERSION_INFO[r.version].name : ''))); list.append(li); }
+  for (const r of rows) { const li = el('li'); li.append(el('i'), el('b', '', 'Slot ' + r.slot), el('span', '', (r.name || 'Capture') + (VERSION_INFO[r.version] && !String(r.name).includes('(' + VERSION_INFO[r.version].name + ')') ? ' · ' + VERSION_INFO[r.version].name : ''))); list.append(li); }   // ("Deluxe Reverb (Light)" says it already)
   box.append(list, el('p', '', 'No preset opened in this editor uses ' + (one ? 'it' : 'them') + '; presets not opened here are not known. ' + (one ? 'The version stays' : 'The versions stay') + ' in your library on this PC, so Put on block puts ' + (one ? 'it' : 'one') + ' back.'));
   const row = el('div', 'btnrow'), keep = el('button', 'btn', 'Keep ' + (one ? 'it' : 'them')), go = el('button', 'btn danger fill', one ? 'Clear slot ' + rows[0].slot : 'Clear ' + rows.length + ' slots');
   keep.onclick = () => done(false); go.onclick = () => done(true);

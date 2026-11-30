@@ -5026,15 +5026,44 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
     const existing = namView.verifiedCaptureSlot(request.identity, undefined, request.version);
     if (existing) return applyPermanent(request, existing, null);
     if (request.action === 'use') throw new Error('The installed slot is no longer verified. Wait for verification, then try again.');
-    // A version of a capture whose other version the block plays: in that slot when nothing else uses it
-    if (request.model) {
-      const from = request.fromSlot, holder = Number.isInteger(from) && from >= 1 && from <= 127 ? namView.slotHolder(from) : null;
-      const users = holder && holder.id === request.identity ? namView.slotUsers(from, boundPlace()) : null;
-      const plan = versionSlotPlan({identity: request.identity, version: request.version, from, holder, users});
-      send({type: 'toneTrace', reason: 'version-slot-plan', kind: plan.kind, why: plan.why || null, from: Number.isInteger(from) ? from : null,
-            users: users ? (users.state === 'known' ? {presets: users.presets.length, favorites: users.favorites, beside: users.beside} : users.reason) : null});
-      if (plan.kind === 'swap') return swapInPlace(request, plan.slot, holder);
-      if (plan.keep) request.slotNote = {kept: {slot: plan.keep, why: plan.why, users: plan.users || []}};
+    // A version of a capture whose other version the block plays: in that slot when nothing else uses it. What is only
+    // momentary (the slot still being read back, the preset unreadable just after the model switch) is waited for a
+    // few seconds first; then a new slot, with the reason (live check 2026-11-30: "checking", then "no-header").
+    if (request.model && !request.planned) {
+      request.planned = true;
+      // (the slot check reads remembered slots back only while no load runs: held for this short wait, live check
+      // 2026-11-30 00:38, "slot-check held, workflow"; busy again, and any read finished, before anything is written)
+      namView.setWorkflowBusy(false);
+      const settle = () => { if (namView.inventoryBusy()) return false; namView.setWorkflowBusy(true); return true; };
+      poll(request, expired => {
+        if (!atTarget()) throw new Error('The selected NAM target changed. Nothing was uploaded.');
+        // (the version already on the Floor, in a slot only remembered from an earlier launch: read back, then used;
+        // live check 2026-11-30, it would otherwise have gone into the block's slot and been on the Floor twice)
+        // (a read back is asked for once: asking on every poll restarts the slot check's settling, so it never reads)
+        const ask = !request.asked;
+        request.asked = true;
+        const kept = namView.verifiedCaptureSlot(request.identity, undefined, request.version, ask);
+        if (kept) {
+          if (!settle()) { if (!expired) return null; throw new Error('The Floor\'s slots are still being read. Try again in a moment; nothing was changed.'); }
+          applyPermanent(request, kept, null); return {};
+        }
+        if (!expired && (namView.shownCaptureSlots?.(request.identity, request.version) || []).length) return null;
+        const from = request.fromSlot, holder = Number.isInteger(from) && from >= 1 && from <= 127 ? namView.slotHolder(from, ask) : null;
+        const users = holder && holder.id === request.identity ? namView.slotUsers(from, boundPlace()) : null;
+        const plan = versionSlotPlan({identity: request.identity, version: request.version, from, holder, users});
+        const passing = plan.why === 'checking' || (plan.why === 'unknown' && ['no-header', 'preset-changing', 'preset-busy'].includes(users && users.reason));
+        if (passing && !expired) return null;
+        if (!settle()) { if (!expired) return null; throw new Error('The Floor\'s slots are still being read. Try again in a moment; nothing was uploaded.'); }
+        send({type: 'toneTrace', reason: 'version-slot-plan', kind: plan.kind, why: plan.why || null, from: Number.isInteger(from) ? from : null,
+              users: users ? (users.state === 'known' ? {presets: users.presets.length, favorites: users.favorites, beside: users.beside} : users.reason) : null});
+        if (plan.kind === 'swap') swapInPlace(request, plan.slot, holder);
+        else {
+          if (plan.keep) request.slotNote = {kept: {slot: plan.keep, why: plan.why, users: plan.users || []}};
+          installPermanent(request);
+        }
+        return {};
+      }, 10000);
+      return;
     }
     const slot = namView.freeSlots(AUDITION_SLOT).find(value => value >= 1 && value <= 127);
     if (!slot) throw new Error('No empty permanent User IR slot is available. Preview slot 128 is reserved.');

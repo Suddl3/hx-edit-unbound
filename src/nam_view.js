@@ -1773,9 +1773,9 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
       (setlist !== null && entry.setlist !== setlist ? ' (another setlist)' : '');
   }
   // Opened presets that use any of these slots, other than the one loaded now (checked live).
-  function presetsUsing(slots, skipCurrent = true) {
-    let current = null;
-    try { current = currentPresetHeader(); } catch (_) { current = null; }
+  function presetsUsing(slots, skipCurrent = true, header = undefined) {
+    let current = header === undefined ? null : header;   // (header: the loaded preset's, when the caller has it)
+    if (header === undefined) try { current = currentPresetHeader(); } catch (_) { current = null; }
     const users = [];
     for (const [key, entry] of presetUses) {
       if (skipCurrent && current && key === current.setlist + ':' + current.preset) continue;
@@ -2386,7 +2386,7 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
         entries: slotLedger?.displayEntries() || [], verified: slotLedger?.confirmedEntries() || [],
         remembered: slotLedger?.recalledSlots() || [] };
     },
-    verifiedCaptureSlot(identity, requestedSlot, version) {
+    verifiedCaptureSlot(identity, requestedSlot, version, ask = true) {
       // version: a kept version of the capture ('pedal'); none = the original. A slot holding a version is never
       // the original's (the Pedal model in a NAM A2 Lite block is silent), and the other way round.
       // Only a slot read back on this connection counts (R8): a slot this PC merely remembers
@@ -2406,12 +2406,21 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
         if (slotLedger.isRecalled(slot)) { recalled.push(slot); continue; }
         return slot;
       }
-      if (recalled.length) discoveryControls?.requestVerification({allowWhileBrowsing:true, slots:recalled});
+      // (ask: false while a caller waits for that read: each request restarts the slot check's 1.5 s settling, so asking
+      // again on every poll kept it from ever reading; live check 2026-11-30 00:42)
+      if (recalled.length && ask) discoveryControls?.requestVerification({allowWhileBrowsing:true, slots:recalled});
       return null;
+    },
+    // The slots shown holding this version of a capture (version: none = the original), read back or only remembered:
+    // Put on block waits for those to be read back (verifiedCaptureSlot) rather than put the version in another slot.
+    shownCaptureSlots(identity, version) {
+      if (!slotLedger) return [];
+      return slotLedger.displayEntries().filter(([slot, content]) => slot !== AUDITION_SLOT && payloadMetadata[content]?.id === identity &&
+        (payloadMetadata[content].version || undefined) === (version || undefined)).map(([slot]) => slot);
     },
     // What a slot holds, as the library knows it: {id, version (null: the original), checked} or null (empty, not a
     // library capture, or not known). checked: read back on this connection (R8); a remembered slot is read again.
-    slotHolder(slot) {
+    slotHolder(slot, ask = true) {
       if (!slotLedger || !Number.isInteger(slot) || slot < 1 || slot >= AUDITION_SLOT) return null;
       const list = irList();
       if (list.isNull()) return null;
@@ -2421,7 +2430,7 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
       const capture = payloadMetadata[content || shown];
       if (!capture || typeof capture.id !== 'string') return null;
       const checked = !!content && !slotLedger.isRecalled(slot);
-      if (!checked && slotLedger.isRecalled(slot)) discoveryControls?.requestVerification({allowWhileBrowsing:true, slots:[slot]});
+      if (!checked && ask && slotLedger.isRecalled(slot)) discoveryControls?.requestVerification({allowWhileBrowsing:true, slots:[slot]});
       return {id: capture.id, version: capture.version ? String(capture.version) : null, checked};
     },
     // Who else uses a slot, for a swap in place or a Remove from Floor: {state: 'known', presets: [labels], favorites: n,
@@ -2431,8 +2440,12 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
     // preset cannot be read or named right now, or an opened preset was never read (its slots are not known).
     slotUsers(slot, place = null) {
       if (!Number.isInteger(slot) || slot < 1 || slot > AUDITION_SLOT) return {state: 'unknown', reason: 'bad-slot'};
+      // (right after an edit, a model switch, the header can read as a shape refused for a moment: the last good one
+      // stands in until the preset changes, as presetHeader does; live check 2026-11-30 00:33, "no-header")
       let header = null;
       try { header = currentPresetHeader(); } catch (_) { header = null; }
+      if (header) lastPresetHeader = {setlist: header.setlist, preset: header.preset, name: header.name || ''};
+      else header = lastPresetHeader;
       if (!header) return {state: 'unknown', reason: 'no-header'};
       const here = header.setlist + ':' + header.preset;
       for (const [key, entry] of presetUses) {
@@ -2442,7 +2455,7 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
       if (!raw?.tree) return {state: 'unknown', reason: String(raw?.reason || 'unreadable')};
       let favorites = 0;
       try { favorites = favoritesOnSlots([slot]).length; } catch (_) { favorites = 0; }
-      return {state: 'known', presets: presetsUsing([slot]), favorites,
+      return {state: 'known', presets: presetsUsing([slot], true, header), favorites,
               beside: slotRefsBeside(raw.tree, irParameters, slot, place ? place.dsp : null, place ? place.block : null)};
     },
     modelSlot: () => hasActiveModel() ? getValue(activeModel) + 1 : null,

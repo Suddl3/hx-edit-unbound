@@ -325,7 +325,27 @@ class NativeSideTests(unittest.TestCase):
         self.assertIn('if (request.model && request.fromSlot === undefined) request.fromSlot = boundSlot();', body)
         self.assertLess(body.index('request.fromSlot = boundSlot();'), body.index('return switchModel('))   # before the switch
         self.assertLess(body.index('verifiedCaptureSlot('), body.index('versionSlotPlan('))              # a kept copy first
-        self.assertIn("if (plan.kind === 'swap') return swapInPlace(request, plan.slot, holder);", body)
+        self.assertIn("if (plan.kind === 'swap') swapInPlace(request, plan.slot, holder);", body)
+        # (live check 2026-11-30: the slot still being read back, then the preset header unreadable just after the model
+        # switch, sent the version to a new slot: what is momentary is waited for, a few seconds)
+        self.assertIn("const passing = plan.why === 'checking' || (plan.why === 'unknown' && ['no-header', 'preset-changing', 'preset-busy']", body)
+        self.assertIn('if (passing && !expired) return null;', body)
+        self.assertIn('}, 10000);', body)
+        # (the slot check reads back only while no load runs: let it during the wait, busy again before any write)
+        self.assertLess(body.index('namView.setWorkflowBusy(false);'), body.index('poll(request, expired => {'))
+        self.assertIn('const settle = () => { if (namView.inventoryBusy()) return false; namView.setWorkflowBusy(true); return true; };', body)
+        self.assertLess(body.index('if (!settle())', body.index('const passing')), body.index("if (plan.kind === 'swap')"))
+        # (the chosen version shown in a slot only remembered: read back and used, never put on the Floor twice)
+        self.assertIn('applyPermanent(request, kept, null); return {};', body)
+        self.assertIn('if (!expired && (namView.shownCaptureSlots?.(request.identity, request.version) || []).length) return null;', body)
+        self.assertLess(body.index('const kept = namView.verifiedCaptureSlot('), body.index('const plan = versionSlotPlan('))
+        # (the read back asked for once: each request restarts the slot check's settling; live check 2026-11-30 00:42)
+        self.assertIn('const ask = !request.asked;', body)
+        self.assertIn('namView.verifiedCaptureSlot(request.identity, undefined, request.version, ask)', body)
+        self.assertIn('namView.slotHolder(from, ask)', body)
+        view = text('nam_view.js')
+        self.assertIn('if (recalled.length && ask) discoveryControls?.requestVerification(', view)
+        self.assertIn('if (!checked && ask && slotLedger.isRecalled(slot)) discoveryControls', view)
         self.assertIn("return {...(transfer ? {loadedSlot:slot} : {usedSlot:slot}), ...(request.slotNote || {})};", tone)
         start = tone.index('  function swapInPlace(request, slot, holder) {')
         swap = tone[start:tone.index('\n  function floorRemove(', start)]
@@ -347,9 +367,10 @@ class NativeSideTests(unittest.TestCase):
         start = view.index('    slotUsers(slot, place = null) {')
         body = view[start:view.index('\n    },', start)]
         self.assertIn("if (!header) return {state: 'unknown', reason: 'no-header'};", body)
+        self.assertIn('else header = lastPresetHeader;', body)                     # the last good header stands in
+        self.assertIn('presets: presetsUsing([slot], true, header)', body)
         self.assertIn("!Array.isArray(entry.slots)) return {state: 'unknown', reason: 'unread-preset'", body)
         self.assertIn("if (!raw?.tree) return {state: 'unknown'", body)
-        self.assertIn('presets: presetsUsing([slot])', body)                          # the loaded preset left out
 
 
 if __name__ == '__main__':
