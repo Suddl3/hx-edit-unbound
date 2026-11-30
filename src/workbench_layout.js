@@ -642,6 +642,26 @@ function workbenchSlotUsers(usage, slot, loaded) {
   return (Array.isArray(usage) ? usage : []).filter(u => u && Array.isArray(u.slots) && u.slots.includes(slot) &&
     !(loaded && u.setlist === loaded.setlist && u.preset === loaded.number)).map(u => ({setlist: u.setlist, preset: u.preset, name: u.name}));
 }
+// Where a capture's version lives, for its line in the library's Versions list (versions live on this PC; the Floor
+// holds the ones the player keeps there): slots, the slots holding it; presets, how many presets this editor has seen
+// use one of them (usage, as workbenchSlotUsers), the loaded one counted when its blocks use one (here: their slots);
+// removable, on the Floor and no preset known to use it (Remove from Floor). Only presets opened here are known.
+function workbenchVersionPlace(slots, usage, loaded, here) {
+  const where = [...new Set((Array.isArray(slots) ? slots : []).filter(s => Number.isInteger(s) && s >= 1 && s <= 127))].sort((a, b) => a - b);
+  if (!where.length) return {slots: [], presets: 0, removable: false, text: 'Only on this PC'};
+  const seen = new Set(), blocks = new Set(Array.isArray(here) ? here : []);
+  for (const slot of where) for (const u of workbenchSlotUsers(usage, slot, loaded)) seen.add(u.setlist + ':' + u.preset);
+  const presets = seen.size + (where.some(slot => blocks.has(slot)) ? 1 : 0);
+  return {slots: where, presets, removable: presets === 0,
+          text: 'On the Floor: ' + (where.length === 1 ? 'slot ' : 'slots ') + where.join(', ') + ' · ' +
+                (presets ? presets + (presets === 1 ? ' preset' : ' presets') : 'no presets')};
+}
+// The Floor slots view's leftovers: the slots holding a lighter version of a library capture (Pedal, Light, Lighter:
+// row.version) that no preset is known to use, the loaded one included (row.here, row.users: slotFacts).
+function workbenchUnusedVersions(rows) {
+  return (Array.isArray(rows) ? rows : []).filter(r => r && typeof r.version === 'string' && r.version !== 'original' &&
+    !r.here && !(Array.isArray(r.users) && r.users.length));
+}
 
 // What the NAM library page and the Captures drawer say besides their captures (v0.7.2): trouble, the library's own
 // problem this launch (workbench.library_problem: it could not be read, or found), said above the list and never
@@ -666,6 +686,6 @@ if (typeof module !== 'undefined' && module.exports) {
                      WORKBENCH_LAYOUTS, workbenchLayoutOf, workbenchSizes, WORKBENCH_SIDE_FIRST, workbenchSwitch, workbenchPlaces, WORKBENCH_NAME_LIMITS, workbenchNameTyped, workbenchNameDone,
                      workbenchPendingNamed, workbenchPendingHere, WORKBENCH_LOAD_SETTLE_MS, workbenchSettledMark, WORKBENCH_PREVIEW_END_MS, workbenchPreviewMark, workbenchPreviewOn, WORKBENCH_PREVIEW_END_WAIT_MS, WORKBENCH_PREVIEW_STEP_MS, workbenchSaveHold, WORKBENCH_BACK_MS,
 
- WORKBENCH_BACK_TRIES, workbenchBackAsk, workbenchSetlistName, workbenchSetlistCount, workbenchSlotRows, workbenchFreeRanges, workbenchSlotUsers, workbenchStatusOwner, workbenchStatusFor,
+ WORKBENCH_BACK_TRIES, workbenchBackAsk, workbenchSetlistName, workbenchSetlistCount, workbenchSlotRows, workbenchFreeRanges, workbenchSlotUsers, workbenchVersionPlace, workbenchUnusedVersions, workbenchStatusOwner, workbenchStatusFor,
                      workbenchLevelKey, workbenchLevelTarget, workbenchLevelPlan, workbenchLevelChanges, workbenchLibraryWords, workbenchFirmwareNote };
 }

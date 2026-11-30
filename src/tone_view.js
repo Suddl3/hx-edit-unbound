@@ -35,6 +35,26 @@ function floorPreviewPlan(state) {
   return { kind: 'first', slot: 128, replace: !state.empty128 };
 }
 
+// Put on block of a capture's version (Original / Pedal / Light / Lighter) that is not on the Floor yet: where it goes.
+// Versions live on this PC; the Floor holds what the player keeps there. So the version takes the place of the one the
+// selected block played, in the same slot, when that slot holds another version of the same capture and nothing else
+// uses it: a preset or HX Edit favorite that plays it would go silent (each version plays in its own block type).
+// state: identity, version (undefined: the original), from (the slot the block played before), holder (nam_view
+// slotHolder(from): {id, version, checked} or null), users (nam_view slotUsers(from, the block)).
+// {kind: 'swap', slot} | {kind: 'new'} | {kind: 'new', keep: slot, why: 'used' | 'unknown' | 'favorite' | 'here' |
+// 'checking', users?: [labels]}: a new slot, and why the old one was kept when it held this capture.
+function versionSlotPlan(state) {
+  const from = state.from, holder = state.holder, users = state.users;
+  if (!Number.isInteger(from) || from < 1 || from > 127 || !holder || holder.id !== state.identity) return {kind: 'new'};
+  if ((holder.version || undefined) === (state.version || undefined)) return {kind: 'new'};
+  if (!holder.checked) return {kind: 'new', keep: from, why: 'checking'};
+  if (!users || users.state !== 'known') return {kind: 'new', keep: from, why: 'unknown', users: users && users.preset ? [users.preset] : []};
+  if (Array.isArray(users.presets) && users.presets.length) return {kind: 'new', keep: from, why: 'used', users: users.presets.slice(0, 20)};
+  if (users.favorites > 0) return {kind: 'new', keep: from, why: 'favorite'};
+  if (users.beside > 0) return {kind: 'new', keep: from, why: 'here'};
+  return {kind: 'swap', slot: from};
+}
+
 function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', modes: ['original'] }], profile = {}, targetBinding = null) {
   if (profile.navigation && !targetBinding) throw new Error('Navigation requires the verified native target adapter.');
   const method = (rva, type, args) => new NativeFunction(base.add(rva), type, ['pointer', ...args], 'thiscall');
@@ -4876,7 +4896,8 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
       // from the NAM category, even on a block that was added as a plain NAM A2 Lite.
       if (profile.namCategory) setLockState(active.controller, 'locked', 'library');
       checkCaptureLater(active.controller, slot);
-      return transfer ? {loadedSlot:slot} : {usedSlot:slot};
+      // (a version swapped in place, or why the old slot was kept: versionSlotPlan, said in the status line)
+      return {...(transfer ? {loadedSlot:slot} : {usedSlot:slot}), ...(request.slotNote || {})};
     }, 3500);
   }
 
@@ -4942,9 +4963,58 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
     }, 3500);
   }
 
+  function boundPlace() {
+    // the bound block's place in the preset tree ({dsp: 'dsp0' | 'dsp1', block}), or null
+    try { return {dsp: `dsp${active.controller.add(0x80).readS32()}`, block: active.block}; } catch (_) { return null; }
+  }
+
+  function swapInPlace(request, slot, holder) {
+    // versionSlotPlan said so: the slot holds another version of this capture and nothing else uses it. Cleared (HX
+    // Edit's own Clear, as the Floor slots' one), then the version goes into the same slot; the block keeps that slot
+    // with its model switched (switchModel, done first).
+    send({type: 'toneTrace', reason: 'version-swap', slot, from: holder.version || 'original', to: request.version || 'original'});
+    if (!namView.clearSlot(slot)) throw new Error(`Could not clear User IR ${slot}. Nothing was uploaded.`);
+    poll(request, expired => {
+      if (!atTarget()) throw new Error(`The target changed. User IR ${slot} was cleared; nothing was uploaded.`);
+      if (!namView.slotEmpty(slot)) {
+        if (!expired) return null;
+        throw new Error(`User IR ${slot} could not be cleared in time. Nothing was uploaded.`);
+      }
+      request.slotNote = {swapped: {slot, from: holder.version || 'original'}};
+      const transfer = namView.importPreview(request.file, slot, false);
+      awaitImport(request, transfer, () => applyPermanent(request, slot, transfer));
+      return {};
+    }, 3500);
+  }
+
+  function floorRemove(request) {
+    // Remove from Floor (a version in the library card): clears the slots holding this version of the capture, only
+    // when each still holds it (read back on this connection) and nothing is known to use it. The PC copy stays.
+    if (typeof request.identity !== 'string' || !/^[a-f0-9]{64}$/.test(request.identity)) throw new Error('Invalid library capture identity.');
+    const version = request.version === 'original' ? undefined : request.version;
+    if (version !== undefined && !(version in VERSION_BLOCKS)) throw new Error('Unknown capture version.');
+    const slots = request.slots;
+    if (!Array.isArray(slots) || !slots.length || slots.length > 8 || new Set(slots).size !== slots.length ||
+        !slots.every(slot => Number.isInteger(slot) && slot >= 1 && slot <= 127)) throw new Error('Unknown slot. Nothing was cleared.');
+    for (const slot of slots) {
+      const holder = namView.slotHolder(slot);
+      if (!holder || holder.id !== request.identity || (holder.version || undefined) !== version) throw new Error(`Slot ${slot} no longer holds this version. Nothing was cleared.`);
+      if (!holder.checked) throw new Error(`Slot ${slot} is still being checked. Try again in a moment; nothing was cleared.`);
+      const users = namView.slotUsers(slot);
+      if (users.state !== 'known') throw new Error(`Could not tell whether ${users.preset || 'a preset'} uses slot ${slot}. Nothing was cleared.`);
+      if (users.beside) throw new Error(`The loaded preset uses slot ${slot}. Nothing was cleared.`);
+      if (users.presets.length) throw new Error(`Slot ${slot} is used by ${users.presets[0]}${users.presets.length > 1 ? ` and ${users.presets.length - 1} more` : ''}. Nothing was cleared.`);
+      if (users.favorites) throw new Error(`An HX Edit favorite plays slot ${slot}. Clear it in Floor slots to remove both; nothing was cleared.`);
+    }
+    const result = namView.clearSlotsChecked(slots);
+    if (!result.cleared) throw new Error(result.refused === 'used' ? 'The loaded preset uses that slot. Nothing was cleared.' : 'HX Edit could not clear the slot right now. Nothing was cleared.');
+    return {cleared: result.cleared};
+  }
+
   function installPermanent(request) {
     if (active.transfer || active.pendingTransfer || active.orphanTransfer) throw new Error('End the current preview before loading a library capture.');
     if (typeof request.identity !== 'string' || !/^[a-f0-9]{64}$/.test(request.identity)) throw new Error('Invalid library capture identity.');
+    if (request.model && request.fromSlot === undefined) request.fromSlot = boundSlot();   // the slot the block plays, before any model switch
     if (request.model && !request.switched) {
       if (request.version !== undefined && !(request.version in VERSION_BLOCKS)) throw new Error('Unknown capture version.');
       if ((request.version === undefined ? 'HD2_AmpNAMLite' : VERSION_BLOCKS[request.version]) !== request.model) {
@@ -4956,6 +5026,16 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
     const existing = namView.verifiedCaptureSlot(request.identity, undefined, request.version);
     if (existing) return applyPermanent(request, existing, null);
     if (request.action === 'use') throw new Error('The installed slot is no longer verified. Wait for verification, then try again.');
+    // A version of a capture whose other version the block plays: in that slot when nothing else uses it
+    if (request.model) {
+      const from = request.fromSlot, holder = Number.isInteger(from) && from >= 1 && from <= 127 ? namView.slotHolder(from) : null;
+      const users = holder && holder.id === request.identity ? namView.slotUsers(from, boundPlace()) : null;
+      const plan = versionSlotPlan({identity: request.identity, version: request.version, from, holder, users});
+      send({type: 'toneTrace', reason: 'version-slot-plan', kind: plan.kind, why: plan.why || null, from: Number.isInteger(from) ? from : null,
+            users: users ? (users.state === 'known' ? {presets: users.presets.length, favorites: users.favorites, beside: users.beside} : users.reason) : null});
+      if (plan.kind === 'swap') return swapInPlace(request, plan.slot, holder);
+      if (plan.keep) request.slotNote = {kept: {slot: plan.keep, why: plan.why, users: plan.users || []}};
+    }
     const slot = namView.freeSlots(AUDITION_SLOT).find(value => value >= 1 && value <= 127);
     if (!slot) throw new Error('No empty permanent User IR slot is available. Preview slot 128 is reserved.');
     const transfer = namView.importPreview(request.file, slot, false);
@@ -4966,6 +5046,11 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
     if (typeof request.action === 'string' && request.action.startsWith('level')) {
       let result;
       try { result = levelAction(request); } catch (error) { result = { error: String(error.message) }; }
+      return reply(request, result);
+    }
+    if (request.action === 'floorRemove') {          // (no block involved: the selected one is not needed)
+      let result;
+      try { result = floorRemove(request); } catch (error) { result = { error: String(error.message) }; }
       return reply(request, result);
     }
     if (active.navigation && request.action !== 'bind' && request.action !== 'target') {

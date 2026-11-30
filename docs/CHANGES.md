@@ -1,5 +1,11 @@
 # What's new
 
+## Not released yet
+
+- **Trying versions no longer fills the Floor**: a capture's versions live on this PC, and the Floor holds only the ones you keep there. **Put on block** for another version of the capture the block plays now puts it in the same slot when no other preset or HX Edit favorite uses that slot, so Original, Light and back to Original leaves one slot used. When something else uses the slot (each version plays in its own block type, so that preset would go silent), or the editor can't tell, the version goes into a new slot and the status line says why, for example "Slot 11 is still used by 012 Clean, so the Light version went into slot 34." Slot 128 is never touched. Only presets opened in this editor are known.
+- **Where each version lives**: the Versions list shows "On the Floor: slot 11 · 3 presets", "On the Floor: slot 34 · no presets" or "Only on this PC" under each version. **Remove from Floor** empties the slot of a version (or the original) that no preset uses; the copy on this PC stays.
+- **Floor slots**: a slot holding a Pedal, Light or Lighter version that no preset uses is marked **Unused version**, with its own filter, and **Clear unused versions** empties them all after one question that lists the slots.
+
 ## November 29: v0.7.7
 
 - **Make lighter versions yourself**: **Make a lighter version** (Pedal, Light, Lighter) and **Hear** are now in every install. The first time you use either, the editor asks to download the training tools once: about 300 MB, 1.4 GB on this PC, a few minutes. Then the version you chose starts by itself. Progress shows in the versions panel with Cancel, and **Remove the training tools** in the Make a lighter version window frees the space. Light and Lighter versions play on the NAM Lite 16 and Lite 14 blocks of HX Unbound Floor firmware that has them (#29).

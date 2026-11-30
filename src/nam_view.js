@@ -191,6 +191,39 @@ function presetIrSlotsLenient(tree, irParameters, last = 127) {
   return { slots };
 }
 
+// How many times the loaded preset uses this IR slot outside one block (dsp 'dsp0' | 'dsp1', block its key; null: none
+// left out): the other blocks' IR parameters and the snapshot values of their IR parameters, read as
+// presetIrSlotsLenient reads them. A version swapped into the slot the selected block plays (tone_view versionSlotPlan)
+// would leave such a block silent: it plays another block type.
+function slotRefsBeside(tree, irParameters, slot, dsp, block) {
+  const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+  const slotOf = value => { const found = record(value) ? value['@value'] : value; return Number.isInteger(found) ? found : null; };
+  const parametersOf = node => {
+    const model = record(node) ? node['@model'] : undefined;
+    return typeof model === 'string' ? irParameters[model] ?? irParameters[model.replace(/(Mono|Stereo)$/, '')] ?? [] : [];
+  };
+  const skipped = (where, name) => where === dsp && name === block;
+  let count = 0;
+  for (const where of ['dsp0', 'dsp1']) {
+    for (const [name, node] of Object.entries(record(tree[where]) ? tree[where] : {})) {
+      if (skipped(where, name)) continue;
+      for (const parameter of parametersOf(node)) if (slotOf(node[parameter]) === slot) count++;
+    }
+  }
+  for (const [name, node] of Object.entries(record(tree.globalNodes) ? tree.globalNodes : {})) {
+    if (!/^snapshot\d+$/.test(name) || !record(node) || !record(node.controllers)) continue;
+    for (const [where, blocks] of Object.entries(node.controllers)) {
+      if (!['dsp0', 'dsp1'].includes(where) || !record(blocks)) continue;
+      for (const [key, controlled] of Object.entries(blocks)) {
+        if (skipped(where, key) || !record(controlled)) continue;
+        const parameters = parametersOf(record(tree[where]) ? tree[where][key] : undefined);
+        for (const [parameter, control] of Object.entries(controlled)) if (parameters.includes(parameter) && slotOf(control) === slot) count++;
+      }
+    }
+  }
+  return count;
+}
+
 function previewSlotUnused(preset, slot) {
   // A preview is owned by its session, but another block or snapshot can still
   // reference it. Ownership alone never authorizes destroying its samples.
@@ -2375,6 +2408,42 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
       }
       if (recalled.length) discoveryControls?.requestVerification({allowWhileBrowsing:true, slots:recalled});
       return null;
+    },
+    // What a slot holds, as the library knows it: {id, version (null: the original), checked} or null (empty, not a
+    // library capture, or not known). checked: read back on this connection (R8); a remembered slot is read again.
+    slotHolder(slot) {
+      if (!slotLedger || !Number.isInteger(slot) || slot < 1 || slot >= AUDITION_SLOT) return null;
+      const list = irList();
+      if (list.isNull()) return null;
+      const row = getIrRow(list, slot - 1);
+      if (row.isNull() || !row.add(0x10c).readU32()) return null;
+      const content = slotLedger.contentFor(slot), shown = new Map(slotLedger.displayEntries()).get(slot);
+      const capture = payloadMetadata[content || shown];
+      if (!capture || typeof capture.id !== 'string') return null;
+      const checked = !!content && !slotLedger.isRecalled(slot);
+      if (!checked && slotLedger.isRecalled(slot)) discoveryControls?.requestVerification({allowWhileBrowsing:true, slots:[slot]});
+      return {id: capture.id, version: capture.version ? String(capture.version) : null, checked};
+    },
+    // Who else uses a slot, for a swap in place or a Remove from Floor: {state: 'known', presets: [labels], favorites: n,
+    // beside: n} or {state: 'unknown', reason, preset?}. presets: the opened presets other than the loaded one that use
+    // it (presetsUsing; only presets opened in this editor are known); beside: the loaded preset's uses of it outside
+    // the block {dsp, block} (null: all of them); favorites: HX Edit favorites known to play it. Unknown: the loaded
+    // preset cannot be read or named right now, or an opened preset was never read (its slots are not known).
+    slotUsers(slot, place = null) {
+      if (!Number.isInteger(slot) || slot < 1 || slot > AUDITION_SLOT) return {state: 'unknown', reason: 'bad-slot'};
+      let header = null;
+      try { header = currentPresetHeader(); } catch (_) { header = null; }
+      if (!header) return {state: 'unknown', reason: 'no-header'};
+      const here = header.setlist + ':' + header.preset;
+      for (const [key, entry] of presetUses) {
+        if (key !== here && !Array.isArray(entry.slots)) return {state: 'unknown', reason: 'unread-preset', preset: presetLabel(entry, header.setlist)};
+      }
+      const raw = readCurrentPreset(true, true);
+      if (!raw?.tree) return {state: 'unknown', reason: String(raw?.reason || 'unreadable')};
+      let favorites = 0;
+      try { favorites = favoritesOnSlots([slot]).length; } catch (_) { favorites = 0; }
+      return {state: 'known', presets: presetsUsing([slot]), favorites,
+              beside: slotRefsBeside(raw.tree, irParameters, slot, place ? place.dsp : null, place ? place.block : null)};
     },
     modelSlot: () => hasActiveModel() ? getValue(activeModel) + 1 : null,
     // The loaded preset as the editor holds it ({global, dsp0, dsp1, snapshot0..7, controller, …}), or

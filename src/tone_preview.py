@@ -219,12 +219,54 @@ def render_card(tone=None, models=(), library=False, tray=False):
     )
 
 
+VERSION_WORDS = {'original': 'original', 'pedal': 'Pedal version', 'light16': 'Light version', 'light14': 'Lighter version'}
+
+
+def version_status(what, block, destination, result):
+    """The status line after Put on block of a capture's version (what: 'the Light version', 'the original'), with
+    where it went (tone_view versionSlotPlan): in place of the version the block played (swapped), or a new slot and
+    why the old one was kept (kept: used by another preset, a favorite, another block, unknown, still being checked)."""
+    swapped, kept = result.get('swapped'), result.get('kept')
+    head = what[0].upper() + what[1:]
+    if isinstance(swapped, dict) and swapped.get('slot') == destination:
+        before = VERSION_WORDS.get(swapped.get('from'), 'other version')
+        return (f'{head} plays in User IR {destination} on a {block} block, in place of the {before}: no other preset '
+                'used that slot. Preset remains unsaved.')
+    if isinstance(kept, dict) and type(kept.get('slot')) is int and kept['slot'] != destination:
+        slot, why = kept['slot'], kept.get('why')
+        users = [user for user in kept.get('users') or [] if isinstance(user, str) and user]
+        if why == 'used' and users:
+            reason = f'Slot {slot} is still used by {users[0]}' + (f' and {len(users) - 1} more' if len(users) > 1 else '')
+        elif why == 'favorite':
+            reason = f'An HX Edit favorite plays slot {slot}'
+        elif why == 'here':
+            reason = f'Another block of this preset uses slot {slot}'
+        elif why == 'checking':
+            reason = f'Slot {slot} is still being checked'
+        elif users:
+            reason = f'Could not tell whether {users[0]} uses slot {slot}'
+        else:
+            reason = f'Could not tell which presets use slot {slot}'
+        return f'{reason}, so {what} went into slot {destination}. It plays on a {block} block. Preset remains unsaved.'
+    return f'{head} plays in User IR {destination} on a {block} block. Preset remains unsaved.'
+
+
+def floor_removed_words(what, slots):
+    """After Remove from Floor: which slots are empty now, and that the PC copy stays."""
+    slots = sorted(slot for slot in slots if type(slot) is int)
+    where = f'slot {slots[0]} is' if len(slots) == 1 else f'slots {", ".join(map(str, slots))} are'
+    return f'{what[0].upper()}{what[1:]} is off the Floor: {where} empty now. It stays on this PC.'
+
+
 class TonePreview:
     def __init__(self, script, workspace, converter, detached, message, *, browser_factory=ToneBrowser, client_id='',
                  library=None, payload_callback=None, trace_callback=None, optimize=False, pedal_block=False,
                  level=False, level_di=None, level_files=None, listen_folder=None, nam_load=36.0, pedal_load=7.5,
-                 lite16_block=False, lite16_load=27.5, lite14_block=False, lite14_load=25.5):
+                 lite16_block=False, lite16_load=27.5, lite14_block=False, lite14_load=25.5, slot_usage=None):
         self.script = script
+        # Which presets this editor has seen use each IR slot (workbench.usage_view of floor_memory), for the library
+        # card's "On the Floor: slot 11 · 3 presets" under each version; None: not known here.
+        self.slot_usage = slot_usage
         self.nam_load, self.pedal_load = float(nam_load), float(pedal_load)   # the Floor firmware's DSP shares (%)
         # The Floor's firmware has the NAM Lite 16 block (floor_firmware.FloorFirmware.lite16): a Light version (16
         # layers) goes on a block of its own there, at its declared load.
@@ -900,7 +942,7 @@ class TonePreview:
                          lite16_block=self.lite16_block, lite16_load=self.lite16_load,
                          lite14_block=self.lite14_block, lite14_load=self.lite14_load,
                          listen=listening, listen_source=listen_source_name() if self.optimize else None,
-                         tools=tools_view(),
+                         tools=tools_view(), usage=slot_usage_now(),
                          block_model=self.navigation_state.get('blockModel'),
                          block_slot=self.navigation_state.get('blockSlot'),
                          level=leveling.view() if leveling else None, can_level=self.level,
@@ -908,6 +950,12 @@ class TonePreview:
                          look=look_view() if look_page else None,
                          can_install=self.navigation and bool(self.navigation_state.get('bound')) and
                          not self.navigation_state.get('preview') and not self.navigation_state.get('quarantined'))
+
+        def slot_usage_now():
+            try:
+                return self.slot_usage() if self.slot_usage and self.navigation else []
+            except (OSError, ValueError, TypeError):
+                return []
 
         def show_card():
             nonlocal library_content
@@ -1106,7 +1154,7 @@ class TonePreview:
             if self.navigation_state.get('preview') or self.navigation_state.get('quarantined'):
                 status('End the current preview before loading a library capture.')
                 return
-            status('Using the installed capture…' if use_only else 'Loading the capture into the lowest empty User IR slot…', busy=True)
+            status('Using the installed capture…' if use_only else 'Putting the capture on the Floor…', busy=True)
             try:
                 values = dict(identity=identity, targetVersion=version)
                 import nam_library
@@ -1158,15 +1206,36 @@ class TonePreview:
                     raise ToneError('HX Edit did not confirm the library destination.')
                 current = None
                 if capture_version == 'pedal':
-                    status(f'The Pedal version plays in User IR {destination} on a NAM Pedal block. Preset remains unsaved.')
+                    status(version_status('the Pedal version', 'NAM Pedal', destination, result))
                 elif capture_version in nam_optimize.LAYER_VERSIONS:
                     label, _, block = nam_library.VERSIONS[capture_version]
-                    status(f'The {label} version plays in User IR {destination} on a {block} block. Preset remains unsaved.')
+                    status(version_status(f'the {label} version', block, destination, result))
                 elif result.get('loadedSlot'):
                     self.library.mark_pending(identity, destination)
-                    status(f'Loaded into User IR {destination}; verifying capture content. Preset remains unsaved.')
+                    status(version_status('the original', 'NAM A2 Lite', destination, result)
+                           if result.get('swapped') or result.get('kept') else
+                           f'Loaded into User IR {destination}; verifying capture content. Preset remains unsaved.')
                 else:
                     status(f'Using the verified capture in User IR {destination}. Preset remains unsaved.')
+            except (OSError, ValueError, ToneError) as error:
+                status(str(error))
+
+        def floor_remove(identity, key):
+            """Remove from Floor (a version in the library card): empties the slots holding this version of the capture
+            when no preset is known to use them (tone_view floorRemove checks again). The PC copy stays."""
+            import nam_library
+            entry = self.library.entries().get(identity, {})
+            slots = entry.get('irSlots', []) if key == 'original' else (entry.get('versionSlots') or {}).get(key, [])
+            what = 'the original' if key == 'original' else f'the {nam_library.VERSIONS[key][0]} version'
+            if not slots:
+                status(f'{what[0].upper()}{what[1:]} is not on the Floor.')
+                return
+            status(f'Taking {what} off the Floor…', busy=True)
+            try:
+                result = self.command(session, 'floorRemove', identity=identity, version=key, slots=list(slots))
+                if result.get('error'):
+                    raise ToneError(result['error'])
+                status(floor_removed_words(what, result.get('cleared') or slots))
             except (OSError, ValueError, ToneError) as error:
                 status(str(error))
 
@@ -1799,6 +1868,12 @@ class TonePreview:
                             status('The Pedal version needs NAM Pedal firmware on the Floor.')
                         else:
                             install_local(identity, capture_version=None if value == 'original' else value)
+                    elif self.navigation and command == 'floorRemove' and identity in self.library.entries():
+                        # Remove from Floor: a version (or the original) that no preset uses; the PC copy stays
+                        if value in ('original', 'pedal', 'light16', 'light14'):
+                            floor_remove(identity, value)
+                        else:
+                            status('Unknown version.')
                     elif command == 'gear':
                         self.library.update(identity, gear=value)
                     elif command == 'versionDefault' and identity in self.library.entries():

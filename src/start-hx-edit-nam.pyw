@@ -381,6 +381,9 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
         )
         if navigation:
             host = NavigationHost(script, workspace, library, detached)
+        def slot_usage():
+            from workbench import usage_view
+            return usage_view(memory.presets())
         preview = TonePreview(script, workspace, CONVERTER, detached, message, library=library,
                               client_id=client_id, browser_factory=partial(ToneBrowser, mode=tone_window),
                               payload_callback=(lambda _: host.metadata_changed()) if host else None,
@@ -393,6 +396,8 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                               lite16_load=running.lite16_load if floor_reference else 27.5,
                               lite14_block=bool(navigation and floor_lite14),
                               lite14_load=running.lite14_load if floor_reference else 25.5,
+                              # (the library card's "On the Floor: slot 11 · 3 presets" under each version)
+                              slot_usage=slot_usage if memory else None,
                               level=bool(navigation), level_di=level_di(exe) if navigation else None)
         if navigation:
             from nam_sidebar import NamSidebar

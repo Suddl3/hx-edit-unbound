@@ -230,6 +230,11 @@
           grid-template-areas: "def name meta verdict hear use del"; align-items: center; column-gap: 8px;
           min-height: 28px; padding: 2px 6px 2px 9px; border-radius: 3px; }
   .vrow[data-on="true"] { background: #241f2b; box-shadow: inset 3px 0 0 #9a6bd0; }
+  /* Where the version lives, under its row: "On the Floor: slot 11 · 3 presets" or "Only on this PC", and Remove from Floor. */
+  .vrow { grid-template-areas: "def name meta verdict hear use del" ". place place place place floor floor"; }
+  .vplace { grid-area: place; color: #8f8f8f; font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .vplace[data-floor="true"] { color: #c9b3e6; }
+  .vfloorcell { grid-area: floor; text-align: right; }
   .vhead { min-height: 0; padding: 0 6px 0 9px; color: #7d7d7d; font-size: 10.5px; text-transform: uppercase; letter-spacing: .4px; }
   .vhead .vdefhead { grid-column: 1 / span 2; }
   .vdef { grid-area: def; display: flex; align-items: center; }
@@ -260,6 +265,7 @@
   @media (max-width: 560px) {
     .vrow, .vhead { grid-template-columns: 18px auto minmax(0, 1fr) 70px 98px 22px; column-gap: 6px;
             grid-template-areas: "def name verdict hear use del" ". meta meta meta meta meta"; padding-top: 3px; padding-bottom: 3px; }
+    .vrow { grid-template-areas: "def name verdict hear use del" ". meta meta meta meta meta" ". place place place floor floor"; }
     .vhead { padding-top: 0; padding-bottom: 0; }
     .vsuggest { padding-left: 9px; }
   }
@@ -597,6 +603,19 @@
     if (blockModel === 'HD2_AmpNAMLite14') return (capture.versionSlots?.light14 || []).includes(blockSlot) ? 'light14' : null;
     return (capture.irSlots || []).includes(blockSlot) ? 'original' : null;
   }
+  // Where a version lives (versions live on this PC; the Floor holds the ones the player keeps there): its slots, and
+  // how many presets this editor has seen use one of them (slotUsage: the status's usage, floor_memory's record of the
+  // presets opened here, the loaded one with them). {slots, presets, text}.
+  let slotUsage = [], floorConnected = false;   // (floorConnected: the status's navigation, HX Edit Unbound on the Floor)
+  function versionPlace(capture, key) {
+    const held = key === 'original' ? capture?.irSlots : capture?.versionSlots?.[key];
+    const slots = [...new Set((Array.isArray(held) ? held : []).filter(slot => Number.isInteger(slot) && slot >= 1 && slot <= 127))].sort((a, b) => a - b);
+    if (!slots.length) return {slots, presets: 0, text: 'Only on this PC'};
+    const presets = new Set(slotUsage.filter(use => use && Array.isArray(use.slots) && use.slots.some(slot => slots.includes(slot)))
+      .map(use => use.setlist + ':' + use.preset)).size;
+    return {slots, presets, text: 'On the Floor: ' + (slots.length === 1 ? 'slot ' : 'slots ') + slots.join(', ') + ' · ' +
+      (presets ? presets + (presets === 1 ? ' preset' : ' presets') : 'no presets')};
+  }
   function cell(className, ...content) {
     const span = document.createElement('span');
     span.className = className; span.append(...content);
@@ -652,6 +671,19 @@
       remove.setAttribute('aria-label', 'Delete the ' + info.name + ' version');
       deleteCell.append(remove);
     }
+    const place = versionPlace(capture, key), placeCell = cell('vplace', place.text), floorCell = cell('vfloorcell');
+    placeCell.dataset.floor = place.slots.length ? 'true' : 'false';
+    placeCell.title = place.slots.length ? 'Presets opened in this editor that use ' + (place.slots.length === 1 ? 'this slot' : 'these slots') +
+      '; presets not opened here are not known.' : 'Kept in the library on this PC. Put on block puts it on the Floor.';
+    if (place.slots.length && !place.presets && onBlock !== key && floorConnected) {
+      // (on the Floor and no preset seen using it: its slot emptied, the version kept on this PC)
+      const off = document.createElement('button');
+      off.className = 'vfloor'; off.dataset.key = key; off.textContent = 'Remove from Floor';
+      off.dataset.slots = place.slots.join(', ');
+      off.disabled = busy;
+      off.title = 'Empty ' + (place.slots.length === 1 ? 'slot ' : 'slots ') + place.slots.join(', ') + ' on the Floor. It stays on this PC.';
+      floorCell.append(off);
+    }
     const def = cell('vdef');
     const pick = document.createElement('input');
     const reason = notYet(key);
@@ -663,7 +695,7 @@
       ' on the block.';
     def.title = pick.title;            // a disabled control shows no tooltip of its own in every case
     def.append(pick);
-    row.append(def, cell('vname', info.name), meta, verdict, hearCell, useCell, deleteCell);
+    row.append(def, cell('vname', info.name), meta, verdict, hearCell, useCell, deleteCell, placeCell, floorCell);
     return row;
   }
 
@@ -1362,6 +1394,14 @@
       if (button.getAttribute('aria-pressed') === 'true') host?.postMessage('listenStop');
       else host?.postMessage('listen:' + id + ':' + key);
     } else if (button.classList.contains('vuse') && (pedalBlock || lite16Block || lite14Block)) host?.postMessage('useVersion:' + id + ':' + key);
+    else if (button.classList.contains('vfloor')) {
+      const name = key === 'original' ? 'the original' : 'the ' + (VERSION_INFO[key]?.name || 'this') + ' version';
+      const slots = button.dataset.slots || '', many = slots.includes(',');
+      if (await ask('Remove ' + name + ' from the Floor? ' + (many ? 'Slots ' : 'Slot ') + slots + (many ? ' are' : ' is') +
+                    ' emptied. No preset opened in this editor uses it; presets not opened here are not known. It stays on this PC, so you can put it back.',
+                    'Remove from Floor') && id === selected)
+        host?.postMessage('floorRemove:' + id + ':' + key);
+    }
     else if (button.classList.contains('vdelete')) {
       const name = VERSION_INFO[key]?.name || 'this';
       if (await ask('Delete the ' + name + ' version from this PC? The original capture stays, and you can make it again.',
@@ -1830,6 +1870,8 @@
       }
     }
     busy = !!data.busy;
+    slotUsage = Array.isArray(data.usage) ? data.usage : [];
+    floorConnected = data.navigation === true;
     canInstall = data.can_install === true;
     canTrain = data.can_train !== false;
     canOptimize = data.can_optimize === true;
