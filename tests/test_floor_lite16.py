@@ -281,7 +281,7 @@ class UseLightVersionTests(unittest.TestCase):
         self.assertEqual(library.export_version.call_args.args[:2], (self.identity, 'light16'))
         convert.assert_called_once()
         self.assertEqual(marked, 0.5)                        # the NAM Lite 16 block plays it (word 7 = 16 / 32)
-        p.command.assert_called_once_with(5, 'load', identity=self.identity, targetVersion=1,
+        p.command.assert_called_once_with(5, 'load', identity=self.identity, targetVersion=1, versionPick=True,
                                           model=LITE16, version='light16', file=str(converted))
         library.register_version_payload.assert_called_once_with(self.identity, 'light16', str(converted))
         p.payload_callback.assert_called_once()
@@ -301,7 +301,7 @@ class UseLightVersionTests(unittest.TestCase):
             p.command = Mock(return_value={'loadedSlot': 3})
             with patch('tone_preview.Thread'), patch('tone_preview.convert_batch', return_value=['converted.wav']):
                 p.browse(b, 5, 't3k_pub_test')
-        p.command.assert_called_once_with(5, 'load', identity=self.identity, targetVersion=1,
+        p.command.assert_called_once_with(5, 'load', identity=self.identity, targetVersion=1, versionPick=True,
                                           model='HD2_AmpNAMLite', file='converted.wav')
 
     def test_refused_without_the_block_or_the_version(self):

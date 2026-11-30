@@ -1,7 +1,9 @@
-"""Version slots (Nick, 2026-11-29): a capture's versions live on this PC, and the Floor holds the ones the player keeps
-there. Put on block swaps a version into the slot of the one the block played when nothing else uses it, else uses a
-new slot and says why; the library card says where each version lives, with Remove from Floor; the Floor slots view
-marks the lighter versions no preset uses, with one Clear unused versions. No HX Edit, device or browser."""
+"""Version slots (Nick, 2026-11-29 and 30): a capture's versions live on this PC, and the Floor holds the ones the player
+keeps there. Put on block never overwrites the slot a block plays (a discarded preset still finds what it saved); at
+save, the slot the preset used before that now holds another version of a capture it plays, and the slots filled since
+that it no longer uses, are cleared when nothing else uses them; at discard, the filled slots nothing uses. The library
+card says where each version lives, with Remove from Floor; the Floor slots view marks the lighter versions no preset
+uses, with one Clear unused versions. No HX Edit, device or browser."""
 import json
 from pathlib import Path
 import re
@@ -40,40 +42,77 @@ ME, OTHER = 'a' * 64, 'b' * 64
 KNOWN = {'state': 'known', 'presets': [], 'favorites': 0, 'beside': 0}
 
 
+ORIGINAL, LIGHT, LIGHTER = {'id': ME, 'version': None}, {'id': ME, 'version': 'light16'}, {'id': ME, 'version': 'light14'}
+
+
+def held(put, checked=True):
+    return dict(put, checked=checked)
+
+
 @unittest.skipUnless(NODE, 'Node.js is not installed')
-class SwapDecisionTests(unittest.TestCase):
-    """tone_view versionSlotPlan: where Put on block puts a version that is not on the Floor yet."""
+class RoundPlanTests(unittest.TestCase):
+    """nam_view versionRoundPlan / versionRoundWords: what a save or a discard clears, and what it keeps and why.
+    Preset 032 plays the original in slot 127 when loaded; Put on block of Light filled slot 29."""
 
-    def plan(self, **state):
-        state = {'identity': ME, 'version': 'light16', 'from': 11, 'holder': {'id': ME, 'version': None, 'checked': True},
-                 'users': KNOWN, **state}
-        return node(top_function(text('tone_view.js'), 'versionSlotPlan') +
-                    f'\nconsole.log(JSON.stringify(versionSlotPlan({json.dumps(state)})));')
+    def plan(self, kind, now, filled=((29, LIGHT),), saved=(127, 4), holders=None, users=None):
+        holders = holders or {127: held(ORIGINAL), 29: held(LIGHT), 30: held(LIGHTER), 4: None}
+        state = {'kind': kind, 'saved': list(saved), 'now': list(now), 'filled': [[slot, put] for slot, put in filled],
+                 'holders': holders, 'users': users if users is not None else {slot: KNOWN for slot in (127, 29, 30)}}
+        source = text('nam_view.js')
+        return node(top_function(source, 'versionRoundPlan') + '\n' + top_function(source, 'versionRoundWords') +
+                    f'\nconst plan = versionRoundPlan({json.dumps(state)});'
+                    f'\nconsole.log(JSON.stringify({{...plan, words: versionRoundWords({json.dumps(kind)}, plan)}}));')
 
-    def test_same_capture_and_unused_goes_in_place(self):
-        self.assertEqual(self.plan(), {'kind': 'swap', 'slot': 11})
-        # and back: the original over the Light version in the same slot
-        self.assertEqual(self.plan(version=None, holder={'id': ME, 'version': 'light16', 'checked': True}), {'kind': 'swap', 'slot': 11})
-        self.assertEqual(self.plan(version='light14', holder={'id': ME, 'version': 'pedal', 'checked': True}), {'kind': 'swap', 'slot': 11})
+    def test_save_clears_the_old_slot(self):
+        # Original -> Light, saved: the original's slot goes, the Light one stays (the saved preset plays it)
+        found = self.plan('save', now=[29, 4])
+        self.assertEqual((found['clear'], found['keep']), ([{'slot': 127, 'version': 'original'}], []))
+        self.assertEqual(found['words'], 'Saved. Slot 127 (the original) was cleared: nothing else uses it.')
 
-    def test_used_elsewhere_goes_to_a_new_slot_with_the_reason(self):
-        users = dict(KNOWN, presets=['012 Clean', '014 Lead'])
-        self.assertEqual(self.plan(users=users), {'kind': 'new', 'keep': 11, 'why': 'used', 'users': ['012 Clean', '014 Lead']})
-        self.assertEqual(self.plan(users=dict(KNOWN, favorites=1)), {'kind': 'new', 'keep': 11, 'why': 'favorite'})
-        self.assertEqual(self.plan(users=dict(KNOWN, beside=1)), {'kind': 'new', 'keep': 11, 'why': 'here'})   # another block
+    def test_save_clears_a_filled_slot_no_longer_used(self):
+        # Original -> Light -> Lighter, saved on Lighter: the Light slot and the original's go
+        found = self.plan('save', now=[30, 4], filled=((29, LIGHT), (30, LIGHTER)))
+        self.assertEqual(found['clear'], [{'slot': 29, 'version': 'light16'}, {'slot': 127, 'version': 'original'}])
+        self.assertEqual(found['words'], 'Saved. Slots 29 (Light) and 127 (the original) were cleared: nothing else uses them.')
 
-    def test_unknown_usage_goes_to_a_new_slot(self):
-        self.assertEqual(self.plan(users={'state': 'unknown', 'reason': 'preset-busy'}), {'kind': 'new', 'keep': 11, 'why': 'unknown', 'users': []})
-        self.assertEqual(self.plan(users={'state': 'unknown', 'reason': 'unread-preset', 'preset': '007 Old'}),
-                         {'kind': 'new', 'keep': 11, 'why': 'unknown', 'users': ['007 Old']})
-        self.assertEqual(self.plan(users=None), {'kind': 'new', 'keep': 11, 'why': 'unknown', 'users': []})
-        # still being checked (a slot remembered from an earlier read): never overwritten either
-        self.assertEqual(self.plan(holder={'id': ME, 'version': None, 'checked': False}), {'kind': 'new', 'keep': 11, 'why': 'checking'})
+    def test_save_back_on_the_original_clears_only_the_filled_slot(self):
+        self.assertEqual(self.plan('save', now=[127, 4])['clear'], [{'slot': 29, 'version': 'light16'}])
 
-    def test_another_capture_or_no_slot_is_a_plain_new_slot(self):
-        for state in ({'holder': {'id': OTHER, 'version': None, 'checked': True}}, {'holder': None}, {'from': None},
-                      {'from': 128}, {'from': 0}, {'holder': {'id': ME, 'version': 'light16', 'checked': True}}):   # (same version)
-            self.assertEqual(self.plan(**state), {'kind': 'new'}, state)
+    def test_save_leaves_another_capture_alone(self):
+        # slot 4 held something else, no longer used by the saved preset: not a version of what it plays now
+        holders = {127: held(ORIGINAL), 29: held(LIGHT), 4: held({'id': OTHER, 'version': None})}
+        self.assertEqual(self.plan('save', now=[29], holders=holders)['clear'], [{'slot': 127, 'version': 'original'}])
+
+    def test_discard_clears_the_filled_slots(self):
+        # Original -> Light -> Original, not saved, 031 loaded: the Light slot goes; the saved one stays
+        found = self.plan('discard', now=[27, 8])
+        self.assertEqual((found['clear'], found['keep']), ([{'slot': 29, 'version': 'light16'}], []))
+        self.assertEqual(found['words'], 'Slot 29 (Light, not saved) was cleared.')
+        self.assertEqual(self.plan('discard', now=[27], filled=())['words'], '')          # nothing filled: nothing said
+        self.assertEqual(self.plan('discard', now=[29])['clear'], [])                       # the next preset plays it
+
+    def test_a_slot_another_preset_uses_is_kept(self):
+        users = {127: dict(KNOWN, presets=['012 Clean']), 29: KNOWN}
+        found = self.plan('save', now=[29, 4], users=users)
+        self.assertEqual(found['keep'], [{'slot': 127, 'version': 'original', 'why': 'used', 'users': ['012 Clean']}])
+        self.assertEqual(found['words'], 'Saved. Slot 127 (the original) was kept: 012 Clean uses it.')
+        self.assertEqual(self.plan('discard', now=[27], users={29: dict(KNOWN, favorites=1)})['words'],
+                         'Slot 29 (Light, not saved) was kept: an HX Edit favorite plays it.')
+
+    def test_unknown_usage_is_kept(self):
+        found = self.plan('discard', now=[27], users={29: {'state': 'unknown', 'reason': 'unread-preset', 'preset': '007 Old'}})
+        self.assertEqual(found['keep'], [{'slot': 29, 'version': 'light16', 'why': 'unknown', 'users': ['007 Old']}])
+        self.assertEqual(found['words'], 'Slot 29 (Light, not saved) was kept: could not tell whether 007 Old uses it.')
+        self.assertEqual(self.plan('save', now=[29, 4], users={})['keep'], [{'slot': 127, 'version': 'original', 'why': 'unknown', 'users': []}])
+        # still being checked (remembered, not read back), or no longer holding what was put there
+        holders = {127: held(ORIGINAL, checked=False), 29: held(LIGHT)}
+        self.assertEqual(self.plan('save', now=[29], holders=holders)['keep'], [{'slot': 127, 'version': 'original', 'why': 'checking'}])
+        holders = {127: held(ORIGINAL), 29: held({'id': OTHER, 'version': None})}
+        self.assertEqual(self.plan('discard', now=[27], holders=holders), {'clear': [], 'keep': [], 'words': ''})
+
+    def test_never_128(self):
+        holders = {128: held(LIGHT), 127: held(ORIGINAL)}
+        self.assertEqual(self.plan('discard', now=[127], filled=((128, LIGHT),), holders=holders, users={128: KNOWN})['clear'], [])
 
 
 @unittest.skipUnless(NODE, 'Node.js is not installed')
@@ -102,28 +141,8 @@ class SlotRefsBesideTests(unittest.TestCase):
 class StatusWordsTests(unittest.TestCase):
     """What the status line says after Put on block (tone_preview.version_status)."""
 
-    def test_in_place(self):
-        words = tone_preview.version_status('the Light version', 'NAM Lite 16', 11, {'loadedSlot': 11, 'swapped': {'slot': 11, 'from': 'original'}})
-        self.assertEqual(words, 'The Light version plays in User IR 11 on a NAM Lite 16 block, in place of the original: '
-                                'no other preset used that slot. Preset remains unsaved.')
-        words = tone_preview.version_status('the original', 'NAM A2 Lite', 11, {'swapped': {'slot': 11, 'from': 'light16'}})
-        self.assertIn('in place of the Light version', words)
-
-    def test_a_new_slot_says_why(self):
-        say = lambda kept: tone_preview.version_status('the Light version', 'NAM Lite 16', 34, {'loadedSlot': 34, 'kept': kept})
-        self.assertEqual(say({'slot': 11, 'why': 'used', 'users': ['012 Clean']}),
-                         'Slot 11 is still used by 012 Clean, so the Light version went into slot 34. It plays on a NAM Lite 16 block. '
-                         'Preset remains unsaved.')
-        self.assertTrue(say({'slot': 11, 'why': 'used', 'users': ['012 Clean', '014 Lead', '020 X']}).startswith(
-            'Slot 11 is still used by 012 Clean and 2 more, so'))
-        self.assertTrue(say({'slot': 11, 'why': 'unknown', 'users': []}).startswith('Could not tell which presets use slot 11, so'))
-        self.assertTrue(say({'slot': 11, 'why': 'unknown', 'users': ['007 Old']}).startswith('Could not tell whether 007 Old uses slot 11'))
-        self.assertTrue(say({'slot': 11, 'why': 'favorite'}).startswith('An HX Edit favorite plays slot 11, so'))
-        self.assertTrue(say({'slot': 11, 'why': 'here'}).startswith('Another block of this preset uses slot 11, so'))
-        self.assertTrue(say({'slot': 11, 'why': 'checking'}).startswith('Slot 11 is still being checked, so'))
-
-    def test_otherwise_as_before(self):
-        self.assertEqual(tone_preview.version_status('the Pedal version', 'NAM Pedal', 21, {'loadedSlot': 21}),
+    def test_a_version_says_its_slot_and_block(self):
+        self.assertEqual(tone_preview.version_status('the Pedal version', 'NAM Pedal', 21),
                          'The Pedal version plays in User IR 21 on a NAM Pedal block. Preset remains unsaved.')
 
     def test_removed(self):
@@ -133,7 +152,7 @@ class StatusWordsTests(unittest.TestCase):
 
 
 class PutOnBlockTests(unittest.TestCase):
-    """The session's Put on block passes the native reply's swap or reason on to the status line."""
+    """Put on block from the Versions list is marked for the preset's round; Remove from Floor."""
     identity = 'c' * 64
 
     def run_preview(self, actions, reply, entry=None):
@@ -162,21 +181,16 @@ class PutOnBlockTests(unittest.TestCase):
     def texts(self, b):
         return [x.get('text', '') for x in b.sent]
 
-    def test_light_swapped_in_place(self):
-        b, library, p = self.run_preview([f'useVersion:{self.identity}:light16'], {'loadedSlot': 11, 'swapped': {'slot': 11, 'from': 'original'}})
-        self.assertIn('The Light version plays in User IR 11 on a NAM Lite 16 block, in place of the original: no other preset used '
-                      'that slot. Preset remains unsaved.', self.texts(b))
-        library.register_version_payload.assert_called_once()   # the slot is known as the Light version once read back
-
-    def test_light_in_a_new_slot_because_slot_11_is_used(self):
-        b, _, _ = self.run_preview([f'useVersion:{self.identity}:light16'],
-                                   {'loadedSlot': 34, 'kept': {'slot': 11, 'why': 'used', 'users': ['012 Clean']}})
-        self.assertTrue(any(t.startswith('Slot 11 is still used by 012 Clean, so the Light version went into slot 34.') for t in self.texts(b)))
-
-    def test_the_original_swapped_back_is_marked_pending(self):
-        b, library, _ = self.run_preview([f'useVersion:{self.identity}:original'], {'loadedSlot': 11, 'swapped': {'slot': 11, 'from': 'light16'}})
-        library.mark_pending.assert_called_once_with(self.identity, 11)
-        self.assertTrue(any('in place of the Light version' in t for t in self.texts(b)))
+    def test_put_on_block_is_marked_as_a_version_pick(self):
+        b, library, p = self.run_preview([f'useVersion:{self.identity}:light16'], {'loadedSlot': 34})
+        self.assertIs(p.command.call_args.kwargs['versionPick'], True)
+        self.assertIn('The Light version plays in User IR 34 on a NAM Lite 16 block. Preset remains unsaved.', self.texts(b))
+        library.register_version_payload.assert_called_once()
+        b, library, p = self.run_preview([f'useVersion:{self.identity}:original'], {'loadedSlot': 35})
+        self.assertIs(p.command.call_args.kwargs['versionPick'], True)
+        library.mark_pending.assert_called_once_with(self.identity, 35)
+        b, library, p = self.run_preview([f'load:{self.identity}'], {'loadedSlot': 36})   # (Load on Floor: not a pick)
+        self.assertNotIn('versionPick', p.command.call_args.kwargs)
 
     def test_remove_from_floor(self):
         entry = {'name': 'Plexi', 'irSlots': [11], 'slotState': 'verified', 'versions': {'light16': {}}, 'versionSlots': {'light16': [34]}}
@@ -318,39 +332,53 @@ class UnusedVersionsTests(unittest.TestCase):
 
 
 class NativeSideTests(unittest.TestCase):
-    def test_put_on_block_plans_and_swaps(self):
+    def test_put_on_block_never_overwrites_the_block_slot(self):
         tone = text('tone_view.js')
         start = tone.index('  function installPermanent(request) {')
         body = tone[start:tone.index('\n  function run(request)', start)]
-        self.assertIn('if (request.model && request.fromSlot === undefined) request.fromSlot = boundSlot();', body)
-        self.assertLess(body.index('request.fromSlot = boundSlot();'), body.index('return switchModel('))   # before the switch
-        self.assertLess(body.index('verifiedCaptureSlot('), body.index('versionSlotPlan('))              # a kept copy first
-        self.assertIn("if (plan.kind === 'swap') swapInPlace(request, plan.slot, holder);", body)
-        # (live check 2026-11-30: the slot still being read back, then the preset header unreadable just after the model
-        # switch, sent the version to a new slot: what is momentary is waited for, a few seconds)
-        self.assertIn("const passing = plan.why === 'checking' || (plan.why === 'unknown' && ['no-header', 'preset-changing', 'preset-busy']", body)
-        self.assertIn('if (passing && !expired) return null;', body)
-        self.assertIn('}, 10000);', body)
-        # (the slot check reads back only while no load runs: let it during the wait, busy again before any write)
+        for gone in ('versionSlotPlan', 'swapInPlace', 'clearSlot(', 'slotUsers'):
+            self.assertNotIn(gone, tone if gone in ('versionSlotPlan', 'swapInPlace') else body)
+        self.assertIn('const slot = namView.freeSlots(AUDITION_SLOT).find(value => value >= 1 && value <= 127);', body)
+        # (the chosen version shown in a slot only remembered: read back and used, never put on the Floor twice; the
+        # slot check reads only while no load runs, and each request restarts its settling: asked once; live 2026-11-30)
+        self.assertIn('if (request.model && !request.planned && (namView.shownCaptureSlots?.(request.identity, request.version) || []).length) {', body)
         self.assertLess(body.index('namView.setWorkflowBusy(false);'), body.index('poll(request, expired => {'))
         self.assertIn('const settle = () => { if (namView.inventoryBusy()) return false; namView.setWorkflowBusy(true); return true; };', body)
-        self.assertLess(body.index('if (!settle())', body.index('const passing')), body.index("if (plan.kind === 'swap')"))
-        # (the chosen version shown in a slot only remembered: read back and used, never put on the Floor twice)
-        self.assertIn('applyPermanent(request, kept, null); return {};', body)
-        self.assertIn('if (!expired && (namView.shownCaptureSlots?.(request.identity, request.version) || []).length) return null;', body)
-        self.assertLess(body.index('const kept = namView.verifiedCaptureSlot('), body.index('const plan = versionSlotPlan('))
-        # (the read back asked for once: each request restarts the slot check's settling; live check 2026-11-30 00:42)
         self.assertIn('const ask = !request.asked;', body)
         self.assertIn('namView.verifiedCaptureSlot(request.identity, undefined, request.version, ask)', body)
-        self.assertIn('namView.slotHolder(from, ask)', body)
+        self.assertLess(body.index('if (!settle())'), body.index('if (kept) applyPermanent(request, kept, null);'))
+        self.assertIn('}, 10000);', body)
         view = text('nam_view.js')
         self.assertIn('if (recalled.length && ask) discoveryControls?.requestVerification(', view)
-        self.assertIn('if (!checked && ask && slotLedger.isRecalled(slot)) discoveryControls', view)
-        self.assertIn("return {...(transfer ? {loadedSlot:slot} : {usedSlot:slot}), ...(request.slotNote || {})};", tone)
-        start = tone.index('  function swapInPlace(request, slot, holder) {')
-        swap = tone[start:tone.index('\n  function floorRemove(', start)]
-        self.assertLess(swap.index('namView.clearSlot(slot)'), swap.index('namView.importPreview(request.file, slot, false)'))
-        self.assertIn('if (!namView.slotEmpty(slot)) {', swap)
+        # its new slot is remembered for the preset's round
+        self.assertIn('if (transfer && request.versionPick) namView.noteVersionFill?.(slot, request.identity, request.version);', tone)
+
+    def test_the_round_ends_at_save_or_at_another_preset(self):
+        view = text('nam_view.js')
+        self.assertIn("if (event === 'EditBuffer_PresetSavedToDevice') {", view)
+        self.assertIn('roundSaveTimer = setTimeout(() => roundSaveRead(), 600);', view)
+        self.assertIn('if (slots !== null) noteRound(key, slots);', view)
+        start = view.index('  function noteRound(key, slots) {')
+        note = view[start:view.index('\n  }', start)]
+        self.assertIn('if (versionRound && versionRound.key === key) return;', note)          # an edit: the round goes on
+        self.assertIn('if (roundSavedAt > ended.since) return;', note)                          # saved first: no discard
+        self.assertLess(note.index('restoreSaved(ended);'), note.index("roundWork = {kind: 'discard'"))   # its saved slots back
+        start = view.index('  function roundSaveRead(tries = 0) {')
+        save = view[start:view.index('\n  }', start)]
+        self.assertIn("if (!ended || ended.key !== key) { if (ended) restoreSaved(ended); return; }", save)   # saved elsewhere: nothing
+        self.assertIn("roundWork = {kind: 'save'", save)
+        start = view.index('  function runRoundWork() {')
+        run = view[start:view.index('\n  }\n  Interceptor.attach', start)]
+        self.assertIn('exportPending || discoveryLocked || workflowBusy', run)
+        self.assertIn("if (plan.keep.some(k => k.why === 'checking') && !late) return;", run)
+        self.assertIn('api.clearSlotsChecked(plan.clear.map(item => item.slot))', run)   # HX Edit's own Clear, never the loaded preset's
+        self.assertIn('return namApi = {', view)
+        start = view.index('    noteVersionFill(slot, identity, version) {')
+        fill = view[start:view.index('\n    },', start)]
+        self.assertIn("if (!header || header.setlist + ':' + header.preset !== versionRound.key) return false;", fill)
+        launcher = text('start-hx-edit-nam.pyw')
+        self.assertIn("if workbench is not None and payload.get('stage') == 'done' and isinstance(payload.get('text'), str) and payload['text']:", launcher)
+        self.assertIn("workbench.notice(payload['text'])", launcher)
 
     def test_remove_from_floor_checks_again(self):
         tone = text('tone_view.js')

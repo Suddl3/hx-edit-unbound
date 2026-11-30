@@ -1042,6 +1042,11 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     preview.inventory_changed()
             if payload.get('type') == 'ready':
                 ready.set()
+            if payload.get('type') == 'versionRound':
+                # (version slots at save time: what a save or a discard cleared, or kept and why, said on the page)
+                trace({key: payload.get(key) for key in ('type', 'stage', 'kind', 'cleared', 'kept', 'slot', 'round', 'error')})
+                if workbench is not None and payload.get('stage') == 'done' and isinstance(payload.get('text'), str) and payload['text']:
+                    workbench.notice(payload['text'])
             if payload.get('type') in {'toneTrace', 'navigationBanner', 'automaticSlotStatus', 'floorInventoryPresentation',
                                        'focusBounds',
                                        'dspMeterLayout', 'windowKeeper', 'menuRow', 'menuDark', 'presetUsage', 'pickerSide', 'favoritesRemoved',

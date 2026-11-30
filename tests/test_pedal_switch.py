@@ -100,7 +100,7 @@ class UseVersionTests(unittest.TestCase):
             p.command = Mock(return_value={'loadedSlot': 14})
             with patch('tone_preview.Thread'):
                 p.browse(b, 5, 't3k_pub_test')
-        p.command.assert_called_once_with(5, 'load', identity=self.identity, targetVersion=1,
+        p.command.assert_called_once_with(5, 'load', identity=self.identity, targetVersion=1, versionPick=True,
                                           model='HD2_AmpNAMPedal', version='pedal', file=str(handed))
         p.payload_callback.assert_called_once()              # the slot is then recognized as the Pedal version
         library.mark_pending.assert_not_called()              # not the original's pending slot
@@ -114,7 +114,7 @@ class UseVersionTests(unittest.TestCase):
             p.command = Mock(return_value={'loadedSlot': 3})
             with patch('tone_preview.Thread'), patch('tone_preview.convert_batch', return_value=['converted.wav']):
                 p.browse(b, 5, 't3k_pub_test')
-        p.command.assert_called_once_with(5, 'load', identity=self.identity, targetVersion=1,
+        p.command.assert_called_once_with(5, 'load', identity=self.identity, targetVersion=1, versionPick=True,
                                           model='HD2_AmpNAMLite', file='converted.wav')
 
     def test_refused_without_the_pedal_firmware_or_the_version(self):

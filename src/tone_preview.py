@@ -219,36 +219,11 @@ def render_card(tone=None, models=(), library=False, tray=False):
     )
 
 
-VERSION_WORDS = {'original': 'original', 'pedal': 'Pedal version', 'light16': 'Light version', 'light14': 'Lighter version'}
-
-
-def version_status(what, block, destination, result):
-    """The status line after Put on block of a capture's version (what: 'the Light version', 'the original'), with
-    where it went (tone_view versionSlotPlan): in place of the version the block played (swapped), or a new slot and
-    why the old one was kept (kept: used by another preset, a favorite, another block, unknown, still being checked)."""
-    swapped, kept = result.get('swapped'), result.get('kept')
-    head = what[0].upper() + what[1:]
-    if isinstance(swapped, dict) and swapped.get('slot') == destination:
-        before = VERSION_WORDS.get(swapped.get('from'), 'other version')
-        return (f'{head} plays in User IR {destination} on a {block} block, in place of the {before}: no other preset '
-                'used that slot. Preset remains unsaved.')
-    if isinstance(kept, dict) and type(kept.get('slot')) is int and kept['slot'] != destination:
-        slot, why = kept['slot'], kept.get('why')
-        users = [user for user in kept.get('users') or [] if isinstance(user, str) and user]
-        if why == 'used' and users:
-            reason = f'Slot {slot} is still used by {users[0]}' + (f' and {len(users) - 1} more' if len(users) > 1 else '')
-        elif why == 'favorite':
-            reason = f'An HX Edit favorite plays slot {slot}'
-        elif why == 'here':
-            reason = f'Another block of this preset uses slot {slot}'
-        elif why == 'checking':
-            reason = f'Slot {slot} is still being checked'
-        elif users:
-            reason = f'Could not tell whether {users[0]} uses slot {slot}'
-        else:
-            reason = f'Could not tell which presets use slot {slot}'
-        return f'{reason}, so {what} went into slot {destination}. It plays on a {block} block. Preset remains unsaved.'
-    return f'{head} plays in User IR {destination} on a {block} block. Preset remains unsaved.'
+def version_status(what, block, destination):
+    """The status line after Put on block of a capture's version (what: 'the Light version', 'the original'). It goes
+    in a slot of its own; the slot the block played before is cleared at save time when nothing else uses it (nam_view
+    versionRoundPlan), so a discarded preset still finds what it saved."""
+    return f'{what[0].upper()}{what[1:]} plays in User IR {destination} on a {block} block. Preset remains unsaved.'
 
 
 def floor_removed_words(what, slots):
@@ -1141,7 +1116,7 @@ class TonePreview:
                 current = None  # the TONE3000 card no longer describes the audition
                 status(message)
 
-        def install_local(identity, use_only=False, capture_version=None):
+        def install_local(identity, use_only=False, capture_version=None, version_pick=False):
             """capture_version 'pedal': the kept NAM Pedal version instead of the original; 'light16': the kept Light
             version (16 layers); 'light14' the Lighter one (14). On a NAM Pedal or NAM Lite 16 / 14 firmware the block's model follows what goes on it (a
             Pedal model in a NAM A2 Lite block is silent, a full capture in a NAM Lite 16 block too, and the other way
@@ -1157,6 +1132,8 @@ class TonePreview:
             status('Using the installed capture…' if use_only else 'Putting the capture on the Floor…', busy=True)
             try:
                 values = dict(identity=identity, targetVersion=version)
+                if version_pick:      # (the Versions list's Put on block: its new slot is remembered for the preset's round)
+                    values['versionPick'] = True
                 import nam_library
                 import nam_optimize
                 if self.pedal_block or self.lite16_block or self.lite14_block:
@@ -1206,15 +1183,13 @@ class TonePreview:
                     raise ToneError('HX Edit did not confirm the library destination.')
                 current = None
                 if capture_version == 'pedal':
-                    status(version_status('the Pedal version', 'NAM Pedal', destination, result))
+                    status(version_status('the Pedal version', 'NAM Pedal', destination))
                 elif capture_version in nam_optimize.LAYER_VERSIONS:
                     label, _, block = nam_library.VERSIONS[capture_version]
-                    status(version_status(f'the {label} version', block, destination, result))
+                    status(version_status(f'the {label} version', block, destination))
                 elif result.get('loadedSlot'):
                     self.library.mark_pending(identity, destination)
-                    status(version_status('the original', 'NAM A2 Lite', destination, result)
-                           if result.get('swapped') or result.get('kept') else
-                           f'Loaded into User IR {destination}; verifying capture content. Preset remains unsaved.')
+                    status(f'Loaded into User IR {destination}; verifying capture content. Preset remains unsaved.')
                 else:
                     status(f'Using the verified capture in User IR {destination}. Preset remains unsaved.')
             except (OSError, ValueError, ToneError) as error:
@@ -1867,7 +1842,7 @@ class TonePreview:
                         elif value == 'original' and not (self.pedal_block or self.lite16_block or self.lite14_block):
                             status('The Pedal version needs NAM Pedal firmware on the Floor.')
                         else:
-                            install_local(identity, capture_version=None if value == 'original' else value)
+                            install_local(identity, capture_version=None if value == 'original' else value, version_pick=True)
                     elif self.navigation and command == 'floorRemove' and identity in self.library.entries():
                         # Remove from Floor: a version (or the original) that no preset uses; the PC copy stays
                         if value in ('original', 'pedal', 'light16', 'light14'):

@@ -35,26 +35,6 @@ function floorPreviewPlan(state) {
   return { kind: 'first', slot: 128, replace: !state.empty128 };
 }
 
-// Put on block of a capture's version (Original / Pedal / Light / Lighter) that is not on the Floor yet: where it goes.
-// Versions live on this PC; the Floor holds what the player keeps there. So the version takes the place of the one the
-// selected block played, in the same slot, when that slot holds another version of the same capture and nothing else
-// uses it: a preset or HX Edit favorite that plays it would go silent (each version plays in its own block type).
-// state: identity, version (undefined: the original), from (the slot the block played before), holder (nam_view
-// slotHolder(from): {id, version, checked} or null), users (nam_view slotUsers(from, the block)).
-// {kind: 'swap', slot} | {kind: 'new'} | {kind: 'new', keep: slot, why: 'used' | 'unknown' | 'favorite' | 'here' |
-// 'checking', users?: [labels]}: a new slot, and why the old one was kept when it held this capture.
-function versionSlotPlan(state) {
-  const from = state.from, holder = state.holder, users = state.users;
-  if (!Number.isInteger(from) || from < 1 || from > 127 || !holder || holder.id !== state.identity) return {kind: 'new'};
-  if ((holder.version || undefined) === (state.version || undefined)) return {kind: 'new'};
-  if (!holder.checked) return {kind: 'new', keep: from, why: 'checking'};
-  if (!users || users.state !== 'known') return {kind: 'new', keep: from, why: 'unknown', users: users && users.preset ? [users.preset] : []};
-  if (Array.isArray(users.presets) && users.presets.length) return {kind: 'new', keep: from, why: 'used', users: users.presets.slice(0, 20)};
-  if (users.favorites > 0) return {kind: 'new', keep: from, why: 'favorite'};
-  if (users.beside > 0) return {kind: 'new', keep: from, why: 'here'};
-  return {kind: 'swap', slot: from};
-}
-
 function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', modes: ['original'] }], profile = {}, targetBinding = null) {
   if (profile.navigation && !targetBinding) throw new Error('Navigation requires the verified native target adapter.');
   const method = (rva, type, args) => new NativeFunction(base.add(rva), type, ['pointer', ...args], 'thiscall');
@@ -4896,8 +4876,10 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
       // from the NAM category, even on a block that was added as a plain NAM A2 Lite.
       if (profile.namCategory) setLockState(active.controller, 'locked', 'library');
       checkCaptureLater(active.controller, slot);
-      // (a version swapped in place, or why the old slot was kept: versionSlotPlan, said in the status line)
-      return {...(transfer ? {loadedSlot:slot} : {usedSlot:slot}), ...(request.slotNote || {})};
+      // (a version put in a new slot: remembered for the preset's round, cleared at save or discard when nothing
+      // uses it; nam_view versionRoundPlan)
+      if (transfer && request.versionPick) namView.noteVersionFill?.(slot, request.identity, request.version);
+      return transfer ? {loadedSlot:slot} : {usedSlot:slot};
     }, 3500);
   }
 
@@ -4963,30 +4945,6 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
     }, 3500);
   }
 
-  function boundPlace() {
-    // the bound block's place in the preset tree ({dsp: 'dsp0' | 'dsp1', block}), or null
-    try { return {dsp: `dsp${active.controller.add(0x80).readS32()}`, block: active.block}; } catch (_) { return null; }
-  }
-
-  function swapInPlace(request, slot, holder) {
-    // versionSlotPlan said so: the slot holds another version of this capture and nothing else uses it. Cleared (HX
-    // Edit's own Clear, as the Floor slots' one), then the version goes into the same slot; the block keeps that slot
-    // with its model switched (switchModel, done first).
-    send({type: 'toneTrace', reason: 'version-swap', slot, from: holder.version || 'original', to: request.version || 'original'});
-    if (!namView.clearSlot(slot)) throw new Error(`Could not clear User IR ${slot}. Nothing was uploaded.`);
-    poll(request, expired => {
-      if (!atTarget()) throw new Error(`The target changed. User IR ${slot} was cleared; nothing was uploaded.`);
-      if (!namView.slotEmpty(slot)) {
-        if (!expired) return null;
-        throw new Error(`User IR ${slot} could not be cleared in time. Nothing was uploaded.`);
-      }
-      request.slotNote = {swapped: {slot, from: holder.version || 'original'}};
-      const transfer = namView.importPreview(request.file, slot, false);
-      awaitImport(request, transfer, () => applyPermanent(request, slot, transfer));
-      return {};
-    }, 3500);
-  }
-
   function floorRemove(request) {
     // Remove from Floor (a version in the library card): clears the slots holding this version of the capture, only
     // when each still holds it (read back on this connection) and nothing is known to use it. The PC copy stays.
@@ -5014,7 +4972,6 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
   function installPermanent(request) {
     if (active.transfer || active.pendingTransfer || active.orphanTransfer) throw new Error('End the current preview before loading a library capture.');
     if (typeof request.identity !== 'string' || !/^[a-f0-9]{64}$/.test(request.identity)) throw new Error('Invalid library capture identity.');
-    if (request.model && request.fromSlot === undefined) request.fromSlot = boundSlot();   // the slot the block plays, before any model switch
     if (request.model && !request.switched) {
       if (request.version !== undefined && !(request.version in VERSION_BLOCKS)) throw new Error('Unknown capture version.');
       if ((request.version === undefined ? 'HD2_AmpNAMLite' : VERSION_BLOCKS[request.version]) !== request.model) {
@@ -5026,41 +4983,24 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
     const existing = namView.verifiedCaptureSlot(request.identity, undefined, request.version);
     if (existing) return applyPermanent(request, existing, null);
     if (request.action === 'use') throw new Error('The installed slot is no longer verified. Wait for verification, then try again.');
-    // A version of a capture whose other version the block plays: in that slot when nothing else uses it. What is only
-    // momentary (the slot still being read back, the preset unreadable just after the model switch) is waited for a
-    // few seconds first; then a new slot, with the reason (live check 2026-11-30: "checking", then "no-header").
-    if (request.model && !request.planned) {
+    // A version already on the Floor in a slot only remembered from an earlier launch is read back and used, not put
+    // on the Floor twice (live check 2026-11-30). Put on block never overwrites the slot the block plays: a discarded
+    // preset still finds what it saved there (Nick, 2026-11-30); what is no longer needed goes at save or discard.
+    // (the slot check reads back only while no load runs: let it for this wait, at most 10 s, and ask for the read
+    // once, since each request restarts its 1.5 s settling; busy again, any read finished, before anything is written)
+    if (request.model && !request.planned && (namView.shownCaptureSlots?.(request.identity, request.version) || []).length) {
       request.planned = true;
-      // (the slot check reads remembered slots back only while no load runs: held for this short wait, live check
-      // 2026-11-30 00:38, "slot-check held, workflow"; busy again, and any read finished, before anything is written)
       namView.setWorkflowBusy(false);
       const settle = () => { if (namView.inventoryBusy()) return false; namView.setWorkflowBusy(true); return true; };
       poll(request, expired => {
         if (!atTarget()) throw new Error('The selected NAM target changed. Nothing was uploaded.');
-        // (the version already on the Floor, in a slot only remembered from an earlier launch: read back, then used;
-        // live check 2026-11-30, it would otherwise have gone into the block's slot and been on the Floor twice)
-        // (a read back is asked for once: asking on every poll restarts the slot check's settling, so it never reads)
         const ask = !request.asked;
         request.asked = true;
         const kept = namView.verifiedCaptureSlot(request.identity, undefined, request.version, ask);
-        if (kept) {
-          if (!settle()) { if (!expired) return null; throw new Error('The Floor\'s slots are still being read. Try again in a moment; nothing was changed.'); }
-          applyPermanent(request, kept, null); return {};
-        }
-        if (!expired && (namView.shownCaptureSlots?.(request.identity, request.version) || []).length) return null;
-        const from = request.fromSlot, holder = Number.isInteger(from) && from >= 1 && from <= 127 ? namView.slotHolder(from, ask) : null;
-        const users = holder && holder.id === request.identity ? namView.slotUsers(from, boundPlace()) : null;
-        const plan = versionSlotPlan({identity: request.identity, version: request.version, from, holder, users});
-        const passing = plan.why === 'checking' || (plan.why === 'unknown' && ['no-header', 'preset-changing', 'preset-busy'].includes(users && users.reason));
-        if (passing && !expired) return null;
-        if (!settle()) { if (!expired) return null; throw new Error('The Floor\'s slots are still being read. Try again in a moment; nothing was uploaded.'); }
-        send({type: 'toneTrace', reason: 'version-slot-plan', kind: plan.kind, why: plan.why || null, from: Number.isInteger(from) ? from : null,
-              users: users ? (users.state === 'known' ? {presets: users.presets.length, favorites: users.favorites, beside: users.beside} : users.reason) : null});
-        if (plan.kind === 'swap') swapInPlace(request, plan.slot, holder);
-        else {
-          if (plan.keep) request.slotNote = {kept: {slot: plan.keep, why: plan.why, users: plan.users || []}};
-          installPermanent(request);
-        }
+        if (!kept && !expired) return null;
+        if (!settle()) { if (!expired) return null; throw new Error('The Floor’s slots are still being read. Try again in a moment; nothing was changed.'); }
+        if (kept) applyPermanent(request, kept, null);
+        else installPermanent(request);
         return {};
       }, 10000);
       return;
