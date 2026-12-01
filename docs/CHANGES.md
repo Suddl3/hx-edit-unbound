@@ -1,6 +1,6 @@
 # What's new
 
-## Not released yet
+## December 1: v0.7.9
 
 - **Put on block works for Pedal versions too**: the button switches the selected NAM block to the NAM Pedal block by itself, as it already does for Light and Lighter, and back again. You no longer see "Open the selected block's model list in HX Edit, then choose this version again (NAM Pedal)". HX Edit lists the NAM Pedal block only in its NAM Pedal category, so the editor opens that category for the switch. Opening it changes nothing in the preset and adds nothing to Undo. Your knobs carry over as they do for the other versions. The NAM Pedal block stays in its own category, so the other NAM categories still offer no pedal block.
 - **A refused load no longer changes the block**: **Use on the selected block**, **Put on the Floor** and **Put on block** now settle the capture's slot before the block changes to another NAM block. Before, a capture whose slot the editor had not read back yet since the Floor connected could switch the block, for example from NAM Lite 16 to NAM A2 Lite, and then stop with "The installed slot is no longer verified". Now the editor first reads the slot back from the Floor, as Put on block already did, and goes on. If the capture still isn't confirmed on the Floor, or there is no free slot, the block is left exactly as it was. An upload goes in before the block changes, so a failed upload changes nothing either. If something fails after the block changed, the editor puts the block back on its previous model with its knobs, or says how many times to press Undo.
