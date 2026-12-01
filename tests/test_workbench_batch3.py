@@ -498,7 +498,8 @@ class FloorSlotTests(unittest.TestCase):
                       "'Captures and IRs share the Floor’s 128 IR slots. Who uses a slot is known only for presets opened in this editor.'"):
             self.assertIn(words, source)
         # Clear asks first: the question's button is the only way to "clear" (and a preview of ours in 128 needs none)
-        self.assertEqual(source.count("ask('clear', {slots: "), 2)
+        # (the third: Clear unused versions' own question, askClearUnused, test_version_slots)
+        self.assertEqual(source.count("ask('clear', {slots: "), 3)
         self.assertIn("if (go) { ask('clear', {slots: rows.map(r => r.slot)});", source)
         self.assertIn("clear.onclick = () => { if (ours && !ours.onBlock) ask('clear', {slots: [128]}); else askClear([row]); };", source)
         # a slot the loaded preset uses cannot be cleared (HX Edit's own protection), and says why

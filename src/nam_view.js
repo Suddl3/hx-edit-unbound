@@ -191,6 +191,97 @@ function presetIrSlotsLenient(tree, irParameters, last = 127) {
   return { slots };
 }
 
+// How many times the loaded preset uses this IR slot outside one block (dsp 'dsp0' | 'dsp1', block its key; null: none
+// left out): the other blocks' IR parameters and the snapshot values of their IR parameters, read as
+// presetIrSlotsLenient reads them. A version swapped into the slot the selected block plays (tone_view versionSlotPlan)
+// would leave such a block silent: it plays another block type.
+function slotRefsBeside(tree, irParameters, slot, dsp, block) {
+  const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+  const slotOf = value => { const found = record(value) ? value['@value'] : value; return Number.isInteger(found) ? found : null; };
+  const parametersOf = node => {
+    const model = record(node) ? node['@model'] : undefined;
+    return typeof model === 'string' ? irParameters[model] ?? irParameters[model.replace(/(Mono|Stereo)$/, '')] ?? [] : [];
+  };
+  const skipped = (where, name) => where === dsp && name === block;
+  let count = 0;
+  for (const where of ['dsp0', 'dsp1']) {
+    for (const [name, node] of Object.entries(record(tree[where]) ? tree[where] : {})) {
+      if (skipped(where, name)) continue;
+      for (const parameter of parametersOf(node)) if (slotOf(node[parameter]) === slot) count++;
+    }
+  }
+  for (const [name, node] of Object.entries(record(tree.globalNodes) ? tree.globalNodes : {})) {
+    if (!/^snapshot\d+$/.test(name) || !record(node) || !record(node.controllers)) continue;
+    for (const [where, blocks] of Object.entries(node.controllers)) {
+      if (!['dsp0', 'dsp1'].includes(where) || !record(blocks)) continue;
+      for (const [key, controlled] of Object.entries(blocks)) {
+        if (skipped(where, key) || !record(controlled)) continue;
+        const parameters = parametersOf(record(tree[where]) ? tree[where][key] : undefined);
+        for (const [parameter, control] of Object.entries(controlled)) if (parameters.includes(parameter) && slotOf(control) === slot) count++;
+      }
+    }
+  }
+  return count;
+}
+
+// Version slots at save time (Nick, 2026-11-30): Put on block never overwrites the slot a block plays, so a discarded
+// preset still finds what it saved. A preset's round runs from its load or save to the next: saved, the slots it used
+// then; filled, the slots Put on block of a version filled since ([[slot, {id, version}]]). When it ends:
+// save: the filled slots the saved preset no longer uses, and the slots it used before that now hold another version of
+//   a capture it plays (now: the saved preset's slots), are cleared;
+// discard (another preset loaded, unsaved): the filled slots neither the saved preset nor the one loaded now uses.
+// Only when the slot still holds that (holders: nam_view slotHolder, read back) and nothing else is known to use it
+// (users: slotUsers; another opened preset, an HX Edit favorite); unknown or still being checked is kept. Never 128.
+// {clear: [{slot, version}], keep: [{slot, version, why: 'checking' | 'unknown' | 'used' | 'favorite', users?}]}
+function versionRoundPlan(state) {
+  const now = new Set(state.now || []), saved = new Set(state.saved || []), filled = new Map(state.filled || []);
+  const holder = slot => (state.holders || {})[slot] || null;
+  const playing = new Set([...now].map(holder).filter(Boolean).map(h => h.id));
+  const candidates = new Set();
+  for (const [slot, put] of filled) {
+    if (now.has(slot) || (state.kind === 'discard' && saved.has(slot))) continue;
+    const h = holder(slot);
+    if (h && put && h.id === put.id && (h.version || null) === (put.version || null)) candidates.add(slot);
+  }
+  if (state.kind === 'save') for (const slot of saved) {
+    const h = holder(slot);
+    if (!now.has(slot) && !filled.has(slot) && h && playing.has(h.id)) candidates.add(slot);   // another version of it now
+  }
+  const clear = [], keep = [];
+  for (const slot of [...candidates].filter(s => Number.isInteger(s) && s >= 1 && s <= 127).sort((a, b) => a - b)) {
+    const h = holder(slot), version = h.version || 'original', users = (state.users || {})[slot];
+    if (!h.checked) keep.push({slot, version, why: 'checking'});
+    else if (!users || users.state !== 'known') keep.push({slot, version, why: 'unknown', users: users && users.preset ? [users.preset] : []});
+    else if (users.presets.length) keep.push({slot, version, why: 'used', users: users.presets.slice(0, 20)});
+    else if (users.favorites > 0) keep.push({slot, version, why: 'favorite'});
+    else clear.push({slot, version});
+  }
+  return {clear, keep};
+}
+
+// What the page says about it ('' when nothing was cleared or kept): "Saved. Slot 127 (the original) was cleared:
+// nothing else uses it." / "Slot 34 (Light, not saved) was cleared." / "Slot 11 (the original) was kept: 012 Clean
+// uses it."
+function versionRoundWords(kind, plan) {
+  const name = version => ({original: 'the original', pedal: 'Pedal', light16: 'Light', light14: 'Lighter'})[version] || 'a version';
+  const and = items => items.length > 1 ? items.slice(0, -1).join(', ') + ' and ' + items[items.length - 1] : items[0];
+  const of = items => (items.length > 1 ? 'Slots ' : 'Slot ') + and(items.map(i => i.slot + ' (' + name(i.version) + (kind === 'discard' ? ', not saved' : '') + ')'));
+  const parts = [];
+  if (plan.clear.length) parts.push(of(plan.clear) + (plan.clear.length > 1 ? ' were' : ' was') + ' cleared' +
+    (kind === 'save' ? ': nothing else uses ' + (plan.clear.length > 1 ? 'them.' : 'it.') : '.'));
+  for (const why of ['used', 'favorite', 'unknown', 'checking']) {
+    const kept = plan.keep.filter(k => k.why === why);
+    if (!kept.length) continue;
+    const it = kept.length > 1 ? 'them' : 'it', users = [...new Set(kept.flatMap(k => k.users || []))];
+    const reason = why === 'used' ? (users.length ? users[0] + (users.length > 1 ? ' and ' + (users.length - 1) + ' more' : '') + ' ' + (users.length > 1 ? 'use ' : 'uses ') + it : 'another preset uses ' + it)
+      : why === 'favorite' ? 'an HX Edit favorite plays ' + it
+      : why === 'unknown' ? (users.length ? 'could not tell whether ' + users[0] + ' uses ' + it : 'could not tell which presets use ' + it)
+      : (kept.length > 1 ? 'they are' : 'it is') + ' still being checked';
+    parts.push(of(kept) + (kept.length > 1 ? ' were' : ' was') + ' kept: ' + reason + '.');
+  }
+  return parts.length ? (kind === 'save' ? 'Saved. ' : '') + parts.join(' ') : '';
+}
+
 function previewSlotUnused(preset, slot) {
   // A preview is owned by its session, but another block or snapshot can still
   // reference it. Ownership alone never authorizes destroying its samples.
@@ -1568,6 +1659,11 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
         const data = args[0].add(4).readPointer();
         const event = data.isNull() ? '' : data.add(0x10).readPointer().readUtf8String();
         if (presetUsageEvent.test(event)) schedulePresetUsage();
+        if (event === 'EditBuffer_PresetSavedToDevice') {     // (version slots: what it saved, read once it settles)
+          roundSavedAt = Date.now();
+          if (roundSaveTimer !== null) clearTimeout(roundSaveTimer);
+          roundSaveTimer = setTimeout(() => roundSaveRead(), 600);
+        }
         if (/^EditBuffer_(?:DevicePresetChanged|PresetContentsWillChange|TargetDeviceChanged)$/.test(event)) lastPresetHeader = null;
         if (this.context.ecx.readPointer().equals(address(0x8d948c))) {   // HXModelSelectViewController
           favoriteController = this.context.ecx;
@@ -1730,26 +1826,121 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
     // An empty preset uses no slot; a shape presetIrSlots does not read is unknown (null).
     const slots = preset?.slots instanceof Set ? [...preset.slots].filter(slot => slot >= 1 && slot <= 127).sort((a, b) => a - b) : null;
     const key = header.setlist + ':' + header.preset, previous = presetUses.get(key);
-    const entry = {setlist: header.setlist, preset: header.preset, name: header.name, slots};
+    // (the loaded preset unsaved still holds, as saved, the slots of its round: a version put on its block does not make
+    // the slot it played look unused; live check 2026-11-30 18:11, "slot 127 · no presets" with Remove from Floor)
+    const asSaved = slots !== null && versionRound && versionRound.key === key ? versionRound.saved : [];
+    const entry = {setlist: header.setlist, preset: header.preset, name: header.name,
+                   slots: slots === null ? null : [...new Set([...slots, ...asSaved])].sort((a, b) => a - b)};
     presetUses.set(key, entry);
     if (!previous || JSON.stringify(previous) !== JSON.stringify(entry))
       send({type: 'presetUsage', ...entry, reason: slots === null ? String(preset?.reason || 'unknown') : ''});
+    if (slots !== null) { noteRound(key, slots); versionRound.live = slots; }
   }
+
+  // --- Version slots at save time (versionRoundPlan): the loaded preset's round ---
+  // versionRound: {key, saved: slots it used when loaded or last saved, filled: Map slot -> {id, version} (Put on block
+  // of a version, since), since}. roundWork: a save or discard to settle on HX Edit's UI thread (runRoundWork).
+  let versionRound = null, roundSavedAt = 0, roundSaveTimer = null, roundWork = null, namApi = null;
+  function restoreSaved(round) {
+    // The preset left unsaved keeps what it saved: its record (edits rewrote it) goes back to those slots.
+    const entry = presetUses.get(round.key);
+    if (!entry || JSON.stringify(entry.slots) === JSON.stringify(round.saved)) return;
+    const back = {...entry, slots: [...round.saved]};
+    presetUses.set(round.key, back);
+    send({type: 'presetUsage', ...back, reason: ''});
+  }
+  function noteRound(key, slots) {
+    // From each read of the loaded preset (recordPresetUsage): another preset loaded without a save ends the round as
+    // a discard; a save is settled by its own read (roundSaveRead).
+    if (versionRound && versionRound.key === key) return;            // an edit, or the same preset again
+    const ended = versionRound;
+    versionRound = {key, saved: [...slots], filled: new Map(), since: Date.now()};
+    if (!ended) return;
+    if (roundSavedAt > ended.since) return;                           // saved, then left: settled by the save
+    restoreSaved(ended);
+    if (ended.filled.size) roundWork = {kind: 'discard', saved: ended.saved, filled: [...ended.filled], now: [...slots],
+                                        until: Date.now() + 20000, next: 0, asked: false};
+  }
+  function roundSaveRead(tries = 0) {
+    // HX Edit saved the loaded preset (EditBuffer_PresetSavedToDevice): what it saved, read once the save settles.
+    roundSaveTimer = null;
+    let header = null, preset = null;
+    try { header = currentPresetHeader(); preset = readCurrentPreset(true); } catch (_) { preset = null; }
+    if (!header || !(preset?.slots instanceof Set)) {
+      if (tries < 6) roundSaveTimer = setTimeout(() => roundSaveRead(tries + 1), 500);
+      else send({type: 'versionRound', stage: 'save-unread'});
+      return;
+    }
+    const key = header.setlist + ':' + header.preset, slots = [...preset.slots].filter(slot => slot >= 1 && slot <= 127).sort((a, b) => a - b);
+    const ended = versionRound;
+    versionRound = {key, saved: slots, live: slots, filled: new Map(), since: Date.now()};
+    const entry = presetUses.get(key);
+    if (entry && JSON.stringify(entry.slots) !== JSON.stringify(slots)) {
+      presetUses.set(key, {...entry, slots: [...slots]});
+      send({type: 'presetUsage', ...entry, slots: [...slots], reason: ''});
+    }
+    // (saved somewhere else, or a load came first: the old preset keeps its slots, and nothing is cleared)
+    if (!ended || ended.key !== key) { if (ended) restoreSaved(ended); return; }
+    roundWork = {kind: 'save', saved: ended.saved, filled: [...ended.filled], now: slots, until: Date.now() + 20000, next: 0, asked: false};
+  }
+  function runRoundWork() {
+    // On HX Edit's UI thread: read who holds and uses each slot, wait (at most 20 s) for a read back or a busy
+    // editor, then clear with HX Edit's own Clear (clearSlotsChecked) and say what happened.
+    const work = roundWork, api = namApi;
+    if (!work || !api || Date.now() < work.next) return;
+    work.next = Date.now() + 500;
+    const late = Date.now() > work.until;
+    if (exportPending || discoveryLocked || workflowBusy || audition || !namImportController.isNull() || toneImport) {
+      if (!late) return;
+      roundWork = null; send({type: 'versionRound', stage: 'busy', kind: work.kind}); return;
+    }
+    const slots = [...new Set([...work.saved, ...work.filled.map(([slot]) => slot), ...work.now])].filter(s => s >= 1 && s <= 127);
+    // Asked again (at most every 2 s) whenever no slot check is under way: a preset load resets the check and drops a
+    // request made just before it (live check 2026-11-30 18:12, slot 29 kept as "checking" after a discard).
+    const ask = !work.asked || (Date.now() >= work.askAt && discoveryControls?.checking?.() === false);
+    const holders = {};
+    for (const slot of slots) holders[slot] = api.slotHolder(slot, ask);
+    if (ask) { work.asked = true; work.askAt = Date.now() + 2000; }
+    const users = {};
+    let plan = versionRoundPlan({...work, holders, users});
+    if (plan.keep.some(k => k.why === 'checking') && !late) return;   // (read back first)
+    for (const item of [...plan.clear, ...plan.keep]) users[item.slot] = api.slotUsers(item.slot);
+    plan = versionRoundPlan({...work, holders, users});
+    if (plan.keep.some(k => k.why === 'unknown' && ['no-header', 'preset-changing', 'preset-busy'].includes(users[k.slot]?.reason)) && !late) return;
+    roundWork = null;
+    if (plan.clear.length) {
+      const result = api.clearSlotsChecked(plan.clear.map(item => item.slot));
+      if (!result.cleared) plan = {clear: [], keep: [...plan.keep, ...plan.clear.map(item => ({...item, why: 'unknown'}))]};
+    }
+    const text = versionRoundWords(work.kind, plan);
+    send({type: 'versionRound', stage: 'done', kind: work.kind, text, cleared: plan.clear.map(item => item.slot),
+          kept: plan.keep.map(item => [item.slot, item.why])});
+  }
+  Interceptor.attach(user32.getExportByName('DispatchMessageW'), {
+    onEnter() { if (roundWork) { try { runRoundWork(); } catch (error) { roundWork = null; send({type: 'versionRound', stage: 'failed', error: String(error.message)}); } } },
+  });
   function presetLabel(entry, setlist) {
     return String(entry.preset).padStart(3, '0') + ' ' + (entry.name || '(no name)') +
       (setlist !== null && entry.setlist !== setlist ? ' (another setlist)' : '');
   }
   // Opened presets that use any of these slots, other than the one loaded now (checked live).
-  function presetsUsing(slots, skipCurrent = true) {
-    let current = null;
-    try { current = currentPresetHeader(); } catch (_) { current = null; }
+  function presetsUsing(slots, skipCurrent = true, header = undefined) {
+    let current = header === undefined ? null : header;   // (header: the loaded preset's, when the caller has it)
+    if (header === undefined) try { current = currentPresetHeader(); } catch (_) { current = null; }
     const users = [];
+    const here = current ? current.setlist + ':' + current.preset : null;
     for (const [key, entry] of presetUses) {
-      if (skipCurrent && current && key === current.setlist + ':' + current.preset) continue;
+      if (skipCurrent && key === here) {
+        // (the loaded preset as saved, while a version plays on its block unsaved: what a Don't save goes back to)
+        if (versionRound && versionRound.key === key &&
+            versionRound.saved.some(slot => slots.includes(slot) && !(versionRound.live || []).includes(slot)))
+          users.push({...entry, asSaved: true});
+        continue;
+      }
       if (Array.isArray(entry.slots) && entry.slots.some(slot => slots.includes(slot))) users.push(entry);
     }
     users.sort((a, b) => a.setlist - b.setlist || a.preset - b.preset);
-    return users.map(entry => presetLabel(entry, current ? current.setlist : null));
+    return users.map(entry => presetLabel(entry, current ? current.setlist : null) + (entry.asSaved ? ' (as saved)' : ''));
   }
   function favoritesNote(slots) {
     let count = 0;
@@ -1996,7 +2187,7 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
     return NULL;
   }, 'pointer', arguments_, 'thiscall'));
 
-  return {
+  return namApi = {
     refreshProfiles,
     setSidebarSink(callback) { sidebarSink = typeof callback === 'function' ? callback : null; },
     // Drop on the chain: clickChain posts the click (false outside the chain); dropState says
@@ -2353,7 +2544,7 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
         entries: slotLedger?.displayEntries() || [], verified: slotLedger?.confirmedEntries() || [],
         remembered: slotLedger?.recalledSlots() || [] };
     },
-    verifiedCaptureSlot(identity, requestedSlot, version) {
+    verifiedCaptureSlot(identity, requestedSlot, version, ask = true) {
       // version: a kept version of the capture ('pedal'); none = the original. A slot holding a version is never
       // the original's (the Pedal model in a NAM A2 Lite block is silent), and the other way round.
       // Only a slot read back on this connection counts (R8): a slot this PC merely remembers
@@ -2373,8 +2564,70 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
         if (slotLedger.isRecalled(slot)) { recalled.push(slot); continue; }
         return slot;
       }
-      if (recalled.length) discoveryControls?.requestVerification({allowWhileBrowsing:true, slots:recalled});
+      // (ask: false while a caller waits for that read: each request restarts the slot check's 1.5 s settling, so asking
+      // again on every poll kept it from ever reading; live check 2026-11-30 00:42)
+      if (recalled.length && ask) discoveryControls?.requestVerification({allowWhileBrowsing:true, slots:recalled});
       return null;
+    },
+    // Put on block of a version filled this slot (version slots at save time: versionRoundPlan). Only while the loaded
+    // preset's round is the one read: else it is not known which preset the slot was filled for, and it stays.
+    noteVersionFill(slot, identity, version) {
+      if (!Number.isInteger(slot) || slot < 1 || slot > 127 || typeof identity !== 'string' || !versionRound) return false;
+      let header = null;
+      try { header = currentPresetHeader(); } catch (_) { header = null; }
+      header = header || lastPresetHeader;
+      if (!header || header.setlist + ':' + header.preset !== versionRound.key) return false;
+      versionRound.filled.set(slot, {id: identity, version: version || null});
+      send({type: 'versionRound', stage: 'filled', slot, round: versionRound.filled.size});
+      return true;
+    },
+    // The slots shown holding this version of a capture (version: none = the original), read back or only remembered:
+    // Put on block waits for those to be read back (verifiedCaptureSlot) rather than put the version in another slot.
+    shownCaptureSlots(identity, version) {
+      if (!slotLedger) return [];
+      return slotLedger.displayEntries().filter(([slot, content]) => slot !== AUDITION_SLOT && payloadMetadata[content]?.id === identity &&
+        (payloadMetadata[content].version || undefined) === (version || undefined)).map(([slot]) => slot);
+    },
+    // What a slot holds, as the library knows it: {id, version (null: the original), checked} or null (empty, not a
+    // library capture, or not known). checked: read back on this connection (R8); a remembered slot is read again.
+    slotHolder(slot, ask = true) {
+      if (!slotLedger || !Number.isInteger(slot) || slot < 1 || slot >= AUDITION_SLOT) return null;
+      const list = irList();
+      if (list.isNull()) return null;
+      const row = getIrRow(list, slot - 1);
+      if (row.isNull() || !row.add(0x10c).readU32()) return null;
+      const content = slotLedger.contentFor(slot), shown = new Map(slotLedger.displayEntries()).get(slot);
+      const capture = payloadMetadata[content || shown];
+      if (!capture || typeof capture.id !== 'string') return null;
+      const checked = !!content && !slotLedger.isRecalled(slot);
+      // (any slot not read back on this connection, remembered or only shown: right after a preset load it is neither)
+      if (!checked && ask) discoveryControls?.requestVerification({allowWhileBrowsing:true, slots:[slot]});
+      return {id: capture.id, version: capture.version ? String(capture.version) : null, checked};
+    },
+    // Who else uses a slot, for a swap in place or a Remove from Floor: {state: 'known', presets: [labels], favorites: n,
+    // beside: n} or {state: 'unknown', reason, preset?}. presets: the opened presets other than the loaded one that use
+    // it (presetsUsing; only presets opened in this editor are known); beside: the loaded preset's uses of it outside
+    // the block {dsp, block} (null: all of them); favorites: HX Edit favorites known to play it. Unknown: the loaded
+    // preset cannot be read or named right now, or an opened preset was never read (its slots are not known).
+    slotUsers(slot, place = null) {
+      if (!Number.isInteger(slot) || slot < 1 || slot > AUDITION_SLOT) return {state: 'unknown', reason: 'bad-slot'};
+      // (right after an edit, a model switch, the header can read as a shape refused for a moment: the last good one
+      // stands in until the preset changes, as presetHeader does; live check 2026-11-30 00:33, "no-header")
+      let header = null;
+      try { header = currentPresetHeader(); } catch (_) { header = null; }
+      if (header) lastPresetHeader = {setlist: header.setlist, preset: header.preset, name: header.name || ''};
+      else header = lastPresetHeader;
+      if (!header) return {state: 'unknown', reason: 'no-header'};
+      const here = header.setlist + ':' + header.preset;
+      for (const [key, entry] of presetUses) {
+        if (key !== here && !Array.isArray(entry.slots)) return {state: 'unknown', reason: 'unread-preset', preset: presetLabel(entry, header.setlist)};
+      }
+      const raw = readCurrentPreset(true, true);
+      if (!raw?.tree) return {state: 'unknown', reason: String(raw?.reason || 'unreadable')};
+      let favorites = 0;
+      try { favorites = favoritesOnSlots([slot]).length; } catch (_) { favorites = 0; }
+      return {state: 'known', presets: presetsUsing([slot], true, header), favorites,
+              beside: slotRefsBeside(raw.tree, irParameters, slot, place ? place.dsp : null, place ? place.block : null)};
     },
     modelSlot: () => hasActiveModel() ? getValue(activeModel) + 1 : null,
     // The loaded preset as the editor holds it ({global, dsp0, dsp1, snapshot0..7, controller, …}), or

@@ -4876,6 +4876,9 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
       // from the NAM category, even on a block that was added as a plain NAM A2 Lite.
       if (profile.namCategory) setLockState(active.controller, 'locked', 'library');
       checkCaptureLater(active.controller, slot);
+      // (a version put in a new slot: remembered for the preset's round, cleared at save or discard when nothing
+      // uses it; nam_view versionRoundPlan)
+      if (transfer && request.versionPick) namView.noteVersionFill?.(slot, request.identity, request.version);
       return transfer ? {loadedSlot:slot} : {usedSlot:slot};
     }, 3500);
   }
@@ -4942,6 +4945,30 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
     }, 3500);
   }
 
+  function floorRemove(request) {
+    // Remove from Floor (a version in the library card): clears the slots holding this version of the capture, only
+    // when each still holds it (read back on this connection) and nothing is known to use it. The PC copy stays.
+    if (typeof request.identity !== 'string' || !/^[a-f0-9]{64}$/.test(request.identity)) throw new Error('Invalid library capture identity.');
+    const version = request.version === 'original' ? undefined : request.version;
+    if (version !== undefined && !(version in VERSION_BLOCKS)) throw new Error('Unknown capture version.');
+    const slots = request.slots;
+    if (!Array.isArray(slots) || !slots.length || slots.length > 8 || new Set(slots).size !== slots.length ||
+        !slots.every(slot => Number.isInteger(slot) && slot >= 1 && slot <= 127)) throw new Error('Unknown slot. Nothing was cleared.');
+    for (const slot of slots) {
+      const holder = namView.slotHolder(slot);
+      if (!holder || holder.id !== request.identity || (holder.version || undefined) !== version) throw new Error(`Slot ${slot} no longer holds this version. Nothing was cleared.`);
+      if (!holder.checked) throw new Error(`Slot ${slot} is still being checked. Try again in a moment; nothing was cleared.`);
+      const users = namView.slotUsers(slot);
+      if (users.state !== 'known') throw new Error(`Could not tell whether ${users.preset || 'a preset'} uses slot ${slot}. Nothing was cleared.`);
+      if (users.beside) throw new Error(`The loaded preset uses slot ${slot}. Nothing was cleared.`);
+      if (users.presets.length) throw new Error(`Slot ${slot} is used by ${users.presets[0]}${users.presets.length > 1 ? ` and ${users.presets.length - 1} more` : ''}. Nothing was cleared.`);
+      if (users.favorites) throw new Error(`An HX Edit favorite plays slot ${slot}. Clear it in Floor slots to remove both; nothing was cleared.`);
+    }
+    const result = namView.clearSlotsChecked(slots);
+    if (!result.cleared) throw new Error(result.refused === 'used' ? 'The loaded preset uses that slot. Nothing was cleared.' : 'HX Edit could not clear the slot right now. Nothing was cleared.');
+    return {cleared: result.cleared};
+  }
+
   function installPermanent(request) {
     if (active.transfer || active.pendingTransfer || active.orphanTransfer) throw new Error('End the current preview before loading a library capture.');
     if (typeof request.identity !== 'string' || !/^[a-f0-9]{64}$/.test(request.identity)) throw new Error('Invalid library capture identity.');
@@ -4956,6 +4983,28 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
     const existing = namView.verifiedCaptureSlot(request.identity, undefined, request.version);
     if (existing) return applyPermanent(request, existing, null);
     if (request.action === 'use') throw new Error('The installed slot is no longer verified. Wait for verification, then try again.');
+    // A version already on the Floor in a slot only remembered from an earlier launch is read back and used, not put
+    // on the Floor twice (live check 2026-11-30). Put on block never overwrites the slot the block plays: a discarded
+    // preset still finds what it saved there (Nick, 2026-11-30); what is no longer needed goes at save or discard.
+    // (the slot check reads back only while no load runs: let it for this wait, at most 10 s, and ask for the read
+    // once, since each request restarts its 1.5 s settling; busy again, any read finished, before anything is written)
+    if (request.model && !request.planned && (namView.shownCaptureSlots?.(request.identity, request.version) || []).length) {
+      request.planned = true;
+      namView.setWorkflowBusy(false);
+      const settle = () => { if (namView.inventoryBusy()) return false; namView.setWorkflowBusy(true); return true; };
+      poll(request, expired => {
+        if (!atTarget()) throw new Error('The selected NAM target changed. Nothing was uploaded.');
+        const ask = !request.asked;
+        request.asked = true;
+        const kept = namView.verifiedCaptureSlot(request.identity, undefined, request.version, ask);
+        if (!kept && !expired) return null;
+        if (!settle()) { if (!expired) return null; throw new Error('The Floor’s slots are still being read. Try again in a moment; nothing was changed.'); }
+        if (kept) applyPermanent(request, kept, null);
+        else installPermanent(request);
+        return {};
+      }, 10000);
+      return;
+    }
     const slot = namView.freeSlots(AUDITION_SLOT).find(value => value >= 1 && value <= 127);
     if (!slot) throw new Error('No empty permanent User IR slot is available. Preview slot 128 is reserved.');
     const transfer = namView.importPreview(request.file, slot, false);
@@ -4966,6 +5015,11 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
     if (typeof request.action === 'string' && request.action.startsWith('level')) {
       let result;
       try { result = levelAction(request); } catch (error) { result = { error: String(error.message) }; }
+      return reply(request, result);
+    }
+    if (request.action === 'floorRemove') {          // (no block involved: the selected one is not needed)
+      let result;
+      try { result = floorRemove(request); } catch (error) { result = { error: String(error.message) }; }
       return reply(request, result);
     }
     if (active.navigation && request.action !== 'bind' && request.action !== 'target') {

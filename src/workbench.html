@@ -331,6 +331,7 @@
   .ver .rd:disabled { opacity: .4; }
   .ver.on .rd { border-color: #b070e0; background: radial-gradient(#b070e0 45%, transparent 50%); }
   .ver b { font-weight: 600; display: block; line-height: 1.2; } .ver small { color: var(--dim); font-size: 11.5px; }
+  .ver small.vplace { display: block; } .ver small.vplace.floor { color: #c9b3e6; }
   .ver em { font-style: normal; color: var(--ink); font-size: 12.5px; text-align: right; line-height: 1.2; } .ver em small { display: block; }
   .cd .foot { border-top: 1px solid var(--line); padding: 12px 18px; display: flex; gap: 8px; }
   .cd .foot .sp { flex: 1; }
@@ -656,7 +657,7 @@
   .fs .r span { color: var(--dim); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .fs .r .no { color: var(--ink); font-variant-numeric: tabular-nums; font-size: 13px; }
   .fs .r .kind i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; }
-  .fs .r .use.now { color: #e9d9a0; }
+  .fs .r .use.now { color: #e9d9a0; } .fs .r .use.spare { color: #c9b3e6; }
   .fs .r .btn { height: 26px; padding: 0 10px; font-size: 12px; justify-self: end; }
   .fs .chk { width: 16px; height: 16px; border-radius: 4px; border: 1px solid #4a5060; display: grid; place-items: center; cursor: pointer; }
   .fs .chk.on { background: #b070e0; border-color: #b070e0; }
@@ -4547,6 +4548,8 @@ function libVersions(row) {
   const meta = key => key === 'light14' ? (lite14Block ? share1(lite14Load) : '~' + unitShare(namLoad * 27.7 / 36) + '% after a firmware update')
     : key === 'original' ? share1(namLoad) : key === 'pedal' ? share1(pedalLoad) : lite16Block ? share1(lite16Load) : '~' + unitShare(namLoad * 29 / 36) + '% after a firmware update';
   const ask2 = (doing, key) => ask('levels', {do: doing, arg: row.id, key});
+  const loadedPreset = state && state.preset ? {setlist: setlistOf(), number: state.preset.number} : null;
+  const blockSlots = ((state && state.blocks) || []).map(b => b.slot).filter(Number.isInteger);
   const listening = fs.listen && fs.listen.id === row.id ? fs.listen : null, source = typeof fs.listen_source === 'string' ? fs.listen_source : null;
   const box = el('div'); box.style.cssText = 'display:grid;gap:7px';
   box.append(el('h5', '', 'Versions \u00b7 Put on the Floor uses the ticked one'));
@@ -4567,7 +4570,11 @@ function libVersions(row) {
     radio.title = reason || 'Put on the Floor uses the ' + (v.key === 'original' ? 'original' : info.name + ' version');
     radio.onclick = () => { if (v.key !== plays) ask2('versionDefault', v.key); };
     const verdict = v.key === 'original' ? 'as it came' : v.quality === 'same' ? 'sounds the same' : v.quality === 'different' ? 'may sound different' : 'not compared';
-    words.append(el('b', '', info.name), el('small', '', verdict + (reason ? ' \u00b7 ' + reason.toLowerCase() : '')));
+    // where it lives: on the Floor (its slot and the presets seen using it) or only on this PC (workbenchVersionPlace)
+    const place = workbenchVersionPlace(v.key === 'original' ? row.irSlots : (row.versionSlots || {})[v.key], usage, loadedPreset, blockSlots);
+    const where = el('small', 'vplace' + (place.slots.length ? ' floor' : ''), place.text);
+    where.title = place.slots.length ? 'Presets opened in this editor that use ' + (place.slots.length === 1 ? 'this slot' : 'these slots') + '; presets not opened here are not known.' : 'Kept in the library on this PC. Put on block puts it on the Floor.';
+    words.append(el('b', '', info.name), el('small', '', verdict + (reason ? ' \u00b7 ' + reason.toLowerCase() : '')), where);
     words.title = info.detail + (Number.isFinite(v.error) ? ' Error ' + (100 * v.error).toFixed(1) + '% against the original.' : '');
     const right = el('em'); right.append(meta(v.key));
     const acts = el('div', 'btnrow'); acts.style.cssText = 'grid-column:2 / -1;gap:6px';
@@ -4591,6 +4598,14 @@ function libVersions(row) {
         : 'Put the original back on the selected block (a NAM A2 Lite block). The preset is not saved.';
       use.onclick = () => ask2('useVersion', v.key);
       acts.append(use);
+    }
+    if (connected && place.removable) {
+      // (on the Floor and no preset seen using it: its slot emptied, the version kept on this PC)
+      const off = el('button', 'btn sm', 'Remove from Floor'); off.disabled = busy;
+      const name = v.key === 'original' ? 'the original' : 'the ' + info.name + ' version', slotWords = (place.slots.length === 1 ? 'slot ' : 'slots ') + place.slots.join(', ');
+      off.title = 'Empty ' + slotWords + ' on the Floor. ' + name[0].toUpperCase() + name.slice(1) + ' stays on this PC.';
+      off.onclick = async () => { if (await confirmBox('Remove ' + name + ' of “' + row.name + '” from the Floor? ' + slotWords[0].toUpperCase() + slotWords.slice(1) + (place.slots.length === 1 ? ' is' : ' are') + ' emptied. No preset opened in this editor uses it; presets not opened here are not known. It stays on this PC, so you can put it back.', 'Remove from Floor')) ask2('floorRemove', v.key); };
+      acts.append(off);
     }
     if (connected && v.key !== 'original') {
       const del = el('button', 'vx', '\u2715'); del.disabled = busy;
@@ -4777,14 +4792,22 @@ function slotFacts() {
   const rows = workbenchSlotRows(state.captures, state.irs, state.otherCaptures), here = new Map();
   for (const b of state.blocks || []) if (Number.isInteger(b.slot)) here.set(b.slot, 'Path ' + (b.dsp + 1));
   const loaded = state.preset ? {setlist: setlistOf(), number: state.preset.number} : null;
+  // (a slot holding a Pedal, Light or Lighter version of a library capture: state.versionCaptures, row.version)
+  const versions = new Map((state.versionCaptures || []).filter(v => v && Number.isInteger(v.slot)).map(v => [v.slot, v]));
+  // (the loaded preset unsaved still uses, as saved, the slots it saved: workbenchLoadedUse)
+  const mine = workbenchLoadedUse(usage, loaded);
   for (const row of rows) {
     row.users = workbenchSlotUsers(usage, row.slot, loaded);
     row.here = here.has(row.slot);
-    row.libRow = row.kind === 'capture' ? ((lib && lib.rows) || []).find(r => (r.irSlots || []).includes(row.slot)) || null : null;
+    if (mine && !row.here && mine.slots.includes(row.slot)) row.users.push({setlist: mine.setlist, preset: mine.preset, name: mine.name + ' (as saved)'});
+    const version = row.kind === 'capture' ? versions.get(row.slot) : null, all = (lib && lib.rows) || [];
+    row.libRow = row.kind !== 'capture' ? null : version ? all.find(r => r.id === version.id) || null : all.find(r => (r.irSlots || []).includes(row.slot)) || null;
+    row.version = version ? String(version.version) : row.libRow ? 'original' : null;
   }
   return {rows, here};
 }
 function slotUseWords(row) {
+  if (workbenchUnusedVersions([row]).length) return ['Unused version', 'spare'];
   if (row.here) return ['This preset' + (row.users.length ? ' + ' + row.users.length + ' more' : ''), 'now'];
   return [row.users.length ? row.users.length + ' preset' + (row.users.length === 1 ? '' : 's') : 'None found', ''];
 }
@@ -4806,6 +4829,21 @@ function askClear(rows) {
     box.append(list, el('p', '', (users.length === 1 ? 'That preset plays' : 'Those ' + users.length + ' presets play') + ' nothing through that block until ' + (one ? 'slot ' + rows[0].slot + ' is' : 'the slots are') +
       ' filled again. Undo does not bring a cleared slot back: you would put ' + (inLib ? 'the capture on the Floor again from the library' : 'it on the Floor again') + '. Only presets opened in this editor are known.'));
   } else box.append(el('p', '', 'No preset opened in this editor uses ' + (one ? 'it' : 'them') + '; presets not opened here are not known. Undo does not bring a cleared slot back.'));
+  const row = el('div', 'btnrow'), keep = el('button', 'btn', 'Keep ' + (one ? 'it' : 'them')), go = el('button', 'btn danger fill', one ? 'Clear slot ' + rows[0].slot : 'Clear ' + rows.length + ' slots');
+  keep.onclick = () => done(false); go.onclick = () => done(true);
+  row.append(keep, el('span', 'sp'), go);
+  box.append(row); shade.append(box); shade.onclick = e => { if (e.target === shade) done(false); };
+  addEventListener('keydown', keys, true);
+  document.body.append(shade); keep.focus();
+}
+function askClearUnused(rows) {
+  // Clear unused versions: the question lists each slot; its answer is the Floor slots' own "clear"
+  const one = rows.length === 1, shade = el('div', 'modal'), box = el('div', 'ask3'), list = el('ul');
+  const done = go => { shade.remove(); removeEventListener('keydown', keys, true); if (go) { ask('clear', {slots: rows.map(r => r.slot)}); rows.forEach(r => slotChecked.delete(r.slot)); shownSlots = ''; drawLibrary(); } };
+  const keys = e => { if (e.key === 'Escape') { e.stopPropagation(); done(false); } };
+  box.append(el('h4', '', one ? 'Clear the unused version in slot ' + rows[0].slot + '?' : 'Clear ' + rows.length + ' unused versions?'));
+  for (const r of rows) { const li = el('li'); li.append(el('i'), el('b', '', 'Slot ' + r.slot), el('span', '', (r.name || 'Capture') + (VERSION_INFO[r.version] && !String(r.name).includes('(' + VERSION_INFO[r.version].name + ')') ? ' · ' + VERSION_INFO[r.version].name : ''))); list.append(li); }   // ("Deluxe Reverb (Light)" says it already)
+  box.append(list, el('p', '', 'No preset opened in this editor uses ' + (one ? 'it' : 'them') + '; presets not opened here are not known. ' + (one ? 'The version stays' : 'The versions stay') + ' in your library on this PC, so Put on block puts ' + (one ? 'it' : 'one') + ' back.'));
   const row = el('div', 'btnrow'), keep = el('button', 'btn', 'Keep ' + (one ? 'it' : 'them')), go = el('button', 'btn danger fill', one ? 'Clear slot ' + rows[0].slot : 'Clear ' + rows.length + ' slots');
   keep.onclick = () => done(false); go.onclick = () => done(true);
   row.append(keep, el('span', 'sp'), go);
@@ -4839,7 +4877,7 @@ function preview128() {
 }
 function drawFloorSlots() {
   const body = $('vbody'), {rows} = slotFacts(), clearing = new Set(state.clearing || []);
-  const key = JSON.stringify([rows.map(r => [r.slot, r.name, r.kind, r.icon, r.here, r.users, !!r.libRow]), state.slot128, previews, slotFilter, slotQuery, slotSelected, [...slotChecked], [...clearing], state.preset && [state.preset.setlist, state.preset.number]]);
+  const key = JSON.stringify([rows.map(r => [r.slot, r.name, r.kind, r.icon, r.here, r.users, !!r.libRow, r.version]), state.slot128, previews, slotFilter, slotQuery, slotSelected, [...slotChecked], [...clearing], state.preset && [state.preset.setlist, state.preset.number]]);
   if (key === shownSlots && body.querySelector('.fs')) return;
   shownSlots = key;
   if (!body.querySelector('.fs')) {
@@ -4857,11 +4895,12 @@ function drawFloorSlots() {
   // filters, with counts
   const free = 127 - rows.length, filters = el('aside', 'lf');
   const fr = (words, n, on, pick) => { const b = el('button', 'fr' + (on ? ' on' : '')); b.append(el('span', '', words), el('em', 'num', String(n))); b.onclick = () => { slotFilter = pick; drawLibrary(); }; return b; };
-  const shows = {all: () => true, captures: r => r.kind === 'capture', irs: r => r.kind === 'ir', free: () => false, here: r => r.here, none: r => !r.here && !r.users.length};
+  const shows = {all: () => true, captures: r => r.kind === 'capture', irs: r => r.kind === 'ir', free: () => false, here: r => r.here, none: r => !r.here && !r.users.length,
+                 spare: r => workbenchUnusedVersions([r]).length > 0};
   filters.append(el('h5', '', 'Floor slots'), fr('In use', rows.length + (state.slot128 ? 1 : 0), slotFilter === 'all', 'all'),
     fr('Captures', rows.filter(shows.captures).length, slotFilter === 'captures', 'captures'), fr('IRs', rows.filter(shows.irs).length, slotFilter === 'irs', 'irs'),
     fr('Free', free, slotFilter === 'free', 'free'), el('h5', '', 'Used by'), fr('This preset', rows.filter(shows.here).length, slotFilter === 'here', 'here'),
-    fr('None found', rows.filter(shows.none).length, slotFilter === 'none', 'none'));
+    fr('None found', rows.filter(shows.none).length, slotFilter === 'none', 'none'), fr('Unused versions', rows.filter(shows.spare).length, slotFilter === 'spare', 'spare'));
   const caps = rows.filter(shows.captures).length + (state.slot128 ? 1 : 0), irs = rows.filter(shows.irs).length, meter = el('div', 'slots'), bar = el('u'), ci = el('i'), ii = el('s');
   ci.style.width = (100 * caps / 128) + '%'; ii.style.width = (100 * irs / 128) + '%'; bar.append(ci, ii);
   const keys = el('span'), k1 = el('i', 'key'), k2 = el('i', 'key'); k1.style.background = '#b070e0'; k2.style.background = '#f23091';
@@ -4872,6 +4911,9 @@ function drawFloorSlots() {
   // the head's "Clear N selected…"
   const picked = rows.filter(r => slotChecked.has(r.slot)), many = el('span', 'many');
   if (picked.length) { const b = el('button', 'btn danger'); b.innerHTML = ICON.trash; b.append('Clear ' + picked.length + ' selected…'); b.disabled = clearing.size > 0; b.onclick = () => askClear(picked); many.append(b); }
+  // (leftovers: the lighter versions no preset is known to use; versions live on this PC, so clearing them loses nothing)
+  const spare = workbenchUnusedVersions(rows);
+  if (spare.length) { const b = el('button', 'btn'); b.append('Clear unused versions (' + spare.length + ')…'); b.disabled = clearing.size > 0; b.title = 'Empty the slots holding a Pedal, Light or Lighter version that no preset uses. The versions stay on this PC.'; b.onclick = () => askClearUnused(spare); many.append(b); }
   body.querySelector('.fs .head .many').replaceWith(many);
   body.querySelector('.fs .pv128').replaceWith(preview128());
   // the rows: every used slot, the free ones folded into a line between them
@@ -4898,7 +4940,7 @@ function drawFloorSlots() {
     chk.title = row.here ? 'The loaded preset uses this slot' : 'Select it to clear it with others';
     chk.onclick = e => { e.stopPropagation(); if (row.here) return; if (slotChecked.has(row.slot)) slotChecked.delete(row.slot); else slotChecked.add(row.slot); drawLibrary(); };
     const pic = row.kind === 'ir' ? image(irPictures(), '', true, true) : image(captureUrls(row), '', true, true);
-    const kind = el('span', 'kind'), dot = el('i'); dot.style.background = row.kind === 'ir' ? '#f23091' : '#b070e0'; kind.append(dot, row.kind === 'ir' ? 'IR' : 'Capture');
+    const kind = el('span', 'kind'), dot = el('i'); dot.style.background = row.kind === 'ir' ? '#f23091' : '#b070e0'; kind.append(dot, row.kind === 'ir' ? 'IR' : 'Capture' + (VERSION_INFO[row.version] && row.version !== 'original' ? ' · ' + VERSION_INFO[row.version].name : ''));
     const clear = el('button', 'btn sm', clearing.has(row.slot) ? 'Clearing…' : 'Clear…');
     clear.disabled = row.here || clearing.size > 0;
     clear.title = row.here ? 'The loaded preset uses this slot: load another preset to clear it (as HX Edit’s own Clear)' : 'Take it off the Floor (asks first)';
@@ -4960,7 +5002,8 @@ function drawLibrary() {
   const key = JSON.stringify([lib, libWhere, libGear, libInstrument, libQuery, libSort, libLayout, libSelected, (state.captures || []).length, (state.irs || []).length,
                               floorStatus && [floorStatus.text, floorStatus.busy, floorStatus.can_install, floorStatus.can_audition, floorStatus.trial, floorStatus.replace, floorStatus.navigation,
                                               floorStatus.light, floorStatus.optimize, floorStatus.listen, floorStatus.listen_source, floorStatus.can_train, floorStatus.can_optimize, floorStatus.pedal_block, floorStatus.lite16_block, floorStatus.lite14_block,
-                                              floorStatus.block_model, floorStatus.block_slot, floorStatus.tools], levelSession]);
+                                              floorStatus.block_model, floorStatus.block_slot, floorStatus.tools], levelSession,
+                              usage, state.preset && [state.preset.setlist, state.preset.number], (state.blocks || []).map(b => b.slot)]);   // (the versions' "On the Floor" lines)
   if (key === shownLib && body.querySelector('.lib2')) return;
   shownLib = key;
   // the frame is made once: the search box keeps its caret

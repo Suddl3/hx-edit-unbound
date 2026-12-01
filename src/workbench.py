@@ -114,6 +114,8 @@ def checked_floor(value, entries):
         return f'{do}:{capture}:{key}'
     if do == 'versionRemove' and key in VERSION_KEYS[1:]:
         return f'{do}:{capture}:{key}'
+    if do == 'floorRemove' and key in VERSION_KEYS:     # Remove from Floor: its slot emptied, the PC copy kept
+        return f'{do}:{capture}:{key}'
     if do == 'optimize' and key in VERSION_KEYS[1:]:
         return f'optimize:{capture}:{key}'
     if do == 'light' and isinstance(key, str):

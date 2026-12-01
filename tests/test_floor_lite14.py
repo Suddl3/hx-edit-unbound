@@ -166,7 +166,7 @@ class UseLighterVersionTests(unittest.TestCase):
         b, library, p, converted, marked = self.put_lighter([f'useVersion:{self.identity}:light14'])
         self.assertEqual(library.export_version.call_args.args[:2], (self.identity, 'light14'))
         self.assertEqual(marked, 14 / 32)
-        p.command.assert_called_once_with(5, 'load', identity=self.identity, targetVersion=1,
+        p.command.assert_called_once_with(5, 'load', identity=self.identity, targetVersion=1, versionPick=True,
                                           model=LITE14, version='light14', file=str(converted))
         library.register_version_payload.assert_called_once_with(self.identity, 'light14', str(converted))
         self.assertTrue(any('Lighter version plays in User IR 22 on a NAM Lite 14 block' in x.get('text', '') for x in b.sent))
