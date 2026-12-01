@@ -2579,13 +2579,17 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
     return namView.installedCaptures().map(capture =>
       `${capture.slot}:${captureGroup(capture.gear)}:${capture.instrument}:${capture.name}`).join('|');
   }
+  function holdsCategoryList(controller) {
+    // This selector owns the category list (its model column is at +0x58).
+    for (let offset = 0x40; offset <= 0xa0; offset += 4) {
+      if (controller.add(offset).readPointer().equals(categoryList)) return true;
+    }
+    return false;
+  }
   function listOwner() {
     // The selector that owns the category list; its model column is at +0x58.
     for (const controller of [cursorController(), selectedController]) {
-      if (!controllerReady(controller)) continue;
-      for (let offset = 0x40; offset <= 0xa0; offset += 4) {
-        if (controller.add(offset).readPointer().equals(categoryList)) return controller;
-      }
+      if (controllerReady(controller) && holdsCategoryList(controller)) return controller;
     }
     return NULL;
   }
@@ -4960,21 +4964,54 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
     }
   }
 
+  // The NAM category whose model list holds every NAM block's row (nam_catalog.patch_nam_category): the other NAM
+  // categories list NAM A2 Lite and NAM Lite 16 / 14, not NAM Pedal, which stays in its own category so a Pedal block
+  // keeps its own picture and category and an amp's list offers no pedal block.
+  const EVERY_NAM_BLOCK = 'NAM Pedal';
+
+  function showEveryNamBlock(controller) {
+    // The model column on show lacks the row a version needs (NAM Pedal from a NAM Amp list, or a stock category being
+    // browsed): EVERY_NAM_BLOCK is opened as a click on it would (makeNamBlock does the same). Only the column changes:
+    // HX Edit's own "this model for the block" calls are held meanwhile, as chooseSubcategory holds them, so opening it
+    // records nothing in Undo. The model column now on show, or null when there is no such category to open.
+    if (!profile.namCategory || categoryList.isNull() || !holdsCategoryList(controller)) return null;
+    const index = rowIndex(categoryList, text => text === EVERY_NAM_BLOCK);
+    if (index < 0) return null;
+    choosingSide = true;
+    try {
+      if (keepModel) keepModel.flag.writeU8(1);
+      clearSelection(categoryList, 0, 0);
+      selectRow(categoryList, 1, index, 0, 1);
+      modelEvent(controller, selectionEvent, categoryList, NULL, NULL);
+    } finally {
+      choosingSide = false;
+      if (keepModel) keepModel.flag.writeU8(0);
+    }
+    markCurrentRow(categoryList, index);
+    send({type: 'toneTrace', reason: 'version-model', stage: 'category-opened', category: EVERY_NAM_BLOCK});
+    const list = controller.add(0x58).readPointer();
+    return list.isNull() ? null : list;
+  }
+
   function switchModel(request, then) {
     // A version and its original play in different blocks: the bound NAM block's model changes with the slot
     // (as picking it in HX Edit's model list would; one Undo step), its knobs are written back (keepKnobs), then `then`
-    // puts the capture on it.
+    // puts the capture on it. A row not in the list on show is found in EVERY_NAM_BLOCK's (showEveryNamBlock).
     const symbol = request.model;
     if (!(symbol in NAM_BLOCKS)) throw new Error('Unknown NAM block for this version.');
     const current = boundModel();
     if (current === symbol) return then();
     if (current === null) throw new Error('Could not read the model of the selected block. Select the block again and retry.');
     if (!(current in NAM_BLOCKS)) throw new Error('The selected block is not a NAM block.');
-    const list = active.controller.add(0x58).readPointer();
+    const knobs = blockKnobs();      // before any list is touched
+    let list = active.controller.add(0x58).readPointer();
     if (list.isNull() || !pickModel(list, NAM_BLOCKS[symbol])) {
-      throw new Error(`Open the selected block's model list in HX Edit, then choose this version again (${NAM_BLOCKS[symbol]}).`);
+      list = showEveryNamBlock(active.controller);
+      if (!list) throw new Error(`Open the selected block's model list in HX Edit, then choose this version again (${NAM_BLOCKS[symbol]}).`);
+      if (!pickModel(list, NAM_BLOCKS[symbol])) {
+        throw new Error(`HX Edit's model list has no ${NAM_BLOCKS[symbol]} block (does the Floor's firmware have it?). Nothing was changed.`);
+      }
     }
-    const knobs = blockKnobs();
     send({type: 'toneTrace', reason: 'version-model', from: current, to: symbol});
     modelEvent(active.controller, selectionEvent, list, NULL, NULL);
     poll(request, expired => {

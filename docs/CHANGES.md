@@ -1,5 +1,9 @@
 # What's new
 
+## Not released yet
+
+- **Put on block works for Pedal versions too**: the button switches the selected NAM block to the NAM Pedal block by itself, as it already does for Light and Lighter, and back again. You no longer see "Open the selected block's model list in HX Edit, then choose this version again (NAM Pedal)". HX Edit lists the NAM Pedal block only in its NAM Pedal category, so the editor opens that category for the switch. Opening it changes nothing in the preset and adds nothing to Undo. Your knobs carry over as they do for the other versions. The NAM Pedal block stays in its own category, so the other NAM categories still offer no pedal block.
+
 ## November 30: v0.7.8
 
 - **Trying versions no longer fills the Floor**: a capture's versions live on this PC, and the Floor holds only the ones you keep there. **Put on block** never overwrites the slot a block plays, so a preset you don't save still finds what it saved. When you save, the slot the preset used before that now holds another version of the same capture, and any slot a version was put in since that the saved preset no longer uses, are cleared, for example "Saved. Slot 127 (the original) was cleared: nothing else uses it." When you load another preset without saving, the slots versions were put in since are cleared: "Slot 34 (Light, not saved) was cleared." A slot another preset or an HX Edit favorite uses, or one the editor can't be sure about, is kept and the page says why. Slot 128 is never touched. Only presets opened in this editor are known.
