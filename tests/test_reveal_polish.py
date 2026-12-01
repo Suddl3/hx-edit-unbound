@@ -1509,7 +1509,8 @@ class FreshInstallToneTests(unittest.TestCase):
 
     def test_j3_the_trays_free_slots_count_the_floors_other_captures_and_keep_128(self):
         page = text('workbench.html')
-        self.assertIn('const floorUsed = () => (state.captures || []).length + (state.otherCaptures || []).length + (state.irs || []).length;', page)
+        # (each slot once since 2026-11-30: workbenchSlotCount, tests/test_version_knobs.py)
+        self.assertIn('const floorUsed = () => workbenchSlotCount(state.captures, state.irs, state.otherCaptures).used;', page)
         self.assertIn('const floorFree = () => Math.max(0, 127 - floorUsed());', page)
         self.assertIn("const n = el('b', 'num', String(floorFree()));", page)
         self.assertNotIn('128 - used', page)
