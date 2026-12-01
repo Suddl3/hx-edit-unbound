@@ -1,6 +1,6 @@
 # What's new
 
-## Not released yet
+## November 30: v0.7.8
 
 - **Trying versions no longer fills the Floor**: a capture's versions live on this PC, and the Floor holds only the ones you keep there. **Put on block** never overwrites the slot a block plays, so a preset you don't save still finds what it saved. When you save, the slot the preset used before that now holds another version of the same capture, and any slot a version was put in since that the saved preset no longer uses, are cleared, for example "Saved. Slot 127 (the original) was cleared: nothing else uses it." When you load another preset without saving, the slots versions were put in since are cleared: "Slot 34 (Light, not saved) was cleared." A slot another preset or an HX Edit favorite uses, or one the editor can't be sure about, is kept and the page says why. Slot 128 is never touched. Only presets opened in this editor are known.
 - **Where each version lives**: the Versions list shows "On the Floor: slot 11 · 3 presets", "On the Floor: slot 34 · no presets" or "Only on this PC" under each version. **Remove from Floor** empties the slot of a version (or the original) that no preset uses; the copy on this PC stays.
