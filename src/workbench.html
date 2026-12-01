@@ -5045,8 +5045,10 @@ function drawLibrary() {
   filters.append(el('h5', '', 'Instrument'));
   for (const [inst, label] of [['guitar', 'Guitar'], ['bass', 'Bass']]) filters.append(fr(label, count(r => r.instrument === inst || r.instrument === 'any'), libInstrument === inst, () => { libInstrument = libInstrument === inst ? '' : inst; drawLibrary(); }));
   // the Floor's 128 IR slots: captures and plain IRs share them
-  // (the other captures on the Floor, not in this PC's library, are captures too: J3)
-  const caps = (state.captures || []).length + (state.otherCaptures || []).length, irs = (state.irs || []).length, meter = el('div', 'slots'), bar = el('u'), ci = el('i'), ii = el('s');
+  // (the other captures on the Floor, not in this PC's library, are captures too: J3; each slot once, and slot 128's
+  // preview too, as the Floor slots view counts them: workbenchSlotCount)
+  const slotCount = workbenchSlotCount(state.captures, state.irs, state.otherCaptures);
+  const caps = slotCount.captures + (state.slot128 ? 1 : 0), irs = slotCount.irs, meter = el('div', 'slots'), bar = el('u'), ci = el('i'), ii = el('s');
   ci.style.width = (100 * caps / 128) + '%'; ii.style.width = (100 * irs / 128) + '%'; bar.append(ci, ii);
   const keys = el('span'), k1 = el('i', 'key'), k2 = el('i', 'key'); k1.style.background = '#b070e0'; k2.style.background = '#f23091';
   keys.append(k1, caps + ' captures  ', k2, irs + ' IRs');
@@ -5099,7 +5101,8 @@ let toneTray = null, shownTray = '';
 // The Floor's IR slots in use: this PC's captures, the other captures on the Floor (not in this PC's library: on a
 // fresh install, all of them) and the plain IRs; free: of slots 1-127 (128 is kept for previews). Before, the other
 // captures were not counted: a fresh install's tray said 120 free while the Floor slots view said 30 of 128 used (J3).
-const floorUsed = () => (state.captures || []).length + (state.otherCaptures || []).length + (state.irs || []).length;
+// (each slot once: workbenchSlotCount)
+const floorUsed = () => workbenchSlotCount(state.captures, state.irs, state.otherCaptures).used;
 const floorFree = () => Math.max(0, 127 - floorUsed());
 function drawTray() {
   const box = view.full === 'tone' ? $('vbody').querySelector('.tray') : null;

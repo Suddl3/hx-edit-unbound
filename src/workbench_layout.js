@@ -625,6 +625,14 @@ function workbenchSlotRows(captures, irs, others) {
   }
   return [...rows.values()].sort((a, b) => a.slot - b.slot);
 }
+// The Floor's used slots 1-127 by kind, each slot once, as the Floor slots view lists them (workbenchSlotRows). While the
+// slot check runs again after a preset change, a capture seen before is still listed (focus_view focusCaptures) and its
+// slot also as another capture (nam_view otherCaptures): added up, the Captures tab said 56 of 128 while Floor slots
+// said 33 (live 2026-11-30). {captures, irs, used}.
+function workbenchSlotCount(captures, irs, others) {
+  const rows = workbenchSlotRows(captures, irs, others), caps = rows.filter(row => row.kind === 'capture').length;
+  return {captures: caps, irs: rows.length - caps, used: rows.length};
+}
 // The free slots of 1..last between the used ones, folded into ranges: [[from, to], ...].
 function workbenchFreeRanges(used, last = 127) {
   const taken = new Set(used), ranges = [];
@@ -693,6 +701,6 @@ if (typeof module !== 'undefined' && module.exports) {
                      WORKBENCH_LAYOUTS, workbenchLayoutOf, workbenchSizes, WORKBENCH_SIDE_FIRST, workbenchSwitch, workbenchPlaces, WORKBENCH_NAME_LIMITS, workbenchNameTyped, workbenchNameDone,
                      workbenchPendingNamed, workbenchPendingHere, WORKBENCH_LOAD_SETTLE_MS, workbenchSettledMark, WORKBENCH_PREVIEW_END_MS, workbenchPreviewMark, workbenchPreviewOn, WORKBENCH_PREVIEW_END_WAIT_MS, WORKBENCH_PREVIEW_STEP_MS, workbenchSaveHold, WORKBENCH_BACK_MS,
 
- WORKBENCH_BACK_TRIES, workbenchBackAsk, workbenchSetlistName, workbenchSetlistCount, workbenchSlotRows, workbenchFreeRanges, workbenchSlotUsers, workbenchLoadedUse, workbenchVersionPlace, workbenchUnusedVersions, workbenchStatusOwner, workbenchStatusFor,
+ WORKBENCH_BACK_TRIES, workbenchBackAsk, workbenchSetlistName, workbenchSetlistCount, workbenchSlotRows, workbenchSlotCount, workbenchFreeRanges, workbenchSlotUsers, workbenchLoadedUse, workbenchVersionPlace, workbenchUnusedVersions, workbenchStatusOwner, workbenchStatusFor,
                      workbenchLevelKey, workbenchLevelTarget, workbenchLevelPlan, workbenchLevelChanges, workbenchLibraryWords, workbenchFirmwareNote };
 }

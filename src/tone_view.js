@@ -4915,9 +4915,55 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
     return false;
   }
 
+  // The values of a NAM block a version keeps when it plays in another NAM block (switchModel): its knobs (Input is
+  // "Drive"), Polarity, and its on/off and bypass level. Every NAM block has these (nam_catalog patch_catalog); a key
+  // the new block lacks reads as undefined and keeps the new block's default. Never the slot (Index): `then` sets it.
+  const VERSION_KNOBS = ['Drive', 'Bass', 'Mid', 'Treble', 'Presence', 'ChVol', 'Polarity', '@enabled', '@bypassvolume'];
+
+  function blockKnobs() {
+    // The bound block's VERSION_KNOBS as the edit buffer holds them now ({key: value}); {} when unreadable.
+    const values = {};
+    try {
+      if (!targetBinding?.peekValue) return values;
+      const editor = active.controller.add(0x34).readPointer(), dsp = active.controller.add(0x80).readS32();
+      for (const key of VERSION_KNOBS) values[key] = targetBinding.peekValue(editor, dsp, active.block, key);
+    } catch (_) { /* nothing read: nothing is written back */ }
+    return values;
+  }
+
+  function versionKnobs(before, after) {
+    // What to write back after the model changed: each value the old block had that the new block has too, of the same
+    // kind (a number for a number, a switch for a switch), where the new block's default differs. The rest keep the
+    // new block's defaults.
+    const writes = {};
+    for (const key of VERSION_KNOBS) {
+      const was = before?.[key], now = after?.[key];
+      const fits = typeof was === 'number' ? Number.isFinite(was) && typeof now === 'number' : typeof was === 'boolean' && typeof now === 'boolean';
+      if (fits && was !== now) writes[key] = was;
+    }
+    return writes;
+  }
+
+  function keepKnobs(before) {
+    // HX Edit fills a new model's defaults: the player's knobs go back on the block (one Undo step of their own, between
+    // the model's and the slot's; live 2026-11-30, Input 10 -> 5 and Bass 0.4 -> 5 on a switch to NAM Lite 16). Never
+    // fails the version itself: what could not be written back is traced.
+    const writes = versionKnobs(before, blockKnobs()), keys = Object.keys(writes);
+    if (!keys.length) return;
+    try {
+      const editor = active.controller.add(0x34).readPointer(), dsp = active.controller.add(0x80).readS32();
+      targetBinding.setValues(editor, dsp, active.block, writes);
+      const missed = keys.filter(key => targetBinding.peekValue(editor, dsp, active.block, key) !== writes[key]);
+      send({type: 'toneTrace', reason: 'version-knobs', kept: keys, missed});
+    } catch (error) {
+      send({type: 'toneTrace', reason: 'version-knobs', kept: [], error: String(error.message).slice(0, 200)});
+    }
+  }
+
   function switchModel(request, then) {
     // A version and its original play in different blocks: the bound NAM block's model changes with the slot
-    // (as picking it in HX Edit's model list would; one Undo step), then `then` puts the capture on it.
+    // (as picking it in HX Edit's model list would; one Undo step), its knobs are written back (keepKnobs), then `then`
+    // puts the capture on it.
     const symbol = request.model;
     if (!(symbol in NAM_BLOCKS)) throw new Error('Unknown NAM block for this version.');
     const current = boundModel();
@@ -4928,6 +4974,7 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
     if (list.isNull() || !pickModel(list, NAM_BLOCKS[symbol])) {
       throw new Error(`Open the selected block's model list in HX Edit, then choose this version again (${NAM_BLOCKS[symbol]}).`);
     }
+    const knobs = blockKnobs();
     send({type: 'toneTrace', reason: 'version-model', from: current, to: symbol});
     modelEvent(active.controller, selectionEvent, list, NULL, NULL);
     poll(request, expired => {
@@ -4939,6 +4986,7 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
       active.block = block(active.controller);
       active.position = position(active.controller);
       active.model = NAM_BLOCKS[symbol];
+      keepKnobs(knobs);
       captureTarget();
       then();
       return {};

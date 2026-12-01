@@ -819,14 +819,15 @@ class ScriptTests(unittest.TestCase):
     def test_a_value_is_written_with_the_flags_hx_edits_own_sliders_use(self):
         binding = (ROOT / 'target_binding.js').read_text(encoding='utf-8')
         self.assertIn('WRITE_FLAGS = Object.freeze({single: 0x80000000, begin: 0x80000001, move: 0x80000003, end: 0x80000002,', binding)
-        write = binding[binding.index('function setValue'):binding.index('function setIndex')]
+        write = binding[binding.index('function storedType'):binding.index('function setIndex')]   # (setValue and its helpers)
         for check in ('fixedKeys.has(key)', 'placePattern.test(blockName)', "typeof value !== 'boolean'", 'Number.isFinite(value)'):
             self.assertIn(check, write)
         self.assertIn("new Set(['@model', '@position', '@path', '@type', '@stereo'])", binding)   # never through this door
         # HX Edit's own sliders are shown a value set from the pane by a second write, for its views only: the flag
         # its undo writes with. The slider-style write before it is the one HX Edit keeps for undo.
         self.assertIn('refresh: 0x40000000', binding)
-        self.assertIn('writeValue(editor, dsp, block, name, variant, WRITE_FLAGS[phase])', write)
+        self.assertIn('writeValue(editor, dsp, block, name, variant, flags)', write)
+        self.assertIn('writeTyped(editor, dsp, blockName, key, type, value, WRITE_FLAGS[phase])', write)
         self.assertTrue(focus_view.write_notify({}))
         self.assertFalse(focus_view.write_notify({'focusWriteNotify': False}))
         script = (ROOT / 'focus_view.js').read_text(encoding='utf-8')

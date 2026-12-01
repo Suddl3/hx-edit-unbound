@@ -318,30 +318,68 @@ function installTargetBinding(options = {}) {
   const WRITE_FLAGS = Object.freeze({single: 0x80000000, begin: 0x80000001, move: 0x80000003, end: 0x80000002,
                                      refresh: 0x40000000});
   const fixedKeys = new Set(['@model', '@position', '@path', '@type', '@stereo']);
-  function setValue(editor, dsp, blockName, key, value, phase) {
-    if (!editorReady(editor) || ![0, 1].includes(dsp) || !placePattern.test(blockName) || !keyPattern.test(key) ||
-        fixedKeys.has(key) || !Object.hasOwn(WRITE_FLAGS, phase)) fail('unsupported value write');
+  function storedType(editor, dsp, blockName, key, value) {
+    // The stored value's own type, when the value fits it (a switch for a switch, a number for a number).
     const current = parameter({editor, dsp, blockName}, key);
     if (current.type === 11 ? typeof value !== 'boolean' : !([4, 5, 8].includes(current.type) && Number.isFinite(value))) {
       fail('value does not fit the stored type');
     }
+    return current.type;
+  }
+  function writeTyped(editor, dsp, blockName, key, type, value, flags) {
     let block = null, name = null;
     const variant = emptyVariant();
     try {
       block = string(blockName); name = string(key);
-      variant.writeU32(current.type);
-      if (current.type === 8) variant.add(8).writeFloat(value);
-      else if (current.type === 11) variant.add(8).writeU8(value ? 1 : 0);
-      else if (current.type === 4) variant.add(8).writeS32(Math.round(value));
+      variant.writeU32(type);
+      if (type === 8) variant.add(8).writeFloat(value);
+      else if (type === 11) variant.add(8).writeU8(value ? 1 : 0);
+      else if (type === 4) variant.add(8).writeS32(Math.round(value));
       else variant.add(8).writeU32(Math.max(0, Math.round(value)));
-      const result = writeValue(editor, dsp, block, name, variant, WRITE_FLAGS[phase]);
-      if (result < 0) fail(`write was rejected (${result})`);
+      return writeValue(editor, dsp, block, name, variant, flags);
     } finally {
       destroyVariant(variant);
       if (name) destroyVariant(name);
       if (block) destroyVariant(block);
     }
+  }
+  function setValue(editor, dsp, blockName, key, value, phase) {
+    if (!editorReady(editor) || ![0, 1].includes(dsp) || !placePattern.test(blockName) || !keyPattern.test(key) ||
+        fixedKeys.has(key) || !Object.hasOwn(WRITE_FLAGS, phase)) fail('unsupported value write');
+    const type = storedType(editor, dsp, blockName, key, value);
+    const result = writeTyped(editor, dsp, blockName, key, type, value, WRITE_FLAGS[phase]);
+    if (result < 0) fail(`write was rejected (${result})`);
     return true;
+  }
+  // A version put on a block that plays in another NAM block (tone_view switchModel): HX Edit gives the new model its
+  // defaults, so the knobs both models have are written back as the player had them. All of them as ONE undo step
+  // (+0xd4 opens it, +0xd8 closes it with the outcome, the writes inside with flags 0: as addCapture and moveAcross),
+  // then each once more with the refresh flag alone for HX Edit's own views (not kept for undo: setValue's 'refresh').
+  // values: {key: number | boolean}, never a model, a place, a name or the slot (Index). Nothing is written when one
+  // does not fit its stored type. Returns the keys written.
+  function setValues(editor, dsp, blockName, values) {
+    if (!editorReady(editor) || ![0, 1].includes(dsp) || !/^block\d{1,2}$/.test(blockName) || !values || typeof values !== 'object') {
+      fail('unsupported values write');
+    }
+    const keys = Object.keys(values);
+    if (keys.length > 32 || keys.some(key => !keyPattern.test(key) || fixedKeys.has(key) || key === 'Index')) fail('unsupported values write');
+    if (!keys.length) return [];
+    const types = Object.fromEntries(keys.map(key => [key, storedType(editor, dsp, blockName, key, values[key])]));
+    const open = new NativeFunction(editorEntry(editor, 0xd4, 0x4ffa80, 'undo-open'), 'int', ['pointer', 'uint'], 'thiscall');
+    const close = new NativeFunction(editorEntry(editor, 0xd8, 0x5044b0, 'undo-close'), 'int', ['pointer', 'int'], 'thiscall');
+    let result = 0;
+    open(editor, 0x80000000);
+    try {
+      for (const key of keys) {
+        result = writeTyped(editor, dsp, blockName, key, types[key], values[key], 0);
+        if (result < 0) break;
+      }
+    } finally {
+      close(editor, result);
+    }
+    if (result < 0) fail(`writing the knobs was rejected (${result})`);
+    for (const key of keys) writeTyped(editor, dsp, blockName, key, types[key], values[key], WRITE_FLAGS.refresh);
+    return keys;
   }
   // The Workbench's name box in a snapshot's button: the snapshot's name in the edit buffer. HX Edit's own snapshot
   // rename (its snapshot control's edit, 0x26f870; static study of HX Edit.exe 3.82, 2026-11-24) writes exactly this
@@ -699,7 +737,7 @@ function installTargetBinding(options = {}) {
     }
     return true;
   }
-  return { capture, read, restore, release, peekSlot, peekModel, peekValue, peekGlobal, peekTree, writeTree, recallSnapshot, renameSnapshot, setValue, setIndex, setModel, addModel, addCapture, undo, redo, canRedo, canUndo,
+  return { capture, read, restore, release, peekSlot, peekModel, peekValue, peekGlobal, peekTree, writeTree, recallSnapshot, renameSnapshot, setValue, setValues, setIndex, setModel, addModel, addCapture, undo, redo, canRedo, canUndo,
            removeBlock, moveBlock, moveAcross, moveSplit, selectNode, removeNode, restoreNode };
 }
 
