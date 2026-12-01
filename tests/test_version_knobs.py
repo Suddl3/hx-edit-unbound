@@ -57,7 +57,7 @@ class KnobTests(unittest.TestCase):
           let model=''' + json.dumps(current) + ''', next=null; const knobs=''' + json.dumps(PLAYER) + ''';
           const calls=[], sent=[], list={isNull:()=>false}, selectionEvent=1, NULL=0;
           const active={controller:{add:o=>({readPointer:()=>o===0x58?list:'editor',readS32:()=>0})},block:'block3'};
-          const boundModel=()=>model, pickModel=()=>true, controllerReady=()=>true, block=()=>'block3', position=()=>2;
+          const boundModel=()=>model, undoIndex=()=>0, pickModel=()=>true, controllerReady=()=>true, block=()=>'block3', position=()=>2;
           const modelEvent=()=>{ calls.push('model'); model=''' + json.dumps(target) + '''; Object.assign(knobs,''' + json.dumps(DEFAULTS) + '''); };
           const poll=(_r,cb)=>{next=cb;}, captureTarget=()=>calls.push('capture'), send=v=>sent.push(v);
           const targetBinding=''' + ('''{peekValue:(e,d,b,k)=>{if(e!=='editor'||d!==0||b!=='block3')throw new Error('wrong block');return knobs[k];},

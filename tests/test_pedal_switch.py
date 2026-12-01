@@ -147,7 +147,8 @@ class NativeSideTests(unittest.TestCase):
         self.assertRegex(view, r"capture\.version\) continue;")                      # not under NAM A2 Lite rows
         self.assertIn("HD2_AmpNAMPedal: 'NAM Pedal'", tone)
         self.assertRegex(tone, r"namView\.verifiedCaptureSlot\(request\.identity, undefined, request\.version\)")
-        self.assertTrue(re.search(r"if \(request\.model && !request\.switched\)", tone))
+        # (the model changes only once the slot is known: placePermanent; tests/test_slot_check_first.py)
+        self.assertIn('return switchModel(request, () => applyPermanent(request, slot, transfer));', tone)
 
 
 if __name__ == '__main__':

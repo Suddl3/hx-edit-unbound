@@ -475,7 +475,7 @@ class NavigationNativeTests(unittest.TestCase):
               importPreview:(file,slot,preview)=>{calls.push(['import',slot,preview]);return{slot};}};
             const applyPermanent=(_r,slot,transfer)=>calls.push(['apply',slot,!!transfer]);
             const awaitImport=(_r,_t,next)=>next();let error=null;
-        ''' + function('installPermanent') + '''
+        ''' + function('placePermanent') + function('installPermanent') + '''
             try{installPermanent({identity:'a'.repeat(64),file:'capture.wav',action});}catch(e){error=e.message;}
             return{calls,error};
           }
