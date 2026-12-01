@@ -359,17 +359,18 @@ class NativeSideTests(unittest.TestCase):
         self.assertIn('const slot = namView.freeSlots(AUDITION_SLOT).find(value => value >= 1 && value <= 127);', body)
         # (the chosen version shown in a slot only remembered: read back and used, never put on the Floor twice; the
         # slot check reads only while no load runs, and each request restarts its settling: asked once; live 2026-11-30)
-        self.assertIn('if (request.model && !request.planned && (namView.shownCaptureSlots?.(request.identity, request.version) || []).length) {', body)
+        self.assertIn("if ((request.model || request.action === 'use') && !request.planned &&\n"
+                      "        (namView.shownCaptureSlots?.(request.identity, request.version) || []).length) {", body)
         self.assertLess(body.index('namView.setWorkflowBusy(false);'), body.index('poll(request, expired => {'))
         self.assertIn('const settle = () => { if (namView.inventoryBusy()) return false; namView.setWorkflowBusy(true); return true; };', body)
         self.assertIn('const ask = !request.asked;', body)
         self.assertIn('namView.verifiedCaptureSlot(request.identity, undefined, request.version, ask)', body)
-        self.assertLess(body.index('if (!settle())'), body.index('if (kept) applyPermanent(request, kept, null);'))
+        self.assertLess(body.index('if (!settle())'), body.index('if (kept) placePermanent(request, kept, null);'))
         self.assertIn('}, 10000);', body)
         view = text('nam_view.js')
         self.assertIn('if (recalled.length && ask) discoveryControls?.requestVerification(', view)
         # its new slot is remembered for the preset's round
-        self.assertIn('if (transfer && request.versionPick) namView.noteVersionFill?.(slot, request.identity, request.version);', tone)
+        self.assertIn('if (request.versionPick) namView.noteVersionFill?.(slot, request.identity, request.version);', body)
 
     def test_the_round_ends_at_save_or_at_another_preset(self):
         view = text('nam_view.js')

@@ -4880,9 +4880,7 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
       // from the NAM category, even on a block that was added as a plain NAM A2 Lite.
       if (profile.namCategory) setLockState(active.controller, 'locked', 'library');
       checkCaptureLater(active.controller, slot);
-      // (a version put in a new slot: remembered for the preset's round, cleared at save or discard when nothing
-      // uses it; nam_view versionRoundPlan)
-      if (transfer && request.versionPick) namView.noteVersionFill?.(slot, request.identity, request.version);
+      // (a version put in a new slot was remembered for the preset's round when its upload was confirmed: installPermanent)
       return transfer ? {loadedSlot:slot} : {usedSlot:slot};
     }, 3500);
   }
@@ -5013,12 +5011,14 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
       }
     }
     send({type: 'toneTrace', reason: 'version-model', from: current, to: symbol});
+    // where Undo stands before the switch: a step that fails after it puts the block back there (rollBack)
+    request.rollback = {undo: undoIndex(), model: current, block: active.block, position: active.position, active: active.model};
     modelEvent(active.controller, selectionEvent, list, NULL, NULL);
     poll(request, expired => {
       if (!active.controller || !controllerReady(active.controller)) throw new Error('The block went away while changing its model.');
       if (boundModel() !== symbol) {
         if (!expired) return null;
-        throw new Error(`HX Edit did not change the block to ${NAM_BLOCKS[symbol]}. Nothing else was changed.`);
+        throw new Error(`HX Edit did not change the block to ${NAM_BLOCKS[symbol]}.`);
       }
       active.block = block(active.controller);
       active.position = position(active.controller);
@@ -5054,46 +5054,97 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
     return {cleared: result.cleared};
   }
 
+  function placePermanent(request, slot, transfer) {
+    // The capture's slot is known (read back, or just uploaded and confirmed): only now does the block change its model
+    // (switchModel) when the version plays in another NAM block, and then the slot goes on it (applyPermanent).
+    if (!request.model) return applyPermanent(request, slot, transfer);
+    return switchModel(request, () => applyPermanent(request, slot, transfer));
+  }
+
+  const ROLLBACK_STEPS = 3;
+
+  function rollBack(request, text) {
+    // A step after the model switch failed: the block goes back to where Undo stood before the switch (model, knobs and
+    // any slot set since, undone as HX Edit's own Undo would, as Close does for a preview). Returns the message to show.
+    const back = request.rollback;
+    request.rollback = null;
+    const where = NAM_BLOCKS[back.model] || 'its previous model';
+    const kept = request.uploaded ? ` The capture stays in User IR ${request.uploaded}.` : '';
+    try {
+      const since = undoIndex() - back.undo;
+      if (since <= 0) return `${text} The block was not changed.${kept}`;
+      // (the switch makes at most three steps: model, knobs, slot; more means something else was edited meanwhile,
+      // which is not undone for the player)
+      if (since > ROLLBACK_STEPS) return `${text} Undo the model change (Edit > Undo) to put the block back on ${where}.${kept}`;
+      const editor = active.editor;
+      const undo = new NativeFunction(editor.readPointer().add(0xdc).readPointer(), 'int', ['pointer'], 'thiscall');
+      active.applying = true;
+      try {
+        for (let step = 0; step < ROLLBACK_STEPS && undoIndex() > back.undo; step++) if (undo(editor) < 0) break;
+      } finally { active.applying = false; }
+      const steps = undoIndex() - back.undo;
+      send({type: 'toneTrace', reason: 'version-model', stage: 'rolled-back', to: back.model, left: steps});
+      if (steps > 0) return `${text} Press Undo ${steps === 1 ? 'once' : `${steps} times`} to put the block back on ${where}.${kept}`;
+      active.block = back.block;
+      active.position = back.position;
+      active.model = back.active;
+      try { captureTarget(); } catch (_) { /* the target is published as it is; selecting the block again rebinds it */ }
+      return `${text} The block was put back on ${where} with its knobs.${kept}`;
+    } catch (_) {
+      return `${text} Undo the model change (Edit > Undo) to put the block back on ${where}.${kept}`;
+    }
+  }
+
   function installPermanent(request) {
+    // Use / Put on the Floor / Put on block of a library capture. Everything that can refuse (the version's block, a
+    // slot still to be read back, no free slot, the upload) comes before the block's model changes (placePermanent),
+    // so a refusal leaves the block as it was. A failure after the switch puts the block back (rollBack).
     if (active.transfer || active.pendingTransfer || active.orphanTransfer) throw new Error('End the current preview before loading a library capture.');
     if (typeof request.identity !== 'string' || !/^[a-f0-9]{64}$/.test(request.identity)) throw new Error('Invalid library capture identity.');
-    if (request.model && !request.switched) {
+    if (request.model) {
       if (request.version !== undefined && !(request.version in VERSION_BLOCKS)) throw new Error('Unknown capture version.');
       if ((request.version === undefined ? 'HD2_AmpNAMLite' : VERSION_BLOCKS[request.version]) !== request.model) {
         throw new Error('This version does not play in that block.');
       }
-      request.switched = true;
-      return switchModel(request, () => installPermanent(request));
     }
     const existing = namView.verifiedCaptureSlot(request.identity, undefined, request.version);
-    if (existing) return applyPermanent(request, existing, null);
-    if (request.action === 'use') throw new Error('The installed slot is no longer verified. Wait for verification, then try again.');
-    // A version already on the Floor in a slot only remembered from an earlier launch is read back and used, not put
-    // on the Floor twice (live check 2026-11-30). Put on block never overwrites the slot the block plays: a discarded
-    // preset still finds what it saved there (Nick, 2026-11-30); what is no longer needed goes at save or discard.
+    if (existing) return placePermanent(request, existing, null);
+    // A capture or version already on the Floor in a slot only remembered from an earlier launch is read back and used,
+    // not put on the Floor twice (live check 2026-11-30), and Use waits for that read rather than refuse at once.
+    // Put on block never overwrites the slot the block plays: a discarded preset still finds what it saved there
+    // (Nick, 2026-11-30); what is no longer needed goes at save or discard.
     // (the slot check reads back only while no load runs: let it for this wait, at most 10 s, and ask for the read
     // once, since each request restarts its 1.5 s settling; busy again, any read finished, before anything is written)
-    if (request.model && !request.planned && (namView.shownCaptureSlots?.(request.identity, request.version) || []).length) {
+    if ((request.model || request.action === 'use') && !request.planned &&
+        (namView.shownCaptureSlots?.(request.identity, request.version) || []).length) {
       request.planned = true;
       namView.setWorkflowBusy(false);
       const settle = () => { if (namView.inventoryBusy()) return false; namView.setWorkflowBusy(true); return true; };
       poll(request, expired => {
-        if (!atTarget()) throw new Error('The selected NAM target changed. Nothing was uploaded.');
+        if (!atTarget()) throw new Error('The selected NAM target changed. Nothing was changed.');
         const ask = !request.asked;
         request.asked = true;
         const kept = namView.verifiedCaptureSlot(request.identity, undefined, request.version, ask);
         if (!kept && !expired) return null;
         if (!settle()) { if (!expired) return null; throw new Error('The Floor’s slots are still being read. Try again in a moment; nothing was changed.'); }
-        if (kept) applyPermanent(request, kept, null);
+        if (kept) placePermanent(request, kept, null);
         else installPermanent(request);
         return {};
       }, 10000);
       return;
     }
+    if (request.action === 'use') throw new Error('The capture’s slot could not be read back from the Floor. Nothing was changed; try again in a moment, or use Put on the Floor.');
     const slot = namView.freeSlots(AUDITION_SLOT).find(value => value >= 1 && value <= 127);
-    if (!slot) throw new Error('No empty permanent User IR slot is available. Preview slot 128 is reserved.');
+    if (!slot) throw new Error('No empty permanent User IR slot is available. Preview slot 128 is reserved. Nothing was changed.');
+    // The upload goes into a free slot the block does not play, before the block changes: an upload that fails leaves
+    // the block as it was. A version put in a new slot is remembered for the preset's round at once (cleared at save or
+    // discard when nothing uses it; nam_view versionRoundPlan), so it is not left behind if a later step fails.
     const transfer = namView.importPreview(request.file, slot, false);
-    awaitImport(request, transfer, () => applyPermanent(request, slot, transfer));
+    awaitImport(request, transfer, () => {
+      request.uploaded = slot;
+      if (request.versionPick) namView.noteVersionFill?.(slot, request.identity, request.version);
+      placePermanent(request, slot, transfer);
+    });
   }
 
   function run(request) {
@@ -5238,6 +5289,9 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
       } catch (error) {
         const result = { error: String(error.message) };
         if (error.replace) result.replace = error.replace;
+        // (a library capture whose block changed its model for it, then failed: the block goes back first)
+        if (request.rollback) result.error = rollBack(request, result.error);
+        else if (request.uploaded && !result.error.includes('User IR')) result.error += ` The capture stays in User IR ${request.uploaded}.`;
         if (request.action !== 'close') {
           const transfer = active.transfer;
           if (playing(transfer)) result.slot = transfer.slot;

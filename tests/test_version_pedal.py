@@ -56,7 +56,7 @@ class PedalSwitchTests(unittest.TestCase):
           const clearSelection=list=>{list.selected=null;};
           const selectRow=(list,_one,index)=>{list.selected=index;};
           const markCurrentRow=(list,index)=>{list.marked=index;};
-          const boundModel=()=>''' + ('model' if known else 'null') + ''', controllerReady=()=>true, block=()=>'block3', position=()=>2;
+          const undoIndex=()=>0, boundModel=()=>''' + ('model' if known else 'null') + ''', controllerReady=()=>true, block=()=>'block3', position=()=>2;
           // HX Edit: a category row shows its column (a model write while the flag is down would be a "Change Model");
           // a model row changes the block's model, with that model's defaults
           const modelEvent=(controller,event,sender)=>{
