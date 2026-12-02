@@ -476,3 +476,104 @@ def close_hx_edit():
     for hwnd in found:
         user32.PostMessageW(hwnd, 0x0010, 0, 0)                                    # WM_CLOSE
     return bool(found)
+
+
+# ---- the "On your Floor" strip's actions (the classic Floor look page and the Workbench's Floor look) -----------------
+
+def relaunch_command():
+    """The launcher's own command line, to open HX Edit Unbound again after the send window's work."""
+    return [sys.executable, os.path.abspath(sys.argv[0]), *sys.argv[1:]] if sys.argv and sys.argv[0] else []
+
+
+class FloorActions:
+    """What the "On your Floor" strip does, for either page: its state (floor_state plus the art download), Send to
+    Floor / Apply now (the send window, then HX Edit closes), and the real-gear download. Each page routes the answers
+    its own way: say(words, busy) for its status line, post(art) for a download's progress (called on the download's
+    thread; the page's own thread then hands it to art_event)."""
+
+    def __init__(self, library, memory_of=None, say=None, post=None, relaunch=None, settings=None, close_after=1.5):
+        self.library = library
+        # (the Floor's slots as this PC remembers them: a FloorMemory for the library's folder, made when it is needed)
+        self.memory_of = memory_of or (lambda: _memory(library))
+        self.say = say or (lambda words, busy=False: None)
+        self.post = post or (lambda art: self.art_event(art))
+        self.relaunch = relaunch
+        self.settings = settings          # (tests: the settings to use; None reads settings.json each time)
+        self.close_after = close_after
+        self.art = None                   # {variant, done, total, phase, running, stop, count?, error?}
+        self.base = None                  # the last floor_state (state() refreshes it; art_event reuses it)
+
+    def state(self, fresh=True):
+        """The strip's state: floor_state with "art" (the download), or the last one with the download's progress."""
+        if fresh or self.base is None:
+            try:
+                self.base = floor_state(self.library, self.memory_of(), self.settings)
+            except (OSError, ValueError, SendError) as error:
+                self.base = {'sent': None, 'error': str(error), 'ready': False, 'missing': [], 'pending': False}
+        return dict(self.base, art={k: v for k, v in self.art.items() if k != 'stop'} if self.art else None)
+
+    def hand_over(self, kind):
+        """Send to Floor ("send") or Apply now ("apply"): the send window starts and HX Edit closes a moment later (it
+        asks about unsaved changes itself). True when the window started."""
+        if kind not in ('send', 'apply'):
+            return False
+        try:
+            start_window(kind, self.library, self.memory_of(), relaunch_command() if self.relaunch is None else self.relaunch,
+                         self.settings)
+        except (SendError, OSError, ValueError) as error:
+            self.say(f'Floor: {error}')
+            return False
+        self.say('Sending to the Floor in its own window. HX Edit closes now and opens again when it is done.'
+                 if kind == 'send' else 'Putting the look on the Floor. HX Edit closes now and opens again in a moment.')
+        if self.close_after is not None:
+            threading.Timer(self.close_after, close_hx_edit).start()
+        return True
+
+    def art_get(self, variant, download=None):
+        """Get real-gear pictures: the pack downloads on its own thread. False when one is already downloading or the
+        variant is unknown."""
+        if variant not in ART_FILES or (self.art and self.art.get('running')):
+            return False
+        stop = threading.Event()
+        self.art = {'variant': variant, 'done': 0, 'total': ART_FILES[variant][2], 'phase': 'download',
+                    'running': True, 'stop': stop}
+        download = download or download_pack
+
+        def run():
+            def progress(done, total, phase='download'):
+                self.post({'done': done, 'total': total, 'phase': phase, 'running': True})
+            try:
+                folder, count = download(variant, progress, stop)
+                self.post({'running': False, 'count': count, 'folder': str(folder)})
+            except (SendError, OSError, ValueError) as error:
+                self.post({'running': False, 'error': str(error)})
+        threading.Thread(target=run, daemon=True).start()
+        self.say('Downloading the real-gear pictures (246 MB) …', True)
+        return True
+
+    def art_stop(self):
+        if self.art and self.art.get('running'):
+            self.art['stop'].set()
+            return True
+        return False
+
+    def art_event(self, art):
+        """A download's progress or end (from post): kept for state(), and said on the status line. The words said."""
+        if self.art is None or not isinstance(art, dict):
+            return None
+        self.art.update(art)
+        if art.get('running'):
+            mb = (art.get('done') or 0) / 1e6
+            words, busy = ('Unzipping the real-gear pictures …' if art.get('phase') == 'unzipping' else
+                           f'Downloading the real-gear pictures: {mb:.0f} of {(art.get("total") or 0) / 1e6:.0f} MB'), True
+        elif art.get('error'):
+            words, busy = art['error'], False
+        else:
+            words, busy = f'Real-gear pictures ready ({art.get("count")} pictures). Send to Floor puts them on the Floor.', False
+        self.say(words, busy)
+        return words
+
+
+def _memory(library):
+    from floor_memory import FloorMemory
+    return FloorMemory(library.folder)

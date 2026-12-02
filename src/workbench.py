@@ -340,6 +340,31 @@ LAYOUT = 'workbenchLayout'             # settings.json: the Workbench's layout (
 LAYOUTS = ('workbench', 'classicplus', 'stage')
 
 
+FLOOR_ASKS = ('refresh', 'send', 'apply', 'artGet', 'artStop')
+ART_VARIANTS = ('named', 'plain')       # floor_send.ART_FILES: the real-gear pack with brand names, or plain
+
+
+def checked_floor_ask(value):
+    """The Floor look's "On your Floor" strip asking ({do, variant?}), as (do, variant) or None: "refresh" (its state
+    again), "send" (Send to Floor, asked on the page first: HX Edit closes), "apply" (Apply now), "artGet" with the
+    variant ("named" or "plain"), "artStop"."""
+    if not isinstance(value, dict) or value.get('do') not in FLOOR_ASKS:
+        return None
+    if value['do'] == 'artGet':
+        return ('artGet', value['variant']) if value.get('variant') in ART_VARIANTS else None
+    return value['do'], None
+
+
+def floor_view(state):
+    """The strip's state for the page (floor_send.FloorActions.state, with what it last said): only what JSON
+    carries; {} for anything else."""
+    try:
+        found = json.loads(json.dumps(state if isinstance(state, dict) else {}, default=str))
+    except (TypeError, ValueError):
+        return {}
+    return found if isinstance(found, dict) else {}
+
+
 def layout_of(settings):
     """The layout kept in settings.json, or "workbench" (the default) for anything else."""
     found = settings.get(LAYOUT) if isinstance(settings, dict) else None
@@ -396,6 +421,7 @@ class WorkbenchView(focus_view.FocusView):
         self.previews = []             # previews_view: the previews of ours in User IR 128
         self.prefs = prefs({})
         self.library = None
+        self.floor = None              # floor_view: the Floor look's "On your Floor" strip
         # (what every NAM block costs: the firmware this copy's catalog was built for, res/floor-firmware.json, which
         # the launcher prepares for the detected one: floor_firmware.detect)
         self.costs = dsp_costs.DspCosts(costs_file, firmware, declared(resources))
@@ -469,6 +495,10 @@ class WorkbenchView(focus_view.FocusView):
             data = {}
         self.queue.put(('session', {'kind': str(kind), 'data': data}))
 
+    def show_floor(self, state):
+        """The Floor look's "On your Floor" strip (floor_send.FloorActions.state) for the page."""
+        self.queue.put(('floor', floor_view(state)))
+
     def tool_closed(self):
         """The tool's window over the page closed by itself (its own Close, Esc): the page closes its frame."""
         self.queue.put(('toolClosed', None))
@@ -482,6 +512,11 @@ class WorkbenchView(focus_view.FocusView):
             self.prefs = value
             if self.page_ready:
                 self._write('P', {'type': 'prefs', 'prefs': value})
+            return
+        if kind == 'floor':
+            self.floor = value
+            if self.page_ready:
+                self._write('P', {'type': 'floor', 'floor': value})
             return
         if kind == 'library':
             self.library = value
@@ -520,6 +555,8 @@ class WorkbenchView(focus_view.FocusView):
             self._write('P', {'type': 'previews', 'previews': self.previews})
             if self.library is not None:
                 self._write('P', {'type': 'library', 'library': self.library})
+            if self.floor is not None:
+                self._write('P', {'type': 'floor', 'floor': self.floor})
             self._show_costs()
         if kind in ('state', 'dsp'):
             # (the meter's figures and each path's block count, as the measuring sees them, for the trace)

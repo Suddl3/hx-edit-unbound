@@ -591,6 +591,36 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                 if view.on:
                     trace({'type': 'focusView', 'event': 'preset-load-unseen', 'number': number})
                     view.notice(f'The Floor did not load preset {number:03d}. Check MIDI PC Receive in its Global Settings.')
+            workbench_floor = [None]                     # the Workbench's "On your Floor" (floor_send.FloorActions)
+            def floor_strip():
+                # The Workbench's Floor look strip: the same actions as the classic Floor look page's (floor_send
+                # .FloorActions): Send to Floor / Apply now hand over to the send window and HX Edit closes; the
+                # real-gear download runs on its own thread. What it says goes to the page with its state.
+                if workbench is None or library is None:
+                    return None
+                if workbench_floor[0] is None:
+                    import floor_send
+                    said = {'text': '', 'busy': False}
+                    def say(words, busy=False):
+                        said.update(text=str(words or ''), busy=bool(busy))
+                    def post(art):
+                        actions.art_event(art)
+                        workbench.show_floor(dict(actions.state(fresh=not art.get('running')), said=dict(said)))
+                    actions = floor_send.FloorActions(library, say=say, post=post)
+                    actions.said = said
+                    workbench_floor[0] = actions
+                return workbench_floor[0]
+            def floor_refresh():
+                # The strip's state again (a look change may now be waiting: floor-look.json's hash), off this thread
+                actions = floor_strip()
+                if actions is None:
+                    return
+                def run():
+                    try:
+                        workbench.show_floor(dict(actions.state(), said=dict(actions.said)))
+                    except Exception as error:           # (the strip only: never the launcher)
+                        trace({'type': 'workbench', 'event': 'floor-state-failed', 'error': str(error)})
+                Thread(target=run, daemon=True).start()
             def focus_look_save(view=None):
                 view = view or focus                     # the pane that asked (Focus Mode or the Workbench)
                 try:
@@ -660,6 +690,7 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                             nam_catalog.save_setting(key, kept)
                         if changed:
                             focus.show_look(nam_catalog.load_settings())
+                            floor_refresh()
                 elif name == 'lookSave':
                     # "Save for the Floor": the file the Floor's picture tool reads, as Save on the Floor look page.
                     if focus is not None and focus_on[0]:
@@ -865,6 +896,23 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                             nam_catalog.save_setting(key, kept)
                         if changed:
                             workbench.show_look(nam_catalog.load_settings())
+                            floor_refresh()              # (a change of what the Floor shows waits for Apply now)
+                    return
+                if name == 'floor':
+                    # The Workbench's "On your Floor" strip (workbench.checked_floor_ask): its state again, Send to
+                    # Floor or Apply now (asked on the page first: HX Edit closes), the real-gear download, Stop.
+                    asked = checked_floor_ask(value)
+                    actions = floor_strip() if asked and workbench_on[0] and not focus_on[0] else None
+                    if actions is None:
+                        return
+                    do, variant = asked
+                    if do in ('send', 'apply'):
+                        actions.hand_over(do)
+                    elif do == 'artGet':
+                        actions.art_get(variant)
+                    elif do == 'artStop':
+                        actions.art_stop()
+                    floor_refresh()
                     return
                 if name == 'lookSave':
                     # "Save for the Floor": the file the Floor's picture tool reads, as Focus Mode's and the old page's Save.
@@ -953,7 +1001,7 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
             if workbench is not None:
                 workbench.on_action = workbench_action
                 workbench.show_options(menu_options())
-                from workbench import (LAYOUT, SCENE_PIN, checked_scene_pin, LEVEL_COMMANDS, PINS, PREFS, SESSION_PAGES, checked_chosen, checked_floor, checked_layout, checked_library, import_files,
+                from workbench import (LAYOUT, SCENE_PIN, checked_scene_pin, LEVEL_COMMANDS, PINS, PREFS, SESSION_PAGES, checked_chosen, checked_floor, checked_floor_ask, checked_layout, checked_library, import_files,
                                        library_view, pinned, pins_after, prefs, prefs_after, previews_view, usage_view)
                 workbench.show_pins(pinned(nam_catalog.load_settings()))
                 workbench.show_prefs(prefs(nam_catalog.load_settings()))
@@ -975,6 +1023,7 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     library.subscribe(library_changed)
                     library_changed()
                 workbench.show_look(nam_catalog.load_settings())
+                floor_refresh()                          # (the Floor look's "On your Floor" strip)
                 if workbench_start:
                     # (the start-up cover, J4: HX Edit's window comes back once the Workbench's page is up, at most
                     # 8 s here; the script's own limit is 10 s)

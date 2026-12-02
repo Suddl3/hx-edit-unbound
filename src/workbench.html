@@ -178,7 +178,7 @@
   .flstage .cap b { font-size: 17px; font-weight: 600; font-stretch: 86%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .flstage .cap small { color: #ffb37a; font-size: 11.5px; white-space: nowrap; }
   .flstage.big { border-radius: 14px; } .flstage.big .cap { left: 20px; bottom: 16px; } .flstage.big .cap b { font-size: 26px; } .flstage.big .cap small { font-size: 13px; }
-  .flpanel { padding: 12px 18px 0; display: grid; grid-template-rows: auto auto auto minmax(0, 1fr) auto; gap: 10px; min-width: 0; min-height: 0; height: 100%; }
+  .flpanel { padding: 12px 18px 0; display: grid; grid-template-rows: auto auto auto minmax(0, 1fr) auto auto; gap: 10px; min-width: 0; min-height: 0; height: 100%; }
   .fltop { display: flex; align-items: center; gap: 10px; min-width: 0; }
   .fltop .sp { flex: 1; }
   .flscope { display: flex; background: #0e1014; border: 1px solid var(--line); padding: 3px; border-radius: 9px; flex: none; }
@@ -218,6 +218,19 @@
   .flpics .cells p { grid-column: 1 / -1; color: var(--dim); margin: 6px 2px; }
   .flfoot { display: flex; align-items: center; gap: 12px; padding: 8px 0 10px; border-top: 1px solid var(--line); color: var(--dim); font-size: 12px; line-height: 1.4; }
   .flfoot .sp { flex: 1; }
+  /* "On your Floor": what the last Send to Floor put there, Send / Apply now, the real-gear pictures (floor_send) */
+  .flfloor { display: grid; gap: 6px; padding: 9px 12px; margin-bottom: 10px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line); min-width: 0; }
+  .flfloor .row { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; }
+  .flfloor .row .sp { flex: 1; }
+  .flfloor .state { color: var(--dim); font-size: 12px; white-space: nowrap; }
+  .flfloor .state.pending { color: #f0c94a; }
+  .flfloor .state.pending::before { content: ''; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #f0c94a; margin-right: 6px; vertical-align: 1px; }
+  .flfloor .detail { color: var(--dim); font-size: 12px; line-height: 1.4; }
+  .flfloor .said { color: var(--ink); font-size: 12px; }
+  .flfloor .ask { color: var(--ink); font-size: 12px; line-height: 1.4; flex: 1 1 260px; min-width: 0; }
+  .flfloor select { height: 26px; border-radius: 7px; background: var(--raise); border: 1px solid var(--line); color: var(--ink); font: inherit; font-size: 12px; padding: 0 6px; }
+  .flfloor .bar { height: 5px; border-radius: 3px; background: #0e1014; overflow: hidden; }
+  .flfloor .bar i { display: block; height: 100%; background: var(--unbound); }
   .flfull { display: grid; grid-template-columns: minmax(420px, 600px) minmax(0, 1fr); height: 100%; min-height: 0; }
   .flfull .left { padding: 16px 20px; display: grid; align-content: start; gap: 12px; border-right: 1px solid var(--line); overflow-y: auto; min-height: 0; }
   .flfull .flpanel { padding-top: 16px; }
@@ -3968,7 +3981,7 @@ function lookPanel() {
     save.title = 'Writes the file the Floor’s picture tool reads: the default backgrounds and the capture pictures';
     save.onclick = () => ask('lookSave');
     top.append(save);
-    foot.append(el('span', '', 'Save for the Floor writes these to a file. They go onto the Floor with its next picture update (about 16 minutes, with HX Edit closed).'), el('span', 'sp'));
+    foot.append(el('span', '', 'Save for the Floor writes these to a file. Send to Floor, below, puts them on the Floor; after a send, a change goes on with Apply now.'), el('span', 'sp'));
     if (moved) { const back = el('button', 'linkish', 'Put every default back'); back.onclick = () => ask('look', {scope: 'default', reset: true}); foot.append(back); }
   } else if (!presetKey()) {
     say.textContent = 'HX Edit has not said which preset this is yet.';
@@ -4034,7 +4047,91 @@ function lookPanel() {
     }
     foot.textContent = perPreset;
   }
-  return [top, say, what, grid, foot];
+  return [top, say, what, grid, foot, floorStrip()];
+}
+// ---- "On your Floor": the strip under the Floor look (the classic Floor look page's, floor_send.FloorActions) ------------
+// floorNow: the launcher's state of it ({type: "floor"}): what the last Send to Floor put there (floor-sent.json), a look
+// change still waiting (floor-look.json's hash), what is missing, the real-gear download. Send to Floor and Apply now
+// close HX Edit (the Floor's only USB link is HX Edit's), so Send is asked here first.
+let floorNow = null, floorConfirm = false, artVariant = 'named', floorAsked = false;
+const floorAsk = (doing, more) => ask('floor', {do: doing, ...(more || {})});
+function floorStrip() {
+  const box = el('div', 'flfloor'), row = el('div', 'row'), f = floorNow;
+  const redraw = () => { shownLook = ''; drawLook(); };
+  if (!f) {
+    row.append(el('b', '', 'On your Floor'), el('span', 'state', 'Reading…'));
+    if (!floorAsked) { floorAsked = true; floorAsk('refresh'); }
+    box.append(row);
+    return box;
+  }
+  const sent = f.sent, art = f.art || null, running = !!(art && art.running), missing = Array.isArray(f.missing) ? f.missing : [];
+  let words = 'Nothing sent from this PC yet', detail = '';
+  if (sent) {
+    const when = String(sent.when || '').replace('T', ' ').slice(0, 16);
+    words = f.pending ? 'A look change is waiting' : 'Up to date';
+    detail = sent.pictures + ' ' + (sent.gear === 'real' ? 'real-gear and 3D' : '3D') + ' pictures and ' + sent.backgrounds +
+      ' backgrounds, sent ' + when + (sent.lookA ? ' (Look A)' : '') + '. ' +
+      (f.pending ? 'Apply now puts the new backgrounds on the Floor (HX Edit closes for a moment), or they go on next time HX Edit Unbound starts.'
+                 : 'A background change goes to the Floor in seconds while HX Edit is closed.');
+  } else if (f.partial) {
+    words = 'A send was stopped';
+    detail = 'Send to Floor goes on where it stopped.';
+  } else {
+    detail = 'Send to Floor puts every gear picture and background on the Floor in one go (about 30 minutes). Then any background you choose here is a quick change.';
+  }
+  if (f.error) detail += ' ' + f.error;
+  if (!f.ready && missing.length) detail += ' Needed first: ' + missing.join('; ') + '.';
+  row.append(el('b', '', 'On your Floor'), el('span', 'state' + (sent && f.pending ? ' pending' : ''), words), el('span', 'sp'));
+  const sendable = f.ready || (missing.length === 1 && /developer file/.test(missing[0]));   // (the send window asks for that one)
+  if (floorConfirm) {
+    const yes = el('button', 'btn sm pri', 'Close HX Edit and send'); yes.style.setProperty('--c', '176 112 224');
+    yes.onclick = () => { floorConfirm = false; floorAsk('send'); redraw(); };
+    const no = el('button', 'btn sm', 'Not now'); no.onclick = () => { floorConfirm = false; redraw(); };
+    const say = el('div', 'row');
+    say.append(el('span', 'ask', 'HX Edit closes while the pictures go to your Floor (about 30 minutes; it opens again afterwards). Save any preset changes first.'), no, yes);
+    box.append(row, say);
+  } else {
+    const send = el('button', 'btn sm', f.partial ? 'Resume sending…' : sent ? 'Send again…' : 'Send to Floor…');
+    send.title = 'Close HX Edit, send every picture and background to the Floor in its own window, then open HX Edit again';
+    send.disabled = running || !sendable;
+    send.onclick = () => { floorConfirm = true; redraw(); };
+    row.append(send);
+    if (sent && f.pending) {
+      const apply = el('button', 'btn sm pri', 'Apply now'); apply.style.setProperty('--c', '240 201 74');
+      apply.title = 'Close HX Edit, put the new look on the Floor (a few seconds), then open HX Edit again';
+      apply.disabled = running || !f.ready;
+      apply.onclick = () => floorAsk('apply');
+      row.append(apply);
+    }
+    box.append(row);
+  }
+  box.append(el('div', 'detail', detail));
+  // the real-gear pictures: the pack from HX Unbound Art (246 MB), with brand names or plain
+  const gear = el('div', 'row'), packs = (f.gear && f.gear.pack) || {};
+  gear.append(el('span', 'state', f.gear && f.gear.real ? 'Real-gear pictures in use' : 'Gear pictures: 3D renders'), el('span', 'sp'));
+  if (running) {
+    const stop = el('button', 'btn sm', 'Stop'); stop.onclick = () => floorAsk('artStop');
+    gear.append(stop);
+  } else {
+    const pick = el('select'); pick.setAttribute('aria-label', 'Which real-gear pictures');
+    for (const [value, words2] of [['named', 'with brand names'], ['plain', 'plain, no logos']]) {
+      const option = el('option', '', words2); option.value = value; option.selected = value === artVariant; pick.append(option);
+    }
+    pick.onchange = () => { artVariant = pick.value; redraw(); };
+    const get = el('button', 'btn sm', packs[artVariant] ? 'Download again' : 'Get real-gear pictures');
+    get.title = f.gear && f.gear.real ? 'Real-gear pictures in use: ' + f.gear.real : 'Download the real-gear pictures (246 MB) from HX Unbound Art';
+    get.onclick = () => floorAsk('artGet', {variant: artVariant});
+    gear.append(get, pick);
+  }
+  box.append(gear);
+  if (running) {
+    const bar = el('div', 'bar'), fill = el('i');
+    fill.style.width = (art.total ? Math.min(100, 100 * (art.done || 0) / art.total) : 0).toFixed(1) + '%';
+    bar.append(fill); box.append(bar);
+  }
+  const said = f.said && f.said.text;
+  if (said) box.append(el('div', 'said', said));
+  return box;
 }
 function drawLook() {
   const full = view.full === 'look', half = !view.full && view.half === 'look';
@@ -4044,7 +4141,7 @@ function drawLook() {
   followBlock();
   const now = current();
   const key = JSON.stringify([full, lookScope, lookPart, lookKind, look, presetKey(), state.preset && state.preset.name, state.blocks.map(b => [b.dsp, b.id, b.model, b.slot]),
-                              now && [now.dsp, now.id], (state.captures || []).map(c => [c.slot, c.icon])]);
+                              now && [now.dsp, now.id], (state.captures || []).map(c => [c.slot, c.icon]), floorNow, floorConfirm, artVariant]);
   if (key === shownLook && body.firstChild && !body.querySelector('.waiting')) return;
   shownLook = key;
   const typing = document.activeElement && document.activeElement.id === 'lookSearch';
@@ -5403,6 +5500,7 @@ function receive(message) {
     return;
   }
   else if (message.type === 'look') { look = message.look && typeof message.look === 'object' ? message.look : null; shownLook = ''; }
+  else if (message.type === 'floor') { floorNow = message.floor && typeof message.floor === 'object' ? message.floor : null; shownLook = ''; }
   else if (message.type === 'usage') { usage = Array.isArray(message.usage) ? message.usage : []; shownSlots = ''; }
   else if (message.type === 'previews') { previews = Array.isArray(message.previews) ? message.previews : []; shownSlots = ''; }
   else if (message.type === 'pins') { pins = Array.isArray(message.pins) ? message.pins.filter(k => typeof k === 'string') : []; shownGrid = ''; shownDrawer = ''; shownPresets = ''; if (!$('presetList').hidden) fillPresets(); }

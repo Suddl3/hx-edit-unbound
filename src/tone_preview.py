@@ -793,7 +793,7 @@ class TonePreview:
         level_page = False   # the page shows Level instead of the library
         look_page = False    # the page shows the Floor look instead of the library
         look_saved = None    # {path, at, slots}: the Floor look file written in this session
-        art_job = None       # the real-gear pack download: {variant, done, total, phase, running, error, stop}
+        floor_actions = None   # the "On your Floor" strip's actions (floor_send.FloorActions), made when first used
         tone_modes = {}  # TONE3000 tone ID -> the conversion chosen for it (nam_modes.MODES key)
         mode_now = None  # the conversion of the profile being auditioned
         taken = None     # every User IR slot taken: [slot, name] pairs to choose one to replace from
@@ -1492,65 +1492,20 @@ class TonePreview:
             view['floor'] = floor_view()
             return view
 
+        def floor():
+            # "On your Floor" (floor_send.FloorActions, the same as the Workbench's Floor look): its state, Send to
+            # Floor / Apply now (HX Edit holds the Floor's only USB link, so the work runs in its own window,
+            # floor_send_window.pyw, once HX Edit has closed, and that window opens HX Edit Unbound again), and the
+            # real-gear download, whose progress comes back through the session's actions ("floorArt": art_event).
+            nonlocal floor_actions
+            if floor_actions is None:
+                import floor_send
+                floor_actions = floor_send.FloorActions(self.library, say=status,
+                                                        post=lambda art: browser.actions.put({'floorArt': art}))
+            return floor_actions
+
         def floor_view():
-            # "On your Floor": what the last Send to Floor put there, a look change still to apply, the art pack
-            import floor_send
-            from floor_memory import FloorMemory
-            try:
-                state = floor_send.floor_state(self.library, FloorMemory(self.library.folder))
-            except (OSError, ValueError) as error:
-                state = {'sent': None, 'error': str(error), 'ready': False, 'missing': [], 'pending': False}
-            state['art'] = {k: v for k, v in art_job.items() if k != 'stop'} if art_job else None
-            return state
-
-        def floor_hand_over(kind):
-            # Send to Floor / Apply now: HX Edit holds the Floor's only USB link, so the work runs in its own window
-            # (floor_send_window.pyw) once HX Edit has closed, and that window opens HX Edit Unbound again.
-            import floor_send
-            from floor_memory import FloorMemory
-            relaunch = [sys.executable, os.path.abspath(sys.argv[0]), *sys.argv[1:]] if sys.argv and sys.argv[0] else []
-            try:
-                floor_send.start_window(kind, self.library, FloorMemory(self.library.folder), relaunch)
-            except (floor_send.SendError, OSError, ValueError) as error:
-                status(f'Floor: {error}')
-                return
-            status('Sending to the Floor in its own window. HX Edit closes now and opens again when it is done.'
-                   if kind == 'send' else 'Putting the look on the Floor. HX Edit closes now and opens again in a moment.')
-            threading.Timer(1.5, floor_send.close_hx_edit).start()
-
-        def art_get(variant):
-            nonlocal art_job
-            import floor_send
-            if art_job and art_job.get('running'):
-                return
-            stop = threading.Event()
-            art_job = {'variant': variant, 'done': 0, 'total': floor_send.ART_FILES.get(variant, ('', '', 0))[2],
-                       'phase': 'download', 'running': True, 'stop': stop}
-
-            def run():
-                def progress(done, total, phase='download'):
-                    browser.actions.put({'floorArt': {'done': done, 'total': total, 'phase': phase, 'running': True}})
-                try:
-                    folder, count = floor_send.download_pack(variant, progress, stop)
-                    browser.actions.put({'floorArt': {'running': False, 'count': count, 'folder': str(folder)}})
-                except (floor_send.SendError, OSError, ValueError) as error:
-                    browser.actions.put({'floorArt': {'running': False, 'error': str(error)}})
-            threading.Thread(target=run, daemon=True).start()
-            status('Downloading the real-gear pictures (246 MB) …', busy=True)
-
-        def art_event(state):
-            nonlocal art_job
-            if art_job is None:
-                return
-            art_job.update(state)
-            if state.get('running'):
-                mb = (state.get('done') or 0) / 1e6
-                status('Unzipping the real-gear pictures …' if state.get('phase') == 'unzipping' else
-                       f'Downloading the real-gear pictures: {mb:.0f} of {(state.get("total") or 0) / 1e6:.0f} MB', busy=True)
-            elif state.get('error'):
-                status(state['error'])
-            else:
-                status(f'Real-gear pictures ready ({state.get("count")} pictures). Send to Floor puts them on the Floor.')
+            return floor().state()
 
         def look_open():
             # The Floor look page (HX Unbound menu): each capture slot's picture and the backgrounds, saved to the
@@ -1709,8 +1664,8 @@ class TonePreview:
                     optimize_event(action['optimize'])
                 if listening is not None and 'listen' in action:
                     listen_event(action['listen'])
-                if 'floorArt' in action:
-                    art_event(action['floorArt'])
+                if 'floorArt' in action and floor_actions is not None:
+                    floor_actions.art_event(action['floorArt'])
                 if 'tools' in action:
                     tools_event(action['tools'])
                 if leveling is not None and 'levelChanged' in action:
@@ -1996,11 +1951,11 @@ class TonePreview:
                     elif command == 'lookSave':
                         look_save()
                     elif command in ('floorSend', 'floorApply') and self.library:
-                        floor_hand_over('send' if command == 'floorSend' else 'apply')
-                    elif command == 'artGet' and argument in ('named', 'plain'):
-                        art_get(argument)
-                    elif command == 'artStop' and art_job and art_job.get('running'):
-                        art_job['stop'].set()
+                        floor().hand_over('send' if command == 'floorSend' else 'apply')
+                    elif command == 'artGet' and argument in ('named', 'plain') and self.library:
+                        floor().art_get(argument)
+                    elif command == 'artStop' and floor_actions is not None:
+                        floor_actions.art_stop()
                     elif command in ('level', 'levelOpen') and self.level:
                         try:
                             level_open()
