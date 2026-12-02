@@ -349,8 +349,8 @@ def _token():
 
 
 def _open_asset(name):
-    """An HTTP response for the release file: the public download, else (a private repository) through the API with a
-    token. SendError with words a person can act on when neither works."""
+    """An HTTP response for the release file: the public download (HX Unbound Art is public since 2026-12-02), else,
+    should it ever be private again, through the API with a token. SendError with words a person can act on."""
     public = f'https://github.com/{ART_REPO}/releases/download/{ART_TAG}/{name}'
     try:
         return urllib.request.urlopen(urllib.request.Request(public, headers={'User-Agent': 'hx-edit-unbound'}), timeout=30)
@@ -361,16 +361,16 @@ def _open_asset(name):
         raise SendError(f'No connection to GitHub ({error}).') from None
     token = _token()
     if not token:
-        raise SendError("The real-gear pack isn't public yet. Ask Suddl3 for access to HX Unbound Art (then sign in "
-                        "with GitHub CLI: gh auth login), or unzip the pack yourself and set realGearArt to its folder.")
+        raise SendError(f"GitHub has no real-gear pack at HX Unbound Art's release {ART_TAG} (it may have moved). Update "
+                        "HX Edit Unbound and try again, or unzip the pack yourself and set realGearArt to its folder.")
     headers = {'User-Agent': 'hx-edit-unbound', 'Authorization': f'Bearer {token}', 'Accept': 'application/vnd.github+json'}
     try:
         with urllib.request.urlopen(urllib.request.Request(
                 f'https://api.github.com/repos/{ART_REPO}/releases/tags/{ART_TAG}', headers=headers), timeout=30) as reply:
             assets = json.load(reply).get('assets') or []
     except urllib.error.HTTPError as error:
-        raise SendError("Your GitHub account can't see the real-gear pack (it is private). Ask Suddl3 for an invite to "
-                        f"HX Unbound Art. ({error.code})") from None
+        raise SendError(f"GitHub has no real-gear pack at HX Unbound Art's release {ART_TAG} ({error.code}). Update "
+                        "HX Edit Unbound and try again, or unzip the pack yourself and set realGearArt to its folder.") from None
     except OSError as error:
         raise SendError(f'No connection to GitHub ({error}).') from None
     asset = next((a for a in assets if a.get('name') == name), None)

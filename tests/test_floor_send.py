@@ -133,13 +133,13 @@ class FloorSendTests(unittest.TestCase):
             self._download(data, '0' * 64)
         self.assertFalse((self.root / 'art' / 'named').exists())
 
-    def test_a_private_pack_without_access_says_what_to_do(self):
+    def test_a_missing_pack_says_what_to_do(self):
         import urllib.error
         error = urllib.error.HTTPError('u', 404, 'Not Found', {}, None)
         with mock.patch('urllib.request.urlopen', side_effect=error), mock.patch.object(floor_send, '_token', return_value=None):
             with self.assertRaises(floor_send.SendError) as raised:
                 floor_send._open_asset('real-gear-named.zip')
-        self.assertIn("isn't public yet", str(raised.exception))
+        self.assertIn("unzip the pack yourself", str(raised.exception))
 
     def test_the_tools_lines_come_back_as_events(self):
         script = self.root / 'fake_tool.py'
