@@ -34,7 +34,7 @@ PAGE = 'focus_view.html'
 # The page and its pictures are local folders served under these names (WebView2 virtual hosts).
 HOSTS = {'app': 'app.focus.example', 'models': 'models.focus.example', 'full': 'full.focus.example',
          'captures': 'captures.focus.example', 'capturesfull': 'capturesfull.focus.example',
-         'scenes': 'scenes.focus.example', 'plates': 'plates.focus.example'}
+         'scenes': 'scenes.focus.example', 'plates': 'plates.focus.example', 'realgear': 'realgear.focus.example'}
 NAM_ENGINES = ('HD2_AmpNAMLite', 'HD2_AmpNAMPedal', 'HD2_AmpNAMLite16', 'HD2_AmpNAMLite14')
 NAM_TINT = (0xB0, 0x70, 0xE0)          # nam_catalog.NAM_CATEGORY_COLOR: HX Edit shows NAM blocks in this colour
 # The kinds of NAM capture, as the block picker's NAM categories file them by a capture's gear (tone_view.js
@@ -146,7 +146,8 @@ def art_folders(resources, settings=None):
     """The folders the page's pictures come from: {name: folder}. Always: the prepared copy's model pictures
     (256 px), the capture pictures (128 px) and the Floor's backgrounds (800 x 480). Larger ones when this PC has
     them (settings.json "focusArt": {"models", "captures", "scenes"}, the same as JSON in HX_EDIT_FOCUS_ART, else
-    LOCAL_ART: the art pack unzipped into art/, or the checkout's own full-size renders)."""
+    LOCAL_ART: the art pack unzipped into art/, or the checkout's own full-size renders). With "Real gear names" on, the
+    real-gear pictures this PC has (settings.json "realGearArt", nam_catalog.real_gear_art) as "realgear"."""
     art = (settings or {}).get('focusArt') if isinstance((settings or {}).get('focusArt'), dict) else {}
     try:                                           # a test build names this PC's folders without touching settings.json
         named = json.loads(os.environ.get('HX_EDIT_FOCUS_ART') or '{}')
@@ -166,6 +167,10 @@ def art_folders(resources, settings=None):
         found = next((folder for folder in map(_folder, choices) if folder), None)
         if found:
             folders[name] = found
+    from nam_catalog import real_gear_art          # (only the settings given: a test or pane never reads this PC's)
+    real = real_gear_art(settings if isinstance(settings, dict) else {})
+    if real:
+        folders['realgear'] = real
     return {name: folder for name, folder in folders.items() if Path(folder).is_dir()}
 
 
@@ -412,6 +417,7 @@ def catalog(resources, settings=None):
     tree = _clean(msgpack.unpackb((resources / 'HX_ModelCatalog.bin').read_bytes()))
     controls = json.loads((resources / 'HelixControls.json').read_text(encoding='utf-8', errors='replace'))
     folders = art_folders(resources, settings)
+    from nam_catalog import real_gear_picture
     try:
         renders = json.loads((ROOT / 'helix_model_icons' / 'icons.json').read_text(encoding='utf-8')).get('icons') or {}
     except (OSError, ValueError):
@@ -447,6 +453,9 @@ def catalog(resources, settings=None):
         image = str(entry.get('image') or '')
         pictures = []
         render = renders.get(image) if isinstance(renders.get(image), dict) else None
+        real = render and real_gear_picture(folders.get('realgear'), render.get('render'))
+        if real:
+            pictures.append(_url('realgear', real.name))  # Real gear names: the real gear's picture first
         if render and 'full' in folders and (folders['full'] / Path(str(render.get('full'))).name).is_file():
             pictures.append(_url('full', Path(str(render['full'])).name))
         if image and not image.startswith('icon-') and (folders['models'] / image).is_file():

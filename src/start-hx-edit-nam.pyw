@@ -1239,14 +1239,16 @@ def main():
             patch_navigation_resources(exe.parent)
             patch_library_navigation(exe.parent)
         if args.nam_category:
-            from nam_catalog import choose_model_art, load_settings, patch_model_art, patch_nam_category
+            from nam_catalog import choose_model_art, load_settings, patch_model_art, patch_nam_category, real_gear_art
             patch_nam_category(exe.parent / 'res')
             # "Chain pictures" (Classic's chooser, Reveal B12): HX Edit's own icons unless "3D gear" was chosen
             # (settings.json "chainModelArt": true). HX Edit's block list and grid show the same set: it reads them from
             # its own picture files, so the chosen set goes into this launch's copy (both are kept there,
             # patch_model_art); a choice made while HX Edit runs changes the signal chain at once and the block list at
-            # the next start. The Workbench and Focus Mode keep the 3D set either way (icons_models_3d).
-            patch_model_art(exe.parent / 'res')
+            # the next start. The Workbench and Focus Mode keep the 3D set either way (icons_models_3d). With "Real gear
+            # names" on and a real-gear art folder on this PC (nam_catalog.real_gear_art), its pictures stand in for the
+            # renders it has, made at HX Edit's sizes in this copy only.
+            patch_model_art(exe.parent / 'res', real_gear_art(load_settings()))
             choose_model_art(exe.parent / 'res', load_settings().get('chainModelArt') is True)
         run_editor(exe, workspace, device, profiles, firmware, floor_reference=args.floor_reference,
                    tone_window=args.tone_window, navigation=args.navigation)
