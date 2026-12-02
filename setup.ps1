@@ -34,7 +34,9 @@ $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $HxEditHash = 'f7faac4996164f9039c9ae3ca8d85cd135c5bceae8a511c8921a1244046cab66'   # HX Edit 3.82 (src\nam_catalog.py)
 $ConverterRepo = 'https://github.com/andreidevs/helix-lt-nam.git'
 $ConverterCommit = 'c94834768546393420692794fdbb27c9cc31d718'
-$Packages = @('frida==17.5.2', 'msgpack==1.2.4', 'numpy', 'pillow==13.0.0', 'sounddevice==0.5.6', 'soundfile==0.14.0')
+$Packages = @('frida==17.5.2', 'msgpack==1.2.4', 'numpy', 'pillow==13.0.0', 'sounddevice==0.5.6', 'soundfile==0.14.0',
+              'pyusb==1.3.1', 'libusb-package==1.0.30.1')
+$FloorToolsRepo = 'https://github.com/Suddl3/hx-unbound-floor.git'   # Send to Floor's tools (helix-floor/floor/auto)
 $ArtRepo = 'https://github.com/Suddl3/hx-edit-unbound'
 $ArtPacks = @('helix-gear-art', 'nam-gear-art', 'focus-backgrounds')
 $ArtFolders = @('helix-gear-art\full', 'nam-gear-art\full', 'focus-backgrounds\sources')
@@ -125,6 +127,24 @@ if (Test-Path -LiteralPath (Join-Path $Converter '.git')) {
   Done "The converter is in $Converter (commit $($ConverterCommit.Substring(0, 7)))"
 }
 
+# 5b. The Floor tools: Suddl3/hx-unbound-floor next to this folder (Send to Floor; floor_send.py finds it there)
+$FloorTools = Join-Path (Split-Path -Parent $Here) 'hx-unbound-floor'
+if (Test-Path -LiteralPath (Join-Path $FloorTools 'helix-floorloorutoloor_look.py')) {
+  Skip "The Floor tools are already there ($FloorTools)"
+} elseif (Test-Path -LiteralPath (Join-Path $FloorTools '.git')) {
+  Say "  ..  Updating the Floor tools in $FloorTools"
+  & git -C $FloorTools pull --quiet --ff-only
+  if ($LASTEXITCODE -ne 0) { Say "  !!  Could not update $FloorTools; Send to Floor needs a version with floor_look.py." }
+  else { Done "The Floor tools are up to date ($FloorTools)" }
+} elseif (Test-Path -LiteralPath $FloorTools) {
+  Say "  !!  There is a folder $FloorTools that is not a Git checkout; Send to Floor will not find its tools there."
+} else {
+  Say "  ..  Getting the Floor tools (hx-unbound-floor) into $FloorTools"
+  & git clone --quiet --depth 1 $FloorToolsRepo $FloorTools
+  if ($LASTEXITCODE -ne 0) { Say '  !!  Getting hx-unbound-floor failed: Send to Floor will not work until setup runs again.' }
+  else { Done "The Floor tools are in $FloorTools" }
+}
+
 # 6. The Python environment (.venv) and its packages
 $Venv = Join-Path $Here '.venv'
 $VenvPython = Join-Path $Venv 'Scripts\python.exe'
@@ -133,7 +153,7 @@ if (-not (Test-Path -LiteralPath $VenvPython)) {
   & py -3 -m venv $Venv
   if ($LASTEXITCODE -ne 0) { Stop-Setup 'Python could not make the environment in .venv.' }
 }
-& $VenvPython -c "import frida, msgpack, numpy, PIL, sounddevice, soundfile; assert frida.__version__ == '17.5.2'" 2>$null
+& $VenvPython -c "import frida, msgpack, numpy, PIL, sounddevice, soundfile, usb, libusb_package; assert frida.__version__ == '17.5.2'" 2>$null
 if ($LASTEXITCODE -eq 0) { Skip 'The Python packages are already installed' }
 else {
   Say '  ..  Installing the Python packages (a minute or two)'

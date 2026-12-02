@@ -1145,6 +1145,23 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                         preview.close_diagnostics()
 
 
+def apply_floor_look():
+    """A look change made while HX Edit held the Floor's USB link goes to the Floor now, before HX Edit takes it again
+    (floor_send.apply_look: only after a Send to Floor from this PC, only when the look changed; a few seconds). Never
+    stops a launch."""
+    try:
+        import floor_send
+        from floor_memory import FloorMemory
+        from nam_library import Library
+        library = Library()
+        event = floor_send.apply_look(library, FloorMemory(library.folder), timeout=60)
+        if event is not None:
+            trace({'type': 'floorLook', 'event': event.get('event'), 'ram': event.get('ram'),
+                   'message': event.get('message')})
+    except Exception as error:                  # a convenience: the launch goes on without it
+        trace({'type': 'floorLook', 'event': 'failed', 'error': str(error)})
+
+
 def prepared_workspace():
     """Where this launch's HX Edit copy is prepared: a new temporary folder under build/, or with HX_EDIT_COPY_DIR set
     (test launches) that one fixed folder, emptied first. A fixed folder keeps HX Edit's path the same from launch to
@@ -1217,6 +1234,8 @@ def main():
     if not CONVERTER.is_file():
         raise FileNotFoundError('Keep the helix-lt-nam checkout next to this editor\'s folder for the built-in converter.')
 
+    if args.floor_reference:
+        apply_floor_look()
     profiles, scan_error = startup_profiles(floor_reference=args.floor_reference,
         scan=scan_profiles, converter_directory=CONVERTER.parent, hx_nam=args.hx_nam)
 
