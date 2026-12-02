@@ -34,7 +34,7 @@ $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $HxEditHash = 'f7faac4996164f9039c9ae3ca8d85cd135c5bceae8a511c8921a1244046cab66'   # HX Edit 3.82 (src\nam_catalog.py)
 $ConverterRepo = 'https://github.com/andreidevs/helix-lt-nam.git'
 $ConverterCommit = 'c94834768546393420692794fdbb27c9cc31d718'
-$Packages = @('frida==17.5.2', 'msgpack==1.2.4', 'numpy', 'sounddevice==0.5.6', 'soundfile==0.14.0')
+$Packages = @('frida==17.5.2', 'msgpack==1.2.4', 'numpy', 'pillow==13.0.0', 'sounddevice==0.5.6', 'soundfile==0.14.0')
 $ArtRepo = 'https://github.com/Suddl3/hx-edit-unbound'
 $ArtPacks = @('helix-gear-art', 'nam-gear-art', 'focus-backgrounds')
 $ArtFolders = @('helix-gear-art\full', 'nam-gear-art\full', 'focus-backgrounds\sources')
@@ -133,7 +133,7 @@ if (-not (Test-Path -LiteralPath $VenvPython)) {
   & py -3 -m venv $Venv
   if ($LASTEXITCODE -ne 0) { Stop-Setup 'Python could not make the environment in .venv.' }
 }
-& $VenvPython -c "import frida, msgpack, numpy, sounddevice, soundfile; assert frida.__version__ == '17.5.2'" 2>$null
+& $VenvPython -c "import frida, msgpack, numpy, PIL, sounddevice, soundfile; assert frida.__version__ == '17.5.2'" 2>$null
 if ($LASTEXITCODE -eq 0) { Skip 'The Python packages are already installed' }
 else {
   Say '  ..  Installing the Python packages (a minute or two)'
