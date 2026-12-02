@@ -290,6 +290,31 @@ def tidy_looks(looks, assign, scenes, models):
     return looks
 
 
+FLOOR_ASKS = ('refresh', 'send', 'apply', 'artGet', 'artStop')
+ART_VARIANTS = ('named', 'plain')       # floor_send.ART_FILES: the real-gear pack with brand names, or plain
+
+
+def checked_floor_ask(value):
+    """Floor look's "On your Floor" strip asking (floor_strip.js, in either pane: {do, variant?}), as (do, variant) or
+    None: "refresh" (its state again), "send" (Send to Floor, asked on the page first: HX Edit closes), "apply" (Apply
+    now), "artGet" with the variant ("named" or "plain"), "artStop"."""
+    if not isinstance(value, dict) or value.get('do') not in FLOOR_ASKS:
+        return None
+    if value['do'] == 'artGet':
+        return ('artGet', value['variant']) if value.get('variant') in ART_VARIANTS else None
+    return value['do'], None
+
+
+def floor_view(state):
+    """The strip's state for the page (floor_send.FloorActions.state, with what it last said): only what JSON carries;
+    {} for anything else."""
+    try:
+        found = json.loads(json.dumps(state if isinstance(state, dict) else {}, default=str))
+    except (TypeError, ValueError):
+        return {}
+    return found if isinstance(found, dict) else {}
+
+
 def look_view(settings=None):
     """What the page's Change look panel works with: the defaults in force, the Floor tool's own defaults (for the
     "Default" marks and for putting them back), the kinds of block, and every preset's look."""
@@ -597,6 +622,7 @@ class FocusView:
         self._pictures = {}
         self.dsp = None
         self.look = look_view(self.settings)             # the defaults and every preset's look (show_look after a change)
+        self.floor = None                                # floor_view: Floor look's "On your Floor" strip (show_floor)
         self.worker = Thread(target=self._run, daemon=True)
         self.worker.start()
 
@@ -627,6 +653,10 @@ class FocusView:
         else:
             return False
         return True
+
+    def show_floor(self, state):
+        """Floor look's "On your Floor" strip (floor_send.FloorActions.state) for the page (floor_strip.js)."""
+        self.queue.put(('floor', floor_view(state)))
 
     def show_look(self, settings=None):
         """The looks as settings.json has them now, to the page (after a change here or on the Floor look page)."""
@@ -1145,6 +1175,10 @@ class FocusView:
         elif kind == 'look':
             self.look = value
             self._show_look()
+        elif kind == 'floor':
+            self.floor = value
+            if self.page_ready:
+                self._write('P', {'type': 'floor', 'floor': value})
         elif kind == 'load':
             if self.on and isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 127:
                 self._act('load', value)
@@ -1165,6 +1199,8 @@ class FocusView:
                 self.page_ready = True
                 self._write('P', {'type': 'catalog', 'catalog': self.catalog()})
                 self._show_look()
+                if getattr(self, 'floor', None) is not None:
+                    self._write('P', {'type': 'floor', 'floor': self.floor})
                 self._place()
                 self._show_state()
                 self._show_dsp()

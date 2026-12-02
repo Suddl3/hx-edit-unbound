@@ -48,6 +48,9 @@ class SendError(Exception):
     pass
 
 
+HANDED_OVER = False     # Send to Floor / Apply now started the send window this run: it has the Floor's link now
+
+
 def _settings():
     from nam_catalog import load_settings
     return load_settings()
@@ -276,8 +279,34 @@ def mark_applied(store, folder=None):
     look_path.write_text(json.dumps({'look': look_hash(store)}) + '\n', encoding='utf-8')
 
 
+def unsent(sent, store, settings=None):
+    """What the look chosen here needs that the last send did not put on the Floor, in words ([] for nothing): a capture
+    slot's picture (floor_look.py's record keeps each slot's picture: "nam"), the gear pictures (real gear or 3D: the
+    record's "models_dir"), a background this editor has that was not sent. Only Send to Floor puts pictures there."""
+    settings = _settings() if settings is None else settings
+    out = []
+    if isinstance(sent.get('nam'), dict):
+        slots = (store.get('nam') or {}).get('slots') or {}
+        now = {str(k): v.get('picture') for k, v in slots.items() if isinstance(v, dict) and v.get('picture')}
+        changed = sorted((k for k, picture in now.items() if sent['nam'].get(k) != picture), key=lambda k: int(k) if k.isdigit() else 0)
+        if changed:
+            out.append(('the capture picture for slot ' if len(changed) == 1 else 'the capture pictures for slots ') + ', '.join(changed))
+    if sent.get('models_dir'):
+        real = gear_folder(settings)
+        want = 'models-' + (real.name if real else '3d')
+        if Path(str(sent['models_dir'])).name != want:
+            out.append({'named': 'the real-gear pictures with brand names', 'plain': 'the plain real-gear pictures'}.get(
+                real.name, 'the real-gear pictures') if real else 'the 3D gear pictures')
+    if isinstance(sent.get('scenes'), list) and sent['scenes']:
+        new = [scene['id'] for scene in floor_store.scenes() if scene['id'] not in sent['scenes']]
+        if new:
+            out.append(f'{len(new)} new background' + ('s' if len(new) != 1 else ''))
+    return out
+
+
 def floor_state(library=None, memory=None, settings=None):
-    """What the page shows under "On your Floor": {sent: {...} or None, partial, pending, ready, missing}."""
+    """What the page shows under "On your Floor": {sent: {...} or None, partial, pending, stale: [what the chosen look
+    needs that was not sent, in words], ready, missing, gear}."""
     settings = _settings() if settings is None else settings
     folder = getattr(library, 'folder', None)
     store_path, sent_path, look_path = paths(folder)
@@ -286,14 +315,16 @@ def floor_state(library=None, memory=None, settings=None):
         sent = json.loads(sent_path.read_text(encoding='utf-8'))
     except (OSError, ValueError):
         pass
-    pending = False
-    if sent and library is not None:
+    pending, stale = False, []
+    if isinstance(sent, dict) and library is not None:
         try:
             applied = json.loads(look_path.read_text(encoding='utf-8')).get('look')
         except (OSError, ValueError):
             applied = None
         try:
-            pending = applied != look_hash(store_contents(library, memory, settings))
+            store = store_contents(library, memory, settings)
+            pending = applied != look_hash(store)
+            stale = unsent(sent, store, settings)
         except (SendError, ValueError, OSError):
             pending = False
     ready, missing = readiness(settings)
@@ -302,8 +333,8 @@ def floor_state(library=None, memory=None, settings=None):
                 'when': sent.get('written'), 'pictures': sent.get('pictures'), 'backgrounds': len(sent.get('scenes') or []),
                 'size': sent.get('size'), 'lookA': sent.get('look_a'), 'gear': 'real' if 'models-' in str(sent.get('models_dir'))
                 and not str(sent.get('models_dir')).endswith('models-3d') else '3d', 'scenes': sent.get('scenes') or []},
-            'partial': Path(str(sent_path) + '.partial').is_file(), 'pending': pending, 'ready': ready, 'missing': missing,
-            'gear': {'real': str(real) if real else None, 'pack': pack_state(settings)}}
+            'partial': Path(str(sent_path) + '.partial').is_file(), 'pending': pending, 'stale': stale, 'ready': ready,
+            'missing': missing, 'gear': {'real': str(real) if real else None, 'pack': pack_state(settings)}}
 
 
 # ---- applying a look while the link is free ----------------------------------------------------------------------------
@@ -523,6 +554,8 @@ class FloorActions:
         except (SendError, OSError, ValueError) as error:
             self.say(f'Floor: {error}')
             return False
+        global HANDED_OVER
+        HANDED_OVER = True
         self.say('Sending to the Floor in its own window. HX Edit closes now and opens again when it is done.'
                  if kind == 'send' else 'Putting the look on the Floor. HX Edit closes now and opens again in a moment.')
         if self.close_after is not None:

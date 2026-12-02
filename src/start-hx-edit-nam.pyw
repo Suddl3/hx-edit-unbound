@@ -591,25 +591,29 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                 if view.on:
                     trace({'type': 'focusView', 'event': 'preset-load-unseen', 'number': number})
                     view.notice(f'The Floor did not load preset {number:03d}. Check MIDI PC Receive in its Global Settings.')
-            workbench_floor = [None]                     # the Workbench's "On your Floor" (floor_send.FloorActions)
+            floor_actions = [None]                       # Floor look's "On your Floor" (floor_send.FloorActions)
+            def floor_panes():
+                return [view for view in (workbench, focus) if view is not None]
             def floor_strip():
-                # The Workbench's Floor look strip: the same actions as the classic Floor look page's (floor_send
-                # .FloorActions): Send to Floor / Apply now hand over to the send window and HX Edit closes; the
-                # real-gear download runs on its own thread. What it says goes to the page with its state.
-                if workbench is None or library is None:
+                # Floor look's strip (floor_strip.js) in either pane, the same actions as the classic Floor look
+                # page's (floor_send.FloorActions): Send to Floor / Apply now hand over to the send window and HX Edit
+                # closes; the real-gear download runs on its own thread. What it says goes to the pages with its state.
+                if library is None or not floor_panes():
                     return None
-                if workbench_floor[0] is None:
+                if floor_actions[0] is None:
                     import floor_send
                     said = {'text': '', 'busy': False}
                     def say(words, busy=False):
                         said.update(text=str(words or ''), busy=bool(busy))
                     def post(art):
                         actions.art_event(art)
-                        workbench.show_floor(dict(actions.state(fresh=not art.get('running')), said=dict(said)))
+                        shown = dict(actions.state(fresh=not art.get('running')), said=dict(said))
+                        for view in floor_panes():
+                            view.show_floor(shown)
                     actions = floor_send.FloorActions(library, say=say, post=post)
                     actions.said = said
-                    workbench_floor[0] = actions
-                return workbench_floor[0]
+                    floor_actions[0] = actions
+                return floor_actions[0]
             def floor_refresh():
                 # The strip's state again (a look change may now be waiting: floor-look.json's hash), off this thread
                 actions = floor_strip()
@@ -617,10 +621,28 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     return
                 def run():
                     try:
-                        workbench.show_floor(dict(actions.state(), said=dict(actions.said)))
+                        shown = dict(actions.state(), said=dict(actions.said))
+                        for view in floor_panes():
+                            view.show_floor(shown)
                     except Exception as error:           # (the strip only: never the launcher)
-                        trace({'type': 'workbench', 'event': 'floor-state-failed', 'error': str(error)})
+                        trace({'type': 'floorLook', 'event': 'strip-state-failed', 'error': str(error)})
                 Thread(target=run, daemon=True).start()
+            def floor_ask(value, shown):
+                # A click in the strip of a pane that is shown (focus_view.checked_floor_ask): its state again, Send to
+                # Floor or Apply now (asked on the page first: HX Edit closes), the real-gear download, Stop.
+                from focus_view import checked_floor_ask
+                asked = checked_floor_ask(value)
+                actions = floor_strip() if asked and shown else None
+                if actions is None:
+                    return
+                do, variant = asked
+                if do in ('send', 'apply'):
+                    actions.hand_over(do)
+                elif do == 'artGet':
+                    actions.art_get(variant)
+                elif do == 'artStop':
+                    actions.art_stop()
+                floor_refresh()
             def focus_look_save(view=None):
                 view = view or focus                     # the pane that asked (Focus Mode or the Workbench)
                 try:
@@ -695,6 +717,8 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     # "Save for the Floor": the file the Floor's picture tool reads, as Save on the Floor look page.
                     if focus is not None and focus_on[0]:
                         Thread(target=focus_look_save, daemon=True).start()
+                elif name == 'floor':
+                    floor_ask(value, focus is not None and focus_on[0])   # (Change look's "On your Floor" strip)
             def workbench_panel(value):
                 # The Workbench's lower panel as the page measured it (its own pixels), in HX Edit's window: where a
                 # tool's window goes instead of HX Edit's own panel. None when it is not a sensible rectangle.
@@ -899,20 +923,8 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                             floor_refresh()              # (a change of what the Floor shows waits for Apply now)
                     return
                 if name == 'floor':
-                    # The Workbench's "On your Floor" strip (workbench.checked_floor_ask): its state again, Send to
-                    # Floor or Apply now (asked on the page first: HX Edit closes), the real-gear download, Stop.
-                    asked = checked_floor_ask(value)
-                    actions = floor_strip() if asked and workbench_on[0] and not focus_on[0] else None
-                    if actions is None:
-                        return
-                    do, variant = asked
-                    if do in ('send', 'apply'):
-                        actions.hand_over(do)
-                    elif do == 'artGet':
-                        actions.art_get(variant)
-                    elif do == 'artStop':
-                        actions.art_stop()
-                    floor_refresh()
+                    # Floor look's "On your Floor" strip (the Workbench, Classic+ and Rig on stage draw it alike)
+                    floor_ask(value, workbench_on[0] and not focus_on[0])
                     return
                 if name == 'lookSave':
                     # "Save for the Floor": the file the Floor's picture tool reads, as Focus Mode's and the old page's Save.
@@ -1001,7 +1013,7 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
             if workbench is not None:
                 workbench.on_action = workbench_action
                 workbench.show_options(menu_options())
-                from workbench import (LAYOUT, SCENE_PIN, checked_scene_pin, LEVEL_COMMANDS, PINS, PREFS, SESSION_PAGES, checked_chosen, checked_floor, checked_floor_ask, checked_layout, checked_library, import_files,
+                from workbench import (LAYOUT, SCENE_PIN, checked_scene_pin, LEVEL_COMMANDS, PINS, PREFS, SESSION_PAGES, checked_chosen, checked_floor, checked_layout, checked_library, import_files,
                                        library_view, pinned, pins_after, prefs, prefs_after, previews_view, usage_view)
                 workbench.show_pins(pinned(nam_catalog.load_settings()))
                 workbench.show_prefs(prefs(nam_catalog.load_settings()))
@@ -1194,12 +1206,17 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                         preview.close_diagnostics()
 
 
-def apply_floor_look():
+def apply_floor_look(closing=False):
     """A look change made while HX Edit held the Floor's USB link goes to the Floor now, before HX Edit takes it again
     (floor_send.apply_look: only after a Send to Floor from this PC, only when the look changed; a few seconds). Never
-    stops a launch."""
+    stops a launch. closing: HX Edit Unbound is closing and HX Edit has let the link go, so a change made in Floor look
+    reaches the Floor without a click; not when Send to Floor or Apply now handed the link to the send window."""
     try:
         import floor_send
+        if closing and floor_send.HANDED_OVER:
+            return
+        if closing:
+            time.sleep(1.5)                         # (HX Edit's process lets the USB interface go as it ends)
         from floor_memory import FloorMemory
         from nam_library import Library
         library = Library()
@@ -1320,6 +1337,8 @@ def main():
             choose_model_art(exe.parent / 'res', load_settings().get('chainModelArt') is True)
         run_editor(exe, workspace, device, profiles, firmware, floor_reference=args.floor_reference,
                    tone_window=args.tone_window, navigation=args.navigation)
+    if args.floor_reference:
+        apply_floor_look(closing=True)
 
 
 if __name__ == '__main__':
