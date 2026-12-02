@@ -1,0 +1,243 @@
+"""Send to Floor's own window: waits for HX Edit to let go of the Floor's USB link, sends every picture (floor_send /
+hx-unbound-floor floor_look.py send), with a progress bar, time left, Cancel and Resume, then opens HX Edit Unbound again.
+
+  pythonw floor_send_window.pyw --store floor-send.json --record floor-sent.json [--relaunch JSON list]
+"""
+import argparse
+import ctypes
+import json
+import os
+from pathlib import Path
+import queue
+import subprocess
+import sys
+import threading
+import time
+import tkinter as tk
+from tkinter import filedialog, ttk
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import floor_send  # noqa: E402
+
+WAIT_FOR_LINK = 180              # seconds to wait for HX Edit to close and let go of the USB link
+BG, FG, MUTED, ACCENT = '#16181c', '#e8eaed', '#9aa1ab', '#e8692c'
+
+
+def keep_awake(on):
+    """Windows must not sleep in the middle of a send (ES_CONTINUOUS | ES_SYSTEM_REQUIRED)."""
+    try:
+        ctypes.windll.kernel32.SetThreadExecutionState(0x80000000 | (0x00000001 if on else 0))
+    except (AttributeError, OSError):
+        pass
+
+
+def minutes(seconds):
+    if seconds is None:
+        return ''
+    if seconds < 90:
+        return 'under 2 min left'
+    return f'about {round(seconds / 60)} min left'
+
+
+class Window:
+    def __init__(self, args):
+        self.args = args
+        self.events = queue.Queue()
+        self.running = False
+        self.root = root = tk.Tk()
+        self.apply = args.apply
+        root.title(('Floor look' if self.apply else 'Send to Floor') + ' · HX Unbound')
+        root.configure(bg=BG)
+        root.geometry('520x250')
+        root.resizable(False, False)
+        style = ttk.Style(root)
+        style.theme_use('clam')
+        style.configure('Send.Horizontal.TProgressbar', troughcolor='#2c3036', background=ACCENT, bordercolor=BG,
+                        lightcolor=ACCENT, darkcolor=ACCENT)
+        font = ('Segoe UI', 10)
+        self.title = tk.Label(root, text='Putting the look on the Floor' if self.apply else 'Send to Floor', bg=BG, fg=FG, font=('Segoe UI Semibold', 14), anchor='w')
+        self.title.pack(fill='x', padx=20, pady=(18, 4))
+        self.line = tk.Label(root, text='', bg=BG, fg=FG, font=font, anchor='w', justify='left', wraplength=480)
+        self.line.pack(fill='x', padx=20)
+        self.bar = ttk.Progressbar(root, style='Send.Horizontal.TProgressbar', maximum=1000, length=480)
+        self.bar.pack(padx=20, pady=(14, 6))
+        self.detail = tk.Label(root, text='', bg=BG, fg=MUTED, font=('Segoe UI', 9), anchor='w', justify='left', wraplength=480)
+        self.detail.pack(fill='x', padx=20)
+        buttons = tk.Frame(root, bg=BG)
+        buttons.pack(side='bottom', fill='x', padx=20, pady=16)
+        self.buttons = buttons
+        root.protocol('WM_DELETE_WINDOW', self.close)
+        self.start()
+        root.after(100, self.pump)
+
+    def set_buttons(self, *specs):
+        for child in self.buttons.winfo_children():
+            child.destroy()
+        for k, (text, command) in enumerate(specs):
+            first = k == 0
+            tk.Button(self.buttons, text=text, command=command, bg=ACCENT if first else '#2c3036', fg='#ffffff' if first else FG,
+                      activebackground=ACCENT, relief='flat', padx=14, pady=4, font=('Segoe UI', 10)).pack(side='right', padx=(8, 0))
+
+    # ---- the work, in a thread; the window reads its events ------------------------------------------------------------
+
+    def start(self):
+        self.running = True
+        self.line.config(text='Waiting for HX Edit to close ...')
+        self.detail.config(text='HX Edit and the Floor tools share one USB link. Close HX Edit if it is still open '
+                                '(choose Don\'t save unless you want to keep a change).')
+        self.set_buttons(('Cancel', self.cancel))
+        if self.apply:
+            self.bar.config(mode='indeterminate')
+            self.bar.start(12)
+        keep_awake(True)
+        threading.Thread(target=self.work, daemon=True).start()
+
+    def work(self):
+        settings = floor_send._settings()
+        if not floor_send.live_json(settings):
+            self.events.put({'event': 'need-live'})
+            return
+        deadline = time.time() + WAIT_FOR_LINK
+        while True:
+            last = floor_send.run_tool('look' if self.apply else 'send', self.args.store, self.args.record, on_event=self.events.put, settings=settings)
+            if last.get('event') == 'error' and last.get('busy') and time.time() < deadline and self.running:
+                self.events.put({'event': 'waiting'})
+                time.sleep(3)
+                continue
+            break
+        if last.get('event') in ('done', 'look'):
+            try:
+                store = json.loads(Path(self.args.store).read_text(encoding='utf-8'))
+                floor_send.mark_applied(store, Path(self.args.record).parent)
+            except (OSError, ValueError):
+                pass
+        self.events.put({'event': 'finished', 'last': last})
+
+    def pump(self):
+        try:
+            while True:
+                self.handle(self.events.get_nowait())
+        except queue.Empty:
+            pass
+        self.root.after(150, self.pump)
+
+    def handle(self, event):
+        kind = event.get('event')
+        if kind == 'waiting':
+            self.line.config(text='Waiting for HX Edit to let go of the Floor ...')
+        elif kind == 'progress' and self.apply:
+            self.line.config(text='Writing the new look ...')
+            self.bar.config(mode='indeterminate')
+            self.bar.start(12)
+        elif kind == 'progress':
+            done, total = event.get('done') or 0, event.get('total') or 0
+            if event.get('phase') == 'prepare':
+                self.line.config(text='Getting the pictures ready (about a minute) ...')
+            elif event.get('phase') == 'start':
+                what = f"{event.get('pictures')} pictures and {event.get('backgrounds')} backgrounds, {total / 1e6:.0f} MB"
+                self.line.config(text=('Going on where it stopped: ' if event.get('resumed') else 'Sending ') + what)
+                self.detail.config(text='Keep the Floor on and the cable in. You can use the Floor meanwhile; '
+                                        'Focus View may show odd pictures until it is done.')
+            elif event.get('phase') == 'check':
+                self.line.config(text='Checking what was written ...')
+            if total:
+                self.bar['value'] = 1000 * done / total
+                eta = event.get('eta')
+                if event.get('phase') not in ('prepare', 'start', 'check'):
+                    self.detail.config(text=f'{done / 1e6:.1f} of {total / 1e6:.1f} MB · {minutes(eta)}')
+        elif kind == 'need-live':
+            self.ask_live()
+        elif kind == 'finished':
+            self.finish(event['last'])
+
+    def ask_live(self):
+        self.line.config(text="Choose your firmware's developer file")
+        self.detail.config(text='The firmware builder gave it to you with your firmware: "Developer file (.live.json)". '
+                                'It tells these tools where things are in your firmware.')
+        self.set_buttons(('Choose ...', self.choose_live), ('Close', self.close))
+
+    def choose_live(self):
+        path = filedialog.askopenfilename(title='Developer file (.live.json)', filetypes=[('Developer file', '*.live.json'),
+                                                                                         ('JSON', '*.json')])
+        if path:
+            from nam_catalog import save_setting
+            save_setting('floorLiveJson', path)
+            self.start()
+
+    def finish(self, last):
+        self.running = False
+        keep_awake(False)
+        self.bar.stop()
+        self.bar.config(mode='determinate')
+        kind = last.get('event')
+        if kind == 'look':
+            self.bar['value'] = 1000
+            self.title.config(text='Done')
+            self.line.config(text=last.get('message', ''))
+            self.detail.config(text='Opening HX Edit Unbound again ...')
+            self.set_buttons(('Open HX Edit Unbound', self.relaunch))
+            self.root.after(2500, self.relaunch)
+        elif kind == 'done':
+            self.bar['value'] = 1000
+            self.title.config(text='Done')
+            self.line.config(text='Turn your Floor off and on once to see the pictures.')
+            self.detail.config(text=last.get('message', ''))
+            self.set_buttons(('Open HX Edit Unbound', self.relaunch), ('Close', self.close))
+        elif kind == 'cancelled':
+            self.title.config(text='Stopped')
+            self.line.config(text='Nothing is lost: Resume goes on where it stopped.')
+            self.detail.config(text='Until it is finished, Focus View and the tiles may show odd or no pictures.')
+            self.set_buttons(('Resume', self.start), ('Open HX Edit Unbound', self.relaunch))
+        else:
+            self.title.config(text='Not finished')
+            self.line.config(text=last.get('message') or 'The send stopped.')
+            self.detail.config(text='Resume goes on where it stopped. If the Floor stopped answering, turn it off and on first.')
+            self.set_buttons(('Resume', self.start), ('Open HX Edit Unbound', self.relaunch))
+
+    def cancel(self):
+        if self.running:
+            Path(str(self.args.record) + '.cancel').write_text('cancel', encoding='utf-8')
+            self.line.config(text='Stopping after this piece ...')
+            self.running = False
+
+    def relaunch(self):
+        if getattr(self, 'relaunched', False):
+            return
+        self.relaunched = True
+        command = json.loads(self.args.relaunch or '[]')
+        if command:
+            try:
+                subprocess.Popen(command, cwd=str(Path(__file__).resolve().parent),
+                                 creationflags=getattr(subprocess, 'DETACHED_PROCESS', 0))
+            except OSError:
+                pass
+        self.root.destroy()
+
+    def close(self):
+        if self.running:
+            self.cancel()
+            self.root.after(800, self.close_when_stopped)
+            return
+        keep_awake(False)
+        self.root.destroy()
+
+    def close_when_stopped(self):
+        if self.events.empty() and not self.running:
+            keep_awake(False)
+            self.root.destroy()
+        else:
+            self.root.after(800, self.close_when_stopped)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--store', required=True)
+    ap.add_argument('--record', required=True)
+    ap.add_argument('--relaunch', default='[]')
+    ap.add_argument('--apply', action='store_true', help='the look only (floor_look.py look), then open HX Edit Unbound')
+    window = Window(ap.parse_args())
+    window.root.mainloop()
+
+
+if __name__ == '__main__':
+    main()

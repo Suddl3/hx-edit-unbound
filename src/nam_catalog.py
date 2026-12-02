@@ -56,6 +56,47 @@ def real_names_on():
     return load_settings().get(REAL_NAMES_KEY) is True
 
 
+# Optional real-gear pictures for "Real gear names": a folder of <render>.png (the render ids of
+# helix_model_icons/icons.json, any size, transparent) kept on this PC only. The pack is never part of this repository
+# or its releases; only this code reads it. settings.json "realGearArt": the folder, or {"folder": ..., "variant":
+# "named" | "plain"} (a folder holding named/ and plain/ uses the variant's subfolder, "named" unless set);
+# HX_EDIT_REAL_GEAR_ART names one for a test build (the same, as a folder or JSON). Used only while "realNames" is
+# true; a render the folder lacks keeps its normal picture.
+REAL_GEAR_ART_KEY = 'realGearArt'
+REAL_GEAR_ART_ENV = 'HX_EDIT_REAL_GEAR_ART'
+REAL_GEAR_VARIANTS = ('named', 'plain')
+
+
+def real_gear_art(settings=None):
+    """The folder of real-gear <render>.png pictures to use now, or None (Real gear names off, nothing chosen, or the
+    folder is not there). settings: settings.json's contents (read when None)."""
+    settings = load_settings() if settings is None else settings
+    if not isinstance(settings, dict) or settings.get(REAL_NAMES_KEY) is not True:
+        return None
+    chosen = os.environ.get(REAL_GEAR_ART_ENV) or settings.get(REAL_GEAR_ART_KEY)
+    if isinstance(chosen, str) and chosen.lstrip().startswith('{'):
+        try:
+            chosen = json.loads(chosen)
+        except ValueError:
+            return None
+    folder, variant = (chosen.get('folder'), chosen.get('variant')) if isinstance(chosen, dict) else (chosen, None)
+    if not isinstance(folder, str) or not folder.strip():
+        return None
+    folder = Path(folder.strip()).expanduser()
+    variant = variant if variant in REAL_GEAR_VARIANTS else REAL_GEAR_VARIANTS[0]
+    if (folder / variant).is_dir():
+        folder = folder / variant
+    return folder if folder.is_dir() else None
+
+
+def real_gear_picture(folder, render):
+    """The real-gear picture of one render id in that folder, or None."""
+    if not folder or not isinstance(render, str) or not render or '/' in render or '\\' in render:
+        return None
+    picture = Path(folder) / f'{render}.png'
+    return picture if picture.is_file() else None
+
+
 def model_names(custom_path):
     """The names to show instead of HX Edit's own: the real gear names when chosen, and on top of them the player's own
     file (read_custom_names), which wins for the models it lists."""
@@ -301,9 +342,49 @@ MODEL_ART = ROOT / 'helix_model_icons' / 'hxedit'   # helix_model_icons/README.m
 
 
 MODEL_STOCK, MODEL_GEAR = 'icons_models_stock', 'icons_models_3d'
+MODEL_REAL_GEAR = 'icons_models_realgear'      # in the prepared copy only: the real-gear pictures at HX Edit's sizes
 
 
-def patch_model_art(resources):
+def model_renders():
+    """HX Edit's picture file -> its render id (helix_model_icons/icons.json)."""
+    try:
+        icons = json.loads((ROOT / 'helix_model_icons' / 'icons.json').read_text(encoding='utf-8')).get('icons') or {}
+    except (OSError, ValueError):
+        return {}
+    return {name: entry['render'] for name, entry in icons.items()
+            if isinstance(entry, dict) and isinstance(entry.get('render'), str)}
+
+
+def fit_real_gear(source, like, target):
+    """target: the real-gear picture source made at the size of the 3D picture like, filling the box its gear fills
+    there (so the stock picture's margins stay), centred in it. Needs Pillow; False when it cannot be made."""
+    try:
+        from PIL import Image
+    except ImportError:
+        return False
+    try:
+        with Image.open(like) as shape:
+            size, box = shape.size, shape.convert('RGBA').getchannel('A').getbbox()
+        with Image.open(source) as art:
+            art = art.convert('RGBA')
+            cut = art.getchannel('A').getbbox()
+            if not cut:
+                return False
+            art = art.crop(cut)
+    except (OSError, ValueError):
+        return False
+    left, top, right, bottom = box or (0, 0, *size)
+    scale = min((right - left) / art.width, (bottom - top) / art.height)
+    width, height = max(1, round(art.width * scale)), max(1, round(art.height * scale))
+    art = art.resize((width, height), Image.LANCZOS)
+    canvas = Image.new('RGBA', size, (0, 0, 0, 0))
+    canvas.alpha_composite(art, (left + (right - left - width) // 2, top + (bottom - top - height) // 2))
+    target.parent.mkdir(parents=True, exist_ok=True)
+    canvas.save(target, optimize=False)
+    return True
+
+
+def patch_model_art(resources, real_gear=None):
     """Optional: HX Edit's own model pictures (res/icons_models) replaced by the matching 3D renders
     of helix_model_icons, each made at its stock picture's size and named after it. Pictures with no
     replacement (the input/output frame strips) stay stock. Returns how many were replaced.
@@ -311,18 +392,29 @@ def patch_model_art(resources):
     Both sets are kept beside them (Reveal B12): res/icons_models_stock (HX Edit's own, saved before the first
     replacement; a picture already replaced is never saved as stock) and res/icons_models_3d (every model picture as
     the Workbench and Focus Mode show them: the renders, the stock ones where there is no render), so the launch can
-    put either in place (choose_model_art) and the panes keep the 3D gear whichever HX Edit shows."""
+    put either in place (choose_model_art) and the panes keep the 3D gear whichever HX Edit shows.
+
+    real_gear: a folder of real-gear <render>.png (real_gear_art()); where it has a model's render, that picture is
+    used instead of the 3D one, made at the same size here in the prepared copy (res/icons_models_realgear)."""
+    resources = Path(resources)
     models = resources / 'icons_models'
     stock, gear = resources / MODEL_STOCK, resources / MODEL_GEAR
+    renders = model_renders() if real_gear else {}
+    made = resources / MODEL_REAL_GEAR
+    shutil.rmtree(made, ignore_errors=True)        # (a reused copy: the last launch's, perhaps with another choice)
     replaced = 0
     for picture in sorted(MODEL_ART.glob('*.png')):
         target = models / picture.name
         if target.is_file():
+            source = picture
+            real = real_gear_picture(real_gear, renders.get(picture.name))
+            if real and fit_real_gear(real, picture, made / picture.name):
+                source = made / picture.name
             kept = stock / picture.name
-            if not kept.is_file() and target.read_bytes() != picture.read_bytes():
+            if not kept.is_file() and target.read_bytes() not in (picture.read_bytes(), source.read_bytes()):
                 stock.mkdir(exist_ok=True)
                 shutil.copyfile(target, kept)
-            shutil.copyfile(picture, target)
+            shutil.copyfile(source, target)
             replaced += 1
     if replaced:
         gear.mkdir(exist_ok=True)

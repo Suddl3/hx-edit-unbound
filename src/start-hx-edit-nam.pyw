@@ -1145,6 +1145,23 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                         preview.close_diagnostics()
 
 
+def apply_floor_look():
+    """A look change made while HX Edit held the Floor's USB link goes to the Floor now, before HX Edit takes it again
+    (floor_send.apply_look: only after a Send to Floor from this PC, only when the look changed; a few seconds). Never
+    stops a launch."""
+    try:
+        import floor_send
+        from floor_memory import FloorMemory
+        from nam_library import Library
+        library = Library()
+        event = floor_send.apply_look(library, FloorMemory(library.folder), timeout=60)
+        if event is not None:
+            trace({'type': 'floorLook', 'event': event.get('event'), 'ram': event.get('ram'),
+                   'message': event.get('message')})
+    except Exception as error:                  # a convenience: the launch goes on without it
+        trace({'type': 'floorLook', 'event': 'failed', 'error': str(error)})
+
+
 def prepared_workspace():
     """Where this launch's HX Edit copy is prepared: a new temporary folder under build/, or with HX_EDIT_COPY_DIR set
     (test launches) that one fixed folder, emptied first. A fixed folder keeps HX Edit's path the same from launch to
@@ -1217,6 +1234,8 @@ def main():
     if not CONVERTER.is_file():
         raise FileNotFoundError('Keep the helix-lt-nam checkout next to this editor\'s folder for the built-in converter.')
 
+    if args.floor_reference:
+        apply_floor_look()
     profiles, scan_error = startup_profiles(floor_reference=args.floor_reference,
         scan=scan_profiles, converter_directory=CONVERTER.parent, hx_nam=args.hx_nam)
 
@@ -1239,14 +1258,16 @@ def main():
             patch_navigation_resources(exe.parent)
             patch_library_navigation(exe.parent)
         if args.nam_category:
-            from nam_catalog import choose_model_art, load_settings, patch_model_art, patch_nam_category
+            from nam_catalog import choose_model_art, load_settings, patch_model_art, patch_nam_category, real_gear_art
             patch_nam_category(exe.parent / 'res')
             # "Chain pictures" (Classic's chooser, Reveal B12): HX Edit's own icons unless "3D gear" was chosen
             # (settings.json "chainModelArt": true). HX Edit's block list and grid show the same set: it reads them from
             # its own picture files, so the chosen set goes into this launch's copy (both are kept there,
             # patch_model_art); a choice made while HX Edit runs changes the signal chain at once and the block list at
-            # the next start. The Workbench and Focus Mode keep the 3D set either way (icons_models_3d).
-            patch_model_art(exe.parent / 'res')
+            # the next start. The Workbench and Focus Mode keep the 3D set either way (icons_models_3d). With "Real gear
+            # names" on and a real-gear art folder on this PC (nam_catalog.real_gear_art), its pictures stand in for the
+            # renders it has, made at HX Edit's sizes in this copy only.
+            patch_model_art(exe.parent / 'res', real_gear_art(load_settings()))
             choose_model_art(exe.parent / 'res', load_settings().get('chainModelArt') is True)
         run_editor(exe, workspace, device, profiles, firmware, floor_reference=args.floor_reference,
                    tone_window=args.tone_window, navigation=args.navigation)

@@ -334,6 +334,16 @@
   .lookScene.changed .label b::after { content: ''; display: inline-block; width: 6px; height: 6px; margin-left: 5px;
     border-radius: 50%; background: #e05a5b; vertical-align: middle; }
   #picker.wide .panel { width: min(900px, calc(100vw - 24px)); }
+  #floorBox { border: 1px solid #3a3d42; border-radius: 6px; padding: 8px 10px; margin: 8px 0 4px; background: #1d1f23; }
+  #floorBox .floorHead { display: flex; gap: 8px; align-items: baseline; font-size: 13px; }
+  #floorBox .floorHead span { color: #9a9a9a; font-size: 12px; }
+  #floorBox .floorHead span.pending { color: #e8a23c; }
+  #floorBox .note { margin: 4px 0 6px; }
+  #floorBox .floorButtons { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  #floorBox .floorGear { display: inline-flex; gap: 6px; align-items: center; margin-left: auto; }
+  #floorConfirm { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; font-size: 12px; }
+  #floorConfirm[hidden], #artBar[hidden] { display: none; }
+  #artBar { width: 100%; height: 6px; margin-top: 8px; }
   #lookBgButtons { display: flex; gap: 6px; align-items: center; margin: 6px 0 8px; }
 </style>
 <header>
@@ -441,8 +451,27 @@
 <section id="lookPanel" hidden aria-label="Floor look">
   <h2>Floor look</h2>
   <p class="note">What Focus View shows on the Floor: the picture of each NAM capture and the background behind each
-    kind of block. Save writes these choices to a file. They go onto the Floor after the firmware install, with HX Edit
-    closed (about 16 minutes).</p>
+    kind of block. Send to Floor puts every picture and background on the Floor once (about 30 minutes); after that a
+    background change reaches the Floor in seconds.</p>
+  <div id="floorBox">
+    <div class="floorHead"><b>On your Floor</b><span id="floorState"></span></div>
+    <p class="note" id="floorDetail"></p>
+    <div class="floorButtons">
+      <button id="floorSend" title="Close HX Edit, send every picture and background to the Floor in its own window, then open HX Edit again">Send to Floor…</button>
+      <button id="floorApply" hidden title="Close HX Edit, put the new look on the Floor (a few seconds), then open HX Edit again">Apply now</button>
+      <span class="floorGear">
+        <button id="artGet" title="Download the real-gear pictures (246 MB) from HX Unbound Art">Get real-gear pictures</button>
+        <select id="artVariant" aria-label="Which real-gear pictures"><option value="named">with brand names</option><option value="plain">plain, no logos</option></select>
+        <button id="artStop" hidden>Stop</button>
+      </span>
+    </div>
+    <div id="floorConfirm" hidden>
+      <span>HX Edit closes while the pictures go to your Floor (about 30 minutes; it opens again afterwards). Save any
+        preset changes first.</span>
+      <button id="floorSendYes">Close HX Edit and send</button><button id="floorSendNo">Not now</button>
+    </div>
+    <progress id="artBar" max="1000" hidden></progress>
+  </div>
   <h3>Your captures on the Floor</h3>
   <p class="note" id="lookSlotsNote"></p>
   <div id="lookSlots"></div>
@@ -1944,6 +1973,7 @@
       look.slots.length + (look.slots.length === 1 ? ' User IR slot holds' : ' User IR slots hold') +
       ' a NAM capture. Click one to change its picture.' :
       'No NAM captures seen on the Floor yet. Open the NAM library once with the Floor connected.';
+    renderFloor(look.floor || {});
     q('#lookBgNote').textContent = look.chosen ? 'Your choices.' : "The Floor tool's defaults.";
     q('#lookReset').disabled = !look.chosen || busy;
     q('#lookSave').disabled = busy;
@@ -2029,6 +2059,51 @@
     host?.postMessage('dialog:open');
     (pickerBody.querySelector('[aria-pressed="true"]') || pickerBody.querySelector('button'))?.focus();
   }
+  // "On your Floor": what the last Send to Floor put there, and whether a look change is still to go
+  function renderFloor(floor) {
+    const sent = floor.sent, art = floor.art;
+    let state = 'Nothing sent from this PC yet', detail = '';
+    if (sent) {
+      const when = (sent.when || '').replace('T', ' ').slice(0, 16);
+      state = floor.pending ? 'A look change is waiting' : 'Up to date';
+      detail = sent.pictures + ' ' + (sent.gear === 'real' ? 'real-gear and 3D' : '3D') + ' pictures and ' +
+        sent.backgrounds + ' backgrounds, sent ' + when + (sent.lookA ? ' (Look A)' : '') + '. ' +
+        (floor.pending ? 'Apply now puts the new backgrounds on the Floor (HX Edit closes for a moment), or they go on ' +
+         'next time HX Edit Unbound starts.' : 'A background change goes to the Floor in seconds while HX Edit is closed.');
+    } else if (floor.partial) {
+      state = 'A send was stopped';
+      detail = 'Send to Floor goes on where it stopped.';
+    } else {
+      detail = 'Send to Floor puts every gear picture and background on the Floor in one go. Then any background ' +
+        'you choose here is a quick change.';
+    }
+    if (!floor.ready && floor.missing?.length) detail += ' Needed first: ' + floor.missing.join('; ') + '.';
+    const label = q('#floorState');
+    label.textContent = state;
+    label.className = floor.pending ? 'pending' : '';
+    q('#floorDetail').textContent = detail;
+    q('#floorSend').textContent = floor.partial ? 'Resume sending…' : sent ? 'Send again…' : 'Send to Floor…';
+    q('#floorSend').disabled = busy || (!floor.ready && !(floor.missing?.length === 1 && /developer file/.test(floor.missing[0])));
+    q('#floorApply').hidden = !(sent && floor.pending);
+    q('#floorApply').disabled = busy || !floor.ready;
+    const packs = floor.gear?.pack || {};
+    const running = !!art?.running;
+    q('#artGet').hidden = running;
+    q('#artVariant').hidden = running;
+    q('#artStop').hidden = !running;
+    q('#artGet').textContent = packs[q('#artVariant').value] ? 'Download again' : 'Get real-gear pictures';
+    q('#artGet').title = floor.gear?.real ? 'Real-gear pictures in use: ' + floor.gear.real :
+      'Download the real-gear pictures (246 MB) from HX Unbound Art';
+    q('#artBar').hidden = !running;
+    if (running && art.total) q('#artBar').value = 1000 * (art.done || 0) / art.total;
+  }
+  q('#floorSend').onclick = () => { q('#floorConfirm').hidden = false; q('#floorSendYes').focus(); };
+  q('#floorSendNo').onclick = () => { q('#floorConfirm').hidden = true; };
+  q('#floorSendYes').onclick = () => { q('#floorConfirm').hidden = true; host?.postMessage('floorSend'); };
+  q('#floorApply').onclick = () => host?.postMessage('floorApply');
+  q('#artGet').onclick = () => host?.postMessage('artGet:' + q('#artVariant').value);
+  q('#artVariant').onchange = () => renderFloor(look?.floor || {});
+  q('#artStop').onclick = () => host?.postMessage('artStop');
   q('#lookReset').onclick = () => { lookShown = ''; host?.postMessage('lookAssign:'); };
   q('#lookSave').onclick = () => host?.postMessage('lookSave');
   host?.addEventListener?.('message', ({data}) => window.hxToneStatus(data));

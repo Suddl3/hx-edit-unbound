@@ -77,7 +77,7 @@ class ChainOptionTests(unittest.TestCase):
         # the block list and grid show the renders with the option: put into the launch's copy of HX Edit's own pictures
         prepare = launcher[launcher.index('        if args.nam_category:\n'):launcher.rindex('run_editor(exe, workspace, device')]
         self.assertIn('from nam_catalog import choose_model_art, load_settings, patch_model_art, patch_nam_category', prepare)
-        self.assertIn("patch_model_art(exe.parent / 'res')", prepare)
+        self.assertIn("patch_model_art(exe.parent / 'res', real_gear_art(load_settings()))", prepare)
         self.assertIn("choose_model_art(exe.parent / 'res', load_settings().get('chainModelArt') is True)", prepare)
         import make_chain_pictures
         self.assertEqual(make_chain_pictures.GLOW_GAIN, 0.8)                         # a fifth softer than the first one

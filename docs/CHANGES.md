@@ -1,5 +1,12 @@
 # What's new
 
+## Coming next
+
+- **Send to Floor**: the Floor look page puts every gear picture and background on your Floor in one go, about 30 minutes. HX Edit closes while it runs, because it holds the Floor's only USB link. The pictures go in a window of their own, with a progress bar, the time left, Cancel and Resume, and HX Edit Unbound opens again when it's done. Turn the Floor off and on once afterwards. It needs HX Unbound Floor firmware with Focus View, the builder's developer file (`.live.json`), and the Floor tools that setup puts next to this folder.
+- **Background changes in seconds**: after a Send to Floor, a background you choose (per kind of block, a preset's own, or the theme pack) changes only a few bytes on the Floor, with no restart and no reflash. The change goes on when HX Edit lets go of the Floor: **Apply now** (HX Edit closes for a moment) or the next start of HX Edit Unbound. Focus View shows it when it next draws. **On your Floor** on the page says what is there and whether a change is waiting.
+- **Get real-gear pictures**: downloads the real-gear pack (246 MB, with brand names or plain) from HX Unbound Art, checks it, unzips it and uses it. Send to Floor puts the real gear first and the 3D pictures for the rest. No GitHub account is needed.
+- For now the gear pictures have hard edges on the Floor (no soft edge or contact shadow), and a block's own background inside one preset doesn't reach the Floor.
+
 ## December 1: v0.7.9
 
 - **Put on block works for Pedal versions too**: the button switches the selected NAM block to the NAM Pedal block by itself, as it already does for Light and Lighter, and back again. You no longer see "Open the selected block's model list in HX Edit, then choose this version again (NAM Pedal)". HX Edit lists the NAM Pedal block only in its NAM Pedal category, so the editor opens that category for the switch. Opening it changes nothing in the preset and adds nothing to Undo. Your knobs carry over as they do for the other versions. The NAM Pedal block stays in its own category, so the other NAM categories still offer no pedal block.
