@@ -120,7 +120,9 @@ class ScriptTests(unittest.TestCase):
         from nam_catalog import EXE_HASH
         self.assertIn(f"$HxEditHash = '{EXE_HASH}'", setup)
         self.assertIn("$ConverterCommit = 'c94834768546393420692794fdbb27c9cc31d718'", setup)
-        self.assertIn("$Packages = @('frida==17.5.2', 'msgpack==1.2.4', 'numpy', 'sounddevice==0.5.6', 'soundfile==0.14.0')", setup)
+        self.assertIn("$Packages = @('frida==17.5.2', 'msgpack==1.2.4', 'numpy', 'pillow==13.0.0', 'sounddevice==0.5.6', "
+                      "'soundfile==0.14.0',\n              'pyusb==1.3.1', 'libusb-package==1.0.30.1')", setup)
+        self.assertIn(r"'helix-floor\floor\auto\floor_look.py'", setup)       # Send to Floor's tools, next to this folder
         self.assertIn("[string]$ArtTag = 'gear-art-2026-11-22'", setup)
         self.assertIn("$ArtPacks = @('helix-gear-art', 'nam-gear-art', 'focus-backgrounds')", setup)
         self.assertIn("$KeyFile = Join-Path $SettingsFolder 'tone3000-publishable-key'", setup)
