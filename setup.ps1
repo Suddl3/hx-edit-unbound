@@ -129,7 +129,7 @@ if (Test-Path -LiteralPath (Join-Path $Converter '.git')) {
 
 # 5b. The Floor tools: Suddl3/hx-unbound-floor next to this folder (Send to Floor; floor_send.py finds it there)
 $FloorTools = Join-Path (Split-Path -Parent $Here) 'hx-unbound-floor'
-if (Test-Path -LiteralPath (Join-Path $FloorTools 'helix-floorloorutoloor_look.py')) {
+if (Test-Path -LiteralPath (Join-Path $FloorTools 'helix-floor\floor\auto\floor_look.py')) {
   Skip "The Floor tools are already there ($FloorTools)"
 } elseif (Test-Path -LiteralPath (Join-Path $FloorTools '.git')) {
   Say "  ..  Updating the Floor tools in $FloorTools"
