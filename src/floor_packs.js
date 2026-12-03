@@ -19,12 +19,13 @@
   .apk .ap-card p { margin: 0; color: var(--ap-dim); grid-column: 1; }
   .apk .ap-card p b { color: var(--ap-ink); font-weight: 600; }
   .apk .ap-act { grid-row: 1 / span 3; grid-column: 2; display: grid; gap: 5px; justify-items: end; }
+  .apk .ap-pair { display: flex; gap: 8px; flex-wrap: wrap; }
   .apk .ap-act small { color: var(--ap-dim); font-size: 11.5px; white-space: nowrap; }
   .apk .ap-note { color: var(--ap-dim); font-size: 12px; grid-column: 1; }
   .apk .ap-btn { height: 30px; padding: 0 13px; border-radius: 8px; background: var(--ap-raise); border: 1px solid var(--ap-line); white-space: nowrap; }
   .apk .ap-btn.sm { height: 26px; padding: 0 10px; font-size: 12px; }
-  .apk .ap-btn.pri { background: rgb(var(--ap-u) / .22); border-color: rgb(var(--ap-u) / .6); }
-  .apk .ap-btn.ghost { background: none; color: var(--ap-dim); }
+  .apk .ap-btn.ap-pri { background: rgb(var(--ap-u) / .22); border-color: rgb(var(--ap-u) / .6); }
+  .apk .ap-btn.ap-ghost { background: none; color: var(--ap-dim); }
   .apk .ap-btn:disabled, .apk .btn:disabled { opacity: .45; cursor: default; }
   .apk .ap-choice { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; }
   .apk .ap-choice > span { color: var(--ap-dim); }
@@ -43,10 +44,10 @@
   .apk .ap-pack b { font-weight: 600; } .apk .ap-pack small { display: block; color: var(--ap-dim); font-size: 12px; line-height: 1.35; }
   .apk .ap-th { width: 64px; height: 40px; border-radius: 7px; border: 1px solid var(--ap-line); display: flex; align-items: end; justify-content: center; gap: 3px; padding: 5px; overflow: hidden; }
   .apk .ap-th i { display: block; width: 13px; border-radius: 2px 2px 1px 1px; }
-  .apk .ap-th.r3d { background: linear-gradient(#20242c, #0e1014); } .apk .ap-th.r3d i { background: #d9b23c; height: 17px; } .apk .ap-th.r3d i + i { background: #4a8f5d; height: 21px; } .apk .ap-th.r3d i + i + i { background: #555b68; height: 14px; }
-  .apk .ap-th.real { background: linear-gradient(#2a2420, #100e0c); } .apk .ap-th.real i { background: #c9a227; height: 17px; box-shadow: inset 0 -5px #0008; } .apk .ap-th.real i + i { background: #2f7a4a; height: 21px; } .apk .ap-th.real i + i + i { background: #1b1b1d; height: 14px; border: 1px solid #666; }
-  .apk .ap-th.cap { background: linear-gradient(#1d2230, #0e1014); } .apk .ap-th.cap i { background: #7b8496; height: 19px; width: 19px; } .apk .ap-th.cap i + i { background: #a98b5a; }
-  .apk .ap-th.scn { background: linear-gradient(#f0603a 0%, #7d2a55 55%, #140a18 100%); }
+  .apk .ap-th.ap-r3d { background: linear-gradient(#20242c, #0e1014); } .apk .ap-th.ap-r3d i { background: #d9b23c; height: 17px; } .apk .ap-th.ap-r3d i + i { background: #4a8f5d; height: 21px; } .apk .ap-th.ap-r3d i + i + i { background: #555b68; height: 14px; }
+  .apk .ap-th.ap-real { background: linear-gradient(#2a2420, #100e0c); } .apk .ap-th.ap-real i { background: #c9a227; height: 17px; box-shadow: inset 0 -5px #0008; } .apk .ap-th.ap-real i + i { background: #2f7a4a; height: 21px; } .apk .ap-th.ap-real i + i + i { background: #1b1b1d; height: 14px; border: 1px solid #666; }
+  .apk .ap-th.ap-cap { background: linear-gradient(#1d2230, #0e1014); } .apk .ap-th.ap-cap i { background: #7b8496; height: 19px; width: 19px; } .apk .ap-th.ap-cap i + i { background: #a98b5a; }
+  .apk .ap-th.ap-scn { background: linear-gradient(#f0603a 0%, #7d2a55 55%, #140a18 100%); }
   .apk .ap-tag { font-size: 10px; letter-spacing: .05em; text-transform: uppercase; padding: 0 6px; border-radius: 4px; border: 1px solid rgb(var(--ap-u) / .6); color: #d7b6f2; margin-left: 8px; vertical-align: 1px; white-space: nowrap; }
   .apk .ap-st { display: inline-flex; align-items: baseline; gap: 7px; min-width: 0; }
   .apk .ap-st::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--ap-faint); flex: none; align-self: center; }
@@ -80,7 +81,7 @@
   .fchip > span { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
   .fchip button { height: 20px; padding: 0 9px; border-radius: 10px; background: rgb(176 112 224 / .2); border: 1px solid rgb(176 112 224 / .55);
                   color: var(--ink, #eceef2); font: inherit; font-size: 11.5px; cursor: pointer; flex: none; }
-  .fchip button.ghost { background: none; border-color: var(--line, #2a2e38); color: var(--dim, #8d93a0); }
+  .fchip button.ap-ghost { background: none; border-color: var(--line, #2a2e38); color: var(--dim, #8d93a0); }
   .fchip[hidden] { display: none; }
   .ap-tabdot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: #f0c94a; margin-left: 7px; vertical-align: 2px; }`;
 
@@ -96,11 +97,11 @@
   const CHOICES = [['helix-3d', 'Helix names · 3D'], ['real-3d', 'Real names · 3D'], ['real-named', 'Real gear · with logos'], ['real-plain', 'Real gear · plain']];
   const GEAR = {named: 'Real gear · with logos', plain: 'Real gear · plain', '3d': '3D renders'};
   const PACKS = {
-    'real-named': ['Real gear · with logos', '270 photos of the real amps and pedals, brand names on', 'real'],
-    'real-plain': ['Real gear · plain', 'The same photos without logos', 'real'],
-    '3d': ['3D renders', 'Every Helix model. Fills in where a pack has no photo', 'r3d'],
-    captures: ['My captures', 'The picture you chose for each NAM capture', 'cap'],
-    scenes: ['Scenes', 'The backgrounds behind the gear', 'scn'],
+    'real-named': ['Real gear · with logos', '270 photos of the real amps and pedals, brand names on', 'ap-real'],
+    'real-plain': ['Real gear · plain', 'The same photos without logos', 'ap-real'],
+    '3d': ['3D renders', 'Every Helix model. Fills in where a pack has no photo', 'ap-r3d'],
+    captures: ['My captures', 'The picture you chose for each NAM capture', 'ap-cap'],
+    scenes: ['Scenes', 'The backgrounds behind the gear', 'ap-scn'],
   };
   const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const SEND_TIME = 'About 30 min · HX Edit closes meanwhile';
@@ -237,7 +238,7 @@
     // The table
     const floorHead = provenance(f);
     const tableRows = rows.map(r => {
-      const [title, blurb, thumb] = PACKS[r.id] || [r.id, '', 'r3d'];
+      const [title, blurb, thumb] = PACKS[r.id] || [r.id, '', 'ap-r3d'];
       const tag = r.kind === 'gear' && r.in_use ? (r.pc && r.pc.state === 'not-downloaded' ? 'In use · not downloaded' : 'In use') : '';
       return {id: r.id, title, blurb, thumb, tag, pc: pcCell(r), floor: floorCell(r, f)};
     });
@@ -294,7 +295,7 @@
       ['USB packages', c.usb ? 'Found.' : 'Missing. Run setup.ps1 again.'],
       ['Line 6 HX Edit 3.82', c.hx_edit ? 'Found.' : 'Not found. Install it from Line 6.'],
       ['Firmware’s developer file', c.live ? 'Found.' : 'Not found. The firmware builder gives it with your firmware (.live.json); Update your Floor asks for it.'],
-      ['Last reading', !last ? 'None yet.' : when(last.at) + (last.why ? ': ' + (why[last.why] || 'it failed') + '.' : ': read.')],
+      ['Last reading', !last ? 'None yet.' : when(last.at)[0].toUpperCase() + when(last.at).slice(1) + (last.why ? ' · ' + (why[last.why] || 'it failed') + '.' : ' · the Floor answered.')],
     ]};
   }
 
@@ -343,7 +344,7 @@
     const el = make('div', 'apk');
     const local = {confirm: false, sheet: false, changed: false, choice: null};
     const btn = (a, primary) => {
-      const cls = options.button ? options.button + (primary ? ' pri' : '') : 'ap-btn' + (primary ? ' pri' : '') + (a.ghost || primary === false ? ' ghost' : '');
+      const cls = options.button ? options.button + (primary ? ' pri' : '') : 'ap-btn' + (primary ? ' ap-pri' : '') + (a.ghost || primary === false ? ' ap-ghost' : '');
       const b = make('button', cls, a.label);
       if (options.button && primary) b.style.setProperty('--c', '176 112 224');
       b.disabled = !!a.disabled;
@@ -371,7 +372,7 @@
       if (v.card.primary || v.card.quiet) {
         const box = make('div', 'ap-act');
         if (v.card.confirm) {
-          const row = make('div', 'ap-act'); row.style.setProperty('grid-auto-flow', 'column');
+          const row = make('div', 'ap-pair');
           row.append(btn(v.card.quiet, false), btn(v.card.primary, true));
           box.append(row);
         } else {
@@ -402,7 +403,7 @@
         table.append(head);
         for (const r of v.rows) {
           const row = make('div', 'ap-row'), pack = make('div', 'ap-pack'), th = make('span', 'ap-th ' + r.thumb), words = make('span');
-          if (r.thumb !== 'scn') th.append(make('i'), make('i'), make('i'));
+          if (r.thumb !== 'ap-scn') th.append(make('i'), make('i'), make('i'));
           const name = make('b', '', r.title);
           words.append(name);
           if (r.tag) words.append(make('span', 'ap-tag', r.tag));
@@ -461,7 +462,7 @@
       if (v.rest) words.append(make('span', '', v.rest));
       const kids = [make('i'), words];
       for (const a of v.actions || []) {
-        const b = make('button', a.ghost ? 'ghost' : '', a.label);
+        const b = make('button', a.ghost ? 'ap-ghost' : '', a.label);
         b.disabled = !!a.disabled;
         b.onclick = () => {
           if (a.do === 'applyAsk') { local.applyAsk = true; draw(); return; }
