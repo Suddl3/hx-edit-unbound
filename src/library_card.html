@@ -298,6 +298,16 @@
   #lookPanel h2 { margin: 0 0 4px; font-size: 15px; font-weight: 600; }
   #lookPanel h3 { margin: 16px 0 2px; font-size: 13px; font-weight: 600; }
   #lookPanel .note { margin: 0 0 8px; color: #9a9a9a; font-size: 12px; }
+  /* Floor look | Art packs (floor_packs.js, the same as every Floor look's); the one line at the right of the tabs */
+  #lookTabs { display: flex; align-items: center; gap: 10px; margin: 2px 0 10px; min-width: 0; }
+  #lookTabs .seg { display: flex; background: #161616; border: 1px solid #3a3a3a; padding: 3px; border-radius: 8px; flex: none; }
+  #lookTabs .seg button { height: 26px; padding: 0 14px; border-radius: 5px; border: 0; background: none; color: #9a9a9a; font: inherit; }
+  #lookTabs .seg button:hover { color: #e8e8e8; }
+  #lookTabs .seg button[aria-selected=true] { background: #333; color: #e8e8e8; }
+  #lookTabs .seg .div { width: 1px; margin: 4px 4px; background: #3a3a3a; }
+  #lookTabs .fchip { margin-left: auto; --panel: #1f1f1f; --line: #3a3a3a; }
+  #lookPanel .apk { --ap-bg: #1f1f1f; --ap-line: #333; --ap-raise: #2a2a2a; --ap-ink: #e8e8e8; --ap-dim: #9a9a9a; font-size: 12.5px; }
+  #lookPanel.packs #lookMain, #lookPanel:not(.packs) #lookPacks, #lookPanel.packs #lookTabs .fchip { display: none; }
   #lookSlots { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px; }
   .lookSlot { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 8px 6px 6px; min-width: 0;
     border: 1px solid #333; border-radius: 6px; background: #1f1f1f; color: inherit; text-align: center; }
@@ -440,10 +450,11 @@
 </section>
 <section id="lookPanel" hidden aria-label="Floor look">
   <h2>Floor look</h2>
+  <div id="lookTabs"><div class="seg" role="tablist"><button role="tab" data-tab="look" aria-selected="true">Look</button><span class="div"></span><button role="tab" data-tab="packs">Art packs</button></div><span id="lookChip"></span></div>
+  <div id="lookPacks"></div>
+  <div id="lookMain">
   <p class="note">What Focus View shows on the Floor: the picture of each NAM capture and the background behind each
-    kind of block. Send to Floor puts every picture and background on the Floor once (about 30 minutes); after that a
-    background change reaches the Floor in seconds.</p>
-  <div id="floorBox"></div>
+    kind of block. Art packs says what your Floor has now; a background change goes to the Floor when HX Edit closes.</p>
   <h3>Your captures on the Floor</h3>
   <p class="note" id="lookSlotsNote"></p>
   <div id="lookSlots"></div>
@@ -451,6 +462,7 @@
   <p class="note">The scene behind the gear picture, by the kind of block selected.</p>
   <div id="lookBgButtons"><button id="lookReset" title="Back to the Floor tool's own choices">Use the defaults</button><span id="lookBgNote" class="note"></span></div>
   <div id="lookScenes"></div>
+  </div>
 </section>
 <section id="optimizePanel" hidden aria-label="Versions of this capture">
   <div id="versionsHead">
@@ -510,8 +522,8 @@
 </footer>
 <template id="gears">$gears</template>
 <script>
-// (floor_strip.js, inline: nam_library.render_library)
-$floorStrip
+// (floor_packs.js, inline: nam_library.render_library)
+$floorPacks
 
   const rows = $rows;
   const icons = $icons;   // gear picture id -> data: URI (capture_icons.py)
@@ -2034,17 +2046,36 @@ $floorStrip
     host?.postMessage('dialog:open');
     (pickerBody.querySelector('[aria-pressed="true"]') || pickerBody.querySelector('button'))?.focus();
   }
-  // "On your Floor" (floor_strip.js, inline: the same strip as the Workbench's and Focus Mode's Floor look): what the
-  // Floor has of this look, what is missing and its fix one click away, Apply now after a change. Its clicks go to the
-  // session as this page's own commands.
-  const floorBox = FloorStrip((doing, more) => {
+  // Art packs (floor_packs.js, inline: the same as the Workbench's and Focus Mode's Floor look): its tab, and its one
+  // line at the right of the tabs (up to date, look changed: Apply now, behind). Its state comes with the look
+  // (look.floor, every time the page is drawn); its clicks go to the session as this page's own commands.
+  const floorAsk = (doing, more) => {
     if (doing === 'send') host?.postMessage('floorSend');
     else if (doing === 'apply') host?.postMessage('floorApply');
+    else if (doing === 'check') host?.postMessage('floorCheck');
+    else if (doing === 'use') host?.postMessage('floorUse:' + more.choice);
     else if (doing === 'artGet') host?.postMessage('artGet:' + more.variant);
     else if (doing === 'artStop') host?.postMessage('artStop');
-  });
-  q('#floorBox').append(floorBox.el);
-  function renderFloor(floor) { floorBox.set(floor); }
+  };
+  const showLookTab = tab => {
+    q('#lookPanel').classList.toggle('packs', tab === 'packs');
+    for (const b of q('#lookTabs').querySelectorAll('[role=tab]')) b.setAttribute('aria-selected', String(b.dataset.tab === tab));
+  };
+  const packsBox = FloorPacks.ArtPacks(floorAsk);
+  const floorChip = FloorPacks.FloorChip(floorAsk, {openPacks: () => showLookTab('packs')});
+  const packsDot = document.createElement('span'); packsDot.className = 'ap-tabdot'; packsDot.hidden = true;
+  q('#lookTabs [data-tab=packs]').append(packsDot);
+  q('#lookPacks').append(packsBox.el);
+  q('#lookChip').replaceWith(floorChip.el);
+  for (const b of q('#lookTabs').querySelectorAll('[role=tab]')) b.onclick = () => showLookTab(b.dataset.tab);
+  let floorShown = '';
+  function renderFloor(floor) {
+    const now = JSON.stringify(floor);
+    if (now === floorShown) return;          // (drawn with every page update: only a change redraws it)
+    floorShown = now;
+    packsBox.set(floor); floorChip.set(floor);
+    packsDot.hidden = !FloorPacks.tabDot(floor);
+  }
   q('#lookReset').onclick = () => { lookShown = ''; host?.postMessage('lookAssign:'); };
   q('#lookSave').onclick = () => host?.postMessage('lookSave');
   host?.addEventListener?.('message', ({data}) => window.hxToneStatus(data));

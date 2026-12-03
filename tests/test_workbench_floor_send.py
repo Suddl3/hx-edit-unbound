@@ -1,13 +1,15 @@
-"""Floor look's "On your Floor" strip in every layout and in Focus Mode: one component (floor_strip.js) on the Workbench's
-Floor look (its three layouts), Focus Mode's Change look and the classic Floor look page, saying what the Floor is
-missing with its fix one click away, and one set of actions behind it (floor_send.FloorActions). No device, no network
-and no send window here."""
+"""Floor look's Art packs in every layout and in Focus Mode: one component (floor_packs.js) on the Workbench's Floor look
+(its three layouts), Focus Mode's Change look and the classic Floor look page: a fourth tab after a divider (one
+sentence on what HX Edit and the Floor show with the one button that fixes a difference, Show gear as, every pack on
+this PC and on the Floor) and one line at the right of the other tabs. One state behind it (floor_send.packs_state),
+read from the Floor at start and close (floor-seen.json) or, without a reading, from this PC's last send. No device, no
+network and no send window here."""
 import json
 from pathlib import Path
-import re
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from unittest import mock
 
@@ -22,7 +24,7 @@ from test_focus_view import NODE, FakePane, resources  # noqa: E402
 
 
 def run_js_source(source, expression):
-    """The value of a JavaScript expression after the given source (UTF-8 both ways: the strip's words have "…")."""
+    """The value of a JavaScript expression after the given source (UTF-8 both ways: the words have "…" and "’")."""
     import subprocess
     with tempfile.TemporaryDirectory() as folder:
         script = Path(folder) / 'piece.cjs'
@@ -46,28 +48,42 @@ class FloorActionsTests(unittest.TestCase):
         return floor_send.FloorActions(self.library, memory_of=FakeMemory, relaunch=['launcher'], settings={},
                                        close_after=None, **options)
 
-    def test_the_state_is_floor_state_with_the_download(self):
+    def test_the_state_is_packs_state_with_the_download(self):
         actions = self.actions()
-        with mock.patch.object(floor_send, 'floor_state', return_value={'sent': None, 'pending': False}) as state:
-            self.assertEqual(actions.state(), {'sent': None, 'pending': False, 'art': None})
-            actions.art = {'variant': 'named', 'done': 5, 'running': True, 'stop': threading.Event()}
-            self.assertEqual(actions.state(fresh=False)['art'], {'variant': 'named', 'done': 5, 'running': True})
+        rows = [{'id': 'real-named', 'pc': {'state': 'not-downloaded'}}, {'id': 'captures', 'pc': {'state': 'count', 'count': 2}}]
+        with mock.patch.object(floor_send, 'packs_state', side_effect=lambda *a: {'rows': rows, 'art': a[3]}) as state:
+            self.assertEqual(actions.state(), {'rows': rows, 'art': None})
+            actions.art = {'variant': 'named', 'done': 5, 'total': 10, 'running': True, 'stop': threading.Event()}
+            found = actions.state(fresh=False)
         self.assertEqual(state.call_count, 1)                    # (progress reuses the last state: no rebuild per MB)
+        self.assertEqual(found['art'], {'variant': 'named', 'done': 5, 'total': 10, 'running': True})
+        self.assertEqual(found['rows'][0]['pc'], {'state': 'downloading', 'done': 5, 'total': 10})   # only its row moves
+        self.assertEqual(found['rows'][1], rows[1])
 
     def test_a_failing_state_is_said_not_raised(self):
-        with mock.patch.object(floor_send, 'floor_state', side_effect=OSError('no folder')):
+        with mock.patch.object(floor_send, 'packs_state', side_effect=OSError('no folder')):
             found = self.actions().state()
-        self.assertEqual((found['sent'], found['ready'], found['error']), (None, False, 'no folder'))
+        self.assertEqual((found['ready'], found['headline'], found['chip']), (False, {'key': 'error', 'message': 'no folder'}, None))
 
-    def test_send_and_apply_start_the_window_with_the_launchers_command_line(self):
+    def test_send_apply_and_check_start_the_window_with_the_launchers_command_line(self):
         actions = self.actions()
         with mock.patch.object(floor_send, 'start_window') as start:
             self.assertTrue(actions.hand_over('send'))
             self.assertTrue(actions.hand_over('apply'))
+            self.assertTrue(actions.hand_over('check'))
             self.assertFalse(actions.hand_over('erase'))
-        self.assertEqual([c.args[0] for c in start.call_args_list], ['send', 'apply'])
+        self.assertEqual([c.args[0] for c in start.call_args_list], ['send', 'apply', 'check'])
         self.assertEqual(start.call_args.args[3], ['launcher'])
         self.assertIn('HX Edit closes now', self.said[0][0])
+        self.assertIn('Reading your Floor', self.said[2][0])
+
+    def test_show_gear_as_keeps_one_of_the_four_choices(self):
+        actions = self.actions()
+        self.assertTrue(actions.use('real-plain'))
+        self.assertEqual(actions.settings, {'showGearAs': 'real-plain', 'realNames': True})
+        self.assertTrue(actions.use('helix-3d'))
+        self.assertEqual(actions.settings, {'showGearAs': 'helix-3d', 'realNames': False})
+        self.assertFalse(actions.use('real-sepia'))
 
     def test_hx_edit_closes_only_after_the_window_started(self):
         actions = floor_send.FloorActions(self.library, memory_of=FakeMemory, relaunch=[], settings={}, close_after=0,
@@ -105,7 +121,8 @@ class FloorActionsTests(unittest.TestCase):
         for art in posted:
             actions.art_event(art)
         self.assertEqual(self.said[-1], ('Download stopped.', False))
-        self.assertFalse(actions.state(fresh=False)['art']['running'])
+        with mock.patch.object(floor_send, 'packs_state', side_effect=lambda *a: {'rows': [], 'art': a[3]}):
+            self.assertFalse(actions.state()['art']['running'])
 
     def test_the_download_words(self):
         actions = self.actions()
@@ -116,55 +133,264 @@ class FloorActionsTests(unittest.TestCase):
         self.assertIn('270 pictures', actions.art_event({'running': False, 'count': 270}))
 
 
-class PendingTests(unittest.TestCase):
-    """A background chosen in Floor look changes floorLook / presetLooks: floor_state then says a change waits; what the
-    chosen look needs that the last send did not put there (floor_look.py's record) is said too."""
+class PacksStateTests(unittest.TestCase):
+    """packs_state: what HX Edit shows and what the Floor has, pack by pack, with the one sentence's key and the chip's."""
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.folder = tmp.name
+        self.folder = Path(tmp.name)
         self.library = FakeLibrary(self.folder)
+        self.art = self.folder / 'art'
+        (self.art / 'named').mkdir(parents=True)
+        for name in ('amp_one', 'amp_two', 'drive'):
+            (self.art / 'named' / f'{name}.png').write_bytes(name.encode())
+        pics = self.folder / 'pics'
+        pics.mkdir()
+        (pics / 'three.png').write_bytes(b'three')
+        (pics / 'seven.png').write_bytes(b'seven')
+        self.store = {'nam': {'slots': {'3': {'picture': str(pics / 'three.png')}, '7': {'picture': str(pics / 'seven.png')}}}}
+        self.named = {'realNames': True, 'showGearAs': 'real-named', 'realGearArt': {'folder': str(self.art), 'variant': 'named'}}
+        for name, value in (('store_contents', self.store), ('readiness', (True, [])), ('tools_root', self.folder),
+                            ('live_json', self.folder / 'x.live.json'), ('ART_DIR', self.art)):
+            patch = mock.patch.object(floor_send, name, **({'new': value} if name == 'ART_DIR' else {'return_value': value}))
+            patch.start()
+            self.addCleanup(patch.stop)
+        patch = mock.patch.object(floor_send, 'hx_edit_res', return_value=self.folder)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def state(self, settings, launched_at=1000):
+        return floor_send.packs_state(self.library, FakeMemory(), settings, None, launched_at)
+
+    def read(self, at=2000, **reading):
+        floor_send.save_seen(dict({'at': at, 'ok': True, 'store': True, 'firmware': {'names': None}}, **reading), self.folder)
+
+    def floor_has(self, settings, at=2000, names=None, **change):
+        packs = json.loads(json.dumps(floor_send.packs_now(self.store, settings)))
+        packs.update(change)
+        self.read(at, manifest={'packs': packs}, firmware={'names': names})
+
+    def sent(self, settings, **record):
+        _, sent_path, _ = floor_send.paths(self.folder)
+        sent_path.write_text(json.dumps(dict({'written': '2026-12-02T20:15:00', 'pictures': 429,
+                                              'packs': floor_send.packs_now(self.store, settings)}, **record)))
+        return sent_path
+
+    def row(self, state, id):
+        return next(r for r in state['rows'] if r['id'] == id)
+
+    def test_in_step_from_a_reading_at_this_start(self):
+        self.floor_has(self.named, names='real')
+        state = self.state(self.named)
+        self.assertEqual(state['headline']['key'], 'in-step')
+        self.assertEqual(state['chip'], {'key': 'in-step', 'tone': 'ok', 'source': 'read'})
+        self.assertEqual((state['floor']['source'], state['floor']['fresh']), ('read', True))
+        self.assertEqual(self.row(state, 'real-named')['floor']['state'], 'on')
+        self.assertEqual(self.row(state, 'real-plain')['floor']['state'], 'not-on')
+        self.assertEqual([r['id'] for r in state['rows'] if r['in_use'] and r['kind'] == 'gear'], ['real-named'])
+
+    def test_the_last_reading_is_said_to_be_from_before_this_start(self):
+        self.floor_has(self.named, at=500)
+        self.assertFalse(self.state(self.named, launched_at=1000)['floor']['fresh'])
+
+    def test_real_gear_chosen_but_the_floor_has_3d(self):
+        self.floor_has({})
+        state = self.state(self.named)
+        self.assertEqual({k: state['headline'][k] for k in ('key', 'now', 'floor')}, {'key': 'gear-behind', 'now': 'named', 'floor': '3d'})
+        self.assertEqual((state['chip']['key'], state['chip']['why']), ('behind', 'gear-behind'))
+
+    def test_the_floor_shows_real_gear_but_hx_edit_does_not(self):
+        self.floor_has(self.named)
+        state = self.state({})
+        self.assertEqual((state['headline']['key'], state['headline']['floor']), ('floor-ahead', 'named'))
+        self.assertTrue(self.row(state, '3d')['in_use'])
+
+    def test_a_changed_capture_picture_and_a_new_scene(self):
+        packs = floor_send.packs_now(self.store, self.named)
+        self.floor_has(self.named, captures={'count': 2, 'slots': dict(packs['captures']['slots'], **{'7': 'old'})},
+                       scenes={'count': 1, 'ids': packs['scenes']['ids'][1:]})
+        state = self.state(self.named)
+        self.assertEqual({k: state['headline'][k] for k in ('key', 'slots', 'scenes')}, {'key': 'pictures-behind', 'slots': ['7'], 'scenes': 1})
+        self.assertEqual(self.row(state, 'captures')['floor']['slots'], ['7'])
+        self.assertEqual(self.row(state, 'scenes')['floor']['new'], 1)
+
+    def test_names_differ_honestly_with_no_fix(self):
+        real3d = {'realNames': True, 'showGearAs': 'real-3d'}
+        self.floor_has(real3d, names='helix')
+        state = self.state(real3d)
+        self.assertEqual((state['headline']['key'], state['headline']['floor']), ('names', 'helix'))
+        self.assertEqual(state['chip']['key'], 'in-step')                 # (the pictures are the same)
+        self.floor_has({}, names='helix')
+        self.assertEqual(self.state(self.named)['notes'], ['names'])     # (said under another sentence)
+
+    def test_a_chosen_pack_that_is_not_here_is_downloaded_first(self):
+        plain = {'realNames': True, 'showGearAs': 'real-plain'}
+        self.floor_has(plain)
+        state = self.state(plain)
+        self.assertEqual((state['headline']['key'], state['headline']['variant']), ('need-download', 'plain'))
+        self.assertEqual(self.row(state, 'real-plain')['pc']['state'], 'not-downloaded')
+        self.assertTrue(self.row(state, 'real-plain')['in_use'])
+
+    def test_not_connected_shows_the_last_send_marked_as_such(self):
+        self.sent(self.named)
+        floor_send.save_seen({'at': 2000, 'ok': False, 'why': 'not-connected', 'message': 'No Floor found'}, self.folder)
+        state = self.state(self.named)
+        self.assertEqual(state['headline']['key'], 'not-connected')
+        self.assertTrue(state['headline']['record'])
+        self.assertEqual((state['floor']['source'], state['floor']['sent_at']), ('record', '2026-12-02T20:15:00'))
+        self.assertEqual(self.row(state, 'real-named')['floor'], {'state': 'on', 'stale': True, 'showing': True, 'count': 3})
+        self.assertEqual(state['chip'], {'key': 'not-connected', 'tone': 'off'})
+
+    def test_a_floor_whose_firmware_cannot_say_is_unsupported_not_unchecked(self):
+        floor_send.save_seen({'at': 2000, 'ok': False, 'why': 'unsupported', 'message': ''}, self.folder)
+        state = self.state(self.named)
+        self.assertEqual((state['headline']['key'], state['chip']['key']), ('unsupported', 'unsupported'))
+
+    def test_never_read_and_nothing_sent(self):
+        state = self.state(self.named)
+        self.assertEqual((state['headline']['key'], state['chip']['key'], state['floor']['source']), ('never-read', 'never-read', 'none'))
+        self.assertEqual({self.row(state, i)['floor']['state'] for i in ('real-named', 'captures', 'scenes')}, {'unknown'})
+
+    def test_pictures_from_elsewhere_and_no_pictures_at_all(self):
+        self.read(matches_record=False)
+        state = self.state(self.named)
+        self.assertEqual((state['headline']['key'], state['floor']['source']), ('unknown', 'unknown'))
+        self.read(store=False)
+        state = self.state(self.named)
+        self.assertEqual(state['headline']['key'], 'no-store')
+        self.assertEqual({r['floor']['state'] for r in state['rows']}, {'not-on'})
+
+    def test_without_the_floor_tools_there_is_no_chip(self):
+        with mock.patch.object(floor_send, 'tools_root', return_value=None):
+            state = self.state(self.named)
+        self.assertEqual((state['headline']['key'], state['chip']), ('no-tools', None))
+        self.assertFalse(state['connection']['tools'])
+
+    def test_a_stopped_send_and_a_waiting_look(self):
+        sent_path = self.sent(self.named)
+        self.floor_has(self.named)
+        state = self.state(self.named)
+        self.assertTrue(state['pending'])                                 # (no floor-look.json yet: the look waits)
+        self.assertEqual(state['chip']['key'], 'look')
+        floor_send.mark_applied(self.store, self.folder)
+        self.assertEqual(self.state(self.named)['chip']['key'], 'in-step')
+        Path(str(sent_path) + '.partial').write_text('{}')
+        state = self.state(self.named)
+        self.assertEqual((state['headline']['key'], state['chip']['key']), ('partial', 'stopped'))
+        self.assertEqual(self.row(state, 'real-named')['floor']['state'], 'partial')
+
+    def test_the_send_file_carries_the_packs(self):
+        packs = floor_send.packs_now(self.store, self.named)
+        self.assertEqual(packs['gear'], {'base': '3d', 'overlay': {'id': 'real-gear', 'variant': 'named', 'version': floor_send.ART_VERSION, 'count': 3}})
+        self.assertEqual(sorted(packs['captures']['slots']), ['3', '7'])
+        self.assertEqual(len(packs['captures']['slots']['3']), 12)
+        self.assertEqual(packs['scenes']['count'], len(floor_send.floor_store.scenes()))
+        source = (ROOT / 'floor_send.py').read_text(encoding='utf-8')
+        self.assertIn("store['packs'] = packs_now(store, settings)", source)
+
+
+class SeenTests(unittest.TestCase):
+    """seen_from_status: the one place that knows the Floor tool's answer; read_floor: kept, capped, never in the way."""
+
+    def test_a_reading(self):
+        seen = floor_send.seen_from_status({'event': 'status', 'store': True, 'pictures': 429, 'backgrounds': 25,
+                                            'matches_record': True, 'partial': False, 'manifest': {'packs': {'gear': {}}},
+                                            'firmware': {'names': 'real', 'artPacks': True, 'version': '3.82-u7'}}, 50)
+        self.assertEqual(seen, {'at': 50, 'ok': True, 'store': True, 'pictures': 429, 'backgrounds': 25, 'matches_record': True,
+                                'partial': False, 'manifest': {'packs': {'gear': {}}}, 'firmware': {'names': 'real', 'version': '3.82-u7'}})
+        today = floor_send.seen_from_status({'event': 'status', 'store': True, 'matches_record': False}, 1)   # (today's tool)
+        self.assertEqual((today['ok'], today['manifest'], today['firmware']['names']), (True, None, None))
+        self.assertTrue(floor_send.seen_from_status({'event': 'done'}, 1)['matches_record'])                   # (a send's end)
+
+    def test_why_a_reading_failed(self):
+        why = lambda event: floor_send.seen_from_status(event, 1)['why']
+        self.assertEqual(why({'event': 'status', 'firmware': {'artPacks': False}}), 'unsupported')
+        self.assertEqual(why({'event': 'error', 'code': 'unsupported'}), 'unsupported')
+        self.assertEqual(why({'event': 'error', 'message': 'No Floor found on USB'}), 'not-connected')
+        self.assertEqual(why({'event': 'error', 'code': 'not-connected'}), 'not-connected')
+        self.assertEqual(why({'event': 'error', 'message': 'Cannot claim the interface'}), 'busy')
+        self.assertEqual(why({'event': 'error', 'message': 'checksum'}), 'error')
+        self.assertEqual(why(None), 'error')
+
+    def test_read_floor_keeps_the_last_reading_when_it_cannot_read_or_is_slow(self):
+        with tempfile.TemporaryDirectory() as folder:
+            floor_send.save_seen({'at': 5, 'ok': True, 'store': True}, folder)
+            with mock.patch.object(floor_send, 'can_read', return_value=False), mock.patch.object(floor_send, 'run_tool') as run:
+                self.assertIsNone(floor_send.read_floor(folder, {}))
+            run.assert_not_called()                                       # (no tools here: nothing is asked)
+            with mock.patch.object(floor_send, 'can_read', return_value=True), \
+                    mock.patch.object(floor_send, 'status_command', return_value=['x']), \
+                    mock.patch.object(floor_send, 'run_tool', return_value={'event': 'error', 'timeout': True}) as run:
+                self.assertIsNone(floor_send.read_floor(folder, {}, timeout=6))
+            self.assertEqual(run.call_args.kwargs['timeout'], 6)
+            self.assertEqual(floor_send.load_seen(folder)['at'], 5)
+            with mock.patch.object(floor_send, 'can_read', return_value=True), \
+                    mock.patch.object(floor_send, 'status_command', return_value=['x']), \
+                    mock.patch.object(floor_send, 'run_tool', return_value={'event': 'error', 'message': 'No Floor found'}):
+                self.assertEqual(floor_send.read_floor(folder, {})['why'], 'not-connected')
+            self.assertEqual(floor_send.load_seen(folder)['why'], 'not-connected')
+
+    def test_a_finished_send_is_kept_as_a_reading(self):
+        with tempfile.TemporaryDirectory() as folder:
+            floor_send.note_send({'event': 'progress'}, folder)
+            self.assertIsNone(floor_send.load_seen(folder))
+            floor_send.note_send({'event': 'done', 'pictures': 429}, folder)
+            self.assertTrue(floor_send.load_seen(folder)['ok'])
+
+    def test_the_launcher_reads_at_start_beside_the_copy_and_again_at_close(self):
+        launcher = (ROOT / 'start-hx-edit-nam.pyw').read_text(encoding='utf-8')
+        self.assertIn('FLOOR_READ_CAP = 6 ', launcher)
+        main = launcher[launcher.index('            FLOOR_SEEN = floor = floor_firmware.detect('):]
+        # after the firmware question (the same link), on its own thread while the copy is prepared; joined before HX
+        # Edit takes the link; read again at close (unless the send window has the link)
+        self.assertLess(main.index('floor_work = floor_start_work()'), main.index('exe = prepare_copy('))
+        self.assertLess(main.index('exe = prepare_copy('), main.index('floor_work.join()'))
+        self.assertLess(main.index('floor_work.join()'), main.index('run_editor(exe,'))
+        apply = launcher[launcher.index('def apply_floor_look('):launcher.index('def read_floor(')]
+        self.assertIn('read_floor(floor_send, library, FLOOR_READ_CAP)', apply)
+        self.assertIn('read_floor(floor_send, library, 20)', apply)
+        self.assertIn('if closing and floor_send.HANDED_OVER:\n            return', apply)
+        window = (ROOT / 'floor_send_window.pyw').read_text(encoding='utf-8')
+        for piece in ("'--check'", 'floor_send.status_command(', 'floor_send.seen_from_status(', 'floor_send.note_send('):
+            self.assertIn(piece, window)
+
+
+class CompareTests(unittest.TestCase):
+    """unsent / compare: what the Floor lacks of what HX Edit would put there, from the last send's record."""
+
+    def setUp(self):
         self.scenes = [s['id'] for s in floor_send.floor_store.scenes()]
 
-    def sent(self, **record):
-        _, sent_path, _ = floor_send.paths(self.folder)
-        sent_path.write_text(json.dumps({'written': '2026-12-02T20:00', 'pictures': 429, 'scenes': self.scenes, **record}))
-
-    def test_a_scene_change_after_a_send_is_pending(self):
-        self.sent()
-        settings = {'floorLook': {}}
-        floor_send.mark_applied(floor_send.store_contents(self.library, FakeMemory(), settings), self.folder)
-        actions = floor_send.FloorActions(self.library, memory_of=FakeMemory, settings=settings, close_after=None)
-        found = actions.state()
-        self.assertEqual((found['pending'], found['stale']), (False, []))
-        settings['floorLook'] = {'assign': floor_send.floor_store.assignment({'default': self.scenes[-1]}, self.scenes)}
-        self.assertTrue(actions.state()['pending'])
-
     def test_what_the_last_send_did_not_put_there(self):
-        store = {'nam': {'slots': {'3': {'picture': 'a.png'}, '7': {'picture': 'new.png'}, '12': {'picture': 'c.png'}}}}
-        sent = {'nam': {'3': 'a.png', '7': 'old.png'}, 'models_dir': 'C:/x/floor-art/models-3d', 'scenes': self.scenes[1:]}
-        with mock.patch.object(floor_send, 'gear_folder', return_value=Path('art/real-gear/named')):
-            words = floor_send.unsent(sent, store, {})
-        self.assertEqual(words, ['the capture pictures for slots 7, 12', 'the real-gear pictures with brand names', '1 new background'])
-        same = {'nam': {'3': 'a.png', '7': 'new.png', '12': 'c.png'}, 'models_dir': 'models-named', 'scenes': self.scenes}
-        with mock.patch.object(floor_send, 'gear_folder', return_value=Path('art/real-gear/named')):
-            self.assertEqual(floor_send.unsent(same, store, {}), [])
-        with mock.patch.object(floor_send, 'gear_folder', return_value=None):       # (3D chosen after a real-gear send)
-            self.assertEqual(floor_send.unsent(dict(same, models_dir='models-plain'), store, {}), ['the 3D gear pictures'])
-        self.assertEqual(floor_send.unsent({}, store, {}), [])                       # (an older record: no claim)
+        with tempfile.TemporaryDirectory() as folder:
+            pics = Path(folder)
+            for name in ('a', 'new', 'c', 'old'):
+                (pics / f'{name}.png').write_bytes(name.encode())
+            store = {'nam': {'slots': {'3': {'picture': str(pics / 'a.png')}, '7': {'picture': str(pics / 'new.png')},
+                                       '12': {'picture': str(pics / 'c.png')}}}}
+            sent = {'nam': {'3': str(pics / 'a.png'), '7': str(pics / 'old.png')}, 'models_dir': 'C:/x/floor-art/models-3d',
+                    'scenes': self.scenes[1:]}
+            with mock.patch.object(floor_send, 'gear_folder', return_value=None):
+                found = floor_send.unsent(sent, store, {})
+            self.assertEqual(found, {'gear': None, 'slots': ['7', '12'], 'scenes': [self.scenes[0]], 'unknown': []})
+            same = {'nam': {k: v['picture'] for k, v in store['nam']['slots'].items()}, 'models_dir': 'models-3d', 'scenes': self.scenes}
+            with mock.patch.object(floor_send, 'gear_folder', return_value=None):
+                self.assertEqual(floor_send.unsent(same, store, {}), {'gear': None, 'slots': [], 'scenes': [], 'unknown': []})
+                self.assertEqual(floor_send.unsent(dict(same, models_dir='models-plain'), store, {})['gear'], {'now': '3d', 'floor': 'plain'})
+            self.assertEqual(floor_send.unsent({}, store, {})['unknown'], ['gear', 'captures', 'scenes'])   # (an older record: no claim)
 
 
 class PaneTests(unittest.TestCase):
-    def test_only_the_strips_own_asks_are_taken(self):
+    def test_only_art_packs_own_asks_are_taken(self):
         check = focus_view.checked_floor_ask
         self.assertIs(workbench.checked_floor_ask, check)
-        self.assertEqual(check({'do': 'send'}), ('send', None))
-        self.assertEqual(check({'do': 'apply'}), ('apply', None))
-        self.assertEqual(check({'do': 'refresh'}), ('refresh', None))
-        self.assertEqual(check({'do': 'artStop'}), ('artStop', None))
+        for do in ('send', 'apply', 'check', 'refresh', 'artStop'):
+            self.assertEqual(check({'do': do}), (do, None))
         self.assertEqual(check({'do': 'artGet', 'variant': 'plain'}), ('artGet', 'plain'))
-        for bad in (None, 'send', {'do': 'artGet'}, {'do': 'artGet', 'variant': '../x'}, {'do': 'flash'}):
+        self.assertEqual(check({'do': 'use', 'choice': 'real-named'}), ('use', 'real-named'))
+        for bad in (None, 'send', {'do': 'artGet'}, {'do': 'artGet', 'variant': '../x'}, {'do': 'flash'},
+                    {'do': 'use'}, {'do': 'use', 'choice': 'real-sepia'}):
             self.assertIsNone(check(bad))
 
     def test_both_panes_pass_the_state_to_the_page_and_again_when_it_loads(self):
@@ -176,38 +402,52 @@ class PaneTests(unittest.TestCase):
             self.addCleanup(view.close)
             shown = []
             view._write = lambda prefix, value: shown.append(value)
-            state = {'sent': None, 'pending': False, 'ready': True, 'missing': [], 'art': None, 'when': object()}
+            state = {'headline': {'key': 'in-step'}, 'chip': {'key': 'in-step'}, 'when': object()}
             view._handle('floor', focus_view.floor_view(state))
             self.assertEqual(shown, [])                               # (no page yet: kept for when it is ready)
             self.assertIsInstance(view.floor['when'], str)            # (only what JSON carries)
             view._handle('pane', {'type': 'ready'})
             self.assertIn({'type': 'floor', 'floor': view.floor}, shown)
-            view._handle('floor', focus_view.floor_view({'sent': None, 'pending': True}))
-            self.assertEqual(shown[-1], {'type': 'floor', 'floor': {'sent': None, 'pending': True}})
+            view._handle('floor', focus_view.floor_view({'pending': True}))
+            self.assertEqual(shown[-1], {'type': 'floor', 'floor': {'pending': True}})
 
 
 class WiringTests(unittest.TestCase):
-    def test_every_floor_look_has_the_one_strip(self):
-        script = '<script src="floor_strip.js"></script>'
+    def test_every_floor_look_has_the_tab_and_the_line(self):
+        script = '<script src="floor_packs.js"></script>'
         workbench_page = (ROOT / 'workbench.html').read_text(encoding='utf-8')
         focus_page = (ROOT / 'focus_view.html').read_text(encoding='utf-8')
-        # The Workbench, Classic+ and Rig on stage: one drawLook, its panel ends with the strip
+        # The Workbench, Classic+ and Rig on stage: one drawLook; Art packs after a divider, the line in the other tabs
         self.assertIn(script, workbench_page)
-        self.assertIn('return [top, say, what, grid, foot, floorStripBox.el];', workbench_page)
-        self.assertIn("else if (message.type === 'floor') { floorStripBox.set(message.floor); return; }", workbench_page)
+        self.assertIn("['defaults', 'Defaults'], ['packs', 'Art packs']]", workbench_page)
+        self.assertIn("if (scope === 'packs') { seg.append(el('span', 'div')); b.append(packsDot); }", workbench_page)
+        self.assertIn("if (lookScope === 'packs') { const box = el('div', 'flpacks'); box.append(packsBox.el); return [top, box]; }", workbench_page)
+        self.assertIn('  top.append(floorChip.el);\n  return [top, say, what, grid, foot];', workbench_page.replace('\r\n', '\n'))
+        self.assertIn("else if (message.type === 'floor') { floorState(message.floor); return; }", workbench_page)
         self.assertEqual(workbench_page.count('function drawLook('), 1)
-        # Focus Mode's Change look
+        # Focus Mode's Change look: the fourth tab, the line in the header, no footer in Art packs
         self.assertIn(script, focus_page)
-        self.assertIn('<div class="lookFloor" id="lookFloor"></div>', focus_page)
-        self.assertIn("else if (message.type === 'floor') { floorBox.set(message.floor); return; }", focus_page)
+        self.assertIn('<span class="div"></span><button role="tab" data-tab="packs">Art packs</button>', focus_page)
+        self.assertIn('<header><h2>Look</h2><span id="lookChip"></span><button id="lookClose">Done</button></header>', focus_page)
+        self.assertIn("else if (lookTab === 'packs') pane.append(packsBox.el);", focus_page)
+        self.assertIn('.look.packs > footer { display: none; }', focus_page)
+        self.assertIn("else if (message.type === 'floor') { floorState(message.floor); return; }", focus_page)
+        self.assertIn('grid-template-rows: auto auto minmax(0, 1fr) auto;', focus_page)              # (no squeeze workaround)
         # Classic (HX Edit's own screen): the HX Unbound menu's Floor look page, the same script inline
         import nam_library
         page = nam_library.render_library({}, {}, None)
-        self.assertIn('function FloorStrip(send, options)', page)
+        self.assertIn('function ArtPacks(send, options)', page)
         card = (ROOT / 'library_card.html').read_text(encoding='utf-8')
-        for gone in ('id="floorSend"', 'id="artGet"', 'id="floorConfirm"'):            # (no copy of its own any more)
-            self.assertNotIn(gone, card)
-        self.assertIn("'floor_strip.js'", (ROOT / 'build-windows.py').read_text(encoding='utf-8'))
+        self.assertIn('data-tab="look" aria-selected="true">Look</button><span class="div"></span><button role="tab" data-tab="packs">Art packs</button>', card)
+        for asked in ("host?.postMessage('floorCheck')", "host?.postMessage('floorUse:' + more.choice)", "host?.postMessage('floorSend')",
+                      "host?.postMessage('floorApply')", "host?.postMessage('artGet:' + more.variant)"):
+            self.assertIn(asked, card)
+        self.assertIn("'floor_packs.js'", (ROOT / 'build-windows.py').read_text(encoding='utf-8'))
+        # the old strip is gone everywhere
+        self.assertFalse((ROOT / 'floor_strip.js').exists())
+        for text in (workbench_page, focus_page, card, page):
+            for gone in ('FloorStrip', 'floor_strip.js', 'fstrip', 'lookFloor', 'floorStripBox'):
+                self.assertNotIn(gone, text)
 
     def test_each_layout_reaches_floor_look(self):
         page = (ROOT / 'workbench.html').read_text(encoding='utf-8')
@@ -222,19 +462,19 @@ class WiringTests(unittest.TestCase):
         self.assertIn("floor_ask(value, workbench_on[0] and not focus_on[0])", launcher)
         self.assertIn("floor_ask(value, focus is not None and focus_on[0])", launcher)
         ask = launcher[launcher.index('            def floor_ask(value, shown):'):launcher.index('            def focus_look_save(')]
-        for piece in ('checked_floor_ask(value)', 'actions.hand_over(do)', 'actions.art_get(variant)', 'actions.art_stop()', 'floor_refresh()'):
+        for piece in ('checked_floor_ask(value)', "if do in ('send', 'apply', 'check'):", 'actions.hand_over(do)',
+                      'if actions.use(argument):', 'meter.set_real_names(nam_catalog.real_names_on())',
+                      'workbench.show_options(menu_options())', 'actions.art_get(argument)', 'actions.art_stop()', 'floor_refresh()'):
             self.assertIn(piece, ask)
         self.assertIn('return [view for view in (workbench, focus) if view is not None]', launcher)
-        # a look change in either pane shows at once whether a change now waits for the Floor
-        self.assertEqual(launcher.count('                            floor_refresh()'), 2)
         classic = (ROOT / 'tone_preview.py').read_text(encoding='utf-8')
         self.assertIn('floor_send.FloorActions(self.library, say=status,', classic)
-        self.assertNotIn('art_job', classic)
+        self.assertIn("elif command == 'floorUse' and self.library:", classic)
+        self.assertIn("'floorCheck': 'check'", classic)
 
     def test_a_waiting_look_goes_on_when_the_editor_closes_unless_the_send_window_has_the_link(self):
         launcher = (ROOT / 'start-hx-edit-nam.pyw').read_text(encoding='utf-8')
-        self.assertIn('    if args.floor_reference:\n        apply_floor_look(closing=True)\n', launcher)
-        self.assertIn('if closing and floor_send.HANDED_OVER:\n            return', launcher)
+        self.assertIn('    if args.floor_reference:\n        apply_floor_look(closing=True)\n', launcher.replace('\r\n', '\n'))
         actions = floor_send.FloorActions(FakeLibrary('.'), memory_of=FakeMemory, relaunch=[], settings={}, close_after=None)
         with mock.patch.object(floor_send, 'start_window'), mock.patch.object(floor_send, 'HANDED_OVER', False):
             actions.hand_over('apply')
@@ -242,103 +482,166 @@ class WiringTests(unittest.TestCase):
 
 
 @unittest.skipUnless(NODE, 'node is not installed')
-class StripTests(unittest.TestCase):
-    """floor_strip.js itself, drawn into a stand-in document."""
+class PacksTests(unittest.TestCase):
+    """floor_packs.js itself, drawn into a stand-in document."""
     DOC = """
-const node = tag => ({tag, className: '', textContent: '', children: [], style: {setProperty() {}}, attrs: {}, disabled: false, title: '', value: '',
+const node = tag => ({tag, className: '', textContent: '', children: [], style: {setProperty() {}}, attrs: {}, disabled: false, hidden: false, title: '', value: '',
   append(...k) { this.children.push(...k); }, appendChild(k) { this.children.push(k); }, replaceChildren(...k) { this.children = k; },
   setAttribute(k, v) { this.attrs[k] = v; }});
 globalThis.window = {document: {head: node('head'), getElementById: () => null, createElement: node}};
 """
     HELP = """
-const text = n => [n.textContent, ...n.children.map(text)].join(' ').replace(/\\s+/g, ' ').trim();
-const buttons = n => [...(n.tag === 'button' && !n.disabled ? [n.textContent] : []), ...n.children.flatMap(buttons)];
+const text = n => n.hidden ? '' : [n.textContent, ...n.children.map(text)].join(' ').replace(/\\s+/g, ' ').trim();
+const buttons = n => n.hidden ? [] : [...(n.tag === 'button' && !n.disabled ? [n.textContent] : []), ...n.children.flatMap(buttons)];
 const find = (n, words) => n.textContent === words && n.tag === 'button' ? n : n.children.map(c => find(c, words)).find(Boolean);
-const asked = [];
-const strip = window.FloorStrip((d, more) => asked.push(more ? [d, more] : [d]), OPTIONS);
+const asked = [], opened = [];
+const P = window.FloorPacks;
+const packs = P.ArtPacks((d, more) => asked.push(more ? [d, more] : [d]));
+const chip = P.FloorChip((d, more) => asked.push(more ? [d, more] : [d]), {openPacks: () => opened.push(1)});
 """
 
-    def source(self, options='{}'):
-        return self.DOC + (ROOT / 'floor_strip.js').read_text(encoding='utf-8') + self.HELP.replace('OPTIONS', options)
+    def source(self):
+        return self.DOC + (ROOT / 'floor_packs.js').read_text(encoding='utf-8') + self.HELP
 
-    def strip(self, floor, then='', options='{}'):
-        # (the strip asked for its state once as it was made: what a test clicks is what follows)
-        return run_js_source(self.source(options) + f'\nstrip.set({json.dumps(floor)}); asked.length = 0;\n' + then,
-                             '{text: text(strip.el), buttons: buttons(strip.el), asked}')
+    def draw(self, state, then=''):
+        # (Art packs asked for its state once as it was made: what a test clicks is what follows)
+        return run_js_source(self.source() + f'\npacks.set({json.dumps(state)}); chip.set({json.dumps(state)}); asked.length = 0;\n' + then,
+                             '{text: text(packs.el), buttons: buttons(packs.el), chip: text(chip.el), chipButtons: buttons(chip.el),'
+                             ' chipHidden: chip.el.hidden, asked, opened, dot: P.tabDot(' + json.dumps(state) + ')}')
 
-    SENT = {'when': '2026-12-02T20:15:00', 'pictures': 429, 'backgrounds': 25, 'gear': 'real', 'lookA': True}
-    REAL = {'real': 'C:/art/named', 'pack': {'named': True, 'plain': False}}
+    ROWS = [{'id': 'real-named', 'kind': 'gear', 'in_use': True, 'pc': {'state': 'installed', 'date': '2026-12-01', 'size': 246505714},
+             'floor': {'state': 'not-on', 'stale': False}},
+            {'id': 'real-plain', 'kind': 'gear', 'in_use': False, 'pc': {'state': 'not-downloaded', 'size': 246317851},
+             'floor': {'state': 'not-on', 'stale': False}},
+            {'id': '3d', 'kind': 'gear', 'in_use': False, 'pc': {'state': 'built-in'}, 'floor': {'state': 'on', 'stale': False, 'showing': True}},
+            {'id': 'captures', 'kind': 'captures', 'in_use': True, 'pc': {'state': 'count', 'count': 9}, 'floor': {'state': 'on', 'stale': False, 'slots': []}},
+            {'id': 'scenes', 'kind': 'scenes', 'in_use': True, 'pc': {'state': 'built-in', 'count': 25}, 'floor': {'state': 'on', 'stale': False, 'new': 0, 'count': 25}}]
 
-    def test_nothing_sent_yet_offers_the_send_and_the_missing_pack(self):
-        found = self.strip({'sent': None, 'ready': True, 'missing': [], 'pending': False, 'gear': {'pack': {}}})
-        self.assertIn('Nothing sent from this PC yet', found['text'])
-        self.assertIn('The real-gear pictures are not on this PC, so the Floor shows 3D renders.', found['text'])
-        self.assertEqual(found['buttons'], ['Send to Floor…', 'Get real-gear pictures'])
+    def state(self, key, chip, **more):
+        headline = dict({'key': key}, **more.pop('headline', {}))
+        return dict({'choice': 'real-named', 'rows': self.ROWS, 'floor': {'source': 'read', 'read_at': time.time(), 'fresh': True, 'names': 'real'},
+                     'headline': headline, 'chip': chip, 'notes': [], 'can_send': True, 'ready': True,
+                     'sends': {'overlay': {'variant': 'named', 'count': 270}, 'captures': 9, 'scenes': 25},
+                     'connection': {'tools': True, 'live': True, 'hx_edit': True, 'usb': True, 'last': {'at': 1.7e9, 'why': None}}}, **more)
 
-    def test_a_waiting_change_offers_apply_now_and_up_to_date_offers_nothing_new(self):
-        found = self.strip({'sent': self.SENT, 'ready': True, 'missing': [], 'pending': True, 'gear': self.REAL})
-        self.assertIn('A look change is waiting', found['text'])
-        self.assertIn('it goes on by itself when you close HX Edit Unbound', found['text'])
-        self.assertIn('429 real-gear and 3D pictures and 25 backgrounds on the Floor, sent 2026-12-02 20:15 (Look A).', found['text'])
-        self.assertEqual(found['buttons'], ['Apply now', 'Send again…', 'Download again'])
-        found = self.strip({'sent': self.SENT, 'ready': True, 'missing': [], 'pending': False, 'gear': self.REAL})
-        self.assertIn('Up to date', found['text'])
-        self.assertNotIn('Apply now', found['buttons'])
-        self.assertIn('Gear pictures: real gear · on this PC: with brand names', found['text'])
+    BEHIND = {'key': 'behind', 'tone': 'wait', 'why': 'gear-behind', 'slots': [], 'scenes': 0}
 
-    def test_pictures_not_sent_offer_the_send(self):
-        found = self.strip({'sent': self.SENT, 'ready': True, 'missing': [], 'pending': False, 'gear': self.REAL,
-                            'stale': ['the capture picture for slot 7']})
-        self.assertIn('Pictures changed since the last send', found['text'])
-        self.assertIn('Not on the Floor yet: the capture picture for slot 7.', found['text'])
-        self.assertEqual(found['buttons'][0], 'Send again…')
+    def test_each_sentence_has_at_most_one_primary_button(self):
+        cases = {
+            'in-step': ({'key': 'in-step', 'tone': 'ok', 'source': 'read'}, 'HX Edit and your Floor show the same pictures.', []),
+            'gear-behind': (self.BEHIND, 'HX Edit shows real gear. Your Floor still shows 3D renders.', ['Update your Floor']),
+            'pictures-behind': (dict(self.BEHIND, why='pictures-behind'), 'Your Floor is missing 1 capture picture.', ['Update your Floor']),
+            'need-download': (dict(self.BEHIND, why='need-download'), 'You chose Real gear · plain, but its pictures aren’t on this PC.', ['Download Real gear · plain']),
+            'floor-ahead': (dict(self.BEHIND, why='floor-ahead'), 'Your Floor shows real gear. HX Edit shows 3D renders.', ['Use real gear in HX Edit']),
+            'unknown': (dict(self.BEHIND, why='unknown'), 'Your Floor has pictures HX Edit didn’t send.', ['Send to your Floor']),
+            'no-store': (dict(self.BEHIND, why='no-store'), 'Your Floor has no pictures yet.', ['Send to your Floor']),
+            'partial': ({'key': 'stopped', 'tone': 'wait'}, 'A send to your Floor stopped part way.', ['Resume']),
+            'names': ({'key': 'in-step', 'tone': 'ok'}, 'Your Floor was built with Helix names.', []),
+            'unsupported': ({'key': 'unsupported', 'tone': 'off'}, 'Your Floor’s firmware doesn’t support Art packs.', []),
+            'not-connected': ({'key': 'not-connected', 'tone': 'off'}, 'Your Floor wasn’t connected when HX Edit Unbound started.', []),
+            'never-read': ({'key': 'never-read', 'tone': 'off'}, 'HX Edit hasn’t read your Floor yet.', []),
+            'no-tools': (None, 'HX Edit Unbound can’t reach your Floor from this PC.', []),
+        }
+        more = {'pictures-behind': {'slots': ['7']}, 'need-download': {'variant': 'plain'}, 'floor-ahead': {'floor': 'named'},
+                'gear-behind': {'now': 'named', 'floor': '3d'}, 'names': {'floor': 'helix'}}
+        for key, (chip, title, primary) in cases.items():
+            with self.subTest(key):
+                state = self.state(key, chip, headline=more.get(key, {}), **({'choice': 'helix-3d'} if key == 'floor-ahead' else {}))
+                view = run_js_source(self.source(), f'P.packsView({json.dumps(state)}, {{}})')
+                self.assertEqual(view['card']['title'], title)
+                self.assertEqual([view['card']['primary']['label']] if view['card'].get('primary') else [], primary)
+                if key in ('unsupported', 'not-connected'):
+                    self.assertNotIn('Not checked', json.dumps(view))
+                if key == 'unsupported':
+                    self.assertIn('firmware builder', view['card']['line'])         # (and how to update)
+                if key == 'names':
+                    self.assertNotIn('quiet', view['card'])                          # (said honestly, no fix offered)
 
-    def test_a_stopped_send_resumes(self):
-        found = self.strip({'sent': None, 'partial': True, 'ready': True, 'missing': [], 'gear': self.REAL})
-        self.assertIn('A send was stopped', found['text'])
-        self.assertEqual(found['buttons'][0], 'Resume sending…')
-
-    def test_send_is_asked_first_and_apply_is_not(self):
-        state = {'sent': self.SENT, 'ready': True, 'missing': [], 'pending': True, 'gear': self.REAL}
-        found = self.strip(state, "find(strip.el, 'Send again…').onclick();")
+    def test_update_your_floor_is_asked_first_on_the_page(self):
+        state = self.state('gear-behind', self.BEHIND, headline={'now': 'named', 'floor': '3d'})
+        found = self.draw(state, "find(packs.el, 'Update your Floor').onclick();")
         self.assertEqual(found['asked'], [])                     # (only the question, nothing sent)
-        self.assertIn('HX Edit closes while the pictures go to your Floor', found['text'])
-        self.assertIn('Save any preset changes first', found['text'])
-        self.assertEqual(found['buttons'][:2], ['Not now', 'Close HX Edit and send'])
-        found = self.strip(state, "find(strip.el, 'Send again…').onclick(); find(strip.el, 'Close HX Edit and send').onclick();"
-                                  "find(strip.el, 'Apply now').onclick();")
-        self.assertEqual(found['asked'], [['send'], ['apply']])
+        self.assertIn('Update your Floor?', found['text'])
+        self.assertIn('Real gear · with logos (270 pictures), 9 capture pictures and 25 scenes go to the Floor.', found['text'])
+        self.assertIn('HX Edit has to close while it runs, and opens again by itself. Save your preset first.', found['text'])
+        found = self.draw(state, "find(packs.el, 'Update your Floor').onclick(); find(packs.el, 'Close HX Edit and send').onclick();")
+        self.assertEqual(found['asked'], [['send']])
+        found = self.draw(state, "find(packs.el, 'Update your Floor').onclick(); find(packs.el, 'Not now').onclick();")
+        self.assertEqual(found['asked'], [])
+        self.assertIn('HX Edit shows real gear.', found['text'])
 
-    def test_missing_tools_are_said_plainly_and_send_waits_for_them(self):
-        found = self.strip({'sent': None, 'ready': False, 'missing': ['the Floor tools (hx-unbound-floor)'], 'gear': self.REAL})
-        self.assertIn('Needed first: the Floor tools (hx-unbound-floor).', found['text'])
-        self.assertNotIn('Send to Floor…', found['buttons'])
-        found = self.strip({'sent': None, 'ready': False, 'missing': ["your firmware's developer file (.live.json)"], 'gear': self.REAL})
-        self.assertIn('developer file (.live.json from the firmware builder) was not found. Send to Floor asks for it.', found['text'])
-        self.assertIn('Send to Floor…', found['buttons'])          # (the send window asks for it)
+    def test_show_gear_as_has_four_choices_and_asks_for_one(self):
+        state = self.state('in-step', {'key': 'in-step', 'tone': 'ok'})
+        found = self.draw(state, "find(packs.el, 'Real gear · plain').onclick(); find(packs.el, 'Real gear · with logos').onclick();")
+        for label in ('Helix names · 3D', 'Real names · 3D', 'Real gear · with logos', 'Real gear · plain'):
+            self.assertIn(label, found['buttons'])
+        # (the one already on asks nothing; Real gear · plain is already shown on after its click)
+        self.assertEqual(found['asked'], [['use', {'choice': 'real-plain'}], ['use', {'choice': 'real-named'}]])
+        self.assertIn('HX Edit shows the new names and pictures the next time it starts.', found['text'])
 
-    def test_the_download_shows_progress_and_stop(self):
-        found = self.strip({'sent': None, 'ready': True, 'missing': [], 'gear': {'pack': {}},
-                            'art': {'running': True, 'done': 123e6, 'total': 246e6},
-                            'said': {'text': 'Downloading the real-gear pictures: 123 of 246 MB', 'busy': True}},
-                           "find(strip.el, 'Stop').onclick();")
-        self.assertEqual(found['buttons'], ['Stop'])                   # (Send waits for the pictures)
-        self.assertIn('123 of 246 MB', found['text'])
-        self.assertEqual(found['asked'], [['artStop']])
-        found = self.strip({'sent': None, 'ready': True, 'missing': [], 'gear': {'pack': {}}},
-                           "find(strip.el, 'Get real-gear pictures').onclick();")
-        self.assertEqual(found['asked'], [['artGet', {'variant': 'named'}]])
+    def test_the_table_says_each_pack_on_this_pc_and_on_the_floor(self):
+        found = self.draw(self.state('gear-behind', self.BEHIND, headline={'now': 'named', 'floor': '3d'}), "find(packs.el, 'Download').onclick();")
+        for words in ('Pack On this PC On your Floor', 'Real gear · with logos In use', 'Installed', 'Not downloaded · 246 MB',
+                      'Built in', '9 pictures', '25 built in', '25 on the Floor', 'On the Floor · showing now'):
+            self.assertIn(words, found['text'])
+        self.assertIn('read from the Floor today at', found['text'])
+        self.assertEqual(found['asked'], [['artGet', {'variant': 'plain'}]])
 
-    def test_the_state_is_asked_for_before_it_comes_and_when_floor_look_opens(self):
-        found = run_js_source(self.source() + '\nstrip.refresh();', '{text: text(strip.el), asked}')
-        self.assertIn('Reading…', found['text'])
+    def test_a_reading_from_before_this_start_and_a_record_are_said_so(self):
+        state = self.state('in-step', {'key': 'in-step', 'tone': 'ok'}, floor={'source': 'read', 'read_at': time.time() - 86400 * 3, 'fresh': False})
+        self.assertIn(', before this start', self.draw(state)['text'])
+        state = self.state('not-connected', {'key': 'not-connected', 'tone': 'off'}, headline={'record': True},
+                           floor={'source': 'record', 'sent_at': '2026-12-02T20:15:00'})
+        found = self.draw(state)
+        self.assertIn('as last sent from this PC on 2 Dec', found['text'])
+        self.assertIn('Below is what this PC last sent.', found['text'])
+
+    def test_set_up_words_are_only_in_the_floor_connection_sheet(self):
+        state = self.state('no-tools', None, connection={'tools': False, 'live': False, 'hx_edit': True, 'usb': False, 'last': None})
+        found = self.draw(state)
+        for setup in ('setup.ps1', '.live.json', 'USB packages'):
+            self.assertNotIn(setup, found['text'])
+        found = self.draw(state, "find(packs.el, 'Floor connection…').onclick();")
+        self.assertIn('Floor tools Not found. Run setup.ps1 again', found['text'])
+        self.assertIn('Last reading None yet.', found['text'])
+        self.assertTrue(found['chipHidden'])                                       # (no tools: no line in the other tabs)
+
+    def test_check_the_floor_again(self):
+        found = self.draw(self.state('in-step', {'key': 'in-step', 'tone': 'ok'}), "find(packs.el, 'Check the Floor again').onclick();")
+        self.assertEqual(found['asked'], [['check']])
+
+    def test_the_line_in_the_other_tabs(self):
+        found = self.draw(self.state('in-step', {'key': 'in-step', 'tone': 'ok', 'source': 'read'}))
+        self.assertEqual((found['chip'], found['chipButtons'], found['dot']), ('Floor up to date', [], False))
+        found = self.draw(self.state('gear-behind', self.BEHIND), "find(chip.el, 'Art packs').onclick();")
+        self.assertEqual((found['chip'], found['opened'], found['dot']), ('Floor is behind · gear pictures Art packs', [1], True))
+        for key, words in (('not-connected', 'Floor not connected'), ('unsupported', 'Floor firmware without Art packs'),
+                           ('never-read', 'Floor not read yet')):
+            self.assertEqual(self.draw(self.state(key, {'key': key, 'tone': 'off'}))['chip'], words)
+
+    def test_apply_now_is_asked_in_the_line(self):
+        state = self.state('in-step', {'key': 'look', 'tone': 'wait'}, pending=True)
+        found = self.draw(state)
+        self.assertEqual(found['chip'], 'Look changed · goes to the Floor when you close Apply now')
+        found = self.draw(state, "find(chip.el, 'Apply now').onclick();")
+        self.assertEqual((found['chip'], found['asked']), ('HX Edit closes for a few seconds Apply now Not now', []))
+        found = self.draw(state, "find(chip.el, 'Apply now').onclick(); find(chip.el, 'Apply now').onclick();")
+        self.assertEqual(found['asked'], [['apply']])
+
+    def test_the_state_is_asked_for_before_it_comes(self):
+        found = run_js_source(self.source() + '\npacks.refresh();', '{text: text(packs.el), asked}')
+        self.assertIn('Reading what is on your Floor…', found['text'])
         self.assertEqual(found['asked'], [['refresh'], ['refresh']])
 
-    def test_the_pages_own_buttons_where_it_has_them(self):
-        state = json.dumps({'sent': None, 'ready': True, 'missing': [], 'gear': self.REAL})
-        classes = run_js_source(self.source("{button: 'btn sm'}") + f'\nstrip.set({state});',
-                                "find(strip.el, 'Send to Floor…').className")
-        self.assertEqual(classes, 'btn sm pri')
+    def test_packs_state_and_the_words_agree(self):
+        # the Python state, as it is sent, drawn by the page: every headline key it makes has its sentence
+        source = (ROOT / 'floor_send.py').read_text(encoding='utf-8')
+        packs = (ROOT / 'floor_packs.js').read_text(encoding='utf-8')
+        import re
+        keys = set(re.findall(r"headline = (?:dict\([^)]*key=|\{)'key': '([a-z-]+)'", source)) | set(re.findall(r"key='([a-z-]+)'", source))
+        self.assertGreaterEqual(len(keys), 12)
+        for key in keys - {'in-step'}:
+            self.assertIn(f"case '{key}':", packs)
 
 
 if __name__ == '__main__':

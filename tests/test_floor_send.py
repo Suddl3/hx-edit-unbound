@@ -54,11 +54,18 @@ class FloorSendTests(unittest.TestCase):
         art = self.root / 'art'
         (art / 'plain').mkdir(parents=True)
         (art / 'plain' / 'x.png').write_bytes(b'')
+        chosen = {'realGearArt': {'folder': str(art), 'variant': 'plain'}}
         with mock.patch.object(floor_send, 'ART_DIR', art):
-            self.assertEqual(floor_send.gear_folder({'realGearArt': {'folder': str(art), 'variant': 'plain'}}), art / 'plain')
-            self.assertIsNone(floor_send.gear_folder({'realGearArt': {'folder': str(art), 'variant': 'plain'},
-                                                      'floorLook': {'gear': '3d'}}))
-            self.assertIsNone(floor_send.gear_folder({}))              # named not downloaded, nothing chosen
+            self.assertEqual(floor_send.gear_folder(dict(chosen, realNames=True)), art / 'plain')
+            # Show gear as decides, as in HX Edit: Helix names (Real gear names off) or real names on 3D renders send
+            # the 3D set, even with a pack chosen (it used to send real gear under Helix names)
+            self.assertIsNone(floor_send.gear_folder(chosen))
+            self.assertIsNone(floor_send.gear_folder(dict(chosen, realNames=False, showGearAs='real-plain')))
+            self.assertIsNone(floor_send.gear_folder(dict(chosen, realNames=True, showGearAs='real-3d')))
+            # the downloaded pack when the choice names no folder; nothing when that pack is not here
+            self.assertEqual(floor_send.gear_folder({'realNames': True, 'showGearAs': 'real-plain'}), art / 'plain')
+            self.assertIsNone(floor_send.gear_folder({'realNames': True, 'showGearAs': 'real-named'}))
+            self.assertIsNone(floor_send.gear_folder({}))
 
     def test_the_file_is_see_through_with_the_preset_looks_and_the_set(self):
         settings = {'floorLook': {'assign': {'default': 'studio', 'category': {'amp': 'synthwave'}}},
@@ -97,7 +104,7 @@ class FloorSendTests(unittest.TestCase):
                 z.writestr(name, b'nope')
         return buffer.getvalue()
 
-    def _download(self, data, digest):
+    def _download(self, data, digest, settings=None):
         class Reply(io.BytesIO):
             headers = {'Content-Length': str(len(data))}
 
@@ -111,7 +118,7 @@ class FloorSendTests(unittest.TestCase):
         files = {'named': ('real-gear-named.zip', digest, len(data))}
         with mock.patch.object(floor_send, 'ART_DIR', art), mock.patch.object(floor_send, 'ART_FILES', files), \
                 mock.patch.object(floor_send, '_open_asset', return_value=Reply(data)), \
-                mock.patch('nam_catalog.save_setting', side_effect=lambda k, v: saved.update({k: v})):
+                mock.patch('nam_catalog.save_setting', side_effect=lambda k, v: saved.update({k: v})),                 mock.patch.object(floor_send, '_settings', return_value=dict(settings or {})):
             seen = []
             result = floor_send.download_pack('named', lambda *a: seen.append(a))
         return art, saved, seen, result
@@ -123,9 +130,16 @@ class FloorSendTests(unittest.TestCase):
         self.assertEqual(count, 2)
         self.assertEqual(sorted(p.name for p in folder.iterdir()), ['amp_one.png', 'amp_two.png'])
         self.assertFalse((self.root / 'evil.png').exists() or (art / 'evil2.png').exists())
-        self.assertEqual(saved, {'realGearArt': {'folder': str(art), 'variant': 'named'}})
+        # where the pack is; Show gear as is kept as it was (an older file gets the choice it already meant)
+        self.assertEqual(saved, {'showGearAs': 'helix-3d', 'realGearArt': {'folder': str(art), 'variant': 'named'}})
         self.assertEqual(seen[-1][:2], (len(data), len(data)))
         self.assertFalse(any(art.glob('*.part')))
+
+    def test_a_download_does_not_change_show_gear_as(self):
+        data = self._pack('named')
+        art, saved, _, _ = self._download(data, hashlib.sha256(data).hexdigest(),
+                                          {'showGearAs': 'real-3d', 'realNames': True, 'realGearArt': {'folder': 'x', 'variant': 'plain'}})
+        self.assertEqual(saved, {'realGearArt': {'folder': str(art), 'variant': 'plain'}})
 
     def test_a_download_that_comes_out_wrong_is_refused(self):
         data = self._pack('named')

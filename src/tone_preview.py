@@ -793,7 +793,7 @@ class TonePreview:
         level_page = False   # the page shows Level instead of the library
         look_page = False    # the page shows the Floor look instead of the library
         look_saved = None    # {path, at, slots}: the Floor look file written in this session
-        floor_actions = None   # the "On your Floor" strip's actions (floor_send.FloorActions), made when first used
+        floor_actions = None   # Art packs' actions (floor_send.FloorActions), made when first used
         tone_modes = {}  # TONE3000 tone ID -> the conversion chosen for it (nam_modes.MODES key)
         mode_now = None  # the conversion of the profile being auditioned
         taken = None     # every User IR slot taken: [slot, name] pairs to choose one to replace from
@@ -1493,7 +1493,7 @@ class TonePreview:
             return view
 
         def floor():
-            # "On your Floor" (floor_send.FloorActions, the same as the Workbench's Floor look): its state, Send to
+            # Art packs (floor_send.FloorActions, the same as the Workbench's Floor look): its state, Send to
             # Floor / Apply now (HX Edit holds the Floor's only USB link, so the work runs in its own window,
             # floor_send_window.pyw, once HX Edit has closed, and that window opens HX Edit Unbound again), and the
             # real-gear download, whose progress comes back through the session's actions ("floorArt": art_event).
@@ -1505,7 +1505,8 @@ class TonePreview:
             return floor_actions
 
         def floor_view():
-            return floor().state()
+            # (during a download only its row moves: the full reading waits for its end)
+            return floor().state(fresh=not (floor().art or {}).get('running'))
 
         def look_open():
             # The Floor look page (HX Unbound menu): each capture slot's picture and the backgrounds, saved to the
@@ -1950,8 +1951,12 @@ class TonePreview:
                         look_assign(json.loads(argument) if argument else None)
                     elif command == 'lookSave':
                         look_save()
-                    elif command in ('floorSend', 'floorApply') and self.library:
-                        floor().hand_over('send' if command == 'floorSend' else 'apply')
+                    elif command in ('floorSend', 'floorApply', 'floorCheck') and self.library:
+                        floor().hand_over({'floorSend': 'send', 'floorApply': 'apply', 'floorCheck': 'check'}[command])
+                    elif command == 'floorUse' and self.library:
+                        # Art packs' Show gear as (names and pictures together; HX Edit shows the names from its next start)
+                        floor().use(argument)
+                        status('Kept. HX Edit shows the new names and pictures the next time it starts.')
                     elif command == 'artGet' and argument in ('named', 'plain') and self.library:
                         floor().art_get(argument)
                     elif command == 'artStop' and floor_actions is not None:

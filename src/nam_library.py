@@ -19,7 +19,7 @@ from nam_convert import IR_NAME_LIMIT, ascii_name, keep_end
 
 FOLDER = Path(os.environ.get('LOCALAPPDATA', Path.home())) / 'HX Edit NAM' / 'NAM Library'
 PAGE = Path(__file__).with_name('library_card.html')
-FLOOR_STRIP = Path(__file__).with_name('floor_strip.js')
+FLOOR_PACKS = Path(__file__).with_name('floor_packs.js')
 GEARS = {'amp': 'Amp', 'amp-cab': 'Amp + cab', 'pedal': 'Pedal', 'preamp': 'Preamp',
          'cab': 'Cab capture', 'studio': 'Studio', 'outboard': 'Outboard', 'experimental': 'Experimental',
          'space': 'Space', 'pedal-amp': 'Pedal + amp', 'amp-pedal-cab': 'Pedal + amp + cab', '': 'Unsorted'}
@@ -844,6 +844,6 @@ def render_library(entries, view_state=None, pictures=None):
     groups = ([dict(label='Your icons', ids=uploaded[::-1], uploaded=True)] if uploaded else []) + picker_groups()
     groups = json.dumps(groups)   # fixed labels and [a-z0-9_] ids: nothing to escape
     # (the Floor look's "On your Floor" strip: the same script as the Workbench's and Focus Mode's, inline here)
-    strip = FLOOR_STRIP.read_text(encoding='utf-8').replace('</', r'<\/')
+    packs = FLOOR_PACKS.read_text(encoding='utf-8').replace('</', r'<\/')
     return Template(PAGE.read_text(encoding='utf-8')).substitute(rows=data, gears=options, view=view, icons=pictures,
-                                                                 iconGroups=groups, floorStrip=strip)
+                                                                 iconGroups=groups, floorPacks=packs)

@@ -218,19 +218,23 @@
   .views .pill { display: inline-flex; align-items: center; gap: 8px; }
   .views .pill[hidden] { display: none; }
   .views .pill svg { width: 15px; height: 15px; }
-  .look { position: absolute; right: 0; top: 0; bottom: 0; width: 430px; z-index: 5; display: grid; grid-template-rows: auto auto minmax(280px, 1fr) minmax(0, auto) auto;
+  .look { position: absolute; right: 0; top: 0; bottom: 0; width: 430px; z-index: 5; display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto;
           background: rgb(8 8 10 / .9); backdrop-filter: blur(24px) saturate(1.2); box-shadow: -1px 0 0 rgb(255 255 255 / .1), -30px 0 80px rgb(0 0 0 / .55);
           transform: translateX(104%); transition: transform .28s cubic-bezier(.2, .8, .2, 1); }
   .look.open { transform: none; }
-  .look .lookFloor { padding: 0 22px 0 24px; min-height: 0; overflow-y: auto; }  /* "On your Floor" (floor_strip.js); scrolls before the backgrounds shrink */
-  .look .lookFloor .fstrip { --fs-bg: rgb(255 255 255 / .05); --fs-field: #1b1b1f; font-size: 13px; }
-  .look > header { display: flex; align-items: baseline; justify-content: space-between; padding: 18px 22px 10px 24px; }
+  /* Art packs (floor_packs.js, the same as every Floor look's): the fourth tab; its one line sits in the header */
+  .look .apk { --ap-bg: rgb(255 255 255 / .05); --ap-raise: #1b1b1f; --ap-line: rgb(255 255 255 / .12); font-size: 13px; margin-top: 6px; }
+  .look.packs > footer { display: none; }
+  .look > header { display: flex; align-items: center; gap: 12px; padding: 18px 22px 10px 24px; }
+  .look > header h2 { flex: 1; }
+  .look.packs > header .fchip { display: none; }
   .look h2 { margin: 0; font-size: 22px; font-weight: 600; font-stretch: 87%; }
   .look > header button { font-size: 14px; color: var(--dim); }
   .look > header button:hover { color: var(--ink); }
-  .scope { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; margin: 0 22px 6px 24px; padding: 3px; border-radius: 10px; background: rgb(255 255 255 / .07); }
+  .scope { display: grid; grid-template-columns: repeat(3, 1fr) 1px 1fr; gap: 2px; margin: 0 22px 6px 24px; padding: 3px; border-radius: 10px; background: rgb(255 255 255 / .07); }
   .scope button { height: 32px; border-radius: 8px; font-size: 14.5px; color: var(--dim); }
   .scope button[aria-selected=true] { background: rgb(255 255 255 / .14); color: var(--ink); }
+  .scope .div { margin: 6px 2px; background: rgb(255 255 255 / .14); }
   .pane { overflow-x: hidden; overflow-y: auto; padding: 8px 22px 18px 24px; scrollbar-width: thin; scrollbar-color: #444 transparent; }
   .pane .who { margin: 6px 0 2px; font-size: 19px; font-stretch: 87%; }
   .pane .who span { color: var(--dim); font-size: 14.5px; margin-left: 6px; }
@@ -465,12 +469,11 @@
     </div>
 
     <aside class="look" id="look" aria-label="Change look" inert>
-      <header><h2>Look</h2><button id="lookClose">Done</button></header>
+      <header><h2>Look</h2><span id="lookChip"></span><button id="lookClose">Done</button></header>
       <div class="scope" role="tablist">
-        <button role="tab" data-tab="block">This block</button><button role="tab" data-tab="preset">This preset</button><button role="tab" data-tab="defaults">Defaults</button>
+        <button role="tab" data-tab="block">This block</button><button role="tab" data-tab="preset">This preset</button><button role="tab" data-tab="defaults">Defaults</button><span class="div"></span><button role="tab" data-tab="packs">Art packs</button>
       </div>
       <div class="pane" id="lookPane"></div>
-      <div class="lookFloor" id="lookFloor"></div>
       <footer><p id="lookNote"></p><button class="save" id="lookSave">Save for the Floor</button></footer>
     </aside>
 
@@ -499,7 +502,7 @@
 </div>
 
 <script src="pane_controls.js"></script>
-<script src="floor_strip.js"></script>
+<script src="floor_packs.js"></script>
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
@@ -1024,9 +1027,11 @@ function drawLook(force) {
   shownLook = key; shownLookAt = at;
   document.querySelectorAll('.scope button').forEach(tab => tab.setAttribute('aria-selected', tab.dataset.tab === lookTab));
   pane.textContent = '';
-  if (lookTab === 'block') lookBlockTab(pane, block); else if (lookTab === 'preset') lookPresetTab(pane, block); else lookDefaultsTab(pane);
+  $('look').classList.toggle('packs', lookTab === 'packs');
+  if (lookTab === 'block') lookBlockTab(pane, block); else if (lookTab === 'preset') lookPresetTab(pane, block);
+  else if (lookTab === 'packs') pane.append(packsBox.el); else lookDefaultsTab(pane);
   $('lookNote').textContent = presetKey() && presetLook()
-    ? "This preset's look shows here. The Floor shows the defaults until its firmware can read looks by preset."
+    ? "This preset's look shows here, and on the Floor once HX Edit closes."
     : 'Save writes the defaults to the file the Floor reads at its next picture update.';
   pane.scrollTop = keep;
   if (typing) { const search = pane.querySelector('input[type=search]'); if (search) { search.focus(); search.setSelectionRange(search.value.length, search.value.length); } }
@@ -1038,7 +1043,7 @@ function openLook() {
   const panel = $('look'); panel.classList.add('open'); panel.inert = false;
   app.classList.add('looking'); $('lookButton').setAttribute('aria-expanded', 'true'); $('lookButton').setAttribute('aria-pressed', 'true');
   drawLook(true); place();
-  floorBox.refresh();                                          // (what the Floor has now: the strip under the looks)
+  packsBox.refresh();                                          // (what the Floor has now: Art packs and its one line)
 }
 function closeLook() {
   if (!lookOpen) return;
@@ -1167,7 +1172,7 @@ function receive(message) {
   if (message.type === 'catalog') { catalog = message.catalog; shownKey = ''; shownPicture = ''; shownChain = ''; }
   else if (message.type === 'state') state = message.state;
   else if (message.type === 'dsp') { dsp = message.dsp; drawDsp(); return; }
-  else if (message.type === 'floor') { floorBox.set(message.floor); return; }
+  else if (message.type === 'floor') { floorState(message.floor); return; }
   else if (message.type === 'look') look = message.look;      // (the scene, the gear and the strip each know when they differ)
   else if (message.type === 'notice') { toast(message.text); return; }
   else if (message.type === 'shown') { visible = message.shown === true; if (visible) place(); else { closePicker(); closeSnapshots(); closePresets(); closeLook(); $('toast').hidden = true; } return; }
@@ -1200,10 +1205,18 @@ $('pickerClose').onclick = closePicker;
 $('lookButton').onclick = () => lookOpen ? closeLook() : openLook();
 $('lookClose').onclick = closeLook;
 $('lookSave').onclick = () => ask('lookSave');
-// "On your Floor" (floor_strip.js, the same strip as every Floor look's): what the Floor has of the look, what is missing
-// and its fix, Apply now after a change; the launcher's state comes as {type: "floor"}
-const floorBox = FloorStrip((doing, more) => ask('floor', {do: doing, ...(more || {})}));
-$('lookFloor').append(floorBox.el);
+// Art packs (floor_packs.js, the same as every Floor look's): the fourth tab, and its one line in the header (up to date,
+// look changed: Apply now, behind). One state from the launcher, {type: "floor"}; clicks go back as "floor".
+const floorAsk = (doing, more) => ask('floor', {do: doing, ...(more || {})});
+const packsBox = FloorPacks.ArtPacks(floorAsk);
+const floorChip = FloorPacks.FloorChip(floorAsk, {openPacks: () => { lookTab = 'packs'; lookKind = null; drawLook(true); }});
+const packsDot = document.createElement('span'); packsDot.className = 'ap-tabdot'; packsDot.hidden = true;
+document.querySelector('.scope [data-tab=packs]').append(packsDot);
+$('lookChip').replaceWith(floorChip.el); floorChip.el.id = 'lookChip';
+function floorState(floor) {
+  packsBox.set(floor); floorChip.set(floor);
+  packsDot.hidden = !FloorPacks.tabDot(floor);
+}
 // (a row left open on a tab is closed when the tab is left: coming back, the tab reads from the top again)
 document.querySelectorAll('.scope button').forEach(tab => { tab.onclick = () => { lookTab = tab.dataset.tab; lookKind = null; drawLook(true); }; });
 $('pickerSearch').oninput = () => { fillPicker(); $('pickerRows').scrollTop = 0; };

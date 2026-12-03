@@ -429,6 +429,7 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     meter.set_real_names(on)
                     if workbench is not None:
                         workbench.show_options(menu_options())
+                    floor_refresh()                  # (Art packs' Show gear as follows the switch)
                 elif name == 'irDots':
                     on = not ir_dots[0]
                     ir_dots[0] = on
@@ -591,11 +592,11 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                 if view.on:
                     trace({'type': 'focusView', 'event': 'preset-load-unseen', 'number': number})
                     view.notice(f'The Floor did not load preset {number:03d}. Check MIDI PC Receive in its Global Settings.')
-            floor_actions = [None]                       # Floor look's "On your Floor" (floor_send.FloorActions)
+            floor_actions = [None]                       # Floor look's Art packs (floor_send.FloorActions)
             def floor_panes():
                 return [view for view in (workbench, focus) if view is not None]
-            def floor_strip():
-                # Floor look's strip (floor_strip.js) in either pane, the same actions as the classic Floor look
+            def floor_packs():
+                # Floor look's Art packs (floor_packs.js) in either pane, the same actions as the classic Floor look
                 # page's (floor_send.FloorActions): Send to Floor / Apply now hand over to the send window and HX Edit
                 # closes; the real-gear download runs on its own thread. What it says goes to the pages with its state.
                 if library is None or not floor_panes():
@@ -615,8 +616,8 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     floor_actions[0] = actions
                 return floor_actions[0]
             def floor_refresh():
-                # The strip's state again (a look change may now be waiting: floor-look.json's hash), off this thread
-                actions = floor_strip()
+                # Art packs' state again (a look change may now be waiting: floor-look.json's hash), off this thread
+                actions = floor_packs()
                 if actions is None:
                     return
                 def run():
@@ -624,22 +625,30 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                         shown = dict(actions.state(), said=dict(actions.said))
                         for view in floor_panes():
                             view.show_floor(shown)
-                    except Exception as error:           # (the strip only: never the launcher)
-                        trace({'type': 'floorLook', 'event': 'strip-state-failed', 'error': str(error)})
+                    except Exception as error:           # (Art packs only: never the launcher)
+                        trace({'type': 'floorLook', 'event': 'packs-state-failed', 'error': str(error)})
                 Thread(target=run, daemon=True).start()
             def floor_ask(value, shown):
-                # A click in the strip of a pane that is shown (focus_view.checked_floor_ask): its state again, Send to
+                # A click in Art packs or its line, in a pane that is shown (focus_view.checked_floor_ask): its state again, Send to
                 # Floor or Apply now (asked on the page first: HX Edit closes), the real-gear download, Stop.
                 from focus_view import checked_floor_ask
                 asked = checked_floor_ask(value)
-                actions = floor_strip() if asked and shown else None
+                actions = floor_packs() if asked and shown else None
                 if actions is None:
                     return
-                do, variant = asked
-                if do in ('send', 'apply'):
+                do, argument = asked
+                if do in ('send', 'apply', 'check'):
                     actions.hand_over(do)
+                elif do == 'use':
+                    # Show gear as: Real gear names and the real-gear pictures together (HX Edit shows the names from
+                    # its next start); the menu's Real gear names switch follows
+                    if actions.use(argument):
+                        if meter is not None:
+                            meter.set_real_names(nam_catalog.real_names_on())
+                        if workbench is not None:
+                            workbench.show_options(menu_options())
                 elif do == 'artGet':
-                    actions.art_get(variant)
+                    actions.art_get(argument)
                 elif do == 'artStop':
                     actions.art_stop()
                 floor_refresh()
@@ -718,7 +727,7 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     if focus is not None and focus_on[0]:
                         Thread(target=focus_look_save, daemon=True).start()
                 elif name == 'floor':
-                    floor_ask(value, focus is not None and focus_on[0])   # (Change look's "On your Floor" strip)
+                    floor_ask(value, focus is not None and focus_on[0])   # (Change look's Art packs)
             def workbench_panel(value):
                 # The Workbench's lower panel as the page measured it (its own pixels), in HX Edit's window: where a
                 # tool's window goes instead of HX Edit's own panel. None when it is not a sensible rectangle.
@@ -923,7 +932,7 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                             floor_refresh()              # (a change of what the Floor shows waits for Apply now)
                     return
                 if name == 'floor':
-                    # Floor look's "On your Floor" strip (the Workbench, Classic+ and Rig on stage draw it alike)
+                    # Floor look's Art packs (the Workbench, Classic+ and Rig on stage draw it alike)
                     floor_ask(value, workbench_on[0] and not focus_on[0])
                     return
                 if name == 'lookSave':
@@ -1035,7 +1044,7 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     library.subscribe(library_changed)
                     library_changed()
                 workbench.show_look(nam_catalog.load_settings())
-                floor_refresh()                          # (the Floor look's "On your Floor" strip)
+                floor_refresh()                          # (the Floor look's Art packs)
                 if workbench_start:
                     # (the start-up cover, J4: HX Edit's window comes back once the Workbench's page is up, at most
                     # 8 s here; the script's own limit is 10 s)
@@ -1206,11 +1215,16 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                         preview.close_diagnostics()
 
 
+FLOOR_READ_CAP = 6          # seconds a start-up reading of the Floor may take; a slower one is left for next time
+
+
 def apply_floor_look(closing=False):
     """A look change made while HX Edit held the Floor's USB link goes to the Floor now, before HX Edit takes it again
-    (floor_send.apply_look: only after a Send to Floor from this PC, only when the look changed; a few seconds). Never
-    stops a launch. closing: HX Edit Unbound is closing and HX Edit has let the link go, so a change made in Floor look
-    reaches the Floor without a click; not when Send to Floor or Apply now handed the link to the send window."""
+    (floor_send.apply_look: only after a Send to Floor from this PC, only when the look changed; a few seconds), and the
+    Floor is read for Floor look's Art packs (floor_send.read_floor, kept in floor-seen.json). Never stops a launch.
+    closing: HX Edit Unbound is closing and HX Edit has let the link go, so a change made in Floor look reaches the Floor
+    without a click, and the reading after it is what the next start shows first; not when Send to Floor, Apply now or
+    Check the Floor again handed the link to the send window."""
     try:
         import floor_send
         if closing and floor_send.HANDED_OVER:
@@ -1220,12 +1234,31 @@ def apply_floor_look(closing=False):
         from floor_memory import FloorMemory
         from nam_library import Library
         library = Library()
+        if not closing:
+            read_floor(floor_send, library, FLOOR_READ_CAP)
         event = floor_send.apply_look(library, FloorMemory(library.folder), timeout=60)
         if event is not None:
             trace({'type': 'floorLook', 'event': event.get('event'), 'ram': event.get('ram'),
                    'message': event.get('message')})
+        if closing:
+            read_floor(floor_send, library, 20)
     except Exception as error:                  # a convenience: the launch goes on without it
         trace({'type': 'floorLook', 'event': 'failed', 'error': str(error)})
+
+
+def read_floor(floor_send, library, cap):
+    """What the Floor holds, for Art packs (only where the Floor tools can read it; a slow Floor keeps the last one)."""
+    seen = floor_send.read_floor(library.folder, timeout=cap)
+    trace({'type': 'floorLook', 'event': 'read', 'ok': None if seen is None else seen.get('ok'),
+           'why': None if seen is None else seen.get('why')})
+
+
+def floor_start_work():
+    """The start-up reading and look change, on their own thread while the launcher prepares HX Edit's copy, so nobody
+    waits for them (joined before HX Edit starts: it takes the Floor's link)."""
+    work = Thread(target=apply_floor_look, daemon=True)
+    work.start()
+    return work
 
 
 def prepared_workspace():
@@ -1300,8 +1333,6 @@ def main():
     if not CONVERTER.is_file():
         raise FileNotFoundError('Keep the helix-lt-nam checkout next to this editor\'s folder for the built-in converter.')
 
-    if args.floor_reference:
-        apply_floor_look()
     profiles, scan_error = startup_profiles(floor_reference=args.floor_reference,
         scan=scan_profiles, converter_directory=CONVERTER.parent, hx_nam=args.hx_nam)
 
@@ -1318,6 +1349,8 @@ def main():
             # it did not answer; it was never set before v0.7.2, so run_editor always fell back to the copy's record)
             FLOOR_SEEN = floor = floor_firmware.detect(CONVERTER.parent)
             print(f'Floor firmware: {floor.describe()} ({floor.source})')
+            # (after that question, which uses the same link: the Floor read for Art packs and a waiting look change)
+            floor_work = floor_start_work()
         exe = prepare_copy(workspace, scan_error, hx_nam=args.hx_nam, floor=floor)
         if args.navigation:
             from nav_resources import patch_navigation_resources, patch_library_navigation
@@ -1335,6 +1368,8 @@ def main():
             # renders it has, made at HX Edit's sizes in this copy only.
             patch_model_art(exe.parent / 'res', real_gear_art(load_settings()))
             choose_model_art(exe.parent / 'res', load_settings().get('chainModelArt') is True)
+        if args.floor_reference:
+            floor_work.join()                       # (the read is capped; a look change takes seconds)
         run_editor(exe, workspace, device, profiles, firmware, floor_reference=args.floor_reference,
                    tone_window=args.tone_window, navigation=args.navigation)
     if args.floor_reference:

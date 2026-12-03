@@ -552,15 +552,18 @@ class FloorLookTests(unittest.TestCase):
         self.assertNotIn("'look'", page[page.index('const OLD_PAGES'):page.index('const OLD_PAGES') + 80])   # no longer the old page
         # the view follows the block picked in the chain; a NAM block is an amp to the Floor, as focus_view.tidy_looks has it
         self.assertIn("const kindKeyOf = block => isNam(block) ? 'amp' : model(block).key || '';", body)
-        # said, not pretended: the Floor cannot read a preset's own look yet
-        self.assertIn('The Floor shows the defaults until its firmware can read a look per preset', body)
+        # said, not pretended: a preset's own background reaches the Floor (floor_look.py's scene table, one per stored
+        # preset); a block's own look inside one preset does not yet
+        self.assertIn('The Floor takes this preset’s background when HX Edit closes.', body)
+        self.assertIn('The Floor can’t show one block’s own look yet', body)
+        self.assertNotIn('until its firmware can read a look per preset', body)
 
     def test_floor_look_works_as_focus_modes_change_look_does(self):
         # Batch 2 (Nick, 2026-11-23: the grid of kinds read as confusing next to Focus Mode's Change look): the picked
         # block on its scene, then This block | This preset | Defaults, Background | Picture, the scenes by name.
         page = (ROOT / 'workbench.html').read_text(encoding='utf-8')
         body = page[page.index('// ---- Floor look:'):page.index('// ---- a question before something is done')]
-        self.assertIn("for (const [scope, words] of [['block', 'This block'], ['preset', 'This preset'], ['defaults', 'Defaults']]) {", body)
+        self.assertIn("for (const [scope, words] of [['block', 'This block'], ['preset', 'This preset'], ['defaults', 'Defaults'], ['packs', 'Art packs']]) {", body)
         self.assertIn("let look = null, lookScope = 'block', lookPart = 'scene',", body)
         # each scope asks what Focus Mode's panel asks (focus_view.look_change)
         for asked in ("const change = more => ask('look', {scope: 'block', preset: presetRef(), key: lookBlockKey(block), ...more});",

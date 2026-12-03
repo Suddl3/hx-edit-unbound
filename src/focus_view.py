@@ -290,23 +290,27 @@ def tidy_looks(looks, assign, scenes, models):
     return looks
 
 
-FLOOR_ASKS = ('refresh', 'send', 'apply', 'artGet', 'artStop')
+FLOOR_ASKS = ('refresh', 'send', 'apply', 'check', 'use', 'artGet', 'artStop')
 ART_VARIANTS = ('named', 'plain')       # floor_send.ART_FILES: the real-gear pack with brand names, or plain
+GEAR_CHOICES = ('helix-3d', 'real-3d', 'real-named', 'real-plain')     # nam_catalog.GEAR_CHOICES: Show gear as
 
 
 def checked_floor_ask(value):
-    """Floor look's "On your Floor" strip asking (floor_strip.js, in either pane: {do, variant?}), as (do, variant) or
-    None: "refresh" (its state again), "send" (Send to Floor, asked on the page first: HX Edit closes), "apply" (Apply
-    now), "artGet" with the variant ("named" or "plain"), "artStop"."""
+    """Floor look's Art packs tab or its chip asking (floor_packs.js, in either pane: {do, variant?, choice?}), as (do,
+    argument) or None: "refresh" (its state again), "send" (Update your Floor, asked on the page first: HX Edit closes),
+    "apply" (Apply now), "check" (Check the Floor again: HX Edit closes for a moment), "use" with a Show gear as choice,
+    "artGet" with the variant ("named" or "plain"), "artStop"."""
     if not isinstance(value, dict) or value.get('do') not in FLOOR_ASKS:
         return None
     if value['do'] == 'artGet':
         return ('artGet', value['variant']) if value.get('variant') in ART_VARIANTS else None
+    if value['do'] == 'use':
+        return ('use', value['choice']) if value.get('choice') in GEAR_CHOICES else None
     return value['do'], None
 
 
 def floor_view(state):
-    """The strip's state for the page (floor_send.FloorActions.state, with what it last said): only what JSON carries;
+    """Art packs' state for the page (floor_send.FloorActions.state, with what it last said): only what JSON carries;
     {} for anything else."""
     try:
         found = json.loads(json.dumps(state if isinstance(state, dict) else {}, default=str))
@@ -622,7 +626,7 @@ class FocusView:
         self._pictures = {}
         self.dsp = None
         self.look = look_view(self.settings)             # the defaults and every preset's look (show_look after a change)
-        self.floor = None                                # floor_view: Floor look's "On your Floor" strip (show_floor)
+        self.floor = None                                # floor_view: Floor look's Art packs (show_floor)
         self.worker = Thread(target=self._run, daemon=True)
         self.worker.start()
 
@@ -655,7 +659,7 @@ class FocusView:
         return True
 
     def show_floor(self, state):
-        """Floor look's "On your Floor" strip (floor_send.FloorActions.state) for the page (floor_strip.js)."""
+        """Floor look's Art packs and its one line (floor_send.FloorActions.state) for the page (floor_packs.js)."""
         self.queue.put(('floor', floor_view(state)))
 
     def show_look(self, settings=None):

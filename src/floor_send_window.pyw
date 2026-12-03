@@ -1,7 +1,7 @@
 """Send to Floor's own window: waits for HX Edit to let go of the Floor's USB link, sends every picture (floor_send /
 hx-unbound-floor floor_look.py send), with a progress bar, time left, Cancel and Resume, then opens HX Edit Unbound again.
 
-  pythonw floor_send_window.pyw --store floor-send.json --record floor-sent.json [--relaunch JSON list]
+  pythonw floor_send_window.pyw --store floor-send.json --record floor-sent.json [--relaunch JSON list] [--apply | --check]
 """
 import argparse
 import ctypes
@@ -45,7 +45,8 @@ class Window:
         self.events = queue.Queue()
         self.running = False
         self.root = root = tk.Tk()
-        self.apply = args.apply
+        self.apply = args.apply or args.check        # (both short: an indeterminate bar, then HX Edit opens again)
+        self.check = args.check
         root.title(('Floor look' if self.apply else 'Send to Floor') + ' · HX Unbound')
         root.configure(bg=BG)
         root.geometry('520x250')
@@ -55,7 +56,8 @@ class Window:
         style.configure('Send.Horizontal.TProgressbar', troughcolor='#2c3036', background=ACCENT, bordercolor=BG,
                         lightcolor=ACCENT, darkcolor=ACCENT)
         font = ('Segoe UI', 10)
-        self.title = tk.Label(root, text='Putting the look on the Floor' if self.apply else 'Send to Floor', bg=BG, fg=FG, font=('Segoe UI Semibold', 14), anchor='w')
+        self.title = tk.Label(root, text='Reading your Floor' if self.check else 'Putting the look on the Floor' if self.apply else
+                              'Send to Floor', bg=BG, fg=FG, font=('Segoe UI Semibold', 14), anchor='w')
         self.title.pack(fill='x', padx=20, pady=(18, 4))
         self.line = tk.Label(root, text='', bg=BG, fg=FG, font=font, anchor='w', justify='left', wraplength=480)
         self.line.pack(fill='x', padx=20)
@@ -99,13 +101,24 @@ class Window:
             return
         deadline = time.time() + WAIT_FOR_LINK
         while True:
-            last = floor_send.run_tool('look' if self.apply else 'send', self.args.store, self.args.record, on_event=self.events.put, settings=settings)
+            if self.check:                            # Art packs' Check the Floor again: a reading, kept for the tab
+                last = floor_send.run_tool('status', None, self.args.record, on_event=self.events.put, settings=settings,
+                                           command=floor_send.status_command(self.args.record, settings))
+            else:
+                last = floor_send.run_tool('look' if self.apply else 'send', self.args.store, self.args.record,
+                                           on_event=self.events.put, settings=settings)
             if last.get('event') == 'error' and last.get('busy') and time.time() < deadline and self.running:
                 self.events.put({'event': 'waiting'})
                 time.sleep(3)
                 continue
             break
-        if last.get('event') in ('done', 'look'):
+        if self.check and not (last.get('event') == 'error' and last.get('busy')):
+            floor_send.save_seen(floor_send.seen_from_status(last), Path(self.args.record).parent)
+            last = {'event': 'look', 'message': {'status': 'Your Floor was read.'}.get(last.get('event'),
+                                                 last.get('message') or 'Your Floor could not be read.')}
+        elif last.get('event') == 'done':
+            floor_send.note_send(last, Path(self.args.record).parent)
+        if last.get('event') in ('done', 'look') and not self.check:
             try:
                 store = json.loads(Path(self.args.store).read_text(encoding='utf-8'))
                 floor_send.mark_applied(store, Path(self.args.record).parent)
@@ -235,6 +248,7 @@ def main():
     ap.add_argument('--record', required=True)
     ap.add_argument('--relaunch', default='[]')
     ap.add_argument('--apply', action='store_true', help='the look only (floor_look.py look), then open HX Edit Unbound')
+    ap.add_argument('--check', action='store_true', help='read the Floor (floor_look.py status), then open HX Edit Unbound')
     window = Window(ap.parse_args())
     window.root.mainloop()
 
