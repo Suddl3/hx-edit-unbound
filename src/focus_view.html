@@ -218,11 +218,11 @@
   .views .pill { display: inline-flex; align-items: center; gap: 8px; }
   .views .pill[hidden] { display: none; }
   .views .pill svg { width: 15px; height: 15px; }
-  .look { position: absolute; right: 0; top: 0; bottom: 0; width: 430px; z-index: 5; display: grid; grid-template-rows: auto auto 1fr auto auto;
+  .look { position: absolute; right: 0; top: 0; bottom: 0; width: 430px; z-index: 5; display: grid; grid-template-rows: auto auto minmax(280px, 1fr) minmax(0, auto) auto;
           background: rgb(8 8 10 / .9); backdrop-filter: blur(24px) saturate(1.2); box-shadow: -1px 0 0 rgb(255 255 255 / .1), -30px 0 80px rgb(0 0 0 / .55);
           transform: translateX(104%); transition: transform .28s cubic-bezier(.2, .8, .2, 1); }
   .look.open { transform: none; }
-  .look .lookFloor { padding: 0 22px 0 24px; }                /* "On your Floor" (floor_strip.js) */
+  .look .lookFloor { padding: 0 22px 0 24px; min-height: 0; overflow-y: auto; }  /* "On your Floor" (floor_strip.js); scrolls before the backgrounds shrink */
   .look .lookFloor .fstrip { --fs-bg: rgb(255 255 255 / .05); --fs-field: #1b1b1f; font-size: 13px; }
   .look > header { display: flex; align-items: baseline; justify-content: space-between; padding: 18px 22px 10px 24px; }
   .look h2 { margin: 0; font-size: 22px; font-weight: 600; font-stretch: 87%; }
