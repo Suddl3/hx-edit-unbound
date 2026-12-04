@@ -5384,6 +5384,7 @@ function receive(message) {
     // (a preview that ended with its block back on its own capture: its own two steps are not a change; live check
     // 2026-11-24 11:47, 032 kept the dot after End preview. A change made during it keeps the dot.)
     savedMark = workbenchPreviewMark(savedMark, after, state.undoAt, state.previewEnded, Date.now());
+    savedMark = workbenchPreviewMark(savedMark, after, state.undoAt, state.levelEnded, Date.now());   // (a Levels scan's own steps)
 
 
     // (values set in other snapshots are shown as set until HX Edit's own record agrees: forgotten on another preset

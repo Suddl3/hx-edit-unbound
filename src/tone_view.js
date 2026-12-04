@@ -3728,6 +3728,13 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
   // {inputs: [[dsp, group, index]], outputs: [[dsp, output]], snapshot, preset: {setlist, preset, name}, connection}:
   // what Restore puts back, and the preset (and device connection) it belongs to: never written into another one.
   let levelSaved = null;
+  // A scan of the player's own preset (leftovers 2026-12-04): HX Edit's undo position before its first write
+  // (levelMark begin: {undo, preset, context}) and, once everything is put back, the scan's own steps (levelEnd:
+  // {from, to, at}, as previewEnd). Each of the scan's writes is an undo step of HX Edit's (its setter keeps every write
+  // with the top bit set: the measuring routing and its way back, each snapshot recalled, the Levels put back; about 18
+  // on a one-path preset, with the unsaved dot). With the preset back as it was they count for nothing: the Workbench's
+  // unsaved mark moves past them and its Undo / Redo step over them as one (previewStepsList, level: true).
+  let levelMarkFrom = null, levelEnd = null;
   // Apply: the preset's final output level ('gain' of each DSP's outputA, dB, a float), per snapshot
   // when needed through HX Edit's Snapshots controller (19; 0 removes it). Path 1's @output 2-4 sends
   // it into path 2 (Path 2A / 2B / 2A+B), so path 2's output is then the final one.
@@ -4001,6 +4008,28 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
       return { recalled: number };     // the edit buffer reports it about 150 ms later: levelState to check
     }
     if (request.action === 'levelRestore') return levelRestoreSaved(editor);
+    if (request.action === 'levelMark') {
+      // (nam_level_flow: begin before a scan's levelBegin on the player's own preset, end once it is back as it was)
+      const at = editor.add(0x294).readS32();
+      if (request.phase === 'begin') {
+        levelMarkFrom = { undo: at, preset: request.preset, context: contextVersion };
+        return { marked: at };
+      }
+      if (request.phase !== 'end') throw new Error('Unknown level mark.');
+      const from = levelMarkFrom;
+      levelMarkFrom = null;
+      if (!from || from.context !== contextVersion || !Number.isInteger(from.undo) || !Number.isInteger(at) || at === from.undo ||
+          !levelSamePreset(from.preset) || !levelSamePreset(request.preset)) {
+        send({type: 'toneTrace', reason: 'level-steps', kept: false, from: from ? from.undo : null, to: at});
+        return { marked: null };
+      }
+      const steps = { from: from.undo, to: at, tainted: false, context: contextVersion, at: Date.now(), level: true };
+      previewStepsList = previewStepsList.filter(s => s.context === contextVersion && !(s.from === steps.from && s.to === steps.to))
+        .concat([steps]).slice(-16);
+      levelEnd = { from: from.undo, to: at, at: Date.now() };
+      send({type: 'toneTrace', reason: 'level-steps', kept: true, from: from.undo, to: at, size: editor.add(0x290).readS32()});
+      return { marked: steps };
+    }
     if (request.action === 'levelDrop') {
       // A scanned preset that is left by loading another one: the load drops its measuring routing
       // (never saved), so there is nothing to put back; only this record goes.
@@ -5351,6 +5380,8 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
   listen();
   return { openBrowser, makeNamBlock, selectedIsNam, startChainDrag, chainDragTook,
            previewEnded: () => previewEnd,
+           // a Levels scan of the loaded preset, ended with it back as it was: its own undo steps (levelMark)
+           levelEnded: () => levelEnd,
            // the last ended preview's own undo steps, while they are still the ones in HX Edit's history (focus_view)
            previewSteps: () => previewStepsList.filter(s => s.context === contextVersion).map(s => ({...s})),
            // (the ones given, by their positions; none given: all)
