@@ -1957,7 +1957,7 @@ class TonePreview:
                         # Art packs' Show gear as (names and pictures together; HX Edit shows the names from its next start)
                         floor().use(argument)
                         status('Kept. HX Edit shows the new names and pictures the next time it starts.')
-                    elif command == 'artGet' and argument in ('named', 'plain') and self.library:
+                    elif command == 'artGet' and argument in ('named', 'plain', 'captures') and self.library:
                         floor().art_get(argument)
                     elif command == 'artStop' and floor_actions is not None:
                         floor_actions.art_stop()

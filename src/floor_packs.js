@@ -137,7 +137,9 @@
     const downloading = !!(art && art.running);
     const canSend = !!s.can_send;
     const canRead = !!(s.connection && s.connection.can_read);
-    const send = {do: 'confirm', label: 'Update your Floor', sub: SEND_TIME, disabled: !canSend};
+    // (without the full-size capture pictures a send waits: it never sends the small icons instead)
+    const capReady = s.captures_ready !== false;
+    const send = {do: 'confirm', label: 'Update your Floor', sub: capReady ? SEND_TIME : 'Download the capture pictures first', disabled: !canSend || !capReady};
     const what = () => {
       const o = sends.overlay, parts = [o ? GEAR[o.variant] + (o.count ? ' (' + o.count + ' pictures)' : '') : '3D renders'];
       if (sends.captures) parts.push(plural(sends.captures, 'capture picture'));
@@ -175,13 +177,21 @@
                 quiet: s.connection && s.connection.can_read === false ? {do: 'sheet', label: 'Floor connection…'} : {do: 'check', label: 'Check the Floor now', disabled: !canRead}}; break;
       case 'partial':
         card = {title: 'A send to your Floor stopped part way.', line: 'It picks up where it left off. Until it finishes, your Floor shows no gear pictures.',
-                primary: {do: 'confirm', label: 'Resume', sub: 'HX Edit closes meanwhile', disabled: !canSend}}; break;
+                primary: {do: 'confirm', label: 'Resume', sub: capReady ? 'HX Edit closes meanwhile' : 'Download the capture pictures first', disabled: !canSend || !capReady}}; break;
       case 'need-download': {
         const p = row('real-' + h.variant).pc || {};
         card = {title: 'You chose ' + GEAR[h.variant] + ', but its pictures aren’t on this PC.',
                 line: 'Until then HX Edit and your Floor show 3D renders under real names. Download the pack (' + mb(p.size || 246e6) + ' MB), then update your Floor.',
                 primary: downloading ? {do: 'artStop', label: 'Stop download', sub: p.state === 'unpacking' ? 'Unpacking…' : 'Downloading ' + mb(p.done) + ' of ' + mb(p.total) + ' MB'}
                                      : {do: 'artGet', variant: h.variant, label: 'Download ' + GEAR[h.variant], sub: mb(p.size || 246e6) + ' MB from HX Unbound Art'}};
+        break;
+      }
+      case 'need-captures': {
+        const p = row('captures').pc || {};
+        card = {title: 'The full-size capture pictures aren’t on this PC.',
+                line: 'Your Floor shows each NAM capture with one. Without them HX Edit would send the small icons, blown up, so a send waits for them. Download them (' + mb(p.size || 36e6) + ' MB), then update your Floor.',
+                primary: downloading ? {do: 'artStop', label: 'Stop download', sub: p.state === 'unpacking' ? 'Unpacking…' : 'Downloading ' + mb(p.done) + ' of ' + mb(p.total) + ' MB'}
+                                     : {do: 'artGet', variant: 'captures', label: 'Download capture pictures', sub: mb(p.size || 36e6) + ' MB from HX Edit Unbound'}};
         break;
       }
       case 'unknown':
@@ -209,10 +219,16 @@
         break;
       }
       case 'pictures-behind': {
-        const slots = h.slots || [];
-        card = {title: 'Your Floor is missing ' + list(missing()) + '.',
-                line: slots.length ? (slots.length === 1 ? 'Slot ' + slots[0] + ' changed' : 'Slots ' + list(slots) + ' changed') + ' since the Floor was last updated.' + (h.scenes ? ' New scenes came with this version of HX Edit Unbound.' : '')
-                                   : 'New scenes came with this version of HX Edit Unbound.',
+        // (a slot whose picture differs from this PC's: an older picture on the Floor, or a capture given a new one here)
+        const slots = h.slots || [], all = (row('captures').pc || {}).count || 0;
+        const older = slots.length ? 'older capture pictures' : '', scenes = h.scenes ? plural(h.scenes, 'new scene') : '';
+        card = {title: older && scenes ? 'Your Floor has older capture pictures and is missing ' + scenes + '.'
+                                       : older ? 'Your Floor has older capture pictures.' : 'Your Floor is missing ' + scenes + '.',
+                line: (slots.length ? (slots.length === all && all > 1 ? 'All ' + all + ' capture slots show'
+                                       : slots.length === 1 ? 'Slot ' + slots[0] + ' shows'
+                                       : 'Slots ' + list(slots.length > 6 ? slots.slice(0, 6).concat([(slots.length - 6) + ' more']) : slots) + ' show') +
+                                      ' a different picture than this PC’s.' : '') +
+                      (h.scenes ? (slots.length ? ' ' : '') + 'New scenes came with this version of HX Edit Unbound.' : ''),
                 primary: send};
         break;
       }
@@ -252,17 +268,19 @@
             sheet: local.sheet ? sheetView(s) : null, busy: downloading};
   }
 
+  const variantOf = r => r.id === 'captures' ? 'captures' : r.id.slice(5);     // (artGet: "named", "plain" or "captures")
   function pcCell(r) {
     const p = r.pc || {};
     switch (p.state) {
       case 'built-in': return {tone: 'ok', text: r.id === 'scenes' ? p.count + ' built in' : 'Built in'};
-      case 'count': return {tone: p.count ? 'ok' : 'none', text: plural(p.count || 0, 'picture')};
+      case 'count': return {tone: p.count ? 'ok' : 'none', text: plural(p.count || 0, 'picture'), small: p.full ? ' · full size' : ''};
       case 'installed': return {tone: 'ok', text: 'Installed', small: (p.date ? ' · ' + day(p.date + 'T12:00:00') : '') + ' · ' + mb(p.size) + ' MB'};
       case 'downloading': return {tone: 'wait', text: 'Downloading', small: mb(p.done) + ' of ' + mb(p.total) + ' MB', bar: p.total ? p.done / p.total : 0,
                                   action: {do: 'artStop', label: 'Stop', ghost: true}};
       case 'unpacking': return {tone: 'wait', text: 'Unpacking…'};
-      case 'failed': return {tone: 'wait', text: 'Download didn’t finish.', small: p.error ? ' ' + p.error : '', action: {do: 'artGet', variant: r.id.slice(5), label: 'Try again'}};
-      case 'not-downloaded': return {tone: 'none', text: 'Not downloaded', small: ' · ' + mb(p.size) + ' MB', action: {do: 'artGet', variant: r.id.slice(5), label: 'Download'}};
+      case 'failed': return {tone: 'wait', text: 'Download didn’t finish.', small: p.error ? ' ' + p.error : '', action: {do: 'artGet', variant: variantOf(r), label: 'Try again'}};
+      case 'not-downloaded': return {tone: r.id === 'captures' ? 'wait' : 'none', text: r.id === 'captures' ? 'Full size not downloaded' : 'Not downloaded',
+                                     small: ' · ' + mb(p.size) + ' MB', action: {do: 'artGet', variant: variantOf(r), label: 'Download'}};
       default: return {tone: 'none', text: ''};
     }
   }
@@ -278,12 +296,13 @@
       case 'not-on':
         if (r.id === 'captures' && (c.slots || []).length) {
           const n = c.slots.length;
-          return {tone: grey || 'wait', text: n + ' changed', small: ' · ' + (n === 1 ? 'slot ' : 'slots ') + list(c.slots.slice(0, 6)) + (n > 6 ? ' and more' : '')};
+          return {tone: grey || 'wait', text: n + ' changed', small: ' · ' + (n === 1 ? 'slot ' : 'slots ') + list(n > 6 ? c.slots.slice(0, 6).concat([(n - 6) + ' more']) : c.slots)};
         }
         if (r.id === 'scenes' && c.new) return {tone: grey || 'wait', text: plural(c.new, 'new scene'), small: ' · not on the Floor yet'};
         return r.in_use ? {tone: grey || 'wait', text: 'Not on the Floor'} : {tone: 'none', text: 'Not on the Floor'};
       case 'partial': return {tone: grey || 'wait', text: 'Part way', small: ' · the send stopped'};
       case 'unknown':
+        if (r.id === 'captures' && c.why === 'no-art') return {tone: 'none', text: 'Can’t compare', small: ' · full-size pictures not on this PC'};
         return f.source === 'unknown' ? {tone: 'none', text: 'Can’t tell', small: ' · sent from another PC or an older version'}
                                       : {tone: 'none', text: 'Not read yet'};
       default: return {tone: 'none', text: ''};
@@ -324,7 +343,7 @@
       const bits = [];
       if ((c.slots || []).length) bits.push(plural(c.slots.length, 'capture picture'));
       if (c.scenes) bits.push(plural(c.scenes, 'new scene'));
-      return {'need-download': 'pack not downloaded', unknown: 'can’t tell what’s on it', 'no-store': 'no pictures yet',
+      return {'need-download': 'pack not downloaded', 'need-captures': 'capture pictures not downloaded', unknown: 'can’t tell what’s on it', 'no-store': 'no pictures yet',
               'floor-ahead': 'it shows real gear', 'gear-behind': 'gear pictures'}[c.why] || list(bits) || 'pictures';
     };
     switch (c.key) {

@@ -43,6 +43,14 @@ ART_FILES = {'named': ('real-gear-named.zip', '7634415b68a5a447598ce5f87ce1d8750
              'plain': ('real-gear-plain.zip', '45cca878aaa041b8617694fc83276b475d1a77e430e369f2fa7e6c5655ed2103', 246317851)}
 ART_DIR = DATA / 'art' / 'real-gear'
 FLOOR_MODELS = DATA / 'floor-art'
+# The capture pictures at full size (the re-keyed set of 2026-11-22: shadow-free, 497..526 px), from this editor's own
+# release gear-art-2026-11-22: nam-gear-art.zip's full/, the folder setup.ps1 unzips into art/ (ROOT/art/nam-gear-art/full)
+# and what the download here puts in CAPTURE_DIR. A send never takes the small icons (nam_capture_icons, 128 px) instead.
+CAPTURE_REPO, CAPTURE_TAG = 'Suddl3/hx-edit-unbound', 'gear-art-2026-11-22'
+CAPTURE_FILE = ('nam-gear-art.zip', 'ff98e347b425d9f2791d4523fbcd7e7815e251827c53a4dedefe2209e888ae85', 35797418)
+CAPTURE_DIR = DATA / 'art' / 'nam-gear-art' / 'full'
+CAPTURE_SETUP = ROOT / 'art' / 'nam-gear-art' / 'full'
+FULL_SIZE = 480                    # (px: the small sets are 256 and 128; the full ones 497 and up)
 
 
 class SendError(Exception):
@@ -237,11 +245,50 @@ def stored_scenes(settings=None):
     return out
 
 
+def _png_width(path):
+    try:
+        with open(path, 'rb') as file:
+            head = file.read(24)
+    except OSError:
+        return 0
+    return int.from_bytes(head[16:20], 'big') if head[:8] == b'\x89PNG\r\n\x1a\n' else 0
+
+
+def full_captures(folder):
+    """True when the folder holds every capture picture id (capture_icons) at full size: none would fall back to an icon."""
+    import capture_icons
+    folder = Path(str(folder or ''))
+    if not str(folder) or not folder.is_dir():
+        return False
+    ids = capture_icons.known_icons()
+    if not ids or not all((folder / f'{ident}.png').is_file() for ident in ids):
+        return False
+    return all(_png_width(folder / f'{ident}.png') >= FULL_SIZE for ident in ids[:3] + ids[-3:])
+
+
+def capture_art(settings=None):
+    """The folder of full-size capture pictures a send takes, or None (then a send waits for the download): settings
+    "focusArt".captures or "floorLook".gearArt when they are full size, else setup.ps1's art pack, else the download's."""
+    settings = _settings() if settings is None else settings
+    named = [(settings.get(key) or {}).get(part) if isinstance(settings.get(key), dict) else None
+             for key, part in (('focusArt', 'captures'), ('floorLook', 'gearArt'))]
+    for folder in (*named, CAPTURE_SETUP, CAPTURE_DIR):
+        if isinstance(folder, (str, Path)) and str(folder) and full_captures(folder):
+            return Path(folder)
+    return None
+
+
 def store_contents(library, memory, settings=None, models=None):
     """The file the Floor tool reads for a send or a look: floor_store's, with every gear picture see-through ("cutout"),
-    the preset looks ("stored") and set A/B ("mode")."""
+    the preset looks ("stored") and set A/B ("mode"). The capture pictures: the full-size ones (capture_art) when this PC
+    has them; else the small icons, which only a look (no pictures) or the page's comparison uses: a send refuses them."""
     settings = _settings() if settings is None else settings
     look = dict(settings.get('floorLook') or {})
+    art = capture_art(settings)
+    if art is not None:
+        look['gearArt'] = str(art)
+    else:
+        look.pop('gearArt', None)
     if models:
         look['modelsDir'] = str(models)
     slots = {slot: {'name': name, 'contentId': content} for slot, name, content in memory.slots()} if memory else {}
@@ -396,10 +443,13 @@ def _token():
         return None
 
 
-def _open_asset(name):
+def _open_asset(name, repo=ART_REPO, tag=ART_TAG):
     """An HTTP response for the release file: the public download (HX Unbound Art is public since 2026-12-02), else,
     should it ever be private again, through the API with a token. SendError with words a person can act on."""
-    public = f'https://github.com/{ART_REPO}/releases/download/{ART_TAG}/{name}'
+    public = f'https://github.com/{repo}/releases/download/{tag}/{name}'
+    what = f"GitHub has no {name} at {repo.split('/')[-1]}'s release {tag}"
+    hint = (" (it may have moved). Update HX Edit Unbound and try again" +
+            (", or unzip the pack yourself and set realGearArt to its folder." if repo == ART_REPO else "."))
     try:
         return urllib.request.urlopen(urllib.request.Request(public, headers={'User-Agent': 'hx-edit-unbound'}), timeout=30)
     except urllib.error.HTTPError as error:
@@ -409,26 +459,86 @@ def _open_asset(name):
         raise SendError(f'No connection to GitHub ({error}).') from None
     token = _token()
     if not token:
-        raise SendError(f"GitHub has no real-gear pack at HX Unbound Art's release {ART_TAG} (it may have moved). Update "
-                        "HX Edit Unbound and try again, or unzip the pack yourself and set realGearArt to its folder.")
+        raise SendError(what + hint)
     headers = {'User-Agent': 'hx-edit-unbound', 'Authorization': f'Bearer {token}', 'Accept': 'application/vnd.github+json'}
     try:
         with urllib.request.urlopen(urllib.request.Request(
-                f'https://api.github.com/repos/{ART_REPO}/releases/tags/{ART_TAG}', headers=headers), timeout=30) as reply:
+                f'https://api.github.com/repos/{repo}/releases/tags/{tag}', headers=headers), timeout=30) as reply:
             assets = json.load(reply).get('assets') or []
     except urllib.error.HTTPError as error:
-        raise SendError(f"GitHub has no real-gear pack at HX Unbound Art's release {ART_TAG} ({error.code}). Update "
-                        "HX Edit Unbound and try again, or unzip the pack yourself and set realGearArt to its folder.") from None
+        raise SendError(f'{what} ({error.code}){hint[len(" (it may have moved)"):]}') from None
     except OSError as error:
         raise SendError(f'No connection to GitHub ({error}).') from None
     asset = next((a for a in assets if a.get('name') == name), None)
     if not asset:
-        raise SendError(f'The release {ART_TAG} has no {name}.')
+        raise SendError(f'The release {tag} has no {name}.')
     try:
         return urllib.request.urlopen(urllib.request.Request(asset['url'], headers=dict(
             headers, Accept='application/octet-stream')), timeout=30)
     except OSError as error:
         raise SendError(f'The download failed ({error}).') from None
+
+
+def _fetch_unzip(name, digest, size, target, inside, on_progress=None, cancel=None, repo=ART_REPO, tag=ART_TAG):
+    """Download a release file, check it (SHA-256), and unzip the PNGs in its folder `inside` (path parts) into target,
+    in one step (a staging folder renamed): target holds the whole set or the one before. The zip is removed after."""
+    target = Path(target)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    part = target.parent / (name + '.part')
+    hasher = hashlib.sha256()
+    done = 0
+    try:
+        with _open_asset(name, repo, tag) as reply, open(part, 'wb') as out:
+            total = int(reply.headers.get('Content-Length') or size)
+            while True:
+                if cancel is not None and cancel.is_set():
+                    raise SendError('Download stopped.')
+                chunk = reply.read(1 << 20)
+                if not chunk:
+                    break
+                out.write(chunk)
+                hasher.update(chunk)
+                done += len(chunk)
+                if on_progress:
+                    on_progress(done, total)
+        if hasher.hexdigest() != digest:
+            raise SendError('The download came out wrong (its checksum differs). Try again.')
+        if on_progress:
+            on_progress(total, total, 'unzipping')
+        staging = target.with_name(target.name + '.new')
+        shutil.rmtree(staging, ignore_errors=True)
+        with zipfile.ZipFile(part) as archive:
+            for member in archive.infolist():
+                path = Path(member.filename)
+                if member.is_dir() or path.is_absolute() or '..' in path.parts or path.suffix.lower() != '.png':
+                    continue
+                if path.parts[:-1] != tuple(inside):
+                    continue
+                staging.mkdir(parents=True, exist_ok=True)
+                with archive.open(member) as source, open(staging / path.name, 'wb') as out:
+                    shutil.copyfileobj(source, out)
+        if not staging.is_dir():
+            raise SendError(f'{name} has no pictures in {"/".join(inside)}.')
+        shutil.rmtree(target, ignore_errors=True)
+        staging.rename(target)
+    finally:
+        part.unlink(missing_ok=True)
+    return target
+
+
+NO_CAPTURE_ART = ("The full-size capture pictures aren't on this PC, so the send waits: without them the Floor would get "
+                  "the small 128 px icons, blown up. Art packs downloads them (36 MB).")
+
+
+def download_captures(on_progress=None, cancel=None):
+    """Download, check and unzip the full-size capture pictures (nam-gear-art.zip's full/, this editor's release
+    gear-art-2026-11-22) into CAPTURE_DIR. on_progress(done, total) while downloading; cancel: a threading.Event."""
+    name, digest, size = CAPTURE_FILE
+    target = _fetch_unzip(name, digest, size, CAPTURE_DIR, ('nam-gear-art', 'full'), on_progress, cancel,
+                          CAPTURE_REPO, CAPTURE_TAG)
+    if not full_captures(target):
+        raise SendError('The capture pictures came out incomplete. Try again.')
+    return target, sum(1 for _ in target.glob('*.png'))
 
 
 def download_pack(variant='named', on_progress=None, cancel=None):
@@ -437,44 +547,7 @@ def download_pack(variant='named', on_progress=None, cancel=None):
     if variant not in ART_FILES:
         raise SendError(f'No pack {variant!r}.')
     name, digest, size = ART_FILES[variant]
-    ART_DIR.mkdir(parents=True, exist_ok=True)
-    part = ART_DIR / (name + '.part')
-    hasher = hashlib.sha256()
-    done = 0
-    with _open_asset(name) as reply, open(part, 'wb') as out:
-        total = int(reply.headers.get('Content-Length') or size)
-        while True:
-            if cancel is not None and cancel.is_set():
-                raise SendError('Download stopped.')
-            chunk = reply.read(1 << 20)
-            if not chunk:
-                break
-            out.write(chunk)
-            hasher.update(chunk)
-            done += len(chunk)
-            if on_progress:
-                on_progress(done, total)
-    if hasher.hexdigest() != digest:
-        part.unlink(missing_ok=True)
-        raise SendError('The download came out wrong (its checksum differs). Try again.')
-    if on_progress:
-        on_progress(total, total, 'unzipping')
-    target = ART_DIR / variant
-    staging = ART_DIR / (variant + '.new')
-    shutil.rmtree(staging, ignore_errors=True)
-    with zipfile.ZipFile(part) as archive:
-        for member in archive.infolist():
-            path = Path(member.filename)
-            if member.is_dir() or path.is_absolute() or '..' in path.parts or path.suffix.lower() != '.png':
-                continue
-            if len(path.parts) != 2 or path.parts[0] != variant:
-                continue
-            (staging / path.name).parent.mkdir(parents=True, exist_ok=True)
-            with archive.open(member) as source, open(staging / path.name, 'wb') as out:
-                shutil.copyfileobj(source, out)
-    shutil.rmtree(target, ignore_errors=True)
-    staging.rename(target)
-    part.unlink(missing_ok=True)
+    target = _fetch_unzip(name, digest, size, ART_DIR / variant, (variant,), on_progress, cancel)
     # Where the packs are (a download does not change Show gear as: that is its own choice)
     from nam_catalog import GEAR_CHOICE_KEY, REAL_GEAR_ART_KEY, REAL_GEAR_VARIANTS, gear_choice, save_setting
     settings = _settings()
@@ -573,7 +646,9 @@ def compare(now, floor):
     else:
         out['unknown'].append('gear')
     captures = floor.get('captures')
-    if isinstance(captures, dict) and isinstance(captures.get('slots'), dict):
+    # (a manifest back-filled from the store header keeps the captures' count without their hashes: no claim either way)
+    hashless = isinstance(captures, dict) and not captures.get('slots') and (captures.get('count') or 0) > 0
+    if isinstance(captures, dict) and isinstance(captures.get('slots'), dict) and not hashless:
         kept = captures['slots']
         # (a slot the Floor's side has without a hash, its picture unreadable when it was sent: no claim either way)
         blind = [k for k in now['captures']['slots'] if k in kept and not kept[k]]
@@ -828,6 +903,21 @@ def _pc_cell(variant, have, art):
     return {'state': 'not-downloaded', 'size': size}
 
 
+def _capture_cell(count, missing, art):
+    """The capture pictures on this PC: {state: "count", count, full: True} with the full-size set here (or no capture
+    to picture), else the download's cell (not-downloaded / downloading / unpacking / failed) for nam-gear-art."""
+    size = CAPTURE_FILE[2]
+    if art and art.get('variant') == 'captures':
+        if art.get('running'):
+            return {'state': 'unpacking' if art.get('phase') == 'unzipping' else 'downloading',
+                    'done': art.get('done') or 0, 'total': art.get('total') or size, 'count': count}
+        if art.get('error') and missing:
+            return {'state': 'failed', 'error': art['error'], 'size': size, 'count': count}
+    if missing:
+        return {'state': 'not-downloaded', 'size': size, 'count': count}
+    return {'state': 'count', 'count': count, 'full': bool(count)}
+
+
 def packs_state(library, memory, settings=None, art=None, launched_at=None):
     """The Art packs tab and the chip in Floor look's other tabs, as data (floor_packs.js has the words): {choice,
     rows: [{id, in_use, pc, floor}], floor: floor_side's, headline: {key, ...}, chip: {key, tone, ...} or None, notes,
@@ -846,6 +936,12 @@ def packs_state(library, memory, settings=None, art=None, launched_at=None):
     seen = load_seen(folder)
     side = floor_side(seen, sent, launched_at)
     diff = compare(now, side['packs']) if side['packs'] is not None else None
+    # (without the full-size capture pictures this PC's are the small icons, which no send takes: no comparison either way)
+    no_capture_art = bool(now['captures']['count']) and capture_art(settings) is None
+    if diff is not None and no_capture_art:
+        diff['slots'] = []
+        if 'captures' not in diff['unknown']:
+            diff['unknown'].append('captures')
     choice = gear_choice(settings)
     want = choice.split('-', 1)[1] if choice in ('real-named', 'real-plain') else None
     have = pack_state(settings)
@@ -882,8 +978,11 @@ def packs_state(library, memory, settings=None, art=None, launched_at=None):
                  'floor': floor_cell(side['store'] is not False, unknown=not isinstance(floor_gear, dict),
                                      showing=floor_overlay is None, count=(sent or {}).get('pictures'))})
     slots = (diff or {}).get('slots') or []
-    rows.append({'id': 'captures', 'kind': 'captures', 'in_use': True, 'pc': {'state': 'count', 'count': now['captures']['count']},
-                 'floor': dict(floor_cell(not slots, unknown='captures' in ((diff or {}).get('unknown') or [])), slots=slots)})
+    captures_floor = dict(floor_cell(not slots, unknown='captures' in ((diff or {}).get('unknown') or [])), slots=slots)
+    if no_capture_art and known and captures_floor['state'] == 'unknown':
+        captures_floor['why'] = 'no-art'
+    rows.append({'id': 'captures', 'kind': 'captures', 'in_use': True, 'pc': _capture_cell(now['captures']['count'], no_capture_art, art),
+                 'floor': captures_floor})
     new = (diff or {}).get('scenes') or []
     rows.append({'id': 'scenes', 'kind': 'scenes', 'in_use': True, 'pc': {'state': 'built-in', 'count': now['scenes']['count']},
                  'floor': dict(floor_cell(not new, unknown='scenes' in ((diff or {}).get('unknown') or [])),
@@ -906,6 +1005,8 @@ def packs_state(library, memory, settings=None, art=None, launched_at=None):
         headline = {'key': 'partial'}
     elif want and not have.get(want):
         headline = {'key': 'need-download', 'variant': want}
+    elif no_capture_art:
+        headline = {'key': 'need-captures', 'count': now['captures']['count']}
     elif side['source'] == 'unknown':
         headline = {'key': 'unknown'}
     elif side['source'] == 'none':
@@ -934,7 +1035,7 @@ def packs_state(library, memory, settings=None, art=None, launched_at=None):
         chip = {'key': 'stopped', 'tone': 'wait'}
     elif pending and not new:
         chip = {'key': 'look', 'tone': 'wait', 'first': first_look(sent_path, look_path)}
-    elif key in ('need-download', 'unknown', 'no-store', 'floor-ahead', 'gear-behind', 'pictures-behind'):
+    elif key in ('need-download', 'need-captures', 'unknown', 'no-store', 'floor-ahead', 'gear-behind', 'pictures-behind'):
         chip = dict(behind, key='behind', tone='wait', why=key)
     else:
         chip = {'key': 'in-step', 'tone': 'ok', 'source': side['source']}
@@ -947,6 +1048,7 @@ def packs_state(library, memory, settings=None, art=None, launched_at=None):
                           from_floor=from_floor, sent_read_at=(sent or {}).get('read_at') if from_floor else None),
             'headline': headline, 'chip': chip, 'notes': notes, 'pending': pending, 'partial': partial,
             'ready': ready, 'missing': missing, 'can_send': ready or (len(missing) == 1 and 'developer file' in missing[0]),
+            'captures_ready': not no_capture_art,
             'sends': {'overlay': now['gear']['overlay'], 'captures': now['captures']['count'], 'scenes': now['scenes']['count']},
             'connection': {'tools': bool(tools_root(settings)), 'live': bool(live_json(settings)), 'hx_edit': hx_edit_res() is not None,
                            'usb': not any('USB packages' in m for m in missing), 'can_read': can_read(settings),
@@ -973,6 +1075,9 @@ def start_window(kind, library, memory, relaunch, settings=None):
     _, sent_path, _ = paths(getattr(library, 'folder', None))
     if kind == 'apply' and not sent_path.is_file():
         raise SendError('Nothing has been sent to the Floor from here yet: Send to Floor first.')
+    if kind == 'send' and capture_art(settings) is None and \
+            any(True for _, _, content in (memory.slots() if memory else []) if content):
+        raise SendError(NO_CAPTURE_ART)
     store_path, _ = write_store(library, memory, settings, with_models=kind == 'send')
     window = HERE / 'floor_send_window.pyw'
     exe = Path(sys.executable)
@@ -1044,7 +1149,11 @@ class FloorActions:
         base = dict(self.base, art=art)
         if art and base.get('rows'):                 # (only the download's row moves between full readings)
             have = pack_state(self.settings)
-            base['rows'] = [dict(row, pc=_pc_cell(row['id'][5:], have, art)) if row['id'] in ('real-named', 'real-plain') else row
+            base['rows'] = [dict(row, pc=_pc_cell(row['id'][5:], have, art)) if row['id'] in ('real-named', 'real-plain') else
+                            dict(row, pc=_capture_cell((row.get('pc') or {}).get('count') or 0,
+                                                       bool((row.get('pc') or {}).get('count')) and capture_art(self.settings) is None,
+                                                       art))
+                            if row['id'] == 'captures' and art.get('variant') == 'captures' else row
                             for row in base['rows']]
         return base
 
@@ -1080,14 +1189,15 @@ class FloorActions:
         return True
 
     def art_get(self, variant, download=None):
-        """Get real-gear pictures: the pack downloads on its own thread. False when one is already downloading or the
-        variant is unknown."""
-        if variant not in ART_FILES or (self.art and self.art.get('running')):
+        """Get real-gear pictures ("named", "plain") or the full-size capture pictures ("captures"): the pack downloads on
+        its own thread. False when one is already downloading or the variant is unknown."""
+        if (variant not in ART_FILES and variant != 'captures') or (self.art and self.art.get('running')):
             return False
         stop = threading.Event()
-        self.art = {'variant': variant, 'done': 0, 'total': ART_FILES[variant][2], 'phase': 'download',
-                    'running': True, 'stop': stop}
-        download = download or download_pack
+        size = CAPTURE_FILE[2] if variant == 'captures' else ART_FILES[variant][2]
+        self.art = {'variant': variant, 'done': 0, 'total': size, 'phase': 'download', 'running': True, 'stop': stop}
+        if download is None:
+            download = (lambda _, progress, stop: download_captures(progress, stop)) if variant == 'captures' else download_pack
 
         def run():
             def progress(done, total, phase='download'):
@@ -1098,8 +1208,11 @@ class FloorActions:
             except (SendError, OSError, ValueError) as error:
                 self.post({'running': False, 'error': str(error)})
         threading.Thread(target=run, daemon=True).start()
-        self.say('Downloading the real-gear pictures (246 MB) …', True)
+        self.say(f'Downloading the {self.art_words()} ({size / 1e6:.0f} MB) …', True)
         return True
+
+    def art_words(self):
+        return 'full-size capture pictures' if (self.art or {}).get('variant') == 'captures' else 'real-gear pictures'
 
     def art_stop(self):
         if self.art and self.art.get('running'):
@@ -1114,12 +1227,13 @@ class FloorActions:
         self.art.update(art)
         if art.get('running'):
             mb = (art.get('done') or 0) / 1e6
-            words, busy = ('Unzipping the real-gear pictures …' if art.get('phase') == 'unzipping' else
-                           f'Downloading the real-gear pictures: {mb:.0f} of {(art.get("total") or 0) / 1e6:.0f} MB'), True
+            words, busy = (f'Unzipping the {self.art_words()} …' if art.get('phase') == 'unzipping' else
+                           f'Downloading the {self.art_words()}: {mb:.0f} of {(art.get("total") or 0) / 1e6:.0f} MB'), True
         elif art.get('error'):
             words, busy = art['error'], False
         else:
-            words, busy = f'Real-gear pictures ready ({art.get("count")} pictures). Send to Floor puts them on the Floor.', False
+            what = self.art_words()
+            words, busy = f'{what[0].upper()}{what[1:]} ready ({art.get("count")} pictures). Send to Floor puts them on the Floor.', False
         self.say(words, busy)
         return words
 

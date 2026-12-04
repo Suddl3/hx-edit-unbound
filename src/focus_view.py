@@ -138,7 +138,9 @@ def _folder(value):
 # into the clone's art/ folder, which git ignores) and the checkout's own full-size folders. Named folders come first.
 PACK = ROOT.parent / 'art'
 LOCAL_ART = {'full': (ROOT / 'helix_model_icons' / 'full', PACK / 'helix-gear-art' / 'full'),
-             'capturesfull': (PACK / 'nam-gear-art' / 'full',),
+             # (and the capture pictures Art packs downloads: floor_send.CAPTURE_DIR)
+             'capturesfull': (PACK / 'nam-gear-art' / 'full',
+                              Path(os.environ.get('LOCALAPPDATA', Path.home())) / 'HX Edit NAM' / 'art' / 'nam-gear-art' / 'full'),
              'plates': (ROOT / 'focus_backgrounds' / 'plates', PACK / 'focus-backgrounds' / 'sources')}
 
 
@@ -291,7 +293,7 @@ def tidy_looks(looks, assign, scenes, models):
 
 
 FLOOR_ASKS = ('refresh', 'send', 'apply', 'check', 'use', 'artGet', 'artStop')
-ART_VARIANTS = ('named', 'plain')       # floor_send.ART_FILES: the real-gear pack with brand names, or plain
+ART_VARIANTS = ('named', 'plain', 'captures')   # floor_send.ART_FILES (the real-gear pack with brand names, or plain), or the full-size capture pictures
 GEAR_CHOICES = ('helix-3d', 'real-3d', 'real-named', 'real-plain')     # nam_catalog.GEAR_CHOICES: Show gear as
 
 
@@ -299,7 +301,7 @@ def checked_floor_ask(value):
     """Floor look's Art packs tab or its chip asking (floor_packs.js, in either pane: {do, variant?, choice?}), as (do,
     argument) or None: "refresh" (its state again), "send" (Update your Floor, asked on the page first: HX Edit closes),
     "apply" (Apply now), "check" (Check the Floor again: HX Edit closes for a moment), "use" with a Show gear as choice,
-    "artGet" with the variant ("named" or "plain"), "artStop"."""
+    "artGet" with the variant ("named", "plain" or "captures"), "artStop"."""
     if not isinstance(value, dict) or value.get('do') not in FLOOR_ASKS:
         return None
     if value['do'] == 'artGet':

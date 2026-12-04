@@ -4,6 +4,8 @@ sentence on what HX Edit and the Floor show with the one button that fixes a dif
 this PC and on the Floor) and one line at the right of the other tabs. One state behind it (floor_send.packs_state),
 read from the Floor at start and close (floor-seen.json) or, without a reading, from this PC's last send. No device, no
 network and no send window here."""
+import hashlib
+import io
 import json
 from pathlib import Path
 import sys
@@ -12,6 +14,7 @@ import threading
 import time
 import unittest
 from unittest import mock
+import zipfile
 
 ROOT = Path(__file__).resolve().parents[1] / 'src'
 sys.path.insert(0, str(ROOT))
@@ -151,8 +154,9 @@ class PacksStateTests(unittest.TestCase):
         (pics / 'seven.png').write_bytes(b'seven')
         self.store = {'nam': {'slots': {'3': {'picture': str(pics / 'three.png')}, '7': {'picture': str(pics / 'seven.png')}}}}
         self.named = {'realNames': True, 'showGearAs': 'real-named', 'realGearArt': {'folder': str(self.art), 'variant': 'named'}}
+        # (this PC has the full-size capture pictures: CaptureArtTests has the PC without them)
         for name, value in (('store_contents', self.store), ('readiness', (True, [])), ('tools_root', self.folder),
-                            ('live_json', self.folder / 'x.live.json'), ('ART_DIR', self.art)):
+                            ('live_json', self.folder / 'x.live.json'), ('ART_DIR', self.art), ('capture_art', pics)):
             patch = mock.patch.object(floor_send, name, **({'new': value} if name == 'ART_DIR' else {'return_value': value}))
             patch.start()
             self.addCleanup(patch.stop)
@@ -189,6 +193,61 @@ class PacksStateTests(unittest.TestCase):
         self.assertEqual(self.row(state, 'real-named')['floor']['state'], 'on')
         self.assertEqual(self.row(state, 'real-plain')['floor']['state'], 'not-on')
         self.assertEqual([r['id'] for r in state['rows'] if r['in_use'] and r['kind'] == 'gear'], ['real-named'])
+
+    def capture_store(self, text):
+        """25 capture slots (as on Nick's Floor's manifest in the #47 fixture: slots 1..25) whose pictures hold text % slot."""
+        pics = self.folder / ('pics-' + text.split()[0])
+        pics.mkdir()
+        slots = {}
+        for slot in range(1, 26):
+            (pics / f'slot{slot}.png').write_bytes((text % slot).encode())
+            slots[str(slot)] = {'picture': str(pics / f'slot{slot}.png')}
+        return {'nam': {'slots': slots}}
+
+    def test_the_floor_has_older_capture_pictures(self):
+        """Nick's Floor: its manifest keeps a hash per capture slot of the pictures sent on Dec 2; this PC's full-size
+        pictures differ in every slot, so all 25 are changed (not "can't tell") and Update your Floor fixes it."""
+        floor_send.save_seen(floor_send.seen_from_status(RebuildTests.LINES['full-verified-no-record'], 2000), self.folder)
+        with mock.patch.object(floor_send, 'store_contents', return_value=self.capture_store('re-keyed capture %d')):
+            state = self.state(self.named)
+        self.assertEqual(state['headline']['key'], 'pictures-behind')
+        self.assertEqual(state['headline']['slots'], [str(slot) for slot in range(1, 26)])
+        self.assertEqual(state['headline']['scenes'], 0)
+        captures = self.row(state, 'captures')
+        self.assertEqual((captures['pc'], captures['floor']['state'], len(captures['floor']['slots'])),
+                         ({'state': 'count', 'count': 25, 'full': True}, 'not-on', 25))
+        self.assertEqual((state['chip']['key'], state['chip']['why'], len(state['chip']['slots'])), ('behind', 'pictures-behind', 25))
+        self.assertTrue(state['captures_ready'])
+        # the same pictures here as on the Floor: in step, so the compare is real, not "changed" for anything
+        with mock.patch.object(floor_send, 'store_contents', return_value=self.capture_store('capture %d')):
+            state = self.state(self.named)
+        # (its headline is the names: the stand-in firmware was built with Helix names)
+        self.assertEqual((state['headline']['key'], self.row(state, 'captures')['floor']), ('names', {'state': 'on', 'stale': False, 'slots': []}))
+
+    def test_a_manifest_without_capture_hashes_is_not_read_as_changed(self):
+        """A manifest back-filled from the store header keeps the captures' count, not their hashes: "can't tell"."""
+        floor_send.save_seen(floor_send.seen_from_status(RebuildTests.LINES['full-store-backfill'], 2000), self.folder)
+        with mock.patch.object(floor_send, 'store_contents', return_value=self.capture_store('re-keyed capture %d')):
+            state = self.state(self.named)
+        self.assertEqual(self.row(state, 'captures')['floor']['state'], 'unknown')
+        self.assertNotIn('slots', state['headline'])
+
+    def test_without_the_full_size_capture_pictures_the_tab_offers_them(self):
+        """No full-size capture pictures on this PC (setup.ps1 -Art no): the captures row offers the download, the one
+        sentence too, and no comparison is made against the small icons."""
+        floor_send.save_seen(floor_send.seen_from_status(RebuildTests.LINES['full-verified-no-record'], 2000), self.folder)
+        with mock.patch.object(floor_send, 'store_contents', return_value=self.capture_store('icon %d')), \
+                mock.patch.object(floor_send, 'capture_art', return_value=None):
+            state = self.state(self.named)
+            downloading = floor_send.packs_state(self.library, FakeMemory(), self.named,
+                                                 {'variant': 'captures', 'running': True, 'done': 5, 'total': 36}, 1000)
+        self.assertEqual(state['headline']['key'], 'need-captures')
+        captures = self.row(state, 'captures')
+        self.assertEqual(captures['pc'], {'state': 'not-downloaded', 'size': floor_send.CAPTURE_FILE[2], 'count': 25})
+        self.assertEqual(captures['floor'], {'state': 'unknown', 'slots': [], 'why': 'no-art'})
+        self.assertEqual((state['chip']['key'], state['chip']['why']), ('behind', 'need-captures'))
+        self.assertFalse(state['captures_ready'])
+        self.assertEqual(self.row(downloading, 'captures')['pc'], {'state': 'downloading', 'done': 5, 'total': 36, 'count': 25})
 
     def test_readings_from_pr47(self):
         """The Floor tool's own lines (hx-unbound-floor #47 on its stand-in Floor) through the one adapter."""
@@ -681,6 +740,139 @@ class CompareTests(unittest.TestCase):
             self.assertEqual(built['names'], 'real')
 
 
+def png(width):
+    """A PNG's first bytes (its header says the width): all capture_art reads of a picture."""
+    import struct
+    return b'\x89PNG\r\n\x1a\n' + struct.pack('>I', 13) + b'IHDR' + struct.pack('>II', width, width) + bytes(8)
+
+
+class CaptureArtTests(unittest.TestCase):
+    """The send's capture pictures: the full-size re-keyed set (nam-gear-art.zip's full/, release gear-art-2026-11-22),
+    never the small icons in their place; downloaded on demand, like the real-gear pack."""
+
+    def setUp(self):
+        import capture_icons
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.ids = capture_icons.known_icons()
+        self.full, self.small = self.root / 'full', self.root / 'small'
+        for folder, width in ((self.full, 512), (self.small, 256)):
+            folder.mkdir()
+            for ident in self.ids:
+                (folder / f'{ident}.png').write_bytes(png(width) + ident.encode())
+        for name, value in (('CAPTURE_SETUP', self.root / 'no-setup-art'), ('CAPTURE_DIR', self.root / 'download' / 'full')):
+            patch = mock.patch.object(floor_send, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_only_a_full_size_set_is_taken(self):
+        self.assertIsNone(floor_send.capture_art({}))
+        self.assertIsNone(floor_send.capture_art({'floorLook': {'gearArt': str(self.small)}}))      # (256 px: the old flash-day set's size)
+        self.assertIsNone(floor_send.capture_art({'floorLook': {'gearArt': str(capture_icons_folder())}}))
+        self.assertEqual(floor_send.capture_art({'floorLook': {'gearArt': str(self.full)}}), self.full)
+        self.assertEqual(floor_send.capture_art({'focusArt': {'captures': str(self.full)}}), self.full)
+        (self.full / f'{self.ids[5]}.png').unlink()                    # (one missing would fall back to its icon: refused)
+        self.assertIsNone(floor_send.capture_art({'floorLook': {'gearArt': str(self.full)}}))
+
+    def test_setup_s_art_pack_or_the_download_is_found_without_a_setting(self):
+        with mock.patch.object(floor_send, 'CAPTURE_SETUP', self.full):
+            self.assertEqual(floor_send.capture_art({}), self.full)
+        with mock.patch.object(floor_send, 'CAPTURE_DIR', self.full):
+            self.assertEqual(floor_send.capture_art({'floorLook': {'gearArt': str(self.small)}}), self.full)
+
+    def test_the_send_takes_the_full_size_pictures(self):
+        import capture_icons
+
+        class Memory:
+            def slots(self):
+                return [(16, 'Striped head', 'c16'), (125, 'Diamond head', 'c125')]
+        library = FakeLibrary(self.root)
+        library.payload_metadata = lambda: {'c16': {'icon': 'striped_metal_head'}, 'c125': {'icon': 'diamond_plate_head'}}
+        settings = {'floorLook': {'gearArt': str(self.small)}}
+        with mock.patch.object(floor_send, 'CAPTURE_DIR', self.full):
+            store = floor_send.store_contents(library, Memory(), settings)
+        self.assertEqual(store['nam']['slots'], {
+            '16': {'picture': str((self.full / 'striped_metal_head.png').resolve()), 'icon': str((self.full / 'striped_metal_head.png').resolve())},
+            '125': {'picture': str((self.full / 'diamond_plate_head.png').resolve()), 'icon': str((self.full / 'diamond_plate_head.png').resolve())}})
+        # without them (setup.ps1 -Art no and no download): the send waits, and says why
+        with mock.patch.object(floor_send, 'readiness', return_value=(True, [])), \
+                mock.patch.object(floor_send, 'write_store') as write, mock.patch('subprocess.Popen') as popen:
+            with self.assertRaises(floor_send.SendError) as raised:
+                floor_send.start_window('send', library, Memory(), [], settings)
+            write.assert_not_called()
+            popen.assert_not_called()
+            self.assertIn('128 px icons', str(raised.exception))
+            # (no NAM capture on the Floor: nothing to picture, nothing to wait for)
+            write.return_value = (self.root / 'floor-send.json', {})
+            floor_send.start_window('send', library, FakeMemory(), [], settings)
+            popen.assert_called_once()
+        store = floor_send.store_contents(library, Memory(), settings)     # (a look or the page: the icons, never a send)
+        self.assertEqual(Path(store['nam']['slots']['16']['picture']).parent, capture_icons.FOLDER.resolve())
+
+    def zipped(self, extra=()):
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, 'w') as z:
+            for ident in self.ids:
+                z.writestr(f'nam-gear-art/full/{ident}.png', png(512) + ident.encode())
+                z.writestr(f'nam-gear-art/256/{ident}.png', png(256))
+            z.writestr('nam-gear-art/README.md', 'readme')
+            for name in extra:
+                z.writestr(name, png(512))
+        return buffer.getvalue()
+
+    def download(self, data, digest):
+        class Reply(io.BytesIO):
+            headers = {'Content-Length': str(len(data))}
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+        seen = []
+        with mock.patch.object(floor_send, 'CAPTURE_FILE', ('nam-gear-art.zip', digest, len(data))), \
+                mock.patch.object(floor_send, '_open_asset', return_value=Reply(data)) as opened:
+            result = floor_send.download_captures(lambda *a: seen.append(a))
+        self.assertEqual(opened.call_args.args, ('nam-gear-art.zip', 'Suddl3/hx-edit-unbound', 'gear-art-2026-11-22'))
+        return result, seen
+
+    def test_the_download_takes_full_only(self):
+        data = self.zipped(extra=('nam-gear-art/full/../../evil.png', 'other/x.png'))
+        (folder, count), seen = self.download(data, hashlib.sha256(data).hexdigest())
+        self.assertEqual(folder, floor_send.CAPTURE_DIR)
+        self.assertEqual(count, len(self.ids))
+        self.assertEqual(sorted(p.name for p in folder.iterdir()), sorted(f'{i}.png' for i in self.ids))
+        self.assertEqual(floor_send.capture_art({}), folder)
+        self.assertEqual(seen[-1][2:], ('unzipping',))
+        self.assertFalse(any(folder.parent.glob('*.part')) or (self.root / 'evil.png').exists())
+
+    def test_a_download_that_comes_out_wrong_keeps_nothing(self):
+        data = self.zipped()
+        with self.assertRaises(floor_send.SendError):
+            self.download(data, '0' * 64)
+        self.assertFalse(floor_send.CAPTURE_DIR.exists())
+        self.assertFalse(any(floor_send.CAPTURE_DIR.parent.glob('*.part')))
+
+    def test_art_packs_downloads_them(self):
+        said, posted, done = [], [], threading.Event()
+        actions = floor_send.FloorActions(FakeLibrary(self.root), memory_of=FakeMemory, relaunch=[], settings={}, close_after=None,
+                                          say=lambda words, busy=False: said.append(words),
+                                          post=lambda art: (posted.append(art), not art.get('running') and done.set()))
+        with mock.patch.object(floor_send, 'download_captures', return_value=(self.full, 108)) as download:
+            self.assertTrue(actions.art_get('captures'))
+            self.assertTrue(done.wait(5))
+        self.assertEqual(download.call_count, 1)
+        self.assertEqual(said[0], 'Downloading the full-size capture pictures (36 MB) …')
+        self.assertEqual(actions.art_event(posted[-1]), 'Full-size capture pictures ready (108 pictures). Send to Floor puts them on the Floor.')
+        self.assertEqual(focus_view.checked_floor_ask({'do': 'artGet', 'variant': 'captures'}), ('artGet', 'captures'))
+
+
+def capture_icons_folder():
+    import capture_icons
+    return capture_icons.FOLDER
+
+
 class PaneTests(unittest.TestCase):
     def test_only_art_packs_own_asks_are_taken(self):
         check = focus_view.checked_floor_ask
@@ -831,7 +1023,8 @@ const chip = P.FloorChip((d, more) => asked.push(more ? [d, more] : [d]), {openP
         cases = {
             'in-step': ({'key': 'in-step', 'tone': 'ok', 'source': 'read'}, 'HX Edit and your Floor show the same pictures.', []),
             'gear-behind': (self.BEHIND, 'HX Edit shows real gear. Your Floor still shows 3D renders.', ['Update your Floor']),
-            'pictures-behind': (dict(self.BEHIND, why='pictures-behind'), 'Your Floor is missing 1 capture picture.', ['Update your Floor']),
+            'pictures-behind': (dict(self.BEHIND, why='pictures-behind'), 'Your Floor has older capture pictures.', ['Update your Floor']),
+            'need-captures': (dict(self.BEHIND, why='need-captures'), 'The full-size capture pictures aren’t on this PC.', ['Download capture pictures']),
             'need-download': (dict(self.BEHIND, why='need-download'), 'You chose Real gear · plain, but its pictures aren’t on this PC.', ['Download Real gear · plain']),
             'floor-ahead': (dict(self.BEHIND, why='floor-ahead'), 'Your Floor shows real gear. HX Edit shows 3D renders.', ['Use real gear in HX Edit']),
             'unknown': (dict(self.BEHIND, why='unknown'), 'Your Floor has pictures HX Edit didn’t send.', ['Send to your Floor']),
@@ -857,6 +1050,38 @@ const chip = P.FloorChip((d, more) => asked.push(more ? [d, more] : [d]), {openP
                     self.assertIn('firmware builder', view['card']['line'])         # (and how to update)
                 if key == 'names':
                     self.assertNotIn('quiet', view['card'])                          # (said honestly, no fix offered)
+
+    def test_the_capture_pictures_row(self):
+        """Without the full-size capture pictures: the row and the one sentence offer the download (36 MB), the Floor's
+        capture cell makes no claim, and Update your Floor waits. With them, a Floor with older ones says so."""
+        rows = [dict(r, pc={'state': 'not-downloaded', 'size': 35797418, 'count': 9}, floor={'state': 'unknown', 'slots': [], 'why': 'no-art'})
+                if r['id'] == 'captures' else r for r in self.ROWS]
+        state = self.state('need-captures', dict(self.BEHIND, why='need-captures'), rows=rows, captures_ready=False)
+        found = self.draw(state, "find(packs.el, 'Download capture pictures').onclick();")
+        self.assertEqual(found['asked'], [['artGet', {'variant': 'captures'}]])
+        self.assertIn('The full-size capture pictures aren’t on this PC.', found['text'])
+        self.assertIn('the small icons, blown up', found['text'])
+        self.assertIn('Full size not downloaded · 36 MB', found['text'])
+        self.assertIn('Can’t compare · full-size pictures not on this PC', found['text'])
+        self.assertEqual(found['buttons'].count('Download'), 2)          # (the plain pack's row and the captures row)
+        self.assertIn('capture pictures not downloaded', found['chip'])
+        found = self.draw(self.state('gear-behind', self.BEHIND, headline={'now': 'named', 'floor': '3d'}, rows=rows, captures_ready=False))
+        self.assertNotIn('Update your Floor', found['buttons'])          # (a send waits for them)
+        self.assertIn('Download the capture pictures first', found['text'])
+        # with them: Nick's Floor, every slot older than this PC's
+        slots = [str(n) for n in range(1, 10)]
+        rows = [dict(r, pc={'state': 'count', 'count': 9, 'full': True}, floor={'state': 'not-on', 'stale': False, 'slots': slots})
+                if r['id'] == 'captures' else r for r in self.ROWS]
+        found = self.draw(self.state('pictures-behind', dict(self.BEHIND, why='pictures-behind', slots=slots), rows=rows,
+                                     headline={'slots': slots, 'scenes': 0}))
+        self.assertIn('Your Floor has older capture pictures. All 9 capture slots show a different picture than this PC’s.', found['text'])
+        self.assertIn('9 pictures · full size', found['text'])
+        self.assertIn('9 changed · slots 1, 2, 3, 4, 5, 6 and 3 more', found['text'])
+        self.assertIn('Update your Floor', found['buttons'])
+        found = self.draw(self.state('pictures-behind', dict(self.BEHIND, why='pictures-behind', slots=slots[:8]), rows=rows,
+                                     headline={'slots': slots[:8], 'scenes': 2}))
+        self.assertIn('Your Floor has older capture pictures and is missing 2 new scenes. Slots 1, 2, 3, 4, 5, 6 and 2 more show '
+                      'a different picture than this PC’s. New scenes came with this version of HX Edit Unbound.', found['text'])
 
     def test_update_your_floor_is_asked_first_on_the_page(self):
         state = self.state('gear-behind', self.BEHIND, headline={'now': 'named', 'floor': '3d'})
