@@ -738,8 +738,22 @@ function workbenchCarriedMark(mark, note, key, word) {
   return {key, at: -1, carried: true};
 }
 
+// The chain's width: the room the board has for it (leftovers 2026-12-04, item 6). It was at least 800 px, and its eight
+// places at least 90 px each (868 px in all): Rig on stage at 1280x720 with a drawer open has about 738 px, so the
+// chain's right end was cut off (the board hides what is wider). Now eight places of at least 60 px: 628 px in all.
+const WORKBENCH_CHAIN_X0 = 74, WORKBENCH_STEP_LEAST = 60;
+const WORKBENCH_CHAIN_LEAST = WORKBENCH_CHAIN_X0 + 8 * WORKBENCH_STEP_LEAST + 74;
+function workbenchChainWidth(room) {
+  return Math.max(WORKBENCH_CHAIN_LEAST, Math.floor(Number(room) || 0));
+}
+// The places for a width: the last one ends at `end`, 74 px before the output (its button is the last 64 px).
+function workbenchChainPlaces(width, tileWidth, x0 = WORKBENCH_CHAIN_X0) {
+  const end = Math.max(x0 + 8 * WORKBENCH_STEP_LEAST, width - 74), step = (end - x0) / 8;
+  return {end, step, tile: Math.min(tileWidth, step - 18)};
+}
+
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { workbenchChainWord, workbenchCarriedMark, workbenchCaptureVersion, WORKBENCH_VERSION_ENGINES, workbenchSceneSettled, WORKBENCH_SCENE_SETTLE_MS, workbenchSwitchSide, workbenchSecondClick, WORKBENCH_DOUBLE_MS, workbenchName, workbenchShape, workbenchPaths, workbenchPending, workbenchRedo, workbenchOwnSteps, workbenchUndoRedo, workbenchSwapRepeat, WORKBENCH_SWAP_REPEAT_MS, workbenchPicked, workbenchPick, WORKBENCH_PICK_HOLD_MS, workbenchSplitNote, workbenchMixNote, workbenchNodeGaps,
+  module.exports = { workbenchChainWidth, workbenchChainPlaces, WORKBENCH_CHAIN_LEAST, WORKBENCH_STEP_LEAST, workbenchChainWord, workbenchCarriedMark, workbenchCaptureVersion, WORKBENCH_VERSION_ENGINES, workbenchSceneSettled, WORKBENCH_SCENE_SETTLE_MS, workbenchSwitchSide, workbenchSecondClick, WORKBENCH_DOUBLE_MS, workbenchName, workbenchShape, workbenchPaths, workbenchPending, workbenchRedo, workbenchOwnSteps, workbenchUndoRedo, workbenchSwapRepeat, WORKBENCH_SWAP_REPEAT_MS, workbenchPicked, workbenchPick, WORKBENCH_PICK_HOLD_MS, workbenchSplitNote, workbenchMixNote, workbenchNodeGaps,
                      WORKBENCH_NOTE_GAP, WORKBENCH_NOTE_LEAST, workbenchNoteRoom, WORKBENCH_SIZES,
                      workbenchAdded, WORKBENCH_ADD_SELECT_MS, workbenchPresetKey, workbenchAddFollow, workbenchAddSelect, workbenchView, workbenchRailOn, workbenchUnsaved,
                      WORKBENCH_LAYOUTS, workbenchLayoutOf, workbenchSizes, WORKBENCH_SIDE_FIRST, workbenchSwitch, workbenchPlaces, WORKBENCH_NAME_LIMITS, workbenchNameTyped, workbenchNameDone,

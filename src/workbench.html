@@ -1285,7 +1285,8 @@ function chainSizes(paths) {
 let shownChain = '';
 function geometry(width) {
   // Eight places between the input (left) and the output (right); a gap is where the split or the mixer sits.
-  const end = Math.max(X0 + 8 * 90, width - 74), step = (end - X0) / 8, tile = Math.min(TILE_W, step - 18);
+  // (as wide as the board's room: workbenchChainWidth, workbenchChainPlaces)
+  const {end, step, tile} = workbenchChainPlaces(width, TILE_W, X0);
   return {width, end, step, tile, px: k => X0 + step * k + (step - tile) / 2, gap: k => X0 + step * k};
 }
 // A change to the chain asked for here, shown until HX Edit's reading has it (workbenchPending).
@@ -1314,7 +1315,7 @@ function shownBlocks() {
 const same = (a, b) => !!a && !!b && a.dsp === b.dsp && a.id === b.id;
 function drawChain(force) {
   const board = $('board'), paths = workbenchPaths(shownBlocks(), catalog, state.topology), sizes = chainSizes(paths);
-  const style = getComputedStyle(board), width = Math.max(800, board.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - sizes.TAG);
+  const style = getComputedStyle(board), width = workbenchChainWidth(board.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - sizes.TAG);
   // (while an add's "Adding ..." card shows, the coming tile is the lit one, not the block picked before)
   const now = picking && picking.adding ? state.blocks.find(b => b.dsp === picking.dsp && /^block/.test(b.id) && b.position === picking.place && b.path === picking.lane) || {dsp: picking.dsp, id: 'pending'} : current();
   const key = JSON.stringify([width, layout, sizes, paths.map(p => [p.a, p.b, p.from, p.to, p.split, p.join, p.inputB, p.outputB, p.input, p.output].map(x => JSON.stringify(x))),
