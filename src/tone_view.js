@@ -1972,11 +1972,16 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
       if (dropIt && (effect === 1 || effect === 2)) {
         const entry = native.find(drag.dd, drag.info.add(4).readU32());
         dropRefused = false;
+        // (leftovers 2026-12-04, "dropping a block between two others is slow": took, the time inside HX Edit's own
+        // drop (its paste moves the blocks after the place); paste, its flags (0 replace, 1 before, 2 after))
+        const dropAt = Date.now(), paste = drag.info.add(4).readU32();
         if (!entry.isNull()) native.drop(drag.window, 0, drag.point, entry, drag.info);
         else native.leave(drag.window, 0, drag.dd);
+        const took = Date.now() - dropAt;
         if (dropRefused || entry.isNull()) settleChainLater();
         dropRefused = false;
-        send({type: 'toneTrace', reason: 'chain-drag', stage: 'dropped', slot: drag.slot, effect, ms: Date.now()});
+        send({type: 'toneTrace', reason: 'chain-drag', stage: 'dropped', slot: drag.slot, effect, ms: Date.now(), took, paste,
+              picker: !!drag.fromPicker, file: !!drag.file});
         // From the picker: the dropped block is selected, as a click on it would (after HX Edit has it).
         if (selectDropped && !irReplace) {
           setTimeout(() => namView.queueSidebarAction(() => { namView.clickChainAtCursor(); }), 120);
@@ -2106,9 +2111,19 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
         const controller = cursorController();
         list = controller.isNull() ? NULL : controller.add(keep.grid ? 0x60 : 0x58).readPointer();
       }
-      if (!list.isNull() && !listHasFocus(list)) giveFocus(list, 1, 1);
+      if (!list.isNull() && !listHasFocus(list)) {
+        giveFocus(list, 1, 1);
+        // (leftovers 2026-12-04, "a stray outline sometimes stays on a row": each time the focus is given back, the
+        // row selected then; at most 20 a launch)
+        if (focusBackReports-- > 0) {
+          let row = null;
+          try { if (!keep.grid) { const selected = selectedRow(list); row = selected.isNull() ? null : selected.readUtf8String().trim(); } } catch (_) { row = null; }
+          send({type: 'toneTrace', reason: 'picker-drag', stage: 'focus-back', grid: !!keep.grid, row, ms: Date.now()});
+        }
+      }
     } catch (_) { keepFocus = null; }
   }
+  let focusBackReports = 20;
   const XGFI = 0x58474649, DRAG_DISTANCE = 4;
   let pickerPress = null;            // {list, grid, index, label, model, previous, start, inside, held, dragging}
   let pickerReplaying = false, lastDown = null;
@@ -2118,6 +2133,7 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
   let pendingSelect = null;
   // Keyboard: arrows only select (keyNav: a WM_KEYDOWN being dispatched); Enter applies the waiting row.
   let keyNav = false, enterQueued = null, enterTimer = 0, pickerPresses = 0;
+  let undoKey = null, undoKeyReports = 20;   // (Ctrl+Z / Ctrl+Y seen: the 'undo-key' trace line)
   let pressSeen = null, releaseSeen = false;   // a press / release, handled when the next message comes
   const pickerEnterTick = chainDragApi && new NativeCallback(() => {
     // UI thread, from the message loop (WM_TIMER), outside any hook.
@@ -2446,6 +2462,32 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
           const event = args[0].add(4).readU32();
           // Work after the previous message (this hook's onLeave state does not reliably reach onLeave).
           if (keyNav && event !== 0x100) keyNav = false;
+          // (leftovers 2026-12-04, "Ctrl+Z does nothing while the picker's list has focus": HX Edit's undo position
+          // before the key and 400 ms later, and whether the list had the focus; at most 20 a launch)
+          if (undoKey && Date.now() - undoKey.at > 400) {
+            const seen = undoKey;
+            undoKey = null;
+            let after = null;
+            try { after = undoPosition(cursorController()); } catch (_) { after = null; }
+            send({type: 'toneTrace', reason: 'picker-drag', stage: 'undo-key', key: seen.key, focused: seen.focused,
+                  before: seen.before, after, changed: after !== seen.before});
+          }
+          if (event === 0x100 && undoKeyReports > 0 && !undoKey) {
+            const key = args[0].add(8).readU32();
+            if ((key === 0x5a || key === 0x59) && (chainDragApi.keyState(0x11) & 0x8000) !== 0) {
+              undoKeyReports--;
+              let focused = null, before = null;
+              try {
+                const controller = cursorController();
+                if (!controller.isNull()) {
+                  before = undoPosition(controller);
+                  const list = controller.add(0x58).readPointer(), grid = controller.add(0x60).readPointer();
+                  focused = (!list.isNull() && listHasFocus(list)) || (!grid.isNull() && listHasFocus(grid));
+                }
+              } catch (_) { focused = null; }
+              undoKey = {key: key === 0x5a ? 'z' : 'y', at: Date.now(), focused, before};
+            }
+          }
           if (pressSeen && event !== 0x201 && event !== 0x203) {
             const seen = pressSeen;
             pressSeen = null;
