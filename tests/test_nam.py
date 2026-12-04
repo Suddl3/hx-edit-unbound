@@ -192,7 +192,9 @@ class NamTests(unittest.TestCase):
             ir = Path(temp) / 'IR.wav'
             ir.write_bytes(b'unchanged wav bytes')
             nam, wav = [Path(p) for p in convert_batch([profile, ir], temp, CONVERTER)]
-            self.assertEqual(nam.name, 'Чистый тон.wav')
+            # (plain ASCII since 2026-12-04: HX Edit stores any other character as "?" on the Floor; a name with
+            # nothing ASCII left is "NAM": test_leftovers_ascii_names)
+            self.assertEqual(nam.name, 'NAM.wav')
             self.assertEqual(nam.parent, wav.parent)
             data = nam.read_bytes()
             self.assertEqual(len(data), 8236)
