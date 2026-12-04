@@ -50,8 +50,18 @@ class FloorStoreTests(unittest.TestCase):
         store = floor_store.build({17: {'name': 'Klon', 'contentId': 'a' * 64}}, {'a' * 64: {'icon': self.ids[1]}},
                                   look={'gearArt': str(art), 'captureSet': str(art)})
         self.assertEqual(store['nam']['set'], {i: str((art / f'{i}.png').resolve()) for i in self.ids[:3]})
-        self.assertEqual(store['nam']['slots']['17'], {'picture': store['nam']['set'][self.ids[1]],
-                                                       'icon': store['nam']['set'][self.ids[1]], 'ident': self.ids[1]})
+        # (hx-unbound-floor #48: a picture of the set by its id alone, never with picture / icon)
+        self.assertEqual(store['nam']['slots']['17'], {'ident': self.ids[1]})
+
+    def test_without_the_set_a_slot_goes_by_its_files(self):
+        art = self.root / 'full'
+        art.mkdir()
+        (art / f'{self.ids[1]}.png').write_bytes(b'png')
+        store = floor_store.build({17: {'name': 'Klon', 'contentId': 'a' * 64}}, {'a' * 64: {'icon': self.ids[1]}},
+                                  look={'gearArt': str(art)})
+        self.assertNotIn('set', store['nam'])
+        path = str((art / f'{self.ids[1]}.png').resolve())
+        self.assertEqual(store['nam']['slots']['17'], {'picture': path, 'icon': path})
 
     def test_the_file_has_the_agreed_shape_and_leaves_out_what_is_not_chosen(self):
         scenes = self.root / 'scenes'
@@ -67,7 +77,7 @@ class FloorStoreTests(unittest.TestCase):
         self.assertEqual(store['icons'], {'size': 36})
         slot = store['nam']['slots']['17']
         self.assertTrue(Path(slot['picture']).is_absolute() and slot['icon'] == slot['picture'])
-        self.assertEqual(slot['ident'], self.ids[0])                    # (a picture of the set: named by its id too)
+        self.assertNotIn('ident', slot)                                 # (without the set here: by its files only)
         self.assertNotIn('set', store['nam'])                           # (only a send puts the whole set in)
         if not floor_store.MODELS_DIR.is_dir():
             self.assertNotIn('models_dir', store['pictures'])

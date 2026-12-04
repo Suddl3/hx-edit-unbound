@@ -254,7 +254,8 @@ class PacksStateTests(unittest.TestCase):
     # -- the whole capture picture set on the Floor: which slot shows which picture is a look
 
     def set_store(self, slots):
-        """A send's store with the whole capture picture set (nam.set): slots {slot: a set id, or a path of one's own}."""
+        """A send's store with the whole capture picture set (nam.set): slots {slot: a set id, or a path of one's own};
+        a slot of the set by its id alone, one's own by its files (hx-unbound-floor #48's store input)."""
         import capture_icons
         full = self.folder / 'full'
         full.mkdir(exist_ok=True)
@@ -262,8 +263,7 @@ class PacksStateTests(unittest.TestCase):
         for ident in capture_icons.known_icons():
             (full / f'{ident}.png').write_bytes(ident.encode())
             whole[ident] = str(full / f'{ident}.png')
-        nam = {str(slot): {'picture': whole[pic], 'icon': whole[pic], 'ident': pic} if pic in whole else {'picture': pic, 'icon': pic}
-               for slot, pic in slots.items()}
+        nam = {str(slot): {'ident': pic} if pic in whole else {'picture': pic, 'icon': pic} for slot, pic in slots.items()}
         return {'nam': {'slots': nam, 'set': whole}}
 
     def test_a_floor_sent_before_the_set_gets_it_once(self):
@@ -285,14 +285,44 @@ class PacksStateTests(unittest.TestCase):
         self.assertEqual((state['chip']['key'], state['chip']['why'], state['chip']['set']), ('behind', 'set-missing', {'floor': 17, 'of': 108, 'older': False}))
         self.assertEqual(state['sends']['captures'], 108)
 
-    def linked_floor(self, store, shown):
-        """A Floor that holds the whole set (its manifest and this PC's record say so), its slots showing `shown`."""
-        packs = json.loads(json.dumps(floor_send.packs_now(store, self.named)))
-        packs['captures']['map'] = {str(k): v for k, v in shown.items()}
-        packs['captures']['slots'] = {k: v for k, v in packs['captures']['slots'].items() if k in packs['captures']['map']}
-        self.read(manifest={'packs': packs})
-        self.sent(self.named, packs=packs)
-        return packs
+    @staticmethod
+    def sha(path):
+        return floor_send._sha(path)
+
+    def record_of(self, store, shown, own=()):
+        """floor_look.py's record after a send with the set (hx-unbound-floor #48): captures {set {id, version, ids, sha},
+        pictures {sha: index}, icons, icon_pictures, slots {slot: {picture, icon, ident}}}; shown: {slot: a set id or a
+        path}, own: pictures of one's own sent with it."""
+        whole = store['nam']['set']
+        sha = {ident: self.sha(path) for ident, path in whole.items()}
+        pictures = {}
+        for value in [sha[i] for i in sorted(whole)] + [self.sha(p) for p in own]:
+            pictures.setdefault(value, 400 + len(pictures))
+        slots = {str(k): {'picture': sha.get(v) or self.sha(v), 'icon': sha.get(v) or self.sha(v), 'ident': v if v in whole else None}
+                 for k, v in shown.items()}
+        return {'format': 1, 'written': '2026-12-04T20:00:00', 'pictures': 520, 'scenes': ['rain'], 'pictures_sha': 'a' * 64,
+                'captures': {'set': {'id': 'nam-gear-art', 'version': floor_send.CAPTURE_VERSION, 'ids': sorted(whole), 'sha': sha},
+                             'pictures': pictures, 'icons': dict(pictures), 'icon_pictures': 600, 'slots': slots}}
+
+    @staticmethod
+    def manifest_of(record, packs):
+        """The Floor's manifest for that record (hx-unbound-floor #48 floor_manifest.build / captures_of)."""
+        cap = record['captures']
+        slots = {k: v['picture'] for k, v in cap['slots'].items()}
+        found = dict(packs, captures={'count': len(slots), 'slots': slots, 'set': {
+            'id': cap['set']['id'], 'version': cap['set']['version'], 'count': len(cap['set']['ids']),
+            'ids_sha': floor_send._ids_sha(cap['set']['ids'])}})
+        return {'v': 1, 'pictures_sha': record['pictures_sha'], 'packs': found}
+
+    def linked_floor(self, store, shown, own=()):
+        """A Floor that holds the whole set (this PC's record and the Floor's manifest say so), its slots showing `shown`."""
+        record = self.record_of(store, shown, own)
+        manifest = self.manifest_of(record, {k: v for k, v in floor_send.packs_now(store, self.named).items() if k != 'captures'})
+        record['packs'] = manifest['packs']
+        self.read(manifest=manifest)
+        _, sent_path, _ = floor_send.paths(self.folder)
+        sent_path.write_text(json.dumps(record))
+        return record, manifest
 
     def test_with_the_set_on_the_floor_a_new_capture_is_a_look(self):
         """Slot 29 now plays a capture whose picture slot 21 already shows: Apply now links it, no send."""
@@ -307,10 +337,15 @@ class PacksStateTests(unittest.TestCase):
             self.assertEqual(self.row(state, 'captures')['floor'],
                              {'state': 'not-on', 'stale': False, 'slots': [], 'links': ['29'], 'linked': True})
             self.assertEqual(self.row(state, 'capture-set')['floor'], {'state': 'on', 'stale': False, 'count': 108})
-            floor_send.mark_applied(store, self.folder)                  # (Apply now did it: the window marks the look)
-            state = self.state(self.named)
-        self.assertEqual(json.loads((self.folder / 'floor-look.json').read_text())['map'],
-                         {'21': 'small_blackface_combo', '29': 'small_blackface_combo'})
+            # Apply now: the tool rewrites the record and the manifest (its success line carries the new manifest)
+            record, manifest = self.linked_floor(store, {21: 'small_blackface_combo', 29: 'small_blackface_combo'})
+            self.read(manifest=self.manifest_of(record, {}))           # (the reading still has the older manifest ...)
+            self.state(self.named)
+            floor_send.mark_applied(store, self.folder)
+            floor_send.note_look({'event': 'look', 'ram': 'live', 'manifest': manifest,
+                                  'slots': {'21': 'small_blackface_combo', '29': 'small_blackface_combo'}}, self.folder)
+            state = self.state(self.named)                               # (... which the look's line replaces)
+        self.assertEqual(floor_send.load_seen(self.folder)['manifest'], manifest)
         self.assertFalse(state['pending'])
         self.assertNotIn(state['headline']['key'], ('links', 'set-missing', 'pictures-behind'))
         self.assertEqual(self.row(state, 'captures')['floor'], {'state': 'on', 'stale': False, 'slots': [], 'links': [], 'linked': True})
@@ -319,39 +354,66 @@ class PacksStateTests(unittest.TestCase):
         own = self.folder / 'pics' / 'mine.png'
         own.write_bytes(b'my own picture')
         store = self.set_store({21: 'small_blackface_combo', 7: str(own)})
-        packs = self.linked_floor(store, {21: 'small_blackface_combo'})
-        self.assertNotIn('7', packs['captures']['map'])
+        self.linked_floor(store, {21: 'small_blackface_combo'})
         with mock.patch.object(floor_send, 'store_contents', return_value=store):
             state = self.state(self.named)
         self.assertEqual((state['headline']['key'], state['headline']['slots']), ('pictures-behind', ['7']))
         self.assertEqual(self.row(state, 'captures')['floor']['links'], [])
+        # one already sent (with the set, for another slot): a look links it too
+        self.linked_floor(store, {21: 'small_blackface_combo'}, own=[str(own)])
+        with mock.patch.object(floor_send, 'store_contents', return_value=store):
+            state = self.state(self.named)
+        self.assertEqual((state['headline']['key'], state['headline']['links']), ('links', ['7']))
+
+    def test_a_floor_read_but_not_sent_from_here_cannot_link(self):
+        """A record rebuilt from the Floor's manifest has no picture indexes (floor_look.py look would stop): a slot whose
+        picture is on the Floor still needs one send from here."""
+        store = self.set_store({21: 'small_blackface_combo', 29: 'tweed_combo'})
+        record, manifest = self.linked_floor(store, {21: 'small_blackface_combo'})
+        _, sent_path, _ = floor_send.paths(self.folder)
+        sent_path.write_text(json.dumps({'format': 1, 'from_floor': True, 'pictures_sha': 'a' * 64, 'scenes': ['rain'],
+                                         'cutout': True, 'packs': manifest['packs']}))
+        with mock.patch.object(floor_send, 'store_contents', return_value=store):
+            state = self.state(self.named)
+            self.assertEqual((state['headline']['key'], state['headline']['slots']), ('pictures-behind', ['29']))
+            # (and the look file leaves the capture slots out, so the look itself still goes)
+            path, written = floor_send.write_store(self.library, FakeMemory(), self.named, with_models=False)
+        self.assertEqual(set(written['nam']), set())
+        self.assertNotIn('captures', written['packs'])
 
     def test_the_floors_missing_answer_is_said_calmly_and_not_tried_again(self):
-        store = self.set_store({21: 'small_blackface_combo', 29: 'small_blackface_combo'})
+        # floor_look.py look's answer (hx-unbound-floor #48): a set id or one's own file name, never a slot
+        three = self.set_store({21: 'small_blackface_combo', 29: 'tweed_combo', 30: str(self.folder / 'pics' / 'seven.png')})
+        answer = {'event': 'error', 'code': 3, 'message': 'not on the Floor', 'missing': ['seven.png', 'tweed_combo'],
+                  'missing_captures': ['seven.png', 'tweed_combo'], 'missing_scenes': []}
+        self.assertEqual(floor_send.missing_slots(answer, three), ['29', '30'])
+        self.assertEqual(floor_send.missing_slots(dict(answer, missing_captures=['slot 4']), three), ['4'])
+        self.assertEqual(floor_send.missing_slots(dict(answer, missing_captures=[], missing_scenes=['rain']), three), [])
+        self.assertIsNone(floor_send.missing_slots({'event': 'error', 'code': 4, 'message': 'Send to Floor again.'}, three))
+        self.assertIsNone(floor_send.missing_slots({'event': 'look', 'message': 'ok'}, three))
+        # this PC's record says the set is there, the Floor says tweed_combo is not (another Floor, say): one send
+        store = self.set_store({21: 'small_blackface_combo', 29: 'tweed_combo'})
         self.linked_floor(store, {21: 'small_blackface_combo'})
         floor_send.mark_applied(self.set_store({21: 'small_blackface_combo'}), self.folder)
-        self.assertEqual(floor_send.missing_slots({'event': 'error', 'why': 'missing', 'slots': [29]}), ['29'])
-        self.assertEqual(floor_send.missing_slots({'event': 'missing', 'missing': ['30', '29']}), ['29', '30'])
-        self.assertIsNone(floor_send.missing_slots({'event': 'look', 'message': 'ok'}))
-        with mock.patch.object(floor_send, 'store_contents', return_value=store), \
-                mock.patch.object(floor_send, 'run_tool', return_value={'event': 'error', 'why': 'missing', 'slots': [29]}) as tool:
+        answer = dict(answer, missing=['tweed_combo'], missing_captures=['tweed_combo'])
+        with mock.patch.object(floor_send, 'store_contents', return_value=store),                 mock.patch.object(floor_send, 'run_tool', return_value=answer) as tool:
             event = floor_send.apply_look(self.library, FakeMemory(), self.named)         # (start or close: the Floor says no)
-            self.assertEqual(floor_send.missing_slots(event), ['29'])
+            self.assertEqual(floor_send.missing_slots(event, store), ['29'])
             state = self.state(self.named)
             self.assertIsNone(floor_send.apply_look(self.library, FakeMemory(), self.named))   # (not tried again)
         self.assertEqual(tool.call_count, 1)
         self.assertEqual((state['headline']['key'], state['headline']['slots']), ('needs-send', ['29']))
         self.assertEqual(state['chip'], {'key': 'needs-send', 'tone': 'off', 'slots': ['29']})
         self.assertEqual(self.row(state, 'captures')['floor']['needs_send'], ['29'])
-        look = json.loads((self.folder / 'floor-look.json').read_text())
-        self.assertEqual(look['map'], {'21': 'small_blackface_combo'})           # (what the Floor shows is unchanged)
 
     def test_a_record_from_before_the_set_keeps_slots_out_of_the_look(self):
         one, two = self.set_store({21: 'small_blackface_combo'}), self.set_store({21: 'small_blackface_combo', 29: 'tweed_combo'})
-        old = {'packs': {'captures': {'count': 25, 'slots': {}}}}
+        old = {'packs': {'captures': {'count': 25, 'slots': {}}}, 'nam': {'21': 'x.png'}}
         self.assertEqual(floor_send.look_hash(one, old), floor_send.look_hash(two, old))      # (a send's work, as before)
-        new = {'packs': {'captures': {'count': 25, 'slots': {}, 'set': {'id': 'nam-gear-art', 'count': 108}}}}
+        self.assertEqual(floor_send.look_store(two, old)['nam'], {})                         # (the look file says nothing of them)
+        new = self.record_of(one, {21: 'small_blackface_combo'})
         self.assertNotEqual(floor_send.look_hash(one, new), floor_send.look_hash(two, new))  # (a look)
+        self.assertIs(floor_send.look_store(two, new), two)
 
     def test_readings_from_pr47(self):
         """The Floor tool's own lines (hx-unbound-floor #47 on its stand-in Floor) through the one adapter."""
@@ -494,8 +556,13 @@ class PacksStateTests(unittest.TestCase):
         self.assertEqual(sorted(packs['captures']['slots']), ['3', '7'])
         self.assertEqual(len(packs['captures']['slots']['3']), 12)
         self.assertEqual(packs['scenes']['count'], len(floor_send.floor_store.scenes()))
+        # (floor-send.json: hx-unbound-floor #48's store input keeps gear, names, by, and the set's name only)
+        kept = floor_send.store_packs(self.store, self.named)
+        self.assertEqual(set(kept) - {'captures'}, {'gear', 'names', 'by'})
+        self.assertEqual(kept.get('captures', {'id': floor_send.CAPTURE_SET_ID, 'version': floor_send.CAPTURE_VERSION}),
+                         {'id': 'nam-gear-art', 'version': 'gear-art-2026-11-22'})
         source = (ROOT / 'floor_send.py').read_text(encoding='utf-8')
-        self.assertIn("store['packs'] = packs_now(store, settings)", source)
+        self.assertIn("store['packs'] = store_packs(store, settings)", source)
 
 
 class SeenTests(unittest.TestCase):
@@ -898,9 +965,7 @@ class CaptureArtTests(unittest.TestCase):
         with mock.patch.object(floor_send, 'CAPTURE_DIR', self.full):
             store = floor_send.store_contents(library, Memory(), settings)
         full = lambda ident: str((self.full / f'{ident}.png').resolve())
-        self.assertEqual(store['nam']['slots'], {
-            '16': {'picture': full('striped_metal_head'), 'icon': full('striped_metal_head'), 'ident': 'striped_metal_head'},
-            '125': {'picture': full('diamond_plate_head'), 'icon': full('diamond_plate_head'), 'ident': 'diamond_plate_head'}})
+        self.assertEqual(store['nam']['slots'], {'16': {'ident': 'striped_metal_head'}, '125': {'ident': 'diamond_plate_head'}})
         self.assertEqual(store['nam']['set'], {ident: full(ident) for ident in self.ids})      # (the whole set goes)
         # without them (setup.ps1 -Art no and no download): the send waits, and says why
         with mock.patch.object(floor_send, 'readiness', return_value=(True, [])), \

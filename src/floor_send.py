@@ -51,7 +51,7 @@ CAPTURE_FILE = ('nam-gear-art.zip', 'ff98e347b425d9f2791d4523fbcd7e7815e251827c5
 CAPTURE_DIR = DATA / 'art' / 'nam-gear-art' / 'full'
 CAPTURE_SETUP = ROOT / 'art' / 'nam-gear-art' / 'full'
 FULL_SIZE = 480                    # (px: the small sets are 256 and 128; the full ones 497 and up)
-CAPTURE_SET_ID, CAPTURE_VERSION = 'nam-gear-art', CAPTURE_TAG[len('gear-art-'):]
+CAPTURE_SET_ID, CAPTURE_VERSION = 'nam-gear-art', CAPTURE_TAG       # (packs.captures {id, version}: the Floor keeps them)
 
 
 class SendError(Exception):
@@ -313,12 +313,45 @@ def slot_map(store):
     return {str(k): v['ident'] for k, v in slots.items() if isinstance(v, dict) and isinstance(v.get('ident'), str)}
 
 
+def slot_shas(store):
+    """{slot: the short hash of the picture it shows}: a picture of the set by its file in nam.set, one's own by its own
+    file (what the Floor's manifest keeps per slot, packs.captures.slots)."""
+    nam = store.get('nam') or {}
+    whole = nam.get('set') or {}
+    out = {}
+    for k, v in (nam.get('slots') or {}).items():
+        if isinstance(v, dict):
+            path = whole.get(v['ident']) if isinstance(v.get('ident'), str) else v.get('picture')
+            if path:
+                out[str(k)] = _sha(path)
+    return out
+
+
 def floor_set(sent):
-    """The capture picture set the Floor holds, from this PC's record of it ({id, version, count, ids_sha}), or None:
-    a Floor sent before the set holds only the pictures of the slots then in use."""
-    packs = record_packs(sent) if isinstance(sent, dict) else None
-    found = ((packs or {}).get('captures') or {}).get('set') if isinstance((packs or {}).get('captures'), dict) else None
-    return found if isinstance(found, dict) else None
+    """The capture picture set the Floor holds, from this PC's record of its last send or look (floor_look.py's
+    "captures".set: {id, version, ids, sha}) as {id, version, count, ids_sha}; None for a record from before the set
+    (or one rebuilt from the Floor's manifest, which a look cannot link from: it has no picture indexes)."""
+    captures = sent.get('captures') if isinstance(sent, dict) else None
+    found = captures.get('set') if isinstance(captures, dict) else None
+    if not isinstance(found, dict) or not isinstance(found.get('ids'), list):
+        return None
+    return {'id': found.get('id'), 'version': found.get('version'), 'count': len(found['ids']), 'ids_sha': _ids_sha(found['ids'])}
+
+
+def linkable(sent):
+    """The short hashes of the capture pictures a look can link (the record's captures.pictures: the set, and pictures
+    of one's own sent with it); an empty set when the record has none."""
+    captures = sent.get('captures') if isinstance(sent, dict) else None
+    return set((captures or {}).get('pictures') or {}) if isinstance(captures, dict) and floor_set(sent) else set()
+
+
+def look_store(store, sent):
+    """The file a look reads: with a record from before the capture set, the capture slots are left out (they stay as
+    sent; floor_look.py look would stop on any slot not as sent)."""
+    if floor_set(sent):
+        return store
+    nam = {k: v for k, v in (store.get('nam') or {}).items() if k not in ('slots', 'set')}
+    return dict(store, nam=nam)
 
 
 def look_hash(store, sent=None):
@@ -327,17 +360,29 @@ def look_hash(store, sent=None):
     bg = store.get('backgrounds') or {}
     part = {key: bg.get(key) for key in ('assign', 'theme', 'mode')}
     if floor_set(sent):
-        part['map'] = slot_map(store)
+        part['map'] = slot_shas(store)
     return hashlib.sha256(json.dumps(part, sort_keys=True).encode()).hexdigest()[:16]
 
 
+def store_packs(store, settings=None):
+    """floor-send.json's "packs" (hx-unbound-floor #48's store input): gear, names and by, which the Floor's manifest
+    keeps; captures only as the set's name {id, version} (the tool hashes the pictures it really sent itself)."""
+    packs = {k: v for k, v in packs_now(store, settings).items() if k in ('gear', 'names', 'by')}
+    if (store.get('nam') or {}).get('set'):
+        packs['captures'] = {'id': CAPTURE_SET_ID, 'version': CAPTURE_VERSION}
+    return packs
+
+
 def write_store(library, memory, settings=None, with_models=True):
-    """Write floor-send.json (with the merged models folder for a send); its path and contents."""
-    store_path, _, _ = paths(getattr(library, 'folder', None))
+    """Write floor-send.json (with the merged models folder for a send; for a look, look_store's); its path and
+    contents."""
+    store_path, sent_path, _ = paths(getattr(library, 'folder', None))
     models = models_folder(settings)[0] if with_models else None
     store = store_contents(library, memory, settings, models)
+    if not with_models:
+        store = look_store(store, _read(sent_path))
     # (what the packs are, for the Floor tool's manifest: it keeps them on the Floor, so a reading says what is there)
-    store['packs'] = packs_now(store, settings)
+    store['packs'] = store_packs(store, settings)
     floor_store.write(store_path, store)
     return store_path, store
 
@@ -351,23 +396,26 @@ def _read(path):
 
 
 def mark_applied(store, folder=None):
-    """The look now on the Floor (floor-look.json): its hash and, once the Floor holds the capture set, the slot map."""
+    """The look now on the Floor (floor-look.json): its hash."""
     _, sent_path, look_path = paths(folder)
-    sent = _read(sent_path)
-    entry = {'look': look_hash(store, sent)}
-    if floor_set(sent):
-        entry['map'] = slot_map(store)
+    entry = {'look': look_hash(store, _read(sent_path))}
     look_path.write_text(json.dumps(entry) + '\n', encoding='utf-8')
 
 
-def missing_slots(event):
-    """The capture slots floor_look.py look could not link because their picture is not on the Floor (its "missing"
-    answer: a picture of one's own, or a Floor without the whole set), as strings; None for any other answer."""
+def missing_slots(event, store=None):
+    """The capture slots floor_look.py look could not link because their picture is not on the Floor, as strings; None
+    for any other answer. The tool's answer (hx-unbound-floor #48): {"event": "error", "code": 3, "missing_captures":
+    [a picture of the set by its id, one's own by its file name, or "slot N"], "missing_scenes": [...]}; store (the file
+    the look read) says which slots show those pictures. [] when only scenes are missing."""
     event = event if isinstance(event, dict) else {}
-    if event.get('event') != 'missing' and event.get('why') != 'missing':
+    if event.get('event') != 'error' or event.get('code') != 3:
         return None
-    slots = event.get('slots') if isinstance(event.get('slots'), list) else event.get('missing')
-    return sorted({str(s) for s in slots}, key=lambda k: int(k) if k.isdigit() else 0) if isinstance(slots, list) else []
+    names = {str(n) for n in event.get('missing_captures') or []}
+    slots = {n[len('slot '):] for n in names if n.startswith('slot ')}
+    for k, v in ((store or {}).get('nam') or {}).get('slots', {}).items():
+        if isinstance(v, dict) and (v.get('ident') in names or Path(str(v.get('picture') or '')).name in names):
+            slots.add(str(k))
+    return sorted(slots, key=lambda k: int(k) if k.isdigit() else 0)
 
 
 def note_missing(store, folder, event):
@@ -375,8 +423,18 @@ def note_missing(store, folder, event):
     Floor, and the look is not tried again at every start and close until it changes."""
     _, sent_path, look_path = paths(folder)
     entry = _read(look_path) or {}
-    entry['missing'] = {'hash': look_hash(store, _read(sent_path)), 'slots': missing_slots(event) or []}
+    entry['missing'] = {'hash': look_hash(store, _read(sent_path)), 'slots': missing_slots(event, store) or []}
     look_path.write_text(json.dumps(entry) + '\n', encoding='utf-8')
+
+
+def note_look(event, folder=None):
+    """A look went on (floor_look.py look's success line): when it rewrote the Floor's manifest (a capture slot changed),
+    the last reading keeps the new one, so the page does not wait for the next reading to know the slots are linked."""
+    if not (isinstance(event, dict) and event.get('event') == 'look' and isinstance(event.get('manifest'), dict)):
+        return
+    seen = load_seen(folder)
+    if isinstance(seen, dict) and seen.get('ok') and isinstance(seen.get('manifest'), dict):
+        save_seen(dict(seen, manifest=event['manifest']), folder)
 
 
 def unsent(sent, store, settings=None):
@@ -467,12 +525,14 @@ def apply_look(library, memory, settings=None, timeout=90):
     said = (_read(look_path) or {}).get('missing')
     if isinstance(said, dict) and said.get('hash') == look_hash(store, _read(sent_path)):
         return None                                 # (the Floor said this look needs a send: not tried again)
-    floor_store.write(store_path, store)
+    store = look_store(store, _read(sent_path))
+    floor_store.write(store_path, dict(store, packs=store_packs(store, settings)))
     event = run_tool('look', store_path, sent_path, settings=settings, timeout=timeout)
-    if missing_slots(event) is not None:
+    if missing_slots(event, store) is not None:
         note_missing(store, getattr(library, 'folder', None), event)
     elif event.get('event') == 'look':
         mark_applied(store, getattr(library, 'folder', None))
+        note_look(event, getattr(library, 'folder', None))
     return event
 
 
@@ -647,10 +707,10 @@ def editor_version():
 
 
 def packs_now(store, settings=None):
-    """The packs HX Edit would put on the Floor now (the "packs" object of floor-send.json): {gear: {base, overlay: {id,
-    variant, version, count} or None}, captures: {count, slots: {slot: sha}, map: {slot: picture id}, set: {id, version,
-    count, ids_sha} (with the full-size set here)}, scenes: {count, ids, ids_sha}, names: "real" | "helix", by}. The Floor tool (floor_look.py send, hx-unbound-floor #47) keeps gear, names and by in the Floor's
-    manifest; it hashes the captures and scenes it really sent itself."""
+    """The packs HX Edit would put on the Floor now, in the Floor's manifest's shapes (hx-unbound-floor #48): {gear: {base,
+    overlay: {id, variant, version, count} or None}, captures: {count, slots: {slot: sha of the picture it shows}, map:
+    {slot: picture id} (the set's), set: {id, version, count, ids_sha} (with the full-size set here)}, scenes: {count,
+    ids, ids_sha}, names: "real" | "helix", by}. floor-send.json carries only part of it (store_packs)."""
     from nam_catalog import gear_choice
     settings = _settings() if settings is None else settings
     real = gear_folder(settings)
@@ -658,8 +718,7 @@ def packs_now(store, settings=None):
     if real is not None:
         variant = Path(real).name if Path(real).name in ART_FILES else 'named'
         overlay = {'id': 'real-gear', 'variant': variant, 'version': ART_VERSION, 'count': sum(1 for _ in Path(real).glob('*.png'))}
-    slots = (store.get('nam') or {}).get('slots') or {}
-    captures = {str(k): _sha(v.get('picture')) for k, v in slots.items() if isinstance(v, dict) and v.get('picture')}
+    captures = slot_shas(store)
     ids = [scene['id'] for scene in floor_store.scenes()]
     kept = {'count': len(captures), 'slots': captures, 'map': slot_map(store)}
     whole = (store.get('nam') or {}).get('set') or {}
@@ -671,31 +730,40 @@ def packs_now(store, settings=None):
 
 
 def record_packs(sent):
-    """The packs this PC's last finished send put on the Floor, from floor-sent.json: its "packs" when the tool kept
-    them, else what its older fields say. A part it does not say is None (no claim either way)."""
+    """The packs this PC's last finished send (or look) put on the Floor, from floor-sent.json: its "packs" when the tool
+    kept them, else what its older fields say; the capture slots always from the record's own "captures" when it has
+    them (floor_look.py since the capture set, kept up to date by every look). A part it does not say is None (no claim
+    either way)."""
     if not isinstance(sent, dict):
         return None
-    if isinstance(sent.get('packs'), dict):
-        return sent['packs']
     gear = None
     folder = Path(str(sent.get('models_dir') or '')).name
     if folder.startswith('models-'):
         variant = folder[len('models-'):]
         gear = {'base': '3d', 'overlay': None if variant == '3d' else
                 {'id': 'real-gear', 'variant': variant if variant in ART_FILES else 'named', 'version': None, 'count': None}}
-    captures = ({'count': len(sent['nam']), 'slots': {str(k): _sha(v) for k, v in sent['nam'].items()}}
-                if isinstance(sent.get('nam'), dict) else None)
     scenes = ({'count': len(sent['scenes']), 'ids': list(sent['scenes'])}
               if isinstance(sent.get('scenes'), list) and sent['scenes'] else None)
-    return {'gear': gear, 'captures': captures, 'scenes': scenes}
+    if isinstance(sent.get('captures'), dict):
+        slots = {str(k): v.get('picture') for k, v in (sent['captures'].get('slots') or {}).items() if isinstance(v, dict)}
+        captures = {'count': len(slots), 'slots': slots, 'set': floor_set(sent)}
+    elif isinstance(sent.get('packs'), dict):
+        return sent['packs']
+    else:
+        captures = ({'count': len(sent['nam']), 'slots': {str(k): _sha(v) for k, v in sent['nam'].items()}}
+                    if isinstance(sent.get('nam'), dict) else None)
+    found = {'gear': gear, 'scenes': scenes}
+    found.update(sent['packs'] if isinstance(sent.get('packs'), dict) else {})
+    found['captures'] = captures
+    return found
 
 
-def compare(now, floor):
+def compare(now, floor, links_to=None):
     """What the Floor lacks of what HX Edit would put there: {gear: {now, floor} or None, slots: [capture slots whose
-    picture needs a send], links: [capture slots showing a picture of the set the Floor holds, not linked there yet: a
-    look, Apply now],
-    set: {floor, of, older} when the Floor lacks this PC's capture picture set, scenes: [new scene ids] (or a count when
-    the Floor keeps only their hash), unknown: [parts the Floor's side does not say]}."""
+    picture needs a send], links: [capture slots whose picture is on the Floor but not shown there yet: a look, Apply
+    now], set: {floor, of, older} when the Floor lacks this PC's capture picture set, scenes: [new scene ids] (or a count
+    when the Floor keeps only their hash), unknown: [parts the Floor's side does not say]}.
+    links_to: the short hashes of the pictures a look can link (linkable: this PC's record); None: those of the set."""
     out = {'gear': None, 'slots': [], 'links': [], 'set': None, 'scenes': [], 'unknown': []}
     floor = floor if isinstance(floor, dict) else {}
     gear = floor.get('gear')
@@ -718,14 +786,14 @@ def compare(now, floor):
         if isinstance(mine, dict) and not whole:   # (Floors sent before the set: the pictures of the slots then in use)
             out['set'] = {'floor': theirs.get('count') if isinstance(theirs, dict) else len({sha for sha in kept.values() if sha}),
                           'of': mine.get('count'), 'older': isinstance(theirs, dict)}
-        linked = now['captures'].get('map') or {} if whole else {}
-        # (with the whole set there, a slot showing a picture of the set is a look: linked, or linked by Apply now)
-        shown = captures.get('map') if isinstance(captures.get('map'), dict) else {}
-        out['links'] = sorted((k for k, ident in linked.items() if shown.get(k) != ident), key=order)
+        # (with the whole set there, a slot whose picture the Floor has is a look: linked, or linked by Apply now)
+        mapped = set(now['captures'].get('map') or {})
+        can = lambda k, sha: whole and (sha in links_to if links_to is not None else k in mapped)
         # (a slot the Floor's side has without a hash, its picture unreadable when it was sent: no claim either way)
-        blind = [k for k in now['captures']['slots'] if k in kept and not kept[k] and k not in linked]
-        out['slots'] = sorted((k for k, sha in now['captures']['slots'].items()
-                               if k not in blind and k not in linked and kept.get(k) != sha), key=order)
+        blind = [k for k in now['captures']['slots'] if k in kept and not kept[k]]
+        changed = [k for k, sha in now['captures']['slots'].items() if k not in blind and kept.get(k) != sha]
+        out['links'] = sorted((k for k in changed if can(k, now['captures']['slots'][k])), key=order)
+        out['slots'] = sorted((k for k in changed if k not in out['links']), key=order)
         if blind:
             out['unknown'].append('captures')
     else:
@@ -1030,11 +1098,8 @@ def packs_state(library, memory, settings=None, art=None, launched_at=None):
     side = floor_side(seen, sent, launched_at)
     told = _read(look_path) or {}
     floor_packs = side['packs']
-    if isinstance(floor_packs, dict) and isinstance(floor_packs.get('captures'), dict) and isinstance(told.get('map'), dict):
-        # (the slots this PC linked by its last look: the Floor's map as it is now, whatever the reading kept)
-        captures = floor_packs['captures']
-        floor_packs = dict(floor_packs, captures=dict(captures, map=dict(captures.get('map') or {}, **told['map'])))
-    diff = compare(now, floor_packs) if floor_packs is not None else None
+    # (a look links only from a record of a send with the set: a Floor read but not sent from here needs one send)
+    diff = compare(now, floor_packs, linkable(sent)) if floor_packs is not None else None
     # (without the full-size capture pictures this PC's are the small icons, which no send takes: no comparison either way)
     set_here = capture_art(settings)
     no_capture_art = bool(now['captures']['count']) and set_here is None

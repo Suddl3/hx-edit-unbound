@@ -120,12 +120,15 @@ class Window:
             floor_send.note_send(last, Path(self.args.record).parent)
         elif self.apply and floor_send.missing_slots(last) is not None:
             # (the Floor holds no picture for a slot: a picture of one's own, or a Floor sent before the whole set)
+            store = None
             try:
                 store = json.loads(Path(self.args.store).read_text(encoding='utf-8'))
                 floor_send.note_missing(store, Path(self.args.record).parent, last)
             except (OSError, ValueError):
                 pass
-            last = {'event': 'missing', 'slots': floor_send.missing_slots(last)}
+            last = {'event': 'missing', 'slots': floor_send.missing_slots(last, store)}
+        elif self.apply and last.get('event') == 'look':
+            floor_send.note_look(last, Path(self.args.record).parent)
         if last.get('event') in ('done', 'look') and not self.check:
             try:
                 store = json.loads(Path(self.args.store).read_text(encoding='utf-8'))
@@ -194,15 +197,18 @@ class Window:
         if kind == 'look':
             self.bar['value'] = 1000
             self.title.config(text='Done')
-            self.line.config(text=last.get('message', ''))
+            # (hx-unbound-floor #48: the chain icons keep their own slot table; when they loaded an older store, a restart)
+            later = ' The chain icons show the new capture pictures after a restart.'                 if last.get('icons_ram') == 'restart' and last.get('ram') != 'restart' else ''
+            self.line.config(text=last.get('message', '') + later)
             self.detail.config(text='Opening HX Edit Unbound again ...')
             self.set_buttons(('Open HX Edit Unbound', self.relaunch))
             self.root.after(2500, self.relaunch)
         elif kind == 'missing':
             slots = last.get('slots') or []
             self.title.config(text='Needs one Send to Floor')
-            self.line.config(text=(('Slot ' if len(slots) == 1 else 'Slots ') + ', '.join(slots) if slots else 'A capture slot') +
-                                  (' shows a picture' if len(slots) <= 1 else ' show pictures') + " your Floor doesn't hold yet.")
+            self.line.config(text=(('Slot ' if len(slots) == 1 else 'Slots ') + ', '.join(slots) +
+                                   (' shows a picture' if len(slots) == 1 else ' show pictures') if slots else
+                                   'This look uses a picture') + " your Floor doesn't hold yet.")
             self.detail.config(text='Apply now links pictures the Floor already has. One Send to Floor (Art packs, Update your '
                                     'Floor) puts every capture picture there; nothing else changed.')
             self.set_buttons(('Open HX Edit Unbound', self.relaunch))

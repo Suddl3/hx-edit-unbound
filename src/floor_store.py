@@ -171,8 +171,8 @@ def capture_set(folder):
 def build(slots, payloads, *, pictures=None, look=None):
     """The file's contents. look: settings.json "floorLook" (all optional): {"gearArt": folder of bigger capture
     pictures, "pictureSize", "iconSize", "modelsDir", "scenesDir", "assign", "theme"}; and from Send to Floor,
-    "captureSet": the folder of the whole capture picture set (nam.set: every one goes to the Floor; a slot then names
-    its picture by id, with its path for Floor tools from before the set)."""
+    "captureSet": the folder of the whole capture picture set (nam.set: every one goes to the Floor; a slot of the set
+    then names its picture by id only)."""
     look = look if isinstance(look, dict) else {}
     art = [folder for folder in [_folder(look.get('gearArt'))] if folder]
     size = look.get('pictureSize', PICTURE_SIZE)
@@ -194,9 +194,13 @@ def build(slots, payloads, *, pictures=None, look=None):
         store['backgrounds'] = {'scenes_dir': str(scenes), 'assign': chosen or assignment(DEFAULT_ASSIGN, known)}
         if isinstance(look.get('theme'), dict):
             store['backgrounds']['theme'] = look['theme']
-    store['nam'] = {'preset_ids': list(NAM_PRESET_IDS),
-                    'slots': {str(slot): value for slot, value in slot_pictures(slots, payloads, pictures, art).items()}}
     whole = capture_set(look.get('captureSet')) if look.get('captureSet') else {}
+    # A slot names a picture of the set by its id alone (the Floor takes the set's own file); a picture of one's own,
+    # or any picture when this PC has no set, goes by its files. The Floor tool takes one or the other, never both.
+    store['nam'] = {'preset_ids': list(NAM_PRESET_IDS),
+                    'slots': {str(slot): {'ident': value['ident']} if value.get('ident') in whole
+                              else {'picture': value['picture'], 'icon': value['icon']}
+                              for slot, value in slot_pictures(slots, payloads, pictures, art).items()}}
     if whole:
         store['nam']['set'] = whole
     store['icons'] = {'size': icon}
