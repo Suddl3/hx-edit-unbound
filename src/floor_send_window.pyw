@@ -206,12 +206,12 @@ class Window:
             self.root.after(2500, self.relaunch)
         elif kind == 'missing':
             slots = last.get('slots') or []
-            self.title.config(text='Needs one Send to Floor')
+            self.title.config(text='Needs Update your Floor')
             self.line.config(text=(('Slot ' if len(slots) == 1 else 'Slots ') + ', '.join(slots) +
                                    (' shows a picture' if len(slots) == 1 else ' show pictures') if slots else
                                    'This look uses a picture') + " your Floor doesn't hold yet.")
-            self.detail.config(text='Apply now links pictures the Floor already has. One Send to Floor (Art packs, Update your '
-                                    'Floor) puts every capture picture there; nothing else changed.')
+            self.detail.config(text='Apply now links pictures the Floor already has. Update your Floor (in Art packs) puts '
+                                    'every capture picture there; nothing else changed.')
             self.set_buttons(('Open HX Edit Unbound', self.relaunch))
         elif kind == 'done':
             self.bar['value'] = 1000

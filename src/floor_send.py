@@ -1155,12 +1155,15 @@ def packs_state(library, memory, settings=None, art=None, launched_at=None):
         mine['needs_send'] = said
     if no_capture_art and known and mine['state'] == 'unknown':
         mine['why'] = 'no-art'
+    set_cell = floor_cell(set_floor is not None and set_floor['state'] == 'on', unknown=set_floor is None,
+                          **{k: v for k, v in (set_floor or {}).items() if k != 'state'})
+    if mine.get('needs_send') and set_cell['state'] == 'on':
+        # (the Floor itself said a capture picture of this look is not on it: then it does not hold the whole set, whatever
+        # its manifest says, and how many it does hold is not known here: said so, never "108 on the Floor")
+        set_cell = dict(set_cell, state='not-on', have=None, of=ours['count'], older=False)
     # (group "captures": the packs for NAM captures; more of them later, e.g. real-name packs by brand, are rows of it)
     rows.append({'id': 'capture-set', 'kind': 'set', 'group': 'captures', 'in_use': bool(now['captures']['count']),
-                 'count': ours['count'], 'pc': _capture_cell(set_here, art),
-                 'floor': floor_cell(set_floor is not None and set_floor['state'] == 'on', unknown=set_floor is None,
-                                     **{k: v for k, v in (set_floor or {}).items() if k != 'state'}),
-                 'mine': mine})
+                 'count': ours['count'], 'pc': _capture_cell(set_here, art), 'floor': set_cell, 'mine': mine})
     new = (diff or {}).get('scenes') or []
     rows.append({'id': 'scenes', 'kind': 'scenes', 'group': 'backgrounds', 'in_use': True, 'pc': {'state': 'built-in', 'count': now['scenes']['count']},
                  'floor': dict(floor_cell(not new, unknown='scenes' in ((diff or {}).get('unknown') or [])),
@@ -1218,7 +1221,7 @@ def packs_state(library, memory, settings=None, art=None, launched_at=None):
     elif key == 'partial':
         chip = {'key': 'stopped', 'tone': 'wait'}
     elif key == 'needs-send':
-        chip = {'key': 'needs-send', 'tone': 'off', 'slots': said}
+        chip = {'key': 'needs-send', 'tone': 'wait', 'slots': said}
     elif (pending or key == 'links') and not new:
         chip = {'key': 'look', 'tone': 'wait', 'first': first_look(sent_path, look_path)}
     elif key in ('need-download', 'need-captures', 'unknown', 'no-store', 'floor-ahead', 'gear-behind', 'set-missing', 'pictures-behind'):
@@ -1418,7 +1421,7 @@ class FloorActions:
             words, busy = art['error'], False
         else:
             what = self.art_words()
-            words, busy = f'{what[0].upper()}{what[1:]} ready ({art.get("count")} pictures). Send to Floor puts them on the Floor.', False
+            words, busy = f'{what[0].upper()}{what[1:]} ready ({art.get("count")} pictures). Update your Floor puts them on the Floor.', False
         self.say(words, busy)
         return words
 

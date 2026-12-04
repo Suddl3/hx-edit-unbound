@@ -406,8 +406,10 @@ class PacksStateTests(unittest.TestCase):
             self.assertIsNone(floor_send.apply_look(self.library, FakeMemory(), self.named))   # (not tried again)
         self.assertEqual(tool.call_count, 1)
         self.assertEqual((state['headline']['key'], state['headline']['slots']), ('needs-send', ['29']))
-        self.assertEqual(state['chip'], {'key': 'needs-send', 'tone': 'off', 'slots': ['29']})
+        self.assertEqual(state['chip'], {'key': 'needs-send', 'tone': 'wait', 'slots': ['29']})
         self.assertEqual(self.mine(state)['needs_send'], ['29'])
+        # (the Floor said so: it does not hold the whole set, whatever its manifest says, and how much it holds isn't known)
+        self.assertEqual(self.row(state, 'capture-set')['floor'], {'state': 'not-on', 'stale': False, 'count': 108, 'have': None, 'of': 108, 'older': False})
 
     def test_a_record_from_before_the_set_keeps_slots_out_of_the_look(self):
         one, two = self.set_store({21: 'small_blackface_combo'}), self.set_store({21: 'small_blackface_combo', 29: 'tweed_combo'})
@@ -681,7 +683,7 @@ class SeenTests(unittest.TestCase):
         self.assertIn('if closing and floor_send.HANDED_OVER:\n            return', apply)
         window = (ROOT / 'floor_send_window.pyw').read_text(encoding='utf-8')
         for piece in ("'--check'", 'floor_send.status_command(', 'floor_send.keep_reading(', 'floor_send.note_send(',
-                      'floor_send.missing_slots(last)', 'floor_send.note_missing(store', "kind == 'missing'", 'Needs one Send to Floor'):
+                      'floor_send.missing_slots(last)', 'floor_send.note_missing(store', "kind == 'missing'", 'Needs Update your Floor'):
             self.assertIn(piece, window)
 
 
@@ -1039,7 +1041,7 @@ class CaptureArtTests(unittest.TestCase):
             self.assertTrue(done.wait(5))
         self.assertEqual(download.call_count, 1)
         self.assertEqual(said[0], 'Downloading Gear art for captures (36 MB) …')
-        self.assertEqual(actions.art_event(posted[-1]), 'Gear art for captures ready (108 pictures). Send to Floor puts them on the Floor.')
+        self.assertEqual(actions.art_event(posted[-1]), 'Gear art for captures ready (108 pictures). Update your Floor puts them on the Floor.')
         self.assertEqual(focus_view.checked_floor_ask({'do': 'artGet', 'variant': 'captures'}), ('artGet', 'captures'))
 
 
@@ -1252,7 +1254,7 @@ const chip = P.FloorChip((d, more) => asked.push(more ? [d, more] : [d]), {openP
         found = self.draw(self.state('pictures-behind', dict(self.BEHIND, why='pictures-behind', slots=slots), rows=rows,
                                      headline={'slots': slots, 'scenes': 0}))
         self.assertIn('Your Floor has older capture pictures. All 9 capture slots show a different picture than this PC’s.', found['text'])
-        self.assertIn('On your Floor 108 on the Floor · 9 captures changed', found['text'])
+        self.assertIn('On your Floor 108 on the Floor 9 captures changed', found['text'])
         self.assertEqual(found['buttons'].count('Update your Floor'), 2)    # (the sentence's, and the row's)
         found = self.draw(self.state('pictures-behind', dict(self.BEHIND, why='pictures-behind', slots=slots[:8]), rows=rows,
                                      headline={'slots': slots[:8], 'scenes': 2}))
@@ -1286,7 +1288,7 @@ const chip = P.FloorChip((d, more) => asked.push(more ? [d, more] : [d]), {openP
                       'new capture only ever needs Apply now, in seconds. All 9 capture slots get the new pictures with it.', found['text'])
         self.assertIn('Update your Floor once', found['buttons'])
         self.assertIn('Gear art for captures 108 amps, cabs and pedals to give your NAM captures On this PC Installed', found['text'])
-        self.assertIn('17 of 108 · Update your Floor once to add the rest', found['text'])
+        self.assertIn('17 of 108 on the Floor · Update your Floor once to add the rest', found['text'])
         self.assertEqual(found['buttons'].count('Update your Floor'), 1)     # (the row's: the sentence's says "once")
         self.assertIn('Floor is behind · the other 91 capture pictures', found['chip'])
         # a capture whose picture the Floor holds: a look
@@ -1295,7 +1297,7 @@ const chip = P.FloorChip((d, more) => asked.push(more ? [d, more] : [d]), {openP
                                      {'state': 'not-on', 'stale': False, 'slots': [], 'links': ['29'], 'linked': True}))
         found = self.draw(state)
         self.assertIn('Slot 29’s capture isn’t linked on your Floor yet. Its picture is on the Floor already. Apply now links it in a few seconds.', found['text'])
-        self.assertIn('108 on the Floor · 8 of your 9 captures linked · slot 29 not linked yet', found['text'])
+        self.assertIn('108 on the Floor · 8 of your 9 captures linked slot 29 not linked yet', found['text'])
         self.assertEqual(found['buttons'].count('Apply now'), 2)       # (the sentence's, and the row's)
         self.assertIn('Look changed', found['chip'])
         found = self.draw(state, "find(packs.el, 'Apply now').onclick();")
@@ -1309,12 +1311,13 @@ const chip = P.FloorChip((d, more) => asked.push(more ? [d, more] : [d]), {openP
                                                {'state': 'on', 'stale': False, 'slots': [], 'links': [], 'linked': True})))
         self.assertIn('On your Floor 108 on the Floor · all 9 of your captures linked', found['text'])
         # the Floor said a picture is not there: once, calmly
-        found = self.draw(self.state('needs-send', {'key': 'needs-send', 'tone': 'off', 'slots': ['7']}, headline={'slots': ['7']},
+        found = self.draw(self.state('needs-send', {'key': 'needs-send', 'tone': 'wait', 'slots': ['7']}, headline={'slots': ['7']},
                                      rows=rows({'state': 'on', 'stale': False, 'count': 108},
                                                {'state': 'not-on', 'stale': False, 'slots': [], 'links': [], 'needs_send': ['7']})))
         self.assertIn('Slot 7’s picture isn’t on your Floor. Apply now can only link pictures your Floor holds.', found['text'])
-        self.assertIn('108 on the Floor · 8 of your 9 captures linked · slot 7 needs Send to Floor', found['text'])
-        self.assertEqual(found['chip'], 'Slot 7 needs Send to Floor Art packs')
+        self.assertIn('On your Floor Not all 108 on the Floor · 8 of your 9 captures linked slot 7’s picture not on the Floor yet Update your Floor', found['text'])
+        self.assertNotIn('Send to Floor', found['text'] + found['chip'])      # (one name for it: Update your Floor)
+        self.assertEqual(found['chip'], 'Slot 7’s picture not on the Floor yet Art packs')
         self.assertFalse(found['dot'])
         view = run_js_source(self.source(), "P.packsView(" + json.dumps(self.state('needs-send', None, headline={'slots': ['7']})) + ", {}).card")
         self.assertTrue(view['calm'])

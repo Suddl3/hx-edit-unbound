@@ -49,11 +49,12 @@
   .apk .ap-th.ap-cap { background: linear-gradient(#1d2230, #0e1014); } .apk .ap-th.ap-cap i { background: #7b8496; height: 19px; width: 19px; } .apk .ap-th.ap-cap i + i { background: #a98b5a; }
   .apk .ap-th.ap-scn { background: linear-gradient(#f0603a 0%, #7d2a55 55%, #140a18 100%); }
   .apk .ap-tag { font-size: 10px; letter-spacing: .05em; text-transform: uppercase; padding: 0 6px; border-radius: 4px; border: 1px solid rgb(var(--ap-u) / .6); color: #d7b6f2; margin-left: 8px; vertical-align: 1px; white-space: nowrap; }
-  .apk .ap-st { display: inline-flex; align-items: baseline; gap: 7px; min-width: 0; }
-  .apk .ap-st::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--ap-faint); flex: none; align-self: center; }
+  .apk .ap-st { display: inline-block; min-width: 0; line-height: 1.45; padding-left: 14px; text-indent: -14px; }
+  .apk .ap-st::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 7px; vertical-align: 1px; box-sizing: border-box; border-radius: 50%; background: var(--ap-faint); }
   .apk .ap-st.ok::before { background: var(--ap-ok); } .apk .ap-st.wait::before { background: var(--ap-wait); }
   .apk .ap-st.none::before { background: none; border: 1px solid var(--ap-faint); } .apk .ap-st.none, .apk .ap-st.off { color: var(--ap-dim); }
-  .apk .ap-st > span { white-space: nowrap; } .apk .ap-st small { color: var(--ap-dim); font-size: 12px; } .apk .ap-st .ap-warn { color: var(--ap-wait); white-space: nowrap; }
+  .apk .ap-st > span { white-space: nowrap; margin-right: 7px; } .apk .ap-st small { color: var(--ap-dim); font-size: 12px; }
+  .apk .ap-st .ap-warn { color: var(--ap-wait); display: block; text-indent: 0; }
   .apk .ap-grp { border-top: 1px solid var(--ap-line); padding: 9px 14px 3px; color: var(--ap-faint); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; }
   .apk .ap-grp + .ap-row { border-top: 0; }
   .apk .ap-sp { flex: 1; }
@@ -326,24 +327,28 @@
   }
 
   // This PC's NAM captures, after a capture pack's own words in its Floor cell: how many are linked, and what is left
-  // (amber, with its button). {small, warn, action} or null.
+  // (amber, on a line of its own, with its button). {small, warn, action} or null.
   function mineWords(m, o) {
     const n = (m && m.count) || 0;
     if (!n || !m.state || m.state === 'partial') return null;
     if (m.state === 'unknown') return m.why === 'no-art' ? {small: ' · can’t compare your captures here'} : null;
     const which = sl => sl.length === 1 ? 'slot ' + sl[0] : plural(sl.length, 'capture');
+    const pictures = sl => sl.length === 1 ? 'slot ' + sl[0] + '’s picture' : plural(sl.length, 'capture') + '’ pictures';
     const linked = k => k === n ? (n === 1 ? ' · your capture linked' : ' · all ' + n + ' of your captures linked')
                                 : k > 0 ? ' · ' + k + ' of your ' + plural(n, 'capture') + ' linked' : '';
     const update = {do: 'confirm', label: 'Update your Floor', disabled: !o.canSend || !o.capReady};
     const needs = m.needs_send || [], slots = m.slots || [], links = m.links || [];
-    if (needs.length) return {small: linked(n - needs.length) + ' · ' + which(needs) + ' needs Send to Floor', action: Object.assign({ghost: true}, update)};
-    if (slots.length) return {small: linked(n - slots.length - links.length), warn: ' · ' + which(slots) + ' changed', action: update};
-    if (links.length) return {small: linked(n - links.length), warn: ' · ' + which(links) + ' not linked yet', action: {do: 'applyAsk', label: 'Apply now', disabled: !o.canSend}};
+    if (needs.length) return {small: linked(n - needs.length), warn: pictures(needs) + ' not on the Floor yet', action: update};
+    if (slots.length) return {small: linked(n - slots.length - links.length), warn: which(slots) + ' changed', action: update};
+    if (links.length) return {small: linked(n - links.length), warn: which(links) + ' not linked yet', action: {do: 'applyAsk', label: 'Apply now', disabled: !o.canSend}};
     return {small: linked(n)};
   }
 
   function floorCell(r, f, o) {
-    const c = r.floor || {}, grey = c.stale ? 'off' : null;
+    let c = r.floor || {};
+    const grey = c.stale ? 'off' : null;
+    // (a capture's picture the Floor said it lacks: the set is not all there, whatever was read; how much is, not known)
+    if (r.kind === 'set' && c.state === 'on' && ((r.mine || {}).needs_send || []).length) c = Object.assign({}, c, {state: 'not-on', have: null, of: r.count || c.count});
     o = o || {};
     switch (c.state) {
       case 'on':
@@ -355,7 +360,13 @@
         if (r.id === '3d') return {tone: grey || 'ok', text: 'On the Floor', small: c.showing ? ' · showing now' : ' · fills in the gaps'};
         return {tone: grey || 'ok', text: 'On the Floor', small: (c.count ? ' · ' + c.count + ' pictures' : '') + ' · showing now'};
       case 'not-on':
-        if (r.kind === 'set' && c.of) return {tone: grey || 'wait', text: (c.have || 0) + ' of ' + c.of,
+        if (r.kind === 'set' && c.of && c.have === null) {
+          // (the Floor said a picture is not on it: it lacks part of the set, how much is not known here)
+          const m = mineWords(r.mine, o) || {};
+          return {tone: grey || 'wait', text: 'Not all ' + c.of + ' on the Floor', small: m.small, warn: m.warn,
+                  action: m.action || {do: 'confirm', label: 'Update your Floor', disabled: !o.canSend || !o.capReady}};
+        }
+        if (r.kind === 'set' && c.of) return {tone: grey || 'wait', text: (c.have || 0) + ' of ' + c.of + ' on the Floor',
                                               small: c.older ? ' · an older set · Update your Floor once' : ' · Update your Floor once to add the rest',
                                               action: {do: 'confirm', label: 'Update your Floor', disabled: !o.canSend || !o.capReady}};
         if (r.id === 'scenes' && c.new) return {tone: grey || 'wait', text: plural(c.new, 'new scene'), small: ' · not on the Floor yet'};
@@ -413,7 +424,7 @@
         : {tone: 'wait', lead: 'Look changed', rest: ' · goes to the Floor when you close', actions: [{do: 'applyAsk', label: 'Apply now', disabled: !(s && s.can_send)}]};
       case 'behind': return {tone: 'wait', lead: 'Floor is behind', rest: ' · ' + what(), actions: [{do: 'packs', label: 'Art packs'}]};
       case 'stopped': return {tone: 'wait', lead: 'Send stopped', rest: '', actions: [{do: 'packs', label: 'Resume'}]};
-      case 'needs-send': return {tone: 'off', lead: '', rest: ((c.slots || []).length ? slotWords(c.slots) : 'A capture picture') + ' needs Send to Floor', actions: [{do: 'packs', label: 'Art packs', ghost: true}]};
+      case 'needs-send': return {tone: 'wait', lead: '', rest: ((c.slots || []).length ? (c.slots.length === 1 ? 'Slot ' + c.slots[0] + '’s picture' : plural(c.slots.length, 'capture') + '’ pictures') : 'A capture picture') + ' not on the Floor yet', actions: [{do: 'packs', label: 'Art packs', ghost: true}]};
       case 'not-connected': return {tone: 'off', lead: '', rest: 'Floor not connected'};
       case 'unsupported': return {tone: 'off', lead: '', rest: 'Floor firmware without Art packs'};
       case 'never-read': return {tone: 'off', lead: '', rest: 'Floor not read yet'};
