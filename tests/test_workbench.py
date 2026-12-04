@@ -1051,9 +1051,9 @@ class SplitMoveTests(unittest.TestCase):
         body = page[page.index('const DRAWERS = {'):page.index('// ---- everything together')]
         # onto an empty place: a block with it (checked_add with a slot; an IR with the IR block's model); onto a
         # block of the drawer's kind: its capture or its IR
-        self.assertIn("add: (place, c) => chainAsk('add', {...place, slot: c.slot}),", body)
+        self.assertIn("add: (place, c) => { const v = captureVersion(c); chainAsk('add', {...place, slot: v.slot, engine: v.engine}); },", body)   # (the capture's default version since 2026-12-04: test_leftovers_capture_version)
         self.assertIn("add: (place, i) => chainAsk('add', {...place, symbol: IR_BLOCK, slot: i.slot}),", body)
-        self.assertIn("swap: (block, c) => ask('capture', {dsp: block.dsp, id: block.id, slot: c.slot}),", body)
+        self.assertIn("swap: (block, c) => { const v = captureVersion(c); ask('capture', {dsp: block.dsp, id: block.id, slot: v.slot, engine: v.engine}); },", body)
         self.assertIn("swap: (block, i) => ask('ir', {dsp: block.dsp, id: block.id, slot: i.slot}),", body)
         self.assertIn("under.closest('.tile.' + kind.tile)", body)                 # only blocks of its kind take a swap
         self.assertIn('fitsOn(engine, Number(target.dataset.dsp))', body)          # a path without room is greyed

@@ -648,7 +648,10 @@ function installFocusView(options, parts) {
     try { fresh = targetBinding.peekModel(editor, block.dsp, block.id); } catch (_) { fresh = null; }
     const model = fresh && typeof fresh.model === 'string' ? fresh.model : block.model;
     const isNam = namEngines.includes(model);
-    const next = command.action === 'capture' ? (isNam ? model : namEngines[0]) : command.symbol;
+    // (a capture: the NAM block its version plays in when the page names one, command.engine, focus_view.checked_capture;
+    // else the block's own NAM engine, or NAM A2 Lite for another block)
+    const engine = command.action === 'capture' && namEngines.includes(command.engine) ? command.engine : null;
+    const next = command.action === 'capture' ? (engine || (isNam ? model : namEngines[0])) : command.symbol;
     if (next === model && (command.action !== 'capture' || (fresh && fresh.index === command.slot))) {
       send({type: 'toneTrace', reason: 'focus-view', stage: 'swap-same', action: command.action, to: next});
       return;
@@ -730,7 +733,7 @@ function installFocusView(options, parts) {
     if (command.action === 'add') {
       if (occupied(command.dsp, command.lane, command.place)) { send({type: 'dspNotice', text: 'That place is no longer empty.'}); return; }
       // (a slot alone: a capture, on NAM's engine; a slot with an IR model: an IR block with that IR)
-      const next = command.slot && !command.symbol ? namEngines[0] : command.symbol;
+      const next = command.slot && !command.symbol ? (namEngines.includes(command.engine) ? command.engine : namEngines[0]) : command.symbol;
       const full = focusRoom(typeof dspLoadsNow === 'undefined' ? null : dspLoadsNow[command.dsp], costsNow(), null,
                              command.slot && !command.symbol ? focusCostKey(next, command.slot, onFloor) : next, command.dsp);
       if (full) { send({type: 'dspNotice', text: full}); send({type: 'toneTrace', reason: 'focus-view', stage: 'add-no-room'}); return; }
@@ -1385,18 +1388,20 @@ function installFocusView(options, parts) {
         queued = false; ask();
       } else if (on && [0, 1].includes(value.dsp) && typeof value.id === 'string' && chainBlock.test(value.id) && writes.length < 32 &&
                  ((value.action === 'model' && typeof value.symbol === 'string' && modelSymbol.test(value.symbol) && !namEngines.includes(value.symbol)) ||
-                  (value.action === 'capture' && Number.isInteger(value.slot) && value.slot >= 1 && value.slot <= 127))) {
-        writes.push({action: value.action, dsp: value.dsp, id: value.id, symbol: value.symbol, slot: value.slot});
+                  (value.action === 'capture' && Number.isInteger(value.slot) && value.slot >= 1 && value.slot <= 127 &&
+                   (value.engine === undefined || namEngines.includes(value.engine))))) {
+        writes.push({action: value.action, dsp: value.dsp, id: value.id, symbol: value.symbol, slot: value.slot, engine: value.engine});
         queued = false; ask();
       } else if (on && [0, 1].includes(value.dsp) && writes.length < 32 && (
                  (value.action === 'add' && [0, 1].includes(value.lane) && Number.isInteger(value.place) && value.place >= 0 && value.place <= 7 &&
                   ((typeof value.symbol === 'string' && modelSymbol.test(value.symbol) && !namEngines.includes(value.symbol) && value.slot === undefined) ||
-                   ((value.symbol === undefined || (typeof value.symbol === 'string' && FOCUS_IR_MODEL.test(value.symbol))) && Number.isInteger(value.slot) && value.slot >= 1 && value.slot <= 127))) ||
+                   ((value.symbol === undefined || (typeof value.symbol === 'string' && FOCUS_IR_MODEL.test(value.symbol))) && Number.isInteger(value.slot) && value.slot >= 1 && value.slot <= 127 &&
+                    (value.engine === undefined || (value.symbol === undefined && namEngines.includes(value.engine)))))) ||
                  (value.action === 'remove' && typeof value.id === 'string' && chainBlock.test(value.id)) ||
                  (value.action === 'move' && typeof value.id === 'string' && chainBlock.test(value.id) && [0, 1].includes(value.lane) &&
                   Number.isInteger(value.place) && value.place >= 0 && value.place <= 7 && (value.to === undefined || [0, 1].includes(value.to))))) {
         writes.push({action: value.action, dsp: value.dsp, id: value.id, lane: value.lane, place: value.place, symbol: value.symbol, slot: value.slot,
-                     to: value.action === 'move' ? value.to : undefined});
+                     engine: value.action === 'add' ? value.engine : undefined, to: value.action === 'move' ? value.to : undefined});
         queued = false; ask();
       } else if (on && value.action === 'moveSplit' && [0, 1].includes(value.dsp) && ['split', 'join'].includes(value.id) &&
                  Number.isInteger(value.place) && value.place >= 0 && value.place <= 8 && writes.length < 32) {

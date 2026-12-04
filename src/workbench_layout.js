@@ -166,7 +166,7 @@ function workbenchPending(blocks, pending, namEngine) {
   }
   if (pending.action === 'add') {
     // (a slot alone: a capture, on NAM's engine; a slot with a model: an IR block with that IR, as focus_view.js adds)
-    const model = pending.slot && !pending.symbol ? namEngine : pending.symbol;
+    const model = pending.slot && !pending.symbol ? (typeof pending.engine === 'string' ? pending.engine : namEngine) : pending.symbol;
     const there = all.find(at);
     if (workbenchAdded(all, pending, namEngine)) return {blocks: all, settled: true};
     const shown = {dsp: pending.dsp, id: there ? there.id : 'pending', model, position: pending.place, path: pending.lane, enabled: true,
@@ -181,7 +181,7 @@ function workbenchPending(blocks, pending, namEngine) {
 // with that slot; an IR: the IR block with that IR), else null. The add is asked only on an empty place.
 function workbenchAdded(blocks, add, namEngine) {
   if (!add) return null;
-  const model = add.slot && !add.symbol ? namEngine : add.symbol;
+  const model = add.slot && !add.symbol ? (typeof add.engine === 'string' ? add.engine : namEngine) : add.symbol;   // (engine: a capture's version)
   return (Array.isArray(blocks) ? blocks : []).find(b => b && b.dsp === add.dsp && /^block\d{1,2}$/.test(b.id) && b.position === add.place &&
     b.path === add.lane && b.model === model && (!add.slot || b.slot === add.slot)) || null;
 }
@@ -191,7 +191,7 @@ function workbenchAdded(blocks, add, namEngine) {
 const WORKBENCH_ADD_SELECT_MS = 6000;
 const workbenchPresetKey = state => state && state.preset ? state.preset.setlist + ':' + state.preset.number : '';
 function workbenchAddFollow(add, state, now) {
-  return {dsp: add.dsp, lane: add.lane, place: add.place, symbol: add.symbol, slot: add.slot,
+  return {dsp: add.dsp, lane: add.lane, place: add.place, symbol: add.symbol, slot: add.slot, engine: add.engine,
           was: state && state.selected ? {dsp: state.selected.dsp, id: state.selected.id} : null,
           preset: workbenchPresetKey(state), until: now + WORKBENCH_ADD_SELECT_MS};
 }
@@ -694,8 +694,28 @@ function workbenchFirmwareNote(options, dismissed) {
   return text && text !== dismissed ? text : '';
 }
 
+// The version of a capture the Captures drawer's drag and the block picker put on the chain (leftovers 2026-12-04):
+// its default version, as Load and Use on Floor choose it (tone_preview: library.default_version where the Floor plays
+// it), when that version is on the Floor now (versions: state.versionCaptures, verified slots) and this HX Edit has its
+// block (models: catalog.models); else the original, on NAM A2 Lite. capture: a row of state.captures {slot, id};
+// rows: the library's rows (lib.rows, with defaultVersion). {slot, engine, version, missing}: engine, the NAM block's
+// model to play it in (an original in a NAM Pedal or Lite block is silent, and the other way round); missing, the
+// default version's key when it is not on the Floor yet (the original is used, and the page says so).
+const WORKBENCH_VERSION_ENGINES = {original: 'HD2_AmpNAMLite', pedal: 'HD2_AmpNAMPedal', light16: 'HD2_AmpNAMLite16', light14: 'HD2_AmpNAMLite14'};
+function workbenchCaptureVersion(capture, rows, versions, models) {
+  const original = {slot: capture && capture.slot, engine: WORKBENCH_VERSION_ENGINES.original, version: 'original', missing: null};
+  const id = capture && typeof capture.id === 'string' ? capture.id : null;
+  const row = id && Array.isArray(rows) ? rows.find(r => r && r.id === id) : null;
+  const key = row && typeof row.defaultVersion === 'string' ? row.defaultVersion : 'original';
+  const engine = key !== 'original' && Object.hasOwn(WORKBENCH_VERSION_ENGINES, key) ? WORKBENCH_VERSION_ENGINES[key] : null;
+  if (!engine || !models || typeof models !== 'object' || !models[engine]) return original;   // (as Load: the Floor cannot play it)
+  const held = (Array.isArray(versions) ? versions : []).filter(v => v && v.id === id && v.version === key &&
+    Number.isInteger(v.slot) && v.slot >= 1 && v.slot <= 127).map(v => v.slot).sort((a, b) => a - b);
+  return held.length ? {slot: held[0], engine, version: key, missing: null} : {...original, missing: key};
+}
+
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { workbenchSceneSettled, WORKBENCH_SCENE_SETTLE_MS, workbenchSwitchSide, workbenchSecondClick, WORKBENCH_DOUBLE_MS, workbenchName, workbenchShape, workbenchPaths, workbenchPending, workbenchRedo, workbenchOwnSteps, workbenchUndoRedo, workbenchSwapRepeat, WORKBENCH_SWAP_REPEAT_MS, workbenchPicked, workbenchPick, WORKBENCH_PICK_HOLD_MS, workbenchSplitNote, workbenchMixNote, workbenchNodeGaps,
+  module.exports = { workbenchCaptureVersion, WORKBENCH_VERSION_ENGINES, workbenchSceneSettled, WORKBENCH_SCENE_SETTLE_MS, workbenchSwitchSide, workbenchSecondClick, WORKBENCH_DOUBLE_MS, workbenchName, workbenchShape, workbenchPaths, workbenchPending, workbenchRedo, workbenchOwnSteps, workbenchUndoRedo, workbenchSwapRepeat, WORKBENCH_SWAP_REPEAT_MS, workbenchPicked, workbenchPick, WORKBENCH_PICK_HOLD_MS, workbenchSplitNote, workbenchMixNote, workbenchNodeGaps,
                      WORKBENCH_NOTE_GAP, WORKBENCH_NOTE_LEAST, workbenchNoteRoom, WORKBENCH_SIZES,
                      workbenchAdded, WORKBENCH_ADD_SELECT_MS, workbenchPresetKey, workbenchAddFollow, workbenchAddSelect, workbenchView, workbenchRailOn, workbenchUnsaved,
                      WORKBENCH_LAYOUTS, workbenchLayoutOf, workbenchSizes, WORKBENCH_SIDE_FIRST, workbenchSwitch, workbenchPlaces, WORKBENCH_NAME_LIMITS, workbenchNameTyped, workbenchNameDone,

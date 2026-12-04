@@ -2253,11 +2253,20 @@ function pickModel(block, symbol) {
     ask('model', {dsp: block.dsp, id: block.id, symbol});
   }
 }
+// A capture goes on the chain as its default version, as Load and Use on Floor put it (workbenchCaptureVersion): that
+// version's slot and NAM block. A default version not on the Floor yet: the original, said so.
+function captureVersion(c) {
+  const v = workbenchCaptureVersion(c, lib && lib.rows, state && state.versionCaptures, catalog && catalog.models);
+  if (v.missing) toast('The ' + ((VERSION_INFO[v.missing] || {}).name || v.missing) + ' version of ' + (c.name || 'this capture') +
+                       ' is not on the Floor yet, so the original is used. Load on Floor in the NAM library puts it there.');
+  return v;
+}
 function pickCapture(block, c) {
-  if (block.isPlace) { startAdding(c.name, captureUrls(c)); chainAsk('add', {dsp: block.dsp, lane: block.lane, place: block.place, slot: c.slot}); drawPanel(); }
-  else if (!(isNam(block) && block.slot === c.slot) && !workbenchSwapRepeat(swapAsked, block, {slot: c.slot}, Date.now())) {
-    swapAsked = {dsp: block.dsp, id: block.id, slot: c.slot, at: Date.now()};
-    ask('capture', {dsp: block.dsp, id: block.id, slot: c.slot});
+  const v = captureVersion(c);
+  if (block.isPlace) { startAdding(c.name, captureUrls(c)); chainAsk('add', {dsp: block.dsp, lane: block.lane, place: block.place, slot: v.slot, engine: v.engine}); drawPanel(); }
+  else if (!(isNam(block) && block.slot === v.slot && block.model === v.engine) && !workbenchSwapRepeat(swapAsked, block, {slot: v.slot}, Date.now())) {
+    swapAsked = {dsp: block.dsp, id: block.id, slot: v.slot, at: Date.now()};
+    ask('capture', {dsp: block.dsp, id: block.id, slot: v.slot, engine: v.engine});
   }
 }
 // After a model or a capture is clicked for a "+", the place stays the new block's (a quiet "Adding ..." card) until
@@ -3254,8 +3263,8 @@ const DRAWERS = {
     empty: 'No captures on the Floor yet. Add some with the NAM library (in the rail).', none: 'No capture matches.',
     items: () => state.captures || [], model: () => catalog.nam[0], fits: block => isNam(block),
     words: c => [c.name || 'IR slot ' + c.slot, namKind(c)], picture: c => image(captureUrls(c), '', true, true), kinds: true,
-    swap: (block, c) => ask('capture', {dsp: block.dsp, id: block.id, slot: c.slot}),
-    add: (place, c) => chainAsk('add', {...place, slot: c.slot}),
+    swap: (block, c) => { const v = captureVersion(c); ask('capture', {dsp: block.dsp, id: block.id, slot: v.slot, engine: v.engine}); },
+    add: (place, c) => { const v = captureVersion(c); chainAsk('add', {...place, slot: v.slot, engine: v.engine}); },
     select: 'Select a NAM block first, or drag the capture onto the chain.',
   },
   irs: {
