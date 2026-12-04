@@ -51,6 +51,7 @@ CAPTURE_FILE = ('nam-gear-art.zip', 'ff98e347b425d9f2791d4523fbcd7e7815e251827c5
 CAPTURE_DIR = DATA / 'art' / 'nam-gear-art' / 'full'
 CAPTURE_SETUP = ROOT / 'art' / 'nam-gear-art' / 'full'
 FULL_SIZE = 480                    # (px: the small sets are 256 and 128; the full ones 497 and up)
+CAPTURE_SET_ID, CAPTURE_VERSION = 'nam-gear-art', CAPTURE_TAG       # (packs.captures {id, version}: the Floor keeps them)
 
 
 class SendError(Exception):
@@ -286,7 +287,7 @@ def store_contents(library, memory, settings=None, models=None):
     look = dict(settings.get('floorLook') or {})
     art = capture_art(settings)
     if art is not None:
-        look['gearArt'] = str(art)
+        look['gearArt'] = look['captureSet'] = str(art)        # (the whole set goes with a send: nam.set)
     else:
         look.pop('gearArt', None)
     if models:
@@ -306,27 +307,134 @@ def store_contents(library, memory, settings=None, models=None):
     return store
 
 
-def look_hash(store):
-    """What a look change changes (the assignment, theme, mode and stored presets): equal hashes = nothing to apply."""
+def slot_map(store):
+    """{slot: picture id} for the capture slots whose picture is one of the capture picture set (not one's own)."""
+    slots = (store.get('nam') or {}).get('slots') or {}
+    return {str(k): v['ident'] for k, v in slots.items() if isinstance(v, dict) and isinstance(v.get('ident'), str)}
+
+
+def slot_shas(store):
+    """{slot: the short hash of the picture it shows}: a picture of the set by its file in nam.set, one's own by its own
+    file (what the Floor's manifest keeps per slot, packs.captures.slots)."""
+    nam = store.get('nam') or {}
+    whole = nam.get('set') or {}
+    out = {}
+    for k, v in (nam.get('slots') or {}).items():
+        if isinstance(v, dict):
+            path = whole.get(v['ident']) if isinstance(v.get('ident'), str) else v.get('picture')
+            if path:
+                out[str(k)] = _sha(path)
+    return out
+
+
+def floor_set(sent):
+    """The capture picture set the Floor holds, from this PC's record of its last send or look (floor_look.py's
+    "captures".set: {id, version, ids, sha}) as {id, version, count, ids_sha}; None for a record from before the set
+    (or one rebuilt from the Floor's manifest, which a look cannot link from: it has no picture indexes)."""
+    captures = sent.get('captures') if isinstance(sent, dict) else None
+    found = captures.get('set') if isinstance(captures, dict) else None
+    if not isinstance(found, dict) or not isinstance(found.get('ids'), list):
+        return None
+    return {'id': found.get('id'), 'version': found.get('version'), 'count': len(found['ids']), 'ids_sha': _ids_sha(found['ids'])}
+
+
+def linkable(sent):
+    """The short hashes of the capture pictures a look can link (the record's captures.pictures: the set, and pictures
+    of one's own sent with it); an empty set when the record has none."""
+    captures = sent.get('captures') if isinstance(sent, dict) else None
+    return set((captures or {}).get('pictures') or {}) if isinstance(captures, dict) and floor_set(sent) else set()
+
+
+def look_store(store, sent):
+    """The file a look reads: with a record from before the capture set, the capture slots are left out (they stay as
+    sent; floor_look.py look would stop on any slot not as sent)."""
+    if floor_set(sent):
+        return store
+    nam = {k: v for k, v in (store.get('nam') or {}).items() if k not in ('slots', 'set')}
+    return dict(store, nam=nam)
+
+
+def look_hash(store, sent=None):
+    """What a look change changes (the assignment, theme, mode and stored presets; and, once the Floor holds the whole
+    capture picture set, which picture each capture slot shows): equal hashes = nothing to apply."""
     bg = store.get('backgrounds') or {}
     part = {key: bg.get(key) for key in ('assign', 'theme', 'mode')}
+    if floor_set(sent):
+        part['map'] = slot_shas(store)
     return hashlib.sha256(json.dumps(part, sort_keys=True).encode()).hexdigest()[:16]
 
 
+def store_packs(store, settings=None):
+    """floor-send.json's "packs" (hx-unbound-floor #48's store input): gear, names and by, which the Floor's manifest
+    keeps; captures only as the set's name {id, version} (the tool hashes the pictures it really sent itself)."""
+    packs = {k: v for k, v in packs_now(store, settings).items() if k in ('gear', 'names', 'by')}
+    if (store.get('nam') or {}).get('set'):
+        packs['captures'] = {'id': CAPTURE_SET_ID, 'version': CAPTURE_VERSION}
+    return packs
+
+
 def write_store(library, memory, settings=None, with_models=True):
-    """Write floor-send.json (with the merged models folder for a send); its path and contents."""
-    store_path, _, _ = paths(getattr(library, 'folder', None))
+    """Write floor-send.json (with the merged models folder for a send; for a look, look_store's); its path and
+    contents."""
+    store_path, sent_path, _ = paths(getattr(library, 'folder', None))
     models = models_folder(settings)[0] if with_models else None
     store = store_contents(library, memory, settings, models)
+    if not with_models:
+        store = look_store(store, _read(sent_path))
     # (what the packs are, for the Floor tool's manifest: it keeps them on the Floor, so a reading says what is there)
-    store['packs'] = packs_now(store, settings)
+    store['packs'] = store_packs(store, settings)
     floor_store.write(store_path, store)
     return store_path, store
 
 
+def _read(path):
+    try:
+        found = json.loads(Path(path).read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return None
+    return found if isinstance(found, dict) else None
+
+
 def mark_applied(store, folder=None):
-    _, _, look_path = paths(folder)
-    look_path.write_text(json.dumps({'look': look_hash(store)}) + '\n', encoding='utf-8')
+    """The look now on the Floor (floor-look.json): its hash."""
+    _, sent_path, look_path = paths(folder)
+    entry = {'look': look_hash(store, _read(sent_path))}
+    look_path.write_text(json.dumps(entry) + '\n', encoding='utf-8')
+
+
+def missing_slots(event, store=None):
+    """The capture slots floor_look.py look could not link because their picture is not on the Floor, as strings; None
+    for any other answer. The tool's answer (hx-unbound-floor #48): {"event": "error", "code": 3, "missing_captures":
+    [a picture of the set by its id, one's own by its file name, or "slot N"], "missing_scenes": [...]}; store (the file
+    the look read) says which slots show those pictures. [] when only scenes are missing."""
+    event = event if isinstance(event, dict) else {}
+    if event.get('event') != 'error' or event.get('code') != 3:
+        return None
+    names = {str(n) for n in event.get('missing_captures') or []}
+    slots = {n[len('slot '):] for n in names if n.startswith('slot ')}
+    for k, v in ((store or {}).get('nam') or {}).get('slots', {}).items():
+        if isinstance(v, dict) and (v.get('ident') in names or Path(str(v.get('picture') or '')).name in names):
+            slots.add(str(k))
+    return sorted(slots, key=lambda k: int(k) if k.isdigit() else 0)
+
+
+def note_missing(store, folder, event):
+    """Keep the tool's "missing" answer for this look (floor-look.json "missing"): the page says it needs one Send to
+    Floor, and the look is not tried again at every start and close until it changes."""
+    _, sent_path, look_path = paths(folder)
+    entry = _read(look_path) or {}
+    entry['missing'] = {'hash': look_hash(store, _read(sent_path)), 'slots': missing_slots(event, store) or []}
+    look_path.write_text(json.dumps(entry) + '\n', encoding='utf-8')
+
+
+def note_look(event, folder=None):
+    """A look went on (floor_look.py look's success line): when it rewrote the Floor's manifest (a capture slot changed),
+    the last reading keeps the new one, so the page does not wait for the next reading to know the slots are linked."""
+    if not (isinstance(event, dict) and event.get('event') == 'look' and isinstance(event.get('manifest'), dict)):
+        return
+    seen = load_seen(folder)
+    if isinstance(seen, dict) and seen.get('ok') and isinstance(seen.get('manifest'), dict):
+        save_seen(dict(seen, manifest=event['manifest']), folder)
 
 
 def unsent(sent, store, settings=None):
@@ -373,7 +481,7 @@ def floor_state(library=None, memory=None, settings=None):
             applied = None
         try:
             store = store_contents(library, memory, settings)
-            pending = applied != look_hash(store)
+            pending = applied != look_hash(store, sent)
             stale = unsent(sent, store, settings)
         except (SendError, ValueError, OSError):
             pending = False
@@ -414,10 +522,17 @@ def apply_look(library, memory, settings=None, timeout=90):
     state = floor_state(library, memory, settings)
     if not state['pending']:
         return None
-    floor_store.write(store_path, store)
+    said = (_read(look_path) or {}).get('missing')
+    if isinstance(said, dict) and said.get('hash') == look_hash(store, _read(sent_path)):
+        return None                                 # (the Floor said this look needs a send: not tried again)
+    store = look_store(store, _read(sent_path))
+    floor_store.write(store_path, dict(store, packs=store_packs(store, settings)))
     event = run_tool('look', store_path, sent_path, settings=settings, timeout=timeout)
-    if event.get('event') == 'look':
+    if missing_slots(event, store) is not None:
+        note_missing(store, getattr(library, 'folder', None), event)
+    elif event.get('event') == 'look':
         mark_applied(store, getattr(library, 'folder', None))
+        note_look(event, getattr(library, 'folder', None))
     return event
 
 
@@ -526,8 +641,8 @@ def _fetch_unzip(name, digest, size, target, inside, on_progress=None, cancel=No
     return target
 
 
-NO_CAPTURE_ART = ("The full-size capture pictures aren't on this PC, so the send waits: without them the Floor would get "
-                  "the small 128 px icons, blown up. Art packs downloads them (36 MB).")
+NO_CAPTURE_ART = ("Gear art for captures isn't on this PC, so the send waits: without its full-size pictures the Floor "
+                  "would get the small 128 px icons, blown up. Art packs downloads it (36 MB).")
 
 
 def download_captures(on_progress=None, cancel=None):
@@ -592,10 +707,10 @@ def editor_version():
 
 
 def packs_now(store, settings=None):
-    """The packs HX Edit would put on the Floor now (the "packs" object of floor-send.json): {gear: {base, overlay: {id,
-    variant, version, count} or None}, captures: {count, slots: {slot: sha}}, scenes: {count, ids, ids_sha}, names: "real" |
-    "helix", by}. The Floor tool (floor_look.py send, hx-unbound-floor #47) keeps gear, names and by in the Floor's
-    manifest; it hashes the captures and scenes it really sent itself."""
+    """The packs HX Edit would put on the Floor now, in the Floor's manifest's shapes (hx-unbound-floor #48): {gear: {base,
+    overlay: {id, variant, version, count} or None}, captures: {count, slots: {slot: sha of the picture it shows}, map:
+    {slot: picture id} (the set's), set: {id, version, count, ids_sha} (with the full-size set here)}, scenes: {count,
+    ids, ids_sha}, names: "real" | "helix", by}. floor-send.json carries only part of it (store_packs)."""
     from nam_catalog import gear_choice
     settings = _settings() if settings is None else settings
     real = gear_folder(settings)
@@ -603,39 +718,53 @@ def packs_now(store, settings=None):
     if real is not None:
         variant = Path(real).name if Path(real).name in ART_FILES else 'named'
         overlay = {'id': 'real-gear', 'variant': variant, 'version': ART_VERSION, 'count': sum(1 for _ in Path(real).glob('*.png'))}
-    slots = (store.get('nam') or {}).get('slots') or {}
-    captures = {str(k): _sha(v.get('picture')) for k, v in slots.items() if isinstance(v, dict) and v.get('picture')}
+    captures = slot_shas(store)
     ids = [scene['id'] for scene in floor_store.scenes()]
-    return {'gear': {'base': '3d', 'overlay': overlay}, 'captures': {'count': len(captures), 'slots': captures},
+    kept = {'count': len(captures), 'slots': captures, 'map': slot_map(store)}
+    whole = (store.get('nam') or {}).get('set') or {}
+    if whole:                  # (the whole capture picture set goes with a send: which slot shows which is a look)
+        kept['set'] = {'id': CAPTURE_SET_ID, 'version': CAPTURE_VERSION, 'count': len(whole), 'ids_sha': _ids_sha(whole)}
+    return {'gear': {'base': '3d', 'overlay': overlay}, 'captures': kept,
             'scenes': {'count': len(ids), 'ids': ids, 'ids_sha': _ids_sha(ids)},
             'names': 'helix' if gear_choice(settings) == 'helix-3d' else 'real', 'by': 'hx-edit-unbound ' + editor_version()}
 
 
 def record_packs(sent):
-    """The packs this PC's last finished send put on the Floor, from floor-sent.json: its "packs" when the tool kept
-    them, else what its older fields say. A part it does not say is None (no claim either way)."""
+    """The packs this PC's last finished send (or look) put on the Floor, from floor-sent.json: its "packs" when the tool
+    kept them, else what its older fields say; the capture slots always from the record's own "captures" when it has
+    them (floor_look.py since the capture set, kept up to date by every look). A part it does not say is None (no claim
+    either way)."""
     if not isinstance(sent, dict):
         return None
-    if isinstance(sent.get('packs'), dict):
-        return sent['packs']
     gear = None
     folder = Path(str(sent.get('models_dir') or '')).name
     if folder.startswith('models-'):
         variant = folder[len('models-'):]
         gear = {'base': '3d', 'overlay': None if variant == '3d' else
                 {'id': 'real-gear', 'variant': variant if variant in ART_FILES else 'named', 'version': None, 'count': None}}
-    captures = ({'count': len(sent['nam']), 'slots': {str(k): _sha(v) for k, v in sent['nam'].items()}}
-                if isinstance(sent.get('nam'), dict) else None)
     scenes = ({'count': len(sent['scenes']), 'ids': list(sent['scenes'])}
               if isinstance(sent.get('scenes'), list) and sent['scenes'] else None)
-    return {'gear': gear, 'captures': captures, 'scenes': scenes}
+    if isinstance(sent.get('captures'), dict):
+        slots = {str(k): v.get('picture') for k, v in (sent['captures'].get('slots') or {}).items() if isinstance(v, dict)}
+        captures = {'count': len(slots), 'slots': slots, 'set': floor_set(sent)}
+    elif isinstance(sent.get('packs'), dict):
+        return sent['packs']
+    else:
+        captures = ({'count': len(sent['nam']), 'slots': {str(k): _sha(v) for k, v in sent['nam'].items()}}
+                    if isinstance(sent.get('nam'), dict) else None)
+    found = {'gear': gear, 'scenes': scenes}
+    found.update(sent['packs'] if isinstance(sent.get('packs'), dict) else {})
+    found['captures'] = captures
+    return found
 
 
-def compare(now, floor):
-    """What the Floor lacks of what HX Edit would put there: {gear: {now, floor} or None, slots: [changed capture slots],
-    scenes: [new scene ids] (or a count when the Floor keeps only their hash), unknown: [parts the Floor's side does not
-    say]}."""
-    out = {'gear': None, 'slots': [], 'scenes': [], 'unknown': []}
+def compare(now, floor, links_to=None):
+    """What the Floor lacks of what HX Edit would put there: {gear: {now, floor} or None, slots: [capture slots whose
+    picture needs a send], links: [capture slots whose picture is on the Floor but not shown there yet: a look, Apply
+    now], set: {floor, of, older} when the Floor lacks this PC's capture picture set, scenes: [new scene ids] (or a count
+    when the Floor keeps only their hash), unknown: [parts the Floor's side does not say]}.
+    links_to: the short hashes of the pictures a look can link (linkable: this PC's record); None: those of the set."""
+    out = {'gear': None, 'slots': [], 'links': [], 'set': None, 'scenes': [], 'unknown': []}
     floor = floor if isinstance(floor, dict) else {}
     gear = floor.get('gear')
     if isinstance(gear, dict):
@@ -650,10 +779,21 @@ def compare(now, floor):
     hashless = isinstance(captures, dict) and not captures.get('slots') and (captures.get('count') or 0) > 0
     if isinstance(captures, dict) and isinstance(captures.get('slots'), dict) and not hashless:
         kept = captures['slots']
+        order = lambda k: int(k) if str(k).isdigit() else 0
+        mine, theirs = now['captures'].get('set'), captures.get('set')
+        whole = isinstance(mine, dict) and isinstance(theirs, dict) and theirs.get('ids_sha') == mine.get('ids_sha') and \
+            theirs.get('version', mine.get('version')) == mine.get('version')
+        if isinstance(mine, dict) and not whole:   # (Floors sent before the set: the pictures of the slots then in use)
+            out['set'] = {'floor': theirs.get('count') if isinstance(theirs, dict) else len({sha for sha in kept.values() if sha}),
+                          'of': mine.get('count'), 'older': isinstance(theirs, dict)}
+        # (with the whole set there, a slot whose picture the Floor has is a look: linked, or linked by Apply now)
+        mapped = set(now['captures'].get('map') or {})
+        can = lambda k, sha: whole and (sha in links_to if links_to is not None else k in mapped)
         # (a slot the Floor's side has without a hash, its picture unreadable when it was sent: no claim either way)
         blind = [k for k in now['captures']['slots'] if k in kept and not kept[k]]
-        out['slots'] = sorted((k for k, sha in now['captures']['slots'].items() if k not in blind and kept.get(k) != sha),
-                              key=lambda k: int(k) if str(k).isdigit() else 0)
+        changed = [k for k, sha in now['captures']['slots'].items() if k not in blind and kept.get(k) != sha]
+        out['links'] = sorted((k for k in changed if can(k, now['captures']['slots'][k])), key=order)
+        out['slots'] = sorted((k for k in changed if k not in out['links']), key=order)
         if blind:
             out['unknown'].append('captures')
     else:
@@ -903,19 +1043,40 @@ def _pc_cell(variant, have, art):
     return {'state': 'not-downloaded', 'size': size}
 
 
-def _capture_cell(count, missing, art):
-    """The capture pictures on this PC: {state: "count", count, full: True} with the full-size set here (or no capture
-    to picture), else the download's cell (not-downloaded / downloading / unpacking / failed) for nam-gear-art."""
+def _capture_cell(folder, art):
+    """The capture picture set on this PC (the Gear art for captures row): installed (its folder's date) or the download's
+    cell (not-downloaded / downloading / unpacking / failed) for nam-gear-art."""
     size = CAPTURE_FILE[2]
     if art and art.get('variant') == 'captures':
         if art.get('running'):
             return {'state': 'unpacking' if art.get('phase') == 'unzipping' else 'downloading',
-                    'done': art.get('done') or 0, 'total': art.get('total') or size, 'count': count}
-        if art.get('error') and missing:
-            return {'state': 'failed', 'error': art['error'], 'size': size, 'count': count}
-    if missing:
-        return {'state': 'not-downloaded', 'size': size, 'count': count}
-    return {'state': 'count', 'count': count, 'full': bool(count)}
+                    'done': art.get('done') or 0, 'total': art.get('total') or size}
+        if art.get('error') and folder is None:
+            return {'state': 'failed', 'error': art['error'], 'size': size}
+    if folder is None:
+        return {'state': 'not-downloaded', 'size': size}
+    try:
+        when = time.strftime('%Y-%m-%d', time.localtime(Path(folder).stat().st_mtime))
+    except OSError:
+        when = None
+    return {'state': 'installed', 'date': when, 'size': size, 'count': sum(1 for _ in Path(folder).glob('*.png'))}
+
+
+def _capture_set_floor(captures, ours):
+    """The Floor's capture picture set, against this editor's (ours: {count, ids_sha, version}): {state: "on", count} for
+    the same set; {state: "not-on", have, of, older} for an older set, or for a Floor sent before the set (the pictures of
+    the slots then in use: their distinct hashes); None when the Floor's side does not say."""
+    if not isinstance(captures, dict):
+        return None
+    theirs = captures.get('set')
+    if isinstance(theirs, dict):
+        if theirs.get('ids_sha') == ours['ids_sha'] and theirs.get('version', ours['version']) == ours['version']:
+            return {'state': 'on', 'count': theirs.get('count') or ours['count']}
+        return {'state': 'not-on', 'have': theirs.get('count'), 'of': ours['count'], 'older': True}
+    kept = captures.get('slots') if isinstance(captures.get('slots'), dict) else {}
+    if not kept and (captures.get('count') or 0) > 0:
+        return None                                 # (a count without hashes: back-filled from the store header)
+    return {'state': 'not-on', 'have': len({sha for sha in kept.values() if sha}), 'of': ours['count'], 'older': False}
 
 
 def packs_state(library, memory, settings=None, art=None, launched_at=None):
@@ -935,11 +1096,15 @@ def packs_state(library, memory, settings=None, art=None, launched_at=None):
     now = packs_now(store, settings)
     seen = load_seen(folder)
     side = floor_side(seen, sent, launched_at)
-    diff = compare(now, side['packs']) if side['packs'] is not None else None
+    told = _read(look_path) or {}
+    floor_packs = side['packs']
+    # (a look links only from a record of a send with the set: a Floor read but not sent from here needs one send)
+    diff = compare(now, floor_packs, linkable(sent)) if floor_packs is not None else None
     # (without the full-size capture pictures this PC's are the small icons, which no send takes: no comparison either way)
-    no_capture_art = bool(now['captures']['count']) and capture_art(settings) is None
+    set_here = capture_art(settings)
+    no_capture_art = bool(now['captures']['count']) and set_here is None
     if diff is not None and no_capture_art:
-        diff['slots'] = []
+        diff['slots'], diff['links'] = [], []
         if 'captures' not in diff['unknown']:
             diff['unknown'].append('captures')
     choice = gear_choice(settings)
@@ -948,13 +1113,13 @@ def packs_state(library, memory, settings=None, art=None, launched_at=None):
     ready, missing = readiness(settings)
     tools = bool(tools_root(settings)) and hx_edit_res() is not None and not any('USB packages' in m for m in missing)
     partial = Path(str(sent_path) + '.partial').is_file()
-    pending = False
+    pending, said = False, None
     if sent:
-        try:
-            applied = json.loads(look_path.read_text(encoding='utf-8')).get('look')
-        except (OSError, ValueError, AttributeError):
-            applied = None
-        pending = applied != look_hash(store)
+        current = look_hash(store, sent)
+        pending = told.get('look') != current
+        # (the Floor answered that this look's capture pictures are not on it: one send, said calmly, not tried again)
+        said = told['missing']['slots'] if isinstance(told.get('missing'), dict) and told['missing'].get('hash') == current \
+            and pending else None
     known = side['source'] in ('read', 'record')
     stale = side['source'] == 'record'
     floor_gear = (side['packs'] or {}).get('gear') if known else None
@@ -970,21 +1135,37 @@ def packs_state(library, memory, settings=None, art=None, launched_at=None):
 
     rows = []
     for variant in ('named', 'plain'):
-        rows.append({'id': 'real-' + variant, 'kind': 'gear', 'in_use': want == variant, 'pc': _pc_cell(variant, have, art),
+        rows.append({'id': 'real-' + variant, 'kind': 'gear', 'group': 'helix', 'in_use': want == variant, 'pc': _pc_cell(variant, have, art),
                      'floor': floor_cell(isinstance(floor_overlay, dict) and floor_overlay.get('variant', 'named') == variant,
                                          unknown=not isinstance(floor_gear, dict), showing=True,
                                          count=floor_overlay.get('count') if isinstance(floor_overlay, dict) else None)})
-    rows.append({'id': '3d', 'kind': 'gear', 'in_use': want is None, 'pc': {'state': 'built-in'},
+    rows.append({'id': '3d', 'kind': 'gear', 'group': 'helix', 'in_use': want is None, 'pc': {'state': 'built-in'},
                  'floor': floor_cell(side['store'] is not False, unknown=not isinstance(floor_gear, dict),
                                      showing=floor_overlay is None, count=(sent or {}).get('pictures'))})
     slots = (diff or {}).get('slots') or []
-    captures_floor = dict(floor_cell(not slots, unknown='captures' in ((diff or {}).get('unknown') or [])), slots=slots)
-    if no_capture_art and known and captures_floor['state'] == 'unknown':
-        captures_floor['why'] = 'no-art'
-    rows.append({'id': 'captures', 'kind': 'captures', 'in_use': True, 'pc': _capture_cell(now['captures']['count'], no_capture_art, art),
-                 'floor': captures_floor})
+    links = [] if said is not None else (diff or {}).get('links') or []
+    import capture_icons
+    ours = {'count': len(capture_icons.known_icons()), 'ids_sha': _ids_sha(capture_icons.known_icons()), 'version': CAPTURE_VERSION}
+    set_floor = _capture_set_floor((side['packs'] or {}).get('captures') if known else None, ours)
+    # This PC's NAM captures against the Floor ("mine"): no row of their own; the capture set's Floor cell says how many
+    # are linked (a pack row for the pictures, "mine" for which of them the captures show)
+    mine = dict(floor_cell(not slots and not links and not said, unknown='captures' in ((diff or {}).get('unknown') or [])),
+                count=now['captures']['count'], slots=slots, links=links, linked=set_floor is not None and set_floor['state'] == 'on')
+    if said is not None and mine['state'] == 'not-on':
+        mine['needs_send'] = said
+    if no_capture_art and known and mine['state'] == 'unknown':
+        mine['why'] = 'no-art'
+    set_cell = floor_cell(set_floor is not None and set_floor['state'] == 'on', unknown=set_floor is None,
+                          **{k: v for k, v in (set_floor or {}).items() if k != 'state'})
+    if mine.get('needs_send') and set_cell['state'] == 'on':
+        # (the Floor itself said a capture picture of this look is not on it: then it does not hold the whole set, whatever
+        # its manifest says, and how many it does hold is not known here: said so, never "108 on the Floor")
+        set_cell = dict(set_cell, state='not-on', have=None, of=ours['count'], older=False)
+    # (group "captures": the packs for NAM captures; more of them later, e.g. real-name packs by brand, are rows of it)
+    rows.append({'id': 'capture-set', 'kind': 'set', 'group': 'captures', 'in_use': bool(now['captures']['count']),
+                 'count': ours['count'], 'pc': _capture_cell(set_here, art), 'floor': set_cell, 'mine': mine})
     new = (diff or {}).get('scenes') or []
-    rows.append({'id': 'scenes', 'kind': 'scenes', 'in_use': True, 'pc': {'state': 'built-in', 'count': now['scenes']['count']},
+    rows.append({'id': 'scenes', 'kind': 'scenes', 'group': 'backgrounds', 'in_use': True, 'pc': {'state': 'built-in', 'count': now['scenes']['count']},
                  'floor': dict(floor_cell(not new, unknown='scenes' in ((diff or {}).get('unknown') or [])),
                                new=len(new) if isinstance(new, list) else new, count=now['scenes']['count'])})
     if side['store'] is False:                       # (read: no picture store at all)
@@ -994,7 +1175,7 @@ def packs_state(library, memory, settings=None, art=None, launched_at=None):
     # The one sentence and its one button (floor_packs.js words each key)
     names_now = 'helix' if choice == 'helix-3d' else 'real'
     names_off = side['names'] is not None and side['names'] != names_now
-    behind = {'slots': slots, 'scenes': len(new) if isinstance(new, list) else new}
+    behind = {'slots': slots, 'scenes': len(new) if isinstance(new, list) else new, 'set': (diff or {}).get('set')}
     if not tools:
         headline = {'key': 'no-tools'}
     elif side['why'] == 'unsupported':
@@ -1017,8 +1198,14 @@ def packs_state(library, memory, settings=None, art=None, launched_at=None):
         headline = {'key': 'floor-ahead', 'floor': diff['gear']['floor']}
     elif diff and diff['gear']:
         headline = dict(diff['gear'], key='gear-behind', **behind)
+    elif diff and diff.get('set'):              # (a Floor sent before the whole capture set: once, then looks)
+        headline = dict(behind, key='set-missing', **diff['set'])
     elif diff and (slots or new):
         headline = dict(behind, key='pictures-behind')
+    elif said is not None:
+        headline = {'key': 'needs-send', 'slots': said}
+    elif links:
+        headline = {'key': 'links', 'links': links}
     elif names_off:
         headline = {'key': 'names', 'floor': side['names']}
     else:
@@ -1033,9 +1220,11 @@ def packs_state(library, memory, settings=None, art=None, launched_at=None):
         chip = {'key': key, 'tone': 'off'}
     elif key == 'partial':
         chip = {'key': 'stopped', 'tone': 'wait'}
-    elif pending and not new:
+    elif key == 'needs-send':
+        chip = {'key': 'needs-send', 'tone': 'wait', 'slots': said}
+    elif (pending or key == 'links') and not new:
         chip = {'key': 'look', 'tone': 'wait', 'first': first_look(sent_path, look_path)}
-    elif key in ('need-download', 'need-captures', 'unknown', 'no-store', 'floor-ahead', 'gear-behind', 'pictures-behind'):
+    elif key in ('need-download', 'need-captures', 'unknown', 'no-store', 'floor-ahead', 'gear-behind', 'set-missing', 'pictures-behind'):
         chip = dict(behind, key='behind', tone='wait', why=key)
     else:
         chip = {'key': 'in-step', 'tone': 'ok', 'source': side['source']}
@@ -1049,7 +1238,8 @@ def packs_state(library, memory, settings=None, art=None, launched_at=None):
             'headline': headline, 'chip': chip, 'notes': notes, 'pending': pending, 'partial': partial,
             'ready': ready, 'missing': missing, 'can_send': ready or (len(missing) == 1 and 'developer file' in missing[0]),
             'captures_ready': not no_capture_art,
-            'sends': {'overlay': now['gear']['overlay'], 'captures': now['captures']['count'], 'scenes': now['scenes']['count']},
+            'sends': {'overlay': now['gear']['overlay'], 'scenes': now['scenes']['count'],
+                      'captures': (now['captures'].get('set') or {}).get('count') or now['captures']['count']},
             'connection': {'tools': bool(tools_root(settings)), 'live': bool(live_json(settings)), 'hx_edit': hx_edit_res() is not None,
                            'usb': not any('USB packages' in m for m in missing), 'can_read': can_read(settings),
                            'last': None if side['read_at'] is None else {'at': side['read_at'], 'why': side['why'],
@@ -1150,10 +1340,8 @@ class FloorActions:
         if art and base.get('rows'):                 # (only the download's row moves between full readings)
             have = pack_state(self.settings)
             base['rows'] = [dict(row, pc=_pc_cell(row['id'][5:], have, art)) if row['id'] in ('real-named', 'real-plain') else
-                            dict(row, pc=_capture_cell((row.get('pc') or {}).get('count') or 0,
-                                                       bool((row.get('pc') or {}).get('count')) and capture_art(self.settings) is None,
-                                                       art))
-                            if row['id'] == 'captures' and art.get('variant') == 'captures' else row
+                            dict(row, pc=_capture_cell(capture_art(self.settings), art))
+                            if row['id'] == 'capture-set' and art.get('variant') == 'captures' else row
                             for row in base['rows']]
         return base
 
@@ -1208,11 +1396,11 @@ class FloorActions:
             except (SendError, OSError, ValueError) as error:
                 self.post({'running': False, 'error': str(error)})
         threading.Thread(target=run, daemon=True).start()
-        self.say(f'Downloading the {self.art_words()} ({size / 1e6:.0f} MB) …', True)
+        self.say(f'Downloading {self.art_words()} ({size / 1e6:.0f} MB) …', True)
         return True
 
     def art_words(self):
-        return 'full-size capture pictures' if (self.art or {}).get('variant') == 'captures' else 'real-gear pictures'
+        return 'Gear art for captures' if (self.art or {}).get('variant') == 'captures' else 'the real-gear pictures'
 
     def art_stop(self):
         if self.art and self.art.get('running'):
@@ -1227,13 +1415,13 @@ class FloorActions:
         self.art.update(art)
         if art.get('running'):
             mb = (art.get('done') or 0) / 1e6
-            words, busy = (f'Unzipping the {self.art_words()} …' if art.get('phase') == 'unzipping' else
-                           f'Downloading the {self.art_words()}: {mb:.0f} of {(art.get("total") or 0) / 1e6:.0f} MB'), True
+            words, busy = (f'Unzipping {self.art_words()} …' if art.get('phase') == 'unzipping' else
+                           f'Downloading {self.art_words()}: {mb:.0f} of {(art.get("total") or 0) / 1e6:.0f} MB'), True
         elif art.get('error'):
             words, busy = art['error'], False
         else:
             what = self.art_words()
-            words, busy = f'{what[0].upper()}{what[1:]} ready ({art.get("count")} pictures). Send to Floor puts them on the Floor.', False
+            words, busy = f'{what[0].upper()}{what[1:]} ready ({art.get("count")} pictures). Update your Floor puts them on the Floor.', False
         self.say(words, busy)
         return words
 

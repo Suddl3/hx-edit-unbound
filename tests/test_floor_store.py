@@ -26,6 +26,7 @@ class FloorStoreTests(unittest.TestCase):
         self.assertEqual(Path(got[17]['picture']).name, f'{chosen}.png')
         self.assertEqual(Path(got[21]['picture']).name, capture_icons.pick('Nobels LG 64 Deluxe') + '.png')
         self.assertEqual(got[17]['icon'], got[17]['picture'])
+        self.assertEqual((got[17]['ident'], got[21]['ident']), (chosen, capture_icons.pick('Nobels LG 64 Deluxe')))
 
     def test_a_bigger_art_folder_wins_and_an_uploaded_picture_comes_from_the_library(self):
         art = self.root / 'art256'
@@ -39,6 +40,28 @@ class FloorStoreTests(unittest.TestCase):
                                         pictures=pictures, art_dirs=[art])
         self.assertEqual(Path(got[1]['picture']), (art / f'{self.ids[0]}.png').resolve())
         self.assertEqual(Path(got[2]['picture']), (pictures / 'u_0123456789abcdef.png').resolve())
+        self.assertEqual((got[1].get('ident'), got[2].get('ident')), (self.ids[0], None))   # (one's own picture: no id)
+
+    def test_a_send_puts_the_whole_capture_set_in(self):
+        art = self.root / 'full'
+        art.mkdir()
+        for ident in self.ids[:3]:
+            (art / f'{ident}.png').write_bytes(b'png')
+        store = floor_store.build({17: {'name': 'Klon', 'contentId': 'a' * 64}}, {'a' * 64: {'icon': self.ids[1]}},
+                                  look={'gearArt': str(art), 'captureSet': str(art)})
+        self.assertEqual(store['nam']['set'], {i: str((art / f'{i}.png').resolve()) for i in self.ids[:3]})
+        # (hx-unbound-floor #48: a picture of the set by its id alone, never with picture / icon)
+        self.assertEqual(store['nam']['slots']['17'], {'ident': self.ids[1]})
+
+    def test_without_the_set_a_slot_goes_by_its_files(self):
+        art = self.root / 'full'
+        art.mkdir()
+        (art / f'{self.ids[1]}.png').write_bytes(b'png')
+        store = floor_store.build({17: {'name': 'Klon', 'contentId': 'a' * 64}}, {'a' * 64: {'icon': self.ids[1]}},
+                                  look={'gearArt': str(art)})
+        self.assertNotIn('set', store['nam'])
+        path = str((art / f'{self.ids[1]}.png').resolve())
+        self.assertEqual(store['nam']['slots']['17'], {'picture': path, 'icon': path})
 
     def test_the_file_has_the_agreed_shape_and_leaves_out_what_is_not_chosen(self):
         scenes = self.root / 'scenes'
@@ -52,7 +75,10 @@ class FloorStoreTests(unittest.TestCase):
         self.assertEqual(store['nam']['preset_ids'], [380])
         self.assertEqual(list(store['nam']['slots']), ['17'])
         self.assertEqual(store['icons'], {'size': 36})
-        self.assertTrue(all(Path(p).is_absolute() for p in store['nam']['slots']['17'].values()))
+        slot = store['nam']['slots']['17']
+        self.assertTrue(Path(slot['picture']).is_absolute() and slot['icon'] == slot['picture'])
+        self.assertNotIn('ident', slot)                                 # (without the set here: by its files only)
+        self.assertNotIn('set', store['nam'])                           # (only a send puts the whole set in)
         if not floor_store.MODELS_DIR.is_dir():
             self.assertNotIn('models_dir', store['pictures'])
         path = floor_store.write(self.root / 'out' / 'floor-store.json', store)

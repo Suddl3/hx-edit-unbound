@@ -3,7 +3,7 @@
 //   ArtPacks(send, options)  the Art packs tab: one sentence on what HX Edit and the Floor show with the one button that
 //                            fixes a difference, Show gear as, and every pack on this PC and on the Floor
 //   FloorChip(send, options) one line at the right of the other tabs' row: up to date, look changed (Apply now), behind
-// send(do, more) asks the page's host: "refresh", "send" (asked on the page first: HX Edit closes), "apply", "check",
+// send(do, more) asks the page's host: "refresh", "send" and "apply" (each asked on the page first: HX Edit closes), "check",
 // "use" {choice}, "artGet" {variant}, "artStop". Every word is here (packsView); the host sends only facts.
 (function () {
   const doc = typeof document !== 'undefined' ? document : window.document;
@@ -35,7 +35,7 @@
   .apk .ap-seg button.on { background: var(--raise2, #252933); color: var(--ap-ink); }
   .apk .ap-choice .ap-hint { color: var(--ap-dim); font-size: 12px; flex-basis: 100%; }
   .apk .ap-table { border: 1px solid var(--ap-line); border-radius: 12px; overflow: hidden; background: var(--ap-bg); }
-  .apk .ap-row { display: grid; grid-template-columns: minmax(230px, 1.4fr) minmax(0, 1fr) minmax(0, 1fr); align-items: stretch; border-top: 1px solid var(--ap-line); min-height: 58px; }
+  .apk .ap-row { display: grid; grid-template-columns: minmax(230px, 1.25fr) minmax(0, .9fr) minmax(0, 1.25fr); align-items: stretch; border-top: 1px solid var(--ap-line); min-height: 58px; }
   .apk .ap-row.head { min-height: 32px; border-top: 0; background: #101216; color: var(--ap-dim); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; }
   .apk .ap-row.head small { text-transform: none; letter-spacing: 0; color: var(--ap-faint); margin-left: 6px; font-size: 11.5px; }
   .apk .ap-row > div { padding: 8px 14px; min-width: 0; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
@@ -49,11 +49,14 @@
   .apk .ap-th.ap-cap { background: linear-gradient(#1d2230, #0e1014); } .apk .ap-th.ap-cap i { background: #7b8496; height: 19px; width: 19px; } .apk .ap-th.ap-cap i + i { background: #a98b5a; }
   .apk .ap-th.ap-scn { background: linear-gradient(#f0603a 0%, #7d2a55 55%, #140a18 100%); }
   .apk .ap-tag { font-size: 10px; letter-spacing: .05em; text-transform: uppercase; padding: 0 6px; border-radius: 4px; border: 1px solid rgb(var(--ap-u) / .6); color: #d7b6f2; margin-left: 8px; vertical-align: 1px; white-space: nowrap; }
-  .apk .ap-st { display: inline-flex; align-items: baseline; gap: 7px; min-width: 0; }
-  .apk .ap-st::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--ap-faint); flex: none; align-self: center; }
+  .apk .ap-st { display: inline-block; min-width: 0; line-height: 1.45; padding-left: 14px; text-indent: -14px; }
+  .apk .ap-st::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 7px; vertical-align: 1px; box-sizing: border-box; border-radius: 50%; background: var(--ap-faint); }
   .apk .ap-st.ok::before { background: var(--ap-ok); } .apk .ap-st.wait::before { background: var(--ap-wait); }
   .apk .ap-st.none::before { background: none; border: 1px solid var(--ap-faint); } .apk .ap-st.none, .apk .ap-st.off { color: var(--ap-dim); }
-  .apk .ap-st small { color: var(--ap-dim); font-size: 12px; }
+  .apk .ap-st > span { white-space: nowrap; margin-right: 7px; } .apk .ap-st small { color: var(--ap-dim); font-size: 12px; }
+  .apk .ap-st .ap-warn { color: var(--ap-wait); display: block; text-indent: 0; }
+  .apk .ap-grp { border-top: 1px solid var(--ap-line); padding: 9px 14px 3px; color: var(--ap-faint); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; }
+  .apk .ap-grp + .ap-row { border-top: 0; }
   .apk .ap-sp { flex: 1; }
   .apk .ap-bar { flex: 1 1 80px; height: 5px; border-radius: 3px; background: rgb(0 0 0 / .5); overflow: hidden; }
   .apk .ap-bar i { display: block; height: 100%; background: rgb(var(--ap-u)); }
@@ -100,14 +103,17 @@
     'real-named': ['Real gear · with logos', '270 photos of the real amps and pedals, brand names on', 'ap-real'],
     'real-plain': ['Real gear · plain', 'The same photos without logos', 'ap-real'],
     '3d': ['3D renders', 'Every Helix model. Fills in where a pack has no photo', 'ap-r3d'],
-    captures: ['My captures', 'The picture you chose for each NAM capture', 'ap-cap'],
+    'capture-set': ['Gear art for captures', ' amps, cabs and pedals to give your NAM captures', 'ap-cap'],
     scenes: ['Scenes', 'The backgrounds behind the gear', 'ap-scn'],
   };
+  // The table's sections (a row's "group"): what each pack's pictures are for. More capture packs later are rows of "captures".
+  const GROUPS = {helix: 'For Helix models', captures: 'For your NAM captures', backgrounds: 'Backgrounds'};
   const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const SEND_TIME = 'About 30 min · HX Edit closes meanwhile';
   const mb = bytes => Math.round((bytes || 0) / 1e6);
   const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many || one + 's');
   const list = items => items.length < 2 ? items.join('') : items.slice(0, -1).join(', ') + ' and ' + items[items.length - 1];
+  const slotWords = slots => (slots.length === 1 ? 'Slot ' : 'Slots ') + list(slots.length > 6 ? slots.slice(0, 6).concat([(slots.length - 6) + ' more']) : slots);
   function when(at) {
     // a reading's time (seconds) or a send's ("2026-12-02T20:15:00"): "today at 14:02" / "2 Dec at 14:02"
     const d = typeof at === 'number' ? new Date(at * 1000) : at ? new Date(String(at)) : null;
@@ -134,12 +140,13 @@
     const rows = s.rows || [], f = s.floor || {}, h = s.headline || {key: 'reading'}, art = s.art || null;
     const choice = s.choice || 'helix-3d', want = choice === 'real-named' ? 'named' : choice === 'real-plain' ? 'plain' : null;
     const sends = s.sends || {}, row = id => rows.find(r => r.id === id) || {};
+    const mineCount = (row('capture-set').mine || {}).count || 0;      // (this PC's NAM captures)
     const downloading = !!(art && art.running);
     const canSend = !!s.can_send;
     const canRead = !!(s.connection && s.connection.can_read);
     // (without the full-size capture pictures a send waits: it never sends the small icons instead)
     const capReady = s.captures_ready !== false;
-    const send = {do: 'confirm', label: 'Update your Floor', sub: capReady ? SEND_TIME : 'Download the capture pictures first', disabled: !canSend || !capReady};
+    const send = {do: 'confirm', label: 'Update your Floor', sub: capReady ? SEND_TIME : 'Download Gear art for captures first', disabled: !canSend || !capReady};
     const what = () => {
       const o = sends.overlay, parts = [o ? GEAR[o.variant] + (o.count ? ' (' + o.count + ' pictures)' : '') : '3D renders'];
       if (sends.captures) parts.push(plural(sends.captures, 'capture picture'));
@@ -148,7 +155,8 @@
     };
     const missing = () => {
       const bits = [];
-      if ((h.slots || []).length) bits.push(plural(h.slots.length, 'capture picture'));
+      if (h.set) bits.push(h.set.older ? 'the new capture picture set' : 'the other ' + plural(h.set.of - h.set.floor, 'capture picture'));
+      else if ((h.slots || []).length) bits.push(plural(h.slots.length, 'capture picture'));
       if (h.scenes) bits.push(plural(h.scenes, 'new scene'));
       return bits;
     };
@@ -177,7 +185,7 @@
                 quiet: s.connection && s.connection.can_read === false ? {do: 'sheet', label: 'Floor connection…'} : {do: 'check', label: 'Check the Floor now', disabled: !canRead}}; break;
       case 'partial':
         card = {title: 'A send to your Floor stopped part way.', line: 'It picks up where it left off. Until it finishes, your Floor shows no gear pictures.',
-                primary: {do: 'confirm', label: 'Resume', sub: capReady ? 'HX Edit closes meanwhile' : 'Download the capture pictures first', disabled: !canSend || !capReady}}; break;
+                primary: {do: 'confirm', label: 'Resume', sub: capReady ? 'HX Edit closes meanwhile' : 'Download Gear art for captures first', disabled: !canSend || !capReady}}; break;
       case 'need-download': {
         const p = row('real-' + h.variant).pc || {};
         card = {title: 'You chose ' + GEAR[h.variant] + ', but its pictures aren’t on this PC.',
@@ -187,11 +195,11 @@
         break;
       }
       case 'need-captures': {
-        const p = row('captures').pc || {};
-        card = {title: 'The full-size capture pictures aren’t on this PC.',
-                line: 'Your Floor shows each NAM capture with one. Without them HX Edit would send the small icons, blown up, so a send waits for them. Download them (' + mb(p.size || 36e6) + ' MB), then update your Floor.',
+        const p = row('capture-set').pc || {};
+        card = {title: 'Gear art for captures isn’t on this PC.',
+                line: 'Your Floor shows each NAM capture with one of its full-size pictures. Without them HX Edit would send the small icons, blown up, so a send waits for them. Download it (' + mb(p.size || 36e6) + ' MB), then update your Floor.',
                 primary: downloading ? {do: 'artStop', label: 'Stop download', sub: p.state === 'unpacking' ? 'Unpacking…' : 'Downloading ' + mb(p.done) + ' of ' + mb(p.total) + ' MB'}
-                                     : {do: 'artGet', variant: 'captures', label: 'Download capture pictures', sub: mb(p.size || 36e6) + ' MB from HX Edit Unbound'}};
+                                     : {do: 'artGet', variant: 'captures', label: 'Download Gear art for captures', sub: mb(p.size || 36e6) + ' MB from HX Edit Unbound'}};
         break;
       }
       case 'unknown':
@@ -218,9 +226,35 @@
                 primary: send};
         break;
       }
+      case 'set-missing': {
+        // (a Floor sent before the whole capture picture set: one send puts all of it there, then a capture needs only a look)
+        const older = (h.slots || []).length;
+        card = {title: h.older ? 'Your Floor has an older set of capture pictures.' : 'Your Floor has ' + h.floor + ' of the ' + h.of + ' capture pictures.',
+                line: 'Update your Floor once to put all ' + h.of + ' there. After that, a new capture only ever needs Apply now, in seconds.' +
+                      (older ? ' ' + (older === mineCount && older > 1 ? 'All ' + older + ' capture slots' : slotWords(h.slots)) +
+                               ' get the new pictures with it.' : '') +
+                      (h.scenes ? ' ' + plural(h.scenes, 'new scene') + ' go with it.' : ''),
+                primary: Object.assign({}, send, {label: 'Update your Floor once'})};
+        break;
+      }
+      case 'links': {
+        const n = (h.links || []).length;
+        card = {title: n === 1 ? 'Slot ' + h.links[0] + '’s capture isn’t linked on your Floor yet.' : plural(n, 'capture') + ' aren’t linked on your Floor yet.',
+                line: (n === 1 ? 'Its picture is' : 'Their pictures are') + ' on the Floor already. Apply now links ' + (n === 1 ? 'it' : 'them') + ' in a few seconds.',
+                primary: {do: 'applyAsk', label: 'Apply now', sub: 'A few seconds · HX Edit closes meanwhile', disabled: !canSend}};
+        break;
+      }
+      case 'needs-send': {
+        // (the Floor's own answer to a look: the picture isn't there. Said once, calmly: one send, never a warning)
+        const slots = h.slots || [];
+        card = {calm: true, title: (slots.length ? slotWords(slots) + (slots.length === 1 ? '’s picture isn’t' : '’ pictures aren’t') : 'A capture picture isn’t') + ' on your Floor.',
+                line: 'Apply now can only link pictures your Floor holds. One Update your Floor puts ' + (slots.length === 1 ? 'it' : 'them') + ' there; until then the slot keeps its picture.',
+                quiet: Object.assign({}, send)};
+        break;
+      }
       case 'pictures-behind': {
         // (a slot whose picture differs from this PC's: an older picture on the Floor, or a capture given a new one here)
-        const slots = h.slots || [], all = (row('captures').pc || {}).count || 0;
+        const slots = h.slots || [], all = mineCount;
         const older = slots.length ? 'older capture pictures' : '', scenes = h.scenes ? plural(h.scenes, 'new scene') : '';
         card = {title: older && scenes ? 'Your Floor has older capture pictures and is missing ' + scenes + '.'
                                        : older ? 'Your Floor has older capture pictures.' : 'Your Floor is missing ' + scenes + '.',
@@ -236,13 +270,19 @@
         card = {calm: true, title: 'Your Floor was built with ' + (h.floor === 'real' ? 'real' : 'Helix') + ' names.',
                 line: 'HX Edit shows ' + (h.floor === 'real' ? 'Helix' : 'real') + ' names. The Floor can’t switch its names yet: they come with the firmware build. The pictures are the same on both.'}; break;
       default: {
-        const n = (row('captures').pc || {}).count || 0, sc = (row('scenes').pc || {}).count || 0, where = provenance(f);
+        const n = mineCount, sc = (row('scenes').pc || {}).count || 0, where = provenance(f);
         card = {calm: true, title: 'HX Edit and your Floor show the same pictures.',
                 line: (want ? GEAR[want] : '3D renders') + ', ' + plural(n, 'capture picture') + ' and ' + plural(sc, 'scene') + '.' + (where ? ' ' + where[0].toUpperCase() + where.slice(1) + '.' : ''),
                 quiet: {do: 'confirm', label: 'Send everything again', disabled: !canSend}};
       }
     }
     if ((s.notes || []).includes('names')) card.note = 'Your Floor was built with ' + (f.names === 'real' ? 'real' : 'Helix') + ' names. It can’t switch them yet.';
+    if (local.applyAsk) {
+      card = {title: 'Apply now?', confirm: true,
+              line: 'HX Edit closes for a few seconds while your Floor takes the look, then opens again by itself.',
+              line2: 'Save your preset first.',
+              primary: {do: 'apply', label: 'Close HX Edit and apply'}, quiet: {do: 'cancel', label: 'Not now'}};
+    }
     if (local.confirm) {
       card = {title: 'Update your Floor?', confirm: true,
               line: what() + ' go to the Floor. It takes about 30 minutes, because the Floor’s USB link is slow. Until it finishes, the Floor shows no gear pictures.',
@@ -258,51 +298,81 @@
     // The table
     const floorHead = provenance(f);
     const tableRows = rows.map(r => {
-      const [title, blurb, thumb] = PACKS[r.id] || [r.id, '', 'ap-r3d'];
+      const [title, words, thumb] = PACKS[r.id] || [r.id, '', 'ap-r3d'];
+      const blurb = r.id === 'capture-set' ? (r.count || 108) + words : words;
       const tag = r.kind === 'gear' && r.in_use ? (r.pc && r.pc.state === 'not-downloaded' ? 'In use · not downloaded' : 'In use') : '';
-      return {id: r.id, title, blurb, thumb, tag, pc: pcCell(r), floor: floorCell(r, f)};
+      return {id: r.id, group: GROUPS[r.group] || '', title, blurb, thumb, tag, pc: pcCell(r), floor: floorCell(r, f, {canSend, capReady})};
     });
     return {card, choice: choiceView, rows: tableRows, floorHead,
-            foot: 'Packs come from HX Unbound Art. Nothing downloads until you ask.',
+            foot: 'Real gear comes from HX Unbound Art, Gear art for captures from HX Edit Unbound. Nothing downloads until you ask.',
             check: {do: 'check', label: 'Check the Floor again', disabled: !canRead},
             sheet: local.sheet ? sheetView(s) : null, busy: downloading};
   }
 
-  const variantOf = r => r.id === 'captures' ? 'captures' : r.id.slice(5);     // (artGet: "named", "plain" or "captures")
+  const variantOf = r => r.id === 'capture-set' ? 'captures' : r.id.slice(5);     // (artGet: "named", "plain" or "captures")
   function pcCell(r) {
     const p = r.pc || {};
     switch (p.state) {
       case 'built-in': return {tone: 'ok', text: r.id === 'scenes' ? p.count + ' built in' : 'Built in'};
-      case 'count': return {tone: p.count ? 'ok' : 'none', text: plural(p.count || 0, 'picture'), small: p.full ? ' · full size' : ''};
+      case 'count': return {tone: p.count ? 'ok' : 'none', text: plural(p.count || 0, 'picture')};
       case 'installed': return {tone: 'ok', text: 'Installed', small: (p.date ? ' · ' + day(p.date + 'T12:00:00') : '') + ' · ' + mb(p.size) + ' MB'};
       case 'downloading': return {tone: 'wait', text: 'Downloading', small: mb(p.done) + ' of ' + mb(p.total) + ' MB', bar: p.total ? p.done / p.total : 0,
                                   action: {do: 'artStop', label: 'Stop', ghost: true}};
       case 'unpacking': return {tone: 'wait', text: 'Unpacking…'};
       case 'failed': return {tone: 'wait', text: 'Download didn’t finish.', small: p.error ? ' ' + p.error : '', action: {do: 'artGet', variant: variantOf(r), label: 'Try again'}};
-      case 'not-downloaded': return {tone: r.id === 'captures' ? 'wait' : 'none', text: r.id === 'captures' ? 'Full size not downloaded' : 'Not downloaded',
+      case 'not-downloaded': return {tone: r.id === 'capture-set' && r.in_use ? 'wait' : 'none', text: 'Not downloaded',
                                      small: ' · ' + mb(p.size) + ' MB', action: {do: 'artGet', variant: variantOf(r), label: 'Download'}};
       default: return {tone: 'none', text: ''};
     }
   }
 
-  function floorCell(r, f) {
-    const c = r.floor || {}, grey = c.stale ? 'off' : null;
+  // This PC's NAM captures, after a capture pack's own words in its Floor cell: how many are linked, and what is left
+  // (amber, on a line of its own, with its button). {small, warn, action} or null.
+  function mineWords(m, o) {
+    const n = (m && m.count) || 0;
+    if (!n || !m.state || m.state === 'partial') return null;
+    if (m.state === 'unknown') return m.why === 'no-art' ? {small: ' · can’t compare your captures here'} : null;
+    const which = sl => sl.length === 1 ? 'slot ' + sl[0] : plural(sl.length, 'capture');
+    const pictures = sl => sl.length === 1 ? 'slot ' + sl[0] + '’s picture' : plural(sl.length, 'capture') + '’ pictures';
+    const linked = k => k === n ? (n === 1 ? ' · your capture linked' : ' · all ' + n + ' of your captures linked')
+                                : k > 0 ? ' · ' + k + ' of your ' + plural(n, 'capture') + ' linked' : '';
+    const update = {do: 'confirm', label: 'Update your Floor', disabled: !o.canSend || !o.capReady};
+    const needs = m.needs_send || [], slots = m.slots || [], links = m.links || [];
+    if (needs.length) return {small: linked(n - needs.length), warn: pictures(needs) + ' not on the Floor yet', action: update};
+    if (slots.length) return {small: linked(n - slots.length - links.length), warn: which(slots) + ' changed', action: update};
+    if (links.length) return {small: linked(n - links.length), warn: which(links) + ' not linked yet', action: {do: 'applyAsk', label: 'Apply now', disabled: !o.canSend}};
+    return {small: linked(n)};
+  }
+
+  function floorCell(r, f, o) {
+    let c = r.floor || {};
+    const grey = c.stale ? 'off' : null;
+    // (a capture's picture the Floor said it lacks: the set is not all there, whatever was read; how much is, not known)
+    if (r.kind === 'set' && c.state === 'on' && ((r.mine || {}).needs_send || []).length) c = Object.assign({}, c, {state: 'not-on', have: null, of: r.count || c.count});
+    o = o || {};
     switch (c.state) {
       case 'on':
-        if (r.id === 'captures') return {tone: grey || 'ok', text: plural((r.pc || {}).count || 0, 'picture') + ' on the Floor'};
+        if (r.kind === 'set') {
+          const m = mineWords(r.mine, o) || {};
+          return {tone: grey || (m.warn ? 'wait' : 'ok'), text: (c.count || '') + ' on the Floor', small: m.small, warn: m.warn, action: m.action};
+        }
         if (r.id === 'scenes') return {tone: grey || 'ok', text: (c.count || '') + ' on the Floor'};
         if (r.id === '3d') return {tone: grey || 'ok', text: 'On the Floor', small: c.showing ? ' · showing now' : ' · fills in the gaps'};
         return {tone: grey || 'ok', text: 'On the Floor', small: (c.count ? ' · ' + c.count + ' pictures' : '') + ' · showing now'};
       case 'not-on':
-        if (r.id === 'captures' && (c.slots || []).length) {
-          const n = c.slots.length;
-          return {tone: grey || 'wait', text: n + ' changed', small: ' · ' + (n === 1 ? 'slot ' : 'slots ') + list(n > 6 ? c.slots.slice(0, 6).concat([(n - 6) + ' more']) : c.slots)};
+        if (r.kind === 'set' && c.of && c.have === null) {
+          // (the Floor said a picture is not on it: it lacks part of the set, how much is not known here)
+          const m = mineWords(r.mine, o) || {};
+          return {tone: grey || 'wait', text: 'Not all ' + c.of + ' on the Floor', small: m.small, warn: m.warn,
+                  action: m.action || {do: 'confirm', label: 'Update your Floor', disabled: !o.canSend || !o.capReady}};
         }
+        if (r.kind === 'set' && c.of) return {tone: grey || 'wait', text: (c.have || 0) + ' of ' + c.of + ' on the Floor',
+                                              small: c.older ? ' · an older set · Update your Floor once' : ' · Update your Floor once to add the rest',
+                                              action: {do: 'confirm', label: 'Update your Floor', disabled: !o.canSend || !o.capReady}};
         if (r.id === 'scenes' && c.new) return {tone: grey || 'wait', text: plural(c.new, 'new scene'), small: ' · not on the Floor yet'};
         return r.in_use ? {tone: grey || 'wait', text: 'Not on the Floor'} : {tone: 'none', text: 'Not on the Floor'};
       case 'partial': return {tone: grey || 'wait', text: 'Part way', small: ' · the send stopped'};
       case 'unknown':
-        if (r.id === 'captures' && c.why === 'no-art') return {tone: 'none', text: 'Can’t compare', small: ' · full-size pictures not on this PC'};
         return f.source === 'unknown' ? {tone: 'none', text: 'Can’t tell', small: ' · sent from another PC or an older version'}
                                       : {tone: 'none', text: 'Not read yet'};
       default: return {tone: 'none', text: ''};
@@ -343,7 +413,8 @@
       const bits = [];
       if ((c.slots || []).length) bits.push(plural(c.slots.length, 'capture picture'));
       if (c.scenes) bits.push(plural(c.scenes, 'new scene'));
-      return {'need-download': 'pack not downloaded', 'need-captures': 'capture pictures not downloaded', unknown: 'can’t tell what’s on it', 'no-store': 'no pictures yet',
+      if (c.why === 'set-missing' && c.set) return c.set.older ? 'an older capture picture set' : 'the other ' + plural(c.set.of - c.set.floor, 'capture picture');
+      return {'need-download': 'pack not downloaded', 'need-captures': 'Gear art for captures not downloaded', unknown: 'can’t tell what’s on it', 'no-store': 'no pictures yet',
               'floor-ahead': 'it shows real gear', 'gear-behind': 'gear pictures'}[c.why] || list(bits) || 'pictures';
     };
     switch (c.key) {
@@ -353,6 +424,7 @@
         : {tone: 'wait', lead: 'Look changed', rest: ' · goes to the Floor when you close', actions: [{do: 'applyAsk', label: 'Apply now', disabled: !(s && s.can_send)}]};
       case 'behind': return {tone: 'wait', lead: 'Floor is behind', rest: ' · ' + what(), actions: [{do: 'packs', label: 'Art packs'}]};
       case 'stopped': return {tone: 'wait', lead: 'Send stopped', rest: '', actions: [{do: 'packs', label: 'Resume'}]};
+      case 'needs-send': return {tone: 'wait', lead: '', rest: ((c.slots || []).length ? (c.slots.length === 1 ? 'Slot ' + c.slots[0] + '’s picture' : plural(c.slots.length, 'capture') + '’ pictures') : 'A capture picture') + ' not on the Floor yet', actions: [{do: 'packs', label: 'Art packs', ghost: true}]};
       case 'not-connected': return {tone: 'off', lead: '', rest: 'Floor not connected'};
       case 'unsupported': return {tone: 'off', lead: '', rest: 'Floor firmware without Art packs'};
       case 'never-read': return {tone: 'off', lead: '', rest: 'Floor not read yet'};
@@ -368,10 +440,14 @@
     if (text !== undefined && text !== null) n.textContent = text;
     return n;
   }
-  function status(tone, text, small) {
+  function status(tone, text, small, warn) {
     const st = make('span', 'ap-st ' + (tone || 'none'));
     st.append(make('span', '', text));
-    if (small) st.append(make('small', '', small));
+    if (small || warn) {
+      const words = make('small', '', small || '');
+      if (warn) words.append(make('span', 'ap-warn', warn));
+      st.append(words);
+    }
     return st;
   }
 
@@ -379,7 +455,7 @@
     options = options || {};
     style();
     const el = make('div', 'apk');
-    const local = {confirm: false, sheet: false, changed: false, choice: null};
+    const local = {confirm: false, applyAsk: false, sheet: false, changed: false, choice: null};
     const btn = (a, primary) => {
       const cls = options.button ? options.button + (primary ? ' pri' : '') : 'ap-btn' + (primary ? ' ap-pri' : '') + (a.ghost || primary === false ? ' ap-ghost' : '');
       const b = make('button', cls, a.label);
@@ -389,8 +465,10 @@
       return b;
     };
     function act(a) {
-      if (a.do === 'confirm') { local.confirm = true; draw(); return; }
-      if (a.do === 'cancel') { local.confirm = false; draw(); return; }
+      if (a.do === 'confirm') { local.confirm = true; local.applyAsk = false; draw(); return; }
+      if (a.do === 'applyAsk') { local.applyAsk = true; local.confirm = false; draw(); return; }
+      if (a.do === 'cancel') { local.confirm = local.applyAsk = false; draw(); return; }
+      if (a.do === 'apply') { local.applyAsk = false; draw(); send('apply'); return; }
       if (a.do === 'sheet') { local.sheet = !local.sheet; draw(); return; }
       if (a.do === 'send') { local.confirm = false; draw(); send('send'); return; }
       if (a.do === 'use') { local.changed = true; local.choice = a.choice; draw(); send('use', {choice: a.choice}); return; }
@@ -438,7 +516,9 @@
         if (v.floorHead) fh.append(make('small', '', v.floorHead));
         head.append(make('div', '', 'Pack'), make('div', '', 'On this PC'), fh);
         table.append(head);
+        let group = null;
         for (const r of v.rows) {
+          if (r.group && r.group !== group) { group = r.group; table.append(make('div', 'ap-grp', group)); }
           const row = make('div', 'ap-row'), pack = make('div', 'ap-pack'), th = make('span', 'ap-th ' + r.thumb), words = make('span');
           if (r.thumb !== 'ap-scn') th.append(make('i'), make('i'), make('i'));
           const name = make('b', '', r.title);
@@ -450,7 +530,8 @@
           pc.append(make('span', 'ap-cell-head', 'On this PC'), status(r.pc.tone, r.pc.text, r.pc.small));
           if (r.pc.bar !== undefined) { const bar = make('span', 'ap-bar'), fill = make('i'); fill.style.setProperty('width', Math.round(100 * r.pc.bar) + '%'); bar.append(fill); pc.append(bar); }
           if (r.pc.action) { pc.append(make('span', 'ap-sp')); pc.append(btn(Object.assign({}, r.pc.action), r.pc.action.ghost ? false : undefined)); }
-          fl.append(make('span', 'ap-cell-head', 'On your Floor'), status(r.floor.tone, r.floor.text, r.floor.small));
+          fl.append(make('span', 'ap-cell-head', 'On your Floor'), status(r.floor.tone, r.floor.text, r.floor.small, r.floor.warn));
+          if (r.floor.action) { fl.append(make('span', 'ap-sp')); fl.append(btn(Object.assign({}, r.floor.action), r.floor.action.ghost ? false : undefined)); }
           row.append(pack, pc, fl);
           table.append(row);
         }

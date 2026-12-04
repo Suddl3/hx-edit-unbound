@@ -137,11 +137,13 @@ def picture_file(ident, pictures=None, art_dirs=()):
 
 
 def slot_pictures(slots, payloads, pictures=None, art_dirs=()):
-    """{slot: {'picture': path, 'icon': path}} for the capture slots that hold a NAM capture.
+    """{slot: {'picture': path, 'icon': path, 'ident': id}} for the capture slots that hold a NAM capture. ident: the
+    picture's id when it is one of the capture picture set (capture_icons; not for an uploaded picture of one's own).
 
     slots: the Floor's User IR slots as the editor remembers them ({slot: {'name', 'contentId'}}; a contentId only for
     a NAM payload). payloads: library.payload_metadata() ({contentId: {'icon', ...}}): the library's picture for it."""
     out = {}
+    known_ids = set(capture_icons.known_icons())
     for slot, record in sorted((slots or {}).items()):
         if type(slot) is not int or not 1 <= slot <= 128 or not isinstance(record, dict) or not record.get('contentId'):
             continue
@@ -149,15 +151,28 @@ def slot_pictures(slots, payloads, pictures=None, art_dirs=()):
         ident = known.get('icon') if isinstance(known, dict) else None
         path = picture_file(ident, pictures, art_dirs) if ident else None
         if path is None:
-            path = picture_file(capture_icons.pick(str(record.get('name') or '')), pictures, art_dirs)
+            ident = capture_icons.pick(str(record.get('name') or ''))
+            path = picture_file(ident, pictures, art_dirs)
         if path is not None:
-            out[slot] = {'picture': str(path), 'icon': str(path)}
+            out[slot] = dict({'picture': str(path), 'icon': str(path)}, **({'ident': ident} if ident in known_ids else {}))
     return out
+
+
+def capture_set(folder):
+    """{id: path} of the whole capture picture set in a folder (every capture_icons id it has): what a send puts on the
+    Floor, so a slot's picture is chosen afterwards by a look (floor_look.py look), not by sending it."""
+    folder = _folder(folder)
+    if folder is None:
+        return {}
+    return {ident: str((folder / f'{ident}.png').resolve()) for ident in capture_icons.known_icons()
+            if (folder / f'{ident}.png').is_file()}
 
 
 def build(slots, payloads, *, pictures=None, look=None):
     """The file's contents. look: settings.json "floorLook" (all optional): {"gearArt": folder of bigger capture
-    pictures, "pictureSize", "iconSize", "modelsDir", "scenesDir", "assign", "theme"}."""
+    pictures, "pictureSize", "iconSize", "modelsDir", "scenesDir", "assign", "theme"}; and from Send to Floor,
+    "captureSet": the folder of the whole capture picture set (nam.set: every one goes to the Floor; a slot of the set
+    then names its picture by id only)."""
     look = look if isinstance(look, dict) else {}
     art = [folder for folder in [_folder(look.get('gearArt'))] if folder]
     size = look.get('pictureSize', PICTURE_SIZE)
@@ -179,8 +194,15 @@ def build(slots, payloads, *, pictures=None, look=None):
         store['backgrounds'] = {'scenes_dir': str(scenes), 'assign': chosen or assignment(DEFAULT_ASSIGN, known)}
         if isinstance(look.get('theme'), dict):
             store['backgrounds']['theme'] = look['theme']
+    whole = capture_set(look.get('captureSet')) if look.get('captureSet') else {}
+    # A slot names a picture of the set by its id alone (the Floor takes the set's own file); a picture of one's own,
+    # or any picture when this PC has no set, goes by its files. The Floor tool takes one or the other, never both.
     store['nam'] = {'preset_ids': list(NAM_PRESET_IDS),
-                    'slots': {str(slot): value for slot, value in slot_pictures(slots, payloads, pictures, art).items()}}
+                    'slots': {str(slot): {'ident': value['ident']} if value.get('ident') in whole
+                              else {'picture': value['picture'], 'icon': value['icon']}
+                              for slot, value in slot_pictures(slots, payloads, pictures, art).items()}}
+    if whole:
+        store['nam']['set'] = whole
     store['icons'] = {'size': icon}
     return store
 
