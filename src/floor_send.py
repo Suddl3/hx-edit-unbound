@@ -497,10 +497,20 @@ def _ids_sha(ids):
     return hashlib.sha256('\n'.join(sorted(ids)).encode()).hexdigest()[:12]
 
 
+def editor_version():
+    """This editor's release ("v0.8.0", from a packaged copy's folder name HX-Edit-NAM-v0.8.0-Windows-x64), or "dev"."""
+    import re
+    found = re.search(r'HX-Edit-NAM-(v\d+\.\d+\.\d+)', str(ROOT))
+    return found.group(1) if found else 'dev'
+
+
 def packs_now(store, settings=None):
-    """The packs HX Edit would put on the Floor now (the "packs" object of floor-send.json, which the Floor tool keeps in
-    its manifest): {gear: {base, overlay: {id, variant, version, count} or None}, captures: {count, slots: {slot: sha}},
-    scenes: {count, ids, ids_sha}}."""
+    """The packs HX Edit would put on the Floor now (the "packs" object of floor-send.json): {gear: {base, overlay: {id,
+    variant, version, count} or None}, captures: {count, slots: {slot: sha}}, scenes: {count, ids, ids_sha}, names: "real" |
+    "helix", by}. The Floor tool (floor_look.py send, hx-unbound-floor #47) keeps gear, names and by in the Floor's
+    manifest; it hashes the captures and scenes it really sent itself."""
+    from nam_catalog import gear_choice
+    settings = _settings() if settings is None else settings
     real = gear_folder(settings)
     overlay = None
     if real is not None:
@@ -510,7 +520,8 @@ def packs_now(store, settings=None):
     captures = {str(k): _sha(v.get('picture')) for k, v in slots.items() if isinstance(v, dict) and v.get('picture')}
     ids = [scene['id'] for scene in floor_store.scenes()]
     return {'gear': {'base': '3d', 'overlay': overlay}, 'captures': {'count': len(captures), 'slots': captures},
-            'scenes': {'count': len(ids), 'ids': ids, 'ids_sha': _ids_sha(ids)}}
+            'scenes': {'count': len(ids), 'ids': ids, 'ids_sha': _ids_sha(ids)},
+            'names': 'helix' if gear_choice(settings) == 'helix-3d' else 'real', 'by': 'hx-edit-unbound ' + editor_version()}
 
 
 def record_packs(sent):
@@ -572,35 +583,53 @@ def unsent(sent, store, settings=None):
 
 # -- reading the Floor (floor_look.py status), kept in floor-seen.json
 
+WHYS = ('not-connected', 'unsupported', 'busy', 'no-developer-file', 'error')
+
+
 def seen_from_status(event, when=None):
-    """THE one place that knows the Floor tool's answer (floor_look.py status --json, or a send's "done"): a reading
-    {at, ok: True, store, pictures, backgrounds, matches_record, partial, manifest, firmware: {names, version}}, or
-    {at, ok: False, why: "not-connected" | "unsupported" | "busy" | "error", message}. "unsupported": a Floor answered
-    whose firmware cannot say what pictures it has (it needs an HX Unbound build with Art packs)."""
+    """THE one place that knows the Floor tool's answer (floor_look.py status --json, or a send's "done"; the shapes are in
+    hx-unbound-floor #47 and its docs/PICTURE_STORE.md): a reading {at, ok: True, via, store (True | False | None: not
+    read), pictures, backgrounds, matches_record, partial, manifest (only an "ok" one), manifest_state, firmware: {artPacks,
+    names, version}}, or {at, ok: False, why: "not-connected" | "unsupported" | "busy" | "error", message, firmware}.
+    "unsupported": a Floor answered whose firmware cannot say what pictures it has (firmware.artPacks false).
+    firmware.artPacks None: Floor tools from before #47 say nothing of the firmware ("Can't tell")."""
     when = time.time() if when is None else when
     event = event if isinstance(event, dict) else {}
-    firmware = event.get('firmware') if isinstance(event.get('firmware'), dict) else {}
+    given = event.get('firmware')
+    firmware = {'artPacks': given.get('artPacks') if isinstance(given.get('artPacks'), bool) else None,
+                'names': given.get('names') if given.get('names') in ('helix', 'real') else None,
+                'version': given.get('version') if isinstance(given.get('version'), int) else None} \
+        if isinstance(given, dict) else {'artPacks': None, 'names': None, 'version': None} if event.get('event') == 'status'         else None                               # (a send's "done" or a failed reading says nothing: save_seen keeps the last)
     if event.get('event') in ('status', 'done'):
-        if firmware.get('artPacks') is False:
-            return {'at': when, 'ok': False, 'why': 'unsupported', 'message': event.get('message') or ''}
+        if firmware and firmware['artPacks'] is False:
+            return {'at': when, 'ok': False, 'why': 'unsupported', 'message': event.get('message') or '', 'firmware': firmware}
         done = event.get('event') == 'done'
-        manifest = event.get('manifest') if isinstance(event.get('manifest'), dict) else None
-        return {'at': when, 'ok': True, 'store': True if done else bool(event.get('store')),
+        state = event.get('manifest_state')
+        manifest = event.get('manifest') if isinstance(event.get('manifest'), dict) and state in (None, 'ok') else None
+        store = event.get('store')
+        store = True if done or manifest else store if isinstance(store, bool) else None
+        return {'at': when, 'ok': True, 'via': event.get('via'), 'store': store,
                 'pictures': event.get('pictures'), 'backgrounds': event.get('backgrounds'),
                 'matches_record': True if done else bool(event.get('matches_record')), 'partial': bool(event.get('partial')),
-                'manifest': manifest, 'firmware': {'names': firmware.get('names') if firmware.get('names') in ('helix', 'real') else None,
-                                                   'version': firmware.get('version')}}
-    code, words = str(event.get('code') or ''), str(event.get('message') or '')
-    low = words.lower()
-    if code == 'unsupported' or 'unsupported' in low or 'does not answer' in low:
-        why = 'unsupported'
-    elif code == 'busy' or event.get('busy') or 'cannot claim' in low:
-        why = 'busy'
-    elif code == 'not-connected' or any(w in low for w in ('no floor', 'not found', 'not connected', 'no device', 'no helix')):
-        why = 'not-connected'
-    else:
+                'manifest': manifest, 'manifest_state': state if isinstance(state, str) else ('ok' if manifest else None),
+                'firmware': firmware}
+    words = str(event.get('message') or '')
+    why = event.get('why')
+    if why not in WHYS:                         # (Floor tools from before #47: no "why", so the words say it)
+        code, low = str(event.get('code') or ''), words.lower()
+        if code == 'unsupported' or 'unsupported' in low or 'does not answer' in low:
+            why = 'unsupported'
+        elif code == 'busy' or event.get('busy') or 'cannot claim' in low or 'in use' in low:
+            why = 'busy'
+        elif code == 'not-connected' or any(w in low for w in ('no floor', 'not found', 'not connected', 'no device', 'no helix')):
+            why = 'not-connected'
+        else:
+            why = 'error'
+    if why == 'no-developer-file':              # (status never needs it; only a back-fill does)
         why = 'error'
-    return {'at': when, 'ok': False, 'why': why, 'message': words}
+    if why == 'unsupported' and firmware is None:
+        firmware = {'artPacks': False, 'names': None, 'version': None}
+    return {'at': when, 'ok': False, 'why': why, 'message': words, 'firmware': firmware}
 
 
 def load_seen(folder=None):
@@ -612,14 +641,21 @@ def load_seen(folder=None):
 
 
 def save_seen(seen, folder=None):
+    """Keep a reading. One that says nothing of the firmware (a send's "done", a Floor not connected) keeps the last
+    reading's firmware facts: the firmware does not change while HX Edit runs."""
+    if isinstance(seen, dict) and seen.get('firmware') is None:
+        before = load_seen(folder)
+        seen = dict(seen, firmware=before.get('firmware') if before else None)
     path = (Path(folder) if folder else library_folder()) / SEEN_FILE
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(seen, indent=1) + '\n', encoding='utf-8')
 
 
 def can_read(settings=None):
-    """The Floor tools, the USB packages and the developer file are all here (status needs each)."""
-    return readiness(settings)[0]
+    """The Floor tools and the USB packages are here: status needs only these (the firmware's identify query, else one
+    peek window; no developer file since hx-unbound-floor #47)."""
+    missing = readiness(settings)[1]
+    return not any('Floor tools' in m or 'USB packages' in m for m in missing)
 
 
 def status_command(record, settings=None):
@@ -660,8 +696,8 @@ def floor_side(seen, sent, launched_at=None):
     at = seen.get('at') if seen else None
     base = {'read_at': at, 'fresh': bool(at and at >= launched_at - 120), 'why': None, 'names': None, 'store': None}
     if seen and seen.get('ok'):
-        base.update(names=(seen.get('firmware') or {}).get('names'), store=bool(seen.get('store')))
-        if not seen.get('store'):
+        base.update(names=(seen.get('firmware') or {}).get('names'), store=seen.get('store'))
+        if seen.get('store') is False:
             return dict(base, source='read', packs={'gear': {'base': '3d', 'overlay': None}, 'captures': {'count': 0, 'slots': {}},
                                                     'scenes': {'count': 0, 'ids': []}})
         manifest = seen.get('manifest')
@@ -669,6 +705,8 @@ def floor_side(seen, sent, launched_at=None):
             return dict(base, source='read', packs=manifest.get('packs') if isinstance(manifest.get('packs'), dict) else manifest)
         if seen.get('matches_record') and sent:
             return dict(base, source='read', packs=record_packs(sent))
+        if seen.get('store') is None and sent:      # (the store not read: this PC's last send stands in, said so)
+            return dict(base, source='record', packs=record_packs(sent))
         return dict(base, source='unknown', packs=None)
     base['why'] = seen.get('why') if seen else None
     if sent:
@@ -709,7 +747,8 @@ def packs_state(library, memory, settings=None, art=None, launched_at=None):
     sent = sent if isinstance(sent, dict) else None
     store = store_contents(library, memory, settings)
     now = packs_now(store, settings)
-    side = floor_side(load_seen(folder), sent, launched_at)
+    seen = load_seen(folder)
+    side = floor_side(seen, sent, launched_at)
     diff = compare(now, side['packs']) if side['packs'] is not None else None
     choice = gear_choice(settings)
     want = choice.split('-', 1)[1] if choice in ('real-named', 'real-plain') else None
@@ -809,8 +848,12 @@ def packs_state(library, memory, settings=None, art=None, launched_at=None):
             'ready': ready, 'missing': missing, 'can_send': ready or (len(missing) == 1 and 'developer file' in missing[0]),
             'sends': {'overlay': now['gear']['overlay'], 'captures': now['captures']['count'], 'scenes': now['scenes']['count']},
             'connection': {'tools': bool(tools_root(settings)), 'live': bool(live_json(settings)), 'hx_edit': hx_edit_res() is not None,
-                           'usb': not any('USB packages' in m for m in missing), 'can_read': ready,
-                           'last': None if side['read_at'] is None else {'at': side['read_at'], 'why': side['why']}},
+                           'usb': not any('USB packages' in m for m in missing), 'can_read': can_read(settings),
+                           'last': None if side['read_at'] is None else {'at': side['read_at'], 'why': side['why'],
+                                                                         'via': (seen or {}).get('via'),
+                                                                         'manifest': (seen or {}).get('manifest_state')},
+                           # (the firmware, as the last reading said: artPacks None = Floor tools too old to say)
+                           'firmware': (seen or {}).get('firmware') if seen else None},
             'art': art}
 
 
@@ -822,7 +865,9 @@ def start_window(kind, library, memory, relaunch, settings=None):
     opens HX Edit Unbound again with `relaunch` (the launcher's own command line). The window's process."""
     settings = _settings() if settings is None else settings
     ready, missing = readiness(settings)
-    if not ready and not (len(missing) == 1 and 'developer file' in missing[0]):    # (the window asks for that one)
+    if kind == 'check' and not can_read(settings):
+        raise SendError('Missing: ' + '; '.join(m for m in missing if 'Floor tools' in m or 'USB packages' in m) + '.')
+    if kind != 'check' and not ready and not (len(missing) == 1 and 'developer file' in missing[0]):    # (the window asks for that one)
         raise SendError('Missing: ' + '; '.join(missing) + '.')
     _, sent_path, _ = paths(getattr(library, 'folder', None))
     if kind == 'apply' and not sent_path.is_file():

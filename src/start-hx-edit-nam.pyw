@@ -1216,6 +1216,11 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
 
 
 FLOOR_READ_CAP = 6          # seconds a start-up reading of the Floor may take; a slower one is left for next time
+# The start-up reading is floor_look.py status --json (hx-unbound-floor #47), run after floor_firmware.detect's own 0x4f
+# question and before HX Edit takes the USB link. Not a second use of that 0x4f answer in the launcher: status asks 0x4f
+# first too (one request, the manifest in its reply), falls back to the eMMC for builds whose reply has no manifest, and is
+# the same reader as the close reading and Check the Floor again, so one adapter (floor_send.seen_from_status) reads every
+# answer. Once HX Edit holds the link the editor cannot ask the Floor anything itself.
 
 
 def apply_floor_look(closing=False):

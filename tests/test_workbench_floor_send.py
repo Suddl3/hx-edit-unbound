@@ -190,6 +190,36 @@ class PacksStateTests(unittest.TestCase):
         self.assertEqual(self.row(state, 'real-plain')['floor']['state'], 'not-on')
         self.assertEqual([r['id'] for r in state['rows'] if r['in_use'] and r['kind'] == 'gear'], ['real-named'])
 
+    def test_readings_from_pr47(self):
+        """The Floor tool's own lines (hx-unbound-floor #47 on its stand-in Floor) through the one adapter."""
+        line = lambda case: SeenTests.PR47[case]['line']
+        keep = lambda case: floor_send.save_seen(floor_send.seen_from_status(line(case), 2000), self.folder)
+        keep('stock-firmware')
+        state = self.state(self.named)
+        self.assertEqual((state['headline']['key'], state['chip']), ('unsupported', {'key': 'unsupported', 'tone': 'off'}))
+        self.assertIs(state['connection']['firmware']['artPacks'], False)
+        keep('not-connected')
+        state = self.state(self.named)
+        self.assertEqual((state['headline']['key'], state['chip']['tone']), ('not-connected', 'off'))
+        self.assertIs(state['connection']['firmware']['artPacks'], False)        # (the last reading's, kept)
+        keep('identify-none-no-poke')                       # (the Floor answered; its store could not be read)
+        state = self.state(self.named)
+        self.assertEqual((state['floor']['source'], state['floor']['store'], state['headline']['key']), ('unknown', None, 'unknown'))
+        self.sent(self.named)
+        state = self.state(self.named)
+        # (this PC's last send stands in; the firmware said Helix names, Show gear as real: said, no fix offered)
+        self.assertEqual((state['floor']['source'], state['headline']['key']), ('record', 'names'))
+        self.assertEqual(state['connection']['last']['via'], 'identify')
+
+    def test_the_send_says_which_gear_and_names(self):
+        """floor-send.json's "packs" carries gear, names and by, which floor_look.py send (#47) keeps in the manifest."""
+        packs = floor_send.packs_now(self.store, self.named)
+        self.assertEqual((packs['names'], packs['by'].split()[0]), ('real', 'hx-edit-unbound'))
+        self.assertEqual(packs['gear']['overlay']['variant'], 'named')
+        self.assertEqual(floor_send.packs_now(self.store, {})['names'], 'helix')
+        self.assertEqual(floor_send.packs_now(self.store, {'realNames': True, 'showGearAs': 'real-3d'})['names'], 'real')
+        self.assertIsNone(floor_send.packs_now(self.store, {'realNames': True, 'showGearAs': 'real-3d'})['gear']['overlay'])
+
     def test_the_last_reading_is_said_to_be_from_before_this_start(self):
         self.floor_has(self.named, at=500)
         self.assertFalse(self.state(self.named, launched_at=1000)['floor']['fresh'])
@@ -293,25 +323,75 @@ class PacksStateTests(unittest.TestCase):
 class SeenTests(unittest.TestCase):
     """seen_from_status: the one place that knows the Floor tool's answer; read_floor: kept, capped, never in the way."""
 
-    def test_a_reading(self):
-        seen = floor_send.seen_from_status({'event': 'status', 'store': True, 'pictures': 429, 'backgrounds': 25,
-                                            'matches_record': True, 'partial': False, 'manifest': {'packs': {'gear': {}}},
-                                            'firmware': {'names': 'real', 'artPacks': True, 'version': '3.82-u7'}}, 50)
-        self.assertEqual(seen, {'at': 50, 'ok': True, 'store': True, 'pictures': 429, 'backgrounds': 25, 'matches_record': True,
-                                'partial': False, 'manifest': {'packs': {'gear': {}}}, 'firmware': {'names': 'real', 'version': '3.82-u7'}})
-        today = floor_send.seen_from_status({'event': 'status', 'store': True, 'matches_record': False}, 1)   # (today's tool)
-        self.assertEqual((today['ok'], today['manifest'], today['firmware']['names']), (True, None, None))
-        self.assertTrue(floor_send.seen_from_status({'event': 'done'}, 1)['matches_record'])                   # (a send's end)
+    # floor_look.py status --json lines from hx-unbound-floor #47 (36fce8c), run on its own stand-in Floor (no USB)
+    PR47 = {json.loads(line)['case']: json.loads(line) for line in
+            (Path(__file__).parent / 'fixtures' / 'floor_status_pr47.jsonl').read_text(encoding='utf-8').splitlines() if line}
+
+    def line(self, case):
+        return self.PR47[case]['line']
+
+    def test_the_shapes_of_pr47(self):
+        seen = floor_send.seen_from_status(self.line('identify-ok'), 50)
+        self.assertEqual({k: seen[k] for k in ('ok', 'via', 'store', 'pictures', 'backgrounds', 'matches_record', 'manifest_state')},
+                         {'ok': True, 'via': 'identify', 'store': True, 'pictures': 3, 'backgrounds': 2, 'matches_record': True,
+                          'manifest_state': 'ok'})
+        self.assertEqual(seen['manifest']['packs']['gear']['overlay']['variant'], 'named')
+        self.assertEqual(seen['firmware'], {'artPacks': True, 'names': 'helix', 'version': 1})
+        self.assertEqual(floor_send.seen_from_status(self.line('identify-ok-real-names'), 1)['firmware']['names'], 'real')
+        # no manifest: the eMMC's facts, nothing of the packs (this PC's record decides when the pictures are its own)
+        emmc = floor_send.seen_from_status(self.line('emmc-no-manifest'), 1)
+        self.assertEqual((emmc['ok'], emmc['via'], emmc['store'], emmc['manifest'], emmc['matches_record']), (True, 'emmc', True, None, True))
+        stale = floor_send.seen_from_status(self.line('emmc-stale'), 1)
+        self.assertEqual((stale['manifest'], stale['manifest_state'], stale['matches_record']), (None, 'stale', False))
+        # a store not read at all stays unknown, never "no pictures"
+        self.assertIsNone(floor_send.seen_from_status(self.line('identify-none-no-poke'), 1)['store'])
+        self.assertFalse(floor_send.seen_from_status(self.line('no-store'), 1)['store'])
 
     def test_why_a_reading_failed(self):
         why = lambda event: floor_send.seen_from_status(event, 1)['why']
-        self.assertEqual(why({'event': 'status', 'firmware': {'artPacks': False}}), 'unsupported')
+        # #47: firmware without Art packs (artPacks false), kept apart from a Floor not connected
+        self.assertEqual(why(self.line('no-art-firmware')), 'unsupported')
+        self.assertEqual(why(self.line('stock-firmware')), 'unsupported')
+        self.assertEqual(floor_send.seen_from_status(self.line('stock-firmware'), 1)['firmware']['artPacks'], False)
+        self.assertEqual(why(self.line('busy')), 'busy')
+        self.assertEqual(why(self.line('not-connected')), 'not-connected')
+        self.assertEqual(why({'event': 'error', 'code': 1, 'why': 'error', 'message': 'lost the link'}), 'error')
+        self.assertEqual(why({'event': 'error', 'code': 1, 'why': 'no-developer-file'}), 'error')    # (a back-fill's only)
+        # Floor tools from before #47: no "why", the words say it
         self.assertEqual(why({'event': 'error', 'code': 'unsupported'}), 'unsupported')
         self.assertEqual(why({'event': 'error', 'message': 'No Floor found on USB'}), 'not-connected')
-        self.assertEqual(why({'event': 'error', 'code': 'not-connected'}), 'not-connected')
         self.assertEqual(why({'event': 'error', 'message': 'Cannot claim the interface'}), 'busy')
         self.assertEqual(why({'event': 'error', 'message': 'checksum'}), 'error')
         self.assertEqual(why(None), 'error')
+
+    def test_older_floor_tools_say_nothing_of_the_firmware(self):
+        """The status line before #47 had no "firmware", "via" or "manifest_state": a reading whose firmware is "Can't
+        tell" (artPacks None), never "without Art packs"."""
+        old = floor_send.seen_from_status({'event': 'status', 'store': True, 'pictures': 429, 'backgrounds': 25,
+                                           'matches_record': False, 'partial': False}, 1)
+        self.assertEqual((old['ok'], old['store'], old['manifest'], old['via']), (True, True, None, None))
+        self.assertEqual(old['firmware'], {'artPacks': None, 'names': None, 'version': None})
+        self.assertTrue(floor_send.seen_from_status({'event': 'done'}, 1)['matches_record'])                   # (a send's end)
+
+    def test_a_reading_that_says_nothing_of_the_firmware_keeps_the_last(self):
+        with tempfile.TemporaryDirectory() as folder:
+            floor_send.save_seen(floor_send.seen_from_status(self.line('identify-ok-real-names'), 1), folder)
+            floor_send.save_seen(floor_send.seen_from_status(self.line('not-connected'), 2), folder)
+            self.assertEqual(floor_send.load_seen(folder)['firmware']['names'], 'real')
+            floor_send.note_send({'event': 'done', 'manifest': self.line('identify-ok')['manifest']}, folder)
+            seen = floor_send.load_seen(folder)
+            self.assertEqual((seen['firmware']['names'], seen['manifest']['packs']['scenes']['count']), ('real', 2))
+            floor_send.save_seen(floor_send.seen_from_status(self.line('no-art-firmware'), 3), folder)
+            self.assertIs(floor_send.load_seen(folder)['firmware']['artPacks'], False)
+
+    def test_reading_needs_no_developer_file(self):
+        missing = ["your firmware's developer file (.live.json from the firmware builder)", 'Line 6 HX Edit 3.82']
+        with mock.patch.object(floor_send, 'readiness', return_value=(False, missing)):
+            self.assertTrue(floor_send.can_read({}))
+        with mock.patch.object(floor_send, 'readiness', return_value=(False, ['the USB packages (pyusb, libusb-package: run setup.ps1 again)'])):
+            self.assertFalse(floor_send.can_read({}))
+        window = (ROOT / 'floor_send_window.pyw').read_text(encoding='utf-8')
+        self.assertIn('if not self.check and not floor_send.live_json(settings):', window)
 
     def test_read_floor_keeps_the_last_reading_when_it_cannot_read_or_is_slow(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -379,6 +459,54 @@ class CompareTests(unittest.TestCase):
                 self.assertEqual(floor_send.unsent(same, store, {}), {'gear': None, 'slots': [], 'scenes': [], 'unknown': []})
                 self.assertEqual(floor_send.unsent(dict(same, models_dir='models-plain'), store, {})['gear'], {'now': '3d', 'floor': 'plain'})
             self.assertEqual(floor_send.unsent({}, store, {})['unknown'], ['gear', 'captures', 'scenes'])   # (an older record: no claim)
+
+
+    def test_the_floor_manifest_compares_straight(self):
+        """#47's manifest "packs" (from its stand-in Floor) against what the editor would send: the same shapes, the same
+        hashes (captures: sha256(file)[:12]; scenes: sha256("\\n".join(sorted(ids)))[:12])."""
+        manifest = SeenTests.PR47['identify-ok']['line']['manifest']
+        scenes = manifest['packs']['scenes']
+        self.assertEqual(floor_send._ids_sha(scenes['ids']), scenes['ids_sha'])
+        with tempfile.TemporaryDirectory() as folder:
+            picture = Path(folder) / 'slot9.png'
+            picture.write_bytes(b'capture nine')                 # (the stand-in record's capture picture)
+            self.assertEqual(floor_send._sha(picture), manifest['packs']['captures']['slots']['9'])
+            now = {'gear': {'base': '3d', 'overlay': dict(manifest['packs']['gear']['overlay'])},
+                   'captures': {'count': 1, 'slots': {'9': floor_send._sha(picture)}},
+                   'scenes': {'count': 2, 'ids': scenes['ids'], 'ids_sha': floor_send._ids_sha(scenes['ids'])}}
+            self.assertEqual(floor_send.compare(now, manifest['packs']), {'gear': None, 'slots': [], 'scenes': [], 'unknown': []})
+            now['gear']['overlay']['variant'] = 'plain'
+            self.assertEqual(floor_send.compare(now, manifest['packs'])['gear'], {'now': 'plain', 'floor': 'named'})
+
+    def test_against_a_floor_tools_checkout(self):
+        """With hx-unbound-floor #47 checked out (HX_UNBOUND_FLOOR): its store input takes the editor's packs, and the
+        manifest its send would write from them compares in step."""
+        root = floor_send.tools_root({})
+        auto = Path(root or '.') / 'helix-floor' / 'floor' / 'auto'
+        if not root or not (auto / 'floor_manifest.py').is_file():
+            self.skipTest('no hx-unbound-floor checkout with Art packs (#47)')
+        sys.path[:0] = [str(auto), str(auto.parent)]
+        try:
+            import floor_manifest
+            import store_input
+        finally:
+            del sys.path[:2]
+        with tempfile.TemporaryDirectory() as folder:
+            picture = Path(folder) / 'three.png'
+            picture.write_bytes(b'three')
+            store = {'nam': {'slots': {'3': {'picture': str(picture)}}}}
+            art = Path(folder) / 'art' / 'plain'
+            art.mkdir(parents=True)
+            (art / 'amp.png').write_bytes(b'amp')
+            settings = {'realNames': True, 'showGearAs': 'real-plain', 'realGearArt': {'folder': str(art.parent), 'variant': 'plain'}}
+            with mock.patch.object(floor_send, 'ART_DIR', art.parent):
+                now = floor_send.packs_now(store, settings)
+            kept = store_input._packs(json.loads(json.dumps(now)))
+            self.assertEqual((kept['names'], kept['gear']['overlay']['variant']), ('real', 'plain'))
+            record = {'pictures_sha': '0' * 64, 'nam': {'3': str(picture)}, 'scenes': now['scenes']['ids'], 'pictures': 9}
+            built = floor_manifest.build(record, kept)
+            self.assertEqual(floor_send.compare(now, built['packs']), {'gear': None, 'slots': [], 'scenes': [], 'unknown': []})
+            self.assertEqual(built['names'], 'real')
 
 
 class PaneTests(unittest.TestCase):
@@ -522,7 +650,8 @@ const chip = P.FloorChip((d, more) => asked.push(more ? [d, more] : [d]), {openP
         return dict({'choice': 'real-named', 'rows': self.ROWS, 'floor': {'source': 'read', 'read_at': time.time(), 'fresh': True, 'names': 'real'},
                      'headline': headline, 'chip': chip, 'notes': [], 'can_send': True, 'ready': True,
                      'sends': {'overlay': {'variant': 'named', 'count': 270}, 'captures': 9, 'scenes': 25},
-                     'connection': {'tools': True, 'live': True, 'hx_edit': True, 'usb': True, 'last': {'at': 1.7e9, 'why': None}}}, **more)
+                     'connection': {'tools': True, 'live': True, 'hx_edit': True, 'usb': True, 'can_read': True,
+                                    'last': {'at': 1.7e9, 'why': None}}}, **more)
 
     BEHIND = {'key': 'behind', 'tone': 'wait', 'why': 'gear-behind', 'slots': [], 'scenes': 0}
 
@@ -605,6 +734,27 @@ const chip = P.FloorChip((d, more) => asked.push(more ? [d, more] : [d]), {openP
         self.assertIn('Floor tools Not found. Run setup.ps1 again', found['text'])
         self.assertIn('Last reading None yet.', found['text'])
         self.assertTrue(found['chipHidden'])                                       # (no tools: no line in the other tabs)
+
+    def test_the_sheet_says_what_the_firmware_said(self):
+        sheet = "find(packs.el, 'Floor connection…').onclick();"
+        def words(firmware, via='identify', live=True):
+            state = self.state('in-step', {'key': 'in-step', 'tone': 'ok'},
+                               connection={'tools': True, 'live': live, 'hx_edit': True, 'usb': True, 'can_read': True,
+                                           'last': {'at': 1.7e9, 'why': None, 'via': via}, 'firmware': firmware})
+            return self.draw(state, sheet)['text']
+        text = words({'artPacks': True, 'names': 'real', 'version': 1})
+        self.assertIn('Floor firmware HX Unbound release 1, with Art packs · built with real names.', text)
+        self.assertIn('the Floor answered its identify query.', text)
+        self.assertIn('Floor firmware Without Art packs.', words({'artPacks': False, 'names': None, 'version': None}, via=None))
+        # (Floor tools from before Art packs: no word on the firmware) never "Not checked"
+        text = words({'artPacks': None, 'names': None, 'version': None}, via=None)
+        self.assertIn('Floor firmware Can’t tell: the Floor tools here are older than Art packs.', text)
+        self.assertNotIn('Not checked', text)
+        self.assertIn('Only sending needs it, not reading.', words(None, live=False))
+
+    def test_a_floor_whose_store_could_not_be_read(self):
+        state = self.state('unknown', dict(self.BEHIND, why='unknown'), floor={'source': 'unknown', 'store': None, 'read_at': time.time(), 'fresh': True})
+        self.assertIn('HX Edit can’t tell what’s on your Floor.', self.draw(state)['text'])
 
     def test_check_the_floor_again(self):
         found = self.draw(self.state('in-step', {'key': 'in-step', 'tone': 'ok'}), "find(packs.el, 'Check the Floor again').onclick();")

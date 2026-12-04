@@ -96,7 +96,7 @@ class Window:
 
     def work(self):
         settings = floor_send._settings()
-        if not floor_send.live_json(settings):
+        if not self.check and not floor_send.live_json(settings):     # (a reading needs no developer file)
             self.events.put({'event': 'need-live'})
             return
         deadline = time.time() + WAIT_FOR_LINK

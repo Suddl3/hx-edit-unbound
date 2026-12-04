@@ -135,6 +135,7 @@
     const sends = s.sends || {}, row = id => rows.find(r => r.id === id) || {};
     const downloading = !!(art && art.running);
     const canSend = !!s.can_send;
+    const canRead = !!(s.connection && s.connection.can_read);
     const send = {do: 'confirm', label: 'Update your Floor', sub: SEND_TIME, disabled: !canSend};
     const what = () => {
       const o = sends.overlay, parts = [o ? GEAR[o.variant] + (o.count ? ' (' + o.count + ' pictures)' : '') : '3D renders'];
@@ -166,13 +167,11 @@
         card = {calm: true, title: 'Your Floor wasn’t connected when HX Edit Unbound started.',
                 line: 'It reads the Floor at every start, while HX Edit isn’t holding its USB link. Turn the Floor on and plug it in, then check again.' +
                       (h.record ? ' Below is what this PC last sent.' : ''),
-                quiet: {do: 'check', label: 'Check the Floor now', disabled: !canSend}}; break;
+                quiet: {do: 'check', label: 'Check the Floor now', disabled: !canRead}}; break;
       case 'never-read':
         card = {calm: true, title: 'HX Edit hasn’t read your Floor yet.',
-                line: s.connection && !s.connection.live
-                  ? 'It needs your firmware’s developer file to read it. Floor connection says where it looks.'
-                  : 'It reads the Floor at every start, while HX Edit isn’t holding its USB link.',
-                quiet: s.connection && !s.connection.live ? {do: 'sheet', label: 'Floor connection…'} : {do: 'check', label: 'Check the Floor now', disabled: !canSend}}; break;
+                line: 'It reads the Floor at every start, while HX Edit isn’t holding its USB link.',
+                quiet: s.connection && s.connection.can_read === false ? {do: 'sheet', label: 'Floor connection…'} : {do: 'check', label: 'Check the Floor now', disabled: !canRead}}; break;
       case 'partial':
         card = {title: 'A send to your Floor stopped part way.', line: 'It picks up where it left off. Until it finishes, your Floor shows no gear pictures.',
                 primary: {do: 'confirm', label: 'Resume', sub: 'HX Edit closes meanwhile', disabled: !canSend}}; break;
@@ -185,9 +184,13 @@
         break;
       }
       case 'unknown':
-        card = {title: 'Your Floor has pictures HX Edit didn’t send.',
-                line: 'They came from another PC or an older version, so HX Edit can’t tell which packs they are. One send puts this PC’s choice on it, and from then on HX Edit knows.',
-                primary: Object.assign({}, send, {label: 'Send to your Floor'})}; break;
+        card = f.store === null
+          ? {title: 'HX Edit can’t tell what’s on your Floor.',
+             line: 'Your Floor answered, but it keeps no record of its packs and its pictures couldn’t be read. One send puts this PC’s choice on it, and from then on HX Edit knows.',
+             primary: Object.assign({}, send, {label: 'Send to your Floor'})}
+          : {title: 'Your Floor has pictures HX Edit didn’t send.',
+             line: 'They came from another PC or an older version, so HX Edit can’t tell which packs they are. One send puts this PC’s choice on it, and from then on HX Edit knows.',
+             primary: Object.assign({}, send, {label: 'Send to your Floor'})}; break;
       case 'no-store':
         card = {title: 'Your Floor has no pictures yet.',
                 line: 'One send puts every gear picture, capture picture and scene on it. After that, a background change takes seconds.',
@@ -244,7 +247,7 @@
     });
     return {card, choice: choiceView, rows: tableRows, floorHead,
             foot: 'Packs come from HX Unbound Art. Nothing downloads until you ask.',
-            check: {do: 'check', label: 'Check the Floor again', disabled: !canSend},
+            check: {do: 'check', label: 'Check the Floor again', disabled: !canRead},
             sheet: local.sheet ? sheetView(s) : null, busy: downloading};
   }
 
@@ -286,6 +289,16 @@
     }
   }
 
+  const VIA = {identify: ' its identify query', emmc: ' through its memory'};
+  function firmwareWords(fw) {
+    // what the last reading said of the firmware (artPacks null: the Floor tools here are too old to say)
+    if (!fw) return 'Not read yet.';
+    if (fw.artPacks === false) return 'Without Art packs. Build a new HX Unbound firmware with the firmware builder and flash it as before.';
+    if (fw.artPacks !== true) return 'Can’t tell: the Floor tools here are older than Art packs. Run setup.ps1 again.';
+    return 'HX Unbound' + (fw.version ? ' release ' + fw.version : '') + ', with Art packs' +
+           (fw.names ? ' · built with ' + (fw.names === 'real' ? 'real' : 'Helix') + ' names' : '') + '.';
+  }
+
   function sheetView(s) {
     const c = s.connection || {}, last = c.last;
     const why = {'not-connected': 'the Floor wasn’t connected', unsupported: 'its firmware doesn’t support Art packs',
@@ -294,8 +307,9 @@
       ['Floor tools', c.tools ? 'Found.' : 'Not found. Run setup.ps1 again: it puts hx-unbound-floor next to this editor.'],
       ['USB packages', c.usb ? 'Found.' : 'Missing. Run setup.ps1 again.'],
       ['Line 6 HX Edit 3.82', c.hx_edit ? 'Found.' : 'Not found. Install it from Line 6.'],
-      ['Firmware’s developer file', c.live ? 'Found.' : 'Not found. The firmware builder gives it with your firmware (.live.json); Update your Floor asks for it.'],
-      ['Last reading', !last ? 'None yet.' : when(last.at)[0].toUpperCase() + when(last.at).slice(1) + (last.why ? ' · ' + (why[last.why] || 'it failed') + '.' : ' · the Floor answered.')],
+      ['Firmware’s developer file', c.live ? 'Found.' : 'Not found. Only sending needs it, not reading. The firmware builder gives it with your firmware (.live.json); Update your Floor asks for it.'],
+      ['Floor firmware', firmwareWords(c.firmware)],
+      ['Last reading', !last ? 'None yet.' : when(last.at)[0].toUpperCase() + when(last.at).slice(1) + (last.why ? ' · ' + (why[last.why] || 'it failed') + '.' : ' · the Floor answered' + (VIA[last.via] || '') + '.')],
     ]};
   }
 
