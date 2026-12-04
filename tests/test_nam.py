@@ -204,7 +204,7 @@ class NamTests(unittest.TestCase):
             self.assertFalse(is_nam_profile(bytes(8192)))
             self.assertEqual(wav.read_bytes(), ir.read_bytes())
             self.assertEqual(validate_import([wav], 128, set()), {})
-            self.assertEqual(validate_import([nam], 1, set(), nam_only=True), {1: profile.stem})
+            self.assertEqual(validate_import([nam], 1, set(), nam_only=True), {1: nam.stem})   # (the converted, ASCII name)
             with self.assertRaisesRegex(ValueError, 'cabinet IR'):
                 validate_import([wav], 1, set(), nam_only=True)
             with self.assertRaisesRegex(ValueError, 'Slot 51 is already occupied'):
