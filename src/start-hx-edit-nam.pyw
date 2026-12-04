@@ -897,6 +897,11 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                             workbench.notice(f'Library: {error}')
                     Thread(target=run_chosen, daemon=True).start()
                     return
+                if name == 'unsavedNote':
+                    # The preset the Workbench last saw unsaved (its dot), kept for the next launch: HX Edit's undo
+                    # position starts again at 0 after a restart (workbench.checked_unsaved; leftovers 2026-12-04).
+                    nam_catalog.save_setting(UNSAVED, checked_unsaved(value))
+                    return
                 if name == 'prefs':
                     # The Workbench's own choices that outlive the page (the Levels page's target, metric, offsets):
                     # kept in settings.json, checked by workbench.prefs_after, never in the page.
@@ -1022,7 +1027,7 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
             if workbench is not None:
                 workbench.on_action = workbench_action
                 workbench.show_options(menu_options())
-                from workbench import (LAYOUT, SCENE_PIN, checked_scene_pin, LEVEL_COMMANDS, PINS, PREFS, SESSION_PAGES, checked_chosen, checked_floor, checked_layout, checked_library, import_files,
+                from workbench import (LAYOUT, SCENE_PIN, checked_scene_pin, LEVEL_COMMANDS, PINS, PREFS, UNSAVED, checked_unsaved, SESSION_PAGES, checked_chosen, checked_floor, checked_layout, checked_library, import_files,
                                        library_view, pinned, pins_after, prefs, prefs_after, previews_view, usage_view)
                 workbench.show_pins(pinned(nam_catalog.load_settings()))
                 workbench.show_prefs(prefs(nam_catalog.load_settings()))

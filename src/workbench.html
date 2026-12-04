@@ -2904,6 +2904,14 @@ function snapshotShown(index, name) {
 // Only the Workbench's own ways to another preset ask (the top bar's list and arrows, the drawer, the grid): a
 // footswitch on the Floor and HX Edit's own screen load as they always did.
 let savedMark = {key: '', at: null}, leaving = false;
+// (after a restart of HX Edit: the preset the page last saw unsaved, from the prefs (undefined until they came); checked
+// once, at the first reading with a preset (workbenchCarriedMark); then kept up to date (noteUnsaved))
+let carriedNote, carryChecked = false, noteSent = null;
+function noteUnsaved() {
+  if (!carryChecked || !state || !state.preset) return;
+  const note = unsaved() ? {key: presetWord(), word: workbenchChainWord(state)} : null, text = JSON.stringify(note);
+  if (text !== noteSent) { noteSent = text; ask('unsavedNote', note || {}); }
+}
 const presetWord = () => state && state.preset ? state.preset.setlist + ':' + state.preset.number : '';
 const unsaved = () => !!state && workbenchUnsaved(state.undoAt, presetWord(), savedMark);
 const changedHere = () => unsaved() || !!pendingHere();          // (a pending name is an unsaved change too)
@@ -5385,6 +5393,12 @@ function receive(message) {
     // 2026-11-24 11:47, 032 kept the dot after End preview. A change made during it keeps the dot.)
     savedMark = workbenchPreviewMark(savedMark, after, state.undoAt, state.previewEnded, Date.now());
     savedMark = workbenchPreviewMark(savedMark, after, state.undoAt, state.levelEnded, Date.now());   // (a Levels scan's own steps)
+    // (a preset left unsaved before HX Edit restarted: its dot back, and the question before it is left)
+    if (!carryChecked && carriedNote !== undefined && after && typeof state.undoAt === 'number') {
+      carryChecked = true;
+      savedMark = workbenchCarriedMark(savedMark, carriedNote, after, workbenchChainWord(state));
+    }
+    noteUnsaved();
 
 
     // (values set in other snapshots are shown as set until HX Edit's own record agrees: forgotten on another preset
@@ -5429,6 +5443,7 @@ function receive(message) {
   else if (message.type === 'session') { levelSessionMessage(message.kind, message.data || {}); return; }
 
   else if (message.type === 'prefs') {
+    if (carriedNote === undefined) carriedNote = message.prefs && message.prefs.unsaved && typeof message.prefs.unsaved === 'object' ? message.prefs.unsaved : null;
     const kept = message.prefs && message.prefs.levels;
     if (kept && typeof kept === 'object') { levelPrefs = {...levelPrefs, ...kept, offsets: kept.offsets && typeof kept.offsets === 'object' ? kept.offsets : {}}; shownLevels = ''; drawLevels(); }
     return;

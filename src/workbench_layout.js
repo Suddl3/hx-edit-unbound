@@ -714,8 +714,32 @@ function workbenchCaptureVersion(capture, rows, versions, models) {
   return held.length ? {slot: held[0], engine, version: key, missing: null} : {...original, missing: key};
 }
 
+// ---- a preset left unsaved, across a restart of HX Edit (leftovers 2026-12-04) --------------------------------------
+// The unsaved dot is HX Edit's undo position against where it stood at the load (workbenchUnsaved), and that position
+// starts again at 0 when HX Edit restarts: a preset left unsaved on the Floor then read as unchanged, and was left without
+// a question. The page keeps a note (settings.json workbenchUnsaved, workbench.checked_unsaved) while the loaded preset
+// is unsaved: its key and a word for its chain (workbenchChainWord). When the first reading after the page starts shows
+// that preset with that chain, the dot is on again (workbenchCarriedMark: a mark no undo position equals) until a Save.
+// Knob changes are not in the word (a chain the same, the knobs perhaps not); a preset saved or reloaded on the Floor
+// itself while HX Edit was closed keeps the dot until the next Save.
+function workbenchChainWord(state) {
+  if (!state || typeof state !== 'object' || !state.preset) return '';
+  const blocks = (Array.isArray(state.blocks) ? state.blocks : []).filter(b => b && typeof b.id === 'string')
+    .map(b => [b.dsp, b.id, String(b.model || ''), b.position, b.path, b.enabled !== false, Number.isInteger(b.slot) ? b.slot : null])
+    .sort((a, b) => (a[0] - b[0]) || (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0));
+  const snaps = (Array.isArray(state.snapshots) ? state.snapshots : []).map(s => (s && typeof s === 'object' ? s.name : s) || '');
+  const text = JSON.stringify([String(state.preset.name || ''), blocks, snaps]);
+  let hash = 0x811c9dc5;                                    // FNV-1a, 32 bits: a short word for settings.json
+  for (let i = 0; i < text.length; i++) { hash ^= text.charCodeAt(i); hash = Math.imul(hash, 0x01000193) >>> 0; }
+  return ('00000000' + hash.toString(16)).slice(-8);
+}
+function workbenchCarriedMark(mark, note, key, word) {
+  if (!key || !word || !note || typeof note !== 'object' || note.key !== key || note.word !== word) return mark;
+  return {key, at: -1, carried: true};
+}
+
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { workbenchCaptureVersion, WORKBENCH_VERSION_ENGINES, workbenchSceneSettled, WORKBENCH_SCENE_SETTLE_MS, workbenchSwitchSide, workbenchSecondClick, WORKBENCH_DOUBLE_MS, workbenchName, workbenchShape, workbenchPaths, workbenchPending, workbenchRedo, workbenchOwnSteps, workbenchUndoRedo, workbenchSwapRepeat, WORKBENCH_SWAP_REPEAT_MS, workbenchPicked, workbenchPick, WORKBENCH_PICK_HOLD_MS, workbenchSplitNote, workbenchMixNote, workbenchNodeGaps,
+  module.exports = { workbenchChainWord, workbenchCarriedMark, workbenchCaptureVersion, WORKBENCH_VERSION_ENGINES, workbenchSceneSettled, WORKBENCH_SCENE_SETTLE_MS, workbenchSwitchSide, workbenchSecondClick, WORKBENCH_DOUBLE_MS, workbenchName, workbenchShape, workbenchPaths, workbenchPending, workbenchRedo, workbenchOwnSteps, workbenchUndoRedo, workbenchSwapRepeat, WORKBENCH_SWAP_REPEAT_MS, workbenchPicked, workbenchPick, WORKBENCH_PICK_HOLD_MS, workbenchSplitNote, workbenchMixNote, workbenchNodeGaps,
                      WORKBENCH_NOTE_GAP, WORKBENCH_NOTE_LEAST, workbenchNoteRoom, WORKBENCH_SIZES,
                      workbenchAdded, WORKBENCH_ADD_SELECT_MS, workbenchPresetKey, workbenchAddFollow, workbenchAddSelect, workbenchView, workbenchRailOn, workbenchUnsaved,
                      WORKBENCH_LAYOUTS, workbenchLayoutOf, workbenchSizes, WORKBENCH_SIDE_FIRST, workbenchSwitch, workbenchPlaces, WORKBENCH_NAME_LIMITS, workbenchNameTyped, workbenchNameDone,
