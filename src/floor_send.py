@@ -641,8 +641,8 @@ def _fetch_unzip(name, digest, size, target, inside, on_progress=None, cancel=No
     return target
 
 
-NO_CAPTURE_ART = ("The full-size capture pictures aren't on this PC, so the send waits: without them the Floor would get "
-                  "the small 128 px icons, blown up. Art packs downloads them (36 MB).")
+NO_CAPTURE_ART = ("Gear art for captures isn't on this PC, so the send waits: without its full-size pictures the Floor "
+                  "would get the small 128 px icons, blown up. Art packs downloads it (36 MB).")
 
 
 def download_captures(on_progress=None, cancel=None):
@@ -1044,7 +1044,7 @@ def _pc_cell(variant, have, art):
 
 
 def _capture_cell(folder, art):
-    """The capture picture set on this PC (the Capture pictures row): installed (its folder's date) or the download's
+    """The capture picture set on this PC (the Gear art for captures row): installed (its folder's date) or the download's
     cell (not-downloaded / downloading / unpacking / failed) for nam-gear-art."""
     size = CAPTURE_FILE[2]
     if art and art.get('variant') == 'captures':
@@ -1135,11 +1135,11 @@ def packs_state(library, memory, settings=None, art=None, launched_at=None):
 
     rows = []
     for variant in ('named', 'plain'):
-        rows.append({'id': 'real-' + variant, 'kind': 'gear', 'in_use': want == variant, 'pc': _pc_cell(variant, have, art),
+        rows.append({'id': 'real-' + variant, 'kind': 'gear', 'group': 'helix', 'in_use': want == variant, 'pc': _pc_cell(variant, have, art),
                      'floor': floor_cell(isinstance(floor_overlay, dict) and floor_overlay.get('variant', 'named') == variant,
                                          unknown=not isinstance(floor_gear, dict), showing=True,
                                          count=floor_overlay.get('count') if isinstance(floor_overlay, dict) else None)})
-    rows.append({'id': '3d', 'kind': 'gear', 'in_use': want is None, 'pc': {'state': 'built-in'},
+    rows.append({'id': '3d', 'kind': 'gear', 'group': 'helix', 'in_use': want is None, 'pc': {'state': 'built-in'},
                  'floor': floor_cell(side['store'] is not False, unknown=not isinstance(floor_gear, dict),
                                      showing=floor_overlay is None, count=(sent or {}).get('pictures'))})
     slots = (diff or {}).get('slots') or []
@@ -1147,20 +1147,22 @@ def packs_state(library, memory, settings=None, art=None, launched_at=None):
     import capture_icons
     ours = {'count': len(capture_icons.known_icons()), 'ids_sha': _ids_sha(capture_icons.known_icons()), 'version': CAPTURE_VERSION}
     set_floor = _capture_set_floor((side['packs'] or {}).get('captures') if known else None, ours)
-    rows.append({'id': 'capture-set', 'kind': 'set', 'in_use': bool(now['captures']['count']), 'count': ours['count'],
-                 'pc': _capture_cell(set_here, art),
+    # This PC's NAM captures against the Floor ("mine"): no row of their own; the capture set's Floor cell says how many
+    # are linked (a pack row for the pictures, "mine" for which of them the captures show)
+    mine = dict(floor_cell(not slots and not links and not said, unknown='captures' in ((diff or {}).get('unknown') or [])),
+                count=now['captures']['count'], slots=slots, links=links, linked=set_floor is not None and set_floor['state'] == 'on')
+    if said is not None and mine['state'] == 'not-on':
+        mine['needs_send'] = said
+    if no_capture_art and known and mine['state'] == 'unknown':
+        mine['why'] = 'no-art'
+    # (group "captures": the packs for NAM captures; more of them later, e.g. real-name packs by brand, are rows of it)
+    rows.append({'id': 'capture-set', 'kind': 'set', 'group': 'captures', 'in_use': bool(now['captures']['count']),
+                 'count': ours['count'], 'pc': _capture_cell(set_here, art),
                  'floor': floor_cell(set_floor is not None and set_floor['state'] == 'on', unknown=set_floor is None,
-                                     **{k: v for k, v in (set_floor or {}).items() if k != 'state'})})
-    captures_floor = dict(floor_cell(not slots and not links and not said, unknown='captures' in ((diff or {}).get('unknown') or [])),
-                          slots=slots, links=links, linked=set_floor is not None and set_floor['state'] == 'on')
-    if said is not None and captures_floor['state'] == 'not-on':
-        captures_floor['needs_send'] = said
-    if no_capture_art and known and captures_floor['state'] == 'unknown':
-        captures_floor['why'] = 'no-art'
-    rows.append({'id': 'captures', 'kind': 'captures', 'in_use': True, 'pc': {'state': 'count', 'count': now['captures']['count']},
-                 'floor': captures_floor})
+                                     **{k: v for k, v in (set_floor or {}).items() if k != 'state'}),
+                 'mine': mine})
     new = (diff or {}).get('scenes') or []
-    rows.append({'id': 'scenes', 'kind': 'scenes', 'in_use': True, 'pc': {'state': 'built-in', 'count': now['scenes']['count']},
+    rows.append({'id': 'scenes', 'kind': 'scenes', 'group': 'backgrounds', 'in_use': True, 'pc': {'state': 'built-in', 'count': now['scenes']['count']},
                  'floor': dict(floor_cell(not new, unknown='scenes' in ((diff or {}).get('unknown') or [])),
                                new=len(new) if isinstance(new, list) else new, count=now['scenes']['count'])})
     if side['store'] is False:                       # (read: no picture store at all)
@@ -1391,11 +1393,11 @@ class FloorActions:
             except (SendError, OSError, ValueError) as error:
                 self.post({'running': False, 'error': str(error)})
         threading.Thread(target=run, daemon=True).start()
-        self.say(f'Downloading the {self.art_words()} ({size / 1e6:.0f} MB) …', True)
+        self.say(f'Downloading {self.art_words()} ({size / 1e6:.0f} MB) …', True)
         return True
 
     def art_words(self):
-        return 'full-size capture pictures' if (self.art or {}).get('variant') == 'captures' else 'real-gear pictures'
+        return 'Gear art for captures' if (self.art or {}).get('variant') == 'captures' else 'the real-gear pictures'
 
     def art_stop(self):
         if self.art and self.art.get('running'):
@@ -1410,8 +1412,8 @@ class FloorActions:
         self.art.update(art)
         if art.get('running'):
             mb = (art.get('done') or 0) / 1e6
-            words, busy = (f'Unzipping the {self.art_words()} …' if art.get('phase') == 'unzipping' else
-                           f'Downloading the {self.art_words()}: {mb:.0f} of {(art.get("total") or 0) / 1e6:.0f} MB'), True
+            words, busy = (f'Unzipping {self.art_words()} …' if art.get('phase') == 'unzipping' else
+                           f'Downloading {self.art_words()}: {mb:.0f} of {(art.get("total") or 0) / 1e6:.0f} MB'), True
         elif art.get('error'):
             words, busy = art['error'], False
         else:

@@ -198,7 +198,8 @@ class Window:
             self.bar['value'] = 1000
             self.title.config(text='Done')
             # (hx-unbound-floor #48: the chain icons keep their own slot table; when they loaded an older store, a restart)
-            later = ' The chain icons show the new capture pictures after a restart.'                 if last.get('icons_ram') == 'restart' and last.get('ram') != 'restart' else ''
+            later = (' The chain icons show the new capture pictures after a restart.'
+                     if last.get('icons_ram') == 'restart' and last.get('ram') != 'restart' else '')
             self.line.config(text=last.get('message', '') + later)
             self.detail.config(text='Opening HX Edit Unbound again ...')
             self.set_buttons(('Open HX Edit Unbound', self.relaunch))
