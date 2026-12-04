@@ -1338,7 +1338,7 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
         send({type: 'toneTrace', reason: 'nam-category', stage: 'block-row-missing', slot: entry.slot});
         return;
       }
-      pendingCapture = {slot: entry.slot, dsp: controller.add(0x80).readS32(), until: Date.now() + 3000};
+      pendingCapture = {slot: entry.slot, dsp: controller.add(0x80).readS32(), until: Date.now() + 3000, at: Date.now()};
       send({type: 'toneTrace', reason: 'nam-category', stage: 'adding-block', slot: entry.slot});
       modelEvent(controller, selectionEvent, list, NULL, NULL);
     } finally { if (session) session.applying = false; }
@@ -1358,12 +1358,16 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
       if (!controllerReady(selectedController) || selectedController.add(0x80).readS32() !== pending.dsp) return;
       if (!Number.isInteger(namView.modelSlot())) return;
       pendingCapture = null;
+      // (leftovers 2026-12-04, "a new NAM block briefly plays the wrong capture": the slot HX Edit gave the new block,
+      // which plays until this sets the chosen one, and for how long; for the live check, before any change here)
+      const first = namView.modelSlot(), waited = Number.isInteger(pending.at) ? Date.now() - pending.at : null;
       const session = active;
       if (session) session.applying = true;
       let accepted;
       try { accepted = namView.setSlot(pending.slot); }
       finally { if (session) session.applying = false; }
-      send({type: 'toneTrace', reason: 'nam-category', stage: accepted ? 'capture-set' : 'capture-refused', slot: pending.slot});
+      send({type: 'toneTrace', reason: 'nam-category', stage: accepted ? 'capture-set' : 'capture-refused', slot: pending.slot,
+            first, waited});
       if (accepted) { setLockState(selectedController, 'locked', 'capture-row'); checkCaptureLater(selectedController, pending.slot); }
     } catch (error) {
       pendingCapture = null;
@@ -1754,17 +1758,19 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
         send({type: 'toneTrace', reason: 'drop-replace', stage: 'no-room', slot});
         return true;
       }
-      let target = name;
+      let target = name, made = null;
       if (empty) {
-        targetBinding.addModel(editor, dsp, row, col, 'HD2_AmpNAMLite');
-        // HX Edit puts the new block in the chain a moment later: until then the cell reads empty
-        // (and any other name would be another block). runNamFollow finds it by its cell.
-        target = '';
+        // The block and its capture as ONE step (target_binding addCapture, as the Workbench adds a capture). Added
+        // as a plain NAM A2 Lite block, it played HX Edit's default capture until runNamFollow found it and set the
+        // slot (leftovers 2026-12-04: "a new NAM block briefly plays the wrong capture"). When the new block cannot be
+        // found at once, it is added all the same and runNamFollow sets the slot, by its cell, as before.
+        made = targetBinding.addCapture(editor, dsp, row, col, 'HD2_AmpNAMLite', slot);
+        target = made || '';
       } else targetBinding.setModel(editor, dsp, name, 'HD2_AmpNAMLite');
       // Its capture at once where the block is known: a NAM block left on slot 1 (a plain IR) silences the Floor.
-      if (target) targetBinding.setIndex(editor, dsp, target, slot);
+      if (target && !made) targetBinding.setIndex(editor, dsp, target, slot);
       pickerNamFollow = {slot, dsp, editor, model, row, col, block: target, indexSet: !!target, until: Date.now() + 3000};
-      send({type: 'toneTrace', reason: 'drop-replace', stage: empty ? 'nam-added' : 'nam-set', slot, block: target, ms: Date.now()});
+      send({type: 'toneTrace', reason: 'drop-replace', stage: empty ? (made ? 'nam-added-with-capture' : 'nam-added') : 'nam-set', slot, block: target, ms: Date.now()});
       return true;
     }
     runNamFollow = function () {
