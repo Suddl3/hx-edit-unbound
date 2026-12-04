@@ -1204,12 +1204,14 @@ def packs_state(library, memory, settings=None, art=None, launched_at=None):
         headline = dict(behind, key='pictures-behind')
     elif said is not None:
         headline = {'key': 'needs-send', 'slots': said}
-    elif links:
-        headline = {'key': 'links', 'links': links}
     elif names_off:
         headline = {'key': 'names', 'floor': side['names']}
     else:
         headline = {'key': 'in-step'}
+    if links and headline['key'] in ('in-step', 'names'):
+        # (a capture whose picture the Floor holds: linked by the look that goes at close or the next start, by itself.
+        # Nothing to do, so nothing to warn about: said calmly, with "or now" for whoever wants it at once)
+        headline['links'] = links
     headline.update(source=side['source'], read_at=side['read_at'], fresh=side['fresh'])
     notes = ['names'] if names_off and headline['key'] != 'names' else []
 
@@ -1222,7 +1224,9 @@ def packs_state(library, memory, settings=None, art=None, launched_at=None):
         chip = {'key': 'stopped', 'tone': 'wait'}
     elif key == 'needs-send':
         chip = {'key': 'needs-send', 'tone': 'wait', 'slots': said}
-    elif (pending or key == 'links') and not new:
+    elif links and key in ('in-step', 'names'):
+        chip = {'key': 'linking', 'tone': 'ok', 'links': links}
+    elif pending and not new:
         chip = {'key': 'look', 'tone': 'wait', 'first': first_look(sent_path, look_path)}
     elif key in ('need-download', 'need-captures', 'unknown', 'no-store', 'floor-ahead', 'gear-behind', 'set-missing', 'pictures-behind'):
         chip = dict(behind, key='behind', tone='wait', why=key)
