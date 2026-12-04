@@ -122,6 +122,7 @@
   function provenance(f) {
     if (!f) return '';
     if (f.source === 'read' && f.read_at) return (f.fresh ? 'read from the Floor ' : 'last read from the Floor ') + when(f.read_at) + (f.fresh ? '' : ', before this start');
+    if (f.source === 'record' && f.from_floor) return 'as last read from the Floor' + (f.sent_read_at ? ' ' + when(f.sent_read_at) : '');
     if (f.source === 'record') return 'as last sent from this PC' + (f.sent_at ? ' on ' + day(f.sent_at) : '');
     if (f.source === 'unknown') return 'pictures found, sender unknown';
     return '';
@@ -327,13 +328,16 @@
               'floor-ahead': 'it shows real gear', 'gear-behind': 'gear pictures'}[c.why] || list(bits) || 'pictures';
     };
     switch (c.key) {
-      case 'look': return {tone: 'wait', lead: 'Look changed', rest: ' · goes to the Floor when you close', actions: [{do: 'applyAsk', label: 'Apply now', disabled: !(s && s.can_send)}]};
+      case 'look': return c.first
+        // (a record rebuilt from the Floor's manifest: HX Edit does not know the Floor's look, so it goes only when asked)
+        ? {tone: 'wait', lead: 'Floor’s look not known here', rest: ' · Apply now sends this one', actions: [{do: 'applyAsk', label: 'Apply now', disabled: !(s && s.can_send)}]}
+        : {tone: 'wait', lead: 'Look changed', rest: ' · goes to the Floor when you close', actions: [{do: 'applyAsk', label: 'Apply now', disabled: !(s && s.can_send)}]};
       case 'behind': return {tone: 'wait', lead: 'Floor is behind', rest: ' · ' + what(), actions: [{do: 'packs', label: 'Art packs'}]};
       case 'stopped': return {tone: 'wait', lead: 'Send stopped', rest: '', actions: [{do: 'packs', label: 'Resume'}]};
       case 'not-connected': return {tone: 'off', lead: '', rest: 'Floor not connected'};
       case 'unsupported': return {tone: 'off', lead: '', rest: 'Floor firmware without Art packs'};
       case 'never-read': return {tone: 'off', lead: '', rest: 'Floor not read yet'};
-      default: return {tone: 'ok', lead: 'Floor up to date', rest: c.source === 'record' ? ' · as last sent' : ''};
+      default: return {tone: 'ok', lead: 'Floor up to date', rest: c.source === 'record' ? (c.from_floor ? ' · as last read' : ' · as last sent') : ''};
     }
   }
   const tabDot = s => !!(s && s.chip && ['behind', 'stopped'].includes(s.chip.key));

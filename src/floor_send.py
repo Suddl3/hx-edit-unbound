@@ -342,12 +342,26 @@ def floor_state(library=None, memory=None, settings=None):
 
 # ---- applying a look while the link is free ----------------------------------------------------------------------------
 
+def first_look(sent_path, look_path):
+    """floor-sent.json was rebuilt from the Floor's manifest and no look has gone from here since: HX Edit does not know
+    which look the Floor shows, so a look goes there only when asked (Apply now), never by itself at start or close."""
+    if Path(look_path).is_file():
+        return False
+    try:
+        return json.loads(Path(sent_path).read_text(encoding='utf-8')).get('from_floor') is True
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
 def apply_look(library, memory, settings=None, timeout=90):
-    """Send the current look to the Floor (floor_look.py look). Only when something was sent from here and the look
-    changed. The tool's last event, or None when there was nothing to do."""
+    """Send the current look to the Floor (floor_look.py look). Only when something was sent from here (or its record
+    rebuilt from the Floor and a look applied since) and the look changed. The tool's last event, or None when there was
+    nothing to do."""
     settings = _settings() if settings is None else settings
-    store_path, sent_path, _ = paths(getattr(library, 'folder', None))
+    store_path, sent_path, look_path = paths(getattr(library, 'folder', None))
     if not sent_path.is_file() or not readiness(settings)[0]:
+        return None
+    if first_look(sent_path, look_path):            # (a record rebuilt from the Floor: its look is not known here)
         return None
     store = store_contents(library, memory, settings)
     state = floor_state(library, memory, settings)
@@ -561,8 +575,12 @@ def compare(now, floor):
     captures = floor.get('captures')
     if isinstance(captures, dict) and isinstance(captures.get('slots'), dict):
         kept = captures['slots']
-        out['slots'] = sorted((k for k, sha in now['captures']['slots'].items() if kept.get(k) != sha),
+        # (a slot the Floor's side has without a hash, its picture unreadable when it was sent: no claim either way)
+        blind = [k for k in now['captures']['slots'] if k in kept and not kept[k]]
+        out['slots'] = sorted((k for k, sha in now['captures']['slots'].items() if k not in blind and kept.get(k) != sha),
                               key=lambda k: int(k) if str(k).isdigit() else 0)
+        if blind:
+            out['unknown'].append('captures')
     else:
         out['unknown'].append('captures')
     scenes = floor.get('scenes')
@@ -612,7 +630,8 @@ def seen_from_status(event, when=None):
                 'pictures': event.get('pictures'), 'backgrounds': event.get('backgrounds'),
                 'matches_record': True if done else bool(event.get('matches_record')), 'partial': bool(event.get('partial')),
                 'manifest': manifest, 'manifest_state': state if isinstance(state, str) else ('ok' if manifest else None),
-                'firmware': firmware}
+                # (the manifest checked against the store header: the eMMC way, or a send that just wrote both)
+                'verified': True if done else event.get('verified') is True, 'firmware': firmware}
     words = str(event.get('message') or '')
     why = event.get('why')
     if why not in WHYS:                         # (Floor tools from before #47: no "why", so the words say it)
@@ -659,10 +678,14 @@ def can_read(settings=None):
 
 
 def status_command(record, settings=None):
+    """floor_look.py status. Without a record here, --full: the eMMC too, so the Floor's manifest is checked against its
+    store header ("verified") and floor-sent.json can be rebuilt from it (record_from_floor)."""
     root = tools_root(settings)
     if not root:
         raise SendError('The Floor tools are not there: run setup.ps1 again.')
-    return [str(python()), str(root / 'helix-floor' / 'floor' / 'auto' / 'floor_look.py'), 'status', '--record', str(record), '--json']
+    full = [] if Path(str(record)).is_file() else ['--full']
+    return [str(python()), str(root / 'helix-floor' / 'floor' / 'auto' / 'floor_look.py'), 'status', '--record', str(record),
+            *full, '--json']
 
 
 def read_floor(folder=None, settings=None, timeout=6):
@@ -676,9 +699,82 @@ def read_floor(folder=None, settings=None, timeout=6):
     event = run_tool('status', None, sent_path, settings=settings, timeout=timeout, command=status_command(sent_path, settings))
     if event.get('timeout'):
         return None
+    return keep_reading(event, folder)
+
+
+def keep_reading(event, folder=None):
+    """A status line kept as the reading (floor-seen.json); with no record here, one rebuilt from the Floor's manifest."""
     seen = seen_from_status(event)
     save_seen(seen, folder)
+    adopt_floor_record(seen, folder)
     return seen
+
+
+# -- a Floor this PC did not send: its record rebuilt from the Floor's own manifest
+#
+# floor_look.py look (Apply now, and a look change at start or close) needs floor-sent.json: "format" 1, "cutout" true (the
+# gear pictures see-through), "pictures_sha" (the store header it checks before writing a byte) and "scenes" in send order
+# (a look names a scene by its place in that list; the header's background count must be its length). A send's manifest
+# keeps all four (store.cutout, pictures_sha, packs.scenes.ids). The rest of a send's record ("plan" and
+# "sectors_a_picture" for resuming that send, "nam" and "models_dir": this PC's paths) only that send can know, and look
+# and status never read them. The packs (gear, the capture slots' hashes, scenes, names, by) are the manifest's, so the
+# record claims nothing a reading of the Floor would not.
+
+def record_from_floor(seen):
+    """floor-sent.json from a reading whose manifest was checked against the store header: (record, None), or (None, why
+    not, in words)."""
+    if not (isinstance(seen, dict) and seen.get('ok') and seen.get('manifest_state') == 'ok' and isinstance(seen.get('manifest'), dict)):
+        return None, 'no manifest was read'
+    if seen.get('verified') is not True:
+        return None, 'the manifest was not checked against the store header (status --full)'
+    man = seen['manifest']
+    store = man.get('store') if isinstance(man.get('store'), dict) else {}
+    packs = man.get('packs') if isinstance(man.get('packs'), dict) else {}
+    scenes = packs.get('scenes') if isinstance(packs.get('scenes'), dict) else {}
+    ids = scenes.get('ids')
+    sha = man.get('pictures_sha')
+    if not isinstance(sha, str) or len(sha) != 64:
+        return None, 'the manifest has no pictures_sha'
+    if store.get('cutout') is not True:
+        return None, 'the pictures were not sent see-through, for live looks (store.cutout)'
+    if not isinstance(ids, list) or not ids or not all(isinstance(i, str) and i for i in ids):
+        return None, 'the manifest keeps no scene names, only their count (packs.scenes.ids)'
+    if scenes.get('ids_sha') and _ids_sha(ids) != scenes['ids_sha']:
+        return None, 'the scene names do not match their hash'
+    header = seen.get('backgrounds')                # (the store header's own count, read with the manifest)
+    counts = {len(ids), store.get('backgrounds'), header if isinstance(header, int) else len(ids)}
+    if len(counts) != 1:
+        return None, 'the scene names are not as many as the backgrounds in the store'
+    record = {'format': 1, 'from_floor': True, 'written': man.get('written'), 'read_at': seen.get('at'),
+              'pictures_sha': sha, 'pictures': store.get('pictures'), 'size': store.get('size'), 'look_a': store.get('look_a'),
+              'icons': store.get('icons'), 'cutout': True, 'scenes': list(ids),
+              'packs': dict(packs, names=man.get('names'), by=man.get('by'))}
+    return record, None
+
+
+def adopt_floor_record(seen, folder=None):
+    """With no floor-sent.json here, write the one record_from_floor makes; never over an existing record (a send from
+    this PC, or one rebuilt before). The record, or None."""
+    _, sent_path, _ = paths(folder)
+    if sent_path.exists():
+        return None
+    record, _ = record_from_floor(seen)
+    if record is None:
+        return None
+    sent_path.parent.mkdir(parents=True, exist_ok=True)
+    temp = sent_path.with_name(sent_path.name + '.floor')
+    temp.write_text(json.dumps(record, indent=1) + '\n', encoding='utf-8')
+    try:
+        os.link(temp, sent_path)                  # (whole or not at all, and never over a record that came meanwhile)
+    except FileExistsError:
+        return None
+    except OSError:
+        if sent_path.exists():
+            return None
+        os.replace(temp, sent_path)
+    finally:
+        temp.unlink(missing_ok=True)
+    return record
 
 
 def note_send(event, folder=None):
@@ -837,13 +933,18 @@ def packs_state(library, memory, settings=None, art=None, launched_at=None):
     elif key == 'partial':
         chip = {'key': 'stopped', 'tone': 'wait'}
     elif pending and not new:
-        chip = {'key': 'look', 'tone': 'wait'}
+        chip = {'key': 'look', 'tone': 'wait', 'first': first_look(sent_path, look_path)}
     elif key in ('need-download', 'unknown', 'no-store', 'floor-ahead', 'gear-behind', 'pictures-behind'):
         chip = dict(behind, key='behind', tone='wait', why=key)
     else:
         chip = {'key': 'in-step', 'tone': 'ok', 'source': side['source']}
+    # (a record rebuilt from the Floor's manifest stands in as "last read from the Floor", never "sent from this PC")
+    from_floor = bool(sent and sent.get('from_floor'))
+    if chip and chip['key'] == 'in-step' and from_floor and side['source'] == 'record':
+        chip['from_floor'] = True
     return {'choice': choice, 'rows': rows,
-            'floor': dict({k: side[k] for k in ('source', 'read_at', 'fresh', 'why', 'names', 'store')}, sent_at=(sent or {}).get('written')),
+            'floor': dict({k: side[k] for k in ('source', 'read_at', 'fresh', 'why', 'names', 'store')}, sent_at=(sent or {}).get('written'),
+                          from_floor=from_floor, sent_read_at=(sent or {}).get('read_at') if from_floor else None),
             'headline': headline, 'chip': chip, 'notes': notes, 'pending': pending, 'partial': partial,
             'ready': ready, 'missing': missing, 'can_send': ready or (len(missing) == 1 and 'developer file' in missing[0]),
             'sends': {'overlay': now['gear']['overlay'], 'captures': now['captures']['count'], 'scenes': now['scenes']['count']},

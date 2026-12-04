@@ -113,7 +113,7 @@ class Window:
                 continue
             break
         if self.check and not (last.get('event') == 'error' and last.get('busy')):
-            floor_send.save_seen(floor_send.seen_from_status(last), Path(self.args.record).parent)
+            floor_send.keep_reading(last, Path(self.args.record).parent)
             last = {'event': 'look', 'message': {'status': 'Your Floor was read.'}.get(last.get('event'),
                                                  last.get('message') or 'Your Floor could not be read.')}
         elif last.get('event') == 'done':

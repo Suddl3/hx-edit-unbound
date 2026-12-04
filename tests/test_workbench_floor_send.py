@@ -310,6 +310,21 @@ class PacksStateTests(unittest.TestCase):
         self.assertEqual((state['headline']['key'], state['chip']['key']), ('partial', 'stopped'))
         self.assertEqual(self.row(state, 'real-named')['floor']['state'], 'partial')
 
+    def test_a_record_rebuilt_from_the_floor_is_said_so(self):
+        """floor-sent.json rebuilt from the Floor's manifest: the first look is asked for (chip "first"), and when it
+        stands in for a reading it is "last read from the Floor", never "sent from this PC"."""
+        self.sent(self.named, from_floor=True, read_at=1500)
+        self.floor_has(self.named, names='real')
+        state = self.state(self.named)
+        self.assertEqual(state['chip'], {'key': 'look', 'tone': 'wait', 'first': True})
+        self.assertEqual((state['floor']['from_floor'], state['floor']['sent_read_at']), (True, 1500))
+        floor_send.mark_applied(self.store, self.folder)
+        self.assertEqual(self.state(self.named)['chip'], {'key': 'in-step', 'tone': 'ok', 'source': 'read'})
+        floor_send.save_seen(floor_send.seen_from_status(SeenTests.PR47['identify-none-no-poke']['line'], 2000), self.folder)
+        state = self.state(self.named)
+        self.assertEqual((state['floor']['source'], state['chip']), ('record', {'key': 'in-step', 'tone': 'ok', 'source': 'record',
+                                                                                'from_floor': True}))
+
     def test_the_send_file_carries_the_packs(self):
         packs = floor_send.packs_now(self.store, self.named)
         self.assertEqual(packs['gear'], {'base': '3d', 'overlay': {'id': 'real-gear', 'variant': 'named', 'version': floor_send.ART_VERSION, 'count': 3}})
@@ -432,8 +447,165 @@ class SeenTests(unittest.TestCase):
         self.assertIn('read_floor(floor_send, library, 20)', apply)
         self.assertIn('if closing and floor_send.HANDED_OVER:\n            return', apply)
         window = (ROOT / 'floor_send_window.pyw').read_text(encoding='utf-8')
-        for piece in ("'--check'", 'floor_send.status_command(', 'floor_send.seen_from_status(', 'floor_send.note_send('):
+        for piece in ("'--check'", 'floor_send.status_command(', 'floor_send.keep_reading(', 'floor_send.note_send('):
             self.assertIn(piece, window)
+
+
+class RebuildTests(unittest.TestCase):
+    """A Floor this PC did not send (loaded from another install or a Claude session): floor-sent.json rebuilt from the
+    Floor's own manifest, so Apply now and live looks work without sending everything again."""
+
+    # floor_look.py status --json lines with no record here, from hx-unbound-floor #47 (36fce8c) on its stand-in Floor (no
+    # USB): a manifest like Nick's Floor's (429 pictures of 240 px, the 25 scenes in send order, 25 capture slots whose
+    # pictures were "capture <slot>", real gear named, real names), read with --full and without; one back-filled from
+    # the store header alone; one that kept no scene names; and a status with the rebuilt record
+    LINES = {json.loads(line)['case']: json.loads(line)['line'] for line in
+             (Path(__file__).parent / 'fixtures' / 'floor_status_pr47_no_record.jsonl').read_text(encoding='utf-8').splitlines() if line}
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.folder = Path(tmp.name)
+        _, self.sent_path, self.look_path = floor_send.paths(self.folder)
+
+    def seen(self, case, at=1764711600):
+        return floor_send.seen_from_status(self.LINES[case], at)
+
+    def pictures(self, changed=()):
+        """The capture pictures as this PC has them (the same bytes as were sent, but for `changed`)."""
+        store = {'nam': {'slots': {}}}
+        for slot in range(1, 26):
+            picture = self.folder / f'slot{slot}.png'
+            picture.write_bytes((f'capture {slot}' + (' (new)' if slot in changed else '')).encode())
+            store['nam']['slots'][str(slot)] = {'picture': str(picture)}
+        return store
+
+    def test_a_checked_manifest_becomes_the_record(self):
+        seen = self.seen('full-verified-no-record')
+        self.assertEqual((seen['via'], seen['verified']), ('emmc', True))
+        record = floor_send.adopt_floor_record(seen, self.folder)
+        self.assertEqual(json.loads(self.sent_path.read_text(encoding='utf-8')), record)
+        manifest = self.LINES['full-verified-no-record']['manifest']
+        # what floor_look.py look reads: format 1, cutout, pictures_sha, the scenes in send order
+        self.assertEqual({k: record[k] for k in ('format', 'cutout', 'pictures_sha', 'scenes')},
+                         {'format': 1, 'cutout': True, 'pictures_sha': manifest['pictures_sha'],
+                          'scenes': manifest['packs']['scenes']['ids']})
+        self.assertEqual(record['scenes'][:3], ['table', 'stage', 'studio'])
+        self.assertEqual({k: record[k] for k in ('pictures', 'size', 'look_a', 'icons', 'from_floor', 'written', 'read_at')},
+                         {'pictures': 429, 'size': 240, 'look_a': True, 'icons': True, 'from_floor': True,
+                          'written': '2026-12-02T21:40:00+01:00', 'read_at': 1764711600})
+        # nothing only a send from here can know: no paths of this PC, no plan to resume
+        for key in ('nam', 'models_dir', 'plan', 'sectors_a_picture'):
+            self.assertNotIn(key, record)
+        # the packs, as #47's send keeps them in its record: the manifest's, with names and by
+        self.assertEqual(floor_send.record_packs(record), dict(manifest['packs'], names='real', by='hx-edit-unbound dev'))
+        # with it, a status says the pictures are the ones it describes (live looks work)
+        self.assertTrue(floor_send.seen_from_status(self.LINES['with-rebuilt-record'], 1)['matches_record'])
+
+    def test_only_a_manifest_checked_against_the_store_header(self):
+        why = lambda case: floor_send.record_from_floor(self.seen(case))[1]
+        self.assertIsNone(why('full-verified-no-record'))
+        self.assertIn('not checked against the store header', why('identify-ok-no-record'))     # (identify: not verified)
+        self.assertIn('store.cutout', why('full-store-backfill'))                               # (back-filled from the header alone)
+        self.assertIn('packs.scenes.ids', why('full-no-scene-ids'))                             # (shrunk past 4 KB)
+        self.assertEqual(why('full-verified-no-record'), None)
+        for case in ('emmc-no-manifest', 'emmc-stale', 'no-store', 'stock-firmware', 'not-connected', 'busy'):
+            self.assertIsNone(floor_send.record_from_floor(floor_send.seen_from_status(SeenTests.PR47[case]['line'], 1))[0], case)
+        seen = self.seen('full-verified-no-record')
+        self.assertIn('as many as', floor_send.record_from_floor(dict(seen, backgrounds=24))[1])
+        bad = json.loads(json.dumps(seen))
+        bad['manifest']['packs']['scenes']['ids'][0] = 'black'
+        self.assertIn('hash', floor_send.record_from_floor(bad)[1])
+        for case in ('identify-ok-no-record', 'full-store-backfill', 'full-no-scene-ids'):
+            self.assertIsNone(floor_send.adopt_floor_record(self.seen(case), self.folder))
+        self.assertFalse(self.sent_path.exists())
+
+    def test_never_over_a_record_already_here(self):
+        self.sent_path.write_text('{"format": 1, "written": "from a send here"}', encoding='utf-8')
+        self.assertIsNone(floor_send.adopt_floor_record(self.seen('full-verified-no-record'), self.folder))
+        self.assertEqual(json.loads(self.sent_path.read_text(encoding='utf-8'))['written'], 'from a send here')
+        self.sent_path.unlink()
+        self.assertIsNotNone(floor_send.adopt_floor_record(self.seen('full-verified-no-record'), self.folder))
+        first = self.sent_path.read_text(encoding='utf-8')
+        self.assertIsNone(floor_send.adopt_floor_record(self.seen('full-verified-no-record', at=9), self.folder))
+        self.assertEqual(self.sent_path.read_text(encoding='utf-8'), first)
+        self.assertEqual(sorted(p.name for p in self.folder.iterdir()), ['floor-sent.json'])     # (no file left behind)
+
+    def test_without_a_record_the_floor_is_read_with_full(self):
+        with mock.patch.object(floor_send, 'tools_root', return_value=self.folder):
+            self.assertIn('--full', floor_send.status_command(self.sent_path, {}))
+            self.sent_path.write_text('{}', encoding='utf-8')
+            self.assertNotIn('--full', floor_send.status_command(self.sent_path, {}))
+
+    def test_a_reading_rebuilds_the_record_at_start_close_and_check(self):
+        with mock.patch.object(floor_send, 'can_read', return_value=True), \
+                mock.patch.object(floor_send, 'status_command', return_value=['x']), \
+                mock.patch.object(floor_send, 'run_tool', return_value=self.LINES['identify-ok-no-record']):
+            floor_send.read_floor(self.folder, {})
+        self.assertFalse(self.sent_path.exists())                          # (not checked: no record)
+        with mock.patch.object(floor_send, 'can_read', return_value=True), \
+                mock.patch.object(floor_send, 'status_command', return_value=['x']), \
+                mock.patch.object(floor_send, 'run_tool', return_value=self.LINES['full-verified-no-record']):
+            seen = floor_send.read_floor(self.folder, {})
+        self.assertTrue(seen['verified'])
+        self.assertTrue(json.loads(self.sent_path.read_text(encoding='utf-8'))['from_floor'])
+        window = (ROOT / 'floor_send_window.pyw').read_text(encoding='utf-8')
+        self.assertIn('floor_send.keep_reading(last, Path(self.args.record).parent)', window)
+
+    def test_the_capture_pictures_compare_by_the_floors_hashes(self):
+        """The record claims what the Floor's manifest says of each capture slot, no more: a picture that is the one sent
+        is not unsent; a changed one is; a slot the Floor kept without a hash is not claimed either way."""
+        record = floor_send.adopt_floor_record(self.seen('full-verified-no-record'), self.folder)
+        with mock.patch.object(floor_send, 'gear_folder', return_value=None):
+            same = floor_send.unsent(record, self.pictures(), {'showGearAs': 'helix-3d'})
+            self.assertEqual((same['slots'], same['scenes'], same['unknown']), ([], [], []))
+            changed = floor_send.unsent(record, self.pictures(changed=(4, 19)), {'showGearAs': 'helix-3d'})
+            self.assertEqual(changed['slots'], ['4', '19'])
+            blind = json.loads(json.dumps(record))
+            blind['packs']['captures']['slots']['4'] = None
+            found = floor_send.unsent(blind, self.pictures(changed=(4, 19)), {'showGearAs': 'helix-3d'})
+            self.assertEqual((found['slots'], found['unknown']), (['19'], ['captures']))
+            # a manifest that kept only the captures' count and hash (fm.fit): no slot claimed
+            shrunk = dict(record, packs=dict(record['packs'], captures={'count': 25, 'sha': 'abc'}))
+            self.assertEqual(floor_send.unsent(shrunk, self.pictures(changed=(4,)), {})['unknown'], ['captures'])
+
+    def test_the_first_look_after_a_rebuild_is_asked_not_sent_by_itself(self):
+        floor_send.adopt_floor_record(self.seen('full-verified-no-record'), self.folder)
+        self.assertTrue(floor_send.first_look(self.sent_path, self.look_path))
+        library = FakeLibrary(self.folder)
+        with mock.patch.object(floor_send, 'readiness', return_value=(True, [])), \
+                mock.patch.object(floor_send, 'store_contents', return_value={}), \
+                mock.patch.object(floor_send, 'run_tool') as run:
+            self.assertIsNone(floor_send.apply_look(library, FakeMemory(), {}))
+        run.assert_not_called()                                            # (no write to the Floor at start or close)
+        store = {'backgrounds': {'assign': {'default': 'studio'}}}
+        floor_send.mark_applied(store, self.folder)                        # (Apply now went through: the look is known)
+        self.assertFalse(floor_send.first_look(self.sent_path, self.look_path))
+        self.sent_path.write_text(json.dumps({'format': 1}), encoding='utf-8')
+        self.look_path.unlink()
+        self.assertFalse(floor_send.first_look(self.sent_path, self.look_path))     # (a send from here: as before)
+
+    def test_the_floor_tools_take_the_rebuilt_record(self):
+        """With hx-unbound-floor #47 checked out (HX_UNBOUND_FLOOR): its look reads the rebuilt record as it reads a
+        send's (load_record), and finds every scene a look names in it, in send order (look_bytes)."""
+        root = floor_send.tools_root({})
+        auto = Path(root or '.') / 'helix-floor' / 'floor' / 'auto'
+        if not root or not (auto / 'floor_manifest.py').is_file():
+            self.skipTest('no hx-unbound-floor checkout with Art packs (#47)')
+        kept = list(sys.path)
+        self.addCleanup(lambda: sys.path.__setitem__(slice(None), kept))      # (look_bytes imports bg_store as it runs)
+        sys.path[:0] = [str(auto), str(auto.parent), str(auto / 'hx')]
+        import floor_look
+        record = floor_send.adopt_floor_record(self.seen('full-verified-no-record'), self.folder)
+        self.assertEqual(floor_look.load_record(str(self.sent_path)), record)
+        look = {'assign': {'default': 'studio', 'category': {'amp': 'stage'}, 'preset': {}, 'stored': {'5': 'black'}},
+                'theme': None, 'mode': 0}
+        slots_a, slots_b, mode, table = floor_look.look_bytes(look, record)
+        self.assertEqual((slots_b, mode, len(table)), (None, 0, 1024))
+        self.assertIn(record['scenes'].index('studio'), set(slots_a))
+        with self.assertRaises(floor_look.Stop) as stop:
+            floor_look.look_bytes(dict(look, assign=dict(look['assign'], default='not_sent')), record)
+        self.assertEqual(stop.exception.code, 3)
 
 
 class CompareTests(unittest.TestCase):
@@ -777,6 +949,21 @@ const chip = P.FloorChip((d, more) => asked.push(more ? [d, more] : [d]), {openP
         self.assertEqual((found['chip'], found['asked']), ('HX Edit closes for a few seconds Apply now Not now', []))
         found = self.draw(state, "find(chip.el, 'Apply now').onclick(); find(chip.el, 'Apply now').onclick();")
         self.assertEqual(found['asked'], [['apply']])
+        # a record rebuilt from the Floor's manifest: the look goes only when asked, and the line says so
+        first = self.state('in-step', {'key': 'look', 'tone': 'wait', 'first': True}, pending=True)
+        self.assertEqual(self.draw(first)['chip'], 'Floor’s look not known here · Apply now sends this one Apply now')
+        found = self.draw(first, "find(chip.el, 'Apply now').onclick(); find(chip.el, 'Apply now').onclick();")
+        self.assertEqual(found['asked'], [['apply']])
+
+    def test_a_record_rebuilt_from_the_floor_is_said_to_be_read_not_sent(self):
+        state = self.state('not-connected', {'key': 'not-connected', 'tone': 'off'}, headline={'record': True},
+                           floor={'source': 'record', 'from_floor': True, 'sent_read_at': time.time(), 'sent_at': '2026-12-02T21:40:00+01:00'})
+        text = self.draw(state)['text']
+        self.assertIn('as last read from the Floor today at', text)
+        self.assertNotIn('from this PC on', text)
+        state = self.state('in-step', {'key': 'in-step', 'tone': 'ok', 'source': 'record', 'from_floor': True},
+                           floor={'source': 'record', 'from_floor': True, 'sent_read_at': time.time()})
+        self.assertEqual(self.draw(state)['chip'], 'Floor up to date · as last read')
 
     def test_the_state_is_asked_for_before_it_comes(self):
         found = run_js_source(self.source() + '\npacks.refresh();', '{text: text(packs.el), asked}')
