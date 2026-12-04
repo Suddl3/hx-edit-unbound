@@ -207,6 +207,28 @@ class CatalogTests(unittest.TestCase):
             self.assertEqual(focus_view.art_folders(self.res, {'focusArt': {'models': str(named)}})['full'], named)  # a named folder wins
         self.assertEqual(focus_view.PACK, ROOT.parent / 'art')
 
+    def test_an_old_small_capture_folder_setting_does_not_hide_the_full_size_pictures(self):
+        import capture_icons
+        import struct
+        from unittest.mock import patch
+        def png(width):
+            return b'\x89PNG\r\n\x1a\n' + struct.pack('>I', 13) + b'IHDR' + struct.pack('>II', width, width) + bytes(8)
+        root = Path(self.folder.name)
+        full, small = root / 'pack-full', root / 'flash-day-256'
+        for folder, width in ((full, 512), (small, 256)):
+            folder.mkdir()
+            for ident in capture_icons.known_icons():
+                (folder / f'{ident}.png').write_bytes(png(width))
+        with patch.object(focus_view, 'LOCAL_ART', {'capturesfull': (full,)}):
+            # (the 256 px set a Dec 2 setting still names: skipped for the pack's full-size pictures)
+            self.assertEqual(focus_view.art_folders(self.res, {'floorLook': {'gearArt': str(small)}})['capturesfull'], full)
+            # (a full-size set named there is still used first)
+            other = root / 'other-full'
+            shutil.copytree(full, other)
+            self.assertEqual(focus_view.art_folders(self.res, {'floorLook': {'gearArt': str(other)}})['capturesfull'], other)
+        with patch.object(focus_view, 'LOCAL_ART', {}):
+            self.assertNotIn('capturesfull', focus_view.art_folders(self.res, {'floorLook': {'gearArt': str(small)}}))
+
     def test_a_test_build_can_name_this_pcs_folders_without_the_settings_file(self):
         from unittest.mock import patch
         plates = Path(self.folder.name, 'named')
