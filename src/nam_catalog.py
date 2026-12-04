@@ -67,23 +67,76 @@ REAL_GEAR_ART_ENV = 'HX_EDIT_REAL_GEAR_ART'
 REAL_GEAR_VARIANTS = ('named', 'plain')
 
 
-def real_gear_art(settings=None):
-    """The folder of real-gear <render>.png pictures to use now, or None (Real gear names off, nothing chosen, or the
-    folder is not there). settings: settings.json's contents (read when None)."""
-    settings = load_settings() if settings is None else settings
-    if not isinstance(settings, dict) or settings.get(REAL_NAMES_KEY) is not True:
-        return None
+# "Show gear as" (Floor look's Art packs): one choice for the names and the pictures, in HX Edit and on the Floor
+# (settings.json "showGearAs", written with "realNames" and "realGearArt" so the three never disagree). The menu's Real
+# gear names switch still moves "realNames": with it off the choice is Helix names whatever "showGearAs" says.
+GEAR_CHOICE_KEY = 'showGearAs'
+GEAR_CHOICES = ('helix-3d', 'real-3d', 'real-named', 'real-plain')
+REAL_GEAR_HOME = Path(os.environ.get('LOCALAPPDATA', Path.home())) / 'HX Edit NAM' / 'art' / 'real-gear'   # (the download's)
+
+
+def _chosen_art(settings):
+    """settings "realGearArt" (or HX_EDIT_REAL_GEAR_ART): (folder or None, variant or None); False when it is unreadable."""
     chosen = os.environ.get(REAL_GEAR_ART_ENV) or settings.get(REAL_GEAR_ART_KEY)
     if isinstance(chosen, str) and chosen.lstrip().startswith('{'):
         try:
             chosen = json.loads(chosen)
         except ValueError:
-            return None
+            return False
     folder, variant = (chosen.get('folder'), chosen.get('variant')) if isinstance(chosen, dict) else (chosen, None)
-    if not isinstance(folder, str) or not folder.strip():
+    return (folder if isinstance(folder, str) and folder.strip() else None), (variant if variant in REAL_GEAR_VARIANTS else None)
+
+
+def gear_choice(settings=None):
+    """How gear shows: "helix-3d" (Helix names, 3D renders), "real-3d" (real names, 3D renders), "real-named" or
+    "real-plain" (real names, the real-gear pictures with or without logos). From "showGearAs"; an older settings file
+    without it: real names with a real-gear folder named = that folder's variant, real names alone = "real-3d"."""
+    settings = load_settings() if settings is None else settings
+    if not isinstance(settings, dict) or settings.get(REAL_NAMES_KEY) is not True:
+        return 'helix-3d'
+    said = settings.get(GEAR_CHOICE_KEY)
+    if said in GEAR_CHOICES[1:]:
+        return said
+    art = _chosen_art(settings)
+    if not art or not art[0]:
+        return 'real-3d'
+    return 'real-' + (art[1] or REAL_GEAR_VARIANTS[0])
+
+
+def save_gear_choice(choice):
+    """Show gear as: "showGearAs", "realNames" and, for real-gear pictures, "realGearArt"'s variant, in one write (the
+    folder stays; the download's own folder when none was named). False for an unknown choice."""
+    if choice not in GEAR_CHOICES:
+        return False
+    settings = load_settings()
+    settings[GEAR_CHOICE_KEY] = choice
+    settings[REAL_NAMES_KEY] = choice != 'helix-3d'
+    if choice in ('real-named', 'real-plain'):
+        art = settings.get(REAL_GEAR_ART_KEY)
+        folder = art.get('folder') if isinstance(art, dict) else art if isinstance(art, str) and not art.lstrip().startswith('{') else None
+        settings[REAL_GEAR_ART_KEY] = {'folder': folder or str(REAL_GEAR_HOME), 'variant': choice.split('-', 1)[1]}
+    SETTINGS.parent.mkdir(parents=True, exist_ok=True)
+    SETTINGS.write_text(json.dumps(settings, indent=2) + '\n', encoding='utf-8')
+    return True
+
+
+def real_gear_art(settings=None):
+    """The folder of real-gear <render>.png pictures to use now, or None (Show gear as is not a real-gear choice, Real
+    gear names off, nothing chosen, or the folder is not there). settings: settings.json's contents (read when None)."""
+    settings = load_settings() if settings is None else settings
+    if not isinstance(settings, dict) or settings.get(REAL_NAMES_KEY) is not True:
+        return None
+    choice = gear_choice(settings)
+    if choice not in ('real-named', 'real-plain'):
+        return None
+    art = _chosen_art(settings)
+    if art is False:
+        return None
+    folder = art[0] or (str(REAL_GEAR_HOME) if settings.get(GEAR_CHOICE_KEY) == choice else None)
+    if not folder:
         return None
     folder = Path(folder.strip()).expanduser()
-    variant = variant if variant in REAL_GEAR_VARIANTS else REAL_GEAR_VARIANTS[0]
+    variant = choice.split('-', 1)[1]
     if (folder / variant).is_dir():
         folder = folder / variant
     return folder if folder.is_dir() else None

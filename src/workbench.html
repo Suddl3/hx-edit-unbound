@@ -179,12 +179,15 @@
   .flstage .cap small { color: #ffb37a; font-size: 11.5px; white-space: nowrap; }
   .flstage.big { border-radius: 14px; } .flstage.big .cap { left: 20px; bottom: 16px; } .flstage.big .cap b { font-size: 26px; } .flstage.big .cap small { font-size: 13px; }
   .flpanel { padding: 12px 18px 0; display: grid; grid-template-rows: auto auto auto minmax(0, 1fr) auto; gap: 10px; min-width: 0; min-height: 0; height: 100%; }
+  .flpanel.packs { grid-template-rows: auto minmax(0, 1fr); }
+  .flpacks { overflow-y: auto; min-height: 0; padding: 2px 2px 14px; scrollbar-width: thin; scrollbar-color: #444 transparent; }
   .fltop { display: flex; align-items: center; gap: 10px; min-width: 0; }
   .fltop .sp { flex: 1; }
   .flscope { display: flex; background: #0e1014; border: 1px solid var(--line); padding: 3px; border-radius: 9px; flex: none; }
-  .flscope button { height: 28px; padding: 1px 16px 0; border-radius: 6px; color: var(--dim); display: grid; place-items: center; line-height: 1; white-space: nowrap; }
+  .flscope button { height: 28px; padding: 1px 16px 0; border-radius: 6px; color: var(--dim); display: grid; grid-auto-flow: column; place-items: center; line-height: 1; white-space: nowrap; }
   .flscope button:hover { color: var(--ink); }
   .flscope button.on { background: var(--raise2); color: var(--ink); }
+  .flscope .div { width: 1px; margin: 5px 4px; background: var(--line); }
   .flsay { color: var(--dim); line-height: 1.45; }
   .flsay b { color: var(--ink); font-weight: 600; }
   .flwhat { display: flex; gap: 10px; flex-wrap: wrap; }
@@ -1118,6 +1121,7 @@
 
 <script src="pane_controls.js"></script>
 <script src="workbench_layout.js"></script>
+<script src="floor_packs.js"></script>
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
@@ -1160,6 +1164,17 @@ const ask = (name, value) => {
   if (host) host.postMessage(JSON.stringify({name, value: value === undefined ? null : value}));
 };
 const el = (tag, cls, words) => { const node = document.createElement(tag); if (cls) node.className = cls; if (words !== undefined) node.textContent = words; return node; };
+// Floor look's Art packs (floor_packs.js), in every layout: its fourth tab, after a divider (what HX Edit and the Floor
+// show, Show gear as, every pack on this PC and on the Floor), and one line at the right of the other tabs (up to date,
+// look changed: Apply now, behind). The same in every Floor look (Focus Mode's Change look and the classic Floor look
+// page too). One state from the launcher, {type: "floor"}; clicks go back as "floor" {do, variant?, choice?}.
+const floorAsk = (doing, more) => ask('floor', {do: doing, ...(more || {})});
+const packsBox = FloorPacks.ArtPacks(floorAsk), floorChip = FloorPacks.FloorChip(floorAsk, {openPacks: () => { lookScope = 'packs'; shownLook = ''; drawLook(); }});
+const packsDot = el('span', 'ap-tabdot'); packsDot.hidden = true;
+function floorState(floor) {
+  packsBox.set(floor); floorChip.set(floor);
+  packsDot.hidden = !FloorPacks.tabDot(floor);
+}
 const svg = inner => '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">' + inner + '</svg>';
 const ICON = {
   swap: svg('<path d="M3 5.5h9.5M10 3l2.5 2.5L10 8M13 10.5H3.5M6 8l-2.5 2.5L6 13"/>'),
@@ -3303,6 +3318,8 @@ function commitView(next, relaid) {
   if (catalog && state && !view.full && layout === 'stage') drawChain(true);   // (the stage's chain: sized to the room its dock left)
   syncStage();
   syncTool(); syncLevels();
+  // (Floor look opened, in any layout: Art packs and the chip ask what the Floor has now)
+  if ([view.half, view.full].includes('look') && ![before.half, before.full].includes('look')) packsBox.refresh();
   letLookGo();                                                    // (the Presets drawer or view left: HX Edit's list goes back)
 }
 // A block picked in the chain: HX Edit selects it (its own click on the chain); Levels in the lower half gives way to
@@ -3938,14 +3955,17 @@ function lookStage(big) {
 // Who the look is for (this block, this preset, the defaults), what to change, and the choices: Focus Mode's Change look
 function lookPanel() {
   const block = lookBlock(), top = el('div', 'fltop'), seg = el('div', 'flscope'), say = el('div', 'flsay'), foot = el('div', 'flfoot');
-  for (const [scope, words] of [['block', 'This block'], ['preset', 'This preset'], ['defaults', 'Defaults']]) {
+  for (const [scope, words] of [['block', 'This block'], ['preset', 'This preset'], ['defaults', 'Defaults'], ['packs', 'Art packs']]) {
     const b = el('button', lookScope === scope ? 'on' : '', words);
     b.onclick = () => { lookScope = scope; lookPart = 'scene'; shownLook = ''; drawLook(); };
+    if (scope === 'packs') { seg.append(el('span', 'div')); b.append(packsDot); }
     seg.append(b);
   }
   top.append(seg, el('span', 'sp'));
+  if (lookScope === 'packs') { const box = el('div', 'flpacks'); box.append(packsBox.el); return [top, box]; }
   const button = (words, onclick) => { const b = el('button', 'btn', words); b.onclick = onclick; return b; };
-  const perPreset = 'Focus Mode shows this at once. The Floor shows the defaults until its firmware can read a look per preset.';
+  const perPreset = 'Focus Mode shows this at once. The Floor takes this preset’s background when HX Edit closes.';
+  const perBlock = 'Focus Mode shows this at once. The Floor can’t show one block’s own look yet: it shows the preset’s or the default.';
   const presetWords = () => number3(state.preset.number) + ' ' + (state.preset.name || '');
   let what = el('div'), grid = el('div');
   if (lookScope === 'defaults') {
@@ -3968,7 +3988,7 @@ function lookPanel() {
     save.title = 'Writes the file the Floor’s picture tool reads: the default backgrounds and the capture pictures';
     save.onclick = () => ask('lookSave');
     top.append(save);
-    foot.append(el('span', '', 'Save for the Floor writes these to a file. They go onto the Floor with its next picture update (about 16 minutes, with HX Edit closed).'), el('span', 'sp'));
+    foot.append(el('span', '', 'Save for the Floor writes these to a file. The Floor takes them when HX Edit closes; Art packs says what it has.'), el('span', 'sp'));
     if (moved) { const back = el('button', 'linkish', 'Put every default back'); back.onclick = () => ask('look', {scope: 'default', reset: true}); foot.append(back); }
   } else if (!presetKey()) {
     say.textContent = 'HX Edit has not said which preset this is yet.';
@@ -4032,8 +4052,9 @@ function lookPanel() {
       search.append(input); grid.append(search, cells);
       if (given) top.append(button('Use its own', () => change({picture: null})));
     }
-    foot.textContent = perPreset;
+    foot.textContent = perBlock;
   }
+  top.append(floorChip.el);
   return [top, say, what, grid, foot];
 }
 function drawLook() {
@@ -4049,7 +4070,7 @@ function drawLook() {
   shownLook = key;
   const typing = document.activeElement && document.activeElement.id === 'lookSearch';
   const list = body.querySelector('.flgrid, .flpics .cells'), scrolled = list ? list.scrollTop : 0;
-  const panel = el('div', 'flpanel');
+  const panel = el('div', 'flpanel' + (lookScope === 'packs' ? ' packs' : ''));
   if (half) {
     // beside the choices: the picked block on its scene, with the frame's own buttons under it
     const card = $('toolCard'), row = el('div', 'btnrow'), head = el('h5', 'flhead');
@@ -5403,6 +5424,7 @@ function receive(message) {
     return;
   }
   else if (message.type === 'look') { look = message.look && typeof message.look === 'object' ? message.look : null; shownLook = ''; }
+  else if (message.type === 'floor') { floorState(message.floor); return; }
   else if (message.type === 'usage') { usage = Array.isArray(message.usage) ? message.usage : []; shownSlots = ''; }
   else if (message.type === 'previews') { previews = Array.isArray(message.previews) ? message.previews : []; shownSlots = ''; }
   else if (message.type === 'pins') { pins = Array.isArray(message.pins) ? message.pins.filter(k => typeof k === 'string') : []; shownGrid = ''; shownDrawer = ''; shownPresets = ''; if (!$('presetList').hidden) fillPresets(); }

@@ -138,7 +138,9 @@ def _folder(value):
 # into the clone's art/ folder, which git ignores) and the checkout's own full-size folders. Named folders come first.
 PACK = ROOT.parent / 'art'
 LOCAL_ART = {'full': (ROOT / 'helix_model_icons' / 'full', PACK / 'helix-gear-art' / 'full'),
-             'capturesfull': (PACK / 'nam-gear-art' / 'full',),
+             # (and the capture pictures Art packs downloads: floor_send.CAPTURE_DIR)
+             'capturesfull': (PACK / 'nam-gear-art' / 'full',
+                              Path(os.environ.get('LOCALAPPDATA', Path.home())) / 'HX Edit NAM' / 'art' / 'nam-gear-art' / 'full'),
              'plates': (ROOT / 'focus_backgrounds' / 'plates', PACK / 'focus-backgrounds' / 'sources')}
 
 
@@ -288,6 +290,35 @@ def tidy_looks(looks, assign, scenes, models):
         if 'scene' not in entry and not entry['blocks']:
             del looks[key]
     return looks
+
+
+FLOOR_ASKS = ('refresh', 'send', 'apply', 'check', 'use', 'artGet', 'artStop')
+ART_VARIANTS = ('named', 'plain', 'captures')   # floor_send.ART_FILES (the real-gear pack with brand names, or plain), or the full-size capture pictures
+GEAR_CHOICES = ('helix-3d', 'real-3d', 'real-named', 'real-plain')     # nam_catalog.GEAR_CHOICES: Show gear as
+
+
+def checked_floor_ask(value):
+    """Floor look's Art packs tab or its chip asking (floor_packs.js, in either pane: {do, variant?, choice?}), as (do,
+    argument) or None: "refresh" (its state again), "send" (Update your Floor, asked on the page first: HX Edit closes),
+    "apply" (Apply now), "check" (Check the Floor again: HX Edit closes for a moment), "use" with a Show gear as choice,
+    "artGet" with the variant ("named", "plain" or "captures"), "artStop"."""
+    if not isinstance(value, dict) or value.get('do') not in FLOOR_ASKS:
+        return None
+    if value['do'] == 'artGet':
+        return ('artGet', value['variant']) if value.get('variant') in ART_VARIANTS else None
+    if value['do'] == 'use':
+        return ('use', value['choice']) if value.get('choice') in GEAR_CHOICES else None
+    return value['do'], None
+
+
+def floor_view(state):
+    """Art packs' state for the page (floor_send.FloorActions.state, with what it last said): only what JSON carries;
+    {} for anything else."""
+    try:
+        found = json.loads(json.dumps(state if isinstance(state, dict) else {}, default=str))
+    except (TypeError, ValueError):
+        return {}
+    return found if isinstance(found, dict) else {}
 
 
 def look_view(settings=None):
@@ -597,6 +628,7 @@ class FocusView:
         self._pictures = {}
         self.dsp = None
         self.look = look_view(self.settings)             # the defaults and every preset's look (show_look after a change)
+        self.floor = None                                # floor_view: Floor look's Art packs (show_floor)
         self.worker = Thread(target=self._run, daemon=True)
         self.worker.start()
 
@@ -627,6 +659,10 @@ class FocusView:
         else:
             return False
         return True
+
+    def show_floor(self, state):
+        """Floor look's Art packs and its one line (floor_send.FloorActions.state) for the page (floor_packs.js)."""
+        self.queue.put(('floor', floor_view(state)))
 
     def show_look(self, settings=None):
         """The looks as settings.json has them now, to the page (after a change here or on the Floor look page)."""
@@ -1145,6 +1181,10 @@ class FocusView:
         elif kind == 'look':
             self.look = value
             self._show_look()
+        elif kind == 'floor':
+            self.floor = value
+            if self.page_ready:
+                self._write('P', {'type': 'floor', 'floor': value})
         elif kind == 'load':
             if self.on and isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 127:
                 self._act('load', value)
@@ -1165,6 +1205,8 @@ class FocusView:
                 self.page_ready = True
                 self._write('P', {'type': 'catalog', 'catalog': self.catalog()})
                 self._show_look()
+                if getattr(self, 'floor', None) is not None:
+                    self._write('P', {'type': 'floor', 'floor': self.floor})
                 self._place()
                 self._show_state()
                 self._show_dsp()

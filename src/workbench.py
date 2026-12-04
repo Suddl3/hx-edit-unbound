@@ -340,6 +340,10 @@ LAYOUT = 'workbenchLayout'             # settings.json: the Workbench's layout (
 LAYOUTS = ('workbench', 'classicplus', 'stage')
 
 
+# (Floor look's "On your Floor" strip: the same checks for either pane, focus_view's)
+checked_floor_ask, floor_view = focus_view.checked_floor_ask, focus_view.floor_view
+
+
 def layout_of(settings):
     """The layout kept in settings.json, or "workbench" (the default) for anything else."""
     found = settings.get(LAYOUT) if isinstance(settings, dict) else None

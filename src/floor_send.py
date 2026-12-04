@@ -24,6 +24,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 import urllib.error
 import urllib.request
 import zipfile
@@ -42,10 +43,21 @@ ART_FILES = {'named': ('real-gear-named.zip', '7634415b68a5a447598ce5f87ce1d8750
              'plain': ('real-gear-plain.zip', '45cca878aaa041b8617694fc83276b475d1a77e430e369f2fa7e6c5655ed2103', 246317851)}
 ART_DIR = DATA / 'art' / 'real-gear'
 FLOOR_MODELS = DATA / 'floor-art'
+# The capture pictures at full size (the re-keyed set of 2026-11-22: shadow-free, 497..526 px), from this editor's own
+# release gear-art-2026-11-22: nam-gear-art.zip's full/, the folder setup.ps1 unzips into art/ (ROOT/art/nam-gear-art/full)
+# and what the download here puts in CAPTURE_DIR. A send never takes the small icons (nam_capture_icons, 128 px) instead.
+CAPTURE_REPO, CAPTURE_TAG = 'Suddl3/hx-edit-unbound', 'gear-art-2026-11-22'
+CAPTURE_FILE = ('nam-gear-art.zip', 'ff98e347b425d9f2791d4523fbcd7e7815e251827c53a4dedefe2209e888ae85', 35797418)
+CAPTURE_DIR = DATA / 'art' / 'nam-gear-art' / 'full'
+CAPTURE_SETUP = ROOT / 'art' / 'nam-gear-art' / 'full'
+FULL_SIZE = 480                    # (px: the small sets are 256 and 128; the full ones 497 and up)
 
 
 class SendError(Exception):
     pass
+
+
+HANDED_OVER = False     # Send to Floor / Apply now started the send window this run: it has the Floor's link now
 
 
 def _settings():
@@ -129,14 +141,20 @@ def tool_env(settings=None):
     return env
 
 
-def run_tool(action, store, record, on_event=None, settings=None, timeout=None):
-    """Run floor_look.py; on_event(dict) for each line it says. The last event (done / look / error / cancelled)."""
+def run_tool(action, store, record, on_event=None, settings=None, timeout=None, command=None):
+    """Run floor_look.py; on_event(dict) for each line it says. The last event (done / look / status / error /
+    cancelled; {"timeout": True} with it when `timeout` ran out and the tool was stopped)."""
     flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
-    process = subprocess.Popen(tool_command(action, store, record, settings), stdout=subprocess.PIPE,
+    process = subprocess.Popen(command or tool_command(action, store, record, settings), stdout=subprocess.PIPE,
                                stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='replace',
                                env=tool_env(settings), creationflags=flags)
     last = {'event': 'error', 'message': 'The Floor tool ended without a word.'}
-    timer = threading.Timer(timeout, process.kill) if timeout else None
+    killed = []
+
+    def kill():
+        killed.append(True)
+        process.kill()
+    timer = threading.Timer(timeout, kill) if timeout else None
     if timer:
         timer.start()
     try:
@@ -155,6 +173,8 @@ def run_tool(action, store, record, on_event=None, settings=None, timeout=None):
     finally:
         if timer:
             timer.cancel()
+    if killed:
+        return {'event': 'error', 'timeout': True, 'message': f'The Floor took longer than {timeout} s.'}
     if process.returncode and last.get('event') not in ('error', 'cancelled'):
         last = {'event': 'error', 'message': f'The Floor tool stopped (code {process.returncode}).'}
     return last
@@ -173,24 +193,16 @@ def paths(folder=None):
 
 
 def gear_folder(settings=None):
-    """The real-gear pictures the Floor gets, or None for the 3D set only: settings "floorGear" ("real" / "3d"; real when
-    a pack is there), the pack from realGearArt or the downloaded one."""
+    """The real-gear pictures the Floor gets, or None for the 3D set only. The same as HX Edit shows: Show gear as
+    (nam_catalog.real_gear_art, which follows Real gear names), so the PC and the Floor never disagree; the downloaded
+    pack when the choice names no folder."""
     settings = _settings() if settings is None else settings
-    look = settings.get('floorLook') if isinstance(settings.get('floorLook'), dict) else {}
-    if look.get('gear') == '3d':
-        return None
-    from nam_catalog import REAL_GEAR_ART_KEY, REAL_GEAR_VARIANTS
-    chosen = settings.get(REAL_GEAR_ART_KEY)
-    folder, variant = (chosen.get('folder'), chosen.get('variant')) if isinstance(chosen, dict) else (chosen, None)
-    variant = variant if variant in REAL_GEAR_VARIANTS else REAL_GEAR_VARIANTS[0]
-    for base in (folder, ART_DIR):
-        if isinstance(base, (str, Path)) and str(base):
-            base = Path(base)
-            if (base / variant).is_dir():
-                return base / variant
-            if base.is_dir() and any(base.glob('*.png')):
-                return base
-    return None
+    from nam_catalog import gear_choice, real_gear_art
+    folder = real_gear_art(settings)
+    if folder is None and gear_choice(settings) in ('real-named', 'real-plain'):
+        variant = gear_choice(settings).split('-', 1)[1]
+        folder = ART_DIR / variant if (ART_DIR / variant).is_dir() else None
+    return folder if folder is not None and any(Path(folder).glob('*.png')) else None
 
 
 def models_folder(settings=None, out=None):
@@ -233,11 +245,50 @@ def stored_scenes(settings=None):
     return out
 
 
+def _png_width(path):
+    try:
+        with open(path, 'rb') as file:
+            head = file.read(24)
+    except OSError:
+        return 0
+    return int.from_bytes(head[16:20], 'big') if head[:8] == b'\x89PNG\r\n\x1a\n' else 0
+
+
+def full_captures(folder):
+    """True when the folder holds every capture picture id (capture_icons) at full size: none would fall back to an icon."""
+    import capture_icons
+    folder = Path(str(folder or ''))
+    if not str(folder) or not folder.is_dir():
+        return False
+    ids = capture_icons.known_icons()
+    if not ids or not all((folder / f'{ident}.png').is_file() for ident in ids):
+        return False
+    return all(_png_width(folder / f'{ident}.png') >= FULL_SIZE for ident in ids[:3] + ids[-3:])
+
+
+def capture_art(settings=None):
+    """The folder of full-size capture pictures a send takes, or None (then a send waits for the download): settings
+    "focusArt".captures or "floorLook".gearArt when they are full size, else setup.ps1's art pack, else the download's."""
+    settings = _settings() if settings is None else settings
+    named = [(settings.get(key) or {}).get(part) if isinstance(settings.get(key), dict) else None
+             for key, part in (('focusArt', 'captures'), ('floorLook', 'gearArt'))]
+    for folder in (*named, CAPTURE_SETUP, CAPTURE_DIR):
+        if isinstance(folder, (str, Path)) and str(folder) and full_captures(folder):
+            return Path(folder)
+    return None
+
+
 def store_contents(library, memory, settings=None, models=None):
     """The file the Floor tool reads for a send or a look: floor_store's, with every gear picture see-through ("cutout"),
-    the preset looks ("stored") and set A/B ("mode")."""
+    the preset looks ("stored") and set A/B ("mode"). The capture pictures: the full-size ones (capture_art) when this PC
+    has them; else the small icons, which only a look (no pictures) or the page's comparison uses: a send refuses them."""
     settings = _settings() if settings is None else settings
     look = dict(settings.get('floorLook') or {})
+    art = capture_art(settings)
+    if art is not None:
+        look['gearArt'] = str(art)
+    else:
+        look.pop('gearArt', None)
     if models:
         look['modelsDir'] = str(models)
     slots = {slot: {'name': name, 'contentId': content} for slot, name, content in memory.slots()} if memory else {}
@@ -267,6 +318,8 @@ def write_store(library, memory, settings=None, with_models=True):
     store_path, _, _ = paths(getattr(library, 'folder', None))
     models = models_folder(settings)[0] if with_models else None
     store = store_contents(library, memory, settings, models)
+    # (what the packs are, for the Floor tool's manifest: it keeps them on the Floor, so a reading says what is there)
+    store['packs'] = packs_now(store, settings)
     floor_store.write(store_path, store)
     return store_path, store
 
@@ -276,8 +329,34 @@ def mark_applied(store, folder=None):
     look_path.write_text(json.dumps({'look': look_hash(store)}) + '\n', encoding='utf-8')
 
 
+def unsent(sent, store, settings=None):
+    """What the look chosen here needs that the last send did not put on the Floor, in words ([] for nothing): a capture
+    slot's picture (floor_look.py's record keeps each slot's picture: "nam"), the gear pictures (real gear or 3D: the
+    record's "models_dir"), a background this editor has that was not sent. Only Send to Floor puts pictures there."""
+    settings = _settings() if settings is None else settings
+    out = []
+    if isinstance(sent.get('nam'), dict):
+        slots = (store.get('nam') or {}).get('slots') or {}
+        now = {str(k): v.get('picture') for k, v in slots.items() if isinstance(v, dict) and v.get('picture')}
+        changed = sorted((k for k, picture in now.items() if sent['nam'].get(k) != picture), key=lambda k: int(k) if k.isdigit() else 0)
+        if changed:
+            out.append(('the capture picture for slot ' if len(changed) == 1 else 'the capture pictures for slots ') + ', '.join(changed))
+    if sent.get('models_dir'):
+        real = gear_folder(settings)
+        want = 'models-' + (real.name if real else '3d')
+        if Path(str(sent['models_dir'])).name != want:
+            out.append({'named': 'the real-gear pictures with brand names', 'plain': 'the plain real-gear pictures'}.get(
+                real.name, 'the real-gear pictures') if real else 'the 3D gear pictures')
+    if isinstance(sent.get('scenes'), list) and sent['scenes']:
+        new = [scene['id'] for scene in floor_store.scenes() if scene['id'] not in sent['scenes']]
+        if new:
+            out.append(f'{len(new)} new background' + ('s' if len(new) != 1 else ''))
+    return out
+
+
 def floor_state(library=None, memory=None, settings=None):
-    """What the page shows under "On your Floor": {sent: {...} or None, partial, pending, ready, missing}."""
+    """What the page shows under "On your Floor": {sent: {...} or None, partial, pending, stale: [what the chosen look
+    needs that was not sent, in words], ready, missing, gear}."""
     settings = _settings() if settings is None else settings
     folder = getattr(library, 'folder', None)
     store_path, sent_path, look_path = paths(folder)
@@ -286,14 +365,16 @@ def floor_state(library=None, memory=None, settings=None):
         sent = json.loads(sent_path.read_text(encoding='utf-8'))
     except (OSError, ValueError):
         pass
-    pending = False
-    if sent and library is not None:
+    pending, stale = False, []
+    if isinstance(sent, dict) and library is not None:
         try:
             applied = json.loads(look_path.read_text(encoding='utf-8')).get('look')
         except (OSError, ValueError):
             applied = None
         try:
-            pending = applied != look_hash(store_contents(library, memory, settings))
+            store = store_contents(library, memory, settings)
+            pending = applied != look_hash(store)
+            stale = unsent(sent, store, settings)
         except (SendError, ValueError, OSError):
             pending = False
     ready, missing = readiness(settings)
@@ -302,18 +383,32 @@ def floor_state(library=None, memory=None, settings=None):
                 'when': sent.get('written'), 'pictures': sent.get('pictures'), 'backgrounds': len(sent.get('scenes') or []),
                 'size': sent.get('size'), 'lookA': sent.get('look_a'), 'gear': 'real' if 'models-' in str(sent.get('models_dir'))
                 and not str(sent.get('models_dir')).endswith('models-3d') else '3d', 'scenes': sent.get('scenes') or []},
-            'partial': Path(str(sent_path) + '.partial').is_file(), 'pending': pending, 'ready': ready, 'missing': missing,
-            'gear': {'real': str(real) if real else None, 'pack': pack_state(settings)}}
+            'partial': Path(str(sent_path) + '.partial').is_file(), 'pending': pending, 'stale': stale, 'ready': ready,
+            'missing': missing, 'gear': {'real': str(real) if real else None, 'pack': pack_state(settings)}}
 
 
 # ---- applying a look while the link is free ----------------------------------------------------------------------------
 
+def first_look(sent_path, look_path):
+    """floor-sent.json was rebuilt from the Floor's manifest and no look has gone from here since: HX Edit does not know
+    which look the Floor shows, so a look goes there only when asked (Apply now), never by itself at start or close."""
+    if Path(look_path).is_file():
+        return False
+    try:
+        return json.loads(Path(sent_path).read_text(encoding='utf-8')).get('from_floor') is True
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
 def apply_look(library, memory, settings=None, timeout=90):
-    """Send the current look to the Floor (floor_look.py look). Only when something was sent from here and the look
-    changed. The tool's last event, or None when there was nothing to do."""
+    """Send the current look to the Floor (floor_look.py look). Only when something was sent from here (or its record
+    rebuilt from the Floor and a look applied since) and the look changed. The tool's last event, or None when there was
+    nothing to do."""
     settings = _settings() if settings is None else settings
-    store_path, sent_path, _ = paths(getattr(library, 'folder', None))
+    store_path, sent_path, look_path = paths(getattr(library, 'folder', None))
     if not sent_path.is_file() or not readiness(settings)[0]:
+        return None
+    if first_look(sent_path, look_path):            # (a record rebuilt from the Floor: its look is not known here)
         return None
     store = store_contents(library, memory, settings)
     state = floor_state(library, memory, settings)
@@ -348,10 +443,13 @@ def _token():
         return None
 
 
-def _open_asset(name):
+def _open_asset(name, repo=ART_REPO, tag=ART_TAG):
     """An HTTP response for the release file: the public download (HX Unbound Art is public since 2026-12-02), else,
     should it ever be private again, through the API with a token. SendError with words a person can act on."""
-    public = f'https://github.com/{ART_REPO}/releases/download/{ART_TAG}/{name}'
+    public = f'https://github.com/{repo}/releases/download/{tag}/{name}'
+    what = f"GitHub has no {name} at {repo.split('/')[-1]}'s release {tag}"
+    hint = (" (it may have moved). Update HX Edit Unbound and try again" +
+            (", or unzip the pack yourself and set realGearArt to its folder." if repo == ART_REPO else "."))
     try:
         return urllib.request.urlopen(urllib.request.Request(public, headers={'User-Agent': 'hx-edit-unbound'}), timeout=30)
     except urllib.error.HTTPError as error:
@@ -361,26 +459,86 @@ def _open_asset(name):
         raise SendError(f'No connection to GitHub ({error}).') from None
     token = _token()
     if not token:
-        raise SendError(f"GitHub has no real-gear pack at HX Unbound Art's release {ART_TAG} (it may have moved). Update "
-                        "HX Edit Unbound and try again, or unzip the pack yourself and set realGearArt to its folder.")
+        raise SendError(what + hint)
     headers = {'User-Agent': 'hx-edit-unbound', 'Authorization': f'Bearer {token}', 'Accept': 'application/vnd.github+json'}
     try:
         with urllib.request.urlopen(urllib.request.Request(
-                f'https://api.github.com/repos/{ART_REPO}/releases/tags/{ART_TAG}', headers=headers), timeout=30) as reply:
+                f'https://api.github.com/repos/{repo}/releases/tags/{tag}', headers=headers), timeout=30) as reply:
             assets = json.load(reply).get('assets') or []
     except urllib.error.HTTPError as error:
-        raise SendError(f"GitHub has no real-gear pack at HX Unbound Art's release {ART_TAG} ({error.code}). Update "
-                        "HX Edit Unbound and try again, or unzip the pack yourself and set realGearArt to its folder.") from None
+        raise SendError(f'{what} ({error.code}){hint[len(" (it may have moved)"):]}') from None
     except OSError as error:
         raise SendError(f'No connection to GitHub ({error}).') from None
     asset = next((a for a in assets if a.get('name') == name), None)
     if not asset:
-        raise SendError(f'The release {ART_TAG} has no {name}.')
+        raise SendError(f'The release {tag} has no {name}.')
     try:
         return urllib.request.urlopen(urllib.request.Request(asset['url'], headers=dict(
             headers, Accept='application/octet-stream')), timeout=30)
     except OSError as error:
         raise SendError(f'The download failed ({error}).') from None
+
+
+def _fetch_unzip(name, digest, size, target, inside, on_progress=None, cancel=None, repo=ART_REPO, tag=ART_TAG):
+    """Download a release file, check it (SHA-256), and unzip the PNGs in its folder `inside` (path parts) into target,
+    in one step (a staging folder renamed): target holds the whole set or the one before. The zip is removed after."""
+    target = Path(target)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    part = target.parent / (name + '.part')
+    hasher = hashlib.sha256()
+    done = 0
+    try:
+        with _open_asset(name, repo, tag) as reply, open(part, 'wb') as out:
+            total = int(reply.headers.get('Content-Length') or size)
+            while True:
+                if cancel is not None and cancel.is_set():
+                    raise SendError('Download stopped.')
+                chunk = reply.read(1 << 20)
+                if not chunk:
+                    break
+                out.write(chunk)
+                hasher.update(chunk)
+                done += len(chunk)
+                if on_progress:
+                    on_progress(done, total)
+        if hasher.hexdigest() != digest:
+            raise SendError('The download came out wrong (its checksum differs). Try again.')
+        if on_progress:
+            on_progress(total, total, 'unzipping')
+        staging = target.with_name(target.name + '.new')
+        shutil.rmtree(staging, ignore_errors=True)
+        with zipfile.ZipFile(part) as archive:
+            for member in archive.infolist():
+                path = Path(member.filename)
+                if member.is_dir() or path.is_absolute() or '..' in path.parts or path.suffix.lower() != '.png':
+                    continue
+                if path.parts[:-1] != tuple(inside):
+                    continue
+                staging.mkdir(parents=True, exist_ok=True)
+                with archive.open(member) as source, open(staging / path.name, 'wb') as out:
+                    shutil.copyfileobj(source, out)
+        if not staging.is_dir():
+            raise SendError(f'{name} has no pictures in {"/".join(inside)}.')
+        shutil.rmtree(target, ignore_errors=True)
+        staging.rename(target)
+    finally:
+        part.unlink(missing_ok=True)
+    return target
+
+
+NO_CAPTURE_ART = ("The full-size capture pictures aren't on this PC, so the send waits: without them the Floor would get "
+                  "the small 128 px icons, blown up. Art packs downloads them (36 MB).")
+
+
+def download_captures(on_progress=None, cancel=None):
+    """Download, check and unzip the full-size capture pictures (nam-gear-art.zip's full/, this editor's release
+    gear-art-2026-11-22) into CAPTURE_DIR. on_progress(done, total) while downloading; cancel: a threading.Event."""
+    name, digest, size = CAPTURE_FILE
+    target = _fetch_unzip(name, digest, size, CAPTURE_DIR, ('nam-gear-art', 'full'), on_progress, cancel,
+                          CAPTURE_REPO, CAPTURE_TAG)
+    if not full_captures(target):
+        raise SendError('The capture pictures came out incomplete. Try again.')
+    return target, sum(1 for _ in target.glob('*.png'))
 
 
 def download_pack(variant='named', on_progress=None, cancel=None):
@@ -389,69 +547,544 @@ def download_pack(variant='named', on_progress=None, cancel=None):
     if variant not in ART_FILES:
         raise SendError(f'No pack {variant!r}.')
     name, digest, size = ART_FILES[variant]
-    ART_DIR.mkdir(parents=True, exist_ok=True)
-    part = ART_DIR / (name + '.part')
-    hasher = hashlib.sha256()
-    done = 0
-    with _open_asset(name) as reply, open(part, 'wb') as out:
-        total = int(reply.headers.get('Content-Length') or size)
-        while True:
-            if cancel is not None and cancel.is_set():
-                raise SendError('Download stopped.')
-            chunk = reply.read(1 << 20)
-            if not chunk:
-                break
-            out.write(chunk)
-            hasher.update(chunk)
-            done += len(chunk)
-            if on_progress:
-                on_progress(done, total)
-    if hasher.hexdigest() != digest:
-        part.unlink(missing_ok=True)
-        raise SendError('The download came out wrong (its checksum differs). Try again.')
-    if on_progress:
-        on_progress(total, total, 'unzipping')
-    target = ART_DIR / variant
-    staging = ART_DIR / (variant + '.new')
-    shutil.rmtree(staging, ignore_errors=True)
-    with zipfile.ZipFile(part) as archive:
-        for member in archive.infolist():
-            path = Path(member.filename)
-            if member.is_dir() or path.is_absolute() or '..' in path.parts or path.suffix.lower() != '.png':
-                continue
-            if len(path.parts) != 2 or path.parts[0] != variant:
-                continue
-            (staging / path.name).parent.mkdir(parents=True, exist_ok=True)
-            with archive.open(member) as source, open(staging / path.name, 'wb') as out:
-                shutil.copyfileobj(source, out)
-    shutil.rmtree(target, ignore_errors=True)
-    staging.rename(target)
-    part.unlink(missing_ok=True)
-    from nam_catalog import REAL_GEAR_ART_KEY, save_setting
-    save_setting(REAL_GEAR_ART_KEY, {'folder': str(ART_DIR), 'variant': variant})
+    target = _fetch_unzip(name, digest, size, ART_DIR / variant, (variant,), on_progress, cancel)
+    # Where the packs are (a download does not change Show gear as: that is its own choice)
+    from nam_catalog import GEAR_CHOICE_KEY, REAL_GEAR_ART_KEY, REAL_GEAR_VARIANTS, gear_choice, save_setting
+    settings = _settings()
+    if GEAR_CHOICE_KEY not in settings:            # (an older file: the choice it meant, before a folder is named)
+        save_setting(GEAR_CHOICE_KEY, gear_choice(settings))
+    kept = settings.get(REAL_GEAR_ART_KEY)
+    kept = kept.get('variant') if isinstance(kept, dict) else None
+    save_setting(REAL_GEAR_ART_KEY, {'folder': str(ART_DIR), 'variant': kept if kept in REAL_GEAR_VARIANTS else variant})
     return target, sum(1 for _ in target.glob('*.png'))
+
+
+# ---- Art packs: what HX Edit shows, what the Floor has --------------------------------------------------------------------
+#
+# Floor look's Art packs tab (floor_packs.js) shows each pack (Real gear · with logos, Real gear · plain, 3D renders, My
+# captures, Scenes) on this PC and on the Floor. What the Floor has is read from the Floor whenever the link is free
+# (floor_look.py status, at start-up and at close, in the launcher; at the end of a send, in the send window) and kept
+# in floor-seen.json. While HX Edit runs it holds the only link, so nothing else changes the Floor and that reading stays
+# true. Without one, this PC's record of its last send (floor-sent.json) stands in, marked as such.
+
+SEEN_FILE = 'floor-seen.json'
+ART_VERSION = ART_TAG[len('real-gear-'):]
+LAUNCHED_AT = time.time()          # (a reading from before this start is "the last reading", said so on the page)
+
+
+def _sha(path):
+    """A short hash of a picture file (what the Floor's manifest keeps per capture slot), or None."""
+    try:
+        return hashlib.sha256(Path(path).read_bytes()).hexdigest()[:12]
+    except (OSError, TypeError, ValueError):
+        return None
+
+
+def _ids_sha(ids):
+    return hashlib.sha256('\n'.join(sorted(ids)).encode()).hexdigest()[:12]
+
+
+def editor_version():
+    """This editor's release ("v0.8.0", from a packaged copy's folder name HX-Edit-NAM-v0.8.0-Windows-x64), or "dev"."""
+    import re
+    found = re.search(r'HX-Edit-NAM-(v\d+\.\d+\.\d+)', str(ROOT))
+    return found.group(1) if found else 'dev'
+
+
+def packs_now(store, settings=None):
+    """The packs HX Edit would put on the Floor now (the "packs" object of floor-send.json): {gear: {base, overlay: {id,
+    variant, version, count} or None}, captures: {count, slots: {slot: sha}}, scenes: {count, ids, ids_sha}, names: "real" |
+    "helix", by}. The Floor tool (floor_look.py send, hx-unbound-floor #47) keeps gear, names and by in the Floor's
+    manifest; it hashes the captures and scenes it really sent itself."""
+    from nam_catalog import gear_choice
+    settings = _settings() if settings is None else settings
+    real = gear_folder(settings)
+    overlay = None
+    if real is not None:
+        variant = Path(real).name if Path(real).name in ART_FILES else 'named'
+        overlay = {'id': 'real-gear', 'variant': variant, 'version': ART_VERSION, 'count': sum(1 for _ in Path(real).glob('*.png'))}
+    slots = (store.get('nam') or {}).get('slots') or {}
+    captures = {str(k): _sha(v.get('picture')) for k, v in slots.items() if isinstance(v, dict) and v.get('picture')}
+    ids = [scene['id'] for scene in floor_store.scenes()]
+    return {'gear': {'base': '3d', 'overlay': overlay}, 'captures': {'count': len(captures), 'slots': captures},
+            'scenes': {'count': len(ids), 'ids': ids, 'ids_sha': _ids_sha(ids)},
+            'names': 'helix' if gear_choice(settings) == 'helix-3d' else 'real', 'by': 'hx-edit-unbound ' + editor_version()}
+
+
+def record_packs(sent):
+    """The packs this PC's last finished send put on the Floor, from floor-sent.json: its "packs" when the tool kept
+    them, else what its older fields say. A part it does not say is None (no claim either way)."""
+    if not isinstance(sent, dict):
+        return None
+    if isinstance(sent.get('packs'), dict):
+        return sent['packs']
+    gear = None
+    folder = Path(str(sent.get('models_dir') or '')).name
+    if folder.startswith('models-'):
+        variant = folder[len('models-'):]
+        gear = {'base': '3d', 'overlay': None if variant == '3d' else
+                {'id': 'real-gear', 'variant': variant if variant in ART_FILES else 'named', 'version': None, 'count': None}}
+    captures = ({'count': len(sent['nam']), 'slots': {str(k): _sha(v) for k, v in sent['nam'].items()}}
+                if isinstance(sent.get('nam'), dict) else None)
+    scenes = ({'count': len(sent['scenes']), 'ids': list(sent['scenes'])}
+              if isinstance(sent.get('scenes'), list) and sent['scenes'] else None)
+    return {'gear': gear, 'captures': captures, 'scenes': scenes}
+
+
+def compare(now, floor):
+    """What the Floor lacks of what HX Edit would put there: {gear: {now, floor} or None, slots: [changed capture slots],
+    scenes: [new scene ids] (or a count when the Floor keeps only their hash), unknown: [parts the Floor's side does not
+    say]}."""
+    out = {'gear': None, 'slots': [], 'scenes': [], 'unknown': []}
+    floor = floor if isinstance(floor, dict) else {}
+    gear = floor.get('gear')
+    if isinstance(gear, dict):
+        mine, theirs = now['gear']['overlay'], gear.get('overlay')
+        key = lambda o: (o.get('id'), o.get('variant')) if isinstance(o, dict) else None
+        if key(mine) != key(theirs):
+            out['gear'] = {'now': mine['variant'] if mine else '3d', 'floor': theirs.get('variant', 'named') if isinstance(theirs, dict) else '3d'}
+    else:
+        out['unknown'].append('gear')
+    captures = floor.get('captures')
+    # (a manifest back-filled from the store header keeps the captures' count without their hashes: no claim either way)
+    hashless = isinstance(captures, dict) and not captures.get('slots') and (captures.get('count') or 0) > 0
+    if isinstance(captures, dict) and isinstance(captures.get('slots'), dict) and not hashless:
+        kept = captures['slots']
+        # (a slot the Floor's side has without a hash, its picture unreadable when it was sent: no claim either way)
+        blind = [k for k in now['captures']['slots'] if k in kept and not kept[k]]
+        out['slots'] = sorted((k for k, sha in now['captures']['slots'].items() if k not in blind and kept.get(k) != sha),
+                              key=lambda k: int(k) if str(k).isdigit() else 0)
+        if blind:
+            out['unknown'].append('captures')
+    else:
+        out['unknown'].append('captures')
+    scenes = floor.get('scenes')
+    if isinstance(scenes, dict) and isinstance(scenes.get('ids'), list):
+        out['scenes'] = [i for i in now['scenes']['ids'] if i not in scenes['ids']]
+    elif isinstance(scenes, dict) and scenes.get('ids_sha'):
+        out['scenes'] = [] if scenes['ids_sha'] == now['scenes']['ids_sha'] else max(1, now['scenes']['count'] - (scenes.get('count') or 0))
+    else:
+        out['unknown'].append('scenes')
+    return out
+
+
+def unsent(sent, store, settings=None):
+    """What the look chosen here needs that the last send from this PC did not put on the Floor (compare's structure:
+    changed capture slots, the gear pictures, new scenes). Only Send to Floor puts pictures there."""
+    return compare(packs_now(store, settings), record_packs(sent))
+
+
+# -- reading the Floor (floor_look.py status), kept in floor-seen.json
+
+WHYS = ('not-connected', 'unsupported', 'busy', 'no-developer-file', 'error')
+
+
+def seen_from_status(event, when=None):
+    """THE one place that knows the Floor tool's answer (floor_look.py status --json, or a send's "done"; the shapes are in
+    hx-unbound-floor #47 and its docs/PICTURE_STORE.md): a reading {at, ok: True, via, store (True | False | None: not
+    read), pictures, backgrounds, matches_record, partial, manifest (only an "ok" one), manifest_state, firmware: {artPacks,
+    names, version}}, or {at, ok: False, why: "not-connected" | "unsupported" | "busy" | "error", message, firmware}.
+    "unsupported": a Floor answered whose firmware cannot say what pictures it has (firmware.artPacks false).
+    firmware.artPacks None: Floor tools from before #47 say nothing of the firmware ("Can't tell")."""
+    when = time.time() if when is None else when
+    event = event if isinstance(event, dict) else {}
+    given = event.get('firmware')
+    firmware = {'artPacks': given.get('artPacks') if isinstance(given.get('artPacks'), bool) else None,
+                'names': given.get('names') if given.get('names') in ('helix', 'real') else None,
+                'version': given.get('version') if isinstance(given.get('version'), int) else None} \
+        if isinstance(given, dict) else {'artPacks': None, 'names': None, 'version': None} if event.get('event') == 'status'         else None                               # (a send's "done" or a failed reading says nothing: save_seen keeps the last)
+    if event.get('event') in ('status', 'done'):
+        if firmware and firmware['artPacks'] is False:
+            return {'at': when, 'ok': False, 'why': 'unsupported', 'message': event.get('message') or '', 'firmware': firmware}
+        done = event.get('event') == 'done'
+        state = event.get('manifest_state')
+        manifest = event.get('manifest') if isinstance(event.get('manifest'), dict) and state in (None, 'ok') else None
+        store = event.get('store')
+        store = True if done or manifest else store if isinstance(store, bool) else None
+        return {'at': when, 'ok': True, 'via': event.get('via'), 'store': store,
+                'pictures': event.get('pictures'), 'backgrounds': event.get('backgrounds'),
+                'matches_record': True if done else bool(event.get('matches_record')), 'partial': bool(event.get('partial')),
+                'manifest': manifest, 'manifest_state': state if isinstance(state, str) else ('ok' if manifest else None),
+                # (the manifest checked against the store header: the eMMC way, or a send that just wrote both)
+                'verified': True if done else event.get('verified') is True, 'firmware': firmware}
+    words = str(event.get('message') or '')
+    why = event.get('why')
+    if why not in WHYS:                         # (Floor tools from before #47: no "why", so the words say it)
+        code, low = str(event.get('code') or ''), words.lower()
+        if code == 'unsupported' or 'unsupported' in low or 'does not answer' in low:
+            why = 'unsupported'
+        elif code == 'busy' or event.get('busy') or 'cannot claim' in low or 'in use' in low:
+            why = 'busy'
+        elif code == 'not-connected' or any(w in low for w in ('no floor', 'not found', 'not connected', 'no device', 'no helix')):
+            why = 'not-connected'
+        else:
+            why = 'error'
+    if why == 'no-developer-file':              # (status never needs it; only a back-fill does)
+        why = 'error'
+    if why == 'unsupported' and firmware is None:
+        firmware = {'artPacks': False, 'names': None, 'version': None}
+    return {'at': when, 'ok': False, 'why': why, 'message': words, 'firmware': firmware}
+
+
+def load_seen(folder=None):
+    try:
+        seen = json.loads(((Path(folder) if folder else library_folder()) / SEEN_FILE).read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return None
+    return seen if isinstance(seen, dict) and isinstance(seen.get('at'), (int, float)) else None
+
+
+def save_seen(seen, folder=None):
+    """Keep a reading. One that says nothing of the firmware (a send's "done", a Floor not connected) keeps the last
+    reading's firmware facts: the firmware does not change while HX Edit runs."""
+    if isinstance(seen, dict) and seen.get('firmware') is None:
+        before = load_seen(folder)
+        seen = dict(seen, firmware=before.get('firmware') if before else None)
+    path = (Path(folder) if folder else library_folder()) / SEEN_FILE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(seen, indent=1) + '\n', encoding='utf-8')
+
+
+def can_read(settings=None):
+    """The Floor tools and the USB packages are here: status needs only these (the firmware's identify query, else one
+    peek window; no developer file since hx-unbound-floor #47)."""
+    missing = readiness(settings)[1]
+    return not any('Floor tools' in m or 'USB packages' in m for m in missing)
+
+
+def status_command(record, settings=None):
+    """floor_look.py status. Without a record here, --full: the eMMC too, so the Floor's manifest is checked against its
+    store header ("verified") and floor-sent.json can be rebuilt from it (record_from_floor)."""
+    root = tools_root(settings)
+    if not root:
+        raise SendError('The Floor tools are not there: run setup.ps1 again.')
+    full = [] if Path(str(record)).is_file() else ['--full']
+    return [str(python()), str(root / 'helix-floor' / 'floor' / 'auto' / 'floor_look.py'), 'status', '--record', str(record),
+            *full, '--json']
+
+
+def read_floor(folder=None, settings=None, timeout=6):
+    """Read what the Floor holds (floor_look.py status), keep it in floor-seen.json and return it. Only while HX Edit
+    does not hold the link (the launcher's start and close; the send window). None, keeping the last reading, when the
+    tools cannot read here or the Floor took longer than `timeout` (the launch never waits for it)."""
+    settings = _settings() if settings is None else settings
+    if not can_read(settings):
+        return None
+    _, sent_path, _ = paths(folder)
+    event = run_tool('status', None, sent_path, settings=settings, timeout=timeout, command=status_command(sent_path, settings))
+    if event.get('timeout'):
+        return None
+    return keep_reading(event, folder)
+
+
+def keep_reading(event, folder=None):
+    """A status line kept as the reading (floor-seen.json); with no record here, one rebuilt from the Floor's manifest."""
+    seen = seen_from_status(event)
+    save_seen(seen, folder)
+    adopt_floor_record(seen, folder)
+    return seen
+
+
+# -- a Floor this PC did not send: its record rebuilt from the Floor's own manifest
+#
+# floor_look.py look (Apply now, and a look change at start or close) needs floor-sent.json: "format" 1, "cutout" true (the
+# gear pictures see-through), "pictures_sha" (the store header it checks before writing a byte) and "scenes" in send order
+# (a look names a scene by its place in that list; the header's background count must be its length). A send's manifest
+# keeps all four (store.cutout, pictures_sha, packs.scenes.ids). The rest of a send's record ("plan" and
+# "sectors_a_picture" for resuming that send, "nam" and "models_dir": this PC's paths) only that send can know, and look
+# and status never read them. The packs (gear, the capture slots' hashes, scenes, names, by) are the manifest's, so the
+# record claims nothing a reading of the Floor would not.
+
+def record_from_floor(seen):
+    """floor-sent.json from a reading whose manifest was checked against the store header: (record, None), or (None, why
+    not, in words)."""
+    if not (isinstance(seen, dict) and seen.get('ok') and seen.get('manifest_state') == 'ok' and isinstance(seen.get('manifest'), dict)):
+        return None, 'no manifest was read'
+    if seen.get('verified') is not True:
+        return None, 'the manifest was not checked against the store header (status --full)'
+    man = seen['manifest']
+    store = man.get('store') if isinstance(man.get('store'), dict) else {}
+    packs = man.get('packs') if isinstance(man.get('packs'), dict) else {}
+    scenes = packs.get('scenes') if isinstance(packs.get('scenes'), dict) else {}
+    ids = scenes.get('ids')
+    sha = man.get('pictures_sha')
+    if not isinstance(sha, str) or len(sha) != 64:
+        return None, 'the manifest has no pictures_sha'
+    if store.get('cutout') is not True:
+        return None, 'the pictures were not sent see-through, for live looks (store.cutout)'
+    if not isinstance(ids, list) or not ids or not all(isinstance(i, str) and i for i in ids):
+        return None, 'the manifest keeps no scene names, only their count (packs.scenes.ids)'
+    if scenes.get('ids_sha') and _ids_sha(ids) != scenes['ids_sha']:
+        return None, 'the scene names do not match their hash'
+    header = seen.get('backgrounds')                # (the store header's own count, read with the manifest)
+    counts = {len(ids), store.get('backgrounds'), header if isinstance(header, int) else len(ids)}
+    if len(counts) != 1:
+        return None, 'the scene names are not as many as the backgrounds in the store'
+    record = {'format': 1, 'from_floor': True, 'written': man.get('written'), 'read_at': seen.get('at'),
+              'pictures_sha': sha, 'pictures': store.get('pictures'), 'size': store.get('size'), 'look_a': store.get('look_a'),
+              'icons': store.get('icons'), 'cutout': True, 'scenes': list(ids),
+              'packs': dict(packs, names=man.get('names'), by=man.get('by'))}
+    return record, None
+
+
+def adopt_floor_record(seen, folder=None):
+    """With no floor-sent.json here, write the one record_from_floor makes; never over an existing record (a send from
+    this PC, or one rebuilt before). The record, or None."""
+    _, sent_path, _ = paths(folder)
+    if sent_path.exists():
+        return None
+    record, _ = record_from_floor(seen)
+    if record is None:
+        return None
+    sent_path.parent.mkdir(parents=True, exist_ok=True)
+    temp = sent_path.with_name(sent_path.name + '.floor')
+    temp.write_text(json.dumps(record, indent=1) + '\n', encoding='utf-8')
+    try:
+        os.link(temp, sent_path)                  # (whole or not at all, and never over a record that came meanwhile)
+    except FileExistsError:
+        return None
+    except OSError:
+        if sent_path.exists():
+            return None
+        os.replace(temp, sent_path)
+    finally:
+        temp.unlink(missing_ok=True)
+    return record
+
+
+def note_send(event, folder=None):
+    """A send finished (the window's "done"): the Floor holds what was sent. Kept as a reading, with the manifest when
+    the tool reported one."""
+    if isinstance(event, dict) and event.get('event') == 'done':
+        save_seen(seen_from_status(event), folder)
+
+
+def floor_side(seen, sent, launched_at=None):
+    """What the Floor holds, from the best source: {source: "read" (a reading: exact) | "record" (this PC's last send,
+    no reading) | "unknown" (pictures on it, from elsewhere) | "none", packs, store, read_at, fresh (read at this
+    start), why (the last reading's failure), names (the firmware's: "helix" | "real" | None)}."""
+    launched_at = LAUNCHED_AT if launched_at is None else launched_at
+    at = seen.get('at') if seen else None
+    base = {'read_at': at, 'fresh': bool(at and at >= launched_at - 120), 'why': None, 'names': None, 'store': None}
+    if seen and seen.get('ok'):
+        base.update(names=(seen.get('firmware') or {}).get('names'), store=seen.get('store'))
+        if seen.get('store') is False:
+            return dict(base, source='read', packs={'gear': {'base': '3d', 'overlay': None}, 'captures': {'count': 0, 'slots': {}},
+                                                    'scenes': {'count': 0, 'ids': []}})
+        manifest = seen.get('manifest')
+        if isinstance(manifest, dict):
+            return dict(base, source='read', packs=manifest.get('packs') if isinstance(manifest.get('packs'), dict) else manifest)
+        if seen.get('matches_record') and sent:
+            return dict(base, source='read', packs=record_packs(sent))
+        if seen.get('store') is None and sent:      # (the store not read: this PC's last send stands in, said so)
+            return dict(base, source='record', packs=record_packs(sent))
+        return dict(base, source='unknown', packs=None)
+    base['why'] = seen.get('why') if seen else None
+    if sent:
+        return dict(base, source='record', packs=record_packs(sent))
+    return dict(base, source='none', packs=None)
+
+
+def _pc_cell(variant, have, art):
+    size = ART_FILES[variant][2]
+    if art and art.get('variant') == variant:
+        if art.get('running'):
+            return {'state': 'unpacking' if art.get('phase') == 'unzipping' else 'downloading',
+                    'done': art.get('done') or 0, 'total': art.get('total') or size}
+        if art.get('error'):
+            return {'state': 'failed', 'error': art['error'], 'size': size}
+    if have.get(variant):
+        folder = ART_DIR / variant
+        try:
+            when = time.strftime('%Y-%m-%d', time.localtime(folder.stat().st_mtime))
+        except OSError:
+            when = None
+        return {'state': 'installed', 'date': when, 'size': size}
+    return {'state': 'not-downloaded', 'size': size}
+
+
+def _capture_cell(count, missing, art):
+    """The capture pictures on this PC: {state: "count", count, full: True} with the full-size set here (or no capture
+    to picture), else the download's cell (not-downloaded / downloading / unpacking / failed) for nam-gear-art."""
+    size = CAPTURE_FILE[2]
+    if art and art.get('variant') == 'captures':
+        if art.get('running'):
+            return {'state': 'unpacking' if art.get('phase') == 'unzipping' else 'downloading',
+                    'done': art.get('done') or 0, 'total': art.get('total') or size, 'count': count}
+        if art.get('error') and missing:
+            return {'state': 'failed', 'error': art['error'], 'size': size, 'count': count}
+    if missing:
+        return {'state': 'not-downloaded', 'size': size, 'count': count}
+    return {'state': 'count', 'count': count, 'full': bool(count)}
+
+
+def packs_state(library, memory, settings=None, art=None, launched_at=None):
+    """The Art packs tab and the chip in Floor look's other tabs, as data (floor_packs.js has the words): {choice,
+    rows: [{id, in_use, pc, floor}], floor: floor_side's, headline: {key, ...}, chip: {key, tone, ...} or None, notes,
+    pending, partial, ready, missing, connection, art}."""
+    settings = _settings() if settings is None else settings
+    from nam_catalog import gear_choice
+    folder = getattr(library, 'folder', None)
+    _, sent_path, look_path = paths(folder)
+    try:
+        sent = json.loads(sent_path.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        sent = None
+    sent = sent if isinstance(sent, dict) else None
+    store = store_contents(library, memory, settings)
+    now = packs_now(store, settings)
+    seen = load_seen(folder)
+    side = floor_side(seen, sent, launched_at)
+    diff = compare(now, side['packs']) if side['packs'] is not None else None
+    # (without the full-size capture pictures this PC's are the small icons, which no send takes: no comparison either way)
+    no_capture_art = bool(now['captures']['count']) and capture_art(settings) is None
+    if diff is not None and no_capture_art:
+        diff['slots'] = []
+        if 'captures' not in diff['unknown']:
+            diff['unknown'].append('captures')
+    choice = gear_choice(settings)
+    want = choice.split('-', 1)[1] if choice in ('real-named', 'real-plain') else None
+    have = pack_state(settings)
+    ready, missing = readiness(settings)
+    tools = bool(tools_root(settings)) and hx_edit_res() is not None and not any('USB packages' in m for m in missing)
+    partial = Path(str(sent_path) + '.partial').is_file()
+    pending = False
+    if sent:
+        try:
+            applied = json.loads(look_path.read_text(encoding='utf-8')).get('look')
+        except (OSError, ValueError, AttributeError):
+            applied = None
+        pending = applied != look_hash(store)
+    known = side['source'] in ('read', 'record')
+    stale = side['source'] == 'record'
+    floor_gear = (side['packs'] or {}).get('gear') if known else None
+    floor_overlay = floor_gear.get('overlay') if isinstance(floor_gear, dict) else None
+
+    def floor_cell(on, **more):
+        if not known or (isinstance(more.get('unknown'), bool) and more.pop('unknown')):
+            return {'state': 'unknown'}
+        more.pop('unknown', None)
+        if partial:
+            return {'state': 'partial', 'stale': stale}
+        return dict(more, state='on' if on else 'not-on', stale=stale)
+
+    rows = []
+    for variant in ('named', 'plain'):
+        rows.append({'id': 'real-' + variant, 'kind': 'gear', 'in_use': want == variant, 'pc': _pc_cell(variant, have, art),
+                     'floor': floor_cell(isinstance(floor_overlay, dict) and floor_overlay.get('variant', 'named') == variant,
+                                         unknown=not isinstance(floor_gear, dict), showing=True,
+                                         count=floor_overlay.get('count') if isinstance(floor_overlay, dict) else None)})
+    rows.append({'id': '3d', 'kind': 'gear', 'in_use': want is None, 'pc': {'state': 'built-in'},
+                 'floor': floor_cell(side['store'] is not False, unknown=not isinstance(floor_gear, dict),
+                                     showing=floor_overlay is None, count=(sent or {}).get('pictures'))})
+    slots = (diff or {}).get('slots') or []
+    captures_floor = dict(floor_cell(not slots, unknown='captures' in ((diff or {}).get('unknown') or [])), slots=slots)
+    if no_capture_art and known and captures_floor['state'] == 'unknown':
+        captures_floor['why'] = 'no-art'
+    rows.append({'id': 'captures', 'kind': 'captures', 'in_use': True, 'pc': _capture_cell(now['captures']['count'], no_capture_art, art),
+                 'floor': captures_floor})
+    new = (diff or {}).get('scenes') or []
+    rows.append({'id': 'scenes', 'kind': 'scenes', 'in_use': True, 'pc': {'state': 'built-in', 'count': now['scenes']['count']},
+                 'floor': dict(floor_cell(not new, unknown='scenes' in ((diff or {}).get('unknown') or [])),
+                               new=len(new) if isinstance(new, list) else new, count=now['scenes']['count'])})
+    if side['store'] is False:                       # (read: no picture store at all)
+        for row in rows:
+            row['floor'] = {'state': 'not-on'}
+
+    # The one sentence and its one button (floor_packs.js words each key)
+    names_now = 'helix' if choice == 'helix-3d' else 'real'
+    names_off = side['names'] is not None and side['names'] != names_now
+    behind = {'slots': slots, 'scenes': len(new) if isinstance(new, list) else new}
+    if not tools:
+        headline = {'key': 'no-tools'}
+    elif side['why'] == 'unsupported':
+        headline = {'key': 'unsupported'}
+    elif side['why'] == 'not-connected':
+        headline = {'key': 'not-connected', 'record': stale}
+    elif partial:
+        headline = {'key': 'partial'}
+    elif want and not have.get(want):
+        headline = {'key': 'need-download', 'variant': want}
+    elif no_capture_art:
+        headline = {'key': 'need-captures', 'count': now['captures']['count']}
+    elif side['source'] == 'unknown':
+        headline = {'key': 'unknown'}
+    elif side['source'] == 'none':
+        headline = {'key': 'never-read', 'why': side['why']}
+    elif side['store'] is False:
+        headline = {'key': 'no-store'}
+    elif diff and diff['gear'] and diff['gear']['now'] == '3d':
+        headline = {'key': 'floor-ahead', 'floor': diff['gear']['floor']}
+    elif diff and diff['gear']:
+        headline = dict(diff['gear'], key='gear-behind', **behind)
+    elif diff and (slots or new):
+        headline = dict(behind, key='pictures-behind')
+    elif names_off:
+        headline = {'key': 'names', 'floor': side['names']}
+    else:
+        headline = {'key': 'in-step'}
+    headline.update(source=side['source'], read_at=side['read_at'], fresh=side['fresh'])
+    notes = ['names'] if names_off and headline['key'] != 'names' else []
+
+    key = headline['key']
+    if key == 'no-tools':
+        chip = None
+    elif key in ('unsupported', 'not-connected', 'never-read'):
+        chip = {'key': key, 'tone': 'off'}
+    elif key == 'partial':
+        chip = {'key': 'stopped', 'tone': 'wait'}
+    elif pending and not new:
+        chip = {'key': 'look', 'tone': 'wait', 'first': first_look(sent_path, look_path)}
+    elif key in ('need-download', 'need-captures', 'unknown', 'no-store', 'floor-ahead', 'gear-behind', 'pictures-behind'):
+        chip = dict(behind, key='behind', tone='wait', why=key)
+    else:
+        chip = {'key': 'in-step', 'tone': 'ok', 'source': side['source']}
+    # (a record rebuilt from the Floor's manifest stands in as "last read from the Floor", never "sent from this PC")
+    from_floor = bool(sent and sent.get('from_floor'))
+    if chip and chip['key'] == 'in-step' and from_floor and side['source'] == 'record':
+        chip['from_floor'] = True
+    return {'choice': choice, 'rows': rows,
+            'floor': dict({k: side[k] for k in ('source', 'read_at', 'fresh', 'why', 'names', 'store')}, sent_at=(sent or {}).get('written'),
+                          from_floor=from_floor, sent_read_at=(sent or {}).get('read_at') if from_floor else None),
+            'headline': headline, 'chip': chip, 'notes': notes, 'pending': pending, 'partial': partial,
+            'ready': ready, 'missing': missing, 'can_send': ready or (len(missing) == 1 and 'developer file' in missing[0]),
+            'captures_ready': not no_capture_art,
+            'sends': {'overlay': now['gear']['overlay'], 'captures': now['captures']['count'], 'scenes': now['scenes']['count']},
+            'connection': {'tools': bool(tools_root(settings)), 'live': bool(live_json(settings)), 'hx_edit': hx_edit_res() is not None,
+                           'usb': not any('USB packages' in m for m in missing), 'can_read': can_read(settings),
+                           'last': None if side['read_at'] is None else {'at': side['read_at'], 'why': side['why'],
+                                                                         'via': (seen or {}).get('via'),
+                                                                         'manifest': (seen or {}).get('manifest_state')},
+                           # (the firmware, as the last reading said: artPacks None = Floor tools too old to say)
+                           'firmware': (seen or {}).get('firmware') if seen else None},
+            'art': art}
 
 
 # ---- Send to Floor / Apply now: hand over to the window ------------------------------------------------------------------
 
 def start_window(kind, library, memory, relaunch, settings=None):
-    """kind "send": write the file (with the models folder) and start the send window; "apply": the look only. The window
-    waits for HX Edit to close, does the work, and opens HX Edit Unbound again with `relaunch` (the launcher's own command
-    line). The window's process."""
+    """kind "send": write the file (with the models folder) and start the send window; "apply": the look only; "check":
+    read the Floor again (Art packs' Check the Floor again). The window waits for HX Edit to close, does the work, and
+    opens HX Edit Unbound again with `relaunch` (the launcher's own command line). The window's process."""
     settings = _settings() if settings is None else settings
     ready, missing = readiness(settings)
-    if not ready and not (len(missing) == 1 and 'developer file' in missing[0]):    # (the window asks for that one)
+    if kind == 'check' and not can_read(settings):
+        raise SendError('Missing: ' + '; '.join(m for m in missing if 'Floor tools' in m or 'USB packages' in m) + '.')
+    if kind != 'check' and not ready and not (len(missing) == 1 and 'developer file' in missing[0]):    # (the window asks for that one)
         raise SendError('Missing: ' + '; '.join(missing) + '.')
     _, sent_path, _ = paths(getattr(library, 'folder', None))
     if kind == 'apply' and not sent_path.is_file():
         raise SendError('Nothing has been sent to the Floor from here yet: Send to Floor first.')
+    if kind == 'send' and capture_art(settings) is None and \
+            any(True for _, _, content in (memory.slots() if memory else []) if content):
+        raise SendError(NO_CAPTURE_ART)
     store_path, _ = write_store(library, memory, settings, with_models=kind == 'send')
     window = HERE / 'floor_send_window.pyw'
     exe = Path(sys.executable)
     windowed = exe.with_name('pythonw.exe') if exe.with_name('pythonw.exe').is_file() else exe
     flags = getattr(subprocess, 'DETACHED_PROCESS', 0) | getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0)
     return subprocess.Popen([str(windowed), str(window), '--store', str(store_path), '--record', str(sent_path),
-                             '--relaunch', json.dumps(relaunch or []), *(['--apply'] if kind == 'apply' else [])],
+                             '--relaunch', json.dumps(relaunch or []), *({'apply': ['--apply'], 'check': ['--check']}.get(kind, []))],
                             cwd=str(HERE), creationflags=flags, close_fds=True)
 
 
@@ -476,3 +1109,135 @@ def close_hx_edit():
     for hwnd in found:
         user32.PostMessageW(hwnd, 0x0010, 0, 0)                                    # WM_CLOSE
     return bool(found)
+
+
+# ---- Art packs' actions (the classic Floor look page and the Workbench's Floor look) -----------------
+
+def relaunch_command():
+    """The launcher's own command line, to open HX Edit Unbound again after the send window's work."""
+    return [sys.executable, os.path.abspath(sys.argv[0]), *sys.argv[1:]] if sys.argv and sys.argv[0] else []
+
+
+class FloorActions:
+    """What Art packs does, for either page: its state (floor_state plus the art download), Send to
+    Floor / Apply now (the send window, then HX Edit closes), and the real-gear download. Each page routes the answers
+    its own way: say(words, busy) for its status line, post(art) for a download's progress (called on the download's
+    thread; the page's own thread then hands it to art_event)."""
+
+    def __init__(self, library, memory_of=None, say=None, post=None, relaunch=None, settings=None, close_after=1.5):
+        self.library = library
+        # (the Floor's slots as this PC remembers them: a FloorMemory for the library's folder, made when it is needed)
+        self.memory_of = memory_of or (lambda: _memory(library))
+        self.say = say or (lambda words, busy=False: None)
+        self.post = post or (lambda art: self.art_event(art))
+        self.relaunch = relaunch
+        self.settings = settings          # (tests: the settings to use; None reads settings.json each time)
+        self.close_after = close_after
+        self.art = None                   # {variant, done, total, phase, running, stop, count?, error?}
+        self.base = None                  # the last floor_state (state() refreshes it; art_event reuses it)
+
+    def state(self, fresh=True):
+        """Art packs' state (packs_state, with the download's progress), or the last one with only the download new."""
+        art = {k: v for k, v in self.art.items() if k != 'stop'} if self.art else None
+        if fresh or self.base is None:
+            try:
+                self.base = packs_state(self.library, self.memory_of(), self.settings, art)
+            except (OSError, ValueError, SendError) as error:
+                self.base = {'error': str(error), 'rows': [], 'headline': {'key': 'error', 'message': str(error)}, 'chip': None,
+                             'ready': False, 'missing': [], 'pending': False, 'art': art}
+            return dict(self.base)
+        base = dict(self.base, art=art)
+        if art and base.get('rows'):                 # (only the download's row moves between full readings)
+            have = pack_state(self.settings)
+            base['rows'] = [dict(row, pc=_pc_cell(row['id'][5:], have, art)) if row['id'] in ('real-named', 'real-plain') else
+                            dict(row, pc=_capture_cell((row.get('pc') or {}).get('count') or 0,
+                                                       bool((row.get('pc') or {}).get('count')) and capture_art(self.settings) is None,
+                                                       art))
+                            if row['id'] == 'captures' and art.get('variant') == 'captures' else row
+                            for row in base['rows']]
+        return base
+
+    def use(self, choice):
+        """Show gear as: names and pictures in one choice (nam_catalog.save_gear_choice). True when it was kept."""
+        from nam_catalog import save_gear_choice
+        if self.settings is not None:              # (tests: no settings file)
+            from nam_catalog import GEAR_CHOICES
+            if choice not in GEAR_CHOICES:
+                return False
+            self.settings.update(showGearAs=choice, realNames=choice != 'helix-3d')
+            return True
+        return save_gear_choice(choice)
+
+    def hand_over(self, kind):
+        """Send to Floor ("send") or Apply now ("apply"): the send window starts and HX Edit closes a moment later (it
+        asks about unsaved changes itself). True when the window started."""
+        if kind not in ('send', 'apply', 'check'):
+            return False
+        try:
+            start_window(kind, self.library, self.memory_of(), relaunch_command() if self.relaunch is None else self.relaunch,
+                         self.settings)
+        except (SendError, OSError, ValueError) as error:
+            self.say(f'Floor: {error}')
+            return False
+        global HANDED_OVER
+        HANDED_OVER = True
+        self.say({'send': 'Sending to the Floor in its own window. HX Edit closes now and opens again when it is done.',
+                  'apply': 'Putting the look on the Floor. HX Edit closes now and opens again in a moment.',
+                  'check': 'Reading your Floor. HX Edit closes now and opens again in a moment.'}[kind])
+        if self.close_after is not None:
+            threading.Timer(self.close_after, close_hx_edit).start()
+        return True
+
+    def art_get(self, variant, download=None):
+        """Get real-gear pictures ("named", "plain") or the full-size capture pictures ("captures"): the pack downloads on
+        its own thread. False when one is already downloading or the variant is unknown."""
+        if (variant not in ART_FILES and variant != 'captures') or (self.art and self.art.get('running')):
+            return False
+        stop = threading.Event()
+        size = CAPTURE_FILE[2] if variant == 'captures' else ART_FILES[variant][2]
+        self.art = {'variant': variant, 'done': 0, 'total': size, 'phase': 'download', 'running': True, 'stop': stop}
+        if download is None:
+            download = (lambda _, progress, stop: download_captures(progress, stop)) if variant == 'captures' else download_pack
+
+        def run():
+            def progress(done, total, phase='download'):
+                self.post({'done': done, 'total': total, 'phase': phase, 'running': True})
+            try:
+                folder, count = download(variant, progress, stop)
+                self.post({'running': False, 'count': count, 'folder': str(folder)})
+            except (SendError, OSError, ValueError) as error:
+                self.post({'running': False, 'error': str(error)})
+        threading.Thread(target=run, daemon=True).start()
+        self.say(f'Downloading the {self.art_words()} ({size / 1e6:.0f} MB) …', True)
+        return True
+
+    def art_words(self):
+        return 'full-size capture pictures' if (self.art or {}).get('variant') == 'captures' else 'real-gear pictures'
+
+    def art_stop(self):
+        if self.art and self.art.get('running'):
+            self.art['stop'].set()
+            return True
+        return False
+
+    def art_event(self, art):
+        """A download's progress or end (from post): kept for state(), and said on the status line. The words said."""
+        if self.art is None or not isinstance(art, dict):
+            return None
+        self.art.update(art)
+        if art.get('running'):
+            mb = (art.get('done') or 0) / 1e6
+            words, busy = (f'Unzipping the {self.art_words()} …' if art.get('phase') == 'unzipping' else
+                           f'Downloading the {self.art_words()}: {mb:.0f} of {(art.get("total") or 0) / 1e6:.0f} MB'), True
+        elif art.get('error'):
+            words, busy = art['error'], False
+        else:
+            what = self.art_words()
+            words, busy = f'{what[0].upper()}{what[1:]} ready ({art.get("count")} pictures). Send to Floor puts them on the Floor.', False
+        self.say(words, busy)
+        return words
+
+
+def _memory(library):
+    from floor_memory import FloorMemory
+    return FloorMemory(library.folder)
