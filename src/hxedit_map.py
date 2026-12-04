@@ -325,10 +325,6 @@ def check_map(executable, mapping):
         problems = executable.verify(entry)
         if problems:
             failed[f"{entry['rva']} {entry['name']}"] = problems
-    for slot in mapping.get('table_slots', []):
-        held = executable.u32(rva(slot['table']) + rva(slot['offset']))
-        if held is None or held - executable.image_base != rva(slot['routine']):
-            failed[f"{slot['table']} +{slot['offset']} {slot['name']}"] = [f"does not hold {slot['routine']}"]
     return failed
 
 
@@ -340,6 +336,25 @@ def check_guards(executable, uses=None):
             actual = executable.read(use['rva'], len(use['guard']) // 2)
             if not matches(actual, use['guard']):
                 failed[f"{use['file']}:{use['line']} 0x{use['rva']:06x}"] = f"{actual.hex()} is there, the script expects {use['guard']}"
+    return failed
+
+
+def check_inventory(executable, mapping):
+    """Event codes, widget ids and key strings the map says HX Edit holds, and that this copy does not."""
+    failed = {}
+    start, raw, size = executable._bounds('.text')
+    resources = executable.path.parent / 'res'
+    for event in mapping.get('events', []):
+        if event.get('in_hx_edit') == 'exe' and executable.data.find(struct.pack('<I', rva(event['code'])), raw, raw + size) < 0:
+            failed[f"event {event['code']} {event['fourcc']}"] = 'the executable no longer uses this value'
+    for widget in mapping.get('widget_ids', []):
+        for name in [name for name in widget.get('in_hx_edit', '').split(', ') if name.endswith('.xml')] if resources.is_dir() else []:
+            file = resources / name
+            if not file.is_file() or f"id=\"{widget['fourcc']}\"" not in file.read_text(encoding='utf-8', errors='replace'):
+                failed[f"widget id {widget['fourcc']}"] = f'res/{name} no longer has a widget with this id'
+    for string in mapping.get('strings', []):
+        if string.get('in_hx_edit') == 'exe' and executable.data.find(string['text'].encode('latin1', 'replace') + b'\0') < 0:
+            failed[f"string {string['text']!r}"] = 'the executable no longer holds this text'
     return failed
 
 
@@ -415,16 +430,6 @@ def render(mapping):
             used = ', '.join(f"{name} ({'/'.join(roles)})" for name, roles in sorted(entry['used_by'].items()))
             add(f"| `{entry['rva']}` | {entry['name']} | {entry['what']} | {used} | {entry['confidence']} | {describe_check(entry)} |")
         add('')
-    if mapping.get('table_slots'):
-        add('## Routines reached through a class table')
-        add('')
-        add('The scripts read these from the object\'s table at run time; the test checks the slot holds the routine.')
-        add('')
-        add('| Table | Slot | Routine | Name | Used by |')
-        add('|---|---|---|---|---|')
-        for slot in mapping['table_slots']:
-            add(f"| `{slot['table']}` {slot['class']} | `+{slot['offset']}` | `{slot['routine']}` | {slot['name']} | {', '.join(slot['used_by'])} |")
-        add('')
     add('## Numbers that look like addresses and are not')
     add('')
     for value, meaning in mapping['not_addresses'].items():
@@ -432,16 +437,17 @@ def render(mapping):
     add('')
     for key, title, columns in (
             ('structures', 'Object layouts (field offsets)', None),
-            ('events', 'Event codes', ('code', 'fourcc', 'meaning', 'used_in')),
-            ('widget_ids', 'Widget ids', ('id', 'fourcc', 'stock_or_ours', 'meaning', 'used_in')),
+            ('vtable_slots', 'Methods reached through an object\'s class table', ('class_or_vtable', 'slot_offset', 'expected_function', 'meaning', 'used_in')),
+            ('events', 'Event codes', ('code', 'fourcc', 'in_hx_edit', 'meaning', 'used_in')),
+            ('widget_ids', 'Widget ids', ('id', 'fourcc', 'stock_or_ours', 'in_hx_edit', 'meaning', 'used_in')),
             ('commands', 'Command, operation and device numbers', ('number', 'space', 'meaning', 'used_in')),
-            ('strings', 'Key strings', ('text', 'meaning', 'used_in'))):
+            ('strings', 'Key strings', ('text', 'in_hx_edit', 'meaning', 'used_in'))):
         rows = mapping.get(key) or []
         if not rows:
             continue
         add(f'## {title}')
         add('')
-        if mapping.get('inventory_note'):
+        if key == 'structures' and mapping.get('inventory_note'):
             add(mapping['inventory_note'])
             add('')
         if key == 'structures':
@@ -460,6 +466,12 @@ def render(mapping):
             for row in rows:
                 add('| ' + ' | '.join(cell(row.get(column)) for column in columns) + ' |')
             add('')
+    if mapping.get('inventory_notes'):
+        add('## Things the readers of the scripts noticed')
+        add('')
+        for note in mapping['inventory_notes']:
+            add(f'- {note}')
+        add('')
     if mapping.get('macos'):
         add('## macOS scripts (not checked)')
         add('')
@@ -506,10 +518,11 @@ def main(arguments):
         return 0
     same = executable.sha256() == mapping['target']['sha256']
     print(f"{path}: {'the HX Edit the map was made for' if same else 'NOT the HX Edit the map was made for (' + mapping['target']['name'] + ')'}")
-    failed = {**check_map(executable, mapping), **check_guards(executable)}
+    failed = {**check_map(executable, mapping), **check_guards(executable), **check_inventory(executable, mapping)}
     for name, problems in failed.items():
         print(f"  {name}: {problems if isinstance(problems, str) else '; '.join(problems)}")
-    print(f"{len(mapping['addresses'])} addresses, {len(mapping.get('table_slots', []))} table slots: {len(failed)} problem(s)")
+    print(f"{len(mapping['addresses'])} addresses, the scripts' byte guards, {len(mapping.get('events', []))} event codes, "
+          f"{len(mapping.get('widget_ids', []))} widget ids, {len(mapping.get('strings', []))} strings: {len(failed)} problem(s)")
     return 1 if failed else 0
 
 

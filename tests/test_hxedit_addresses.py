@@ -41,6 +41,10 @@ def test_the_map_is_well_formed():
         for uses in entry['used_by'].values():
             assert uses and set(uses) <= CODE_USES | {'comment'}, entry['rva']
     assert not set(addresses) & {M.rva(value) for value in MAPPING['not_addresses']}
+    for structure in MAPPING['structures']:
+        assert structure['name'] and structure['fields']
+        for field in structure['fields']:
+            assert field['offset'].startswith('0x') and field['meaning'] and field['used_in'], structure['name']
 
 
 def test_the_scripts_use_only_addresses_the_map_lists():
@@ -171,6 +175,12 @@ def test_every_address_holds_in_the_installed_hx_edit(executable):
 def test_the_scripts_own_byte_guards_hold_in_the_installed_hx_edit(executable):
     failed = M.check_guards(executable)
     assert not failed, f'byte guards in the scripts that {EXE} would fail:\n{lines(failed)}'
+
+
+@needs_hx_edit
+def test_event_codes_widget_ids_and_key_strings_are_still_in_hx_edit(executable):
+    failed = M.check_inventory(executable, MAPPING)
+    assert not failed, f'values the scripts use that {EXE.parent} no longer holds:\n{lines(failed)}'
 
 
 @needs_hx_edit
