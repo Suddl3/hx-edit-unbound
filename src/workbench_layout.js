@@ -752,8 +752,59 @@ function workbenchChainPlaces(width, tileWidth, x0 = WORKBENCH_CHAIN_X0) {
   return {end, step, tile: Math.min(tileWidth, step - 18)};
 }
 
+// ---- A TONE3000 preview when the preset has no NAM block (Batch 2 rules sheet, rows 4 and 5) -----------------------
+// Row 4: a preview block is added and the amp is switched off while you listen; a pedal tone goes before the amp, which
+// stays on; an amp + cab tone switches the cab off too. Row 5: no DSP has room for a NAM block: nothing changes, the
+// tray says why. (leftovers 2026-12-04, item 11: these are the rules only; see REPORT.md for what is wired)
+//   blocks: the preset's blocks [{dsp, id, lane, place, kind, enabled}] (kind: the catalog category, 'amp', 'preamp',
+//   'cab', 'amp-cab', ...); dsp: [{used, budget}] for DSP 1 and 2; need: what HX Edit needs free for a NAM block
+//   (admitOf); gear: the tone's TONE3000 gear ('amp', 'pedal', 'full-rig', 'amp-cab', 'ir', ...).
+// Returns {add: {dsp, lane, place, before}, off: [{dsp, id}], words} or {add: null, off: [], words} (row 5).
+const WORKBENCH_PREVIEW_PLACES = 8;
+const workbenchIsAmp = b => ['amp', 'preamp', 'amp-cab'].includes(String(b.kind || '').toLowerCase());
+const workbenchIsCab = b => String(b.kind || '').toLowerCase() === 'cab';
+function workbenchPreviewBlock(blocks, dsp, need, gear) {
+  const list = (blocks || []).filter(b => b && [0, 1].includes(b.dsp) && Number.isInteger(b.place));
+  const roomOn = d => { const v = (dsp || [])[d]; return !!v && typeof v.used === 'number' && typeof v.budget === 'number' &&
+                                                  Number.isFinite(need) && v.budget - v.used + 1e-6 >= need; };
+  const order = (a, b) => a.dsp - b.dsp || (a.lane || 0) - (b.lane || 0) || a.place - b.place;
+  const amp = list.filter(b => workbenchIsAmp(b) && b.enabled !== false).sort(order)[0] || null;
+  const taken = (d, lane) => new Set(list.filter(b => b.dsp === d && (b.lane || 0) === lane).map(b => b.place));
+  const placeOn = (d, lane, near) => {
+    const used = taken(d, lane), free = [...Array(WORKBENCH_PREVIEW_PLACES).keys()].filter(p => !used.has(p));
+    if (!free.length) return null;
+    if (near === null) return {dsp: d, lane, place: free[0], before: true};
+    const left = free.filter(p => p < near), right = free.filter(p => p > near);
+    return left.length ? {dsp: d, lane, place: left[left.length - 1], before: true} : {dsp: d, lane, place: right[0], before: false};
+  };
+  // (the amp's own DSP first, then the other one; on the amp's lane, before it, else the first free place)
+  const firstDsp = amp ? amp.dsp : 0;
+  let add = null;
+  for (const d of [firstDsp, 1 - firstDsp]) {
+    if (!roomOn(d)) continue;
+    add = amp && amp.dsp === d ? placeOn(d, amp.lane || 0, amp.place) : placeOn(d, 0, null);
+    if (add) break;
+  }
+  if (!add) {
+    return {add: null, off: [], words: 'Not enough room on DSP 1 or 2 for a preview block. Free some room, or pick a preset ' +
+            'with a NAM block. You can still keep the tone on this PC or load it on the Floor without hearing it.'};
+  }
+  const kind = String(gear || '').toLowerCase(), pedal = kind === 'pedal', withCab = /cab|full|rig/.test(kind);
+  const off = [];
+  if (amp && !pedal) {
+    off.push({dsp: amp.dsp, id: amp.id});
+    const cab = withCab ? list.filter(b => workbenchIsCab(b) && b.enabled !== false && b.dsp === amp.dsp &&
+                                           (b.lane || 0) === (amp.lane || 0) && b.place > amp.place).sort(order)[0] : null;
+    if (cab) off.push({dsp: cab.dsp, id: cab.id});
+  }
+  const words = 'Playing on a preview block, Path ' + (add.dsp + 1) +
+    (off.length ? ' (your ' + (off.length > 1 ? 'amp and cab are' : 'amp is') + ' off while you listen)' : '') +
+    '. Stop takes it out; Keep the block leaves it in.';
+  return {add, off, words};
+}
+
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { workbenchChainWidth, workbenchChainPlaces, WORKBENCH_CHAIN_LEAST, WORKBENCH_STEP_LEAST, workbenchChainWord, workbenchCarriedMark, workbenchCaptureVersion, WORKBENCH_VERSION_ENGINES, workbenchSceneSettled, WORKBENCH_SCENE_SETTLE_MS, workbenchSwitchSide, workbenchSecondClick, WORKBENCH_DOUBLE_MS, workbenchName, workbenchShape, workbenchPaths, workbenchPending, workbenchRedo, workbenchOwnSteps, workbenchUndoRedo, workbenchSwapRepeat, WORKBENCH_SWAP_REPEAT_MS, workbenchPicked, workbenchPick, WORKBENCH_PICK_HOLD_MS, workbenchSplitNote, workbenchMixNote, workbenchNodeGaps,
+  module.exports = { workbenchPreviewBlock, workbenchChainWidth, workbenchChainPlaces, WORKBENCH_CHAIN_LEAST, WORKBENCH_STEP_LEAST, workbenchChainWord, workbenchCarriedMark, workbenchCaptureVersion, WORKBENCH_VERSION_ENGINES, workbenchSceneSettled, WORKBENCH_SCENE_SETTLE_MS, workbenchSwitchSide, workbenchSecondClick, WORKBENCH_DOUBLE_MS, workbenchName, workbenchShape, workbenchPaths, workbenchPending, workbenchRedo, workbenchOwnSteps, workbenchUndoRedo, workbenchSwapRepeat, WORKBENCH_SWAP_REPEAT_MS, workbenchPicked, workbenchPick, WORKBENCH_PICK_HOLD_MS, workbenchSplitNote, workbenchMixNote, workbenchNodeGaps,
                      WORKBENCH_NOTE_GAP, WORKBENCH_NOTE_LEAST, workbenchNoteRoom, WORKBENCH_SIZES,
                      workbenchAdded, WORKBENCH_ADD_SELECT_MS, workbenchPresetKey, workbenchAddFollow, workbenchAddSelect, workbenchView, workbenchRailOn, workbenchUnsaved,
                      WORKBENCH_LAYOUTS, workbenchLayoutOf, workbenchSizes, WORKBENCH_SIDE_FIRST, workbenchSwitch, workbenchPlaces, WORKBENCH_NAME_LIMITS, workbenchNameTyped, workbenchNameDone,
