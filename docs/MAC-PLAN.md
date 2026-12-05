@@ -1,0 +1,96 @@
+# HX Edit Unbound on macOS: plan
+
+Branch `mac-support`, started 2026-12-05 from `main` at `56f6a75`. Target: Apple Silicon, macOS 11+, HX Edit 3.82 for
+Mac, Helix Floor on HX Unbound Floor firmware. Intel Macs are out of scope (the Windows build itself targets 32-bit
+HX Edit; one Mac architecture is enough to start).
+
+## What we start from
+
+| | Windows (today's product) | macOS (in the repo, from the hx-edit-nam fork) |
+|---|---|---|
+| HX Edit binary | `HX Edit.exe` 3.82, **32-bit x86, no symbols**, SHA-256 `f7faac49…` | `HX Edit` 3.82, universal, we use **arm64**, SHA-256 `92d22d28…` (matches this Mac's install) |
+| How hooks find code | ~300 hard-coded RVAs found by static study, byte guards | 53 hard-coded offsets in `nam_macos.js`, 17 in `tone_macos.js` |
+| Hook scripts | ~15,000 lines (`nam_view`, `tone_view`, `target_binding`, `focus_view`, `setlists`, …) | ~830 lines: NAM import and TONE3000 only |
+| Panes | WebView2 in separate C# processes placed over HX Edit's window (`focus_view.cs`, `tone_browser.cs`, `NamLibrary.cs`) | One in-process WKWebView dylib (`tone_browser_macos.m`) |
+| Launcher | `start-hx-edit-nam.pyw` (1,100 lines) | `start-hx-edit-nam-macos.py` (229 lines) |
+| Tests | 1,150 Python tests, CI on `windows-latest` | On this Mac: **1,101 pass, 2 fail, 49 skip** (fails: `.pyw` launcher can't be imported off Windows; skips: missing pinned fixtures, sibling checkouts, a Windows mutex) |
+
+**The finding that shapes the plan:** the Mac binary keeps its C++ symbol table — about 43,000 named functions, e.g.
+`XGWidget::FindChild(unsigned int, bool) const`, `HelixEditBufferContext::getDspLoad(int)`,
+`L6App::handleMenuCommand(int)`. Every offset in `nam_macos.js` checked so far is the start of a named function.
+So on Mac, hooks can be **resolved by name at launch** instead of by address. That makes the port mostly a matter of
+mapping each Windows hook to the Mac function with the same role (found by name, not by disassembly), and it means a
+new HX Edit release should not move most Mac hooks.
+
+What still needs care:
+- **Pointer size.** Windows hooks read 32-bit structures (`thiscall`, 4-byte pointers). On arm64 every struct offset
+  the scripts read (`L6String`, lists, widget fields) must be re-derived. This is the real work, and it only shows
+  itself at runtime.
+- **UI threading.** Windows calls are queued onto HX Edit's UI thread via its message loop; on Mac they go to the AppKit
+  main thread (the existing Mac scripts already do this).
+- **Frida on macOS 27.** Frida 17.5.2 is pinned. It must attach to the re-signed HX Edit on this macOS before
+  anything else is worth doing (phase 0).
+
+## Approach
+
+1. **One logic, two native layers.** Keep the feature logic (state machines, slot evidence, plans, pages) shared, and put
+   every native call behind an adapter object: `native_win.js` (today's RVAs and guards, unchanged behaviour) and
+   `native_mac.js` (names resolved at launch). Some files already work this way (`automatic_slot_discovery.js`:
+   "Native calls belong to the UI-thread adapter"). Without this, each Windows feature has to be re-ported by hand and
+   the Mac build falls behind within days.
+2. **Same pages.** `workbench.html`, `focus_view.html`, `library_card.html`, `tone_card.html` and their scripts run
+   unchanged; only the host differs (WebView2 process on Windows, WKWebView inside HX Edit on Mac).
+3. **Mac doesn't copy Windows-only work-arounds.** The Mac menu bar is global, so `menu_row.js`, `menu_dark.js` and the
+   title-bar work in `window_frame.py` have no Mac counterpart.
+4. **Evidence per feature.** Each phase ends with a live check on the Floor, logged in `FLOOR-WORKFLOW.md`'s style
+   (date, macOS, HX Edit build, firmware build, what ran, what didn't). Offline tests are not a pass.
+
+## Phases
+
+Estimates are agent working time plus the owner's Floor sessions, which set the pace.
+
+### 0. Groundwork (1–2 days, 1 Floor session)
+- Fork to the owner's account and open a draft PR early, so the maintainers see the direction (needs the owner's OK).
+- Run today's Mac build (`build-macos.py`) on this Mac: confirm Frida attaches to re-signed HX Edit 3.82 on macOS 27,
+  the NAM import and TONE3000 audition work on the Floor. The owner ran hx-edit-nam v0.3.0 here on 2026-11-11.
+- `native_mac.js`: a symbol resolver (`sym('XGWidget::FindChild(unsigned int, bool) const')`), cached per binary
+  hash, failing loudly with the names it could not find. Convert `nam_macos.js` and `tone_macos.js` to names; a test
+  asserts every name exists in a symbol list checked into `tests/fixtures/` (generated from `nm`, no binary bytes).
+- Tests: make the two launcher tests import the launcher on any OS; add a `macos-latest` job to CI.
+
+### 1. Launcher and library (3–5 days, 1–2 sessions)
+- One launcher with a platform layer: settings in `~/Library/Application Support/HX Edit Unbound`, single launch with a
+  lock file, the firmware question, startup notices, `trace.log`.
+- Port the NAM library and Floor slots (`nam_view.js` with `library_slot_state.js`, `automatic_slot_discovery.js`,
+  `native_export_observer.js`, `nam_import.js`): the Captures tab, Use on Floor, slot read-back, versions' slot rules.
+- Library page in a WKWebView pane (generalize `tone_browser_macos.m` into a `pane_host_macos.m` that any page can use).
+
+### 2. TONE3000 to today's level (2–4 days, 1 session)
+- Port `tone_view.js` (5,400 lines on Windows, 356 on Mac): the tray, previews on any NAM block, borrowing User IR 128
+  and giving it back, recovery after a crash mid-preview.
+
+### 3. Edit buffer and the Workbench (1–2 weeks, 2–3 sessions)
+- `target_binding.js`: the typed EditBuffer access everything else uses (Focus, Workbench, Levels, versions' knobs).
+- Workbench and Classic+ layouts, Focus Mode and Rig on stage, docked over HX Edit's window as child views; the
+  snapshot values grid; DSP meter via `HelixEditBufferContext::getDspLoad`; setlists; keep the window as it is on
+  reconnect (Cocoa, replacing `window_keep.js`).
+
+### 4. Audio, training and the Floor tools (3–5 days, 1–2 sessions)
+- Level presets: `sounddevice` on CoreAudio with the Helix's USB channels; MIDI Program Change on CoreMIDI.
+- Lighter versions: the training tools on Apple Silicon (PyTorch, CPU or MPS), Hear on the Mac's output.
+- Send to Floor and Art packs: the hx-unbound-floor tools over libusb on macOS, HX Edit closing and reopening.
+
+### 5. Packaging (2–3 days)
+- `HX Edit Unbound.app` built from the owner's own HX Edit (never distributed), ad-hoc signed; `setup.sh` / `start.sh`
+  with the same checks as `setup.ps1`; Gatekeeper and quarantine steps in the setup doc; README's firmware table gains
+  a macOS column.
+
+**Total:** roughly 4–6 weeks of calendar time, mostly set by Floor sessions. Phase 0 tells us whether that holds: if
+Frida or the re-signed HX Edit misbehaves on macOS 27, everything after it moves.
+
+## Decisions needed
+
+- **Owner:** fork to `casuallite/hx-edit-unbound` and push this branch (nothing pushed yet).
+- **Maintainers (Suddl3, savedadodo):** accept the native-adapter split (it touches Windows files, behaviour
+  unchanged, guarded by the existing tests); a `macos-latest` CI job; whether new features must land with their Mac
+  side or may be marked Windows-only; a license for the repository before larger contributions.
