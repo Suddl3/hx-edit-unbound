@@ -1203,10 +1203,15 @@ def packs_state(library, memory, settings=None, art=None, launched_at=None):
         mine['why'] = 'no-art'
     set_cell = floor_cell(set_floor is not None and set_floor['state'] == 'on', unknown=set_floor is None,
                           **{k: v for k, v in (set_floor or {}).items() if k != 'state'})
-    if mine.get('needs_send') and set_cell['state'] == 'on':
-        # (the Floor itself said a capture picture of this look is not on it: then it does not hold the whole set, whatever
-        # its manifest says, and how many it does hold is not known here: said so, never "108 on the Floor")
-        set_cell = dict(set_cell, state='not-on', have=None, of=ours['count'], older=False)
+    # (the Floor itself said a picture of the set is not on it, for a slot of this look that shows one: then it does not
+    # hold the whole set, whatever its manifest says, and how many it does hold is not known here: said so, never "108 on
+    # the Floor". A picture of one's own that still needs a send says nothing of the set. set_short carries this to the
+    # page, so the rule is here only)
+    of_set = slot_map(store)
+    if any(slot in of_set for slot in mine.get('needs_send') or []):
+        mine['set_short'] = True
+        if set_cell['state'] == 'on':
+            set_cell = dict(set_cell, state='not-on', have=None, of=ours['count'], older=False)
     # (group "captures": the packs for NAM captures; more of them later, e.g. real-name packs by brand, are rows of it)
     rows.append({'id': 'capture-set', 'kind': 'set', 'group': 'captures', 'in_use': bool(now['captures']['count']),
                  'count': ours['count'], 'pc': _capture_cell(set_here, art), 'floor': set_cell, 'mine': mine})
