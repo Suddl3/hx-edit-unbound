@@ -156,6 +156,7 @@ class PacksStateTests(unittest.TestCase):
         self.named = {'realNames': True, 'showGearAs': 'real-named', 'realGearArt': {'folder': str(self.art), 'variant': 'named'}}
         # (this PC has the full-size capture pictures: CaptureArtTests has the PC without them)
         for name, value in (('store_contents', self.store), ('readiness', (True, [])), ('tools_root', self.folder),
+                            ('tools_contract', floor_send.TOOLS_CONTRACT),
                             ('live_json', self.folder / 'x.live.json'), ('ART_DIR', self.art), ('capture_art', pics)):
             patch = mock.patch.object(floor_send, name, **({'new': value} if name == 'ART_DIR' else {'return_value': value}))
             patch.start()
@@ -524,6 +525,11 @@ class PacksStateTests(unittest.TestCase):
 
     def test_without_the_floor_tools_there_is_no_chip(self):
         with mock.patch.object(floor_send, 'tools_root', return_value=None):
+            state = self.state(self.named)
+        self.assertEqual((state['headline']['key'], state['chip']), ('no-tools', None))
+        self.assertFalse(state['connection']['tools'])
+        # (capture-set review X1: Floor tools older than this editor are as none: the words say to run setup.ps1 again)
+        with mock.patch.object(floor_send, 'tools_contract', return_value=floor_send.TOOLS_CONTRACT - 1):
             state = self.state(self.named)
         self.assertEqual((state['headline']['key'], state['chip']), ('no-tools', None))
         self.assertFalse(state['connection']['tools'])

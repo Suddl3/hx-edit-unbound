@@ -77,6 +77,33 @@ def tools_root(settings=None):
     return None
 
 
+# What this editor's files need of the Floor tools (hx-unbound-floor helix-floor/floor/store_input.py CONTRACT): 1 reads
+# nam.set, the whole capture picture set (#48, which names no number); 2 a look changes only the capture slots its file
+# lists (null unlinks one), a capture picture not on the Floor holds back only its own slot. Older tools would run a
+# 30-minute send without the capture pictures, or unlink slots this editor has forgotten: setup.ps1 updates them.
+TOOLS_CONTRACT = 2
+
+
+def tools_contract(root):
+    """The contract of the Floor tools at root: store_input.py's CONTRACT; 1 for #48 (reads nam.set, names no number); 0
+    for older tools or none."""
+    import re
+    try:
+        text = (Path(root) / 'helix-floor' / 'floor' / 'store_input.py').read_text(encoding='utf-8')
+    except (OSError, TypeError, ValueError):
+        return 0
+    found = re.search(r'^CONTRACT = (\d+)', text, re.M)
+    if found:
+        return int(found.group(1))
+    return 1 if 'nam_set' in text else 0
+
+
+def tools_current(settings=None):
+    """The Floor tools are there and new enough for this editor's send and look files."""
+    root = tools_root(settings)
+    return bool(root) and tools_contract(root) >= TOOLS_CONTRACT
+
+
 def live_json(settings=None):
     """The firmware's developer file (.live.json), or None."""
     settings = _settings() if settings is None else settings
@@ -108,8 +135,11 @@ def readiness(settings=None):
     """(ready, what is missing in words) for the Floor tools."""
     settings = _settings() if settings is None else settings
     missing = []
-    if not tools_root(settings):
+    root = tools_root(settings)
+    if not root:
         missing.append('the Floor tools (hx-unbound-floor next to this editor: run setup.ps1 again)')
+    elif tools_contract(root) < TOOLS_CONTRACT:
+        missing.append('newer Floor tools (the hx-unbound-floor next to this editor is older than it: run setup.ps1 again)')
     if not live_json(settings):
         missing.append("your firmware's developer file (.live.json from the firmware builder)")
     if not hx_edit_res():
@@ -1118,7 +1148,8 @@ def packs_state(library, memory, settings=None, art=None, launched_at=None):
     want = choice.split('-', 1)[1] if choice in ('real-named', 'real-plain') else None
     have = pack_state(settings)
     ready, missing = readiness(settings)
-    tools = bool(tools_root(settings)) and hx_edit_res() is not None and not any('USB packages' in m for m in missing)
+    # (Floor tools older than this editor count as none: the page's own words say to run setup.ps1 again, which updates them)
+    tools = tools_current(settings) and hx_edit_res() is not None and not any('USB packages' in m for m in missing)
     partial = Path(str(sent_path) + '.partial').is_file()
     pending, said = False, None
     if sent:
@@ -1251,7 +1282,7 @@ def packs_state(library, memory, settings=None, art=None, launched_at=None):
             'captures_ready': not no_capture_art,
             'sends': {'overlay': now['gear']['overlay'], 'scenes': now['scenes']['count'],
                       'captures': (now['captures'].get('set') or {}).get('count') or now['captures']['count']},
-            'connection': {'tools': bool(tools_root(settings)), 'live': bool(live_json(settings)), 'hx_edit': hx_edit_res() is not None,
+            'connection': {'tools': tools_current(settings),'live': bool(live_json(settings)), 'hx_edit': hx_edit_res() is not None,
                            'usb': not any('USB packages' in m for m in missing), 'can_read': can_read(settings),
                            'last': None if side['read_at'] is None else {'at': side['read_at'], 'why': side['why'],
                                                                          'via': (seen or {}).get('via'),

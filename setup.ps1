@@ -129,12 +129,25 @@ if (Test-Path -LiteralPath (Join-Path $Converter '.git')) {
 
 # 5b. The Floor tools: Suddl3/hx-unbound-floor next to this folder (Send to Floor; floor_send.py finds it there)
 $FloorTools = Join-Path (Split-Path -Parent $Here) 'hx-unbound-floor'
-if (Test-Path -LiteralPath (Join-Path $FloorTools 'helix-floor\floor\auto\floor_look.py')) {
+# (the contract this editor's send and look files need: helix-floor/floor/store_input.py CONTRACT, src/floor_send.py
+# TOOLS_CONTRACT; tools from before it would send no capture pictures, so an existing checkout is brought up to date)
+$FloorToolsContract = 2
+function Get-FloorToolsContract {
+  $file = Join-Path $FloorTools 'helix-floor\floor\store_input.py'
+  if (-not (Test-Path -LiteralPath $file)) { return 0 }
+  $found = Select-String -LiteralPath $file -Pattern '^CONTRACT = (\d+)' | Select-Object -First 1
+  if ($found) { return [int]$found.Matches[0].Groups[1].Value }
+  return 0
+}
+if ((Test-Path -LiteralPath (Join-Path $FloorTools 'helix-floor\floor\auto\floor_look.py')) -and
+    (Get-FloorToolsContract) -ge $FloorToolsContract) {
   Skip "The Floor tools are already there ($FloorTools)"
 } elseif (Test-Path -LiteralPath (Join-Path $FloorTools '.git')) {
   Say "  ..  Updating the Floor tools in $FloorTools"
   & git -C $FloorTools pull --quiet --ff-only
-  if ($LASTEXITCODE -ne 0) { Say "  !!  Could not update $FloorTools; Send to Floor needs a version with floor_look.py." }
+  if ($LASTEXITCODE -ne 0 -or (Get-FloorToolsContract) -lt $FloorToolsContract) {
+    Say "  !!  Could not update $FloorTools; Send to Floor needs the Floor tools from hx-unbound-floor main (contract $FloorToolsContract or later)."
+  }
   else { Done "The Floor tools are up to date ($FloorTools)" }
 } elseif (Test-Path -LiteralPath $FloorTools) {
   Say "  !!  There is a folder $FloorTools that is not a Git checkout; Send to Floor will not find its tools there."

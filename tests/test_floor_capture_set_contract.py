@@ -215,3 +215,16 @@ def test_a_forgotten_slot_keeps_its_picture(stand_in):
     line = run(stand_in, 'look', floor_send.look_store(fewer, record(stand_in)), 'look')
     assert line['event'] == 'look', line
     assert tables(stand_in) == ({5}, {5})
+
+
+# ---- the pair's versions (capture-set review X1) ---------------------------------------------------------------------
+
+def test_the_send_file_keeps_its_capture_pictures_through_these_tools(stand_in, tmp_path):
+    """This editor's send file through the Floor tool's own reader: the slots of the set have a picture to send. Tools
+    that cannot read nam.set (from before #48) would send none: this editor does not use them (tools_contract)."""
+    assert floor_send.tools_contract(CHECKOUT) >= floor_send.TOOLS_CONTRACT, 'these Floor tools are older than this editor'
+    store = store_of(stand_in, {21: 'small_blackface_combo', 29: 'small_blackface_combo'})
+    assert store['nam']['slots']['21'] == {'ident': 'small_blackface_combo'}
+    inp = store_input.normalize(json.loads(json.dumps(store)))
+    assert inp['nam_set'] is not None and len(inp['nam_set']) == len(capture_icons.known_icons())
+    assert {s for s, e in inp['nam'].items() if e.get('picture')} == {21, 29}

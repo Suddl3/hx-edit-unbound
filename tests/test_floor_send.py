@@ -196,6 +196,46 @@ class FloorSendTests(unittest.TestCase):
         live.write_text('{}')
         self.assertEqual(floor_send.live_json({'floorLiveJson': str(live)}), live)
 
+    def test_floor_tools_older_than_this_editor_are_not_used(self):
+        """Capture-set review X1: Floor tools from before the capture set read no nam.set, so a send of this editor's file
+        would run 30 minutes and put no capture picture on the Floor; tools from #48 unlink the slots a look leaves out.
+        Either is "run setup.ps1 again" (which updates the checkout), never a send or a look."""
+        tools = self.root / 'hx-unbound-floor'
+        (tools / 'helix-floor' / 'floor' / 'auto').mkdir(parents=True)
+        (tools / 'helix-floor' / 'floor' / 'auto' / 'floor_look.py').write_text('')
+        store_input = tools / 'helix-floor' / 'floor' / 'store_input.py'
+        settings = {'floorTools': str(tools)}
+        lib = FakeLibrary(self.root)
+        (self.root / floor_send.SENT_FILE).write_text(json.dumps({'written': '2026-12-02T20:00:00', 'scenes': ['a']}))
+        for text, contract in (('FORMAT = 1\n', 0),                                          # before #48 (37bfc61)
+                               ('FORMAT = 1\n    out["nam_set"] = None\n', 1),               # #48
+                               ('FORMAT = 1\nCONTRACT = 2\n    out["nam_set"] = None\n', 2)):
+            store_input.write_text(text, encoding='utf-8')
+            self.assertEqual(floor_send.tools_contract(tools), contract)
+            with mock.patch.object(floor_send, 'live_json', return_value=self.root / 'x.live.json'), \
+                    mock.patch.object(floor_send, 'hx_edit_res', return_value=self.root), \
+                    mock.patch.object(floor_send, 'run_tool') as tool:
+                ready, missing = floor_send.readiness(settings)
+                self.assertEqual(floor_send.tools_current(settings), contract >= floor_send.TOOLS_CONTRACT)
+                if contract >= floor_send.TOOLS_CONTRACT:
+                    self.assertFalse(any('Floor tools' in m for m in missing), missing)
+                    continue
+                self.assertFalse(ready)
+                self.assertTrue(any('older than it: run setup.ps1 again' in m for m in missing), missing)
+                with self.assertRaises(floor_send.SendError) as said:
+                    floor_send.start_window('send', lib, FakeMemory(), [], settings)
+                self.assertIn('run setup.ps1 again', str(said.exception))
+                self.assertIsNone(floor_send.apply_look(lib, FakeMemory(), settings))        # (not at start or close)
+                tool.assert_not_called()
+        self.assertEqual(floor_send.tools_contract(self.root / 'nothing here'), 0)
+
+    def test_setup_updates_floor_tools_older_than_this_editor(self):
+        """setup.ps1 used to skip an existing hx-unbound-floor checkout: now it pulls one older than the contract."""
+        setup = (floor_send.ROOT / 'setup.ps1').read_text(encoding='utf-8')
+        self.assertIn(f'$FloorToolsContract = {floor_send.TOOLS_CONTRACT}', setup)
+        self.assertIn("(Get-FloorToolsContract) -ge $FloorToolsContract", setup)
+        self.assertIn('git -C $FloorTools pull --quiet --ff-only', setup)
+
 
 if __name__ == '__main__':
     unittest.main()
