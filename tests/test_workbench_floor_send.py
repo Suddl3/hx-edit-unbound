@@ -1299,6 +1299,7 @@ const chip = P.FloorChip((d, more) => asked.push(more ? [d, more] : [d]), {openP
                                      {'state': 'not-on', 'stale': False, 'slots': [], 'links': ['29'], 'linked': True}))
         found = self.draw(state)
         self.assertIn('Your Floor has every picture HX Edit shows.', found['text'])
+        self.assertIn('with logos, 108 capture pictures and 25 scenes.', found['text'])     # (the set's count, not 9)
         self.assertIn('108 on the Floor · 9 captures slot 29’s picture goes to the Floor when you close HX Edit or now', found['text'])
         self.assertNotIn('linked', found['text'] + found['chip'])
         self.assertNotIn('Apply now', found['buttons'] + found['chipButtons'])
@@ -1328,6 +1329,12 @@ const chip = P.FloorChip((d, more) => asked.push(more ? [d, more] : [d]), {openP
                                      rows=rows({'state': 'on', 'stale': False, 'count': 108},
                                                {'state': 'on', 'stale': False, 'slots': [], 'links': [], 'linked': True})))
         self.assertIn('On your Floor 108 on the Floor · all 9 of your captures linked', found['text'])
+        self.assertIn('HX Edit and your Floor show the same pictures. Real gear · with logos, 108 capture pictures and 25 scenes.', found['text'])
+        # a Floor from before the set holds just this PC's captures' pictures: those are counted
+        found = self.draw(self.state('in-step', {'key': 'in-step', 'tone': 'ok', 'source': 'read'},
+                                     rows=rows({'state': 'not-on', 'stale': False, 'have': 17, 'of': 108, 'older': False},
+                                               {'state': 'on', 'stale': False, 'slots': []})))
+        self.assertIn('with logos, 9 capture pictures and 25 scenes.', found['text'])
         # the Floor said a picture is not there: once, calmly
         found = self.draw(self.state('needs-send', {'key': 'needs-send', 'tone': 'wait', 'slots': ['7']}, headline={'slots': ['7']},
                                      rows=rows({'state': 'on', 'stale': False, 'count': 108},

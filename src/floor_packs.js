@@ -266,7 +266,9 @@
         card = {calm: true, title: 'Your Floor was built with ' + (h.floor === 'real' ? 'real' : 'Helix') + ' names.',
                 line: 'HX Edit shows ' + (h.floor === 'real' ? 'Helix' : 'real') + ' names. The Floor can’t switch its names yet: they come with the firmware build. The pictures are the same on both.'}; break;
       default: {
-        const n = mineCount, sc = (row('scenes').pc || {}).count || 0, where = provenance(f);
+        // (a Floor with the whole capture picture set holds all of them; one from before the set, just this PC's captures')
+        const set = row('capture-set').floor || {};
+        const n = set.state === 'on' && set.count ? set.count : mineCount, sc = (row('scenes').pc || {}).count || 0, where = provenance(f);
         // (a capture whose picture the Floor holds goes there by itself at close: every picture is there, nothing to do)
         card = {calm: true, title: (h.links || []).length ? 'Your Floor has every picture HX Edit shows.' : 'HX Edit and your Floor show the same pictures.',
                 line: (want ? GEAR[want] : '3D renders') + ', ' + plural(n, 'capture picture') + ' and ' + plural(sc, 'scene') + '.' + (where ? ' ' + where[0].toUpperCase() + where.slice(1) + '.' : ''),
