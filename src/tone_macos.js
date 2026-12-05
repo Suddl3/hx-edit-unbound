@@ -2,8 +2,7 @@
 
 // HX Edit 3.82 arm64. All editor calls and WebKit work run on the AppKit thread.
 function installToneMac(nam) {
-  const base = Process.mainModule.base;
-  const at = offset => base.add(offset);
+  const { at } = macSymbols;
   const method = (offset, result, args = []) => new NativeFunction(at(offset), result, ['pointer', ...args]);
   const library = Process.getModuleByName('tone-browser-macos.dylib');
   const dispatch = new NativeFunction(library.getExportByName('hx_nam_dispatch'), 'void', ['pointer']);
@@ -30,18 +29,18 @@ function installToneMac(nam) {
     return null;
   }
 
-  const find = method(0x511fc8, 'pointer', ['uint', 'bool']);
-  const parent = method(0x512178, 'pointer');
-  const getRect = method(0x5141ec, 'pointer');
-  const visible = method(0x5128d0, 'bool', ['bool']);
-  const getItem = method(0x271ef4, 'pointer', ['uint']);
-  const getCount = method(0x2722a4, 'uint');
-  const selected = method(0x272a4c, 'pointer');
-  const clearSelection = method(0x2725ec, 'void', ['bool', 'bool']);
-  const append = method(0x271af8, 'void', ['int', 'pointer', 'pointer', 'uint', 'int', 'pointer', 'uint', 'bool']);
-  const chooseModel = method(0x6c38c0, 'void', ['pointer']);
-  const undo = method(0x234e08, 'int');
-  const modelEvent = method(0x6c0dac, 'void', ['uint', 'pointer', 'pointer', 'pointer']);
+  const find = method('__ZNK8XGWidget9FindChildEjb', 'pointer', ['uint', 'bool']);
+  const parent = method('__ZNK8XGWidget9GetParentEv', 'pointer');
+  const getRect = method('__ZNK8XGWidget7GetRectEv', 'pointer');
+  const visible = method('__ZNK8XGWidget9IsVisibleEb', 'bool', ['bool']);
+  const getItem = method('__ZNK15XGListBoxWidget14GetItemByIndexEj', 'pointer', ['uint']);
+  const getCount = method('__ZNK15XGListBoxWidget11GetNumItemsEv', 'uint');
+  const selected = method('__ZNK15XGListBoxWidget15GetSelectedItemEv', 'pointer');
+  const clearSelection = method('__ZN15XGListBoxWidget14ClearSelectionEbb', 'void', ['bool', 'bool']);
+  const append = method('__ZN15XGListBoxWidget10InsertItemEiPKcP7XGImagejiPvjb', 'void', ['int', 'pointer', 'pointer', 'uint', 'int', 'pointer', 'uint', 'bool']);
+  const chooseModel = method('__ZN27HXModelSelectViewController19handleUIModelChangeEPKN14HXModelCatalog8ModelObjE', 'void', ['pointer']);
+  const undo = method('__ZN20HelixEditorLibrarian14undoEditBufferEv', 'int');
+  const modelEvent = method('__ZN27HXModelSelectViewController14OnWidgetNotifyEjP8XGWidgetPvS2_', 'void', ['uint', 'pointer', 'pointer', 'pointer']);
   const catalogLabel = Memory.allocUtf8String('TONE3000');
   const modelList = controller => controller.add(0xa8).readPointer();
   const editorOf = controller => controller.add(0x60).readPointer();
@@ -98,12 +97,12 @@ function installToneMac(nam) {
       row.add(0x100).readS32(), row.add(0x118).readPointer(), 0, 1);
   }
 
-  Interceptor.attach(at(0x6c3220), { // HXModelSelectViewController::setupModelList
+  Interceptor.attach(at('__ZN27HXModelSelectViewController14setupModelListEPKN14HXModelCatalog11CategoryObjEiPKNS0_8ModelObjEb'), { // HXModelSelectViewController::setupModelList
     onEnter(args) { this.controller = args[0]; },
     onLeave() { ensureEntry(this.controller); },
   });
 
-  Interceptor.replace(at(0x6c0dac), new NativeCallback(function (controller, event, sender, data, flags) {
+  Interceptor.replace(at('__ZN27HXModelSelectViewController14OnWidgetNotifyEjP8XGWidgetPvS2_'), new NativeCallback(function (controller, event, sender, data, flags) {
     if (event !== 0x216c6273 || sender.isNull() || !sender.equals(modelList(controller))) {
       modelEvent(controller, event, sender, data, flags);
       if (event === 0x216c6273 || event === 0x21617663) ensureEntry(controller);
@@ -119,7 +118,7 @@ function installToneMac(nam) {
     const panel = parameterPanel(sender);
     const layout = bounds(panel);
     const window = windowNumber().toNumber();
-    if (editor.isNull() || !editor.readPointer().equals(at(0xa8c978)) ||
+    if (editor.isNull() || !editor.readPointer().equals(at('__ZTV20HelixEditorLibrarian+0x10')) ||
         !window || !layout.visible || layout.w < 60 || layout.h < 60) return;
     const namRow = findModelRow(sender, 'NAM A2 Lite');
     if (namRow.isNull()) return;
@@ -131,7 +130,7 @@ function installToneMac(nam) {
     followLayout(active);
   }, 'void', ['pointer', 'uint', 'pointer', 'pointer', 'pointer']));
 
-  Interceptor.attach(at(0x6c0d54), { // HXModelSelectViewController::onViewWillDestroy
+  Interceptor.attach(at('__ZN27HXModelSelectViewController17onViewWillDestroyEv'), { // HXModelSelectViewController::onViewWillDestroy
     onEnter(args) {
       if (active && args[0].equals(active.controller)) {
         active.valid = false;
@@ -139,7 +138,7 @@ function installToneMac(nam) {
       }
     },
   });
-  Interceptor.attach(at(0x6bd424), { // HXModelSelectViewController::handleEdLibNotification
+  Interceptor.attach(at('__ZN27HXModelSelectViewController23handleEdLibNotificationERK8L6StringRK9L6Variant'), { // HXModelSelectViewController::handleEdLibNotification
     onEnter(args) {
       const state = active;
       if (!state || !args[0].equals(state.controller)) return;
@@ -166,8 +165,8 @@ function installToneMac(nam) {
   }
 
   // Every UI save of the current edit buffer reaches this method.
-  const savePreset = method(0x23e350, 'int', ['pointer']);
-  Interceptor.replace(at(0x23e350), new NativeCallback(function (editor, destination) {
+  const savePreset = method('__ZN20HelixEditorLibrarian16saveEditBufferToERK8L6String', 'int', ['pointer']);
+  Interceptor.replace(at('__ZN20HelixEditorLibrarian16saveEditBufferToERK8L6String'), new NativeCallback(function (editor, destination) {
     if (active?.trial && editor.equals(active.editor) && !active.restored) {
       send({type: 'toneError', message: 'Use Save to Helix in TONE3000 before saving a preset with an audition profile.'});
       return -1;

@@ -115,12 +115,13 @@ def run_editor(editor, workspace, profiles, scan_failed):
         ready, detached = Event(), Event()
         session.on('detached', lambda *_: detached.set())
         errors = []
+        symbols = (ROOT / 'native_mac.js').read_text(encoding='utf-8')
         source = (ROOT / 'nam_macos.js').read_text(encoding='utf-8')
         tone = (ROOT / 'tone_macos.js').read_text(encoding='utf-8')
         script = session.create_script(
             "new NativeFunction(Module.getGlobalExportByName('unsetenv'), 'int', ['pointer'])"
             "(Memory.allocUtf8String('DYLD_INSERT_LIBRARIES'));\n"
-            f"{source}\n{tone}\ninstallToneMac(installNamMac({json.dumps(profiles)}, {json.dumps(scan_failed)}));\n"
+            f"{symbols}\n{source}\n{tone}\ninstallToneMac(installNamMac({json.dumps(profiles)}, {json.dumps(scan_failed)}));\n"
             "send({type: 'ready'});"
         )
         key = os.environ.get('T3K_PUBLISHABLE_KEY', '').strip()

@@ -58,6 +58,15 @@ Estimates are agent working time plus the owner's Floor sessions, which set the 
   asserts every name exists in a symbol list checked into `tests/fixtures/` (generated from `nm`, no binary bytes).
 - Tests: make the two launcher tests import the launcher on any OS; add a `macos-latest` job to CI.
 
+**Status, 2026-12-05** (macOS 27.0.1, HX Edit 3.82 arm64 `92d22d28…`, no Floor connected):
+- Done: the Mac build ran from `main`, once it bundled every module the launcher imports (`build-macos.py` named a fixed
+  list, and the shared code had since started importing 14 more modules: the app failed with
+  `No module named 'nam_light'`). Frida 17.5.2 attaches to the re-signed HX Edit and both Mac scripts load with no error.
+- Done: `native_mac.js` resolves every Mac hook by name (63 references; each checked against its old address, no
+  mismatch); `tests/test_native_mac.py` and the symbol list in `tests/fixtures/`; the launcher tests load the `.pyw` on
+  any OS; CI runs on `macos-latest` too. Full suite on this Mac: 1,109 passed, 49 skipped, none failed.
+- Still to do: run it with the Floor connected (NAM import, TONE3000 audition) and log it; see CI pass on GitHub.
+
 ### 1. Launcher and library (3–5 days, 1–2 sessions)
 - One launcher with a platform layer: settings in `~/Library/Application Support/HX Edit Unbound`, single launch with a
   lock file, the firmware question, startup notices, `trace.log`.
