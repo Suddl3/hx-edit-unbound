@@ -126,7 +126,9 @@ class Window:
                 floor_send.note_missing(store, Path(self.args.record).parent, last)
             except (OSError, ValueError):
                 pass
-            last = {'event': 'missing', 'slots': floor_send.missing_slots(last, store)}
+            # (Floor tools of CONTRACT 2: the rest of the look went on; its line carries the manifest it wrote)
+            floor_send.note_look(last, Path(self.args.record).parent)
+            last = {'event': 'missing', 'slots': floor_send.missing_slots(last, store), 'rest': last.get('event') == 'look'}
         elif self.apply and last.get('event') == 'look':
             floor_send.note_look(last, Path(self.args.record).parent)
         if last.get('event') in ('done', 'look') and not self.check:
@@ -211,7 +213,8 @@ class Window:
                                    (' shows a picture' if len(slots) == 1 else ' show pictures') if slots else
                                    'This look uses a picture') + " your Floor doesn't hold yet.")
             self.detail.config(text='Apply now links pictures the Floor already has. Update your Floor (in Art packs) puts '
-                                    'every capture picture there; nothing else changed.')
+                                    'every capture picture there; ' +
+                                    ('the rest of the look is on your Floor now.' if last.get('rest') else 'nothing else changed.'))
             self.set_buttons(('Open HX Edit Unbound', self.relaunch))
         elif kind == 'done':
             self.bar['value'] = 1000

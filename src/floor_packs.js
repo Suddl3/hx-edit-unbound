@@ -349,8 +349,9 @@
   function floorCell(r, f, o) {
     let c = r.floor || {};
     const grey = c.stale ? 'off' : null;
-    // (a capture's picture the Floor said it lacks: the set is not all there, whatever was read; how much is, not known)
-    if (r.kind === 'set' && c.state === 'on' && ((r.mine || {}).needs_send || []).length) c = Object.assign({}, c, {state: 'not-on', have: null, of: r.count || c.count});
+    // (a picture of the set the Floor said it lacks: the set is not all there, whatever was read; how much is, not known.
+    // floor_send.packs_state decides it: set_short)
+    if (r.kind === 'set' && c.state === 'on' && (r.mine || {}).set_short) c = Object.assign({}, c, {state: 'not-on', have: null, of: r.count || c.count});
     o = o || {};
     switch (c.state) {
       case 'on':

@@ -156,6 +156,7 @@ class PacksStateTests(unittest.TestCase):
         self.named = {'realNames': True, 'showGearAs': 'real-named', 'realGearArt': {'folder': str(self.art), 'variant': 'named'}}
         # (this PC has the full-size capture pictures: CaptureArtTests has the PC without them)
         for name, value in (('store_contents', self.store), ('readiness', (True, [])), ('tools_root', self.folder),
+                            ('tools_contract', floor_send.TOOLS_CONTRACT),
                             ('live_json', self.folder / 'x.live.json'), ('ART_DIR', self.art), ('capture_art', pics)):
             patch = mock.patch.object(floor_send, name, **({'new': value} if name == 'ART_DIR' else {'return_value': value}))
             patch.start()
@@ -409,8 +410,50 @@ class PacksStateTests(unittest.TestCase):
         self.assertEqual((state['headline']['key'], state['headline']['slots']), ('needs-send', ['29']))
         self.assertEqual(state['chip'], {'key': 'needs-send', 'tone': 'wait', 'slots': ['29']})
         self.assertEqual(self.mine(state)['needs_send'], ['29'])
+        self.assertTrue(self.mine(state)['set_short'])
         # (the Floor said so: it does not hold the whole set, whatever its manifest says, and how much it holds isn't known)
         self.assertEqual(self.row(state, 'capture-set')['floor'], {'state': 'not-on', 'stale': False, 'count': 108, 'have': None, 'of': 108, 'older': False})
+
+    def test_a_look_that_went_on_without_one_picture_is_said_like_the_floors_no(self):
+        """Capture-set review E2: with Floor tools of CONTRACT 2 a capture picture not on the Floor holds back only its
+        own slot; the rest of the look goes on, and the success line says which picture is missing. The page says the
+        same as for the Floor's no (one send, calmly), the look is not tried again, and the line's manifest is kept."""
+        three = self.set_store({21: 'small_blackface_combo', 30: str(self.folder / 'pics' / 'seven.png')})
+        line = {'event': 'look', 'ram': 'live', 'message': 'On the Floor now', 'missing_captures': ['seven.png'],
+                'missing': ['seven.png'], 'manifest': None, 'slots': None}
+        self.assertEqual(floor_send.missing_slots(line, three), ['30'])
+        self.assertIsNone(floor_send.missing_slots(dict(line, missing_captures=[]), three))
+        record, manifest = self.linked_floor(three, {21: 'small_blackface_combo'})
+        floor_send.mark_applied(self.set_store({21: 'small_blackface_combo'}), self.folder)
+        changed = dict(manifest, written='2026-12-04T21:00:00')
+        with mock.patch.object(floor_send, 'store_contents', return_value=three),                 mock.patch.object(floor_send, 'run_tool', return_value=dict(line, manifest=changed)) as tool:
+            floor_send.apply_look(self.library, FakeMemory(), self.named)
+            self.assertIsNone(floor_send.apply_look(self.library, FakeMemory(), self.named))   # (not tried again)
+            state = self.state(self.named)
+        self.assertEqual(tool.call_count, 1)
+        self.assertEqual(floor_send.load_seen(self.folder)['manifest'], changed)
+        self.assertEqual((state['headline']['key'], state['headline']['slots']), ('pictures-behind', ['30']))
+        self.assertEqual(self.mine(state)['needs_send'], ['30'])
+
+    def test_an_unsent_picture_of_ones_own_does_not_make_the_set_read_as_incomplete(self):
+        """Capture-set review E3: the usual missing picture is one's own upload. The Floor's manifest names the whole set
+        (108), the look at close answers "missing" for the upload, and the set's Floor cell still says the set is there;
+        the upload's slot says it needs a send."""
+        own = self.folder / 'pics' / 'mine.png'
+        own.write_bytes(b'my own picture')
+        store = self.set_store({21: 'small_blackface_combo', 7: str(own)})
+        self.linked_floor(store, {21: 'small_blackface_combo'})
+        floor_send.mark_applied(self.set_store({21: 'small_blackface_combo'}), self.folder)
+        answer = {'event': 'error', 'code': 3, 'message': 'Not on the Floor yet: mine.png. Send to Floor first.',
+                  'missing': ['mine.png'], 'missing_captures': ['mine.png'], 'missing_scenes': []}
+        with mock.patch.object(floor_send, 'store_contents', return_value=store), \
+                mock.patch.object(floor_send, 'run_tool', return_value=answer):
+            floor_send.apply_look(self.library, FakeMemory(), self.named)          # (the look at close: the Floor says no)
+            state = self.state(self.named)
+        cell = self.row(state, 'capture-set')['floor']
+        self.assertEqual(cell, {'state': 'on', 'stale': False, 'count': 108})
+        self.assertEqual(self.mine(state)['needs_send'], ['7'])
+        self.assertNotIn('set_short', self.mine(state))
 
     def test_a_record_from_before_the_set_keeps_slots_out_of_the_look(self):
         one, two = self.set_store({21: 'small_blackface_combo'}), self.set_store({21: 'small_blackface_combo', 29: 'tweed_combo'})
@@ -524,6 +567,11 @@ class PacksStateTests(unittest.TestCase):
 
     def test_without_the_floor_tools_there_is_no_chip(self):
         with mock.patch.object(floor_send, 'tools_root', return_value=None):
+            state = self.state(self.named)
+        self.assertEqual((state['headline']['key'], state['chip']), ('no-tools', None))
+        self.assertFalse(state['connection']['tools'])
+        # (capture-set review X1: Floor tools older than this editor are as none: the words say to run setup.ps1 again)
+        with mock.patch.object(floor_send, 'tools_contract', return_value=floor_send.TOOLS_CONTRACT - 1):
             state = self.state(self.named)
         self.assertEqual((state['headline']['key'], state['chip']), ('no-tools', None))
         self.assertFalse(state['connection']['tools'])
@@ -1335,15 +1383,22 @@ const chip = P.FloorChip((d, more) => asked.push(more ? [d, more] : [d]), {openP
                                      rows=rows({'state': 'not-on', 'stale': False, 'have': 17, 'of': 108, 'older': False},
                                                {'state': 'on', 'stale': False, 'slots': []})))
         self.assertIn('with logos, 9 capture pictures and 25 scenes.', found['text'])
-        # the Floor said a picture is not there: once, calmly
+        # the Floor said a picture is not there: once, calmly. One of the set's (set_short): not all of the set is there
         found = self.draw(self.state('needs-send', {'key': 'needs-send', 'tone': 'wait', 'slots': ['7']}, headline={'slots': ['7']},
                                      rows=rows({'state': 'on', 'stale': False, 'count': 108},
-                                               {'state': 'not-on', 'stale': False, 'slots': [], 'links': [], 'needs_send': ['7']})))
+                                               {'state': 'not-on', 'stale': False, 'slots': [], 'links': [], 'needs_send': ['7'],
+                                                'set_short': True})))
         self.assertIn('Slot 7’s picture isn’t on your Floor. Apply now can only link pictures your Floor holds.', found['text'])
         self.assertIn('On your Floor Not all 108 on the Floor · 8 of your 9 captures linked slot 7’s picture not on the Floor yet Update your Floor', found['text'])
         self.assertNotIn('Send to Floor', found['text'] + found['chip'])      # (one name for it: Update your Floor)
         self.assertEqual(found['chip'], 'Slot 7’s picture not on the Floor yet Art packs')
         self.assertFalse(found['dot'])
+        # (capture-set review E3: a picture of one's own that needs a send says nothing of the set: still 108 there)
+        own = self.draw(self.state('needs-send', {'key': 'needs-send', 'tone': 'wait', 'slots': ['7']}, headline={'slots': ['7']},
+                                   rows=rows({'state': 'on', 'stale': False, 'count': 108},
+                                             {'state': 'not-on', 'stale': False, 'slots': [], 'links': [], 'needs_send': ['7']})))
+        self.assertIn('On your Floor 108 on the Floor · 8 of your 9 captures linked slot 7’s picture not on the Floor yet Update your Floor', own['text'])
+        self.assertNotIn('Not all', own['text'])
         view = run_js_source(self.source(), "P.packsView(" + json.dumps(self.state('needs-send', None, headline={'slots': ['7']})) + ", {}).card")
         self.assertTrue(view['calm'])
         self.assertNotIn('primary', view)                               # (never a warning: the send is the quiet button)

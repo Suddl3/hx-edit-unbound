@@ -77,6 +77,33 @@ def tools_root(settings=None):
     return None
 
 
+# What this editor's files need of the Floor tools (hx-unbound-floor helix-floor/floor/store_input.py CONTRACT): 1 reads
+# nam.set, the whole capture picture set (#48, which names no number); 2 a look changes only the capture slots its file
+# lists (null unlinks one), a capture picture not on the Floor holds back only its own slot. Older tools would run a
+# 30-minute send without the capture pictures, or unlink slots this editor has forgotten: setup.ps1 updates them.
+TOOLS_CONTRACT = 2
+
+
+def tools_contract(root):
+    """The contract of the Floor tools at root: store_input.py's CONTRACT; 1 for #48 (reads nam.set, names no number); 0
+    for older tools or none."""
+    import re
+    try:
+        text = (Path(root) / 'helix-floor' / 'floor' / 'store_input.py').read_text(encoding='utf-8')
+    except (OSError, TypeError, ValueError):
+        return 0
+    found = re.search(r'^CONTRACT = (\d+)', text, re.M)
+    if found:
+        return int(found.group(1))
+    return 1 if 'nam_set' in text else 0
+
+
+def tools_current(settings=None):
+    """The Floor tools are there and new enough for this editor's send and look files."""
+    root = tools_root(settings)
+    return bool(root) and tools_contract(root) >= TOOLS_CONTRACT
+
+
 def live_json(settings=None):
     """The firmware's developer file (.live.json), or None."""
     settings = _settings() if settings is None else settings
@@ -108,8 +135,11 @@ def readiness(settings=None):
     """(ready, what is missing in words) for the Floor tools."""
     settings = _settings() if settings is None else settings
     missing = []
-    if not tools_root(settings):
+    root = tools_root(settings)
+    if not root:
         missing.append('the Floor tools (hx-unbound-floor next to this editor: run setup.ps1 again)')
+    elif tools_contract(root) < TOOLS_CONTRACT:
+        missing.append('newer Floor tools (the hx-unbound-floor next to this editor is older than it: run setup.ps1 again)')
     if not live_json(settings):
         missing.append("your firmware's developer file (.live.json from the firmware builder)")
     if not hx_edit_res():
@@ -295,6 +325,13 @@ def store_contents(library, memory, settings=None, models=None):
     slots = {slot: {'name': name, 'contentId': content} for slot, name, content in memory.slots()} if memory else {}
     store = floor_store.build(slots, library.payload_metadata() if library else {},
                               pictures=getattr(library, 'pictures', None), look=look)
+    # A look changes only the capture slots its file lists (hx-unbound-floor CONTRACT 2): a slot this editor does not
+    # remember (renamed on the Floor and not read back yet, or no floor-memory.json) keeps the picture it has there. A
+    # slot it remembers that has no capture picture now (another IR, or a capture without a picture) is listed as null,
+    # so it shows the model's picture, as before.
+    listed = store['nam']['slots']
+    for slot in slots:
+        listed.setdefault(str(slot), None)
     backgrounds = store.get('backgrounds')
     if not backgrounds:
         raise SendError('This editor has no backgrounds folder (src/focus_backgrounds).')
@@ -404,11 +441,16 @@ def mark_applied(store, folder=None):
 
 def missing_slots(event, store=None):
     """The capture slots floor_look.py look could not link because their picture is not on the Floor, as strings; None
-    for any other answer. The tool's answer (hx-unbound-floor #48): {"event": "error", "code": 3, "missing_captures":
-    [a picture of the set by its id, one's own by its file name, or "slot N"], "missing_scenes": [...]}; store (the file
-    the look read) says which slots show those pictures. [] when only scenes are missing."""
+    for any other answer. The tool's answer: {"event": "error", "code": 3, "missing_captures": [a picture of the set by
+    its id, one's own by its file name, or "slot N"], "missing_scenes": [...]} (a scene not on the Floor: nothing
+    written); or, since hx-unbound-floor CONTRACT 2, the look's success line with "missing_captures" (the rest of the
+    look went on, those slots kept what they showed). store (the file the look read) says which slots show those
+    pictures. [] when only scenes are missing."""
     event = event if isinstance(event, dict) else {}
-    if event.get('event') != 'error' or event.get('code') != 3:
+    if event.get('event') == 'look':
+        if not event.get('missing_captures'):
+            return None
+    elif event.get('event') != 'error' or event.get('code') != 3:
         return None
     names = {str(n) for n in event.get('missing_captures') or []}
     slots = {n[len('slot '):] for n in names if n.startswith('slot ')}
@@ -529,7 +571,10 @@ def apply_look(library, memory, settings=None, timeout=90):
     floor_store.write(store_path, dict(store, packs=store_packs(store, settings)))
     event = run_tool('look', store_path, sent_path, settings=settings, timeout=timeout)
     if missing_slots(event, store) is not None:
+        # (the Floor lacks a capture picture of this look: said once, not tried again until the look changes; with
+        # tools of CONTRACT 2 the rest of the look went on, and its line carries the manifest it wrote)
         note_missing(store, getattr(library, 'folder', None), event)
+        note_look(event, getattr(library, 'folder', None))
     elif event.get('event') == 'look':
         mark_applied(store, getattr(library, 'folder', None))
         note_look(event, getattr(library, 'folder', None))
@@ -1111,7 +1156,8 @@ def packs_state(library, memory, settings=None, art=None, launched_at=None):
     want = choice.split('-', 1)[1] if choice in ('real-named', 'real-plain') else None
     have = pack_state(settings)
     ready, missing = readiness(settings)
-    tools = bool(tools_root(settings)) and hx_edit_res() is not None and not any('USB packages' in m for m in missing)
+    # (Floor tools older than this editor count as none: the page's own words say to run setup.ps1 again, which updates them)
+    tools = tools_current(settings) and hx_edit_res() is not None and not any('USB packages' in m for m in missing)
     partial = Path(str(sent_path) + '.partial').is_file()
     pending, said = False, None
     if sent:
@@ -1157,10 +1203,15 @@ def packs_state(library, memory, settings=None, art=None, launched_at=None):
         mine['why'] = 'no-art'
     set_cell = floor_cell(set_floor is not None and set_floor['state'] == 'on', unknown=set_floor is None,
                           **{k: v for k, v in (set_floor or {}).items() if k != 'state'})
-    if mine.get('needs_send') and set_cell['state'] == 'on':
-        # (the Floor itself said a capture picture of this look is not on it: then it does not hold the whole set, whatever
-        # its manifest says, and how many it does hold is not known here: said so, never "108 on the Floor")
-        set_cell = dict(set_cell, state='not-on', have=None, of=ours['count'], older=False)
+    # (the Floor itself said a picture of the set is not on it, for a slot of this look that shows one: then it does not
+    # hold the whole set, whatever its manifest says, and how many it does hold is not known here: said so, never "108 on
+    # the Floor". A picture of one's own that still needs a send says nothing of the set. set_short carries this to the
+    # page, so the rule is here only)
+    of_set = slot_map(store)
+    if any(slot in of_set for slot in mine.get('needs_send') or []):
+        mine['set_short'] = True
+        if set_cell['state'] == 'on':
+            set_cell = dict(set_cell, state='not-on', have=None, of=ours['count'], older=False)
     # (group "captures": the packs for NAM captures; more of them later, e.g. real-name packs by brand, are rows of it)
     rows.append({'id': 'capture-set', 'kind': 'set', 'group': 'captures', 'in_use': bool(now['captures']['count']),
                  'count': ours['count'], 'pc': _capture_cell(set_here, art), 'floor': set_cell, 'mine': mine})
@@ -1244,7 +1295,7 @@ def packs_state(library, memory, settings=None, art=None, launched_at=None):
             'captures_ready': not no_capture_art,
             'sends': {'overlay': now['gear']['overlay'], 'scenes': now['scenes']['count'],
                       'captures': (now['captures'].get('set') or {}).get('count') or now['captures']['count']},
-            'connection': {'tools': bool(tools_root(settings)), 'live': bool(live_json(settings)), 'hx_edit': hx_edit_res() is not None,
+            'connection': {'tools': tools_current(settings),'live': bool(live_json(settings)), 'hx_edit': hx_edit_res() is not None,
                            'usb': not any('USB packages' in m for m in missing), 'can_read': can_read(settings),
                            'last': None if side['read_at'] is None else {'at': side['read_at'], 'why': side['why'],
                                                                          'via': (seen or {}).get('via'),

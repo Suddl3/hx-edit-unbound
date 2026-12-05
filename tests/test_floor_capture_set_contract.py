@@ -137,14 +137,15 @@ def test_the_editors_files_through_the_floor_tool(stand_in):
     diff = floor_send.compare(floor_send.packs_now(store, {}), seen['manifest']['packs'], floor_send.linkable(rec))
     assert (diff['slots'], diff['links']) == ([], [])
 
-    # a picture of one's own that was never sent: the tool stops (code 3), nothing written; the editor names the slot
+    # a picture of one's own that was never sent: that slot stays as it is, the rest of the look goes on (here nothing
+    # else changed, so nothing is written), and the line names the picture; the editor names the slot
     writes = list(stand_in[0].writes)
     three = {**two, 30: 'u_00000000000000b2'}
     store = store_of(stand_in, three)
     diff = floor_send.compare(floor_send.packs_now(store, {}), manifest(stand_in)['packs'], floor_send.linkable(rec))
     assert (diff['slots'], diff['links']) == (['30'], [])                         # (the page says so before trying)
     line = run(stand_in, 'look', floor_send.look_store(store, rec), 'missing')
-    assert (line['event'], line['code'], line['missing_captures']) == ('error', 3, ['u_00000000000000b2.png']), line
+    assert (line['event'], line['missing_captures']) == ('look', ['u_00000000000000b2.png']), line
     assert floor_send.missing_slots(line, store) == ['30']
     assert stand_in[0].writes == writes
 
@@ -156,7 +157,7 @@ def test_the_editors_files_through_the_floor_tool(stand_in):
 
 def test_a_record_from_before_the_set(stand_in):
     """A Floor sent before the set (no "captures" in the record): the look file leaves the capture slots out, so the
-    look still goes; with them in, the tool would stop on the slot that changed."""
+    look still goes; with them in (an editor from before the set), it goes too, and names the slot that changed."""
     one = {21: 'small_blackface_combo'}
     sent = run(stand_in, 'send', store_of(stand_in, one, with_set=False), 'send')
     assert sent['event'] == 'done', sent
@@ -168,6 +169,80 @@ def test_a_record_from_before_the_set(stand_in):
     assert floor_send.look_hash(store, rec) == floor_send.look_hash(store_of(stand_in, one), rec)
     line = run(stand_in, 'look', floor_send.look_store(store, rec), 'look')
     assert line['event'] == 'look' and line['slots'] is None, line
+    # (an editor from before the set lists every slot in every look: the tool keeps the slots as sent and lets the rest
+    # of the look go on, naming the changed slot's picture; capture-set review X2)
     line = run(stand_in, 'look', store, 'unstripped')
-    assert (line['event'], line['code']) == ('error', 3), line
+    assert line['event'] == 'look' and line['slots'] is None, line
     assert floor_send.missing_slots(line, store) == ['29']
+
+
+# ---- the look that goes by itself at start and close (capture-set review E1) -------------------------------------------
+
+def tables(stand):
+    """The capture slots linked on the Floor's eMMC: (picture store's slot table, icon store's), as sets of slot numbers."""
+    import struct
+    f = stand[0]
+    pic = struct.unpack_from('<128H', f.sectors(fl.fea.STORE, fl.fea.HDR_SECTORS), 1792)
+    icon = struct.unpack_from('<128H', f.sectors(fl.fea.ICON_STORE, fl.fea.ICON_HDR), 1920)
+    return ({k + 1 for k, v in enumerate(pic) if v != 0xFFFF}, {k + 1 for k, v in enumerate(icon) if v != 0xFFFF})
+
+
+def sent_and_applied(stand, slots):
+    store = store_of(stand, slots)
+    assert run(stand, 'send', store, 'send')['event'] == 'done'
+    floor_send.mark_applied(store, stand[1])                  # (the look now on the Floor)
+    return store, record(stand)
+
+
+def test_an_empty_floor_memory_does_not_unlink_the_floors_captures(stand_in):
+    """floor-memory.json lost or unreadable: this editor remembers no capture slot. The look that goes by itself at the
+    next start must not take every capture's picture off the Floor."""
+    store, rec = sent_and_applied(stand_in, {21: 'small_blackface_combo', 5: 'u_00000000000000a1'})
+    assert tables(stand_in) == ({5, 21}, {5, 21})
+    line = run(stand_in, 'look', floor_send.look_store(store_of(stand_in, {}), rec), 'look')
+    assert line['event'] == 'look', line
+    assert tables(stand_in) == ({5, 21}, {5, 21}), f'capture slots unlinked: tables now {tables(stand_in)}'
+    assert set(record(stand_in)['captures']['slots']) == {'5', '21'}
+    assert set(manifest(stand_in)['packs']['captures']['slots']) == {'5', '21'}
+
+
+def test_a_forgotten_slot_keeps_its_picture(stand_in):
+    """A slot whose name changed on the Floor is forgotten until the NAM tab reads it again: its picture stays until this
+    editor knows what the slot holds. One it remembers with no capture picture now is listed as null: unlinked."""
+    store, rec = sent_and_applied(stand_in, {21: 'small_blackface_combo', 5: 'u_00000000000000a1'})
+    run(stand_in, 'look', floor_send.look_store(store_of(stand_in, {5: 'u_00000000000000a1'}), rec), 'look')
+    assert 21 in tables(stand_in)[0] and 21 in tables(stand_in)[1], f'slot 21 was unlinked: {tables(stand_in)}'
+    # (store_contents lists a remembered slot without a picture as null)
+    fewer = store_of(stand_in, {5: 'u_00000000000000a1'})
+    fewer['nam']['slots']['21'] = None
+    line = run(stand_in, 'look', floor_send.look_store(fewer, record(stand_in)), 'look')
+    assert line['event'] == 'look', line
+    assert tables(stand_in) == ({5}, {5})
+
+
+# ---- the pair's versions (capture-set review X1) ---------------------------------------------------------------------
+
+def test_the_send_file_keeps_its_capture_pictures_through_these_tools(stand_in, tmp_path):
+    """This editor's send file through the Floor tool's own reader: the slots of the set have a picture to send. Tools
+    that cannot read nam.set (from before #48) would send none: this editor does not use them (tools_contract)."""
+    assert floor_send.tools_contract(CHECKOUT) >= floor_send.TOOLS_CONTRACT, 'these Floor tools are older than this editor'
+    store = store_of(stand_in, {21: 'small_blackface_combo', 29: 'small_blackface_combo'})
+    assert store['nam']['slots']['21'] == {'ident': 'small_blackface_combo'}
+    inp = store_input.normalize(json.loads(json.dumps(store)))
+    assert inp['nam_set'] is not None and len(inp['nam_set']) == len(capture_icons.known_icons())
+    assert {s for s, e in inp['nam'].items() if e.get('picture')} == {21, 29}
+
+
+def test_a_picture_that_needs_a_send_does_not_hold_back_a_background_change(stand_in):
+    """Capture-set review E2: before the capture set a look never read the capture slots, so a background change went on
+    whatever the captures were. An uploaded picture never sent (slot 30) and a preset's own background in the same look:
+    the background reaches the Floor, slot 30 waits for a send, and the page says so once."""
+    import bg_store
+    store, rec = sent_and_applied(stand_in, {21: 'small_blackface_combo', 5: 'u_00000000000000a1'})
+    three = store_of(stand_in, {21: 'small_blackface_combo', 5: 'u_00000000000000a1', 30: 'u_00000000000000b2'})
+    three['backgrounds']['assign']['stored'] = {'5': 'studio'}               # (the background change)
+    before = stand_in[0].sectors(bg_store.STORED_SEC, 2)
+    line = run(stand_in, 'look', floor_send.look_store(three, rec), 'look')
+    assert stand_in[0].sectors(bg_store.STORED_SEC, 2) != before, f"the background change did not reach the Floor: {line}"
+    assert tables(stand_in) == ({5, 21}, {5, 21})
+    assert floor_send.missing_slots(line, three) == ['30']
