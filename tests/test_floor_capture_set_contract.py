@@ -157,7 +157,7 @@ def test_the_editors_files_through_the_floor_tool(stand_in):
 
 def test_a_record_from_before_the_set(stand_in):
     """A Floor sent before the set (no "captures" in the record): the look file leaves the capture slots out, so the
-    look still goes; with them in, the tool would stop on the slot that changed."""
+    look still goes; with them in (an editor from before the set), it goes too, and names the slot that changed."""
     one = {21: 'small_blackface_combo'}
     sent = run(stand_in, 'send', store_of(stand_in, one, with_set=False), 'send')
     assert sent['event'] == 'done', sent
@@ -169,8 +169,10 @@ def test_a_record_from_before_the_set(stand_in):
     assert floor_send.look_hash(store, rec) == floor_send.look_hash(store_of(stand_in, one), rec)
     line = run(stand_in, 'look', floor_send.look_store(store, rec), 'look')
     assert line['event'] == 'look' and line['slots'] is None, line
+    # (an editor from before the set lists every slot in every look: the tool keeps the slots as sent and lets the rest
+    # of the look go on, naming the changed slot's picture; capture-set review X2)
     line = run(stand_in, 'look', store, 'unstripped')
-    assert (line['event'], line['code']) == ('error', 3), line
+    assert line['event'] == 'look' and line['slots'] is None, line
     assert floor_send.missing_slots(line, store) == ['29']
 
 
