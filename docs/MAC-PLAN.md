@@ -66,6 +66,12 @@ Estimates are agent working time plus the owner's Floor sessions, which set the 
   mismatch); `tests/test_native_mac.py` and the symbol list in `tests/fixtures/`; the launcher tests load the `.pyw` on
   any OS; CI runs on `macos-latest` too. Full suite on this Mac: 1,109 passed, 49 skipped, none failed.
 - Still to do: run it with the Floor connected (NAM import, TONE3000 audition) and log it; see CI pass on GitHub.
+- Found on the Floor (2026-12-05): with HX Edit already open when the Floor was switched on and connected, the library
+  tabs (Presets, IRs, NAM, Favorites) did not switch. Launched with the Floor already connected, they switch normally
+  (traced: each click reaches `L6TabViewController::setActiveTab`). Next: reproduce with a trace across the connect.
+  The Windows launcher watches reconnects (`device_connection_watch.py`); the Mac one does not.
+- TONE3000 audition on Mac only uses User IR 128 and refuses when it is occupied ("Clear User IR 128"); Windows now
+  borrows the slot and puts it back. Port that in phase 2.
 
 ### 1. Launcher and library (3–5 days, 1–2 sessions)
 - One launcher with a platform layer: settings in `~/Library/Application Support/HX Edit Unbound`, single launch with a
