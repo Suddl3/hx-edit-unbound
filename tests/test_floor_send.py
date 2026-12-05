@@ -82,6 +82,21 @@ class FloorSendTests(unittest.TestCase):
         self.assertEqual(floor_send.look_hash(store),
                          floor_send.look_hash(floor_send.store_contents(FakeLibrary(self.root), FakeMemory(), settings)))
 
+    def test_a_remembered_slot_without_a_capture_picture_is_listed_as_null(self):
+        """Capture-set review E1: a look changes only the slots it lists, so a slot this editor remembers that holds no NAM
+        capture now (another IR) is listed as null (the model's picture, as before); a slot it does not remember is not
+        listed at all (it keeps its picture on the Floor)."""
+        class Remembered:
+            def slots(self):
+                return [[3, 'Room IR', None], [9, 'Deluxe Reverb', 'ab' * 32]]
+        store = floor_send.store_contents(FakeLibrary(self.root), Remembered(), {})
+        slots = store['nam']['slots']
+        self.assertEqual(set(slots), {'3', '9'})
+        self.assertIsNone(slots['3'])
+        self.assertIsInstance(slots['9'], dict)
+        self.assertEqual(set(floor_send.slot_shas(store)), {'9'})
+        self.assertEqual(floor_send.store_contents(FakeLibrary(self.root), FakeMemory(), {})['nam']['slots'], {})
+
     def test_a_look_waits_until_it_is_applied(self):
         lib = FakeLibrary(self.root)
         settings = {'floorLook': {'assign': {'default': 'studio', 'category': {}}}}

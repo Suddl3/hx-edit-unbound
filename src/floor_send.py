@@ -295,6 +295,13 @@ def store_contents(library, memory, settings=None, models=None):
     slots = {slot: {'name': name, 'contentId': content} for slot, name, content in memory.slots()} if memory else {}
     store = floor_store.build(slots, library.payload_metadata() if library else {},
                               pictures=getattr(library, 'pictures', None), look=look)
+    # A look changes only the capture slots its file lists (hx-unbound-floor CONTRACT 2): a slot this editor does not
+    # remember (renamed on the Floor and not read back yet, or no floor-memory.json) keeps the picture it has there. A
+    # slot it remembers that has no capture picture now (another IR, or a capture without a picture) is listed as null,
+    # so it shows the model's picture, as before.
+    listed = store['nam']['slots']
+    for slot in slots:
+        listed.setdefault(str(slot), None)
     backgrounds = store.get('backgrounds')
     if not backgrounds:
         raise SendError('This editor has no backgrounds folder (src/focus_backgrounds).')

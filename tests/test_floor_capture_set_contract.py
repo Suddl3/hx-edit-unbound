@@ -171,3 +171,47 @@ def test_a_record_from_before_the_set(stand_in):
     line = run(stand_in, 'look', store, 'unstripped')
     assert (line['event'], line['code']) == ('error', 3), line
     assert floor_send.missing_slots(line, store) == ['29']
+
+
+# ---- the look that goes by itself at start and close (capture-set review E1) -------------------------------------------
+
+def tables(stand):
+    """The capture slots linked on the Floor's eMMC: (picture store's slot table, icon store's), as sets of slot numbers."""
+    import struct
+    f = stand[0]
+    pic = struct.unpack_from('<128H', f.sectors(fl.fea.STORE, fl.fea.HDR_SECTORS), 1792)
+    icon = struct.unpack_from('<128H', f.sectors(fl.fea.ICON_STORE, fl.fea.ICON_HDR), 1920)
+    return ({k + 1 for k, v in enumerate(pic) if v != 0xFFFF}, {k + 1 for k, v in enumerate(icon) if v != 0xFFFF})
+
+
+def sent_and_applied(stand, slots):
+    store = store_of(stand, slots)
+    assert run(stand, 'send', store, 'send')['event'] == 'done'
+    floor_send.mark_applied(store, stand[1])                  # (the look now on the Floor)
+    return store, record(stand)
+
+
+def test_an_empty_floor_memory_does_not_unlink_the_floors_captures(stand_in):
+    """floor-memory.json lost or unreadable: this editor remembers no capture slot. The look that goes by itself at the
+    next start must not take every capture's picture off the Floor."""
+    store, rec = sent_and_applied(stand_in, {21: 'small_blackface_combo', 5: 'u_00000000000000a1'})
+    assert tables(stand_in) == ({5, 21}, {5, 21})
+    line = run(stand_in, 'look', floor_send.look_store(store_of(stand_in, {}), rec), 'look')
+    assert line['event'] == 'look', line
+    assert tables(stand_in) == ({5, 21}, {5, 21}), f'capture slots unlinked: tables now {tables(stand_in)}'
+    assert set(record(stand_in)['captures']['slots']) == {'5', '21'}
+    assert set(manifest(stand_in)['packs']['captures']['slots']) == {'5', '21'}
+
+
+def test_a_forgotten_slot_keeps_its_picture(stand_in):
+    """A slot whose name changed on the Floor is forgotten until the NAM tab reads it again: its picture stays until this
+    editor knows what the slot holds. One it remembers with no capture picture now is listed as null: unlinked."""
+    store, rec = sent_and_applied(stand_in, {21: 'small_blackface_combo', 5: 'u_00000000000000a1'})
+    run(stand_in, 'look', floor_send.look_store(store_of(stand_in, {5: 'u_00000000000000a1'}), rec), 'look')
+    assert 21 in tables(stand_in)[0] and 21 in tables(stand_in)[1], f'slot 21 was unlinked: {tables(stand_in)}'
+    # (store_contents lists a remembered slot without a picture as null)
+    fewer = store_of(stand_in, {5: 'u_00000000000000a1'})
+    fewer['nam']['slots']['21'] = None
+    line = run(stand_in, 'look', floor_send.look_store(fewer, record(stand_in)), 'look')
+    assert line['event'] == 'look', line
+    assert tables(stand_in) == ({5}, {5})
