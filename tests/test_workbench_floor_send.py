@@ -328,14 +328,15 @@ class PacksStateTests(unittest.TestCase):
         return record, manifest
 
     def test_with_the_set_on_the_floor_a_new_capture_is_a_look(self):
-        """Slot 29 now plays a capture whose picture slot 21 already shows: Apply now links it, no send."""
+        """Slot 29 now plays a capture whose picture slot 21 already shows: a look links it, by itself at close (or now,
+        if asked). Nothing to do, so the page is in step and says so calmly: no warning, no "not linked"."""
         store = self.set_store({21: 'small_blackface_combo', 29: 'small_blackface_combo'})
         self.linked_floor(store, {21: 'small_blackface_combo'})
         floor_send.mark_applied(self.set_store({21: 'small_blackface_combo'}), self.folder)   # (the look sent before slot 29)
         with mock.patch.object(floor_send, 'store_contents', return_value=store):
             state = self.state(self.named)
-            self.assertEqual((state['headline']['key'], state['headline']['links']), ('links', ['29']))
-            self.assertEqual(state['chip']['key'], 'look')
+            self.assertEqual((state['headline']['key'], state['headline']['links']), ('in-step', ['29']))
+            self.assertEqual(state['chip'], {'key': 'linking', 'tone': 'ok', 'links': ['29']})
             self.assertTrue(state['pending'])
             self.assertEqual(self.mine(state),
                              {'state': 'not-on', 'stale': False, 'slots': [], 'links': ['29'], 'linked': True})
@@ -366,7 +367,7 @@ class PacksStateTests(unittest.TestCase):
         self.linked_floor(store, {21: 'small_blackface_combo'}, own=[str(own)])
         with mock.patch.object(floor_send, 'store_contents', return_value=store):
             state = self.state(self.named)
-        self.assertEqual((state['headline']['key'], state['headline']['links']), ('links', ['7']))
+        self.assertEqual((state['headline']['key'], state['headline']['links']), ('in-step', ['7']))
 
     def test_a_floor_read_but_not_sent_from_here_cannot_link(self):
         """A record rebuilt from the Floor's manifest has no picture indexes (floor_look.py look would stop): a slot whose
@@ -1291,25 +1292,49 @@ const chip = P.FloorChip((d, more) => asked.push(more ? [d, more] : [d]), {openP
         self.assertIn('17 of 108 on the Floor · Update your Floor once to add the rest', found['text'])
         self.assertEqual(found['buttons'].count('Update your Floor'), 1)     # (the row's: the sentence's says "once")
         self.assertIn('Floor is behind · the other 91 capture pictures', found['chip'])
-        # a capture whose picture the Floor holds: a look
-        state = self.state('links', {'key': 'look', 'tone': 'wait', 'first': False}, headline={'links': ['29']},
+        # a capture whose picture the Floor holds: it goes there by itself when HX Edit closes. Calm: no amber, no warning
+        # card, no "not linked"; "or now" for whoever wants it at once
+        state = self.state('in-step', {'key': 'linking', 'tone': 'ok', 'links': ['29']}, headline={'links': ['29']},
                            rows=rows({'state': 'on', 'stale': False, 'count': 108},
                                      {'state': 'not-on', 'stale': False, 'slots': [], 'links': ['29'], 'linked': True}))
         found = self.draw(state)
-        self.assertIn('Slot 29’s capture isn’t linked on your Floor yet. Its picture is on the Floor already. Apply now links it in a few seconds.', found['text'])
-        self.assertIn('108 on the Floor · 8 of your 9 captures linked slot 29 not linked yet', found['text'])
-        self.assertEqual(found['buttons'].count('Apply now'), 2)       # (the sentence's, and the row's)
-        self.assertIn('Look changed', found['chip'])
-        found = self.draw(state, "find(packs.el, 'Apply now').onclick();")
+        self.assertIn('Your Floor has every picture HX Edit shows.', found['text'])
+        self.assertIn('with logos, 108 capture pictures and 25 scenes.', found['text'])     # (the set's count, not 9)
+        self.assertIn('108 on the Floor · 9 captures slot 29’s picture goes to the Floor when you close HX Edit or now', found['text'])
+        self.assertNotIn('linked', found['text'] + found['chip'])
+        self.assertNotIn('Apply now', found['buttons'] + found['chipButtons'])
+        self.assertEqual(found['chip'], 'Slot 29’s picture goes to the Floor when you close or now')
+        self.assertFalse(found['dot'])
+        view = run_js_source(self.source(), 'P.packsView(' + json.dumps(state) + ', {})')
+        self.assertNotIn('primary', view['card'])
+        self.assertTrue(view['card']['calm'])
+        cell = next(r for r in view['rows'] if r['id'] == 'capture-set')['floor']
+        self.assertEqual((cell['tone'], cell.get('warn'), cell.get('action')), ('ok', None, None))
+        found = self.draw(state, "find(packs.el, 'or now').onclick();")
         self.assertEqual(found['asked'], [])                            # (asked first: HX Edit closes)
         self.assertIn('Apply now? HX Edit closes for a few seconds while your Floor takes the look', found['text'])
-        found = self.draw(state, "find(packs.el, 'Apply now').onclick(); find(packs.el, 'Close HX Edit and apply').onclick();")
+        found = self.draw(state, "find(packs.el, 'or now').onclick(); find(packs.el, 'Close HX Edit and apply').onclick();")
         self.assertEqual(found['asked'], [['apply']])
+        found = self.draw(state, "find(chip.el, 'or now').onclick(); find(chip.el, 'Apply now').onclick();")
+        self.assertEqual(found['asked'], [['apply']])                   # (the chip's "or now": asked there too)
+        # several: one line for all of them
+        many = self.state('in-step', {'key': 'linking', 'tone': 'ok', 'links': ['29', '30']}, headline={'links': ['29', '30']},
+                          rows=rows({'state': 'on', 'stale': False, 'count': 108},
+                                    {'state': 'not-on', 'stale': False, 'slots': [], 'links': ['29', '30'], 'linked': True}))
+        found = self.draw(many)
+        self.assertIn('2 captures’ pictures go to the Floor when you close HX Edit or now', found['text'])
+        self.assertEqual(found['chip'], '2 captures’ pictures go to the Floor when you close or now')
         # all linked
         found = self.draw(self.state('in-step', {'key': 'in-step', 'tone': 'ok', 'source': 'read'},
                                      rows=rows({'state': 'on', 'stale': False, 'count': 108},
                                                {'state': 'on', 'stale': False, 'slots': [], 'links': [], 'linked': True})))
         self.assertIn('On your Floor 108 on the Floor · all 9 of your captures linked', found['text'])
+        self.assertIn('HX Edit and your Floor show the same pictures. Real gear · with logos, 108 capture pictures and 25 scenes.', found['text'])
+        # a Floor from before the set holds just this PC's captures' pictures: those are counted
+        found = self.draw(self.state('in-step', {'key': 'in-step', 'tone': 'ok', 'source': 'read'},
+                                     rows=rows({'state': 'not-on', 'stale': False, 'have': 17, 'of': 108, 'older': False},
+                                               {'state': 'on', 'stale': False, 'slots': []})))
+        self.assertIn('with logos, 9 capture pictures and 25 scenes.', found['text'])
         # the Floor said a picture is not there: once, calmly
         found = self.draw(self.state('needs-send', {'key': 'needs-send', 'tone': 'wait', 'slots': ['7']}, headline={'slots': ['7']},
                                      rows=rows({'state': 'on', 'stale': False, 'count': 108},
