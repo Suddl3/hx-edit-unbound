@@ -441,11 +441,16 @@ def mark_applied(store, folder=None):
 
 def missing_slots(event, store=None):
     """The capture slots floor_look.py look could not link because their picture is not on the Floor, as strings; None
-    for any other answer. The tool's answer (hx-unbound-floor #48): {"event": "error", "code": 3, "missing_captures":
-    [a picture of the set by its id, one's own by its file name, or "slot N"], "missing_scenes": [...]}; store (the file
-    the look read) says which slots show those pictures. [] when only scenes are missing."""
+    for any other answer. The tool's answer: {"event": "error", "code": 3, "missing_captures": [a picture of the set by
+    its id, one's own by its file name, or "slot N"], "missing_scenes": [...]} (a scene not on the Floor: nothing
+    written); or, since hx-unbound-floor CONTRACT 2, the look's success line with "missing_captures" (the rest of the
+    look went on, those slots kept what they showed). store (the file the look read) says which slots show those
+    pictures. [] when only scenes are missing."""
     event = event if isinstance(event, dict) else {}
-    if event.get('event') != 'error' or event.get('code') != 3:
+    if event.get('event') == 'look':
+        if not event.get('missing_captures'):
+            return None
+    elif event.get('event') != 'error' or event.get('code') != 3:
         return None
     names = {str(n) for n in event.get('missing_captures') or []}
     slots = {n[len('slot '):] for n in names if n.startswith('slot ')}
@@ -566,7 +571,10 @@ def apply_look(library, memory, settings=None, timeout=90):
     floor_store.write(store_path, dict(store, packs=store_packs(store, settings)))
     event = run_tool('look', store_path, sent_path, settings=settings, timeout=timeout)
     if missing_slots(event, store) is not None:
+        # (the Floor lacks a capture picture of this look: said once, not tried again until the look changes; with
+        # tools of CONTRACT 2 the rest of the look went on, and its line carries the manifest it wrote)
         note_missing(store, getattr(library, 'folder', None), event)
+        note_look(event, getattr(library, 'folder', None))
     elif event.get('event') == 'look':
         mark_applied(store, getattr(library, 'folder', None))
         note_look(event, getattr(library, 'folder', None))

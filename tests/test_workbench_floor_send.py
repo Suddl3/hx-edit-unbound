@@ -413,6 +413,27 @@ class PacksStateTests(unittest.TestCase):
         # (the Floor said so: it does not hold the whole set, whatever its manifest says, and how much it holds isn't known)
         self.assertEqual(self.row(state, 'capture-set')['floor'], {'state': 'not-on', 'stale': False, 'count': 108, 'have': None, 'of': 108, 'older': False})
 
+    def test_a_look_that_went_on_without_one_picture_is_said_like_the_floors_no(self):
+        """Capture-set review E2: with Floor tools of CONTRACT 2 a capture picture not on the Floor holds back only its
+        own slot; the rest of the look goes on, and the success line says which picture is missing. The page says the
+        same as for the Floor's no (one send, calmly), the look is not tried again, and the line's manifest is kept."""
+        three = self.set_store({21: 'small_blackface_combo', 30: str(self.folder / 'pics' / 'seven.png')})
+        line = {'event': 'look', 'ram': 'live', 'message': 'On the Floor now', 'missing_captures': ['seven.png'],
+                'missing': ['seven.png'], 'manifest': None, 'slots': None}
+        self.assertEqual(floor_send.missing_slots(line, three), ['30'])
+        self.assertIsNone(floor_send.missing_slots(dict(line, missing_captures=[]), three))
+        record, manifest = self.linked_floor(three, {21: 'small_blackface_combo'})
+        floor_send.mark_applied(self.set_store({21: 'small_blackface_combo'}), self.folder)
+        changed = dict(manifest, written='2026-12-04T21:00:00')
+        with mock.patch.object(floor_send, 'store_contents', return_value=three),                 mock.patch.object(floor_send, 'run_tool', return_value=dict(line, manifest=changed)) as tool:
+            floor_send.apply_look(self.library, FakeMemory(), self.named)
+            self.assertIsNone(floor_send.apply_look(self.library, FakeMemory(), self.named))   # (not tried again)
+            state = self.state(self.named)
+        self.assertEqual(tool.call_count, 1)
+        self.assertEqual(floor_send.load_seen(self.folder)['manifest'], changed)
+        self.assertEqual((state['headline']['key'], state['headline']['slots']), ('pictures-behind', ['30']))
+        self.assertEqual(self.mine(state)['needs_send'], ['30'])
+
     def test_a_record_from_before_the_set_keeps_slots_out_of_the_look(self):
         one, two = self.set_store({21: 'small_blackface_combo'}), self.set_store({21: 'small_blackface_combo', 29: 'tweed_combo'})
         old = {'packs': {'captures': {'count': 25, 'slots': {}}}, 'nam': {'21': 'x.png'}}

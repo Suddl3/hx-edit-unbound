@@ -137,14 +137,15 @@ def test_the_editors_files_through_the_floor_tool(stand_in):
     diff = floor_send.compare(floor_send.packs_now(store, {}), seen['manifest']['packs'], floor_send.linkable(rec))
     assert (diff['slots'], diff['links']) == ([], [])
 
-    # a picture of one's own that was never sent: the tool stops (code 3), nothing written; the editor names the slot
+    # a picture of one's own that was never sent: that slot stays as it is, the rest of the look goes on (here nothing
+    # else changed, so nothing is written), and the line names the picture; the editor names the slot
     writes = list(stand_in[0].writes)
     three = {**two, 30: 'u_00000000000000b2'}
     store = store_of(stand_in, three)
     diff = floor_send.compare(floor_send.packs_now(store, {}), manifest(stand_in)['packs'], floor_send.linkable(rec))
     assert (diff['slots'], diff['links']) == (['30'], [])                         # (the page says so before trying)
     line = run(stand_in, 'look', floor_send.look_store(store, rec), 'missing')
-    assert (line['event'], line['code'], line['missing_captures']) == ('error', 3, ['u_00000000000000b2.png']), line
+    assert (line['event'], line['missing_captures']) == ('look', ['u_00000000000000b2.png']), line
     assert floor_send.missing_slots(line, store) == ['30']
     assert stand_in[0].writes == writes
 
@@ -228,3 +229,18 @@ def test_the_send_file_keeps_its_capture_pictures_through_these_tools(stand_in, 
     inp = store_input.normalize(json.loads(json.dumps(store)))
     assert inp['nam_set'] is not None and len(inp['nam_set']) == len(capture_icons.known_icons())
     assert {s for s, e in inp['nam'].items() if e.get('picture')} == {21, 29}
+
+
+def test_a_picture_that_needs_a_send_does_not_hold_back_a_background_change(stand_in):
+    """Capture-set review E2: before the capture set a look never read the capture slots, so a background change went on
+    whatever the captures were. An uploaded picture never sent (slot 30) and a preset's own background in the same look:
+    the background reaches the Floor, slot 30 waits for a send, and the page says so once."""
+    import bg_store
+    store, rec = sent_and_applied(stand_in, {21: 'small_blackface_combo', 5: 'u_00000000000000a1'})
+    three = store_of(stand_in, {21: 'small_blackface_combo', 5: 'u_00000000000000a1', 30: 'u_00000000000000b2'})
+    three['backgrounds']['assign']['stored'] = {'5': 'studio'}               # (the background change)
+    before = stand_in[0].sectors(bg_store.STORED_SEC, 2)
+    line = run(stand_in, 'look', floor_send.look_store(three, rec), 'look')
+    assert stand_in[0].sectors(bg_store.STORED_SEC, 2) != before, f"the background change did not reach the Floor: {line}"
+    assert tables(stand_in) == ({5, 21}, {5, 21})
+    assert floor_send.missing_slots(line, three) == ['30']
