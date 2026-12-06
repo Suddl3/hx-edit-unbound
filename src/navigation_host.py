@@ -10,8 +10,10 @@ from floor_inventory import FloorInventoryService
 
 
 class NavigationHost:
-    def __init__(self, script, workspace, library, detached, *, service=None, watch_factory=ConnectionWatch):
+    def __init__(self, script, workspace, library, detached, *, service=None, watch_factory=ConnectionWatch, on_floor_gone=None):
         self.script, self.library, self.detached = script, library, detached
+        # (the Floor left USB: turned off. After a send, that is the restart that shows the new pictures: floor_send)
+        self.on_floor_gone = on_floor_gone
         self.service = service or FloorInventoryService(Path(workspace) / 'slot-exports')
         self.closed = False
         self.watch = watch_factory(self.connection_changed, presence=floor_presence)
@@ -27,6 +29,11 @@ class NavigationHost:
             self.script.post({'type': kind, 'payload': payload})
 
     def connection_changed(self, value):
+        if self.on_floor_gone is not None and value.get('ready') and value.get('present') is False:
+            try:
+                self.on_floor_gone()
+            except OSError:
+                pass
         self.service.connection_changed()
         self.post('toneDeviceChange', value)
         self.post('hostDeviceChange', value)

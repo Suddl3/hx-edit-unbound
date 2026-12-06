@@ -31,6 +31,15 @@ def keep_awake(on):
         pass
 
 
+def estimate(store_path):
+    """"About 40 min" for the send this file asks for (floor_send.send_minutes), or '' when the file can't be read."""
+    try:
+        store = json.loads(Path(store_path).read_text(encoding='utf-8'))
+    except (OSError, ValueError, TypeError):
+        return ''
+    return f'About {floor_send.send_minutes(floor_send.send_bytes(store))} min'
+
+
 def minutes(seconds):
     if seconds is None:
         return ''
@@ -85,7 +94,9 @@ class Window:
     def start(self):
         self.running = True
         self.line.config(text='Waiting for HX Edit to close ...')
-        self.detail.config(text='HX Edit and the Floor tools share one USB link. Close HX Edit if it is still open '
+        # (the time first, before any progress: the whole send, from what it writes)
+        about = '' if self.apply else estimate(self.args.store)
+        self.detail.config(text=(about + ' once it starts. ' if about else '') + 'HX Edit and the Floor tools share one USB link. Close HX Edit if it is still open '
                                 '(choose Don\'t save unless you want to keep a change).')
         self.set_buttons(('Cancel', self.cancel))
         if self.apply:
@@ -96,7 +107,7 @@ class Window:
 
     def work(self):
         settings = floor_send._settings()
-        if not self.check and not floor_send.live_json(settings):     # (a reading needs no developer file)
+        if not self.check and not floor_send.live_json(settings):     # (a reading needs no .live.json)
             self.events.put({'event': 'need-live'})
             return
         deadline = time.time() + WAIT_FOR_LINK
@@ -159,10 +170,15 @@ class Window:
             done, total = event.get('done') or 0, event.get('total') or 0
             if event.get('phase') == 'prepare':
                 self.line.config(text='Getting the pictures ready (about a minute) ...')
+                about = estimate(self.args.store)
+                if about:
+                    self.detail.config(text=f'Then {about[0].lower()}{about[1:]} of sending.')
             elif event.get('phase') == 'start':
                 what = f"{event.get('pictures')} pictures and {event.get('backgrounds')} backgrounds, {total / 1e6:.0f} MB"
                 self.line.config(text=('Going on where it stopped: ' if event.get('resumed') else 'Sending ') + what)
-                self.detail.config(text='Keep the Floor on and the cable in. You can use the Floor meanwhile; '
+                # (the tool's own total: what is left to write, at the Floor's USB speed)
+                left = floor_send.send_minutes(max(0, total - done)) if total else None
+                self.detail.config(text=(f'About {left} min. ' if left else '') + 'Keep the Floor on and the cable in. You can use the Floor meanwhile; '
                                         'Focus View may show odd pictures until it is done.')
             elif event.get('phase') == 'check':
                 self.line.config(text='Checking what was written ...')
@@ -177,14 +193,15 @@ class Window:
             self.finish(event['last'])
 
     def ask_live(self):
-        self.line.config(text="Choose your firmware's developer file")
-        self.detail.config(text='The firmware builder gave it to you with your firmware: "Developer file (.live.json)". '
-                                'It tells these tools where things are in your firmware.')
+        self.line.config(text='Choose the .live.json file that came with your firmware')
+        self.detail.config(text='It is the small ".live.json" file the firmware builder gave you with your firmware '
+                                '(its "Developer file (.live.json)"), often in Downloads. It tells these tools where '
+                                'things are in your firmware.')
         self.set_buttons(('Choose ...', self.choose_live), ('Close', self.close))
 
     def choose_live(self):
-        path = filedialog.askopenfilename(title='Developer file (.live.json)', filetypes=[('Developer file', '*.live.json'),
-                                                                                         ('JSON', '*.json')])
+        path = filedialog.askopenfilename(title='The .live.json file that came with your firmware',
+                                          filetypes=[('.live.json file', '*.live.json'), ('JSON', '*.json')])
         if path:
             from nam_catalog import save_setting
             save_setting('floorLiveJson', path)
@@ -198,7 +215,7 @@ class Window:
         kind = last.get('event')
         if kind == 'look':
             self.bar['value'] = 1000
-            self.title.config(text='Done')
+            self.title.config(text='Restart your Floor to see the new look' if last.get('ram') == 'restart' else 'Done')
             # (hx-unbound-floor #48: the chain icons keep their own slot table; when they loaded an older store, a restart)
             later = (' The chain icons show the new capture pictures after a restart.'
                      if last.get('icons_ram') == 'restart' and last.get('ram') != 'restart' else '')
@@ -218,9 +235,10 @@ class Window:
             self.set_buttons(('Open HX Edit Unbound', self.relaunch))
         elif kind == 'done':
             self.bar['value'] = 1000
-            self.title.config(text='Done')
-            self.line.config(text='Turn your Floor off and on once to see the pictures.')
-            self.detail.config(text=last.get('message', ''))
+            # (the firmware reads the pictures once, at start: the restart is the one thing left, said biggest)
+            self.title.config(text='Restart your Floor to see the new pictures')
+            self.line.config(text='Everything is on your Floor now. Turn it off and on once.')
+            self.detail.config(text=(last.get('message') or '').replace(' Restart the Floor to see them.', ''))
             self.set_buttons(('Open HX Edit Unbound', self.relaunch), ('Close', self.close))
         elif kind == 'cancelled':
             self.title.config(text='Stopped')

@@ -380,7 +380,11 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
             f"\nconst toneView = installToneView({json.dumps(nam_modes.tiles(firmware))}, {json.dumps(options)}, targetBinding);{after}\nsend({{ type: 'ready' }});"
         )
         if navigation:
-            host = NavigationHost(script, workspace, library, detached)
+            def floor_gone():
+                # (the Floor turned off after a send: the restart Art packs asks for, so its note goes)
+                import floor_send
+                floor_send.floor_restarted(library.folder)
+            host = NavigationHost(script, workspace, library, detached, on_floor_gone=floor_gone)
         def slot_usage():
             from workbench import usage_view
             return usage_view(memory.presets())
@@ -651,6 +655,8 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     actions.art_get(argument)
                 elif do == 'artStop':
                     actions.art_stop()
+                elif do == 'restarted':
+                    actions.restarted()
                 floor_refresh()
             def focus_look_save(view=None):
                 view = view or focus                     # the pane that asked (Focus Mode or the Workbench)
