@@ -92,7 +92,7 @@ class NamesThatBecomeIllegalTests(unittest.TestCase):
     def test_names_that_clash_get_plain_names_too(self):
         entries = {
             'a' * 64: {'irName': 'Amp “1”', 'name': 'Amp “1”', 'added': '2026-12-01'},
-            'b' * 64: {'irName': 'Amp "1"', 'name': 'Amp ＂1＂', 'added': '2026-12-02'},
+            'b' * 64: {'irName': 'Amp ＂1＂', 'name': 'Amp ＂1＂', 'added': '2026-12-02'},
         }
         names = slot_names(entries)
         self.assertEqual(sorted(names.values()), ['Amp 1', 'Amp 1 2'])
