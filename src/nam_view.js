@@ -1639,8 +1639,21 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
   function currentPresetHeader() {
     const editor = presetEditor;
     if (!native.isA(editor, 'editBufferEditor')) return null;
-    const data = L.presetHeader(editor);
-    if (!data || data.isNull()) return null;          // (null on macOS when the packet buffer is short)
+    // Windows: the Floor's packet, unpacked below. macOS: the position and name themselves, read under HX Edit's own
+    // locks (try-locks: a busy edit buffer is no header yet, and the callers try again; slice 7a).
+    const held = [];
+    let data;
+    try {
+      data = L.presetHeader(editor, object => native.tryLock(object, held));
+    } catch (error) {
+      if (['preset-busy', 'unexpected-lock'].includes(error.message)) return null;
+      throw error;
+    } finally {
+      for (const handle of held.reverse()) native.unlock(handle);
+    }
+    if (!data) return null;
+    if (typeof data.isNull !== 'function') return {setlist: data.setlist, preset: data.preset, name: data.name || ''};
+    if (data.isNull()) return null;
     const bytes = new Uint8Array(data.readByteArray(128));
     const header = unpackPresetHeader(bytes);
     if (!header) return null;

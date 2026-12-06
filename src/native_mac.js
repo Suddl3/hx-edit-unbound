@@ -202,15 +202,38 @@ const MAC_VIEW_LAYOUT_EVIDENCE = {
     ['__ZN13L6HelixPresetC2EjjP16L6EdLibModelDefs+0x24', 'mov w1, #0x6', '528000c1'],
     ['__ZN15L6EdLibPresetV5C2Ej+0x1c', 'str w1, [x0, #0x8]', 'b9000801'],
   ]},
-  presetHeader: {sure: 'hypothesis', at: [
-    ['__ZN20HelixEditorLibrarian31handleDeviceNotify_PresetLoadedERK9L6Variant+0x414', 'ldr x0, [x19, #0x260]', 'f9413260'],
-    ['__ZN16HelixServiceBase14handleInPacketEv+0x80', 'str x0, [x19, #0x60]', 'f9003260'],
-    // (5c: +0x68 is the buffer's capacity, not the packet's length: a longer packet gets a new buffer rounded up to
-    // 1 KiB; the length itself is not kept)
-    ['__ZN16HelixServiceBase14handleInPacketEv+0x50', 'ldr w8, [x19, #0x68]', 'b9406a68'],
-    ['__ZN16HelixServiceBase14handleInPacketEv+0x54', 'cmp w20, w8', '6b08029f'],
-    ['__ZN16HelixServiceBase14handleInPacketEv+0x74', 'and w0, w8, #0xfffffc00', '12165500'],
-    ['__ZN16HelixServiceBase14handleInPacketEv+0x78', 'str w0, [x19, #0x68]', 'b9006a60'],
+  // The loaded preset's position (slice 7a): the edit buffer context keeps it (setCurrentPresetIndex, called by
+  // handleDeviceNotify_PresetLoaded; -1 when none) and the editor reads it under its own lock (getDevicePresetIndex).
+  // (5b-5c read the editor service's last incoming packet, editor +0x260 / +0x60: any later packet overwrote it, and
+  // the Floor found no header at all, test 7a.)
+  presetHeader: {sure: 'disassembly', at: [
+    ['__ZN22HelixEditBufferContext21getCurrentPresetIndexERjS0_+0x0', 'ldr w8, [x0, #0x7c8]', 'b947c808'],
+    ['__ZN22HelixEditBufferContext21getCurrentPresetIndexERjS0_+0x8', 'ldr w8, [x0, #0x7cc]', 'b947cc08'],
+    ['__ZN22HelixEditBufferContext21setCurrentPresetIndexEjj+0x30', 'str w22, [x20, #0x7c8]', 'b907ca96'],
+    ['__ZN22HelixEditBufferContext21setCurrentPresetIndexEjj+0x34', 'str w21, [x20, #0x7cc]', 'b907ce95'],
+    ['__ZN20HelixEditorLibrarian20getDevicePresetIndexERiS0_+0x30', 'add x23, x0, #0x248', '91092017'],
+    ['__ZN20HelixEditorLibrarian20getDevicePresetIndexERiS0_+0x3c', 'ldr x0, [x22, #0x228]', 'f94116c0'],
+    ['__ZN20HelixEditorLibrarian20getDevicePresetIndexERiS0_+0x50', 'bl __ZN22HelixEditBufferContext21getCurrentPresetIndexERjS0_', '940138e4'],
+    // The metadata: getMetaData(key) is the preset's (+0x60) GetProp(group 2, key) under the context's lock (+0x30);
+    // GetProp walks the groups from preset +0x20 (node key +8, children +0x68 when less / +0x70) to the
+    // L6EdLibParamGroup at node +0x18 and asks it for the key.
+    ['__ZN22HelixEditBufferContext11getMetaDataERK8L6String+0x30', 'add x20, x0, #0x30', '9100c014'],
+    ['__ZN22HelixEditBufferContext11getMetaDataERK8L6String+0x40', 'mov w9, #0x2', '52800049'],
+    ['__ZN22HelixEditBufferContext11getMetaDataERK8L6String+0x48', 'str w9, [sp, #0x18]', 'b9001be9'],
+    ['__ZN22HelixEditBufferContext11getMetaDataERK8L6String+0x74', 'add x0, x21, #0x60', '910182a0'],
+    ['__ZN22HelixEditBufferContext11getMetaDataERK8L6String+0x8c', 'bl __ZNK15L6EdLibPresetV57GetPropERK9L6VariantS2_', '97f7beaf'],
+    ['__ZNK15L6EdLibPresetV57GetPropERK9L6VariantS2_+0x2f4', 'ldr x23, [x22, #0x20]', 'f94012d7'],
+    ['__ZNK15L6EdLibPresetV57GetPropERK9L6VariantS2_+0x2fc', 'mov w24, #0x70', '52800e18'],
+    ['__ZNK15L6EdLibPresetV57GetPropERK9L6VariantS2_+0x300', 'mov w25, #0x68', '52800d19'],
+    ['__ZNK15L6EdLibPresetV57GetPropERK9L6VariantS2_+0x304', 'add x22, x23, #0x8', '910022f6'],
+    ['__ZNK15L6EdLibPresetV57GetPropERK9L6VariantS2_+0x328', 'csel x8, x25, x24, lt', '9a98b328'],
+    ['__ZNK15L6EdLibPresetV57GetPropERK9L6VariantS2_+0x338', 'add x0, x23, #0x18', '910062e0'],
+    ['__ZNK15L6EdLibPresetV57GetPropERK9L6VariantS2_+0x344', 'bl __ZNK17L6EdLibParamGroup8GetParamERK9L6VariantRS0_', '97fff449'],
+  ]},
+  // That group 2 holds the preset's name under "name": GetProp answers group 2's "device" and "device_version" itself,
+  // the keys of a .hlx file's "meta" object, whose name is "name". Not read in the code; the Floor settles it.
+  presetName: {sure: 'hypothesis', at: [
+    ['__ZNK15L6EdLibPresetV57GetPropERK9L6VariantS2_+0x58', 'add x1, x1, #0x369 ; "device"', '910da421'],
   ]},
   variant: {sure: 'disassembly', at: [
     ['__ZNK9L6VariantixEj+0x1c', 'ldr w8, [x0]', 'b9400008'],
@@ -272,6 +295,35 @@ function createNamViewLayoutMac() {
     return length > 0 && length < 256 ? rep.add(0x10).readPointer().readUtf8String(length) : '';
   };
   const widgetData = widget => widget.add(0x68).readPointer();               // (evidence: widget)
+  // The preset's metadata name (evidence: presetHeader, presetName): group 2 among the groups at preset +0x20, then
+  // its "name" pair (L6EdLibParamGroup: PARAM pointers data +0x18, bounds +0x24 / +0x28; a PARAM's key variant +0,
+  // value +0x10; variants: tag +0, value +8, 10 a string, 4 / 5 an integer). '' when anything else is found.
+  const presetMetaName = preset => {
+    // (every node visited, at most 64: the search does not rest on the order L6Variant::compare gives)
+    const pending = [preset.add(0x20).readPointer()], seen = new Set();
+    let node = null;
+    while (pending.length && !node) {
+      const at = pending.pop();
+      if (at.isNull() || seen.has(at.toString())) continue;
+      if (seen.size >= 64) return '';
+      seen.add(at.toString());
+      const tag = at.add(8).readU32();
+      if ((tag === 4 || tag === 5) && at.add(0x10).readS32() === 2) node = at;
+      else pending.push(at.add(0x68).readPointer(), at.add(0x70).readPointer());
+    }
+    if (!node) return '';
+    const group = node.add(0x18), data = group.add(0x18).readPointer();
+    const first = group.add(0x24).readU32(), end = group.add(0x28).readU32();
+    if (data.isNull() || end < first || end - first > 64) return '';
+    for (let i = first; i < end; i++) {
+      const pair = data.add(8 * i).readPointer();
+      if (pair.isNull() || pair.readU32() !== 10 || string(pair.add(8).readPointer()) !== 'name') continue;
+      if (pair.add(0x10).readU32() !== 10) return '';
+      const name = string(pair.add(0x18).readPointer()).trim();
+      return name.length <= 48 ? name : '';
+    }
+    return '';
+  };
   return {
     // IR list rows (LISTBOXITEM, 0x128 bytes): text +0, slot +0x100, item data +0x118 (an IR when set), flags +0x124
     rowUsed: row => !row.add(0x118).readPointer().isNull(),
@@ -341,13 +393,18 @@ function createNamViewLayoutMac() {
       const root = context.add(0x60);                                // L6HelixPreset (an L6EdLibPresetV5)
       return root.add(8).readU32() === 6 ? root : null;              // the version L6HelixPreset gives its base
     },
-    presetHeader(editor) {                             // the editor service's last incoming packet, or null
-      const service = editor.add(0x260).readPointer();
-      if (service.isNull()) return null;
-      // Its buffer holds at least the 128 bytes read (capacity +0x68). Past the packet's own length (not kept) the
-      // bytes are an older packet's: the header's unpacker refuses what does not parse.
-      const data = service.add(0x60).readPointer();
-      return data.isNull() || service.add(0x68).readU32() < 128 ? null : data;
+    // The loaded preset's {setlist, preset, name}, where HX Edit keeps them (slice 7a), or null when no preset is
+    // loaded. Not a packet to unpack (Windows' header): the position under the editor's lock as getDevicePresetIndex
+    // reads it, the name from the metadata (group 2, "name") under the context's lock as getMetaData reads it; ''
+    // when the name cannot be read. lock(mutex): the view's try-lock (it throws when busy).
+    presetHeader(editor, lock) {
+      lock(editor.add(0x248));
+      const context = editor.add(0x228).readPointer();
+      if (context.isNull()) return null;
+      const setlist = context.add(0x7c8).readS32(), preset = context.add(0x7cc).readS32();
+      if (setlist < 0 || setlist > 31 || preset < 0 || preset > 255) return null;
+      lock(context.add(0x30));
+      return {setlist, preset, name: presetMetaName(context.add(0x60))};
     },
     // The variant tree readPresetTree walks (L6Variant: tag +0, value +8, 16 bytes; L6String rep +8; L6Array data
     // +0x10, bounds +0x1c/+0x20; map: tree root +8, nodes key +8, value +0x18, children +0x28/+0x30;

@@ -785,6 +785,68 @@ the same build with the trace fix below.
 - The hold is settled: test 2's empty numbers are fixed. Left open from slice 5: 7a (preset header; Clear refused),
   6b, 6d. The Floor still has the 5f-2 captures in slots 10 and 11.
 
+**Slice 7a, 2026-12-06: done, offline (not yet run in HX Edit; the Floor check is below).** The loaded preset's header
+on macOS. Labels as in 5f-2: *disassembly* (otool of HX Edit 3.82, `92d22d28…`), *code*, *hypothesis*.
+- **Why `no-header`** (*disassembly*): the 5b/5c read took the editor service's last incoming packet (editor +0x260,
+  its +0x60). That buffer holds whatever packet came last, so the preset's header is long gone by the time the view
+  reads it, 1.5 s after a load. On the Floor, the read failed after every load and at every start.
+- **Where HX Edit 3.82 for Mac keeps the header's contents** (*disassembly*, `MAC_VIEW_LAYOUT_EVIDENCE.presetHeader`, 19
+  instructions):
+  - Position: `handleDeviceNotify_PresetLoaded` calls `HelixEditBufferContext::setCurrentPresetIndex(setlist,
+    preset)`, which stores them at context +0x7c8 / +0x7cc (-1 when none); `getCurrentPresetIndex` reads them back,
+    and `HelixEditorLibrarian::getDevicePresetIndex` does so under the editor's lock (+0x248) through the context at
+    +0x228.
+  - Name: `HelixEditBufferContext::getMetaData(key)` is the preset's (+0x60) `GetProp(group 2, key)` under the
+    context's lock (+0x30). `L6EdLibPresetV5::GetProp` walks the groups from preset +0x20: node key +8, children
+    +0x68 / +0x70, and the `L6EdLibParamGroup` at node +0x18, the same group shape the view's tree reader reads.
+  - Not used: `HelixEditorService::getCurrentPreset` / `getPresetName` ask the device (a command), so the view never
+    calls them; the context's +0x7b8 string is the preset's `l6device://…/preset/%d/%d` address, not its name.
+- **The fix.** The Mac layout's `presetHeader(editor, lock)` answers `{setlist, preset, name}` itself. It takes the
+  editor's lock, reads the position (null when -1, or past setlist 31 / preset 255), then takes the context's lock
+  and reads the name from group 2's `"name"`. The name is `''` when it can't be read or is over 48 characters; the
+  position still stands. The group tree is searched in full (bounded at 64 nodes, cycles stop), not by
+  `L6Variant::compare`'s order. `nam_view.js` `currentPresetHeader` passes the view's try-lock and releases what it
+  took in reverse. A busy edit buffer gives no header yet (the callers already try again); any other error still
+  reaches the caller. A non-pointer answer is taken as the header; Windows' packet (a pointer) is unpacked as before.
+- *Hypothesis* (`presetName`, the only new one): group 2 is the preset's metadata and its name key is `"name"`.
+  `GetProp` answers group 2's `"device"` and `"device_version"` itself, the keys of a `.hlx` file's `meta` object,
+  whose name key is `"name"`. With a wrong key the header still gives the position, and the record shows the name as
+  empty.
+- **The NAM tab's Clear refusal (5f-2, 5c) is a separate question.** Its alert's reason comes from the strict
+  preset read (`presetIrSlots`); the logged "unsupported-global-mode" is most likely `unsupported-global-node` misread,
+  since no such reason exists in the code. The header does not feed that check. The Floor check below records the
+  reason; if Clear is still refused, that is its own slice.
+- Guards: `tests/test_mac_preset_header.py`. Node replays over an arm64 heap of the read:
+  - position and name, under the editor's lock then the context's
+  - no preset (the metadata not read), no context, an out-of-range position
+  - no metadata, no groups, no name, a long name, a non-text name, string-keyed groups
+  - a cyclic group tree, and group 2 on either side of another group
+
+  The view's read: a position is the header and its locks are released in reverse; a busy edit buffer is no header;
+  other errors pass through; the Windows packet is unpacked as before. The evidence: position and lock *disassembly*,
+  name key *hypothesis*, no packet read left. `test_native_mac_layout.py`: the hypotheses are now `managerBusy` and
+  `presetName`, and its replay reads the position; the 19 words are checked in the installed HX Edit. The fixture
+  gains 5 symbols from `nm` and loses `handleInPacket` (no longer referenced). Windows: `test_native_win.py` and the
+  TONE3000 import replay pass unchanged.
+- Checked: suite 1,305 passed, 49 skipped; the Mac build passes. HX Edit not launched for this slice.
+
+### Floor check, slice 7a (prepared, not run)
+
+On the owner's Helix Floor with the **third-party NAM Lite build from 3.80.0** (not stock 3.80); build from the 7a
+commit, launched with `src/build/mac-trace/launch-traced.sh LOGFILE` (`HX_UNBOUND_MAC_TRACE=1`). No second Frida client
+hooks anything the view hooks (reading memory is fine). Change no preset content and save nothing.
+1. Start-up: `startupHold` `released`, no hook error. Within a few seconds the log has a `presetUsage` record with the
+   loaded preset's `setlist`, `preset` and `name` (01A "AC30 WT IR" → setlist and preset as HX Edit numbers them), and
+   **no** `no-header`.
+2. Load another preset in HX Edit's Presets list (one click): a new `presetUsage` record with its position and name,
+   matching HX Edit's preset name box. Load it from the Floor's own switches too: the same.
+3. The name: if `name` is empty while the position is right, the `"name"` key hypothesis is wrong. Note it, then read
+   group 2's keys with a read-only second client (no hooks).
+4. Clear's reason: NAM tab → select the 5f-2 copy in slot 11 → Clear → HX Edit's prompt → Yes. Either it clears (the
+   preset doesn't use slot 11), or note the alert's exact reason in brackets (expected: the strict read's, not
+   `no-header`). Only slot 11's copy, never a capture from the scan.
+5. Afterwards: close HX Edit; keep the log.
+
 ### 2. TONE3000 to today's level (2–4 days, 1 session)
 - Port `tone_view.js` (5,400 lines on Windows, 356 on Mac): the tray, previews on any NAM block, borrowing User IR 128
   and giving it back, recovery after a crash mid-preview.

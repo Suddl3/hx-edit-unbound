@@ -87,8 +87,9 @@ class EveryOffsetNamesItsInstructions(unittest.TestCase):
 
     def test_the_position_matches_are_the_hypotheses(self):
         hypotheses = {name for name, (sure, _) in evidence().items() if sure == 'hypothesis'}
-        # (5c: notificationEditor read through getEdLib to a HelixEditorLibrarian; presetHeader's +0x68 is a capacity)
-        self.assertEqual(hypotheses, {'managerBusy', 'presetHeader'})
+        # (5c: notificationEditor read through getEdLib to a HelixEditorLibrarian. 7a: the header's position is read
+        # where getDevicePresetIndex reads it; only the metadata key of its name is a hypothesis)
+        self.assertEqual(hypotheses, {'managerBusy', 'presetName'})
         operations = {name for name, (sure, _) in evidence('MAC_VIEW_OPERATION_EVIDENCE').items() if sure == 'hypothesis'}
         self.assertEqual(operations, {'paramAttach', 'modelLayout'})
 
@@ -257,21 +258,20 @@ group(preset + 0x28, {tempo: 120, name: 'Test'});
 const block = alloc(0x80); value(block + 8, 'block0');
 group(block + 0x18, {model: 'HD2_AmpNAMLite', slots: [3, 9], ir: {index: 126}});
 put(preset + 0x88 + 8, block);
-const service = alloc(0x80), packet = alloc(128); put(editor + 0x260, service); put(service + 0x60, packet);
-put(service + 0x68, 0x400);                   // the buffer's capacity (handleInPacket rounds it up to 1 KiB)
+put(context + 0x7c8, 2); put(context + 0x7cc, 30);   // (the position: the name is tests/test_mac_preset_header.py's)
 const L = createNamViewLayoutMac(), locked = [];
 const root = L.presetRoot(P(editor), object => locked.push(object.n - (object.n >= context ? context : editor)));
 put(preset + 8, 5);
 const wrongVersion = L.presetRoot(P(editor), () => {});
-const header = L.presetHeader(P(editor)).n === packet;
-put(service + 0x68, 64);
-const short = L.presetHeader(P(editor));
+const header = L.presetHeader(P(editor), () => {});
+put(context + 0x7cc, -1);
+const short = L.presetHeader(P(editor), () => {});
 console.log(JSON.stringify({tree: readPresetTree(root, false, L.presetTree), locked, wrongVersion, header, short}));
 ''')
         self.assertEqual(out['locked'], [0x248, 0x30])                      # the editor's own order
         self.assertIsNone(out['wrongVersion'])
-        self.assertTrue(out['header'])
-        self.assertIsNone(out['short'])                                       # a buffer under 128 bytes is not read
+        self.assertEqual(out['header'], {'setlist': 2, 'preset': 30, 'name': ''})
+        self.assertIsNone(out['short'])                                       # no preset loaded: no header
         self.assertEqual(out['tree']['global'], {'tempo': 120, 'name': 'Test'})
         self.assertEqual(out['tree']['dsp0'], {'block0': {'model': 'HD2_AmpNAMLite', 'slots': [3, 9], 'ir': {'index': 126}}})
         self.assertEqual(out['tree']['globalNodes'], {})
