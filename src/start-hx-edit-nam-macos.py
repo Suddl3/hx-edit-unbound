@@ -29,19 +29,32 @@ APP_SUPPORT = user_data.folder()          # ~/Library/Application Support/HX Edi
 # build's adapter for both (docs/MAC-PLAN.md, slice 5e). tone_macos.js reaches the view through toneNamFromView.
 VIEW_SCRIPTS = ('native_mac.js', 'nam_view.js', 'nam_import.js', 'tone_macos.js')
 IMPORT_INSTALL = 'installNamImport(createNamImportApiMac());'
+# The slot check (the .pyw's navigation scripts): read before the view, connected after it with the Mac observer api and
+# waker (slice 5e-2). Off until the library page's host answers its messages (slice 6: hostDeviceChange, the
+# prepared export files).
+SLOT_CHECK_SCRIPTS = ('library_slot_state.js', 'automatic_slot_discovery.js', 'native_export_observer.js')
 # What the view and the gate send that this launcher only records (structural fields, as the .pyw traces them).
 TRACED = {'toneTrace', 'versionRound', 'presetUsage', 'favoritesRemoved', 'slotVerificationEvent'}
 
 
-def compose_script(scripts, profiles, sidebar, ir_parameters, options):
-    """The script injected into HX Edit, in the .pyw's order: adapter, view, import gate and its api, TONE3000."""
+def compose_script(scripts, profiles, sidebar, ir_parameters, options, slot_check=None):
+    """The script injected into HX Edit, in the .pyw's order: adapter, view, import gate and its api, TONE3000.
+
+    slot_check: None, or (the SLOT_CHECK_SCRIPTS' texts, the observer's config) to connect the slot check."""
     symbols, view, imports, tone = scripts
+    before, after = '', ''
+    if slot_check is not None:
+        texts, config = slot_check
+        before = '\n'.join(texts) + '\n'
+        after = (f"connectNativeExportLibrary({json.dumps(config)}, namView, createNativeExportObserverApiMac(), "
+                 "{waker: createSlotDiscoveryWakerMac()});\n")
     return ("new NativeFunction(Module.getGlobalExportByName('unsetenv'), 'int', ['pointer'])"
             "(Memory.allocUtf8String('DYLD_INSERT_LIBRARIES'));\n"
-            f"{symbols}\n{view}\n{imports}\n{IMPORT_INSTALL}\n{tone}\n"
+            f"{before}{symbols}\n{view}\n{imports}\n{IMPORT_INSTALL}\n{tone}\n"
             f"const namView = installNamView({json.dumps(profiles)}, {int(sidebar)}, {json.dumps(ir_parameters)}, "
             f"{json.dumps(options)}, createNamViewNativeMac());\n"
             "installToneMac(toneNamFromView(namView));\n"
+            f"{after}"
             "send({type: 'ready'});")
 
 

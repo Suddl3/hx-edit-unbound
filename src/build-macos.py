@@ -33,7 +33,8 @@ FIRMWARE_FILES = (
 ENTRY_MODULES = ('start-hx-edit-nam-macos.py', 'prepare_editor_macos.py', 'tone_browser_macos.py',
                  'nam_inventory_macos.py')
 # (the launcher's VIEW_SCRIPTS, and what they read beside them)
-DATA_FILES = ('real_names.csv', 'native_mac.js', 'nam_view.js', 'nam_import.js', 'tone_card.html', 'tone_macos.js')
+DATA_FILES = ('real_names.csv', 'native_mac.js', 'nam_view.js', 'nam_import.js', 'tone_card.html', 'tone_macos.js',
+              'library_slot_state.js', 'automatic_slot_discovery.js', 'native_export_observer.js')
 DATA_FOLDERS = ('nam_capture_icons', 'nam_category_icons')
 
 

@@ -191,6 +191,8 @@ function createNamViewNativeWin() {
       });
     },
     // The arguments of the librarian's export of one IR row to a file: {indices, paths, release()}.
+    // The slot check's export file (nam_view exportDiscoverySlot): a Windows path to a .wav, as before the split.
+    exportPath: path => typeof path === 'string' && /^[A-Za-z]:\\[^\0]+\.wav$/i.test(path),
     exportArguments(slot, path) {
       const index = Memory.alloc(4); index.writeU32(slot - 1);
       const string = Memory.alloc(8), text = Memory.allocUtf8String(path);

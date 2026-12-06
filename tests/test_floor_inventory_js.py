@@ -506,6 +506,8 @@ const vector=(data,count)=>{const v=Memory.alloc(24);v.add(8).writePointer(data)
 const native={fn:{
  irRowCount:()=>count,
  exportIrRows:(m,indices,paths,mode)=>{assert.equal(m.n,manager.n);assert.equal(mode,0);calls.push(createNativeExportObserverApiWin().submission([indices,paths]));}},
+ // (native_win.js's exportPath, the rule this file asserts below)
+ exportPath:path=>typeof path==='string' && /^[A-Za-z]:\\[^\0]+\.wav$/i.test(path),
  exportArguments(slot,path){
   const index=Memory.alloc(4);index.writeU32(slot-1);
   const string=Memory.alloc(8),text=Memory.allocUtf8String(path),rep=Memory.alloc(20);

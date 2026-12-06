@@ -437,6 +437,46 @@ session: Captures tab, slot read-back, Use on Floor.
 - Checked: suite 1,252 passed, 49 skipped; the Mac build passes and its own runtime composes the script from its copy
   (682 models, 4 with IR parameters).
 
+**Slice 5e-2, 2026-12-06: done, offline (not yet run in HX Edit).** The slot check's Mac parts.
+- `native_mac.js` `createNativeExportObserverApiMac()`: the export observer's three entry points by symbol
+  (`L6HelixLibrarianWorker::exportIRs`, `doExportIRs`, `HXIRViewController::HandleEdLibNotification`), `this.self` = x0
+  and `args` = the arguments after it (as Windows after `ecx`). Its reads are `createNativeExportDecoderMac()`, free of
+  Frida globals. `MAC_EXPORT_EVIDENCE`: 7 groups, 48 instructions, all disassembly, each symbol+offset, instruction and
+  word; `MAC_EXPORT_VTABLE_EVIDENCE`: 2 entries. From the Mac code:
+  - `exportIRs(this, L6Array<unsigned>&, L6Array<L6String>&, bool)`: bounds +0x1c/+0x20, data +0x10, indices 4 bytes
+    apart, paths 16-byte `L6String`s.
+  - The job it queues is a dictionary (tag 13): `indices` tag-5 variants, `filePaths` tag-10 variants holding an
+    `L6String*` at +8, in variant arrays (tag 12: an `L6Array` at +8, 16-byte elements). Same keys as Windows.
+  - `doExportIRs(this, int, job, result)`: x2, x3. The result is the job's copy plus `result` (tag 4), -6 when the byte
+    at worker +0x80 is set (**the abort flag, `cancelled`**: 5b's `managerBusy` hypothesis reads the same byte), and
+    `detailedResults`, dictionaries whose `result` is tag 4 (`doExportIRsHelper`).
+  - **Device id at worker +0x88** (`setDeviceID` stores it; the export's `l6device://0x%08x:/ir/%d` reads it).
+  - Tags, from `L6Variant`'s conversions and their jump tables (read by the test): string 10, int 4 (signed) and 5
+    (unsigned), bool 11 (byte at +8), 9 the empty variant (false). Dictionary nodes as 5b/5c read them.
+  - Every notification (UI event 0xe) reaches `HandleEdLibNotification(this, what, data)`; its name's rep +8 {length +4,
+    text +0x10}; the changed row is `index`.
+  - The export's UI lock: `doExportIRs` sets `UILockout` through the editor's vtable +0x88
+    (`IL6EditorLibrarian::setDeviceSetting` → +0x90 `HelixEditorLibrarian::setDeviceSetting`), which posts
+    `Device_SettingChanged` (the name read from `HelixEditorLibrarian.cpp`'s static initialiser) with `setting`,
+    `value`, `onDevice` false and `isUndo`; no `resetAll` (optional, as on Windows). So the observer's lock pair holds.
+- `exportDiscoverySlot` asks the platform for the file rule: `native.exportPath`. Windows keeps its rule (`X:\…\*.wav`,
+  moved unchanged to `native_win.js`); macOS takes an absolute POSIX path to a `.wav` with no `..` segment.
+- `connectNativeExportLibrary(config, namView, env, discovery)` hands `discovery` (the waker) to the slot check;
+  Windows passes nothing and keeps its default.
+- The Mac launcher composes the slot check (`SLOT_CHECK_SCRIPTS`, before the view; then
+  `connectNativeExportLibrary(config, namView, createNativeExportObserverApiMac(), {waker: createSlotDiscoveryWakerMac()})`)
+  when `compose_script` is given it. **Off in `run_editor` until slice 6:** it needs the library page's host
+  (`hostDeviceChange`, the prepared export files, Floor memory), which the Mac launcher does not have yet. The build ships
+  the three scripts.
+- Guards: `tests/test_mac_export_observer.py`: the 48 words, the 2 vtable entries and the conversions' jump tables in the
+  installed HX Edit; Node replays of the decoder over a byte-accurate arm64 heap (submission with a non-zero begin, job,
+  result with -6, worker fields, notification, row index, the UI lock, a private setting kept unnamed, coded refusals
+  with a cycle and bad bounds); **an export observed end to end through the shared observer** (submitted,
+  awaiting-unlock, completed with the device id); `attach`'s self and arguments; the path rules on both platforms; the
+  slot check in the composition (installs under stand-ins, the observer's hooks in place; off by default).
+  `test_floor_inventory_js.py`'s hand-made Windows adapter carries the rule. 11 new symbols in the fixture (from `nm`).
+- 5e is done. Still open for the Floor session: the items below; the library page and Floor memory are slice 6.
+
 ### Floor list (the slice 5 session, after 5d and 5e)
 
 Each is settled only on the Floor; until then the code treats it as a hypothesis.
@@ -452,6 +492,9 @@ Each is settled only on the Floor; until then the code treats it as a hypothesis
   drop, the Edit tab); `pixels` (the content view's layer tree, rendered) shows the status strip as the screen does;
   the captions the view fits are Roboto 12; mouse moves reach `sendEvent:` over the sidebar's edge (the resize cursor
   shows before the press); the sidebar drag holds when the pointer leaves the window, and ends on release outside it.
+- The slot check (5e-2, when slice 6 turns it on): the Floor's device id at worker +0x88 is the one the shared
+  observer's `automaticSubmit` requires; `Device_SettingChanged` reaches the IR controller's
+  `HandleEdLibNotification` during an export (the UI lock pair), so an export completes instead of timing out.
 - The TONE3000 audition through the view (5e-1): `importPreview` reaches `DoImportIRs`, the dialog hook hands the
   staged file to `importIRs` at User IR 128 with no dialog shown, the gate names it, and `previewName` confirms it;
   Close undoes and empties 128 as before (C2 again, now on the view).

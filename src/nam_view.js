@@ -615,7 +615,7 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
     if (!current || current.busy || current.identity !== expected.identity ||
         current.signature !== expected.signature || !current.slots.includes(request.slot) ||
         current.device !== request.device || current.revision !== request.revision ||
-        typeof request.path !== 'string' || !/^[A-Za-z]:\\[^\0]+\.wav$/i.test(request.path)) return false;
+        !native.exportPath(request.path)) return false;   // (the platform's file rule: native_win.js / native_mac.js)
     const call = native.exportArguments(request.slot, request.path);
     try {
       const {indices, paths} = call;

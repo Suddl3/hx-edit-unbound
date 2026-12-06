@@ -1043,6 +1043,9 @@ function createNamViewNativeMac(symbols = macSymbols) {
         },
       });
     },
+    // The slot check's export file (nam_view exportDiscoverySlot): an absolute POSIX path to a .wav with no '..'
+    // segment (the Windows rule asks for a drive letter, so no Mac path passed it: slice 5e-2).
+    exportPath: path => typeof path === 'string' && /^\/[^\0]+\.wav$/i.test(path) && !path.split('/').includes('..'),
     // The arguments of the librarian's export of one IR row to a file: {indices, paths, release()}.
     exportArguments(slot, path) {
       const index = words([slot - 1]);
@@ -1245,5 +1248,244 @@ function createNamImportApiMac(symbols = macSymbols) {
       }
       alertCall(Memory.allocUtf8String(title), Memory.allocUtf8String(text), 0);
     },
+  };
+}
+
+// --- The export observer's view of HX Edit (native_export_observer.js), slice 5e-2: the three entry points it watches
+// and how HX Edit 3.82 for Mac lays out what they carry, each from the Mac code (MAC_EXPORT_EVIDENCE: symbol+offset,
+// instruction, word; checked against the installed binary by tests/test_mac_export_observer.py, which also reads the
+// jump tables of L6Variant's conversions that tie each tag to its read). Needs nativeExportRead and
+// NativeExportDecodeError from native_export_observer.js.
+const MAC_EXPORT_EVIDENCE = {
+  // exportIRs(this, const L6Array<unsigned>& indices, const L6Array<L6String>& paths, bool): x1, x2 (the Windows
+  // submission's args[0], args[1]). Bounds +0x1c/+0x20, data +0x10; indices 4 bytes apart, paths 16-byte L6Strings.
+  submission: {sure: 'disassembly', at: [
+    ['__ZN22L6HelixLibrarianWorker9exportIRsERK7L6ArrayIjERKS0_I8L6StringEb+0x20', 'ldp w8, w9, [x1, #0x1c]', '2943a428'],
+    ['__ZN22L6HelixLibrarianWorker9exportIRsERK7L6ArrayIjERKS0_I8L6StringEb+0x30', 'ldp w8, w9, [x2, #0x1c]', '2943a448'],
+    ['__ZN22L6HelixLibrarianWorker9exportIRsERK7L6ArrayIjERKS0_I8L6StringEb+0x434', 'ldr x10, [x22, #0x10]', 'f9400aca'],
+    ['__ZN22L6HelixLibrarianWorker9exportIRsERK7L6ArrayIjERKS0_I8L6StringEb+0x448', 'ldr w8, [x10, w8, uxtw #2]', 'b8685948'],
+    ['__ZN22L6HelixLibrarianWorker9exportIRsERK7L6ArrayIjERKS0_I8L6StringEb+0x564', 'ldr x28, [x21, #0x10]', 'f9400abc'],
+    ['__ZN22L6HelixLibrarianWorker9exportIRsERK7L6ArrayIjERKS0_I8L6StringEb+0x588', 'add x1, x28, w20, uxtw #4', '8b345381'],
+  ]},
+  // The job it queues: a dictionary (tag 13) whose "indices" are tag-5 variants (value +8) and "filePaths" tag-10
+  // variants holding an L6String* at +8, in variant arrays (tag 12: L6Array at +8, data +0x10, 16-byte elements).
+  job: {sure: 'disassembly', at: [
+    ['__ZN22L6HelixLibrarianWorker9exportIRsERK7L6ArrayIjERKS0_I8L6StringEb+0x4c', 'mov w8, #0xd', '528001a8'],
+    ['__ZN22L6HelixLibrarianWorker9exportIRsERK7L6ArrayIjERKS0_I8L6StringEb+0x410', 'mov w25, #0x5', '528000b9'],
+    ['__ZN22L6HelixLibrarianWorker9exportIRsERK7L6ArrayIjERKS0_I8L6StringEb+0x450', 'str w8, [sp, #0x18]', 'b9001be8'],
+    ['__ZN22L6HelixLibrarianWorker9exportIRsERK7L6ArrayIjERKS0_I8L6StringEb+0x538', 'mov w25, #0xa', '52800159'],
+    ['__ZN22L6HelixLibrarianWorker9exportIRsERK7L6ArrayIjERKS0_I8L6StringEb+0x594', 'str x23, [sp, #0x18]', 'f9000ff7'],
+    ['__ZN22L6HelixLibrarianWorker9exportIRsERK7L6ArrayIjERKS0_I8L6StringEb+0x458', 'cmp w8, #0xc', '7100311f'],
+    ['__ZN22L6HelixLibrarianWorker9exportIRsERK7L6ArrayIjERKS0_I8L6StringEb+0x460', 'ldr x27, [x23, #0x8]', 'f94006fb'],
+    ['__ZN22L6HelixLibrarianWorker9exportIRsERK7L6ArrayIjERKS0_I8L6StringEb+0x468', 'ldr x0, [x27, #0x10]', 'f9400b60'],
+    ['__ZN22L6HelixLibrarianWorker9exportIRsERK7L6ArrayIjERKS0_I8L6StringEb+0x4e4', 'add x0, x0, w8, uxtw #4', '8b285000'],
+  ]},
+  // doExportIRs(this, int, const L6Variant& job, L6Variant& result): x2, x3 (args[1], args[2] as on Windows). The
+  // result is the job's copy plus "result" (tag 4): -6 when the byte at worker +0x80 is set (the abort flag:
+  // "cancelled"), and "detailedResults", an array of dictionaries whose "result" is tag 4 (doExportIRsHelper).
+  worker: {sure: 'disassembly', at: [
+    ['__ZN22L6HelixLibrarianWorker11doExportIRsEiRK9L6VariantRS0_+0x20', 'mov x19, x3', 'aa0303f3'],
+    ['__ZN22L6HelixLibrarianWorker11doExportIRsEiRK9L6VariantRS0_+0x24', 'mov x21, x2', 'aa0203f5'],
+    ['__ZN22L6HelixLibrarianWorker11doExportIRsEiRK9L6VariantRS0_+0x3d0', 'ldrb w8, [x20, #0x80]', '39420288'],
+    ['__ZN22L6HelixLibrarianWorker11doExportIRsEiRK9L6VariantRS0_+0x3d8', 'mov w8, #-0x6', '128000a8'],
+    ['__ZN22L6HelixLibrarianWorker11doExportIRsEiRK9L6VariantRS0_+0x3e0', 'mov w9, #0x4', '52800089'],
+    ['__ZN22L6HelixLibrarianWorker17doExportIRsHelperERK9L6VariantS2_RS0_S3_+0x4f8', 'mov w8, #0x4', '52800088'],
+    ['__ZN22L6HelixLibrarianWorker17doExportIRsHelperERK9L6VariantS2_RS0_S3_+0x5ac', 'cmp w8, #0xc', '7100311f'],
+  ]},
+  // The device the worker talks to: setDeviceID stores it at +0x88; the export reads it there for its
+  // "l6device://0x%08x:/ir/%d" address.
+  device: {sure: 'disassembly', at: [
+    ['__ZN22L6HelixLibrarianWorker11setDeviceIDEj', 'str w1, [x0, #0x88]', 'b9008801'],
+    ['__ZN22L6HelixLibrarianWorker17doExportIRsHelperERK9L6VariantS2_RS0_S3_+0x4a4', 'ldr w26, [x23, #0x88]', 'b9408afa'],
+  ]},
+  // L6Variant's tags, read from its conversions: a string is tag 10 (L6String* at +8); int: tag 4 is read as a signed
+  // word, tag 5 as an unsigned one (each clamped by the other's conversion); bool: tag 11 is the byte at +8, tag 9 (the
+  // empty variant) false. The jump tables these go through are checked by the test, not cited here.
+  tags: {sure: 'disassembly', at: [
+    ['__ZNK9L6Variantcv8L6StringEv+0x14', 'cmp w8, #0xa', '7100291f'],
+    ['__ZNK9L6VariantcviEv+0x78', 'ldr w0, [x8, #0x8]', 'b9400900'],
+    ['__ZNK9L6VariantcviEv+0x88', 'ldr w8, [x8, #0x8]', 'b9400908'],
+    ['__ZNK9L6VariantcvbEv+0x3c', 'ldrb w8, [x0, #0x8]', '39402008'],
+    ['__ZNK9L6VariantcvjEv+0x18', 'cmp w9, #0xb', '71002d3f'],
+    ['__ZNK9L6VariantcvjEv+0x9c', 'ldr w0, [x8, #0x8]', 'b9400900'],
+  ]},
+  // Every notification (UI event 0xe) reaches HandleEdLibNotification(this, const L6String& what, const L6Variant&
+  // data): the name's rep +8 {length +4, text +0x10}; the changed row is data's "index" (operator unsigned).
+  notification: {sure: 'disassembly', at: [
+    ['__ZN18HXIRViewController9onUIEventERK9L6UIEvent+0x104', 'bl __ZN18HXIRViewController23HandleEdLibNotificationERK8L6StringRK9L6Variant', '94001263'],
+    ['__ZN18HXIRViewController23HandleEdLibNotificationERK8L6StringRK9L6Variant+0x30', 'ldr x22, [x1, #0x8]', 'f9400436'],
+    ['__ZN18HXIRViewController23HandleEdLibNotificationERK8L6StringRK9L6Variant+0x38', 'ldr w9, [x22, #0x4]', 'b94006c9'],
+    ['__ZN18HXIRViewController23HandleEdLibNotificationERK8L6StringRK9L6Variant+0x7c', 'ldr x0, [x22, #0x10]', 'f9400ac0'],
+    ['__ZN18HXIRViewController23HandleEdLibNotificationERK8L6StringRK9L6Variant+0x1cc', 'bl __ZNK9L6VariantcvjEv', '97e2f0cc'],
+  ]},
+  // The export's UI lock: doExportIRs sets "UILockout" (a tag-11 true) through the editor's vtable +0x88
+  // (MAC_EXPORT_VTABLE_EVIDENCE: IL6EditorLibrarian::setDeviceSetting, which calls +0x90 with 0:
+  // HelixEditorLibrarian::setDeviceSetting). That posts the string at its +0xdc8 with "onDevice" (false), "isUndo",
+  // "setting" and "value"; no "resetAll" (optional, as on Windows). The string is "Device_SettingChanged":
+  // HelixEditorLibrarian.cpp's static initialiser assigns it to the object 0x10 past +0x264's address.
+  setting: {sure: 'disassembly', at: [
+    ['__ZN22L6HelixLibrarianWorker11doExportIRsEiRK9L6VariantRS0_+0x1c4', 'mov w8, #0xb', '52800168'],
+    ['__ZN22L6HelixLibrarianWorker11doExportIRsEiRK9L6VariantRS0_+0x1d0', 'strb w8, [sp, #0x18]', '390063e8'],
+    ['__ZN22L6HelixLibrarianWorker11doExportIRsEiRK9L6VariantRS0_+0x1d8', 'ldr x8, [x8, #0x88]', 'f9404508'],
+    ['__ZN20HelixEditorLibrarian16setDeviceSettingERK9L6VariantS2_j+0xb88', 'strb wzr, [sp, #0x38]', '3900e3ff'],
+    ['__ZN20HelixEditorLibrarian16setDeviceSettingERK9L6VariantS2_j+0xb90', 'add x1, x1, #0x77e ("onDevice")', '911df821'],
+    ['__ZN20HelixEditorLibrarian16setDeviceSettingERK9L6VariantS2_j+0xc4c', 'add x1, x1, #0xf49 ("isUndo")', '913d2421'],
+    ['__ZN20HelixEditorLibrarian16setDeviceSettingERK9L6VariantS2_j+0xcf4', 'add x1, x1, #0x7cc ("setting")', '911f3021'],
+    ['__ZN20HelixEditorLibrarian16setDeviceSettingERK9L6VariantS2_j+0xd5c', 'add x1, x1, #0x7c2 ("value")', '911f0821'],
+    ['__ZN20HelixEditorLibrarian16setDeviceSettingERK9L6VariantS2_j+0xdc8', 'add x1, x1, #0xdf0', '9137c021'],
+    ['__ZN20HelixEditorLibrarian16setDeviceSettingERK9L6VariantS2_j+0xdd8', 'bl __ZN25L6EdLibNotificationCenter16postNotificationERK8L6StringPvRK9L6Variantb', '9408b1ae'],
+    ['__GLOBAL__sub_I_HelixEditorLibrarian.cpp+0x264', 'add x19, x19, #0xde0', '91378273'],
+    ['__GLOBAL__sub_I_HelixEditorLibrarian.cpp+0x278', 'str x20, [x19, #0x10]!', 'f8010e74'],
+    ['__GLOBAL__sub_I_HelixEditorLibrarian.cpp+0x284', 'add x1, x1, #0xef6 ("Device_SettingChanged")', '913bd821'],
+  ]},
+};
+// [vtable + offset, the function there], as MAC_VIEW_VTABLE_EVIDENCE.
+const MAC_EXPORT_VTABLE_EVIDENCE = [
+  ['__ZTV20HelixEditorLibrarian+0x98', '__ZN18IL6EditorLibrarian16setDeviceSettingERK9L6VariantS2_'],
+  ['__ZTV20HelixEditorLibrarian+0xa0', '__ZN20HelixEditorLibrarian16setDeviceSettingERK9L6VariantS2_j'],
+];
+// What only the Floor settles (MAC-PLAN.md, Floor list).
+const MAC_EXPORT_HYPOTHESES = [
+  'The Floor\'s device id at worker +0x88 is the one the shared observer\'s automaticSubmit requires.',
+  'Device_SettingChanged reaches the IR controller\'s HandleEdLibNotification as UI event 0xe during an export.',
+];
+const MAC_EXPORT_SYMBOLS = {
+  submit: '__ZN22L6HelixLibrarianWorker9exportIRsERK7L6ArrayIjERKS0_I8L6StringEb',
+  worker: '__ZN22L6HelixLibrarianWorker11doExportIRsEiRK9L6VariantRS0_',
+  inventory: '__ZN18HXIRViewController23HandleEdLibNotificationERK8L6StringRK9L6Variant',
+};
+const MAC_EXPORT_VARIANT = {value: 8, size: 0x10, empty: 9, string: 10, bool: 11, array: 12, dictionary: 13,
+  int: 4, uint: 5, root: 8, node: {key: 8, value: 0x18, left: 0x28, right: 0x30},
+  list: {data: 0x10, begin: 0x1c, end: 0x20}, text: {rep: 8, length: 4, chars: 0x10}};
+const MAC_EXPORT_WORKER = {cancelled: 0x80, device: 0x88};
+
+// How the observer reads what the entry points carry, free of Frida globals (replays load it).
+function createNativeExportDecoderMac() {
+  const V = MAC_EXPORT_VARIANT, W = MAC_EXPORT_WORKER;
+  const keys = {indices: 'indices', index: 'index', paths: 'filePaths', result: 'result', details: 'detailedResults',
+    setting: 'setting', value: 'value', onDevice: 'onDevice', isUndo: 'isUndo', resetAll: 'resetAll'};
+  function requireTag(value, tags) {
+    if (value.isNull()) throw new NativeExportDecodeError('null-variant');
+    const tag = value.readU32();
+    if (!tags.includes(tag)) throw new NativeExportDecodeError('unexpected-variant-tag', tag);
+  }
+  function stringObject(object) {                 // an L6String: rep +8 {length +4, text +0x10}
+    const rep = object.add(V.text.rep).readPointer();
+    if (rep.isNull()) return '';
+    const length = rep.add(V.text.length).readU32();
+    if (length > 32767) throw new NativeExportDecodeError('string-too-long');
+    const text = rep.add(V.text.chars).readPointer();
+    if (text.isNull()) {
+      if (length) throw new NativeExportDecodeError('string-missing');
+      return '';
+    }
+    return text.readUtf8String(length);
+  }
+  function string(value) {
+    requireTag(value, [V.string]);
+    const object = value.add(V.value).readPointer();
+    if (object.isNull()) throw new NativeExportDecodeError('string-missing');
+    return stringObject(object);
+  }
+  // Never call operator[]: its missing-key path inserts an empty variant. Walk bounded nodes without native code.
+  function field(value, key, optional = false) {
+    return nativeExportRead('field.' + key, () => {
+      requireTag(value, [V.dictionary]);
+      const rep = value.add(V.value).readPointer();
+      if (rep.isNull()) throw new NativeExportDecodeError('dictionary-storage-missing');
+      const pending = [rep.add(V.root).readPointer()], seen = new Set();
+      let found = null;
+      while (pending.length) {
+        const node = pending.pop();
+        if (node.isNull()) continue;
+        const identity = node.toString();
+        if (seen.has(identity)) throw new NativeExportDecodeError('dictionary-cycle');
+        if (seen.size >= 128) throw new NativeExportDecodeError('dictionary-too-large');
+        seen.add(identity);
+        if (nativeExportRead('node-key', () => string(node.add(V.node.key))) === keys[key]) {
+          if (found !== null) throw new NativeExportDecodeError('duplicate-dictionary-key');
+          found = node.add(V.node.value);
+        }
+        pending.push(node.add(V.node.left).readPointer(), node.add(V.node.right).readPointer());
+      }
+      if (found !== null) return found;
+      if (optional) return null;
+      throw new NativeExportDecodeError('missing-dictionary-field');
+    });
+  }
+  function bounds(list, code) {
+    const begin = list.add(V.list.begin).readU32(), end = list.add(V.list.end).readU32();
+    if (end < begin || end - begin > 128 || begin > 4096) throw new NativeExportDecodeError(code);
+    const data = list.add(V.list.data).readPointer();
+    return {begin, end, data};
+  }
+  function array(value) {
+    requireTag(value, [V.array]);
+    const rep = value.add(V.value).readPointer();
+    if (rep.isNull()) throw new NativeExportDecodeError('array-storage-missing');
+    const {begin, end, data} = bounds(rep, 'invalid-array-bounds');
+    if (data.isNull() && end > begin) throw new NativeExportDecodeError('array-data-missing');
+    return Array.from({length: end - begin}, (_, i) => data.add((begin + i) * V.size));
+  }
+  function integer(value) {
+    requireTag(value, [V.int, V.uint]);
+    return value.readU32() === V.int ? value.add(V.value).readS32() : value.add(V.value).readU32();
+  }
+  function boolean(value, optional = false) {
+    // Only resetAll may be absent or the empty variant (tag 9, false in operator bool).
+    if (optional && value === null) return false;
+    if (optional && !value.isNull() && value.readU32() === V.empty) return false;
+    requireTag(value, [V.bool]);
+    const n = value.add(V.value).readU8();
+    if (n !== 0 && n !== 1) throw new NativeExportDecodeError('invalid-boolean');
+    return n === 1;
+  }
+  function vector(list, stride, read) {
+    const {begin, end, data} = bounds(list, 'invalid-vector-bounds');
+    if (data.isNull() && end > begin) throw new NativeExportDecodeError('vector-data-missing');
+    return Array.from({length: end - begin}, (_, i) => read(data.add((begin + i) * stride)));
+  }
+  return {
+    device: worker => worker.add(W.device).readU32(),
+    cancelled: worker => worker.add(W.cancelled).readU8() !== 0,
+    submission: args => ({indices: nativeExportRead('submission.indices', () => vector(args[0], 4, p => p.readU32())),
+      paths: nativeExportRead('submission.paths', () => vector(args[1], V.size, stringObject))}),
+    notification: args => nativeExportRead('notification.name', () => stringObject(args[0])),
+    changedSlot: args => nativeExportRead('notification.index', () => {
+      const index = integer(field(args[1], 'index'));
+      if (index < 0 || index >= 128) throw new NativeExportDecodeError('invalid-notification-index', index);
+      return index + 1;
+    }),
+    setting: args => {
+      const name = nativeExportRead('setting.name', () => string(field(args[1], 'setting')));
+      // Do not log arbitrary setting values (they can contain private data).
+      const safeName = /^[A-Za-z0-9_.:-]{1,80}$/.test(name) ? name : '(unclassified)';
+      if (name !== 'UILockout') return {name: safeName};
+      return {name, value: nativeExportRead('setting.value', () => boolean(field(args[1], 'value'))),
+        onDevice: nativeExportRead('setting.onDevice', () => boolean(field(args[1], 'onDevice'))),
+        isUndo: nativeExportRead('setting.isUndo', () => boolean(field(args[1], 'isUndo'))),
+        resetAll: nativeExportRead('setting.resetAll', () => boolean(field(args[1], 'resetAll', true), true))};
+    },
+    job: value => ({indices: nativeExportRead('job.indices', () => array(field(value, 'indices')).map(integer)),
+      paths: nativeExportRead('job.paths', () => array(field(value, 'paths')).map(string))}),
+    result: value => ({result: nativeExportRead('result.overall', () => integer(field(value, 'result'))),
+      details: nativeExportRead('result.details', () => array(field(value, 'details')).map(item => integer(field(item, 'result'))))}),
+  };
+}
+
+function createNativeExportObserverApiMac(symbols = macSymbols) {
+  const { at } = symbols;
+  return {
+    ...createNativeExportDecoderMac(),
+    // this.self: the object the hooked method runs on (x0); args: its arguments after it, as on Windows.
+    attach: (name, handlers) => Interceptor.attach(at(MAC_EXPORT_SYMBOLS[name]), {
+      onEnter(args) {
+        this.self = args[0];
+        if (handlers.onEnter) handlers.onEnter.call(this, [args[1], args[2], args[3]]);
+      },
+      ...(handlers.onLeave ? {onLeave(retval) { handlers.onLeave.call(this, retval); }} : {}),
+    }),
+    emit: event => send(event), now: () => Date.now(), identity: p => p.toString(),
+    setTimer: (fn, ms) => setTimeout(fn, ms), clearTimer: id => clearTimeout(id),
   };
 }

@@ -62,7 +62,9 @@ function createLibrarySlotLedger() {
 // Attach the verifier only for the explicitly requested single-export trial.
 // Python checks fresh file contents; this side checks that its reply is still
 // current before changing any presentation state. No native calls in replies.
-function connectNativeExportLibrary(config,namView,env) {
+// env: the platform's observer api (default Windows); discovery: the slot check's options, such as the macOS waker
+// (native_mac.js createSlotDiscoveryWakerMac; Windows keeps its default).
+function connectNativeExportLibrary(config,namView,env,discovery) {
   const api=env || createNativeExportObserverApiWin();
   let automatic=null;
   let hostReady=!config.requireHostMonitor,hostGeneration=-1;
@@ -85,7 +87,7 @@ function connectNativeExportLibrary(config,namView,env) {
     forget:slot=>namView.forgetVerifiedSlot(slot),
     publish:e=>hostReady && namView.recordVerifiedSlot(e.epoch,e.slot,e.contentId)});
   if(config.automatic){
-    automatic=installAutomaticSlotDiscovery(namView,observer);
+    automatic=installAutomaticSlotDiscovery(namView,observer,discovery);
     namView.setDiscoveryPause?.(()=>automatic.pauseForWorkflow());
     namView.setDiscoveryControls?.({
       requestVerification:options=>automatic.requestVerification(options),

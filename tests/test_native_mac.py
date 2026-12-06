@@ -58,7 +58,7 @@ class MacScriptSymbolTests(unittest.TestCase):
     def test_the_launcher_and_the_build_load_the_resolver_first(self):
         launcher = (SRC / 'start-hx-edit-nam-macos.py').read_text(encoding='utf-8')
         self.assertIn("VIEW_SCRIPTS = ('native_mac.js', 'nam_view.js', 'nam_import.js', 'tone_macos.js')", launcher)
-        self.assertIn('f"{symbols}\\n{view}\\n{imports}\\n{IMPORT_INSTALL}\\n{tone}\\n"', launcher)
+        self.assertIn('f"{before}{symbols}\\n{view}\\n{imports}\\n{IMPORT_INSTALL}\\n{tone}\\n"', launcher)
         self.assertIn("'native_mac.js'", (SRC / 'build-macos.py').read_text(encoding='utf-8'))
 
     def test_hx_edit_waits_for_the_hooks(self):
