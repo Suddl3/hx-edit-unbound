@@ -5,14 +5,17 @@ import shutil
 import struct
 import subprocess
 import unittest
+from win_layout import WIN_LAYOUT
 
 ROOT = Path(__file__).resolve().parents[1] / 'src'
 
 
 @unittest.skipUnless(shutil.which('node'), 'Node is required for native JavaScript replay')
 class NativeInventoryTests(unittest.TestCase):
-    def node(self, files, code):
+    def node(self, files, code, layout=False):
         source = '\n'.join((ROOT / file).read_text(encoding='utf-8') for file in files)
+        if layout:                                   # (the view reads HX Edit's objects through L, native_win.js)
+            source = WIN_LAYOUT + source
         run = subprocess.run(['node'], input=source + '\n' + code,
                              capture_output=True, text=True, encoding='utf-8', timeout=15)
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
@@ -130,7 +133,7 @@ const pedal='d'.repeat(64);payloadMetadata[pedal]={id:identity,version:'pedal'};
 assert.equal(view.verifiedCaptureSlot(identity,undefined,'pedal'),14);assert.equal(view.verifiedCaptureSlot(identity,14),null);
 assert.equal(view.verifiedCaptureSlot(identity),10);
 present=false;assert.equal(view.verifiedCaptureSlot(identity),null);
-''')
+''', layout=True)
 
     def test_preview_clear_checks_other_blocks_and_every_snapshot(self):
         source = (ROOT / 'nam_view.js').read_text(encoding='utf-8')
@@ -522,7 +525,7 @@ audition={};assert.equal(discoverySnapshot(3),null);audition=null;
 mem.set(rows[126].n,'Changed');assert.equal(exportDiscoverySlot(request,snapshot,observe),false);
 onUI=false;assert.equal(discoverySnapshot(3),null);onUI=true;count=127;assert.equal(discoverySnapshot(3),null);
 assert.deepEqual(calls,[]);
-''')
+''', layout=True)
 
     def test_actual_commit_presents_without_another_scan_and_idle_changes_are_coalesced(self):
         view_source = (ROOT / 'nam_view.js').read_text(encoding='utf-8')
@@ -538,7 +541,7 @@ assert.deepEqual(calls,[]);
             start = view_source.index('    ' + name + '(')
             return view_source[start:view_source.index('\n    },', start) + 7]
 
-        setup = r'''
+        setup = WIN_LAYOUT + r'''
 const assert=require('node:assert/strict');let now=0,timer,hook,posts=0,snapshotReads=0,rowReads=0,flushes=0;
 const events=[],exports=[],callbacks=new Map(),memory=new Map(),profiles={};
 Date.now=()=>now;

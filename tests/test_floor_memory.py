@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from win_layout import WIN_LAYOUT
 
 from floor_memory import FloorMemory
 
@@ -148,7 +149,7 @@ plain.host({generation:0,ready:true,present:true});assert.equal(plain.needsSnaps
         view = (ROOT / 'nam_view.js').read_text(encoding='utf-8')
         methods = view[view.index('    acceptRememberedSlot(slot) {'):view.index('    invalidateVerifiedSlots(')]
         snapshot = view[view.index('  function discoverySnapshot('):view.index('  function exportDiscoverySlot(')]
-        code = r'''
+        code = WIN_LAYOUT + r'''
 const assert=require('node:assert/strict'),sent=[];
 const send=message=>sent.push(message);
 const rememberedSlots=new Map(),slotNames=new Map();let inventoryDirty=false;
@@ -381,7 +382,8 @@ assert.deepEqual(favoritesPlaying(list,[18],new Map()),[]);                     
         native = (ROOT / 'native_win.js').read_text(encoding='utf-8')         # (Windows: addresses and bytes in native_win.js)
         self.assertIn("if (native.isA(this.self, 'modelSelectController')) {", view)
         self.assertIn('modelSelectController: 0x8d948c,', native)
-        self.assertIn('owner.add(0x17c).readPointer()', view)
+        self.assertIn('L.ownerCatalog(owner)', view)
+        self.assertIn('ownerCatalog: owner => owner.add(0x17c).readPointer(),', native)
         self.assertIn('removeFavoritesOnSlots(selected || []);', view)
         self.assertIn("favoritesReady = native.guard('favoritesClear')", view)
         self.assertIn("favoritesClear: [[0x3d9f30, '558bec6aff68'],", native)

@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import unittest
 from unittest.mock import Mock, patch
+from win_layout import WIN_LAYOUT
 
 from floor_reference import require_plain_catalog, startup_profiles
 
@@ -167,7 +168,7 @@ class FloorNativePolicyTests(unittest.TestCase):
 
     def test_native_tab_order_repairs_both_visual_indexes_without_changing_page_ids(self):
         function = re.search(r'^  function orderTabs\(\).*?^  }$', NAM, re.S | re.M).group(0)
-        script = '''
+        script = WIN_LAYOUT + '''
           const libraryRoot = {};
           function tab(index, page) { return { index, page, kind:'customTab', isNull:()=>false,
             add:()=>({readS32:()=>index}) }; }
@@ -189,7 +190,7 @@ class FloorNativePolicyTests(unittest.TestCase):
     def test_permanent_slots_are_ascending_and_exclude_reserved_preview(self):
         function = re.search(r'^    freeSlots\(excluded\) \{.*?^    },$', NAM, re.S | re.M).group(0)
         function = function.strip().removesuffix(',')
-        script = '''
+        script = WIN_LAYOUT + '''
           const AUDITION_SLOT=128, profile={lastPermanentSlot:127}, occupied=new Set([1,3]);
           const irList=()=>({isNull:()=>false});
           const getIrRow=(_,index)=>({isNull:()=>false,add:()=>({readU32:()=>occupied.has(index+1)?1:0})});

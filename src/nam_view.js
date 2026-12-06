@@ -11,10 +11,9 @@ function irNameMatches(name, staged) {
   return [String(staged), plain].some(wanted => name === wanted || (name.length >= 31 && wanted.startsWith(name)));
 }
 
-// HX Edit 3.82 x86, verified by the launcher before these offsets are used.
-// Read HX Edit's in-memory edit buffer (SF variant tree) without native calls.
-// Layout from the Helix Floor library contribution (PR #4), pinned to HX Edit 3.82 x86.
-function readPresetTree(root, lenient = false) {
+// Read HX Edit's in-memory edit buffer (SF variant tree) without native calls. T: where this build keeps each part
+// (native.layout.presetTree; Windows: the Helix Floor library contribution's layout, PR #4, HX Edit 3.82 x86).
+function readPresetTree(root, lenient = false, T) {
   const limits = { nodes: 512, properties: 512, array: 2048, depth: 24, string: 8192 };
   let budget = 30000;
   const fail = reason => { throw new Error(reason); };
@@ -45,30 +44,31 @@ function readPresetTree(root, lenient = false) {
     present(p);
     spend();
     if (depth > limits.depth) fail('value-depth');
-    const tag = p.readU32(), v = p.add(8);
+    const tag = p.readU32(), v = p.add(T.value);
     if (tag === 4) return v.readS32();
     if (tag === 5) return v.readU32();
     if (tag === 8) return v.readFloat();
     if (tag === 9) return v.readU32() === 0 ? null : lenient ? {unread: 9} : fail('opaque-pointer');
     if (tag === 11) return v.readU8() === 1;
     if (tag === 10) {
-      const rep = present(v.readPointer()).add(4).readPointer();
+      const rep = present(v.readPointer()).add(T.stringRep).readPointer();
       if (rep.isNull()) return '';
-      const length = rep.add(4).readU32();
+      const length = rep.add(T.stringLength).readU32();
       if (length > limits.string) fail('string-budget');
-      return length ? present(rep.add(16).readPointer()).readUtf8String(length) : '';
+      return length ? present(rep.add(T.stringText).readPointer()).readUtf8String(length) : '';
     }
     if (tag === 12) {
       const rep = present(v.readPointer());
-      const [first, last] = bounds(rep, 16, 20, limits.array);
-      const data = rep.add(8).readPointer(), out = [];
-      for (let i = first; i < last; i++) out.push(value(present(data).add(i * 16), depth + 1));
+      const [first, last] = bounds(rep, ...T.arrayBounds, limits.array);
+      const data = rep.add(T.arrayData).readPointer(), out = [];
+      for (let i = first; i < last; i++) out.push(value(present(data).add(i * T.element), depth + 1));
       return out;
     }
     if (tag === 13) {
       const out = {};
-      tree(present(v.readPointer()).add(4).readPointer(), 40, 44,
-        node => put(out, value(node.add(8), depth + 1), value(node.add(24), depth + 1)));
+      const M = T.mapNode;
+      tree(present(v.readPointer()).add(T.mapRoot).readPointer(), M.left, M.right,
+        node => put(out, value(node.add(M.key), depth + 1), value(node.add(M.value), depth + 1)));
       return out;
     }
     // Unknown values are never silently dropped, except for the advisory preset record (lenient),
@@ -77,20 +77,22 @@ function readPresetTree(root, lenient = false) {
     fail('unsupported-variant-' + tag);
   }
   function properties(array) {
-    const [first, last] = bounds(array, 20, 24, limits.properties);
-    const data = array.add(12).readPointer(), out = {};
+    const P = T.properties;
+    const [first, last] = bounds(array, ...P.bounds, limits.properties);
+    const data = array.add(P.data).readPointer(), out = {};
     for (let i = first; i < last; i++) {
-      const pair = present(present(data).add(i * 4).readPointer());
-      put(out, value(pair), value(pair.add(16)));
+      const pair = present(present(data).add(i * P.stride).readPointer());
+      put(out, value(pair), value(pair.add(P.pairValue)));
     }
     return out;
   }
+  const R = T.root, N = R.node;
   function nodes(offset) {
     const out = {};
-    tree(root.add(offset + 4).readPointer(), 68, 72, node => put(out, value(node.add(8)), properties(node.add(24))));
+    tree(root.add(offset + R.nodeRoot).readPointer(), N.left, N.right, node => put(out, value(node.add(N.key)), properties(node.add(N.properties))));
     return out;
   }
-  return { global: properties(root.add(24)), globalNodes: nodes(68), dsp0: nodes(76), dsp1: nodes(84) };
+  return { global: properties(root.add(R.global)), globalNodes: nodes(R.nodes.globalNodes), dsp0: nodes(R.nodes.dsp0), dsp1: nodes(R.nodes.dsp1) };
 }
 
 // Every IR slot the current preset references, or a reason it cannot be known.
@@ -341,6 +343,7 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
     handleModelEvent, appendRow, getSelectedRows, selectRow, clearSelection, clearRows, refreshIrSelection,
     copyIr, pasteIr, importIr, exportIr, clearIr, clearIrSlots, rebuildModelMenu, configureTab, layoutTab,
     getAnchor, setAnchor, widgetOrigin } = native.fn;
+  const L = native.layout;
   const libraryViews = [0x70727677, 0x69727677, 0x66767677, 0x6e616d76]; // prvw, irvw, fvvw, namv
   const namListId = 0x6e6c7374; // nlst
   const buttonIds = { copy: 0x6e636f70, paste: 0x6e706173, import: 0x6e696d70,
@@ -495,17 +498,13 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
     displayRefreshing = true;
     try {
       const slider = activeModel;
-      const label = slider.add(0x7c).readPointer(), format = slider.add(0x98).readPointer();
-      if (label.isNull() || format.isNull()) return;
-      const labelText = label.add(0x7c).readPointer(), displayType = format.add(0x10).readPointer();
-      if (labelText.isNull() || displayType.isNull() || labelText.readCString() !== 'Model' ||
-          displayType.readCString() !== 'ir_select') return;
+      if (L.paramLabel(slider) !== 'Model' || L.paramDisplayType(slider) !== 'ir_select') return;
       const slot = getValue(slider) + 1, list = irList();
       if (!Number.isInteger(slot) || slot < 1 || slot > 128 || list.isNull()) return;
       const row = getIrRow(list, slot - 1);
-      if (row.isNull() || !row.add(0x10c).readU32()) return;
-      const physicalName = row.readCString(), title = profileLabel(slot);
-      const menu = slider.add(0x144).readPointer();
+      if (row.isNull() || !L.rowUsed(row)) return;
+      const physicalName = L.rowText(row), title = profileLabel(slot);
+      const menu = L.modelMenu(slider);
       if (menu.isNull()) return;
       const original = native.menuText(menu), previous = lastModelAlias;
       if (original === null) return;
@@ -542,8 +541,8 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
     if (!inventoryDirty || inventoryFlushing || Date.now() < inventoryRetryAt || !libraryReady() || irController.isNull() ||
         discoveryLocked || exportPending || workflowBusy || audition ||
         !namImportController.isNull() || toneImport) return;
-    const list = irList(), manager = irController.add(0x270).readPointer();
-    if (list.isNull() || manager.isNull() || manager.add(0x40).readU8() !== 0) {
+    const list = irList(), manager = L.irManager(irController);
+    if (list.isNull() || manager.isNull() || L.managerBusy(manager)) {
       // Preserve the dirty commit while native storage is unavailable/busy.
       // Only the UI wake reads these pointers; timer-side retries are bounded.
       inventoryRetryAt = Date.now() + 1000;
@@ -560,7 +559,7 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
         }
         if (!list.isNull()) for (const [slot] of slotLedger.displayEntries()) {
           const row = getIrRow(list, slot - 1);
-          if (!row.isNull() && row.add(0x10c).readU32()) profiles[slot] = row.readUtf8String();
+          if (!row.isNull() && L.rowUsed(row)) profiles[slot] = L.rowName(row);
         }
       }
       renderProfiles();
@@ -591,11 +590,11 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
         audition && 'audition', !namImportController.isNull() && 'import', toneImport && 'tone-import'].filter(Boolean).join(','));
     }
     flushInventoryPresentation();
-    const list = irList(), manager = irController.add(0x270).readPointer();
+    const list = irList(), manager = L.irManager(irController);
     if (list.isNull() || manager.isNull()) return gate('no-ir-list');
     if (discoveryCount(list) !== 128) return gate('ir-list-rows-' + discoveryCount(list));
-    if (manager.add(0x40).readU8() !== 0) return gate('ir-manager-busy');
-    const device = manager.add(0x44).readU32();
+    if (L.managerBusy(manager)) return gate('ir-manager-busy');
+    const device = L.managerDevice(manager);
     if (device !== 0x210001) return gate('device-' + device.toString(16));
     gate('');
     const occupied = [], names = [];
@@ -603,10 +602,10 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
     for (let i = 0; i < 127; i++) {
       const row = getIrRow(list, i);
       if (row.isNull()) return null;
-      if (!row.add(0x10c).readU32()) { slotNames.delete(i + 1); continue; }
-      if (row.add(0x114).readU32() & 0x10) { excluded++; continue; }
-      occupied.push(i + 1); names.push([i + 1, row.readCString(256)]);
-      try { slotNames.set(i + 1, row.readUtf8String()); } catch (_) { slotNames.delete(i + 1); }
+      if (!L.rowUsed(row)) { slotNames.delete(i + 1); continue; }
+      if (L.rowExcluded(row)) { excluded++; continue; }
+      occupied.push(i + 1); names.push([i + 1, L.rowSignature(row)]);
+      try { slotNames.set(i + 1, L.rowName(row)); } catch (_) { slotNames.delete(i + 1); }
     }
     return { device, revision, identity: irController + ':' + manager, slots: occupied,
       excluded, signature: JSON.stringify(names), slotSignatures: names, busy: false };
@@ -632,7 +631,7 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
     const call = native.exportArguments(request.slot, request.path);
     try {
       const {indices, paths} = call;
-      const manager = irController.add(0x270).readPointer();
+      const manager = L.irManager(irController);
       return observeSubmission(request, manager, [indices, paths],
         () => discoverySubmit(manager, indices, paths, 0)) === true;
     } finally { call.release(); }
@@ -646,7 +645,7 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
     const favorites = getRadioButton(radio, 2);
     const nam = getRadioButton(radio, 3);
     if ([favorites, nam].some(tab => !native.isA(tab, 'customTab'))) return;
-    if (nam.add(0x218).readS32() === 2 && favorites.add(0x218).readS32() === 3) return;
+    if (L.tabIndex(nam) === 2 && L.tabIndex(favorites) === 3) return;
     for (const [tab, index] of [[favorites, 3], [nam, 2]]) {
       configureTab(tab, 1, index);
       layoutTab(tab);
@@ -680,9 +679,8 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
   function canonical(widget) {
     // Some widgets hand their geometry to a proxy widget.
     for (let depth = 0; depth < 8 && !widget.isNull(); depth++) {
-      const geometry = widget.add(0x54).readPointer();
-      if (geometry.isNull()) return NULL;
-      const proxy = geometry.add(0xb4).readPointer();
+      if (!L.widgetHasData(widget)) return NULL;
+      const proxy = L.widgetProxy(widget);
       if (proxy.isNull()) return widget;
       widget = proxy;
     }
@@ -690,10 +688,7 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
   }
 
   function box(widget) {
-    const geometry = widget.add(0x54).readPointer();
-    const x = geometry.add(4).readS32();
-    const y = geometry.add(8).readS32();
-    return { x, y, w: geometry.add(0xc).readS32() - x, h: geometry.add(0x10).readS32() - y };
+    return L.widgetBox(widget);
   }
 
   function sidebar() {
@@ -786,8 +781,7 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
         stripGdi = {getDC: winApi('GetDC', 'pointer', ['pointer']), releaseDC: winApi('ReleaseDC', 'int', ['pointer', 'pointer']),
                     getPixel: new NativeFunction(g.getExportByName('GetPixel'), 'uint32', ['pointer', 'int', 'int'], 'stdcall')};
       }
-      const geometry = strip.add(0x54).readPointer();
-      const w = geometry.add(12).readS32() - geometry.add(4).readS32(), h = geometry.add(16).readS32() - geometry.add(8).readS32();
+      const {w, h} = L.widgetBox(strip);
       if (w < 40 || h < 6) return {painted: null, rgb: null};
       widgetOrigin(strip, stripPoint);
       const x = stripPoint.readS32(), y = stripPoint.add(4).readS32() + h - 3;
@@ -868,7 +862,7 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
     // After HX Edit handled the press: the row it selected.
     const list = irList();
     if (list.isNull() || !getSelectedRows(list, selectedRow, 1)) return;
-    const slot = selectedRow.readPointer().add(0x100).readS32() + 1;
+    const slot = L.rowSlot(selectedRow.readPointer());
     irPick = Object.hasOwn(profiles, slot) && slot >= 1 && slot < AUDITION_SLOT ? {slot, at: Date.now()} : null;
   }
 
@@ -903,7 +897,7 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
       let total = 0;
       if (!list.isNull()) for (let slot = 1; slot < AUDITION_SLOT; slot++) {
         const row = getIrRow(list, slot - 1);
-        if (!row.isNull() && row.add(0x10c).readU32()) total++;
+        if (!row.isNull() && L.rowUsed(row)) total++;
       }
       discoveryTotal = total;
     }
@@ -1021,26 +1015,24 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
 
   function selectedSlot() {
     if (namList.isNull() || !getSelectedRows(namList, selectedRow, 1)) return 0;
-    return selectedRow.readPointer().add(0x100).readS32() + 1;
+    return L.rowSlot(selectedRow.readPointer());
   }
 
   function irList() {
-    return irController.isNull() ? NULL : irController.add(0x3c).readPointer();
+    return irController.isNull() ? NULL : L.irList(irController);
   }
 
   function hasProfile(list, slot) {
     if (list.isNull() || !Object.hasOwn(profiles, slot)) return false;
     if (profile.nativeDiscovery && slotLedger && !slotLedger.contentFor(slot) && !slotLedger.importCurrent(slot)) return false;
     const row = getIrRow(list, slot - 1);
-    return !row.isNull() && !!row.add(0x10c).readU32() && row.readUtf8String() === profiles[slot];
+    return !row.isNull() && L.rowUsed(row) && L.rowName(row) === profiles[slot];
   }
 
   function copiedSlot(list) {
-    const start = irController.add(0x58).readU32();
-    const end = irController.add(0x5c).readU32();
-    const clipboard = irController.add(0x50).readPointer();
-    if (end - start !== 1 || clipboard.isNull()) return 0;
-    const slot = clipboard.add(start * 4).readU32() + 1;
+    const copied = L.clipboardSlots(irController);
+    if (!copied || copied.length !== 1) return 0;
+    const slot = copied[0];
     return hasProfile(list, slot) ? slot : 0;
   }
 
@@ -1077,7 +1069,7 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
         const source = copiedSlot(list);
         if (!source) return;
         pending.set(target + 1, profiles[source]);
-        pasteIr(irController, irController.add(0x48), target);
+        pasteIr(irController, L.clipboard(irController), target);
       }
     } else {
       const slot = selectedSlot();
@@ -1117,8 +1109,8 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
     for (const slot of new Set([...slots, ...pending.keys()])) {
       const row = getIrRow(list, slot - 1);
       if (row.isNull()) continue;
-      const name = row.readUtf8String();
-      if (!row.add(0x10c).readU32()) {
+      const name = L.rowName(row);
+      if (!L.rowUsed(row)) {
         if (slotLedger?.forget(slot)) emitInventory();
         if (Object.hasOwn(profiles, slot)) {
           delete profiles[slot];
@@ -1157,13 +1149,13 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
     // The NAM capture slot a painted row shows, or 0.
     if (!irDots || irMarkSlots.size === 0 || list.isNull() || !list.equals(irList()) || index < 0) return 0;
     const row = getIrRow(list, index);
-    if (row.isNull() || !row.add(0x10c).readU32()) return 0;
-    const slot = row.add(0x100).readS32() + 1;
+    if (row.isNull() || !L.rowUsed(row)) return 0;
+    const slot = L.rowSlot(row);
     return irMarkSlots.has(slot) ? slot : 0;
   }
   function colourOrder(list) {
     // selected_text_color is 0xFFFFA6E6 in librarian.xml: its first byte says how colours are stored.
-    if (!irColourOrder) irColourOrder = list.add(0x98).readU8() === 0xe6 ? [2, 1, 0] : [0, 1, 2];
+    if (!irColourOrder) irColourOrder = L.listColourOrder(list);
     return irColourOrder;
   }
   function writeMarkColour(out, list) {
@@ -1213,7 +1205,7 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
     const slider = activeModel;
     const value = slot - 1;
     if (value === getValue(slider)) return true;
-    const popup = slider.add(0x144).readPointer();
+    const popup = L.modelMenu(slider);
     if (popup.isNull()) return false;
     // The native popup stores the slot before handing its change to Model. The Model lock
     // applies to the on-screen control only: this deliberate change always passes.
@@ -1250,8 +1242,7 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
     try {
       if (!hasActiveModel()) return false;
       let opened = false;
-      for (const offset of MODEL_VALUE_CHILDREN) {
-        const child = activeModel.add(offset).readPointer();
+      for (const child of L.modelValueChildren(activeModel)) {
         if (!child.isNull() && modelLockDisabled.has(child.toString())) { setEnabled(child, 1, 0); opened = true; }
       }
       if (opened) { rightClickOpen = true; rightClickUntil = Date.now() + 10000; }
@@ -1260,7 +1251,6 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
   }
   const modelLockDisabled = new Set();      // value children this code disabled (only these are re-enabled)
   const MODEL_VALUE_EVENTS = [0x21617663, 0x21766362, 0x21766365];   // cva! / bcv! / ecv!
-  const MODEL_VALUE_CHILDREN = [0x13c, 0x140, 0x144];                // sldr, edit, menu
   const LOCK_BUTTONS = {locked: 0x6e6c6b64, unlocked: 0x6e756c6b};   // nlkd, nulk
   function modelLockTrace(stage, extra = {}) {
     if (modelLockReports-- > 0) send({type: 'toneTrace', reason: 'model-lock', stage, ...extra});
@@ -1282,10 +1272,9 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
       const view = activeModel, state = modelLockState();
       if (state === null) return;
       const locked = state === 'locked' && !rightClickOpen;
-      for (const offset of MODEL_VALUE_CHILDREN) {
-        const child = view.add(offset).readPointer();
+      for (const child of L.modelValueChildren(view)) {      // sldr, edit, menu
         if (child.isNull()) continue;
-        const key = child.toString(), enabled = child.add(0x54).readPointer().add(0x55).readU8() !== 0;
+        const key = child.toString(), enabled = L.widgetEnabledFlag(child).readU8() !== 0;
         if (locked && enabled) { setEnabled(child, 0, 1); modelLockDisabled.add(key); }
         else if (!locked && !enabled && modelLockDisabled.has(key)) { setEnabled(child, 1, 1); modelLockDisabled.delete(key); }
         else if (!locked) modelLockDisabled.delete(key);
@@ -1348,7 +1337,7 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
       if (!modelLockQuery || modelLockOwn || activeModel.isNull() || !this.self.equals(activeModel)) return;
       if (modelLockState() !== 'locked') return;
       // It starts by testing the row's enabled flag: report it disabled for this call only.
-      const flag = activeModel.add(0x54).readPointer().add(0x55);
+      const flag = L.widgetEnabledFlag(activeModel);
       this.flag = flag; this.value = flag.readU8();
       flag.writeU8(0);
     },
@@ -1361,7 +1350,7 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
       const event = args[0].toUInt32();
       if (!MODEL_VALUE_EVENTS.includes(event)) return;
       const view = this.self, sender = args[1];
-      if (![0x13c, 0x140, 0x144].some(offset => view.add(offset).readPointer().equals(sender))) return;
+      if (!L.modelValueChildren(view).some(child => child.equals(sender))) return;
       if (modelLockState() !== 'locked') return;
       args[0] = ptr(0x21707663);   // pva!: what the child sends when set by the program; the view ignores it
       this.revert = sender;
@@ -1394,7 +1383,7 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
 
   native.attach('libraryDestroyed', {
     onEnter() {
-      if (!this.self.add(0x5c).readPointer().equals(irController)) return;
+      if (!L.libraryIrController(this.self).equals(irController)) return;
       if (irController.equals(namImportController)) namImportController = NULL;
       irController = NULL;
       libraryRoot = NULL;
@@ -1409,7 +1398,7 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
       args[0] = ptr(0x696c7374); // ilst
     },
     onLeave(result) {
-      if (this.nam && !result.isNull()) result.add(0x54).readPointer().writeU32(namListId);
+      if (this.nam && !result.isNull()) L.setWidgetId(result, namListId);
     },
   });
 
@@ -1468,10 +1457,10 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
   native.attach('radioBind', {
     onEnter() {
       if (!native.is(this.returnAddress, 'libraryConstructorBind')) return;
-      const radio = this.self.add(0x50).readPointer();
+      const radio = L.bindingRadio(this.self);
       if (radio.isNull()) return;
       if (getRadioButton(radio, 3).isNull()) return;
-      const maximum = radio.add(0x54).readPointer().add(0x24);
+      const maximum = L.radioMaximum(radio);
       if (maximum.readS32() !== 3) return;
       this.maximum = maximum;
       maximum.writeS32(2);
@@ -1484,8 +1473,8 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
   native.attach('showLibraryTab', {
     onEnter(args) {
       libraryUiThread = Process.getCurrentThreadId();
-      this.library = this.self.add(0x10).readPointer();
-      irController = this.self.add(0x5c).readPointer();
+      this.library = L.libraryWidget(this.self);
+      irController = L.libraryIrController(this.self);
       // The stock constructor replaces XML button IDs with generated IDs.
       // Native IR transactions request the IR tab to display their progress.
       // Keep the NAM tab when that request comes from the transfer dispatcher.
@@ -1515,7 +1504,7 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
         namPanel = findWidget(this.library, libraryViews[3], 1);
         buttons = Object.fromEntries(Object.entries(buttonIds)
           .map(([action, id]) => [action, findWidget(namPanel, id, 1)]));
-        namList.add(0x1bc).writeS32(1); // single selection
+        L.setSingleSelection(namList);
         renderProfiles();
       }
       refreshProfiles(irController);
@@ -1529,16 +1518,10 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
   native.attach('modelMenuBuild', {
     onEnter() {
       const slider = this.self;
-      const label = slider.add(0x7c).readPointer();
-      const format = slider.add(0x98).readPointer();
-      if (label.isNull() || format.isNull()) return;
-      const labelText = label.add(0x7c).readPointer();
-      const displayType = format.add(0x10).readPointer();
-      if (labelText.isNull() || displayType.isNull() || labelText.readCString() !== 'Model'
-          || displayType.readCString() !== 'ir_select') return;
+      if (L.paramLabel(slider) !== 'Model' || L.paramDisplayType(slider) !== 'ir_select') return;
       this.model = slider;
       this.previous = constructing.get(this.threadId);
-      constructing.set(this.threadId, { slider, menu: slider.add(0x144).readPointer(), count: 0 });
+      constructing.set(this.threadId, { slider, menu: L.modelMenu(slider), count: 0 });
     },
     onLeave() {
       if (!this.model) return;
@@ -1591,13 +1574,12 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
 
   native.attach('editorNotification', {
     onEnter(args) {
-      const editor = this.self.add(0x34).readPointer();
+      const editor = L.notificationEditor(this.self);
       if (native.isA(editor, 'editBufferEditor')) presetEditor = editor;
       presetRevision++;
       presetNotifying++;
       try {
-        const data = args[0].add(4).readPointer();
-        const event = data.isNull() ? '' : data.add(0x10).readPointer().readUtf8String();
+        const event = L.notificationName(args[0]);
         if (presetUsageEvent.test(event)) schedulePresetUsage();
         if (event === 'EditBuffer_PresetSavedToDevice') {     // (version slots: what it saved, read once it settles)
           roundSavedAt = Date.now();
@@ -1628,13 +1610,10 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
       native.tryLock(object, held);
     }
     try {
-      lock(editor.add(0x134));
-      const engine = editor.add(0x124).readPointer();
-      lock(engine.add(0x18));
-      const root = engine.add(0x30);
-      if (root.add(4).readU32() !== 6) return { reason: 'unsupported-preset' };
+      const root = L.presetRoot(editor, lock);
+      if (!root) return { reason: 'unsupported-preset' };
       const revision = presetRevision;
-      const first = readPresetTree(root, lenient), second = readPresetTree(root, lenient);
+      const first = readPresetTree(root, lenient, L.presetTree), second = readPresetTree(root, lenient, L.presetTree);
       if (JSON.stringify(first) !== JSON.stringify(second) || revision !== presetRevision) {
         return { reason: 'preset-changing' };
       }
@@ -1724,8 +1703,7 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
   function currentPresetHeader() {
     const editor = presetEditor;
     if (!native.isA(editor, 'editBufferEditor')) return null;
-    const holder = editor.add(0x140).readPointer();
-    const data = holder.isNull() ? NULL : holder.add(0x3c).readPointer();
+    const data = L.presetHeader(editor);
     if (data.isNull()) return null;
     const bytes = new Uint8Array(data.readByteArray(128));
     const header = unpackPresetHeader(bytes);
@@ -1913,48 +1891,25 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
     if (favoritesReady === null) favoritesReady = native.guard('favoritesClear');
     return favoritesReady;
   }
-  function l6String(object) {
-    const rep = object.add(4).readPointer();
-    if (rep.isNull()) return '';
-    const length = rep.add(4).readU32();
-    return length > 0 && length < 256 ? rep.add(0x10).readPointer().readUtf8String(length) : '';
-  }
   function favoritesList() {
     // [{id, name, model}] in HX Edit's order, or null when the list cannot be read as expected.
     // The catalog is a field of the model selector's owner (+0x17c, Floor, Nov 14); the
     // lookup hook only sees it once a block has been looked up since launch.
-    const owner = favoriteController.isNull() ? NULL : favoriteController.add(0xc).readPointer();
-    const catalog = owner.isNull() || owner.add(0x17c).readPointer().isNull() ? favoriteCatalog : owner.add(0x17c).readPointer();
+    const owner = favoriteController.isNull() ? NULL : L.favoriteOwner(favoriteController);
+    const catalog = owner.isNull() || L.ownerCatalog(owner).isNull() ? favoriteCatalog : L.ownerCatalog(owner);
     if (catalog.isNull()) return null;
-    const data = catalog.add(0x38).readPointer(), first = catalog.add(0x40).readU32(), end = catalog.add(0x44).readU32();
-    if (end < first || end - first > 512 || (data.isNull() && end > first)) return null;
+    const favorites = L.catalogFavorites(catalog);
+    if (!favorites) return null;
     const list = [];
-    for (let i = first; i < end; i++) {
-      const favorite = data.add(4 * i).readPointer();
+    for (const favorite of favorites) {
       if (!native.isA(favorite, 'favorite')) return null;
-      const model = favorite.add(0x10).readPointer();
-      list.push({id: favorite.add(4).readU32(), name: l6String(favorite.add(8)), model: model.isNull() ? '' : l6String(model.add(0x24)), object: favorite});
+      list.push({...L.favoriteEntry(favorite), object: favorite});
     }
     return list;
   }
   function notificationIndex(dictionary) {
-    // The "index" field of a notification's dictionary (variant tag 13: map nodes, key at +8,
-    // value at +24, children at +40/+44), as native_export_observer reads IR notifications.
-    if (dictionary.isNull() || dictionary.readU32() !== 13) return null;
-    const rep = dictionary.add(8).readPointer();
-    if (rep.isNull()) return null;
-    const pending = [rep.add(4).readPointer()];
-    for (let seen = 0; pending.length && seen < 64; seen++) {
-      const node = pending.pop();
-      if (node.isNull()) continue;
-      const key = node.add(8);
-      if (key.readU32() === 10 && l6String(key.add(8).readPointer()) === 'index') {
-        const value = node.add(24), tag = value.readU32();
-        return tag === 4 || tag === 5 ? value.add(8).readS32() : null;
-      }
-      pending.push(node.add(40).readPointer(), node.add(44).readPointer());
-    }
-    return null;
+    // The "index" field of a notification's dictionary, as native_export_observer reads IR notifications.
+    return L.dictionaryIndex(dictionary);
   }
   function rememberFavorite(name, slot) {
     if (favoriteSlots.get(name) === slot) return;
@@ -2039,7 +1994,7 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
       if (!slots.length || !favoritesGuarded() || favoriteController.isNull()) return 0;
       const doomed = favoritesOnSlots(slots);
       if (!doomed.length) return 0;
-      const owner = favoriteController.add(0xc).readPointer();
+      const owner = L.favoriteOwner(favoriteController);
       if (owner.isNull()) return 0;
       native.removeFavorites(owner, doomed.map(favorite => favorite.id));
       for (const favorite of doomed) rememberFavorite(favorite.name, null);
@@ -2155,10 +2110,9 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
     statusStrip(dark) {
       let widget = this.chainPanel(), main = NULL;
       for (let depth = 0; depth < 14 && widget && !widget.isNull(); depth++) {
-        const geometry = widget.add(0x54).readPointer();
-        if (geometry.isNull()) break;
-        if (geometry.readU32() === 0x6d61696e) { main = widget; break; }       // "main"
-        widget = geometry.add(0x14).readPointer();
+        if (!L.widgetHasData(widget)) break;
+        if (L.widgetId(widget) === 0x6d61696e) { main = widget; break; }       // "main"
+        widget = L.widgetParent(widget);
       }
       const strip = main.isNull() ? NULL : canonical(findWidget(main, 0x73746277, 1));   // "stbw"
       // (not built yet, or not reached from the chain yet: looked for again later; live 2026-11-25 21:50:28 the one
@@ -2285,9 +2239,9 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
         if (Object.hasOwn(profiles, slot) || captureSlots.has(slot)) continue;
         const row = getIrRow(list, slot - 1);
         if (row.isNull()) break;
-        if (!row.add(0x10c).readU32()) continue;
+        if (!L.rowUsed(row)) continue;
         let name = '';
-        try { name = row.readUtf8String() || ''; } catch (_) { name = ''; }
+        try { name = L.rowName(row) || ''; } catch (_) { name = ''; }
         result.push({slot, name: name.slice(0, 64) || 'IR ' + slot});
       }
       return result;
@@ -2305,9 +2259,9 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
         if (listed.has(slot) || !(Object.hasOwn(profiles, slot) || ledger.has(slot))) continue;
         const row = getIrRow(list, slot - 1);
         if (row.isNull()) break;
-        if (!row.add(0x10c).readU32()) continue;
+        if (!L.rowUsed(row)) continue;
         let name = '';
-        try { name = row.readUtf8String() || ''; } catch (_) { name = ''; }
+        try { name = L.rowName(row) || ''; } catch (_) { name = ''; }
         const known = payloadMetadata[ledger.get(slot)];
         result.push({slot, name: String((known && known.name) || profiles[slot] || name || 'Capture').slice(0, 64)});
       }
@@ -2479,7 +2433,7 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
         if ((payloadMetadata[contentId].version || undefined) !== (version || undefined)) continue;
         // Current accepted epoch + the native occupied row, never display history.
         const row = getIrRow(list, slot - 1);
-        if (row.isNull() || !row.add(0x10c).readU32()) continue;
+        if (row.isNull() || !L.rowUsed(row)) continue;
         if (slotLedger.isRecalled(slot)) { recalled.push(slot); continue; }
         return slot;
       }
@@ -2514,7 +2468,7 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
       const list = irList();
       if (list.isNull()) return null;
       const row = getIrRow(list, slot - 1);
-      if (row.isNull() || !row.add(0x10c).readU32()) return null;
+      if (row.isNull() || !L.rowUsed(row)) return null;
       const content = slotLedger.contentFor(slot), shown = new Map(slotLedger.displayEntries()).get(slot);
       const capture = payloadMetadata[content || shown];
       if (!capture || typeof capture.id !== 'string') return null;
@@ -2577,7 +2531,7 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
       for (let index = 0; index < count; index++) {
         const row = getIrRow(list, index);
         if (row.isNull()) return 'no-row-' + index;
-        try { names.push(row.readUtf8String()); } catch (_) { names.push(row.readCString(64)); }
+        try { names.push(L.rowName(row)); } catch (_) { names.push(L.rowSignature(row, 64)); }
       }
       return names;
     },
@@ -2609,7 +2563,7 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
       for (let slot = 1; slot <= (profile.lastPermanentSlot || AUDITION_SLOT); slot++) {
         if (slot === excluded) continue;
         const row = getIrRow(list, slot - 1);
-        if (!row.isNull() && !row.add(0x10c).readU32()) free.push(slot);
+        if (!row.isNull() && !L.rowUsed(row)) free.push(slot);
       }
       return free;
     },
@@ -2635,8 +2589,8 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
       const list = irList();
       if (list.isNull()) return '';
       const row = getIrRow(list, transfer.slot - 1);
-      if (row.isNull() || !row.add(0x10c).readU32()) return '';
-      const name = row.readUtf8String();
+      if (row.isNull() || !L.rowUsed(row)) return '';
+      const name = L.rowName(row);
       return irNameMatches(name, transfer.name) ? name : '';
     },
     importEvidence(transfer) {
@@ -2644,8 +2598,8 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
       const list = irList();
       const row = list.isNull() ? null : getIrRow(list, transfer.slot - 1);
       return {expected: transfer.name || null, sameController: transfer.controller.equals(irController),
-              filled: !!(row && !row.isNull() && row.add(0x10c).readU32()),
-              row: row && !row.isNull() ? row.readUtf8String() : null};
+              filled: !!(row && !row.isNull() && L.rowUsed(row)),
+              row: row && !row.isNull() ? L.rowName(row) : null};
     },
     registerProfile(transfer) {
       const name = this.previewName(transfer);
@@ -2691,7 +2645,7 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
     slotName(slot) {
       const list = irList();
       const row = list.isNull() || !slot ? NULL : getIrRow(list, slot - 1);
-      return row.isNull() || !row.add(0x10c).readU32() ? '' : row.readUtf8String();
+      return row.isNull() || !L.rowUsed(row) ? '' : L.rowName(row);
     },
     slotEmpty(slot) {
       return this.previewSlotEmpty({ controller: irController, slot });
@@ -2708,13 +2662,13 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
       if (list.isNull()) return used;
       for (let slot = 1; slot <= AUDITION_SLOT; slot++) {
         const row = getIrRow(list, slot - 1);
-        if (!row.isNull() && row.add(0x10c).readU32()) used.push([slot, row.readUtf8String(), presetsUsing([slot], false)]);
+        if (!row.isNull() && L.rowUsed(row)) used.push([slot, L.rowName(row), presetsUsing([slot], false)]);
       }
       return used;
     },
     clearSlot(slot) {
       // Our own audition (after Undo restored the block), or a slot the user chose to replace with one.
-      const librarian = irController.isNull() ? NULL : irController.add(0x270).readPointer();
+      const librarian = irController.isNull() ? NULL : L.irManager(irController);
       if (librarian.isNull()) return false;
       // Same single-slot array passed by the stock Clear confirmation handler.
       const slots = native.slotArray([slot]);
@@ -2733,7 +2687,7 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
       // The Workbench has asked the player first. {cleared: slots} or {refused: 'bad' | 'not-ready' | 'unknown' | 'used'}.
       if (!Array.isArray(slots) || !slots.length || slots.length > AUDITION_SLOT || new Set(slots).size !== slots.length ||
           !slots.every(slot => Number.isInteger(slot) && slot >= 1 && slot <= AUDITION_SLOT)) return {refused: 'bad'};
-      const librarian = irController.isNull() ? NULL : irController.add(0x270).readPointer();
+      const librarian = irController.isNull() ? NULL : L.irManager(irController);
       if (librarian.isNull()) return {refused: 'not-ready'};
       // (live check 2026-11-24 10:43: the strict reader refuses whole preset shapes it does not know,
       // "unsupported-global-node", so nothing could be cleared. The lenient one reads the blocks' IR slots and
@@ -2753,7 +2707,7 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
       const list = irList();
       if (list.isNull()) return false;
       const row = getIrRow(list, transfer.slot - 1);
-      return !row.isNull() && !row.add(0x10c).readU32();
+      return !row.isNull() && !L.rowUsed(row);
     },
     trackImport(first, count, imported) {
       slotsChanged(Array.from({length: count}, (_, index) => first + index));

@@ -118,9 +118,12 @@ function createNamViewNativeWin() {
   const waitForObject = new NativeFunction(kernel32.getExportByName('WaitForSingleObject'), 'uint32', ['pointer', 'uint32'], 'stdcall');
   const releaseMutex = new NativeFunction(kernel32.getExportByName('ReleaseMutex'), 'int', ['pointer'], 'stdcall');
 
+  const layout = createNamViewLayoutWin();
+
   return {
     platform: 'windows',
     fn,
+    layout,
     attach(name, callbacks) {
       const [rva, self] = site(name);
       const handlers = {
@@ -223,4 +226,129 @@ function createNamViewNativeWin() {
     return {get: new NativeFunction(getter, 'pointer', ['pointer'], 'thiscall'),
             set: new NativeFunction(setter, 'void', ['pointer', 'pointer', 'int'], 'thiscall')};
   }
+}
+
+// Where HX Edit for Windows keeps what the library view reads in its objects (32-bit layouts of this build). Pure
+// pointer arithmetic on whatever pointers it is given: the Node replays run the view against these exact offsets.
+function createNamViewLayoutWin() {
+  const string = object => {                      // L6String: rep at +4 {length +4, text +0x10}
+    const rep = object.add(4).readPointer();
+    if (rep.isNull()) return '';
+    const length = rep.add(4).readU32();
+    return length > 0 && length < 256 ? rep.add(0x10).readPointer().readUtf8String(length) : '';
+  };
+  const widgetData = widget => widget.add(0x54).readPointer();
+  return {
+    // IR list rows (HXIRListItem): the name first, the zero-based slot, whether it holds an IR, flags
+    rowUsed: row => row.add(0x10c).readU32() !== 0,
+    rowSlot: row => row.add(0x100).readS32() + 1,
+    rowExcluded: row => (row.add(0x114).readU32() & 0x10) !== 0,
+    rowName: row => row.readUtf8String(),
+    rowText: row => row.readCString(),
+    rowSignature: (row, length = 256) => row.readCString(length),
+    // HXIRViewController: its list, the librarian (IR manager), the clipboard of copied rows
+    irList: controller => controller.add(0x3c).readPointer(),
+    irManager: controller => controller.add(0x270).readPointer(),
+    clipboard: controller => controller.add(0x48),
+    clipboardSlots(controller) {
+      const start = controller.add(0x58).readU32(), end = controller.add(0x5c).readU32();
+      const data = controller.add(0x50).readPointer();
+      if (data.isNull() || end < start || end - start > 128) return null;
+      return Array.from({length: end - start}, (_, i) => data.add((start + i) * 4).readU32() + 1);
+    },
+    managerBusy: manager => manager.add(0x40).readU8() !== 0,
+    managerDevice: manager => manager.add(0x44).readU32(),
+    // The library view (showLibraryTab's and libraryDestroyed's self) and the radio binding
+    libraryWidget: view => view.add(0x10).readPointer(),
+    libraryIrController: view => view.add(0x5c).readPointer(),
+    bindingRadio: binding => binding.add(0x50).readPointer(),
+    radioMaximum: radio => widgetData(radio).add(0x24),          // (an int the caller reads and writes)
+    tabIndex: tab => tab.add(0x218).readS32(),
+    // Widgets: their data block holds the id, the rectangle, the parent, a geometry proxy and the enabled flag
+    widgetHasData: widget => !widgetData(widget).isNull(),
+    widgetId: widget => widgetData(widget).readU32(),
+    setWidgetId: (widget, id) => widgetData(widget).writeU32(id),
+    widgetParent: widget => widgetData(widget).add(0x14).readPointer(),
+    widgetProxy: widget => widgetData(widget).add(0xb4).readPointer(),
+    widgetBox(widget) {
+      const geometry = widgetData(widget);
+      const x = geometry.add(4).readS32(), y = geometry.add(8).readS32();
+      return { x, y, w: geometry.add(0xc).readS32() - x, h: geometry.add(0x10).readS32() - y };
+    },
+    widgetEnabledFlag: widget => widgetData(widget).add(0x55),  // (a byte the caller reads and writes)
+    setSingleSelection: list => list.add(0x1bc).writeS32(1),
+    // colours are stored R,G,B or B,G,R: the list's selected_text_color (0xFFFFA6E6) says which
+    listColourOrder: list => list.add(0x98).readU8() === 0xe6 ? [2, 1, 0] : [0, 1, 2],
+    // HXSliderParamView: its label's text, its format's display type, its value children (slider, edit box, menu)
+    paramLabel(slider) {
+      const label = slider.add(0x7c).readPointer();
+      if (label.isNull()) return null;
+      const text = label.add(0x7c).readPointer();
+      return text.isNull() ? null : text.readCString();
+    },
+    paramDisplayType(slider) {
+      const format = slider.add(0x98).readPointer();
+      if (format.isNull()) return null;
+      const type = format.add(0x10).readPointer();
+      return type.isNull() ? null : type.readCString();
+    },
+    modelMenu: slider => slider.add(0x144).readPointer(),
+    modelValueChildren: slider => [0x13c, 0x140, 0x144].map(offset => slider.add(offset).readPointer()),
+    // Edit-buffer notifications (editorNotification): the editor, the notification's name
+    notificationEditor: view => view.add(0x34).readPointer(),
+    notificationName(notification) {
+      const data = notification.add(4).readPointer();
+      return data.isNull() ? '' : data.add(0x10).readPointer().readUtf8String();
+    },
+    // The edit buffer: locked (edit buffer, then engine) before its variant tree is read
+    presetRoot(editor, lock) {
+      lock(editor.add(0x134));
+      const engine = editor.add(0x124).readPointer();
+      lock(engine.add(0x18));
+      const root = engine.add(0x30);
+      return root.add(4).readU32() === 6 ? root : null;
+    },
+    presetHeader(editor) {
+      const holder = editor.add(0x140).readPointer();
+      return holder.isNull() ? holder : holder.add(0x3c).readPointer();      // (a null holder: null data)
+    },
+    // The variant tree (Helix Floor library contribution, PR #4): offsets readPresetTree walks
+    presetTree: {value: 8, stringRep: 4, stringLength: 4, stringText: 16, arrayData: 8, arrayBounds: [16, 20],
+      element: 16, mapRoot: 4, mapNode: {key: 8, value: 24, left: 40, right: 44},
+      properties: {data: 12, bounds: [20, 24], pairValue: 16, stride: 4},
+      root: {global: 24, nodes: {globalNodes: 68, dsp0: 76, dsp1: 84}, nodeRoot: 4,
+        node: {key: 8, properties: 24, left: 68, right: 72}}},
+    string,
+    // HX Edit favorites: the selector's owner, its model catalog, the catalog's favorites (FavoriteObj)
+    favoriteOwner: controller => controller.add(0xc).readPointer(),
+    ownerCatalog: owner => owner.add(0x17c).readPointer(),
+    catalogFavorites(catalog) {
+      const data = catalog.add(0x38).readPointer(), first = catalog.add(0x40).readU32(), end = catalog.add(0x44).readU32();
+      if (end < first || end - first > 512 || (data.isNull() && end > first)) return null;
+      return Array.from({length: end - first}, (_, i) => data.add(4 * (first + i)).readPointer());
+    },
+    favoriteEntry(favorite) {
+      const model = favorite.add(0x10).readPointer();
+      return {id: favorite.add(4).readU32(), name: string(favorite.add(8)), model: model.isNull() ? '' : string(model.add(0x24))};
+    },
+    // The "index" field of a notification's dictionary (variant tag 13: map nodes, key at +8, value at +24, children
+    // at +40/+44), as native_export_observer reads IR notifications; null when absent.
+    dictionaryIndex(dictionary) {
+      if (dictionary.isNull() || dictionary.readU32() !== 13) return null;
+      const rep = dictionary.add(8).readPointer();
+      if (rep.isNull()) return null;
+      const pending = [rep.add(4).readPointer()];
+      for (let seen = 0; pending.length && seen < 64; seen++) {
+        const node = pending.pop();
+        if (node.isNull()) continue;
+        const key = node.add(8);
+        if (key.readU32() === 10 && string(key.add(8).readPointer()) === 'index') {
+          const value = node.add(24), tag = value.readU32();
+          return tag === 4 || tag === 5 ? value.add(8).readS32() : null;
+        }
+        pending.push(node.add(40).readPointer(), node.add(44).readPointer());
+      }
+      return null;
+    },
+  };
 }

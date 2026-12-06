@@ -1286,7 +1286,7 @@ class NickTryTests(unittest.TestCase):
         view = text('nam_view.js')
         strip = between(view, '    statusStrip(dark) {', '\n    },')
         self.assertIn('canonical(findWidget(main, 0x73746277, 1));', strip)              # stbw
-        self.assertIn('if (geometry.readU32() === 0x6d61696e) { main = widget; break; }', strip)   # main
+        self.assertIn('if (L.widgetId(widget) === 0x6d61696e) { main = widget; break; }', strip)   # main
         self.assertIn("const chosen = stripPick(hits);", strip)                              # (StatusStripPickTests)
         self.assertIn('const STRIP_STOCK = 0xff1d1d1d, STRIP_DARK = 0xff14161b;', view)
         script = text('focus_view.js')

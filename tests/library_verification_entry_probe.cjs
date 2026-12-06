@@ -4,6 +4,9 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
 const source = fs.readFileSync(path.join(__dirname, '../src/nam_view.js'), 'utf8');
+// The Windows layout the view reads HX Edit's objects through (native_win.js), bound to L as installNamView binds it
+const L = new Function(fs.readFileSync(path.join(__dirname, '../src/native_win.js'), 'utf8') +
+  '\nreturn createNamViewLayoutWin();')();
 const start = source.indexOf("  native.attach('showLibraryTab',");
 const end = source.indexOf('  const constructing =', start);
 assert.ok(start >= 0 && end > start);
@@ -21,7 +24,7 @@ const controller = ptr(0x1000), library = ptr(0x2000);
 memory.set(0x1010, library.value); memory.set(0x105c, 0x3000);
 let hook, requests = 0;
 const context = vm.createContext({
-  Process: {getCurrentThreadId: () => 7}, ptr,
+  Process: {getCurrentThreadId: () => 7}, ptr, L,
   // native_win.js: attach sets this.self (the thiscall object); the transfer dispatcher is the return address 0x2153b4
   native: {attach(_site, value) { hook = value; }, is: (pointer, kind) => kind === 'transferDispatcher' && pointer.value === 0x2153b4},
   libraryUiThread: 7, libraryInputDepth: 0, irController: ptr(0), tab: 0,
