@@ -505,6 +505,25 @@ Each is settled only on the Floor; until then the code treats it as a hypothesis
   dialog offers .nam files with the extensions "nam|wav"; the TONE3000 import handed to `importIRs` without the dialog
   lands in its slot.
 
+**Floor test, slice 5 session, 2026-12-06** (Helix Floor on the owner's **third-party NAM Lite build from 3.80.0**, not
+stock 3.80; macOS 27.0.1; HX Edit 3.82 (3.8.2) arm64; the build traced with `launch-traced.sh`,
+`HX_UNBOUND_MAC_TRACE=1`). Build from c356fe8; suite 1,268 passed, 49 skipped before the session. The slot check is off
+(slice 6), so slot read-back and Use on Floor are not tested.
+
+| Test | Steps | Result |
+|---|---|---|
+| 0. USB | Floor switched on; `ioreg -p IOUSB` shows no HELIX; cable replugged | HELIX on USB after the replug (as before) |
+| 1. Start-up | Launch traced | **Pass**: HX Edit resumed (only after `ready` with no error), no hook error; `ir-marks` marked 9 slots = 9 scanned profiles; `presetUsage` `no-header` at start (test 7) |
+| 2. NAM tab | Click the NAM tab | **Fail**: empty. `Error: expected a pointer` at `renderProfiles` → `appendRow` (fix 5f-1) |
+
+- **Fix 5f-1, the empty NAM tab.** The view calls `appendRow(list, -1, text, NULL, 0, slot - 1, 1, 0, 0)` in the
+  Windows shape, where the row's data is a 32-bit int; the Mac `XGListBoxWidget::InsertItem` takes it as `void*`
+  (name: `…jiPvjb`; the retired `nam_macos.js` passed `ptr(1)`), and Frida refuses a number for a pointer argument. The
+  throw left the tab hook's `onLeave` half done. Fix in the Mac adapter only (`pointerArguments`): every `fn` role
+  passes a number given where its arm64 signature takes a pointer as that pointer. A comparison of every role's
+  Windows and Mac signatures finds this the only int-vs-pointer position. Test: Node replay of `appendRow` (fails
+  without the wrapper). Suite 1,269 passed, 49 skipped.
+
 ### 2. TONE3000 to today's level (2–4 days, 1 session)
 - Port `tone_view.js` (5,400 lines on Windows, 356 on Mac): the tray, previews on any NAM block, borrowing User IR 128
   and giving it back, recovery after a crash mid-preview.

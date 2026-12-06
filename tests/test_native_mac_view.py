@@ -152,6 +152,25 @@ result.child = seen.at(-1);
         self.assertEqual(out['seen'][:1], [[500, 1]])
         self.assertEqual(out['child'], ['child', 8])                  # self: the widget taken off, x1
 
+    def test_a_number_where_the_mac_signature_takes_a_pointer_is_passed_as_a_pointer(self):
+        # Floor session 2026-12-06: the NAM tab's first render called appendRow(list, -1, text, NULL, 0, slot - 1, 1,
+        # 0, 0) with the Windows shape; the Mac InsertItem's data is a void*, and Frida refused the number 1.
+        out = self.run_adapter(r'''
+globalThis.ptr = n => new P(n);
+const list = new P(77), text = new P(88), nil = new P(0);
+const passed = native.fn.appendRow(list, -1, text, nil, 0, 4, 1, 0, 0);
+result.data = passed[6] instanceof P ? passed[6].n : 'number';
+result.kept = [passed[0] === list, passed[2] === text, passed[3] === nil, passed[1], passed[5], passed[7]];
+const signature = created.find(entry => entry.target === at('__ZN15XGListBoxWidget10InsertItemEiPKcP7XGImagejiPvjb'));
+result.signature = signature.args;
+const shown = native.fn.setVisible(list, 1, 1);               // no pointer argument after self: numbers kept
+result.setVisible = [shown[1], shown[2]];
+''')
+        self.assertEqual(out['data'], 1)
+        self.assertEqual(out['kept'], [True, True, True, -1, 4, 0])
+        self.assertEqual(out['signature'][6], 'pointer')
+        self.assertEqual(out['setVisible'], [1, 1])
+
     def test_a_role_on_two_entry_points_hooks_both_and_detaches_both(self):
         out = self.run_adapter(r'''
 const before = hooks.length;

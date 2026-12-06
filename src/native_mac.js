@@ -932,12 +932,26 @@ function createNamViewMacUi(library = Process.getModuleByName('pane-host-macos.d
   });
 }
 
+// The view calls with the Windows shapes, where a data word is a 32-bit int (appendRow's data: 1 marks a NAM row).
+// Where the arm64 signature takes a pointer, a number is passed as that pointer: Frida refuses a number there
+// ("expected a pointer", Floor session 2026-12-06, the NAM tab's first render).
+function pointerArguments(call, args) {
+  const at = args.map((type, index) => (type === 'pointer' ? index + 1 : -1)).filter(index => index > 0);
+  if (!at.length) return call;
+  return (...values) => {
+    for (const index of at) {
+      if (typeof values[index] === 'number') values[index] = ptr(values[index]);
+    }
+    return call(...values);
+  };
+}
+
 function createNamViewNativeMac(symbols = macSymbols) {
   const { at } = symbols;
   const fn = {};
   for (const [role, [symbol, result, args]] of Object.entries(MAC_VIEW_FUNCTIONS)) {
     if (role === 'widgetOrigin') continue;           // (read, not called: see its entry)
-    fn[role] = new NativeFunction(at(symbol), result, ['pointer', ...args]);
+    fn[role] = pointerArguments(new NativeFunction(at(symbol), result, ['pointer', ...args]), args);
   }
   const kind = name => {
     if (!(name in MAC_VIEW_KINDS)) throw new Error(`No Mac class or call site "${name}"`);
