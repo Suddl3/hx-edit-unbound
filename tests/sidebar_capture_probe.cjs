@@ -10,6 +10,8 @@ const begin = source.indexOf('  function endSidebarDrag(');
 const end = source.indexOf('  function selectedSlot()', begin);
 assert.ok(begin >= 0 && end > begin, 'sidebar capture implementation is present');
 const hookSource = source.slice(begin, end);
+// The Windows window layer as it is (native_win.js), over stand-ins for Frida and user32.
+const nativeWin = fs.readFileSync(path.join(__dirname, '..', 'src', 'native_win.js'), 'utf8');
 const pointer = value => ({ value, equals(other) { return value === other.value; }, isNull() { return value === 0; } });
 const main = pointer(1), other = pointer(2), nil = pointer(0);
 
@@ -19,25 +21,32 @@ function fixture() {
   const view = { side: { w: 320 } };
   const context = vm.createContext({
     drag: null, pendingDrop: null, sidebarHost: main, sidebarWidth: 320, resizeCursor: pointer(3), libraryInputDepth: 0,
-    user32: { getExportByName: name => name },
     Interceptor: { attach(name, callbacks) { assert.equal(name, 'DispatchMessageW'); hook = callbacks; } },
+    Process: { id: 7, getModuleByName: () => ({ getExportByName: name => name }) },
+    Memory: { alloc: () => pointer(9) },
+    ptr: value => pointer(Number(value)),
+    NativeFunction: function (name) { return user32[name] || (() => 0); },
     libraryReady: () => uiThread,
-    getCapture() { calls.push('getCapture'); return capture; },
-    setCapture(hwnd) { calls.push('setCapture'); if (captureSucceeds) capture = hwnd; },
-    releaseCapture() {
-      assert.equal(context.drag, null, 'clear state before reentrant native release');
-      assert.ok(capture.equals(main), 'never release another window capture');
-      calls.push('releaseCapture'); capture = nil;
-    },
     sidebar() { calls.push('sidebar'); return view; },
     sidebarEdge(hwnd) { calls.push('sidebarEdge'); return hwnd.equals(main) ? { view, left: 0 } : null; },
     resizeSidebar(_view, width) { calls.push(['resize', width]); },
     syncSidebar() { calls.push('syncSidebar'); },
     pumpSidebarPresentation() {},
     NULL: nil,
-    setCursor() { calls.push('setCursor'); },
     send(message) { messages.push(message); },
   });
+  const user32 = {
+    GetCapture() { calls.push('getCapture'); return capture; },
+    SetCapture(hwnd) { calls.push('setCapture'); if (captureSucceeds) capture = hwnd; },
+    ReleaseCapture() {
+      assert.equal(context.drag, null, 'clear state before reentrant native release');
+      assert.ok(capture.equals(main), 'never release another window capture');
+      calls.push('releaseCapture'); capture = nil;
+    },
+    SetCursor() { calls.push('setCursor'); },
+    LoadCursorW: () => pointer(3),
+  };
+  vm.runInContext(nativeWin + '\nvar ui = createNamViewWindowsUi();', context, { timeout: 1000 });
   vm.runInContext(hookSource, context, { timeout: 1000 });
   function dispatch(event, wParam = 0, hwnd = main) {
     const fields = { 4: event, 8: wParam, 12: 340 | (40 << 16) };

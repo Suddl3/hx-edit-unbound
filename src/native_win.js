@@ -119,11 +119,19 @@ function createNamViewNativeWin() {
   const releaseMutex = new NativeFunction(kernel32.getExportByName('ReleaseMutex'), 'int', ['pointer'], 'stdcall');
 
   const layout = createNamViewLayoutWin();
+  const ui = createNamViewWindowsUi();
 
   return {
     platform: 'windows',
     fn,
     layout,
+    ui,
+    // A widget's top-left corner in its window's client coordinates.
+    widgetOrigin(widget) {
+      const point = Memory.alloc(8);
+      fn.widgetOrigin(widget, point);
+      return {x: point.readS32(), y: point.add(4).readS32()};
+    },
     attach(name, callbacks) {
       const [rva, self] = site(name);
       const handlers = {
@@ -350,5 +358,142 @@ function createNamViewLayoutWin() {
       }
       return null;
     },
+  };
+}
+
+// The window system around HX Edit's window, as the library view uses it (user32 and gdi32). Moved from nam_view.js
+// unchanged; the view asks for what it needs (an event, the main window, a click, a text width) and never names a
+// Windows message, handle or structure. Events are HX Edit's own UI-thread messages (DispatchMessageW).
+function createNamViewWindowsUi() {
+  const user32 = Process.getModuleByName('user32.dll');
+  const winApi = (name, type, args) => new NativeFunction(user32.getExportByName(name), type, args, 'stdcall');
+  const getClientRect = winApi('GetClientRect', 'int', ['pointer', 'pointer']);
+  const getAncestor = winApi('GetAncestor', 'pointer', ['pointer', 'uint']);
+  const getCursorPos = winApi('GetCursorPos', 'int', ['pointer']);
+  const screenToClient = winApi('ScreenToClient', 'int', ['pointer', 'pointer']);
+  const getWindowOwner = winApi('GetWindowThreadProcessId', 'uint', ['pointer', 'pointer']);
+  const getWindowRelative = winApi('GetWindow', 'pointer', ['pointer', 'uint']);
+  const getActiveWindow = winApi('GetActiveWindow', 'pointer', []);
+  const setCapture = winApi('SetCapture', 'pointer', ['pointer']);
+  const getCapture = winApi('GetCapture', 'pointer', []);
+  const releaseCapture = winApi('ReleaseCapture', 'int', []);
+  const setCursor = winApi('SetCursor', 'pointer', ['pointer']);
+  const resizeCursor = winApi('LoadCursorW', 'pointer', ['pointer', 'pointer'])(NULL, ptr(32644)); // IDC_SIZEWE
+  const postMessage = winApi('PostMessageW', 'int', ['pointer', 'uint', 'pointer', 'pointer']);
+  const redrawWindow = winApi('RedrawWindow', 'int', ['pointer', 'pointer', 'pointer', 'uint']);
+  const messageBox = winApi('MessageBoxW', 'int', ['pointer', 'pointer', 'pointer', 'uint']);
+  const clientRect = Memory.alloc(16), windowOwner = Memory.alloc(4), cursorPoint = Memory.alloc(8);
+  const root = window => getAncestor(window, 2);                                        // GA_ROOT
+  const client = window => getClientRect(window, clientRect)
+    ? {w: clientRect.add(8).readS32(), h: clientRect.add(12).readS32()} : null;
+  const ownProcess = window => { windowOwner.writeU32(0); getWindowOwner(window, windowOwner); return windowOwner.readU32() === Process.id; };
+  let captionGdi = null, stripGdi = null;
+  const EVENTS = {keyDown: 0x100, mouseMove: 0x200, leftDown: 0x201, leftUp: 0x202, leftDouble: 0x203,
+    rightDown: 0x204, rightUp: 0x205, rightDouble: 0x206, size: 5, paint: 0xf, activate: 6, activateApp: 0x1c,
+    captureChanged: 0x215, cancelMode: 0x1f, killFocus: 8, destroy: 2, ncDestroy: 0x82};
+  const ESCAPE = 0x1b;
+
+  return {
+    EVENTS, ESCAPE,
+    // HX Edit's UI-thread events: handlers.onEnter.call(invocation, event), handlers.onLeave.call(invocation).
+    // event: {code, window, wparam, x, y, swallow()}; swallow() turns it into WM_NULL (the editor never sees it).
+    onEvent(handlers) {
+      const hooks = {
+        onEnter(args) {
+          if (!handlers.onEnter) return;
+          const msg = args[0];
+          const position = msg.add(12).readU32();
+          const event = {code: msg.add(4).readU32(), window: msg.readPointer(), wparam: msg.add(8).readU32(),
+            x: (position << 16) >> 16, y: position >> 16, swallow() { msg.add(4).writeU32(0); }};
+          handlers.onEnter.call(this, event);
+        },
+      };
+      if (handlers.onLeave) hooks.onLeave = function () { handlers.onLeave.call(this); };
+      return Interceptor.attach(user32.getExportByName('DispatchMessageW'), hooks);
+    },
+    isRoot: window => root(window).equals(window),
+    // HX Edit's main window, at least this wide (its client area): where the sidebar's edge can be dragged.
+    isMainWindow(window, minimumWidth) {
+      if (!root(window).equals(window)) return false;
+      const size = client(window);
+      return !!size && size.w >= minimumWidth;
+    },
+    // The top-level window of this process that holds HX Edit's editor (no owner: never the start-up cover of
+    // window_keep.js, a window of this process of the same size owned by it, J4), at least this big; else null.
+    editorRoot(window, minimumWidth, minimumHeight) {
+      const top = root(window);
+      if (!ownProcess(top) || !getWindowRelative(top, 4).isNull()) return null;
+      const size = client(top);
+      return size && size.w >= minimumWidth && size.h >= minimumHeight ? top : null;
+    },
+    // The active window when it is HX Edit's main window of this process, at least this big; else NULL.
+    activeEditorWindow(minimumWidth, minimumHeight) {
+      const window = getActiveWindow();
+      if (window.isNull() || !root(window).equals(window)) return NULL;
+      const size = client(window);
+      if (!size || !ownProcess(window) || size.w < minimumWidth || size.h < minimumHeight) return NULL;
+      return window;
+    },
+    activeWindow: () => getActiveWindow(),
+    hasCapture: window => getCapture().equals(window),
+    // Take the mouse for a drag: false when another window holds it or it could not be taken.
+    takeCapture(window) {
+      const captured = getCapture();
+      if (!captured.isNull() && !captured.equals(window)) return false;
+      setCapture(window);
+      return getCapture().equals(window);
+    },
+    releaseCapture: () => releaseCapture(),
+    showResizeCursor: () => setCursor(resizeCursor),
+    // A plain left click at a point of the window's client area, posted as the user's own would arrive.
+    postClick(window, x, y) {
+      const at = ptr(((y & 0xffff) << 16 | (x & 0xffff)) >>> 0);
+      postMessage(window, 0x200, NULL, at);          // WM_MOUSEMOVE
+      postMessage(window, 0x201, ptr(1), at);        // WM_LBUTTONDOWN, MK_LBUTTON
+      postMessage(window, 0x202, NULL, at);          // WM_LBUTTONUP
+    },
+    // An empty event to the window, so the UI thread runs the view's work soon.
+    wake: window => postMessage(window, 0, NULL, NULL),
+    // The window painted now (INVALIDATE | ALLCHILDREN | UPDATENOW of its root).
+    repaintWindow: window => redrawWindow(root(window), NULL, NULL, 0x0001 | 0x0080 | 0x0100),
+    // Pixels from the window's own picture: [r, g, b] or null (unread) per point; null when it has no picture.
+    pixels(window, points) {
+      if (!stripGdi) {
+        const g = Process.getModuleByName('gdi32.dll');
+        stripGdi = {getDC: winApi('GetDC', 'pointer', ['pointer']), releaseDC: winApi('ReleaseDC', 'int', ['pointer', 'pointer']),
+                    getPixel: new NativeFunction(g.getExportByName('GetPixel'), 'uint32', ['pointer', 'int', 'int'], 'stdcall')};
+      }
+      const dc = stripGdi.getDC(window);
+      if (dc.isNull()) return null;
+      try {
+        return points.map(([x, y]) => {
+          const c = stripGdi.getPixel(dc, x, y);
+          return c === 0xffffffff ? null : [c & 0xff, (c >>> 8) & 0xff, (c >>> 16) & 0xff];   // COLORREF 0x00BBGGRR
+        });
+      } finally { stripGdi.releaseDC(window, dc); }
+    },
+    // The pointer in the window's client coordinates, or null.
+    cursorIn(window) {
+      if (!getCursorPos(cursorPoint) || !screenToClient(window, cursorPoint)) return null;
+      return {x: cursorPoint.readS32(), y: cursorPoint.add(4).readS32()};
+    },
+    // A caption's width as HX Edit draws it (Roboto at 12 px, one to one with widget units), or null.
+    textWidth(text) {
+      if (!captionGdi) {
+        const g = Process.getModuleByName('gdi32.dll'), f = (n, r, a) => new NativeFunction(g.getExportByName(n), r, a, 'stdcall');
+        const dc = f('CreateCompatibleDC', 'pointer', ['pointer'])(NULL);
+        const font = f('CreateFontW', 'pointer', ['int','int','int','int','int','uint','uint','uint','uint','uint','uint','uint','uint','pointer'])(
+          -12, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, Memory.allocUtf16String('Roboto'));
+        if (dc.isNull() || font.isNull()) return null;
+        f('SelectObject', 'pointer', ['pointer','pointer'])(dc, font);
+        captionGdi = {dc, extent: f('GetTextExtentPoint32W', 'int', ['pointer','pointer','int','pointer']), size: Memory.alloc(8)};
+      }
+      const wide = Memory.allocUtf16String(text);
+      if (!captionGdi.extent(captionGdi.dc, wide, text.length, captionGdi.size)) return null;
+      return captionGdi.size.readS32();
+    },
+    // A notice over the active window (MB_ICONWARNING), and a Yes/No question whose default is No.
+    alert: (title, text) => { messageBox(getActiveWindow(), Memory.allocUtf16String(text), Memory.allocUtf16String(title), 0x30); },
+    confirm: (title, text) => messageBox(getActiveWindow(), Memory.allocUtf16String(text), Memory.allocUtf16String(title), 0x134) === 6,
   };
 }

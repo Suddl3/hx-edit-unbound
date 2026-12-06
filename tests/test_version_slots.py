@@ -387,7 +387,7 @@ class NativeSideTests(unittest.TestCase):
         self.assertIn("if (!ended || ended.key !== key) { if (ended) restoreSaved(ended); return; }", save)   # saved elsewhere: nothing
         self.assertIn("roundWork = {kind: 'save'", save)
         start = view.index('  function runRoundWork() {')
-        run = view[start:view.index('\n  }\n  Interceptor.attach', start)]
+        run = view[start:view.index('\n  }\n  ui.onEvent(', start)]
         self.assertIn('exportPending || discoveryLocked || workflowBusy', run)
         self.assertIn("if (plan.keep.some(k => k.why === 'checking') && !late) return;", run)
         self.assertIn('api.clearSlotsChecked(plan.clear.map(item => item.slot))', run)   # HX Edit's own Clear, never the loaded preset's

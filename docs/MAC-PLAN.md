@@ -131,6 +131,28 @@ platform. 4. `pane_host_macos.m`. 5. Mac adapter: Captures tab, slot read-back, 
 - Checked: suite 1,131 passed, 49 skipped; the Mac build bundles the new modules and imports them in its runtime; the
   chooser's AppleScript compiles. Not yet seen on screen: the chooser and the log file from a real `.app` start.
 
+**Slice 2, 2026-12-06: done, offline (Windows checked by tests and Node replays only; no Windows run yet).**
+- `installNamView` takes a `native` adapter (default `createNamViewNativeWin()`, `native_win.js`, loaded before
+  `nam_view.js` by the `.pyw`). The view names roles only: `native.fn` (HX Edit functions), `native.attach` /
+  `native.replace` (hook sites, `this.self` set from `ecx` or the first argument), `native.is` / `native.isA` (vtables
+  and call sites), `native.guard` (byte guards), a few ABI-shaped operations, `native.layout` (struct offsets) and
+  `native.ui` (the window system).
+- 2a: functions, sites, kinds and guards by role. 2b: every struct offset behind `native.layout`
+  (`createNamViewLayoutWin`, free of Frida globals, so replays load it). 2c: user32/gdi32 behind `native.ui`
+  (`createNamViewWindowsUi`): `onEvent` for the three `DispatchMessageW` hooks (sidebar drag, right-click on a locked
+  model, version-round work), `isMainWindow` / `editorRoot` / `activeEditorWindow` (the J4 cover rule kept: no owner),
+  capture and resize cursor, `postClick`, `wake`, `repaintWindow`, `pixels`, `cursorIn`, `textWidth`, `alert`,
+  `confirm`.
+- Guards: `test_native_win.py` pins every Windows function, site, `self` register and vtable to the pre-split
+  table (02a2303), checks the layout reads the same offsets and the preset reader the same tree, decodes a dispatched
+  message through `onEvent`, and forbids addresses, registers, calling conventions, `.add(0x…)`,
+  `Interceptor.attach`, `NativeFunction` and Win32 names inside `installNamView`. The sidebar capture probe now runs
+  the hook over the real `createNamViewWindowsUi` with stand-ins for user32. Text pins of Windows facts moved to
+  `native_win.js`.
+- Left for later slices: `nam_import.js` (14 Windows-specific lines), `native_export_observer.js` (4) and
+  `automatic_slot_discovery.js` (2) are slice 3 and 5 work; `native_mac.js` has no view adapter yet (slice 5).
+- Checked: suite 1,141 passed, 49 skipped.
+
 ### 2. TONE3000 to today's level (2–4 days, 1 session)
 - Port `tone_view.js` (5,400 lines on Windows, 356 on Mac): the tray, previews on any NAM block, borrowing User IR 128
   and giving it back, recovery after a crash mid-preview.

@@ -253,7 +253,9 @@ assert.deepEqual(presetsUsing([29]),[]);
         run = subprocess.run(['node'], input=code, capture_output=True, text=True, encoding='utf-8', timeout=15)
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
         self.assertIn("if (users.length && !confirmClearUsed(selected, users)) return;", view)
-        self.assertIn('0x134) === 6', view)                 # Yes/No, No by default
+        self.assertIn("return ui.confirm('IR slot in use', text);", view)
+        native = (Path(__file__).resolve().parents[1] / 'src' / 'native_win.js').read_text(encoding='utf-8')
+        self.assertIn('0x134) === 6', native)               # Yes/No, No by default (Windows)
 
 
 class LenientPresetSlotsTests(unittest.TestCase):

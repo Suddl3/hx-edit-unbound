@@ -342,8 +342,10 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
   const { findWidget, setVisible, setEnabled, redraw, getRadioButton, isVisible, getParent, getValue, setValue,
     handleModelEvent, appendRow, getSelectedRows, selectRow, clearSelection, clearRows, refreshIrSelection,
     copyIr, pasteIr, importIr, exportIr, clearIr, clearIrSlots, rebuildModelMenu, configureTab, layoutTab,
-    getAnchor, setAnchor, widgetOrigin } = native.fn;
+    getAnchor, setAnchor } = native.fn;
   const L = native.layout;
+  const ui = native.ui;
+  const origin = widget => native.widgetOrigin(widget);   // {x, y}: the widget's top left in its window
   const libraryViews = [0x70727677, 0x69727677, 0x66767677, 0x6e616d76]; // prvw, irvw, fvvw, namv
   const namListId = 0x6e6c7374; // nlst
   const buttonIds = { copy: 0x6e636f70, paste: 0x6e706173, import: 0x6e696d70,
@@ -361,7 +363,6 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
   let libraryRoot = NULL;
   let sidebarSink = null, sidebarChildReady = false, sidebarChildFailed = false, sidebarHost = NULL, sidebarPumping = false;
   const sidebarActions = [];
-  const sidebarPoint = Memory.alloc(8);
   let libraryOpener = null, allCapturesButton = NULL;
   let libraryUiThread = 0, discoveryLocked = false, discoveryStatus = 'inactive';
   let discoveryChecked = 0, discoveryTotal = 0, discoveryCountedAt = -1;
@@ -462,22 +463,9 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
   // HX Edit draws it in Roboto at 12 px, one to one with widget units (Floor, November 13:
   // GDI widths matched the screen within a few pixels), and it ends 12 units left of the value
   // menu's right edge. The caption is shortened until it fits the space up to the padlock.
-  let captionGdi = null, captionReports = 12;
+  let captionReports = 12;
   function captionWidth(text) {
-    try {
-      if (!captionGdi) {
-        const g = Process.getModuleByName('gdi32.dll'), f = (n, r, a) => new NativeFunction(g.getExportByName(n), r, a, 'stdcall');
-        const dc = f('CreateCompatibleDC', 'pointer', ['pointer'])(NULL);
-        const font = f('CreateFontW', 'pointer', ['int','int','int','int','int','uint','uint','uint','uint','uint','uint','uint','uint','pointer'])(
-          -12, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, Memory.allocUtf16String('Roboto'));
-        if (dc.isNull() || font.isNull()) return null;
-        f('SelectObject', 'pointer', ['pointer','pointer'])(dc, font);
-        captionGdi = {dc, extent: f('GetTextExtentPoint32W', 'int', ['pointer','pointer','int','pointer']), size: Memory.alloc(8)};
-      }
-      const wide = Memory.allocUtf16String(text);
-      if (!captionGdi.extent(captionGdi.dc, wide, text.length, captionGdi.size)) return null;
-      return captionGdi.size.readS32();
-    } catch (_) { return null; }
+    try { return ui.textWidth(text); } catch (_) { return null; }
   }
   function captionSpace(slider, menu) {
     // Widget units between the padlock (plus a small gap) and the end of the caption; null when
@@ -657,22 +645,6 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
   // the saved width; this only moves the native anchors and normal relayout.
   const sidebarIds = { library: 0x6c697677, editor: 0x65647677 }; // livw, edvw
   const sidebarLimits = { minimum: 220, maximum: 600, editor: 640, grip: 4 };
-  const origin = Memory.alloc(8);
-  const clientRect = Memory.alloc(16);
-  const winApi = (name, type, args) => new NativeFunction(user32.getExportByName(name), type, args, 'stdcall');
-  const getClientRect = winApi('GetClientRect', 'int', ['pointer', 'pointer']);
-  const getAncestor = winApi('GetAncestor', 'pointer', ['pointer', 'uint']);
-  const getCursorPos = winApi('GetCursorPos', 'int', ['pointer']);
-  const screenToClient = winApi('ScreenToClient', 'int', ['pointer', 'pointer']);
-  const cursorPoint = Memory.alloc(8);
-  const getWindowOwner = winApi('GetWindowThreadProcessId', 'uint', ['pointer', 'pointer']);
-  const getWindowRelative = winApi('GetWindow', 'pointer', ['pointer', 'uint']);
-  const windowOwner = Memory.alloc(4);
-  const setCapture = winApi('SetCapture', 'pointer', ['pointer']);
-  const getCapture = winApi('GetCapture', 'pointer', []);
-  const releaseCapture = winApi('ReleaseCapture', 'int', []);
-  const setCursor = winApi('SetCursor', 'pointer', ['pointer']);
-  const resizeCursor = winApi('LoadCursorW', 'pointer', ['pointer', 'pointer'])(NULL, ptr(32644)); // IDC_SIZEWE
   let sidebarWidth = savedSidebarWidth;
   let drag = null;
 
@@ -722,11 +694,8 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
 
   function sidebarEdge(hwnd, x, y) {
     const view = sidebar();
-    if (!view || !getAncestor(hwnd, 2).equals(hwnd) || !getClientRect(hwnd, clientRect) ||
-        clientRect.add(8).readS32() < view.parent.w) return null; // the main editor window only
-    widgetOrigin(view.library, origin);
-    const left = origin.readS32();
-    const top = origin.add(4).readS32();
+    if (!view || !ui.isMainWindow(hwnd, view.parent.w)) return null; // the main editor window only
+    const {x: left, y: top} = origin(view.library);
     const near = Math.abs(x - (left + view.side.w)) <= sidebarLimits.grip && y >= top && y < top + view.side.h;
     return near ? { view, left } : null;
   }
@@ -737,9 +706,6 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
   // as the user's own click would, then the NAM tab's Use/Load runs on that block. Anywhere
   // else nothing is clicked, so a drop can never press a button such as Save.
   const chainIds = [0x73663078, 0x73663178]; // sf0x, sf1x
-  const chainPoint = Memory.alloc(8);
-  const postMessage = winApi('PostMessageW', 'int', ['pointer', 'uint', 'pointer', 'pointer']);
-  const redrawWindow = winApi('RedrawWindow', 'int', ['pointer', 'pointer', 'pointer', 'uint']);
   // HX Edit's status strip (res/main.xml "stbw": My Account, the device, updates): its colour as main.xml gives it
   // (0xFF1D1D1D) and the panes' dark gray (menu_dark.js MENU_DARK.bar, #14161B), and where the panel keeps it.
   const STRIP_STOCK = 0xff1d1d1d, STRIP_DARK = 0xff14161b;
@@ -767,33 +733,18 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
   // HX Edit's strip repainted by its own widget redraw, then the window painted now. On HX Edit's UI thread.
   function stripRepaint(strip) {
     redraw(strip);
-    if (!sidebarHost.isNull()) redrawWindow(getAncestor(sidebarHost, 2), NULL, NULL, 0x0001 | 0x0080 | 0x0100);   // GA_ROOT; INVALIDATE|ALLCHILDREN|UPDATENOW
+    if (!sidebarHost.isNull()) ui.repaintWindow(sidebarHost);
   }
   // What the screen shows along the strip: five pixels near its bottom edge, from the window's own picture (GetPixel
   // on its DC). {painted: true|false|null, rgb: the first pixel read, or null}.
-  let stripGdi = null;
-  const stripPoint = Memory.alloc(8);
   function stripOnScreen(strip, want) {
     try {
       if (sidebarHost.isNull()) return {painted: null, rgb: null};
-      if (!stripGdi) {
-        const g = Process.getModuleByName('gdi32.dll');
-        stripGdi = {getDC: winApi('GetDC', 'pointer', ['pointer']), releaseDC: winApi('ReleaseDC', 'int', ['pointer', 'pointer']),
-                    getPixel: new NativeFunction(g.getExportByName('GetPixel'), 'uint32', ['pointer', 'int', 'int'], 'stdcall')};
-      }
       const {w, h} = L.widgetBox(strip);
       if (w < 40 || h < 6) return {painted: null, rgb: null};
-      widgetOrigin(strip, stripPoint);
-      const x = stripPoint.readS32(), y = stripPoint.add(4).readS32() + h - 3;
-      const dc = stripGdi.getDC(sidebarHost);
-      if (dc.isNull()) return {painted: null, rgb: null};
-      const pixels = [];
-      try {
-        for (const f of [0.05, 0.25, 0.5, 0.75, 0.95]) {
-          const c = stripGdi.getPixel(dc, x + Math.floor(w * f), y);
-          pixels.push(c === 0xffffffff ? null : [c & 0xff, (c >>> 8) & 0xff, (c >>> 16) & 0xff]);   // COLORREF 0x00BBGGRR
-        }
-      } finally { stripGdi.releaseDC(sidebarHost, dc); }
+      const at = origin(strip), y = at.y + h - 3;
+      const pixels = ui.pixels(sidebarHost, [0.05, 0.25, 0.5, 0.75, 0.95].map(f => [at.x + Math.floor(w * f), y]));
+      if (!pixels) return {painted: null, rgb: null};
       return {painted: stripPixels(pixels, want), rgb: pixels.find(Array.isArray) || null};
     } catch (_) { return {painted: null, rgb: null}; }
   }
@@ -822,9 +773,8 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
     for (const id of chainIds) {
       const panel = canonical(findWidget(view.editor, id, 1));
       if (panel.isNull() || !isVisible(panel, 1)) continue;
-      widgetOrigin(panel, chainPoint);
-      const size = box(panel);
-      if (size.w > 0 && size.h > 0) boxes.push({x: chainPoint.readS32(), y: chainPoint.add(4).readS32(), w: size.w, h: size.h});
+      const at = origin(panel), size = box(panel);
+      if (size.w > 0 && size.h > 0) boxes.push({x: at.x, y: at.y, w: size.w, h: size.h});
     }
     return boxes;
   }
@@ -836,11 +786,8 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
   function clickChain(x, y) {
     // x, y: the main window's client coordinates (the NAM tab is a child of that window).
     if (sidebarHost.isNull() || !Number.isInteger(x) || !Number.isInteger(y) || !inChain(x, y)) return false;
-    const at = ptr(((y & 0xffff) << 16 | (x & 0xffff)) >>> 0);
     pendingDrop = {x, y, posted: Date.now(), clicked: 0};
-    postMessage(sidebarHost, 0x200, NULL, at);          // WM_MOUSEMOVE
-    postMessage(sidebarHost, 0x201, ptr(1), at);        // WM_LBUTTONDOWN, MK_LBUTTON
-    postMessage(sidebarHost, 0x202, NULL, at);          // WM_LBUTTONUP
+    ui.postClick(sidebarHost, x, y);
     return true;
   }
 
@@ -849,13 +796,11 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
   // slot that holds a NAM capture that block would play the capture's data as an impulse, so a
   // press on such a row is remembered for a few seconds: if the selected block then plays that
   // slot as an IR, tone_view turns it into a NAM block on the same slot (irPick / clearIrPick).
-  const irPoint = Memory.alloc(8);
   let irPick = null;
   function inIrList(hwnd, x, y) {
     const list = irList();
-    if (list.isNull() || !isVisible(list, 1) || !getAncestor(hwnd, 2).equals(hwnd)) return false;
-    widgetOrigin(list, irPoint);
-    const left = irPoint.readS32(), top = irPoint.add(4).readS32(), size = box(list);
+    if (list.isNull() || !isVisible(list, 1) || !ui.isRoot(hwnd)) return false;
+    const {x: left, y: top} = origin(list), size = box(list);
     return x >= left && x < left + size.w && y >= top && y < top + size.h;
   }
   function noteIrPick() {
@@ -867,12 +812,8 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
   }
 
   function libraryWindow() {
-    const hwnd = getActiveWindow(), view = sidebar();
-    if (!view || hwnd.isNull() || !getAncestor(hwnd, 2).equals(hwnd) || !getClientRect(hwnd, clientRect)) return NULL;
-    windowOwner.writeU32(0); getWindowOwner(hwnd, windowOwner);
-    if (windowOwner.readU32() !== Process.id || clientRect.add(8).readS32() < view.parent.w ||
-        clientRect.add(12).readS32() < view.side.y + view.side.h) return NULL;
-    return hwnd;
+    const view = sidebar();
+    return view ? ui.activeEditorWindow(view.parent.w, view.side.y + view.side.h) : NULL;
   }
 
   // Local child-pane geometry only: never exports a slot or touches the device.
@@ -901,9 +842,8 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
       }
       discoveryTotal = total;
     }
-    widgetOrigin(namPanel, sidebarPoint);
-    const geometry = box(namPanel);
-    return {visible:true, bounds:{x:sidebarPoint.readS32(), y:sidebarPoint.add(4).readS32(), w:geometry.w, h:geometry.h},
+    const at = origin(namPanel), geometry = box(namPanel);
+    return {visible:true, bounds:{x:at.x, y:at.y, w:geometry.w, h:geometry.h},
       sidebarWidth:view.side.w, resizeAvailable:true, busy:workflowBusy || discoveryLocked || exportPending,
       chain:chainBoxes(),
       targetReady:!!hasActiveModel(), discoveryStatus, discoveryChecked, discoveryTotal,
@@ -915,13 +855,11 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
     sidebarPumping = true;
     try {
       if (!hwnd.isNull()) {
-        const root = getAncestor(hwnd, 2), view = sidebar();
-        windowOwner.writeU32(0);getWindowOwner(root, windowOwner);
+        const view = sidebar();
         // (HX Edit's own main window has no owner; the start-up cover of window_keep.js, a window of this process of the
         // same size, is owned by it and must never be taken for it: the pane would follow the cover, J4)
-        if (view && windowOwner.readU32() === Process.id && getWindowRelative(root, 4).isNull() && getClientRect(root, clientRect) &&
-            clientRect.add(8).readS32() >= view.parent.w && clientRect.add(12).readS32() >= view.side.y + view.side.h)
-          sidebarHost = root;
+        const root = view ? ui.editorRoot(hwnd, view.parent.w, view.side.y + view.side.h) : null;
+        if (root) sidebarHost = root;
       }
       for (let i=0;i<8 && sidebarActions.length;i++) sidebarActions.shift()(sidebarHost);
       if (sidebarSink && !sidebarHost.isNull()) sidebarSink(sidebarPresentation(), sidebarHost);
@@ -932,7 +870,7 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
     const previous = drag;
     drag = null; // ReleaseCapture can synchronously notify native window code.
     if (!previous) return;
-    if (getCapture().equals(previous.hwnd)) releaseCapture();
+    if (ui.hasCapture(previous.hwnd)) ui.releaseCapture();
     if (saveWidth) {
       const view = sidebar();
       if (view) {
@@ -942,62 +880,57 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
     }
   }
 
-  Interceptor.attach(user32.getExportByName('DispatchMessageW'), {
-    onEnter(args) {
+  const E = ui.EVENTS;
+  ui.onEvent({
+    onEnter(message) {
       if (!libraryReady()) return;
       this.sidebarUi = true;
-      const msg = args[0];
-      const event = msg.add(4).readU32();
+      const event = message.code;
       this.event = event;
       // Only an actual native mouse/key dispatch can open the NAM tab for
       // verification. Constructor restoration and transfer progress also call
       // the tab function, and must never arm a scan by themselves.
-      if ([0x100, 0x201, 0x202].includes(event)) {
+      if ([E.keyDown, E.leftDown, E.leftUp].includes(event)) {
         this.libraryInput = true;
         libraryInputDepth++;
       }
-      const hwnd = msg.readPointer();
+      const hwnd = message.window;
       this.sidebarHwnd = hwnd;
       if (drag) {
         // Capture/focus notifications may be sent directly to WindowProc and
         // never pass DispatchMessage. Check ownership on every UI message too.
-        const cancelled = hwnd.equals(drag.hwnd) && ([0x215, 0x1f, 8, 2, 0x82].includes(event)
-          || event === 6 && (msg.add(8).readU32() & 0xffff) === 0
-          || event === 0x1c && msg.add(8).readU32() === 0);
-        const released = event === 0x200 && (msg.add(8).readU32() & 1) === 0;
-        if (cancelled || released || !getCapture().equals(drag.hwnd)) {
+        const cancelled = hwnd.equals(drag.hwnd) && ([E.captureChanged, E.cancelMode, E.killFocus, E.destroy, E.ncDestroy].includes(event)
+          || event === E.activate && (message.wparam & 0xffff) === 0
+          || event === E.activateApp && message.wparam === 0);
+        const released = event === E.mouseMove && (message.wparam & 1) === 0;
+        if (cancelled || released || !ui.hasCapture(drag.hwnd)) {
           endSidebarDrag();
           return;
         }
       }
-      if (event !== 0x200 && event !== 0x201 && event !== 0x202 && event !== 0x203) return;
-      const position = msg.add(12).readU32();
-      const x = (position << 16) >> 16;
-      const y = position >> 16;
-      if (pendingDrop && !pendingDrop.clicked && event === 0x202 && hwnd.equals(sidebarHost) &&
+      if (event !== E.mouseMove && event !== E.leftDown && event !== E.leftUp && event !== E.leftDouble) return;
+      const {x, y} = message;
+      if (pendingDrop && !pendingDrop.clicked && event === E.leftUp && hwnd.equals(sidebarHost) &&
           x === pendingDrop.x && y === pendingDrop.y) pendingDrop.clicked = Date.now();
-      if (event === 0x201) { try { this.irPress = inIrList(hwnd, x, y); } catch (_) { this.irPress = false; } }
+      if (event === E.leftDown) { try { this.irPress = inIrList(hwnd, x, y); } catch (_) { this.irPress = false; } }
       if (drag) {
         if (!hwnd.equals(drag.hwnd)) return;
-        msg.add(4).writeU32(0); // WM_NULL: the editor never sees the drag
+        message.swallow(); // the editor never sees the drag
         const view = sidebar();
         if (view) resizeSidebar(view, x - drag.left);
-        if (event === 0x202) endSidebarDrag(true);
-        setCursor(resizeCursor);
+        if (event === E.leftUp) endSidebarDrag(true);
+        ui.showResizeCursor();
         return;
       }
-      const edge = event === 0x202 ? null : sidebarEdge(hwnd, x, y);
+      const edge = event === E.leftUp ? null : sidebarEdge(hwnd, x, y);
       if (!edge) return;
       this.cursor = true;
-      if (event === 0x201) {
-        const captured = getCapture();
-        if (!captured.isNull() && !captured.equals(hwnd)) return;
-        setCapture(hwnd);
-        if (!getCapture().equals(hwnd)) return;
-        msg.add(4).writeU32(0);
+      if (event === E.leftDown) {
+        if (!ui.takeCapture(hwnd)) return;
+        message.swallow();
         drag = { hwnd, left: edge.left };
-      } else if (event === 0x203) {
-        msg.add(4).writeU32(0);
+      } else if (event === E.leftDouble) {
+        message.swallow();
         resizeSidebar(edge.view, sidebarLimits.minimum);
         sidebarWidth = sidebarLimits.minimum;
         send({ type: 'sidebarWidth', width: sidebarWidth });
@@ -1007,8 +940,8 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
       if (this.libraryInput) libraryInputDepth--;
       if (this.irPress) { try { noteIrPick(); } catch (_) { irPick = null; } }
       if (!this.sidebarUi) return;
-      if (this.cursor) setCursor(resizeCursor);
-      if (this.event === 5 || this.event === 0xf || this.event === 0x202) syncSidebar(); // size, paint, button up
+      if (this.cursor) ui.showResizeCursor();
+      if (this.event === E.size || this.event === E.paint || this.event === E.leftUp) syncSidebar(); // size, paint, button up
       pumpSidebarPresentation(this.sidebarHwnd || NULL);
     },
   });
@@ -1319,13 +1252,13 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
   // menu's items too, since the menu belongs to the value control. They stay enabled until the
   // next left click (a choice, or a click elsewhere), Escape, or ten seconds; changes of the Model
   // value are refused throughout by the value-event guard.
-  Interceptor.attach(user32.getExportByName('DispatchMessageW'), {
-    onEnter(args) {
+  ui.onEvent({
+    onEnter(message) {
       if (!modelLockQuery) return;
       try {
-        const msg = args[0], event = msg.add(4).readU32();
-        if ((event === 0x204 || event === 0x205 || event === 0x206) && modelLockDisabled.size > 0) openForRightClick();
-        if (rightClickOpen && (event === 0x202 || (event === 0x100 && msg.add(8).readU32() === 0x1b) ||
+        const event = message.code, E = ui.EVENTS;
+        if ((event === E.rightDown || event === E.rightUp || event === E.rightDouble) && modelLockDisabled.size > 0) openForRightClick();
+        if (rightClickOpen && (event === E.leftUp || (event === E.keyDown && message.wparam === ui.ESCAPE) ||
             Date.now() > rightClickUntil)) this.rightClickDone = true;
       } catch (_) { /* not a message this cares about */ }
     },
@@ -1830,7 +1763,7 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
     send({type: 'versionRound', stage: 'done', kind: work.kind, text, cleared: plan.clear.map(item => item.slot),
           kept: plan.keep.map(item => [item.slot, item.why])});
   }
-  Interceptor.attach(user32.getExportByName('DispatchMessageW'), {
+  ui.onEvent({
     onEnter() { if (roundWork) { try { runRoundWork(); } catch (error) { roundWork = null; send({type: 'versionRound', stage: 'failed', error: String(error.message)}); } } },
   });
   function presetLabel(entry, setlist) {
@@ -1868,8 +1801,8 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
       `${users.length === 1 ? 'a preset' : users.length + ' presets'} you have opened in this editor:\n\n${listed}\n\n` +
       `${users.length === 1 ? 'It' : 'They'} will lose this capture if you clear it. Presets not opened here are not checked.` +
       favoritesNote(selected) + `\n\nClear anyway?`;
-    // MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2: No is the default.
-    return messageBox(getActiveWindow(), Memory.allocUtf16String(text), Memory.allocUtf16String('IR slot in use'), 0x134) === 6;
+    // A Yes/No warning whose default is No.
+    return ui.confirm('IR slot in use', text);
   }
 
   // --- HX Edit favorites that play a NAM capture: removed with the capture's slot ---
@@ -2039,8 +1972,7 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
     } catch (error) {
       text = `Could not check the current preset (${error.message}).`;
     }
-    messageBox(getActiveWindow(), Memory.allocUtf16String(text + ' Nothing was deleted.'),
-      Memory.allocUtf16String('IR slot protection'), 0x30);
+    ui.alert('IR slot protection', text + ' Nothing was deleted.');
   });
 
   native.replace('menuInsert', {result: 'pointer', args: ['pointer', 'int', 'pointer', 'int', 'int', 'int']},
@@ -2078,8 +2010,8 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
     // the pointer is now (a drop that HX Edit's own drag delivered: the pointer is still there).
     isNamSlot(slot) { return Number.isInteger(slot) && Object.hasOwn(profiles, slot); },
     clickChainAtCursor() {
-      if (sidebarHost.isNull() || !getCursorPos(cursorPoint) || !screenToClient(sidebarHost, cursorPoint)) return false;
-      return clickChain(cursorPoint.readS32(), cursorPoint.add(4).readS32());
+      const at = sidebarHost.isNull() ? null : ui.cursorIn(sidebarHost);
+      return !!at && clickChain(at.x, at.y);
     },
     setIrDots(on) { irDots = on === true; irMarkSlots = new Set(['force']); markIrRows(); },
     // A NAM slot pressed in the IR list within the last ten seconds ({slot, at}), else null.
@@ -2179,14 +2111,10 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
       const insp = canonical(findWidget(view.editor, 0x696e7370, 1));
       const tabs = insp.isNull() ? NULL : canonical(findWidget(insp, 0x656d7462, 1));     // emtb
       if (tabs.isNull() || !isVisible(tabs, 1)) return false;
-      widgetOrigin(tabs, chainPoint);
       const size = box(tabs);
       if (!(size.w > 0 && size.h > 0)) return false;
-      const x = chainPoint.readS32() + Math.round(size.w / 4), y = chainPoint.add(4).readS32() + Math.round(size.h / 2);
-      const at = ptr(((y & 0xffff) << 16 | (x & 0xffff)) >>> 0);
-      postMessage(sidebarHost, 0x200, NULL, at);          // WM_MOUSEMOVE
-      postMessage(sidebarHost, 0x201, ptr(1), at);        // WM_LBUTTONDOWN, MK_LBUTTON
-      postMessage(sidebarHost, 0x202, NULL, at);          // WM_LBUTTONUP
+      const at = origin(tabs);
+      ui.postClick(sidebarHost, at.x + Math.round(size.w / 4), at.y + Math.round(size.h / 2));
       return true;
     },
     chainBox(dsp) {
@@ -2194,28 +2122,23 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
       if (!view || !chainIds[dsp]) return null;
       const panel = canonical(findWidget(view.editor, chainIds[dsp], 1));
       if (panel.isNull() || !isVisible(panel, 1)) return null;
-      widgetOrigin(panel, chainPoint);
-      const size = box(panel);
-      return size.w > 0 && size.h > 0 ? {x: chainPoint.readS32(), y: chainPoint.add(4).readS32(), w: size.w, h: size.h} : null;
+      const at = origin(panel), size = box(panel);
+      return size.w > 0 && size.h > 0 ? {x: at.x, y: at.y, w: size.w, h: size.h} : null;
     },
     clickChainPoint(x, y) {
       if (sidebarHost.isNull() || !Number.isInteger(x) || !Number.isInteger(y) || !inChain(x, y)) return false;
-      const at = ptr(((y & 0xffff) << 16 | (x & 0xffff)) >>> 0);
-      postMessage(sidebarHost, 0x200, NULL, at);          // WM_MOUSEMOVE
-      postMessage(sidebarHost, 0x201, ptr(1), at);        // WM_LBUTTONDOWN, MK_LBUTTON
-      postMessage(sidebarHost, 0x202, NULL, at);          // WM_LBUTTONUP
+      ui.postClick(sidebarHost, x, y);
       return true;
     },
     // Main-window client coordinates of the pointer, or null.
     cursorInWindow() {
-      if (sidebarHost.isNull() || !getCursorPos(cursorPoint) || !screenToClient(sidebarHost, cursorPoint)) return null;
-      return {x: cursorPoint.readS32(), y: cursorPoint.add(4).readS32()};
+      return sidebarHost.isNull() ? null : ui.cursorIn(sidebarHost);
     },
     setSidebarChildReady(value) { sidebarChildReady = value === true; sidebarChildFailed = !sidebarChildReady; },
     queueSidebarAction(callback) {
       if (typeof callback !== 'function' || sidebarActions.length >= 8) return false;
       sidebarActions.push(callback);
-      if (!sidebarHost.isNull()) winApi('PostMessageW','int',['pointer','uint','pointer','pointer'])(sidebarHost,0,NULL,NULL);
+      if (!sidebarHost.isNull()) ui.wake(sidebarHost);
       return true;
     },
     resizeSidebarFromChild(width) {

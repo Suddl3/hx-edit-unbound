@@ -140,7 +140,8 @@ class TheViewNamesRoles(unittest.TestCase):
     def test_no_address_register_or_calling_convention_in_install(self):
         # (Win32 window calls, user32/gdi32, move with part 2c; then 'Interceptor.attach(' goes in this list too)
         for forbidden in ('address(', 'method(', 'Process.mainModule', 'this.context', "'thiscall'",
-                          'Interceptor.replace(', 'NativeCallback('):
+                          'Interceptor.replace(', 'NativeCallback(', 'Interceptor.attach(', 'NativeFunction(',
+                          'user32', 'gdi32', 'winApi', 'stdcall', 'getActiveWindow', 'messageBox'):
             self.assertNotIn(forbidden, INSTALL, forbidden)
         self.assertIn("native = createNamViewNativeWin()", INSTALL)
 
@@ -169,6 +170,47 @@ class TheViewNamesRoles(unittest.TestCase):
         self.assertFalse(used(r"native\.guard\('(\w+)'\)") - guards)
 
 
+    def test_every_window_call_the_view_makes_exists_on_windows(self):
+        windows = NATIVE[NATIVE.index('function createNamViewWindowsUi('):]
+        members = set(re.findall(r'^    (\w+)(?:: |\(|,)', windows, re.M)) | {'EVENTS', 'ESCAPE'}
+        self.assertIn('const ui = native.ui;', INSTALL)
+        self.assertFalse(used(r'\bui\.(\w+)') - members, used(r'\bui\.(\w+)') - members)
+        events = set(re.findall(r'(\w+): (?:0x[0-9a-f]+|\d+)', windows[windows.index('const EVENTS'):windows.index('const ESCAPE')]))
+        self.assertFalse(used(r'\bE\.(\w+)') - events, used(r'\bE\.(\w+)') - events)
+
+
+@unittest.skipUnless(NODE, 'Node is required to load native_win.js')
+class WindowsEvents(unittest.TestCase):
+    def test_a_dispatched_message_reads_as_an_event_and_swallow_makes_it_wm_null(self):
+        script = NATIVE + r'''
+let hooked = null;
+globalThis.Process = {id: 1, getModuleByName: () => ({getExportByName: name => name})};
+globalThis.NativeFunction = function () { return () => 0; };
+globalThis.Interceptor = {attach(name, hooks) { hooked = {name, hooks}; return {}; }};
+globalThis.Memory = {alloc: () => ({})}; globalThis.NULL = {}; globalThis.ptr = n => n;
+const ui = createNamViewWindowsUi();
+const fields = {0: 'hwnd', 4: 0x201, 8: 1, 12: ((40 << 16) | (0x10000 - 5)) >>> 0};
+const msg = {readPointer: () => fields[0], add: k => ({readU32: () => fields[k], writeU32(v) { fields[k] = v; }})};
+let seen = null, left = 0;
+ui.onEvent({onEnter(event) { seen = {...event, self: this.tag}; event.swallow(); }, onLeave() { left++; }});
+hooked.hooks.onEnter.call({tag: 'invocation'}, [msg]);
+hooked.hooks.onLeave.call({});
+delete seen.swallow;
+console.log(JSON.stringify({name: hooked.name, seen, code: fields[4], left, events: ui.EVENTS, escape: ui.ESCAPE}));
+'''
+        run = subprocess.run([NODE], input=script, capture_output=True, text=True, timeout=30)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        out = json.loads(run.stdout)
+        self.assertEqual(out['name'], 'DispatchMessageW')
+        self.assertEqual(out['seen'], {'code': 0x201, 'window': 'hwnd', 'wparam': 1, 'x': -5, 'y': 40, 'self': 'invocation'})
+        self.assertEqual((out['code'], out['left']), (0, 1))                     # WM_NULL; onLeave ran
+        self.assertEqual(out['events'], {'keyDown': 0x100, 'mouseMove': 0x200, 'leftDown': 0x201, 'leftUp': 0x202,
+            'leftDouble': 0x203, 'rightDown': 0x204, 'rightUp': 0x205, 'rightDouble': 0x206, 'size': 5, 'paint': 0xf,
+            'activate': 6, 'activateApp': 0x1c, 'captureChanged': 0x215, 'cancelMode': 0x1f, 'killFocus': 8,
+            'destroy': 2, 'ncDestroy': 0x82})
+        self.assertEqual(out['escape'], 0x1b)
+
+
 @unittest.skipUnless(NODE, 'Node is required to load native_win.js')
 class WindowsAddressesUnchanged(unittest.TestCase):
     def test_functions_sites_kinds_and_self(self):
@@ -178,6 +220,7 @@ class P { constructor(n){this.n=n;} add(k){return new P(this.n+k);} equals(o){re
   readPointer(){return new P(this.n===0x5000 ? 0x400000+0x915358 : 0);} readByteArray(){return new ArrayBuffer(0);} }
 globalThis.Process = {arch:'ia32', mainModule:{base:new P(0x400000), size:0x1000000},
   getModuleByName:()=>({getExportByName:()=>new P(1)})};
+globalThis.NULL = new P(0); globalThis.ptr = n => new P(Number(n)); globalThis.Memory = {alloc: () => new P(0x9000)};
 globalThis.NativeFunction = function (at, result, args, abi) { created.push({at:at.n-0x400000, args, abi}); return () => 0; };
 globalThis.Interceptor = {attach(at, handlers){ attached.push({at:at.n-0x400000, handlers}); return {}; }};
 const native = createNamViewNativeWin();
