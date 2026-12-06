@@ -369,6 +369,38 @@ session: Captures tab, slot read-back, Use on Floor.
   only when asked. `test_native_mac_layout.py` reads the 25 words; Objective-C names are in the symbol fixture (8 new).
 - Checked: suite 1,215 passed, 49 skipped; the Mac build passes and its library exports the 11 `hx_ui_*` calls.
 
+**Slice 5d, 2026-12-06: done, offline (Windows by tests and Node replays only; the Mac import not yet run in HX Edit).**
+`nam_import.js` split.
+- `nam_import.js` is now the gate both platforms share, `installNamImport(api)`: the checks every import batch passes
+  before HX Edit starts a transfer (the NAM tab's slots, occupied slots, captures, the TONE3000 file and slot,
+  `validateImport`, `trackImport`), the end of HX Edit's import freeing the NAM tab, the dialog's plan (the NAM tab's,
+  and the TONE3000 file to supply) and its captures (converted with the mode chooser), and drops of captures (converted
+  once per drag). It keeps the names the view and `tone_view.js` share with it at the script's top level
+  (`namImportController`, `toneImport`, `AUDITION_SLOT`, `getIrRow`, `firstFreeSlot`, `requestImport`). There is no
+  address, register, symbol, Frida global or window system in it (`tests/test_nam_import_split.py`).
+- Windows: `createNamImportApiWin()` in `native_win.js` holds what was Windows-specific, moved unchanged: the import entry
+  0x2123c0 and its completion 0x20e020 (`ecx`), the row getter 0x380610, the batch layout, `GetOpenFileNameW` with the
+  OPENFILENAMEW fields and `writeToneImportFile`, the OLE drop (0x368cf0 / 0x368ec0 / 0x368d70) and `MessageBoxW`. The
+  `.pyw` installs it where the old script ran (between `nam_import.js` and `tone_view.js`). It also declares `base`,
+  `user32`, `getActiveWindow` and `messageBox`, which `tone_view.js` (Windows only until phase 2) read from the old
+  file's top level (`createToneViewNativesWin`). The TONE3000 import replay (`tone_import_pipeline_probe.cjs`) now runs
+  the launcher's composition, its negative control included.
+- macOS: `createNamImportApiMac()` in `native_mac.js`, from the Mac code (`MAC_IMPORT_EVIDENCE`, 17 instructions):
+  `HXIRViewController::importIRs(const L6Array<L6String>&, int)` reads its batch at +0x10 / +0x1c / +0x20 with 16-byte
+  `L6String`s and its rows through the list (+0x70) and `GetItemByIndex`. Both the dialog's files
+  (`fileDialogEnded_UIThread`, first = the selected row's slot) and a drop (`OnDrop`) reach it, so one gate serves both.
+  `DoImportIRs` fills a `FileDialogInfo` at sp+0x40 with its extensions ("wav|hir") at +0x20, and `doFileDialog` is its
+  last call. So the dialog it opens (that return address only) offers "nam|wav" on the NAM tab and "wav|hir|nam"
+  elsewhere. The TONE3000 import is handed to `importIRs` in place of the dialog (through the gate, at the transfer's
+  slot), with no dialog shown.
+- One difference, named in the api (`convertsInBatch`): on Windows captures are converted before HX Edit sees them (in
+  the dialog or the drop) and a batch with captures is refused. On macOS the batch's own `L6String`s are rewritten (only
+  the changed ones, `operator=`), so the gate converts captures there, the dialog's selection is never read, and there
+  is no drop hook. The Mac conversion asks no mode chooser (as `nam_macos.js` today); 5e decides whether it should.
+- Not in this slice: the Mac launcher still runs `nam_macos.js`; installing `nam_view.js` and `nam_import.js` with the
+  Mac apis is 5e (`build-macos.py` ships neither yet).
+- Checked: suite 1,238 passed, 49 skipped; the Mac build passes.
+
 ### Floor list (the slice 5 session, after 5d and 5e)
 
 Each is settled only on the Floor; until then the code treats it as a hypothesis.
@@ -384,6 +416,10 @@ Each is settled only on the Floor; until then the code treats it as a hypothesis
   drop, the Edit tab); `pixels` (the content view's layer tree, rendered) shows the status strip as the screen does;
   the captions the view fits are Roboto 12; mouse moves reach `sendEvent:` over the sidebar's edge (the resize cursor
   shows before the press); the sidebar drag holds when the pointer leaves the window, and ends on release outside it.
+- The import (5d): `handleIrImportResults` runs on the IR controller as HX Edit's import ends (the NAM tab is free
+  again); HX Edit's drag into the IR list takes .nam files (else a drop of captures never reaches the gate); the import
+  dialog offers .nam files with the extensions "nam|wav"; the TONE3000 import handed to `importIRs` without the dialog
+  lands in its slot.
 
 ### 2. TONE3000 to today's level (2–4 days, 1 session)
 - Port `tone_view.js` (5,400 lines on Windows, 356 on Mac): the tray, previews on any NAM block, borrowing User IR 128

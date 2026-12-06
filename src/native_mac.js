@@ -1089,3 +1089,161 @@ function createNamViewNativeMac(symbols = macSymbols) {
     },
   };
 }
+
+// --- The NAM import gate's view of HX Edit for Mac (nam_import.js installNamImport), what createNamImportApiWin is on
+// Windows. Each fact from the Mac code (symbol+offset, instruction, word):
+const MAC_IMPORT_EVIDENCE = {
+  // HXIRViewController::importIRs(const L6Array<L6String>&, int first): the batch in x1 (kept in x20), its bounds at
+  // +0x1c / +0x20, its data at +0x10, 16-byte L6Strings (data + index << 4).
+  batch: {sure: 'disassembly', at: [
+    ['__ZN18HXIRViewController9importIRsERK7L6ArrayI8L6StringEi+0x24', 'mov x20, x1', 'aa0103f4'],
+    ['__ZN18HXIRViewController9importIRsERK7L6ArrayI8L6StringEi+0x2c', 'ldp w8, w9, [x1, #0x1c]', '2943a428'],
+    ['__ZN18HXIRViewController9importIRsERK7L6ArrayI8L6StringEi+0x2b4', 'ldr x8, [x20, #0x10]', 'f9400a88'],
+    ['__ZN18HXIRViewController9importIRsERK7L6ArrayI8L6StringEi+0x2bc', 'ldp w9, w10, [x20, #0x1c]', '2943aa89'],
+    ['__ZN18HXIRViewController9importIRsERK7L6ArrayI8L6StringEi+0x2d4', 'add x25, x8, w9, uxtw #4', '8b295119'],
+  ]},
+  // Its rows: the controller's list (+0x70) and XGListBoxWidget::GetItemByIndex.
+  rows: {sure: 'disassembly', at: [
+    ['__ZN18HXIRViewController9importIRsERK7L6ArrayI8L6StringEi+0x50', 'ldr x0, [x0, #0x70]', 'f9403800'],
+    ['__ZN18HXIRViewController9importIRsERK7L6ArrayI8L6StringEi+0xc4', 'bl __ZNK15XGListBoxWidget14GetItemByIndexEj', '97ebd079'],
+  ]},
+  // DoImportIRs: the dialog's FileDialogInfo at sp+0x40, its extensions ("wav|hir") at +0x20; doFileDialog is its last
+  // call (the return address is the epilogue), so the TONE3000 import can be handed over in its place.
+  dialog: {sure: 'disassembly', at: [
+    ['__ZN18HXIRViewController11DoImportIRsEv+0x2ac', 'add x8, x8, #0x885', '91221508'],
+    ['__ZN18HXIRViewController11DoImportIRsEv+0x2b0', 'str x8, [sp, #0x60]', 'f90033e8'],
+    ['__ZN18HXIRViewController11DoImportIRsEv+0x2bc', 'add x1, sp, #0x40', '910103e1'],
+    ['__ZN18HXIRViewController11DoImportIRsEv+0x2c8', 'bl __ZN16L6ViewController12doFileDialogERKN8McDialog14FileDialogInfoEi', '97ec0401'],
+    ['__ZN18HXIRViewController11DoImportIRsEv+0x2cc', 'ldp x29, x30, [sp, #0xa0]', 'a94a7bfd'],
+    ['__ZN18HXIRViewController11DoImportIRsEv+0x2dc', 'ret', 'd65f03c0'],
+  ]},
+  // The dialog's files and a drop both reach importIRs: fileDialogEnded_UIThread with the selected row's slot
+  // (+0x100) as first, OnDrop with the row under the pointer. One gate for both, as on Windows.
+  callers: {sure: 'disassembly', at: [
+    ['__ZN18HXIRViewController24fileDialogEnded_UIThreadEiRKN8McDialog19FileDialogSelectionE+0x660', 'ldr x8, [x19, #0xb0]', 'f9405a68'],
+    ['__ZN18HXIRViewController24fileDialogEnded_UIThreadEiRKN8McDialog19FileDialogSelectionE+0x664', 'ldr w2, [x8, #0x100]', 'b9410102'],
+    ['__ZN18HXIRViewController24fileDialogEnded_UIThreadEiRKN8McDialog19FileDialogSelectionE+0x670', 'bl __ZN18HXIRViewController9importIRsERK7L6ArrayI8L6StringEi', '97fff525'],
+    ['__ZN18HXIRViewController6OnDropEP8XGWidgetPK14XGDragDropItemRK12XGDragActioniRb+0x300', 'bl __ZN18HXIRViewController9importIRsERK7L6ArrayI8L6StringEi', '94000060'],
+  ]},
+};
+// What the Mac import assumes and only the Floor session settles (MAC-PLAN.md, Floor list).
+const MAC_IMPORT_HYPOTHESES = [
+  'handleIrImportResults runs on the IR controller as HX Edit\'s import ends (the NAM tab\'s import is over then).',
+  'HX Edit\'s drag into the IR list takes .nam files (else a drop of captures never reaches the gate).',
+  'The import dialog offers .nam files with the extensions "nam|wav".',
+];
+const MAC_IMPORT_SYMBOLS = {
+  importIRs: '__ZN18HXIRViewController9importIRsERK7L6ArrayI8L6StringEi',
+  doFileDialog: '__ZN16L6ViewController12doFileDialogERKN8McDialog14FileDialogInfoEi',
+  dialogReturn: '__ZN18HXIRViewController11DoImportIRsEv+0x2cc',
+  importDone: '__ZN18HXIRViewController21handleIrImportResultsERK9L6UIEvent',
+  getItem: '__ZNK15XGListBoxWidget14GetItemByIndexEj',
+  string: '__ZTV8L6String+0x10',
+  stringArray: '__ZTV7L6ArrayI8L6StringE+0x10',
+  assignString: '__ZN8L6StringaSEPKc',
+  destroyString: '__ZN8L6StringD1Ev',
+};
+const MAC_IMPORT_DIALOG = {extensions: 0x20, nam: 'nam|wav', ir: 'wav|hir|nam'};
+const MAC_IMPORT_STRING = {size: 0x10, rep: 8, length: 4, text: 0x10};
+
+// The paths of an L6Array<L6String> import batch (16-byte strings, rep +8 {byte length +4, text +0x10}: evidence
+// string). Free of Frida globals, so replays load it.
+function macImportBatchFiles(batch) {
+  const A = createNamViewAbiMac().ARRAY, R = MAC_IMPORT_STRING;
+  const begin = batch.add(A.begin).readU32(), end = batch.add(A.end).readU32();
+  if (end === begin) return [];
+  const data = batch.add(A.data).readPointer();
+  if (data.isNull()) throw new Error('Could not read the import batch.');
+  if (end < begin || end - begin > 128) throw new Error('Select enough consecutive slots within User IR 1–128.');
+  const files = [];
+  for (let index = begin; index < end; index++) {
+    const rep = data.add(index * R.size).add(R.rep).readPointer();
+    const length = rep.isNull() ? 0 : rep.add(R.length).readU32();
+    const text = rep.isNull() ? NULL : rep.add(R.text).readPointer();
+    if (!length || length > 4096 || text.isNull()) throw new Error('Could not read the file or destination slot.');
+    files.push(text.readUtf8String(length));
+  }
+  return files;
+}
+
+function createNamImportApiMac(symbols = macSymbols) {
+  const { at } = symbols, S = MAC_IMPORT_SYMBOLS, abi = createNamViewAbiMac(), L = createNamViewLayoutMac();
+  const native = (name, result, args) => new NativeFunction(at(S[name]), result, args);
+  // (inside its own replacement a call to importIRs reaches HX Edit's code; from anywhere else, the gate)
+  const importIRs = native('importIRs', 'void', ['pointer', 'pointer', 'int']);
+  const doFileDialog = native('doFileDialog', 'void', ['pointer', 'pointer', 'int']);
+  const assignString = native('assignString', 'pointer', ['pointer', 'pointer']);
+  const destroyString = native('destroyString', 'void', ['pointer']);
+  let alertCall = null;
+  const strings = paths => {
+    const data = Memory.alloc(abi.STRING_SIZE * paths.length), keep = [];
+    paths.forEach((path, i) => {
+      const text = Memory.allocUtf8String(path);
+      keep.push(text);
+      assignString(abi.emptyString(data.add(i * abi.STRING_SIZE), at(S.string)), text);
+    });
+    return {data, keep, release() { paths.forEach((_, i) => destroyString(data.add(i * abi.STRING_SIZE))); }};
+  };
+  return {
+    irRow: native('getItem', 'pointer', ['pointer', 'uint']),
+    irList: L.irList,
+    rowUsed: L.rowUsed,
+    convertsInBatch: true,
+    batchFiles: macImportBatchFiles,
+    onImportBatch(gate) {
+      Interceptor.replace(at(S.importIRs), new NativeCallback((controller, batch, first) => {
+        gate(controller, batch, first, (start, files) => {
+          // Converted captures go in place of the batch's own paths (L6String operator=), so HX Edit reads the WAVs.
+          const given = macImportBatchFiles(batch), A = abi.ARRAY;
+          const data = batch.add(A.data).readPointer(), begin = batch.add(A.begin).readU32();
+          (files || []).forEach((file, i) => {
+            if (file !== given[i]) assignString(data.add((begin + i) * abi.STRING_SIZE), Memory.allocUtf8String(file));
+          });
+          importIRs(controller, batch, start);
+        });
+      }, 'void', ['pointer', 'pointer', 'int']));
+    },
+    onImportDone(done) {
+      Interceptor.attach(at(S.importDone), {
+        onEnter(args) { this.after = done(args[0]); },
+        onLeave() { if (this.after) this.after(); },
+      });
+    },
+    // Only the dialog DoImportIRs opens (its return address). The TONE3000 import is handed to importIRs in its place
+    // (through the gate, at the transfer's slot); otherwise the dialog offers captures too. Captures chosen there are
+    // converted in the gate (convertsInBatch): the dialog's selection is not read here.
+    onFileDialog(dialog) {
+      const fromImport = at(S.dialogReturn);
+      const nam = Memory.allocUtf8String(MAC_IMPORT_DIALOG.nam), ir = Memory.allocUtf8String(MAC_IMPORT_DIALOG.ir);
+      Interceptor.replace(at(S.doFileDialog), new NativeCallback(function (controller, info, flags) {
+        if (!this.returnAddress.equals(fromImport)) { doFileDialog(controller, info, flags); return; }
+        const plan = dialog.plan();
+        if (plan.tone) {
+          const tone = plan.tone, files = strings([tone.file]);
+          tone.supplied = true;
+          try {
+            const batch = abi.writeArray(Memory.alloc(abi.ARRAY.size), at(S.stringArray), files.data, 1);
+            importIRs(controller, batch, tone.slot - 1);
+          } catch (error) {
+            tone.error = String(error.message);
+          } finally {
+            files.release();
+          }
+          return;
+        }
+        const field = info.add(MAC_IMPORT_DIALOG.extensions), previous = field.readPointer();
+        field.writePointer(plan.nam ? nam : ir);
+        try { doFileDialog(controller, info, flags); } finally { field.writePointer(previous); }
+      }, 'void', ['pointer', 'pointer', 'int']));
+    },
+    // Nothing to hook: OnDrop hands the dropped files to importIRs, where the gate converts captures.
+    onDrop() {},
+    alert(text, title) {
+      if (!alertCall) {
+        const library = Process.getModuleByName('pane-host-macos.dylib');
+        alertCall = new NativeFunction(library.getExportByName('hx_ui_alert'), 'int', ['pointer', 'pointer', 'int']);
+      }
+      alertCall(Memory.allocUtf8String(title), Memory.allocUtf8String(text), 0);
+    },
+  };
+}

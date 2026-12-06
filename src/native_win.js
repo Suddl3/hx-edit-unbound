@@ -636,6 +636,281 @@ function createNativeExportObserverApiWin() {
   };
 }
 
+// --- The NAM import gate's view of HX Edit (nam_import.js installNamImport): the import entry and its completion,
+// the IR list's rows, the Win32 file dialog and OLE drops. Moved from nam_import.js unchanged (docs/MAC-PLAN.md,
+// slice 5d).
+function writeToneImportFile(buffer, capacity, file) {
+  if (buffer.isNull() || typeof file !== 'string' || file.includes('\0') || file.length + 2 > capacity) {
+    throw new Error('The TONE3000 file path does not fit the import dialog.');
+  }
+  // HX Edit scans a double-NUL-terminated list even for one selected file.
+  // Frida stops writeUtf16String at the first embedded NUL; appending '\0'
+  // leaves the second word dirty and can turn old buffer data into a filename.
+  buffer.writeUtf16String(file);
+  buffer.add((file.length + 1) * 2).writeU16(0);
+}
+
+function createNamImportApiWin() {
+  if (Process.arch !== 'ia32') throw new Error('Expected the 32-bit HX Edit executable.');
+  // OPENFILENAMEW is the 32-bit Windows layout used by HX Edit 3.82.
+  const fields = { owner: 4, filter: 12, file: 28, capacity: 32, title: 36,
+    titleCapacity: 40, fileOffset: 56, extensionOffset: 58 };
+  const openFile = Process.getModuleByName('comdlg32.dll').getExportByName('GetOpenFileNameW');
+  const openFileDialog = new NativeFunction(openFile, 'int', ['pointer'], 'stdcall');
+  const user32 = Process.getModuleByName('user32.dll');
+  const getActiveWindow = new NativeFunction(user32.getExportByName('GetActiveWindow'), 'pointer', [], 'stdcall');
+  const messageBox = new NativeFunction(
+    user32.getExportByName('MessageBoxW'),
+    'int', ['pointer', 'pointer', 'pointer', 'uint'], 'stdcall');
+  const base = Process.mainModule.base;
+  const importAddress = base.add(0x2123c0);
+  const importTypes = ['pointer', 'pointer', 'int'];
+  const importFiles = new NativeFunction(importAddress, 'void', importTypes, 'thiscall');
+  const L = createNamViewLayoutWin();
+
+  function readStrings(buffer, capacity) {
+    const strings = [];
+    for (let index = 0; index < capacity;) {
+      const end = index;
+      while (index < capacity && buffer.add(index * 2).readU16() !== 0) index++;
+      if (index === capacity || end === index) break;
+      strings.push(buffer.add(end * 2).readUtf16String(index - end));
+      index++;
+    }
+    return strings;
+  }
+  const alert = (owner, text, title) =>
+    messageBox(owner, Memory.allocUtf16String(text), Memory.allocUtf16String(title), 0x10);
+
+  // HX Edit's IDropTarget refuses .nam files (DragEnter 0x368cf0, DragLeave 0x368d70,
+  // Drop 0x368ec0). When a drag carries captures, convert them on DragEnter and
+  // give HX Edit a shell data object with the WAVs instead, so its own drop
+  // handling imports them into the row under the cursor through the import gate.
+  function installDrop(drop) {
+    const ole32 = Process.getModuleByName('ole32.dll');
+    const shell32 = Module.load('shell32.dll');
+    const shell = (name, type, args) => new NativeFunction(shell32.getExportByName(name), type, args, 'stdcall');
+    const releaseMedium = new NativeFunction(ole32.getExportByName('ReleaseStgMedium'), 'void', ['pointer'], 'stdcall');
+    const dragQueryFile = shell('DragQueryFileW', 'uint', ['pointer', 'uint', 'pointer', 'uint']);
+    const parseName = shell('SHParseDisplayName', 'int32', ['pointer', 'pointer', 'pointer', 'uint', 'pointer']);
+    const lastId = shell('ILFindLastID', 'pointer', ['pointer']);
+    const freeId = shell('ILFree', 'void', ['pointer']);
+    const createDataObject = shell('SHCreateDataObject', 'int32', ['pointer', 'uint', 'pointer', 'pointer', 'pointer', 'pointer']);
+    const dataObjectId = Memory.alloc(16); // IID_IDataObject {0000010e-0000-0000-C000-000000000046}
+    dataObjectId.writeByteArray([0x0e, 0x01, 0, 0, 0, 0, 0, 0, 0xc0, 0, 0, 0, 0, 0, 0, 0x46]);
+    let dragData = NULL;
+    let dragError = null;
+
+    function comCall(object, slot, type, args, ...values) {
+      return new NativeFunction(object.readPointer().add(slot * 4).readPointer(), type, ['pointer', ...args], 'stdcall')(object, ...values);
+    }
+
+    function draggedFiles(data) {
+      const format = Memory.alloc(20); // FORMATETC: CF_HDROP, DVASPECT_CONTENT, TYMED_HGLOBAL
+      format.writeU32(15);
+      format.add(4).writePointer(NULL);
+      format.add(8).writeU32(1);
+      format.add(12).writeS32(-1);
+      format.add(16).writeU32(1);
+      const medium = Memory.alloc(12);
+      if (comCall(data, 3, 'int32', ['pointer', 'pointer'], format, medium) !== 0) return [];
+      try {
+        const files = [];
+        const path = Memory.alloc(2 * 1024);
+        const hdrop = medium.add(4).readPointer();
+        for (let index = 0, count = dragQueryFile(hdrop, 0xffffffff, NULL, 0); index < count; index++) {
+          if (dragQueryFile(hdrop, index, path, 1024)) files.push(path.readUtf16String());
+        }
+        return files;
+      } finally {
+        releaseMedium(medium);
+      }
+    }
+
+    function itemId(path) {
+      const id = Memory.alloc(Process.pointerSize);
+      if (parseName(Memory.allocUtf16String(path), NULL, id, 0, NULL) !== 0) throw new Error(`Could not open ${path}.`);
+      return id.readPointer();
+    }
+
+    function filesDataObject(files) {
+      // convert_batch writes every file of a batch into one folder.
+      const ids = [itemId(files[0].slice(0, files[0].lastIndexOf('\\')))];
+      try {
+        const children = Memory.alloc(Process.pointerSize * files.length);
+        files.forEach((file, index) => {
+          ids.push(itemId(file));
+          children.add(index * Process.pointerSize).writePointer(lastId(ids[ids.length - 1]));
+        });
+        const object = Memory.alloc(Process.pointerSize);
+        if (createDataObject(ids[0], files.length, children, NULL, dataObjectId, object) !== 0) {
+          throw new Error('Could not hand the converted captures to HX Edit.');
+        }
+        return object.readPointer();
+      } finally {
+        ids.forEach(id => freeId(id));
+      }
+    }
+
+    function releaseDragData() {
+      if (!dragData.isNull()) comCall(dragData, 2, 'uint', []);
+      dragData = NULL;
+    }
+
+    Interceptor.attach(base.add(0x368cf0), {
+      onEnter(args) {
+        releaseDragData();
+        try {
+          const converted = drop.convert(draggedFiles(args[1]));
+          if (!converted) return;
+          dragData = filesDataObject(converted);
+          args[1] = dragData;
+        } catch (error) {
+          dragError = String(error.message); // shown once the drag has ended
+        }
+      },
+    });
+    Interceptor.attach(base.add(0x368ec0), {
+      onEnter(args) {
+        if (!dragData.isNull()) args[1] = dragData;
+      },
+      onLeave() { releaseDragData(); },
+    });
+    Interceptor.attach(base.add(0x368d70), {
+      onLeave() {
+        releaseDragData();
+        if (!dragError) return;
+        const text = dragError;
+        dragError = null;
+        alert(getActiveWindow(), text, 'HX Edit Unbound Import');
+      },
+    });
+  }
+
+  return {
+    irRow: new NativeFunction(base.add(0x380610), 'pointer', ['pointer', 'int'], 'thiscall'),
+    irList: L.irList,
+    rowUsed: L.rowUsed,
+    convertsInBatch: false,
+    // L6Array<L6String>: data +8 (8-byte entries, the string at +4, its text at string+0x10), first +0x10, end +0x14
+    batchFiles(batch) {
+      const array = batch.add(8).readPointer();
+      const begin = batch.add(0x10).readU32();
+      const end = batch.add(0x14).readU32();
+      if (end === begin) return [];
+      if (array.isNull()) throw new Error('Could not read the import batch.');
+      if (end < begin || end - begin > 128) throw new Error('Select enough consecutive slots within User IR 1–128.');
+      const files = [];
+      for (let i = begin; i < end; i++) {
+        const file = array.add(i * 8 + 4).readPointer();
+        if (file.isNull()) throw new Error('Could not read the file or destination slot.');
+        files.push(file.add(0x10).readPointer().readUtf8String());
+      }
+      return files;
+    },
+    onImportBatch(gate) {
+      // (convertsInBatch is false: the gate never hands back other files, so HX Edit gets its own batch)
+      Interceptor.replace(importAddress, new NativeCallback(function (controller, batch, first) {
+        gate(controller, batch, first, at => importFiles(controller, batch, at));
+      }, 'void', importTypes, 'thiscall'));
+    },
+    onImportDone(done) {
+      Interceptor.attach(base.add(0x20e020), {
+        onEnter() { this.after = done(this.context.ecx); },
+        onLeave() { if (this.after) this.after(); },
+      });
+    },
+    onFileDialog(dialog) {
+      Interceptor.replace(openFile, new NativeCallback(function (info) {
+        if (info.isNull() || info.readU32() < 76) return openFileDialog(info);
+        const filterField = info.add(fields.filter);
+        const filters = filterField.readPointer();
+        if (filters.isNull()) return openFileDialog(info);
+        const entries = readStrings(filters, 2048);
+        const wav = entries.findIndex((entry, index) => index % 2 && entry.toLowerCase().split(';').includes('*.wav'));
+        if (wav < 0) return openFileDialog(info);
+
+        const { nam, tone } = dialog.plan();
+        const buffer = info.add(fields.file).readPointer();
+        const capacity = info.add(fields.capacity).readU32();
+        const title = info.add(fields.title).readPointer();
+        const titleCapacity = info.add(fields.titleCapacity).readU32();
+        if (tone) {
+          const file = tone.file;
+          try {
+            writeToneImportFile(buffer, capacity, file);
+          } catch (error) {
+            tone.error = String(error.message);
+            return 0;
+          }
+          const offset = file.lastIndexOf('\\') + 1;
+          info.add(fields.fileOffset).writeU16(offset);
+          info.add(fields.extensionOffset).writeU16(file.length - 3);
+          if (!title.isNull() && file.length - offset < titleCapacity) title.writeUtf16String(file.slice(offset));
+          tone.supplied = true;
+          return 1;
+        }
+
+        if (nam) {
+          entries.splice(0, entries.length, 'NAM A2 Lite profiles (*.nam;*.wav)', '*.nam;*.wav', 'All files (*.*)', '*.*');
+        } else {
+          entries[wav] += ';*.nam';
+          entries[wav - 1] = 'Cabinet IRs and NAM profiles (' + entries[wav] + ')';
+        }
+        const replacement = Memory.allocUtf16String(entries.join('\0') + '\0');
+        filterField.writePointer(replacement);
+        let result;
+        try {
+          result = openFileDialog(info);
+        } finally {
+          filterField.writePointer(filters);
+        }
+        if (!result) return 0;
+
+        const first = buffer.readUtf16String();
+        const multiple = info.add(fields.fileOffset).readU16() > first.length;
+        const selected = multiple
+          ? readStrings(buffer, capacity).slice(1).map(name => first + '\\' + name)
+          : [first];
+        try {
+          const files = dialog.chosen(selected, { nam, multiple, owner: info.add(fields.owner).readPointer().toUInt32() });
+          if (!files) return 0;
+          if (files === selected) return result;
+          const slash = files[0].lastIndexOf('\\');
+          const folder = files[0].slice(0, slash);
+          const names = files.map(file => file.slice(slash + 1));
+          const value = multiple ? [folder, ...names].join('\0') : files[0];
+          if (value.length + 2 > capacity || (!multiple && !title.isNull() && names[0].length + 1 > titleCapacity)) {
+            throw new Error('The converted file names are too long for the HX Edit import dialog.');
+          }
+          buffer.writeUtf16String(value + '\0');
+          info.add(fields.fileOffset).writeU16(slash + 1);
+          info.add(fields.extensionOffset).writeU16(multiple ? 0 : value.length - 3);
+          if (!multiple && !title.isNull()) title.writeUtf16String(names[0]);
+        } catch (error) {
+          alert(info.add(fields.owner).readPointer(), String(error.message), 'NAM A2 Lite import');
+          return 0;
+        }
+        return result;
+      }, 'int', ['pointer'], 'stdcall'));
+    },
+    onDrop: installDrop,
+    alert: (text, title) => { alert(getActiveWindow(), text, title); },
+  };
+}
+
+// The Windows names tone_view.js (Windows only until phase 2) reads from the script's top level: before slice 5d
+// nam_import.js declared them there; the Windows launcher declares them now.
+function createToneViewNativesWin() {
+  const user32 = Process.getModuleByName('user32.dll');
+  return {
+    base: Process.mainModule.base,
+    user32,
+    getActiveWindow: new NativeFunction(user32.getExportByName('GetActiveWindow'), 'pointer', [], 'stdcall'),
+    messageBox: new NativeFunction(user32.getExportByName('MessageBoxW'), 'int', ['pointer', 'pointer', 'pointer', 'uint'], 'stdcall'),
+  };
+}
+
 // --- When automatic slot discovery (automatic_slot_discovery.js) runs: on HX Edit's UI thread, after a registered
 // message posted to HX Edit's main window is dispatched. onWake(ready, woke, run): woke() when the message arrives
 // (ready(): the library view is up), run() once it has been dispatched; post() is true when the message was posted.

@@ -151,3 +151,4 @@
 0x604258 -[XGView rightMouseDown:]
 0x604b10 -[XGView keyDown:]
 0x6069d8 -[XGView XGPointFromEvent:]
+0x77d7cc __ZN18HXIRViewController6OnDropEP8XGWidgetPK14XGDragDropItemRK12XGDragActioniRb

@@ -22,6 +22,10 @@ CONVERTER = next((base / 'helix-lt-nam' / 'tools' / 'nam2ir.py' for base in (ROO
                   if (base / 'helix-lt-nam' / 'tools' / 'nam2ir.py').is_file()),
                  ROOT.parent.parent / 'helix-lt-nam' / 'tools' / 'nam2ir.py')
 TITLE = 'HX Edit Unbound'
+# nam_import.js installed with this build's import api (native_win.js), and the Windows names tone_view.js reads from the
+# script's top level (nam_import.js declared them before it was split, docs/MAC-PLAN.md slice 5d)
+IMPORT_INSTALL = ('installNamImport(createNamImportApiWin());\n'
+                  'const { base, user32, getActiveWindow, messageBox } = createToneViewNativesWin();')
 TRACE = user_data.folder() / 'trace.log'
 
 
@@ -319,7 +323,7 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
         from dsp_costs import NAM_ENGINES
         binding_options = {'supportedEngines': list(NAM_ENGINES)}
         script = session.create_script(
-            f"{before}{view}\n{imports}\n{tone}\n{initialize}const namView = installNamView({json.dumps(profiles)}, {sidebar_width()}, {json.dumps(ir_parameters(exe.parent / 'res'))}, {json.dumps(options)});"
+            f"{before}{view}\n{imports}\n{IMPORT_INSTALL}\n{tone}\n{initialize}const namView = installNamView({json.dumps(profiles)}, {sidebar_width()}, {json.dumps(ir_parameters(exe.parent / 'res'))}, {json.dumps(options)});"
             # Every NAM engine the firmware may have (A2 Lite, Pedal, Lite 16): a version put on its block is bound to it.
             f"\nconst targetBinding = {f'installTargetBinding({json.dumps(binding_options)})' if navigation else 'null'};"
             f"\nconst toneView = installToneView({json.dumps(nam_modes.tiles(firmware))}, {json.dumps(options)}, targetBinding);{after}\nsend({{ type: 'ready' }});"

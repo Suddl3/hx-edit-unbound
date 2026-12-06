@@ -94,7 +94,8 @@ class EveryOffsetNamesItsInstructions(unittest.TestCase):
 
     def test_every_cited_function_is_a_symbol_of_hx_edit_382(self):
         table = symbols()
-        for name, (_, rows) in {**evidence(), **evidence('MAC_VIEW_OPERATION_EVIDENCE'), **evidence('MAC_VIEW_UI_EVIDENCE')}.items():
+        for name, (_, rows) in {**evidence(), **evidence('MAC_VIEW_OPERATION_EVIDENCE'), **evidence('MAC_VIEW_UI_EVIDENCE'),
+                             **evidence('MAC_IMPORT_EVIDENCE')}.items():
             for symbol, _, _, _ in rows:
                 self.assertIn(symbol, table, name)
         for entry, target in vtable_evidence():
@@ -115,6 +116,12 @@ class EveryOffsetNamesItsInstructions(unittest.TestCase):
         for key in ('postClick', 'pixels', 'Roboto 12', 'resize cursor'):
             self.assertIn(key, floor)
 
+    def test_the_import_cites_hx_edits_import_code(self):
+        groups = evidence('MAC_IMPORT_EVIDENCE')
+        self.assertEqual(set(groups), {'batch', 'rows', 'dialog', 'callers'})
+        self.assertEqual({sure for sure, _ in groups.values()}, {'disassembly'})
+        self.assertEqual(sum(len(rows) for _, rows in groups.values()), 17)
+
     def test_every_operation_group_cites_instructions(self):
         groups = evidence('MAC_VIEW_OPERATION_EVIDENCE')
         self.assertEqual(len(groups), 17)
@@ -132,12 +139,13 @@ class EveryOffsetNamesItsInstructions(unittest.TestCase):
         arm64 = next(offset for cpu, _, offset, _, _ in slices if cpu == 0x0100000c)
         table = symbols()
         checked = 0
-        for name, (_, rows) in {**evidence(), **evidence('MAC_VIEW_OPERATION_EVIDENCE'), **evidence('MAC_VIEW_UI_EVIDENCE')}.items():
+        for name, (_, rows) in {**evidence(), **evidence('MAC_VIEW_OPERATION_EVIDENCE'), **evidence('MAC_VIEW_UI_EVIDENCE'),
+                             **evidence('MAC_IMPORT_EVIDENCE')}.items():
             for symbol, offset, instruction, word in rows:
                 at = arm64 + table[symbol] + int(offset or '0', 16)
                 self.assertEqual(data[at:at + 4][::-1].hex(), word, f'{name}: {symbol}+0x{offset} {instruction}')
                 checked += 1
-        self.assertGreaterEqual(checked, 195)
+        self.assertGreaterEqual(checked, 212)
 
     @unittest.skipUnless(HX_EDIT.exists(), 'HX Edit 3.82 for Mac is not installed')
     def test_the_vtable_entries_are_in_the_installed_hx_edit(self):
