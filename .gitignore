@@ -18,3 +18,6 @@ __pycache__/
 
 # The Python environment setup.ps1 makes
 /.venv/
+
+# The link bridge build (python src/link_bridge/build.py)
+/src/link_bridge/out/

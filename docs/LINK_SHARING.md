@@ -45,21 +45,23 @@ So there is no Line 6-supported way to share the Floor's link on Windows. The In
 
 ## Design of A
 
-**The proxy** is about 800 lines of C, built with MSVC for x86 (the PC's VS 2022 has the x86 tools). It exports all 37 functions of the real `%SystemRoot%\SysWOW64\winusb.dll` and forwards them there. HX Edit's libusb looks up 20 of them. The proxy wraps these:
+**The proxy** ([src/link_bridge/winusb_proxy.c](../src/link_bridge/winusb_proxy.c), about 1,000 lines of C with logging) is built with MSVC for x86 (the PC's VS 2022 has the x86 tools). It exports all 37 functions of the real `%SystemRoot%\SysWOW64\winusb.dll` and forwards them there. HX Edit's libusb looks up 20 of them. The proxy wraps these:
 
 - `WinUsb_Initialize`: after the real call, read the device descriptor through the real `WinUsb_GetDescriptor`. Bridge only on VID `0E41` with PID `4248`, `4249` or `424A`. Anything else passes through untouched (Line 6's update mode included).
 - `WinUsb_WritePipe` (`0x01`): passes through. Also watch HX Edit's SYN frames to learn the host addresses it uses, and stop the bridge if HX Edit ever picks one from our range.
-- `WinUsb_ReadPipe` (`0x81`): the proxy owns the real IN reads. A thread keeps two reads pending on its own buffers and splits each completed transfer into frames:
+- `WinUsb_ReadPipe` (`0x81`): the proxy owns the real IN reads. From HX Edit's first read on, a thread keeps two reads pending on its own buffers, each the size of the largest read HX Edit has posted, and splits each completed transfer into frames:
   - A frame whose destination is in our range (for example `0x10F0`..`0x10F3`; step 1 confirms the Floor takes it) goes to the pipe.
   - Everything else stays in its original grouping and completes HX Edit's oldest pending read: copy the bytes, set `OVERLAPPED.Internal = 0` and `InternalHigh = n`, then `SetEvent(hEvent)`. libusb 1.0.21 checks completion exactly that way (`HasOverlappedIoCompleted`, then `GetOverlappedResult`). It has no completion ports, and `HX Edit.exe` imports none.
   - A transfer holding only our frames completes nothing on HX Edit's side.
+  - A transfer bigger than HX Edit's current read goes over in whole frames across its next reads.
+  - A real read that times out completes HX Edit's oldest read with the same status. Any other error is kept and given to every read HX Edit posts after it, as the device would. The proxy stops reading ahead while 4 MB is waiting for HX Edit.
   - `WinUsb_GetOverlappedResult` (libusb looks it up): for an emulated read, answer from those same fields.
 - `WinUsb_AbortPipe` / `WinUsb_ResetPipe` / `WinUsb_FlushPipe` on `0x81`: complete HX Edit's pending reads with `STATUS_CANCELLED` and keep the proxy's own reads running. That's kinder than stock, where an abort can drop data in flight. `WinUsb_Free` closes our streams first (FIN on each), then tears down.
 - Fail closed: if an IN transfer doesn't parse into whole frames, pass it to HX Edit unchanged, close the pipe and log it. HX Edit keeps working, and our tool sees the link drop.
 
 **The pipe** is `\\.\pipe\hx-unbound-floor-link`, current user only, one client at a time. The client sends raw transport frames whose source address must be in our range. The proxy checks the header (type 1 or 2, version 2, length) and writes each frame as one OUT transfer. The client gets back the frames addressed to it. When the client vanishes with a stream still open, the proxy sends a FIN for it. TonePush found that a stream left open by a client that exits can wedge the device until power is pulled.
 
-**Fair turns**: no more than one of our frames waits behind each of HX Edit's. Our tools already send one request at a time. In bridge mode they also pace bulk writes (see Risks).
+**Fair turns**: no more than one of our frames waits behind each of HX Edit's. Our tools already send one request at a time. In bridge mode they also pace bulk writes (see Risks). Step 0 doesn't enforce this in the proxy: a client frame goes out as soon as it arrives. Add it before a paced full send.
 
 **Python side** (`hx-unbound-floor/helix-floor/floor/auto/hx`):
 
@@ -116,6 +118,36 @@ Each step needs the one before it to pass, and every step on the Floor needs Nic
 4. **Floor, HX Edit open, one look change.** Run `floor_look.py look` through the pipe: a few eMMC header sectors, as Apply now writes today. Pass: the Floor shows the new look at the next paint, HX Edit stays connected, and a later status reading matches.
 
 After step 4, wire it into Apply now. Then try a paced full send while HX Edit is idle.
+
+### Step 0: done (offline)
+
+Built: [src/link_bridge/](../src/link_bridge/). Build it with `python src/link_bridge/build.py --tests` (output in `src/link_bridge/out`, ignored by git). The workflow [link-bridge.yml](../.github/workflows/link-bridge.yml) builds `WinUSB.dll` from source on each change, prints its SHA-256 with the compiler version, keeps both as an artifact, and runs the tests. The same source and the same MSVC version give the same bytes (`/Brepro`, no debug info). A build with another MSVC version gives other bytes, so a published hash names its compiler.
+
+Pieces:
+
+| File | What it is |
+|---|---|
+| `winusb_proxy.c`, `.def` | The proxy: 37 exports, 9 wrapped, 28 forwarded with the stack untouched; frame splitter, overlapped read emulation, pipe server. |
+| `test/stub_winusb.c` | A stand-in for the real winusb.dll: plays the Floor's side from a scenario file, records every OUT transfer. |
+| `test/harness.c` | Drives the proxy the way libusb 1.0.21 does: event-based OVERLAPPED reads, `HasOverlappedIoCompleted`, both `GetOverlappedResult`s. Also a pipe client. |
+| `test/captures.py` | Reads the USBPcap captures and writes the sanitized fixture. |
+| `tests/fixtures/link_bridge_captures.bin.gz` | All 12 captures, 7,056 transfers, each in its order and size. Frame and stream headers are kept, every other byte replaced, and frame padding zeroed (the Floor leaves stale bytes there), so no preset is in the repo. |
+
+[tests/test_link_bridge.py](../tests/test_link_bridge.py) runs on Windows with MSVC and skips elsewhere:
+
+- Each of the 12 captures replays through the proxy with no client: HX Edit gets identical bytes in identical groupings, and the stub gets HX Edit's OUT transfers unchanged. With `HXU_CAPTURE_DIR` set to the raw captures, the same check runs on the real bytes (passes locally; not in CI).
+- Each capture again with a client on the pipe and synthetic frames for the bridge range (`0x10F0` and `0x10F3`) mixed in: after HX Edit's frames in a transfer, in front of them, and as transfers of their own. Every one reaches the client in order, HX Edit's bytes and groupings don't change, and when the client leaves the proxy sends one FIN for the stream it left open.
+- One read at a time; a transfer bigger than HX Edit's read; an abort mid-read and an abort with two reads pending (only HX Edit's reads end, with error 995, and later reads get the next data); a garbled IN transfer (HX Edit gets it unchanged and later transfers still reach it; the client is dropped, its stream gets a FIN, and the pipe stays closed); HX Edit using a bridge address (its frame still goes out, and the bridge closes); a bad client frame (that client is dropped, the next one connects); another device (forwarded only, no pipe); two builds give the same bytes.
+
+What the replay changed in the design:
+
+- The proxy doesn't read before HX Edit does. It learns the read size from HX Edit's first read, so the bridge only carries traffic while HX Edit is reading. HX Edit always keeps reads posted, so this costs nothing in practice. A client that connects first sees its frames go out and its answers wait for HX Edit's first read.
+- `WinUsb_ResetPipe` and `WinUsb_FlushPipe` on `0x81` aren't forwarded either: they end HX Edit's reads and leave the proxy's real reads running, as the abort does.
+- One capture (`floor-20261106-150705`) has no IN data at all. The splitter treats an empty or all-padding tail as part of the last frame.
+
+### Step 1: what it needs
+
+Nick's yes in that session, HX Edit closed, and Nick at the Floor ready to pull power if it wedges. The script (not written yet) opens HX Edit's three streams plus an editor stream from `0x10F0`, alternates `0x17` and `0x4f` for 60 s with heartbeats and ACKs, and closes all four with FIN. It doesn't use the proxy. Nothing is written to the Floor.
 
 ## Open questions
 

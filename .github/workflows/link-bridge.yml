@@ -1,0 +1,42 @@
+name: link-bridge
+
+# The link bridge's proxy WinUSB.dll (docs/LINK_SHARING.md), built from source on every change to it, then the offline
+# replay tests against it. The DLL is deterministic (/Brepro, no debug info): the same source and the same MSVC version
+# give the same bytes, so its SHA-256 and the compiler that made it are printed here and kept with the artifact.
+# Nothing here touches a Helix; the tests replay sanitized captures through a stub WinUSB.
+on:
+  push:
+    branches: [main]
+    paths:
+      - src/link_bridge/**
+      - tests/test_link_bridge.py
+      - tests/fixtures/link_bridge_captures.bin.gz
+      - .github/workflows/link-bridge.yml
+  pull_request:
+    paths:
+      - src/link_bridge/**
+      - tests/test_link_bridge.py
+      - tests/fixtures/link_bridge_captures.bin.gz
+      - .github/workflows/link-bridge.yml
+
+jobs:
+  build-and-test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install pytest
+      - name: Build WinUSB.dll
+        run: |
+          python src/link_bridge/build.py --out link-bridge
+          Get-Content link-bridge/WinUSB.dll.sha256
+      - name: Replay tests
+        run: python -m pytest tests/test_link_bridge.py -q -rs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: link-bridge-WinUSB
+          path: |
+            link-bridge/WinUSB.dll
+            link-bridge/WinUSB.dll.sha256
