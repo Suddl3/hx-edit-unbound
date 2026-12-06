@@ -1338,7 +1338,7 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
         send({type: 'toneTrace', reason: 'nam-category', stage: 'block-row-missing', slot: entry.slot});
         return;
       }
-      pendingCapture = {slot: entry.slot, dsp: controller.add(0x80).readS32(), until: Date.now() + 3000};
+      pendingCapture = {slot: entry.slot, dsp: controller.add(0x80).readS32(), until: Date.now() + 3000, at: Date.now()};
       send({type: 'toneTrace', reason: 'nam-category', stage: 'adding-block', slot: entry.slot});
       modelEvent(controller, selectionEvent, list, NULL, NULL);
     } finally { if (session) session.applying = false; }
@@ -1358,12 +1358,16 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
       if (!controllerReady(selectedController) || selectedController.add(0x80).readS32() !== pending.dsp) return;
       if (!Number.isInteger(namView.modelSlot())) return;
       pendingCapture = null;
+      // (leftovers 2026-12-04, "a new NAM block briefly plays the wrong capture": the slot HX Edit gave the new block,
+      // which plays until this sets the chosen one, and for how long; for the live check, before any change here)
+      const first = namView.modelSlot(), waited = Number.isInteger(pending.at) ? Date.now() - pending.at : null;
       const session = active;
       if (session) session.applying = true;
       let accepted;
       try { accepted = namView.setSlot(pending.slot); }
       finally { if (session) session.applying = false; }
-      send({type: 'toneTrace', reason: 'nam-category', stage: accepted ? 'capture-set' : 'capture-refused', slot: pending.slot});
+      send({type: 'toneTrace', reason: 'nam-category', stage: accepted ? 'capture-set' : 'capture-refused', slot: pending.slot,
+            first, waited});
       if (accepted) { setLockState(selectedController, 'locked', 'capture-row'); checkCaptureLater(selectedController, pending.slot); }
     } catch (error) {
       pendingCapture = null;
@@ -1754,17 +1758,19 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
         send({type: 'toneTrace', reason: 'drop-replace', stage: 'no-room', slot});
         return true;
       }
-      let target = name;
+      let target = name, made = null;
       if (empty) {
-        targetBinding.addModel(editor, dsp, row, col, 'HD2_AmpNAMLite');
-        // HX Edit puts the new block in the chain a moment later: until then the cell reads empty
-        // (and any other name would be another block). runNamFollow finds it by its cell.
-        target = '';
+        // The block and its capture as ONE step (target_binding addCapture, as the Workbench adds a capture). Added
+        // as a plain NAM A2 Lite block, it played HX Edit's default capture until runNamFollow found it and set the
+        // slot (leftovers 2026-12-04: "a new NAM block briefly plays the wrong capture"). When the new block cannot be
+        // found at once, it is added all the same and runNamFollow sets the slot, by its cell, as before.
+        made = targetBinding.addCapture(editor, dsp, row, col, 'HD2_AmpNAMLite', slot);
+        target = made || '';
       } else targetBinding.setModel(editor, dsp, name, 'HD2_AmpNAMLite');
       // Its capture at once where the block is known: a NAM block left on slot 1 (a plain IR) silences the Floor.
-      if (target) targetBinding.setIndex(editor, dsp, target, slot);
+      if (target && !made) targetBinding.setIndex(editor, dsp, target, slot);
       pickerNamFollow = {slot, dsp, editor, model, row, col, block: target, indexSet: !!target, until: Date.now() + 3000};
-      send({type: 'toneTrace', reason: 'drop-replace', stage: empty ? 'nam-added' : 'nam-set', slot, block: target, ms: Date.now()});
+      send({type: 'toneTrace', reason: 'drop-replace', stage: empty ? (made ? 'nam-added-with-capture' : 'nam-added') : 'nam-set', slot, block: target, ms: Date.now()});
       return true;
     }
     runNamFollow = function () {
@@ -1815,6 +1821,7 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
         this.flagged = false;
         try {
           const D = this.context.ecx, entry = args[2], info = args[3];
+          dropMode = D.add(0x48).readS32();   // (the paste mode, for the chain-drag trace: 0 replace, 1 before, 2 after)
           if (entry.isNull()) return;
           const effect = info.readU8();
           if (effect !== 1 && effect !== 2) return;
@@ -1907,6 +1914,7 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
   let pickerNamFollow = null;       // {slot, dsp, block, until}: a capture a picker drop made or set, for its follow-up
   let droppingDrag = null;           // the chain drag being dropped (chainDrag is already cleared then)
   let dropHint = 'none';             // what a drop here would do: place | replace | insert | none (DragOver)
+  let dropMode = null;               // the drop delegate's paste mode (D+0x48) as HX Edit's drop hook saw it
   const chainDragApi = (() => {
     try {
       if (!profile.navigation || !guardsMatch(chainDragGuards)) return null;
@@ -1966,11 +1974,19 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
       if (dropIt && (effect === 1 || effect === 2)) {
         const entry = native.find(drag.dd, drag.info.add(4).readU32());
         dropRefused = false;
+        // (leftovers 2026-12-04, "dropping a block between two others is slow": took, the time inside HX Edit's own
+        // drop (its paste moves the blocks after the place); paste, the drop delegate's mode as the drop hook read it
+        // (0 replace, 1 before, 2 after; null when the hook did not run))
+        const dropAt = Date.now();
+        dropMode = null;
         if (!entry.isNull()) native.drop(drag.window, 0, drag.point, entry, drag.info);
         else native.leave(drag.window, 0, drag.dd);
+        const paste = dropMode;
+        const took = Date.now() - dropAt;
         if (dropRefused || entry.isNull()) settleChainLater();
         dropRefused = false;
-        send({type: 'toneTrace', reason: 'chain-drag', stage: 'dropped', slot: drag.slot, effect, ms: Date.now()});
+        send({type: 'toneTrace', reason: 'chain-drag', stage: 'dropped', slot: drag.slot, effect, ms: Date.now(), took, paste,
+              picker: !!drag.fromPicker, file: !!drag.file});
         // From the picker: the dropped block is selected, as a click on it would (after HX Edit has it).
         if (selectDropped && !irReplace) {
           setTimeout(() => namView.queueSidebarAction(() => { namView.clickChainAtCursor(); }), 120);
@@ -2100,9 +2116,19 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
         const controller = cursorController();
         list = controller.isNull() ? NULL : controller.add(keep.grid ? 0x60 : 0x58).readPointer();
       }
-      if (!list.isNull() && !listHasFocus(list)) giveFocus(list, 1, 1);
+      if (!list.isNull() && !listHasFocus(list)) {
+        giveFocus(list, 1, 1);
+        // (leftovers 2026-12-04, "a stray outline sometimes stays on a row": each time the focus is given back, the
+        // row selected then; at most 20 a launch)
+        if (focusBackReports-- > 0) {
+          let row = null;
+          try { if (!keep.grid) { const selected = selectedRow(list); row = selected.isNull() ? null : selected.readUtf8String().trim(); } } catch (_) { row = null; }
+          send({type: 'toneTrace', reason: 'picker-drag', stage: 'focus-back', grid: !!keep.grid, row, ms: Date.now()});
+        }
+      }
     } catch (_) { keepFocus = null; }
   }
+  let focusBackReports = 20;
   const XGFI = 0x58474649, DRAG_DISTANCE = 4;
   let pickerPress = null;            // {list, grid, index, label, model, previous, start, inside, held, dragging}
   let pickerReplaying = false, lastDown = null;
@@ -2112,6 +2138,7 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
   let pendingSelect = null;
   // Keyboard: arrows only select (keyNav: a WM_KEYDOWN being dispatched); Enter applies the waiting row.
   let keyNav = false, enterQueued = null, enterTimer = 0, pickerPresses = 0;
+  let undoKey = null, undoKeyReports = 20;   // (Ctrl+Z / Ctrl+Y seen: the 'undo-key' trace line)
   let pressSeen = null, releaseSeen = false;   // a press / release, handled when the next message comes
   const pickerEnterTick = chainDragApi && new NativeCallback(() => {
     // UI thread, from the message loop (WM_TIMER), outside any hook.
@@ -2440,6 +2467,32 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
           const event = args[0].add(4).readU32();
           // Work after the previous message (this hook's onLeave state does not reliably reach onLeave).
           if (keyNav && event !== 0x100) keyNav = false;
+          // (leftovers 2026-12-04, "Ctrl+Z does nothing while the picker's list has focus": HX Edit's undo position
+          // before the key and 400 ms later, and whether the list had the focus; at most 20 a launch)
+          if (undoKey && Date.now() - undoKey.at > 400) {
+            const seen = undoKey;
+            undoKey = null;
+            let after = null;
+            try { after = undoPosition(cursorController()); } catch (_) { after = null; }
+            send({type: 'toneTrace', reason: 'picker-drag', stage: 'undo-key', key: seen.key, focused: seen.focused,
+                  before: seen.before, after, changed: after !== seen.before});
+          }
+          if (event === 0x100 && undoKeyReports > 0 && !undoKey) {
+            const key = args[0].add(8).readU32();
+            if ((key === 0x5a || key === 0x59) && (chainDragApi.keyState(0x11) & 0x8000) !== 0) {
+              undoKeyReports--;
+              let focused = null, before = null;
+              try {
+                const controller = cursorController();
+                if (!controller.isNull()) {
+                  before = undoPosition(controller);
+                  const list = controller.add(0x58).readPointer(), grid = controller.add(0x60).readPointer();
+                  focused = (!list.isNull() && listHasFocus(list)) || (!grid.isNull() && listHasFocus(grid));
+                }
+              } catch (_) { focused = null; }
+              undoKey = {key: key === 0x5a ? 'z' : 'y', at: Date.now(), focused, before};
+            }
+          }
           if (pressSeen && event !== 0x201 && event !== 0x203) {
             const seen = pressSeen;
             pressSeen = null;

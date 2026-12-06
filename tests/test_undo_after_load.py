@@ -128,7 +128,7 @@ class OneStepPerChoiceTests(unittest.TestCase):
     def test_the_page_and_the_script_ask_once(self):
         page = (ROOT / 'workbench.html').read_text(encoding='utf-8')
         self.assertIn("else if (symbol !== block.model && !workbenchSwapRepeat(swapAsked, block, {symbol}, Date.now())) {", page)
-        self.assertIn("!workbenchSwapRepeat(swapAsked, block, {slot: c.slot}, Date.now())) {", page)
+        self.assertIn("!workbenchSwapRepeat(swapAsked, block, {slot: v.slot}, Date.now())) {", page)   # (the capture's default version since 2026-12-04: test_leftovers_capture_version)
         # (the row clicked shows as in use at once; a refusal redraws the list as it was)
         self.assertIn("choice.classList.add('on'); choice.querySelector('i').textContent = 'in use';", page)
         self.assertIn("addFollow = null; swapAsked = null; replaced = null; toast(message.text);", page)
