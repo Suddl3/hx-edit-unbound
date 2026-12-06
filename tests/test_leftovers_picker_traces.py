@@ -10,9 +10,18 @@ TONE = (Path(__file__).resolve().parents[1] / 'src' / 'tone_view.js').read_text(
 class TraceTests(unittest.TestCase):
     def test_1_the_drop_says_how_long_hx_edits_own_drop_took(self):
         end = TONE[TONE.index('  function endChainDrag(dropIt) {'):TONE.index('  let dropRefused = false;')]
-        self.assertIn('const dropAt = Date.now(), paste = drag.info.add(4).readU32();', end)
+        self.assertIn('const dropAt = Date.now();', end)
         self.assertIn('const took = Date.now() - dropAt;', end)
         self.assertIn("stage: 'dropped', slot: drag.slot, effect, ms: Date.now(), took, paste,", end)
+
+    def test_1_paste_is_the_drop_delegates_mode_not_the_drag_key(self):
+        # (review 2026-12-06: drag.info + 4 is the key passed to find; the mode is the drop delegate's +0x48)
+        end = TONE[TONE.index('  function endChainDrag(dropIt) {'):TONE.index('  let dropRefused = false;')]
+        self.assertNotIn('paste = drag.info.add(4)', end)
+        self.assertLess(end.index('dropMode = null;'), end.index('native.drop(drag.window'))
+        self.assertLess(end.index('native.drop(drag.window'), end.index('const paste = dropMode;'))
+        hook = TONE[TONE.index('Interceptor.attach(base.add(0x412560), {'):][:600]
+        self.assertIn('dropMode = D.add(0x48).readS32();', hook)
 
     def test_2_ctrl_z_in_the_picker_says_whether_hx_edit_undid(self):
         self.assertIn('let undoKey = null, undoKeyReports = 20;', TONE)

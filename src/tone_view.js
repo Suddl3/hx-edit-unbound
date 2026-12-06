@@ -1821,6 +1821,7 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
         this.flagged = false;
         try {
           const D = this.context.ecx, entry = args[2], info = args[3];
+          dropMode = D.add(0x48).readS32();   // (the paste mode, for the chain-drag trace: 0 replace, 1 before, 2 after)
           if (entry.isNull()) return;
           const effect = info.readU8();
           if (effect !== 1 && effect !== 2) return;
@@ -1913,6 +1914,7 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
   let pickerNamFollow = null;       // {slot, dsp, block, until}: a capture a picker drop made or set, for its follow-up
   let droppingDrag = null;           // the chain drag being dropped (chainDrag is already cleared then)
   let dropHint = 'none';             // what a drop here would do: place | replace | insert | none (DragOver)
+  let dropMode = null;               // the drop delegate's paste mode (D+0x48) as HX Edit's drop hook saw it
   const chainDragApi = (() => {
     try {
       if (!profile.navigation || !guardsMatch(chainDragGuards)) return null;
@@ -1973,10 +1975,13 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
         const entry = native.find(drag.dd, drag.info.add(4).readU32());
         dropRefused = false;
         // (leftovers 2026-12-04, "dropping a block between two others is slow": took, the time inside HX Edit's own
-        // drop (its paste moves the blocks after the place); paste, its flags (0 replace, 1 before, 2 after))
-        const dropAt = Date.now(), paste = drag.info.add(4).readU32();
+        // drop (its paste moves the blocks after the place); paste, the drop delegate's mode as the drop hook read it
+        // (0 replace, 1 before, 2 after; null when the hook did not run))
+        const dropAt = Date.now();
+        dropMode = null;
         if (!entry.isNull()) native.drop(drag.window, 0, drag.point, entry, drag.info);
         else native.leave(drag.window, 0, drag.dd);
+        const paste = dropMode;
         const took = Date.now() - dropAt;
         if (dropRefused || entry.isNull()) settleChainLater();
         dropRefused = false;
