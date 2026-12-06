@@ -907,7 +907,8 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     # kept in settings.json, checked by workbench.prefs_after, never in the page.
                     prefs = prefs_after(nam_catalog.load_settings(), value)
                     if prefs is not None:
-                        nam_catalog.save_setting(PREFS, prefs)
+                        # (only the Levels choices: the unsaved note prefs() also returns is kept under UNSAVED)
+                        nam_catalog.save_setting(PREFS, {'levels': prefs['levels']})
                         workbench.show_prefs(prefs)
                     return
                 if name == 'clear':

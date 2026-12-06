@@ -51,6 +51,9 @@ class PageTests(unittest.TestCase):
         self.assertIn('noteUnsaved();', page)
         launcher = (ROOT / 'start-hx-edit-nam.pyw').read_text(encoding='utf-8')
         self.assertIn("nam_catalog.save_setting(UNSAVED, checked_unsaved(value))", launcher)
+        # (review 2026-12-06: the prefs handler keeps only the Levels choices, not prefs()'s unsaved note beside them)
+        self.assertIn("nam_catalog.save_setting(PREFS, {'levels': prefs['levels']})", launcher)
+        self.assertNotIn("nam_catalog.save_setting(PREFS, prefs)", launcher)
 
 
 class SettingsTests(unittest.TestCase):
