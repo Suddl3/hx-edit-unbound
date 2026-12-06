@@ -4,7 +4,7 @@
 //                            fixes a difference, Show gear as, and every pack on this PC and on the Floor
 //   FloorChip(send, options) one line at the right of the other tabs' row: up to date, look changed (Apply now), behind
 // send(do, more) asks the page's host: "refresh", "send" and "apply" (each asked on the page first: HX Edit closes), "check",
-// "use" {choice}, "artGet" {variant}, "artStop". Every word is here (packsView); the host sends only facts.
+// "use" {choice}, "artGet" {variant}, "artStop", "restarted" (the player turned the Floor off and on after a send). Every word is here (packsView); the host sends only facts.
 (function () {
   const doc = typeof document !== 'undefined' ? document : window.document;
   const STYLE = `
@@ -22,6 +22,7 @@
   .apk .ap-pair { display: flex; gap: 8px; flex-wrap: wrap; }
   .apk .ap-act small { color: var(--ap-dim); font-size: 11.5px; white-space: nowrap; }
   .apk .ap-note { color: var(--ap-dim); font-size: 12px; grid-column: 1; }
+  .apk .ap-note.ap-restart { color: var(--ap-ink); } .apk .ap-restart .ap-link { font-size: 12px; margin-left: 8px; }
   .apk .ap-btn { height: 30px; padding: 0 13px; border-radius: 8px; background: var(--ap-raise); border: 1px solid var(--ap-line); white-space: nowrap; }
   .apk .ap-btn.sm { height: 26px; padding: 0 10px; font-size: 12px; }
   .apk .ap-btn.ap-pri { background: rgb(var(--ap-u) / .22); border-color: rgb(var(--ap-u) / .6); }
@@ -112,7 +113,8 @@
   // The table's sections (a row's "group"): what each pack's pictures are for. More capture packs later are rows of "captures".
   const GROUPS = {helix: 'For Helix models', captures: 'For your NAM captures', backgrounds: 'Backgrounds'};
   const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  const SEND_TIME = 'About 30 min · HX Edit closes meanwhile';
+  // (a send's time, from what it writes: floor_send.send_minutes, rounded up to 5)
+  const sendTime = min => (min ? 'About ' + min + ' min · ' : '') + 'HX Edit closes meanwhile';
   const mb = bytes => Math.round((bytes || 0) / 1e6);
   const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many || one + 's');
   const list = items => items.length < 2 ? items.join('') : items.slice(0, -1).join(', ') + ' and ' + items[items.length - 1];
@@ -149,7 +151,7 @@
     const canRead = !!(s.connection && s.connection.can_read);
     // (without the full-size capture pictures a send waits: it never sends the small icons instead)
     const capReady = s.captures_ready !== false;
-    const send = {do: 'confirm', label: 'Update your Floor', sub: capReady ? SEND_TIME : 'Download Gear art for captures first', disabled: !canSend || !capReady};
+    const send = {do: 'confirm', label: 'Update your Floor', sub: capReady ? sendTime(sends.minutes) : 'Download Gear art for captures first', disabled: !canSend || !capReady};
     const what = () => {
       const o = sends.overlay, parts = [o ? GEAR[o.variant] + (o.count ? ' (' + o.count + ' pictures)' : '') : '3D renders'];
       if (sends.captures) parts.push(plural(sends.captures, 'capture picture'));
@@ -275,6 +277,8 @@
                 quiet: {do: 'confirm', label: 'Send everything again', disabled: !canSend}};
       }
     }
+    // (a finished send the Floor shows only after a restart: said calmly until it restarts, or the player says they did)
+    if (s.restart) card.restart = {text: 'Restart your Floor to see the new pictures: turn it off and on once.', link: {do: 'restarted', label: 'Done'}};
     if ((s.notes || []).includes('names')) card.note = 'Your Floor was built with ' + (f.names === 'real' ? 'real' : 'Helix') + ' names. It can’t switch them yet.';
     if (local.applyAsk) {
       card = {title: 'Apply now?', confirm: true,
@@ -284,7 +288,7 @@
     }
     if (local.confirm) {
       card = {title: 'Update your Floor?', confirm: true,
-              line: what() + ' go to the Floor. It takes about 30 minutes, because the Floor’s USB link is slow. Until it finishes, the Floor shows no gear pictures.',
+              line: what() + ' go to the Floor. It takes ' + (sends.minutes ? 'about ' + sends.minutes + ' minutes' : 'a while') + ', because the Floor’s USB link is slow. Until it finishes, the Floor shows no gear pictures. When it’s done, turn your Floor off and on to see them.',
               line2: 'HX Edit has to close while it runs, and opens again by itself. Save your preset first.',
               primary: {do: 'send', label: 'Close HX Edit and send'}, quiet: {do: 'cancel', label: 'Not now'}};
     }
@@ -400,7 +404,7 @@
       ['Floor tools', c.tools ? 'Found.' : 'Not found. Run setup.ps1 again: it puts hx-unbound-floor next to this editor.'],
       ['USB packages', c.usb ? 'Found.' : 'Missing. Run setup.ps1 again.'],
       ['Line 6 HX Edit 3.82', c.hx_edit ? 'Found.' : 'Not found. Install it from Line 6.'],
-      ['Firmware’s developer file', c.live ? 'Found.' : 'Not found. Only sending needs it, not reading. The firmware builder gives it with your firmware (.live.json); Update your Floor asks for it.'],
+      ['Firmware’s .live.json', c.live ? 'Found.' : 'Not found. It’s the small “.live.json” file the firmware builder gave you with your firmware (its “Developer file (.live.json)”). Only sending needs it, not reading; Update your Floor asks for it.'],
       ['Floor firmware', firmwareWords(c.firmware)],
       ['Last reading', !last ? 'None yet.' : when(last.at)[0].toUpperCase() + when(last.at).slice(1) + (last.why ? ' · ' + (why[last.why] || 'it failed') + '.' : ' · the Floor answered' + (VIA[last.via] || '') + '.')],
     ]};
@@ -436,7 +440,8 @@
       case 'not-connected': return {tone: 'off', lead: '', rest: 'Floor not connected'};
       case 'unsupported': return {tone: 'off', lead: '', rest: 'Floor firmware without Art packs'};
       case 'never-read': return {tone: 'off', lead: '', rest: 'Floor not read yet'};
-      default: return {tone: 'ok', lead: 'Floor up to date', rest: c.source === 'record' ? (c.from_floor ? ' · as last read' : ' · as last sent') : ''};
+      default: return s.restart ? {tone: 'ok', lead: 'Restart your Floor', rest: ' to see the new pictures'}
+                                : {tone: 'ok', lead: 'Floor up to date', rest: c.source === 'record' ? (c.from_floor ? ' · as last read' : ' · as last sent') : ''};
     }
   }
   const tabDot = s => !!(s && s.chip && ['behind', 'stopped'].includes(s.chip.key));
@@ -491,6 +496,12 @@
       card.append(make('h3', '', v.card.title));
       if (v.card.line) card.append(make('p', '', v.card.line));
       if (v.card.line2) card.append(make('p', '', v.card.line2));
+      if (v.card.restart) {
+        const note = make('div', 'ap-note ap-restart', v.card.restart.text), done = make('button', 'ap-link', v.card.restart.link.label);
+        done.onclick = () => act(v.card.restart.link);
+        note.append(done);
+        card.append(note);
+      }
       if (v.card.note) card.append(make('div', 'ap-note', v.card.note));
       if (v.card.primary || v.card.quiet) {
         const box = make('div', 'ap-act');
