@@ -642,7 +642,7 @@ the TONE3000 audition. Each fact is labelled: *disassembly* (otool -arch arm64 -
   an empty batch) and the NAM tab's Import is free again.
 - Checked: suite 1,281 passed, 49 skipped; the Mac build passes. HX Edit not launched for this slice.
 
-### Floor check, slice 5f-2 (to run; not run yet)
+### Floor check, slice 5f-2 (run 2026-12-06, results below the list)
 
 On the owner's Helix Floor with the **third-party NAM Lite build from 3.80.0** (not stock 3.80); build from the 5f-2
 commit, launched with `src/build/mac-trace/launch-traced.sh LOGFILE` (`HX_UNBOUND_MAC_TRACE=1`). No second Frida client
@@ -661,6 +661,29 @@ hooks anything the view hooks (reading memory is fine). Test 2's numbers stay em
    shows the dialog hook supplied the staged file (`import-batch-check` `accepted`) and the tone lands in User IR 128;
    Close undoes and empties 128 (C2). Then Import from the NAM tab works (the audition released the gate).
 7. Afterwards: close HX Edit; keep the log; note any script error in the log or a dialog that showed "wav|hir".
+
+**Floor test, slice 5f-2, 2026-12-06** (Helix Floor on the owner's **third-party NAM Lite build from 3.80.0**, not stock
+3.80; macOS 27.0.1; HX Edit 3.82 arm64; build from c603e11 traced with `launch-traced.sh`, `HX_UNBOUND_MAC_TRACE=1`; the
+UI driven by Claude through computer use; no second Frida client).
+
+| Test | Steps | Result |
+|---|---|---|
+| 1. Start-up | Launch traced | **Pass**: no hook error; NAM tab lists the 9 captures (`ir-marks` 9) |
+| 4a. Import dialog | NAM tab → Import; go to a capture folder | **Pass**: .nam files selectable, .zip greyed (the "nam\|wav" dialog). One .nam opened: `import-batch` `namOnly: true`, converted, listed as the 10th row (`ir-marks` 10); Import enabled again |
+| 4b. Cancel | NAM tab → Import → Cancel | **Pass**: `import-dialog-cancelled` `nam: true`; Import enabled at once |
+| 4b'. IR tab Cancel | IRs → select a row → Import → Cancel | **Pass**: `import-dialog-cancelled` `nam: false`; nothing else changed |
+| 4c. IR tab import | — | **Not re-run** (passed in the slice 5 session; the IR tab's path is unchanged but for the cancel) |
+| 5a. Copy / Paste | NAM tab: select a capture, Copy, Paste | **Pass**: the copy lands in the first free slot (11), listed (`ir-marks` 11) |
+| 5b. Export | Select a capture, Export | **Pass**: HX Edit's save dialog with the capture's name (cancelled, no file written) |
+| 5c. Clear | Select the pasted copy, Clear → HX Edit's prompt | Prompt shown (the action runs). **Yes is refused** by the view's IR slot protection: "Could not check which IR slots the current preset uses (unsupported-global-mode)… Nothing was deleted." The protection cannot read the preset (the 7a defect), not a 5f-2 fault. The copy stays in slot 11 |
+| 5. TONE3000 audition | Amp block → NAM list → TONE3000; Friedman BE-100 Deluxe → Select Tone | **Pass**: no dialog; `import-batch` `tone: true`, `import-batch-check` `accepted` (`dialogSupplied`, `pathMatches`); the pane shows "Auditioning in User IR 128" on NAM A2 Lite. Close: the block back on A30 Fawn Nrm, User IR 128 `<EMPTY>`, NAM tab Import enabled |
+| End | Quit HX Edit | Closed; no script error in the log |
+
+- One stray click during 5c landed on the Amp's Ch Vol slider (a prompt had already closed); undone with HX Edit's
+  Undo ("Undo Set Parameter"), the value back as before. The preset was not saved.
+- Left on the Floor: the imported capture "FNDR BFSR VB Edge WRM2 CAB FREE" in slot 10 and the pasted copy of
+  "008 64 Fender Vib?N Bright…" in slot 11 (Clear refused, above).
+- 5c's Clear joins 7a (the preset header): the IR slot protection needs the preset's IR usage before it lets any Clear go.
 
 ### 2. TONE3000 to today's level (2–4 days, 1 session)
 - Port `tone_view.js` (5,400 lines on Windows, 356 on Mac): the tray, previews on any NAM block, borrowing User IR 128
