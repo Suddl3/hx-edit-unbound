@@ -323,7 +323,10 @@ class TheViewSaysWhichListItGot(unittest.TestCase):
         text = (SRC / 'nam_view.js').read_text(encoding='utf-8')
         swap = text[text.index("native.attach('createWidget', {"):]
         swap = swap[:swap.index('\n  });')]
-        self.assertIn("namListBuilt = result;", swap)
+        # Kept as a copy: Frida's return value reads 0 after the callback (the Floor check's first run said 'plain'
+        # for a list that was the swap's HXLibrarianListBox, mode 1, read from memory).
+        self.assertIn("namListBuilt = ptr(result.toString());", swap)
+        self.assertNotIn("namListBuilt = result;", swap)
         self.assertIn("send({type: 'toneTrace', reason: 'nam-list', stage: 'built-as-ir-list'});", swap)
         adopt = text[text.index('namList = findWidget(this.library, namListId, 1);'):]
         adopt = adopt[:adopt.index('renderProfiles();')]

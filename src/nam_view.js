@@ -1339,7 +1339,8 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
     onLeave(result) {
       if (!this.nam || result.isNull()) return;
       L.setWidgetId(result, namListId);
-      namListBuilt = result;
+      // (a copy: Frida's return value reads 0 once the callback has returned; measured, slice 5f-3 Floor check)
+      namListBuilt = ptr(result.toString());
       send({type: 'toneTrace', reason: 'nam-list', stage: 'built-as-ir-list'});
     },
   });

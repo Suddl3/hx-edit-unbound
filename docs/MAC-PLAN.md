@@ -757,6 +757,34 @@ hooks anything the view hooks (reading memory is fine).
 5. Back to the NAM tab: numbers still there; select a row, then a NAM block: the selection follows as in test 3a.
 6. Afterwards: close HX Edit; keep the log. If any step fails, note whether the log said `plain` or "timed out".
 
+**Floor test, slice 5f-3, 2026-12-06** (Helix Floor on the owner's **third-party NAM Lite build from 3.80.0**, not stock
+3.80; macOS 27.0.1; HX Edit 3.82 arm64; launched with `launch-traced.sh`, `HX_UNBOUND_MAC_TRACE=1`; the UI driven by
+Claude through computer use; one read-only second Frida client, no hooks). Run 1 on the build from 92efa8b, run 2 on
+the same build with the trace fix below.
+
+| Test | Steps | Result |
+|---|---|---|
+| 1. Start-up hold | Launch traced | **Pass**: "waits for the hooks (up to 15000 ms)", then "released by the hooks after 769 ms" (run 2: 697 ms); `startupHold` `released`; no "timed out"; window opened normally; no script error in either log |
+| 2. Swap at start-up | — | **Pass**: `nam-list` `built-as-ir-list` 1.2 s after the release (both runs) |
+| 3. Test 2's numbers | NAM tab | **Pass**: the 11 captures numbered 1–11 (slots 1–11 are all filled, so slot and row numbers coincide here). Run 1 recorded `plain`: **a fault of the new record, not of the list** (below). Run 2: `numbered` |
+| 4. IR tab | IRs | **Pass**: rows numbered 1, 2, 3… through 31; slots 1–11 marked (`ir-marks` 11) |
+| 5. Back to NAM | NAM tab again | **Pass**: numbers still there. Following a NAM block **not re-run**: preset 01A has no NAM block, and the preset was left unchanged (passed as 3a in the slice 5 session) |
+| End | Quit HX Edit (both runs) | Closed; no error in either log |
+
+- **The NAM list is the swap's** (*memory read*, run 1, a second client calling only `GetParent` / `FindChild`, no hooks):
+  from the IR list up to the library root, `FindChild('nlst')` is an `HXLibrarianListBox` (vtable named by
+  `DebugSymbol`) with mode +0x21c = 1, the same class and mode as `ilst`. In slice 5 it was a plain `XGListBoxWidget`
+  in mode 0. (A heap scan for the two vtables found `plst`, `ilst` and `flst` but missed `nlst`; the tree walk is the
+  reading that counts.)
+- **Why run 1 said `plain`** (*experiment*, the throwaway program): a Frida `retval` kept past its `onLeave` reads
+  `0x0` afterwards; a copy (`ptr(retval.toString())`) keeps the value. The view kept `result` itself, so the comparison
+  at the NAM-tab switch was against null. Fix: `namListBuilt = ptr(result.toString())` (test updated); run 2 recorded
+  `numbered`.
+- Not settled here: numbers that differ from row numbers (a gap between filled slots) were not seen, because slots 1–11
+  are contiguous. Hypothesis unchanged: `numberRowsBySlot` writes the slot (it ran for the IR list's class before).
+- The hold is settled: test 2's empty numbers are fixed. Left open from slice 5: 7a (preset header; Clear refused),
+  6b, 6d. The Floor still has the 5f-2 captures in slots 10 and 11.
+
 ### 2. TONE3000 to today's level (2–4 days, 1 session)
 - Port `tone_view.js` (5,400 lines on Windows, 356 on Mac): the tray, previews on any NAM block, borrowing User IR 128
   and giving it back, recovery after a crash mid-preview.
