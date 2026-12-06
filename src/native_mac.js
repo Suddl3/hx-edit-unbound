@@ -78,14 +78,287 @@ function createSlotDiscoveryWakerMac() {
   };
 }
 
+// --- native.layout on arm64 (Mac phase 1, slice 5b): where HX Edit 3.82 for Mac keeps what the library view reads,
+// the counterpart of native_win.js createNamViewLayoutWin. Every offset was read again from the Mac code (otool), never
+// copied from the 32-bit build; MAC_VIEW_LAYOUT_EVIDENCE names, for each group, the instructions it comes from (symbol
+// + offset, the instruction, its 32-bit word). tests/test_native_mac_layout.py reads those words from the installed
+// HX Edit 3.82 when its hash matches. "hypothesis": the field is read from the code, but that it is the field the
+// Windows build reads is matched by position only; to confirm in a Floor session (docs/MAC-PLAN.md, slice 5b).
+// Pure pointer arithmetic on the pointers it is given (no Frida globals), so the Node replays load it.
+
+const MAC_VIEW_LAYOUT_EVIDENCE = {
+  row: {sure: 'disassembly', at: [
+    ['__ZN15XGListBoxWidget10InsertItemEiPKcP7XGImagejiPvjb+0x58', 'strb wzr, [x0, #0xff]', '3903fc1f'],
+    ['__ZN15XGListBoxWidget10InsertItemEiPKcP7XGImagejiPvjb+0x5c', 'str w26, [x0, #0x100]', 'b901001a'],
+    ['__ZN15XGListBoxWidget10InsertItemEiPKcP7XGImagejiPvjb+0x74', 'str x23, [x19, #0x118]', 'f9008e77'],
+    ['__ZN15XGListBoxWidget10InsertItemEiPKcP7XGImagejiPvjb+0x7c', 'str w22, [x19, #0x124]', 'b9012676'],
+    ['__ZN18HXIRViewController19UpdateSelectedItemsEv+0x48', 'ldr x10, [x10, #0x118]', 'f9408d4a'],
+  ]},
+  irList: {sure: 'disassembly', at: [
+    ['__ZN18HXIRViewController19UpdateSelectedItemsEv+0x10', 'ldr x0, [x0, #0x70]', 'f9403800'],
+  ]},
+  irManager: {sure: 'disassembly', at: [
+    ['__ZN18HXIRViewController10DoPasteIRsERKNS_11IRClipboardEi+0x4b4', 'ldr x0, [x19, #0x4c8]', 'f9426660'],
+    ['__ZN18HXIRViewController13OnPrepareDragEP14XGDragDropData+0x3d4', 'ldr x0, [x21, #0x4c8]', 'f94266a0'],
+  ]},
+  clipboard: {sure: 'disassembly', at: [
+    ['__ZN18HXIRViewController14OnWidgetNotifyEjP8XGWidgetPvS2_+0x7f4', 'add x1, x23, #0x88', '910222e1'],
+    ['__ZN18HXIRViewController10DoPasteIRsERKNS_11IRClipboardEi+0x2c', 'ldp w8, w9, [x1, #0x1c]', '2943a428'],
+    ['__ZN18HXIRViewController9DoCopyIRsEv+0x94', 'ldr x0, [x19, #0x98]', 'f9404e60'],
+  ]},
+  string: {sure: 'disassembly', at: [
+    ['__ZN8L6String20truncateToByteLengthEj+0x14', 'ldr x8, [x0, #0x8]', 'f9400408'],
+    ['__ZN8L6String20truncateToByteLengthEj+0xe0', 'ldr x9, [x8, #0x10]', 'f9400909'],
+    ['__ZN8L6String20truncateToByteLengthEj+0xf8', 'str w10, [x8, #0x4]', 'b900050a'],
+  ]},
+  managerDevice: {sure: 'disassembly', at: [
+    ['__ZN22L6HelixLibrarianWorker11setDeviceIDEj', 'str w1, [x0, #0x88]', 'b9008801'],
+  ]},
+  managerBusy: {sure: 'hypothesis', at: [
+    ['__ZN22L6HelixLibrarianWorkerC2ER14L6HelixEditApp+0x24', 'add x20, x0, #0x10', '91004014'],
+    ['__ZN21L6ThreadDispatchQueueI22L6HelixLibrarianWorkerE5abortEj+0x2c', 'strb w23, [x0, #0x70]', '3901c017'],
+  ]},
+  libraryWidget: {sure: 'disassembly', at: [
+    ['__ZN16L6ViewControllerC2ER5L6AppP8XGWidgetb+0x30', 'str x2, [x0, #0x20]', 'f9001002'],
+  ]},
+  libraryIrController: {sure: 'disassembly', at: [
+    ['__ZN25HXLibrarianViewControllerC2ER14L6HelixEditAppP8XGWidget+0xfc', 'str x22, [x19, #0xa8]', 'f9005676'],
+  ]},
+  tabIndex: {sure: 'disassembly', at: [
+    ['__ZN11HXCustomTab16setDetachedStyleEbi+0x14', 'str w2, [x0, #0x260]', 'b9026002'],
+  ]},
+  widget: {sure: 'disassembly', at: [
+    ['__ZNK8XGWidget5GetIDEv', 'ldr x8, [x0, #0x68]', 'f9403408'],
+    ['__ZNK8XGWidget5GetIDEv+0x4', 'ldr w0, [x8]', 'b9400100'],
+    ['__ZN8XGWidget5SetIDEj+0x4', 'str w1, [x8]', 'b9000101'],
+    ['__ZNK8XGWidget7GetRectEv+0x10', 'add x0, x8, #0x4', '91001100'],
+    ['__ZNK8XGWidget9GetParentEv+0x4', 'ldr x0, [x8, #0x100]', 'f9408100'],
+    ['__ZNK8XGWidget9GetParentEv+0xc', 'ldr x0, [x8, #0x18]', 'f9400d00'],
+    ['__ZNK8XGWidget9IsEnabledEb+0x8', 'ldrb w8, [x8, #0x81]', '39420508'],
+  ]},
+  setSingleSelection: {sure: 'disassembly', at: [
+    ['__ZNK15XGListBoxWidget20GetSelectionBehaviorEv', 'ldr w0, [x0, #0x200]', 'b9420000'],
+  ]},
+  listColourOrder: {sure: 'disassembly', at: [
+    ['__ZN8XGScript28CreateXGWidgetFromWidgetDescEjPK14XGS_WidgetDescP24XGS_WidgetCreateDelegateP14IXGS_XMLEngine+0x23ec', 'lsr w9, w8, #16', '53107d09'],
+    ['__ZN8XGScript28CreateXGWidgetFromWidgetDescEjPK14XGS_WidgetDescP24XGS_WidgetCreateDelegateP14IXGS_XMLEngine+0x23f4', 'strb w9, [sp, #0x100]', '390403e9'],
+  ]},
+  paramLabel: {sure: 'disassembly', at: [
+    ['__ZN17HXSliderParamView7setNameEPKcb+0x28', 'ldr x8, [x19, #0xa0]', 'f9405268'],
+    ['__ZN11HXParamView7setNameEPKcb+0x1c', 'add x0, x8, #0x98', '91026100'],
+    ['__ZN10XGTextCell7SetTextEPKcb+0x50', 'str x0, [x20, #0x8]', 'f9000680'],
+  ]},
+  paramDisplayType: {sure: 'disassembly', at: [
+    ['__ZN17HXSliderParamView15updateMenuColorEb+0x30', 'ldr x8, [x0, #0x238]', 'f9411c08'],
+    ['__ZN17HXSliderParamView15updateMenuColorEb+0x34', 'add x9, x8, #0x20', '91008109'],
+    ['__ZN17HXSliderParamView15updateMenuColorEb+0x38', 'add x10, x0, #0xc8', '9103200a'],
+    ['__ZNK21HXWidgetDisplayFormat14getDisplayTypeEv', 'add x0, x0, #0x8', '91002000'],
+  ]},
+  modelValueChildren: {sure: 'disassembly', at: [
+    ['__ZN17HXSliderParamView16setDisplayTraitsEffffRK21HXWidgetDisplayFormatPFvbRiRfffiiPK8XGWidgetPvE+0x4c', 'ldr x0, [x19, #0x1e0]', 'f940f260'],
+    ['__ZN17HXSliderParamView16setDisplayTraitsEffffRK21HXWidgetDisplayFormatPFvbRiRfffiiPK8XGWidgetPvE+0x74', 'ldr x0, [x19, #0x1e8]', 'f940f660'],
+    ['__ZN17HXSliderParamView16setDisplayTraitsEffffRK21HXWidgetDisplayFormatPFvbRiRfffiiPK8XGWidgetPvE+0x94', 'ldr x0, [x19, #0x1f0]', 'f940fa60'],
+  ]},
+  notificationEditor: {sure: 'hypothesis', at: [
+    ['__ZN27HXModelSelectViewControllerC2ER5L6AppP8XGWidget+0xac', 'str x0, [x19, #0x60]', 'f9003260'],
+  ]},
+  presetRoot: {sure: 'disassembly', at: [
+    ['__ZN20HelixEditorLibrarian37handleDeviceNotify_GlobalParamChangedERK9L6Variant+0x370', 'add x20, x19, #0x248', '91092274'],
+    ['__ZN20HelixEditorLibrarian37handleDeviceNotify_GlobalParamChangedERK9L6Variant+0x37c', 'ldr x0, [x19, #0x228]', 'f9411660'],
+    ['__ZN22HelixEditBufferContext22handleDeviceBlockClearEj+0x28', 'add x20, x0, #0x60', '91018014'],
+    ['__ZN22HelixEditBufferContext22handleDeviceBlockClearEj+0xf8', 'add x21, x19, #0x30', '9100c275'],
+    ['__ZN13L6HelixPresetC2EjjP16L6EdLibModelDefs+0x24', 'mov w1, #0x6', '528000c1'],
+    ['__ZN15L6EdLibPresetV5C2Ej+0x1c', 'str w1, [x0, #0x8]', 'b9000801'],
+  ]},
+  presetHeader: {sure: 'hypothesis', at: [
+    ['__ZN20HelixEditorLibrarian31handleDeviceNotify_PresetLoadedERK9L6Variant+0x414', 'ldr x0, [x19, #0x260]', 'f9413260'],
+    ['__ZN16HelixServiceBase14handleInPacketEv+0x80', 'str x0, [x19, #0x60]', 'f9003260'],
+  ]},
+  variant: {sure: 'disassembly', at: [
+    ['__ZNK9L6VariantixEj+0x1c', 'ldr w8, [x0]', 'b9400008'],
+    ['__ZNK9L6VariantixEj+0x28', 'ldr x8, [x0, #0x8]', 'f9400408'],
+    ['__ZNK9L6VariantixEj+0x30', 'ldp w10, w9, [x8, #0x1c]', '2943a50a'],
+    ['__ZNK9L6VariantixEj+0x40', 'ldr x8, [x8, #0x10]', 'f9400908'],
+    ['__ZNK9L6VariantixEj+0x54', 'add x0, x8, w10, uxtw #4', '8b2a5100'],
+    ['__ZNK9L6VariantixEPKc+0x68', 'str x20, [sp, #0x8]', 'f90007f4'],
+    ['__ZNK9L6Variant17getDictionaryKeysER7L6ArrayIS_E+0x30', 'ldr x8, [x8, #0x8]', 'f9400508'],
+    ['__ZNK9L6Variant17getDictionaryKeysER7L6ArrayIS_E+0x3c', 'ldr x8, [x8, #0x28]', 'f9401508'],
+    ['__ZNK9L6Variant17getDictionaryKeysER7L6ArrayIS_E+0xc0', 'add x1, x20, #0x8', '91002281'],
+    ['__ZNK9L6Variant17getDictionaryKeysER7L6ArrayIS_E+0xd8', 'ldr x9, [x20, #0x30]', 'f9401a89'],
+    ['__ZN14BinaryTreeBaseI9L6VariantS0_E7SetItemERKS0_S3_+0x98', 'add x0, x19, #0x18', '91006260'],
+  ]},
+  presetTree: {sure: 'disassembly', at: [
+    ['__ZN15L6EdLibPresetV5C2Ej+0x34', 'add x0, x0, #0x28', '9100a000'],
+    ['__ZN15L6EdLibPresetV5C2Ej+0x3c', 'stp x20, xzr, [x19, #0x78]', 'a907fe74'],
+    ['__ZN15L6EdLibPresetV5C2Ej+0x40', 'stp x20, xzr, [x19, #0x88]', 'a908fe74'],
+    ['__ZN15L6EdLibPresetV5C2Ej+0x44', 'stp x20, xzr, [x19, #0x98]', 'a909fe74'],
+    ['__ZNK17L6EdLibParamGroup15GetParamByIndexEjR9L6VariantS1_+0xc4', 'ldp w10, w9, [x22, #0x24]', '2944a6ca'],
+    ['__ZNK17L6EdLibParamGroup15GetParamByIndexEjR9L6VariantS1_+0xd4', 'ldr x8, [x22, #0x18]', 'f9400ec8'],
+    ['__ZNK17L6EdLibParamGroup15GetParamByIndexEjR9L6VariantS1_+0xe8', 'ldr x21, [x8, w10, uxtw #3]', 'f86a5915'],
+    ['__ZNK17L6EdLibParamGroup15GetParamByIndexEjR9L6VariantS1_+0x140', 'add x20, x21, #0x10', '910042b4'],
+    ['__ZN14BinaryTreeBaseI9L6Variant17L6EdLibParamGroupE4NodeC2ERKS0_RKS1_+0x24', 'str x8, [x22], #0x18', 'f80186c8'],
+    ['__ZN14BinaryTreeBaseI9L6Variant17L6EdLibParamGroupE4NodeC2ERKS0_RKS1_+0x28', 'add x20, x0, #0x8', '91002014'],
+    ['__ZN14BinaryTreeBaseI9L6Variant17L6EdLibParamGroupE4NodeC2ERKS0_RKS1_+0x40', 'stp xzr, xzr, [x19, #0x68]', 'a906fe7f'],
+  ]},
+  favoriteOwner: {sure: 'disassembly', at: [
+    ['__ZN16L6ViewControllerC2ER5L6AppP8XGWidgetb+0x2c', 'stp x8, x1, [x0, #0x10]', 'a9010408'],
+  ]},
+  ownerCatalog: {sure: 'disassembly', at: [
+    ['__ZN14L6HelixEditApp10initializeEPN5L6App13AppInitParamsE+0xbd4', 'str x0, [x19, #0x270]', 'f9013a60'],
+  ]},
+  catalogFavorites: {sure: 'disassembly', at: [
+    ['__ZNK14HXModelCatalog24getFavoriteAtDeviceIndexEj+0x8', 'ldp w8, w9, [x0, #0x74]', '294ea408'],
+    ['__ZNK14HXModelCatalog24getFavoriteAtDeviceIndexEj+0x20', 'ldr x11, [x0, #0x68]', 'f940340b'],
+    ['__ZNK14HXModelCatalog24getFavoriteAtDeviceIndexEj+0x38', 'ldr x0, [x11, w13, uxtw #3]', 'f86d5960'],
+  ]},
+  favoriteEntry: {sure: 'disassembly', at: [
+    ['__ZN14HXModelCatalog16rebuildFavoritesERK7L6ArrayI9L6VariantEjj+0x278', 'str w25, [x0, #0x8]', 'b9000819'],
+    ['__ZN14HXModelCatalog16rebuildFavoritesERK7L6ArrayI9L6VariantEjj+0x27c', 'str x23, [x0, #0x10]!', 'f8010c17'],
+    ['__ZN14HXModelCatalog16rebuildFavoritesERK7L6ArrayI9L6VariantEjj+0x28c', 'str x27, [x28, #0x20]', 'f900139b'],
+    ['__ZNK14HXModelCatalog8ModelObj5getIDEv', 'add x0, x0, #0x40', '91010000'],
+  ]},
+};
+
+// Windows layout members the Mac view never reads, and why.
+const MAC_LAYOUT_UNUSED = {
+  bindingRadio: 'radioBind is an operation on macOS (slice 5c): GetMaxVal at setTabControllers+0x28, no radio write',
+  radioMaximum: 'radioBind is an operation on macOS (slice 5c)',
+};
+
+function createNamViewLayoutMac() {
+  // L6String: rep at +8 {byte length +4, text +0x10} (evidence: string)
+  const string = object => {
+    const rep = object.add(8).readPointer();
+    if (rep.isNull()) return '';
+    const length = rep.add(4).readU32();
+    return length > 0 && length < 256 ? rep.add(0x10).readPointer().readUtf8String(length) : '';
+  };
+  const widgetData = widget => widget.add(0x68).readPointer();               // (evidence: widget)
+  return {
+    // IR list rows (LISTBOXITEM, 0x128 bytes): text +0, slot +0x100, item data +0x118 (an IR when set), flags +0x124
+    rowUsed: row => !row.add(0x118).readPointer().isNull(),
+    rowSlot: row => row.add(0x100).readS32() + 1,
+    rowExcluded: row => (row.add(0x124).readU32() & 0x10) !== 0,
+    rowName: row => row.readUtf8String(),
+    rowText: row => row.readCString(),
+    rowSignature: (row, length = 256) => row.readCString(length),
+    // HXIRViewController: its list, the librarian worker (IR manager), the clipboard of copied rows
+    irList: controller => controller.add(0x70).readPointer(),
+    irManager: controller => controller.add(0x4c8).readPointer(),
+    clipboard: controller => controller.add(0x88),
+    clipboardSlots(controller) {                       // (its L6Array<unsigned>: data +0x10, begin +0x1c, end +0x20)
+      const clipboard = controller.add(0x88);
+      const start = clipboard.add(0x1c).readU32(), end = clipboard.add(0x20).readU32();
+      const data = clipboard.add(0x10).readPointer();
+      if (data.isNull() || end < start || end - start > 128) return null;
+      return Array.from({length: end - start}, (_, i) => data.add((start + i) * 4).readU32() + 1);
+    },
+    // The worker's dispatch queue (+0x10) abort byte (queue +0x70); the device id the worker serves
+    managerBusy: manager => manager.add(0x80).readU8() !== 0,
+    managerDevice: manager => manager.add(0x88).readU32(),
+    // The library view controller: its root widget (L6ViewController +0x20), its IR controller
+    libraryWidget: view => view.add(0x20).readPointer(),
+    libraryIrController: view => view.add(0xa8).readPointer(),
+    tabIndex: tab => tab.add(0x260).readS32(),         // HXCustomTab: the index setDetachedStyle stores
+    // Widgets: the data block holds the id, the rectangle, the parent, a geometry proxy and the enabled flag
+    widgetHasData: widget => !widgetData(widget).isNull(),
+    widgetId: widget => widgetData(widget).readU32(),
+    setWidgetId: (widget, id) => widgetData(widget).writeU32(id),
+    widgetParent: widget => widgetData(widget).add(0x18).readPointer(),
+    widgetProxy: widget => widgetData(widget).add(0x100).readPointer(),
+    widgetBox(widget) {
+      const geometry = widgetData(widget);
+      const x = geometry.add(4).readS32(), y = geometry.add(8).readS32();
+      return { x, y, w: geometry.add(0xc).readS32() - x, h: geometry.add(0x10).readS32() - y };
+    },
+    widgetEnabledFlag: widget => widgetData(widget).add(0x81),  // (a byte the caller reads and writes)
+    setSingleSelection: list => list.add(0x200).writeS32(1),     // XGListBoxWidget's eSelType
+    // Every XGColor is stored R,G,B,A: the widget factory puts red (value >> 16) in byte 0 (evidence: listColourOrder)
+    listColourOrder: () => [0, 1, 2],
+    // HXSliderParamView: its label's text (XGTextCell at +0x98 keeps it at +8), its display type, its value children
+    paramLabel(slider) {
+      const label = slider.add(0xa0).readPointer();
+      if (label.isNull()) return null;
+      const text = label.add(0xa0).readPointer();
+      return text.isNull() ? null : text.readCString();
+    },
+    paramDisplayType(slider) {                         // the format updateMenuColor uses; its type an L6String at +8
+      const override = slider.add(0x238).readPointer();
+      const format = override.isNull() ? slider.add(0xc8) : override.add(0x20);
+      return string(format.add(8)) || null;
+    },
+    modelMenu: slider => slider.add(0x1f0).readPointer(),
+    modelValueChildren: slider => [0x1e0, 0x1e8, 0x1f0].map(offset => slider.add(offset).readPointer()),
+    // Edit-buffer notifications: the editor a view keeps (after L6HelixEditApp::getEdLib), the notification's name
+    notificationEditor: view => view.add(0x60).readPointer(),
+    notificationName(notification) {
+      const rep = notification.add(8).readPointer();
+      return rep.isNull() ? '' : rep.add(0x10).readPointer().readUtf8String();
+    },
+    // The edit buffer: locked (the editor's L6Mutex, then the context's) before its preset is read
+    presetRoot(editor, lock) {
+      lock(editor.add(0x248));
+      const context = editor.add(0x228).readPointer();               // HelixEditBufferContext
+      lock(context.add(0x30));
+      const root = context.add(0x60);                                // L6HelixPreset (an L6EdLibPresetV5)
+      return root.add(8).readU32() === 6 ? root : null;              // the version L6HelixPreset gives its base
+    },
+    presetHeader(editor) {                             // the editor service's last incoming packet
+      const service = editor.add(0x260).readPointer();
+      return service.isNull() ? service : service.add(0x60).readPointer();
+    },
+    // The variant tree readPresetTree walks (L6Variant: tag +0, value +8, 16 bytes; L6String rep +8; L6Array data
+    // +0x10, bounds +0x1c/+0x20; map: tree root +8, nodes key +8, value +0x18, children +0x28/+0x30;
+    // L6EdLibParamGroup: its L6Array at +8 of PARAM pointers, value at +0x10; L6EdLibPresetV5: version +8, global
+    // group +0x28, node dictionaries +0x78/+0x88/+0x98, their nodes key +8, group +0x18, children +0x68/+0x70)
+    presetTree: {value: 8, stringRep: 8, stringLength: 4, stringText: 0x10, arrayData: 0x10, arrayBounds: [0x1c, 0x20],
+      element: 0x10, mapRoot: 8, mapNode: {key: 8, value: 0x18, left: 0x28, right: 0x30},
+      properties: {data: 0x18, bounds: [0x24, 0x28], pairValue: 0x10, stride: 8},
+      root: {global: 0x28, nodes: {globalNodes: 0x78, dsp0: 0x88, dsp1: 0x98}, nodeRoot: 8,
+        node: {key: 8, properties: 0x18, left: 0x68, right: 0x70}}},
+    string,
+    // HX Edit favorites: the selector's app (L6ViewController +0x18), its model catalog, the catalog's favorites
+    favoriteOwner: controller => controller.add(0x18).readPointer(),
+    ownerCatalog: owner => owner.add(0x270).readPointer(),
+    catalogFavorites(catalog) {
+      const data = catalog.add(0x68).readPointer(), first = catalog.add(0x74).readU32(), end = catalog.add(0x78).readU32();
+      if (end < first || end - first > 512 || (data.isNull() && end > first)) return null;
+      return Array.from({length: end - first}, (_, i) => data.add(8 * (first + i)).readPointer());
+    },
+    favoriteEntry(favorite) {                          // FavoriteObj: device index +8, name +0x10, model +0x20
+      const model = favorite.add(0x20).readPointer();
+      return {id: favorite.add(8).readU32(), name: string(favorite.add(0x10)), model: model.isNull() ? '' : string(model.add(0x40))};
+    },
+    // The "index" field of a notification's dictionary (tag 13: tree root at rep +8, nodes key +8, value +0x18,
+    // children +0x28/+0x30); null when absent.
+    dictionaryIndex(dictionary) {
+      if (dictionary.isNull() || dictionary.readU32() !== 13) return null;
+      const rep = dictionary.add(8).readPointer();
+      if (rep.isNull()) return null;
+      const pending = [rep.add(8).readPointer()];
+      for (let seen = 0; pending.length && seen < 64; seen++) {
+        const node = pending.pop();
+        if (node.isNull()) continue;
+        const key = node.add(8);
+        if (key.readU32() === 10 && string(key.add(8).readPointer()) === 'index') {
+          const value = node.add(0x18), tag = value.readU32();
+          return tag === 4 || tag === 5 ? value.add(8).readS32() : null;
+        }
+        pending.push(node.add(0x28).readPointer(), node.add(0x30).readPointer());
+      }
+      return null;
+    },
+  };
+}
+
 // --- The library view (nam_view.js) on HX Edit 3.82 for Mac: its roles by symbol (Mac phase 1, slice 5).
 // native_win.js holds the same roles by Windows address. Each entry says how sure the match is:
 //   name         the Mac function's name says it is the role (and its arguments match the Windows call)
 //   disassembly  read from the Mac code (otool), not from a name alone
 //   hypothesis   the best candidate; to be confirmed in a Floor session before anything relies on it
 // A role with no Mac entry yet is listed in MAC_VIEW_UNMAPPED with what it needs; its feature stays off.
-// Struct offsets (native.layout), the window layer (native.ui) and the ABI-shaped operations are re-derived for
-// arm64 in later steps of slice 5: never copied from native_win.js (32-bit, thiscall).
+// Struct offsets (native.layout) are createNamViewLayoutMac above (5b). The window layer (native.ui) and the
+// ABI-shaped operations are re-derived for arm64 in 5c: never copied from native_win.js (32-bit, thiscall).
 
 const MAC_VIEW_FUNCTIONS = {
   // role: [symbol, result, arguments after self, how sure]
@@ -199,8 +472,9 @@ function createNamViewNativeMac(symbols = macSymbols) {
   const missing = new Set();
   return {
     platform: 'macos',
-    complete: false,               // layout, ui and the operations come in the next steps of slice 5
+    complete: false,               // ui and the operations come in slice 5c
     fn,
+    layout: createNamViewLayoutMac(),
     missing,
     unmapped: MAC_VIEW_UNMAPPED,
     widgetOrigin(widget) {

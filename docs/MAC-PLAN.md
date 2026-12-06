@@ -225,6 +225,55 @@ session: Captures tab, slot read-back, Use on Floor.
   `tests/fixtures/hx-edit-3.82-macos-arm64.symbols` (from `nm`), checked by `test_native_mac.py`, which now scans
   `native_mac.js` too. Suite 1,169 passed, 49 skipped; the Mac build passes.
 
+**Slice 5b, 2026-12-06: done, offline (no Mac run of the view yet).**
+- `native_mac.js` `createNamViewLayoutMac()`: every member of `createNamViewLayoutWin` read again from the arm64 code
+  (otool), none copied; `createNamViewNativeMac()` hands it out as `native.layout` (`complete` stays false until 5c).
+  `bindingRadio` and `radioMaximum` are not on the Mac (`MAC_LAYOUT_UNUSED`): only the radioBind hook reads them, and
+  radioBind is a 5c operation.
+- `MAC_VIEW_LAYOUT_EVIDENCE`: 26 groups, 77 instructions, each as symbol+offset, the instruction and its 32-bit word.
+  The main ones:
+  - IR rows (`XGListBoxWidget::InsertItem`): text +0, slot +0x100, data +0x118 (an IR when set), flags +0x124.
+  - `HXIRViewController`: list +0x70, librarian worker +0x4c8, clipboard +0x88 (slots: data +0x10, begin +0x1c,
+    end +0x20).
+  - `L6String`: rep +8 {length +4, text +0x10}. Library controller: root widget +0x20, IR controller +0xa8.
+    `HXCustomTab` index +0x260.
+  - Widget data block +0x68: id +0, rect +4..+0x10, parent +0x18, proxy +0x100, enabled byte +0x81. List box selection
+    type +0x200.
+  - Colours are stored R,G,B,A (the widget factory puts red in byte 0), so `listColourOrder` is a fixed [0,1,2].
+  - `HXSliderParamView`: label +0xa0 (its text at label+0xa0), value children +0x1e0/+0x1e8/+0x1f0, display type: the
+    format `updateMenuColor` picks ([+0x238]+0x20, else +0xc8), an `L6String` at format+8.
+  - Edit buffer: editor `L6Mutex` +0x248, then `HelixEditBufferContext*` +0x228, whose `L6Mutex` +0x30 is held while
+    `handleDeviceBlockClear` reads the `L6HelixPreset` at +0x60 (version 6 at +8, `L6EdLibPresetV5`).
+  - Variant tree: `L6Variant` tag +0, value +8 (16 bytes); `L6Array` data +0x10, bounds +0x1c/+0x20; map root +8, node
+    key +8, value +0x18, children +0x28/+0x30; `L6EdLibParamGroup` array at +8 (data +0x18, bounds +0x24/+0x28, 8-byte
+    PARAM pointers, value at +0x10); preset global group +0x28, node dictionaries +0x78/+0x88/+0x98, their nodes key +8,
+    group +0x18, children +0x68/+0x70.
+  - Favorites: the selector's app (L6ViewController +0x18), its catalog +0x270 (`L6HelixEditApp::initialize`),
+    favorites data +0x68, bounds +0x74/+0x78 (8-byte pointers); `FavoriteObj` index +8, name +0x10, model +0x20;
+    `ModelObj` id +0x40.
+- Three hypotheses (the field is read from the code; that it is the field Windows reads is matched by position only):
+  `managerBusy` (the worker's dispatch-queue abort byte, worker +0x80, set by `abort()`; the Windows observer calls the
+  byte before the device id "cancelled"), `notificationEditor` (+0x60: where `HXModelSelectViewController`,
+  `HXParameterViewController` and `HXSnapshotsViewController` keep the editor; there is no shared base) and
+  `presetHeader` (editor +0x260 is the `HelixEditorService`, its +0x60 the last incoming packet `handleInPacket`
+  stores, length at +0x68).
+- For 5c:
+  - Edit-buffer notifications have no single Mac entry point like Windows 0x218a00: each view's `onUIEvent`
+    unpacks "what" and calls its own `handleEdLibNotification`. 5a's `editorNotification` (`L6HelixEditApp`, the app
+    as `self`) cannot feed `notificationEditor` or the `modelSelectController` check: it needs per-view sites or the
+    app's editor through `getEdLib` (+0x190).
+  - `L6Mutex::trylock()` exists (`pthread_mutex_trylock` on platform+0x10, recursive), so `tryLock` can call it.
+  - `GetItemTextColor` returns its colour through x8, which is how `irRowColour` can be hooked.
+  - `presetHeader` reads 128 bytes from a packet that may be shorter: check the length at +0x68 when the operation
+    comes in.
+- Guards: `tests/test_native_mac_layout.py`. Every Windows member is mapped or listed as unused. Every group carries a
+  label and its instructions, and the hypotheses are exactly the three above. With the pinned HX Edit 3.82
+  installed, every word is read from the binary (a changed word fails the test; checked by corrupting one). Node
+  replays cover the accessors' offsets, `readPresetTree` on an arm64 edit buffer through `presetRoot` (locks in the
+  editor's order, version check), the header, favorites, the clipboard, the notification index, the slider's label
+  and display type, and the notification name. 33 new symbols are in the fixture (from `nm`).
+- Checked: suite 1,180 passed, 49 skipped; the Mac build passes.
+
 ### 2. TONE3000 to today's level (2–4 days, 1 session)
 - Port `tone_view.js` (5,400 lines on Windows, 356 on Mac): the tray, previews on any NAM block, borrowing User IR 128
   and giving it back, recovery after a crash mid-preview.
