@@ -1,8 +1,9 @@
 """Stock HX Edit's USB traffic with the Floor, for the link bridge's offline tests (tests/test_link_bridge.py).
 
 The captures were made with USBPcap (HX Edit 3.82, Helix Floor 3.80). They hold presets, so the repository keeps only
-a sanitized copy, tests/fixtures/link_bridge_captures.bin.gz: every transfer in its original order and size, every frame
-header and stream header as it was, every other byte replaced. That is all the proxy looks at.
+a sanitized copy, tests/fixtures/link_bridge_captures.bin.gz: every transfer in its original order and size, every 8-byte
+transport header as it was (and a SYN frame's MTU word and stream header), every other byte replaced and the padding
+zeroed. That is all the proxy looks at.
 
     python src/link_bridge/test/captures.py DIR_WITH_PCAPS  writes the sanitized fixture from the captures
 """
@@ -52,14 +53,14 @@ def frames(transfer):
 
 
 def sanitize(transfer):
-    """The transfer with every byte past the frame and stream headers replaced. Padding becomes zero: the Floor leaves
-    stale buffer bytes there (fragments of names, for example)."""
+    """The transfer with every byte past the 8-byte transport header replaced, except a SYN frame's MTU word and stream
+    header. Padding becomes zero: the Floor leaves stale buffer bytes there (fragments of names, for example)."""
     parts = frames(transfer)
     if parts is None:
         raise ValueError('a transfer that does not parse')
     out = bytearray(transfer)
     for start, end, w0, _w1 in parts:
-        keep = 8 + (4 if w0 >> 28 == 2 else 0) + 8           # transport header, SYN's MTU word, stream header
+        keep = 8 + (4 + 8 if w0 >> 28 == 2 else 0)            # transport header; on a SYN its MTU word and stream header
         body_end = start + 8 + (w0 & 0xFFFF)
         for i in range(start + keep, body_end):
             out[i] = FILLER

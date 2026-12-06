@@ -131,7 +131,7 @@ Pieces:
 | `test/stub_winusb.c` | A stand-in for the real winusb.dll: plays the Floor's side from a scenario file, records every OUT transfer. |
 | `test/harness.c` | Drives the proxy the way libusb 1.0.21 does: event-based OVERLAPPED reads, `HasOverlappedIoCompleted`, both `GetOverlappedResult`s. Also a pipe client. |
 | `test/captures.py` | Reads the USBPcap captures and writes the sanitized fixture. |
-| `tests/fixtures/link_bridge_captures.bin.gz` | All 12 captures, 7,056 transfers, each in its order and size. Frame and stream headers are kept, every other byte replaced, and frame padding zeroed (the Floor leaves stale bytes there), so no preset is in the repo. |
+| `tests/fixtures/link_bridge_captures.bin.gz` | All 12 captures, 7,056 transfers, each in its order and size. Only the 8-byte transport headers are kept (plus a SYN frame's MTU word and stream header); every other byte is replaced and frame padding zeroed (the Floor leaves stale bytes there), so no preset is in the repo. |
 
 [tests/test_link_bridge.py](../tests/test_link_bridge.py) runs on Windows with MSVC and skips elsewhere:
 
