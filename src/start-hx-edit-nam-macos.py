@@ -1,6 +1,7 @@
 """Launch the local Apple Silicon HX Edit Unbound build."""
 
 from contextlib import contextmanager
+from datetime import datetime
 import argparse
 import fcntl
 import json
@@ -91,8 +92,10 @@ def run_editor(editor, workspace, profiles, scan_failed):
     token = secrets.token_hex(32)
     gadget = workspace / 'gadget.dylib'
     shutil.copyfile(ROOT / 'gadget.dylib', gadget)
+    # on_load "wait": HX Edit stays paused until the hooks are in and the launcher resumes it (device.resume below).
+    # Without it HX Edit can build its library before the hooks load, and the NAM tab's views never switch.
     gadget.with_suffix('.config').write_text(json.dumps({'interaction': {
-        'type': 'listen', 'address': address, 'port': port, 'token': token,
+        'type': 'listen', 'address': address, 'port': port, 'token': token, 'on_load': 'wait',
     }}), encoding='utf-8')
     manager = frida.get_device_manager()
     endpoint = f'{address}:{port}'
@@ -116,6 +119,10 @@ def run_editor(editor, workspace, profiles, scan_failed):
         session.on('detached', lambda *_: detached.set())
         errors = []
         symbols = (ROOT / 'native_mac.js').read_text(encoding='utf-8')
+        # HX_UNBOUND_MAC_TRACE=1 logs the Mac scripts' view of HX Edit (library builds, tab switches) to stderr,
+        # from the first instant: an outside trace attaches only after HX Edit is running.
+        if os.environ.get('HX_UNBOUND_MAC_TRACE') == '1':
+            symbols += '\nglobalThis.HX_MAC_TRACE = true;\n'
         source = (ROOT / 'nam_macos.js').read_text(encoding='utf-8')
         tone = (ROOT / 'tone_macos.js').read_text(encoding='utf-8')
         script = session.create_script(
@@ -148,6 +155,8 @@ def run_editor(editor, workspace, profiles, scan_failed):
             kind = payload.get('type')
             if kind == 'ready':
                 ready.set()
+            elif kind == 'trace':
+                print(f"{datetime.now():%H:%M:%S.%f}"[:-3], payload.get('text'), file=sys.stderr, flush=True)
             elif kind in {'toneStart', 'toneBounds', 'toneReply'}:
                 preview.receive(payload)
             elif kind == 'toneBrowserEvent':

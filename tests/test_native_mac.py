@@ -61,6 +61,27 @@ class MacScriptSymbolTests(unittest.TestCase):
         self.assertIn('f"{symbols}\\n{source}\\n{tone}', launcher)
         self.assertIn("'native_mac.js'", (SRC / 'build-macos.py').read_text(encoding='utf-8'))
 
+    def test_hx_edit_waits_for_the_hooks(self):
+        # Floor test 2026-12-06: without on_load "wait" HX Edit built its library before the hooks loaded, and the
+        # library tabs never switched (the NAM script never saw the library).
+        launcher = (SRC / 'start-hx-edit-nam-macos.py').read_text(encoding='utf-8')
+        self.assertIn("'on_load': 'wait'", launcher)
+        self.assertLess(launcher.index('script.load()'), launcher.index('device.resume(process.pid)'))
+
+    def test_a_library_the_constructor_missed_is_found_at_a_tab_switch(self):
+        # Floor test 2026-12-06: a Floor connecting to an editor started without it gave a library the constructor
+        # hook did not see.
+        text = (SRC / 'nam_macos.js').read_text(encoding='utf-8')
+        switch = text[text.index("hook('__ZN19L6TabViewController12setActiveTabEi'"):]
+        switch = switch[:switch.index('  });')]
+        self.assertIn("find(view, id('namv'), true)", switch)
+        self.assertIn("adoptLibrary(args[0], view, 'found at a tab switch')", switch)
+
+    def test_the_trace_is_off_unless_asked_for(self):
+        launcher = (SRC / 'start-hx-edit-nam-macos.py').read_text(encoding='utf-8')
+        self.assertIn("os.environ.get('HX_UNBOUND_MAC_TRACE') == '1'", launcher)
+        self.assertIn('globalThis.HX_MAC_TRACE ? text => send', (SRC / 'nam_macos.js').read_text(encoding='utf-8'))
+
 
 @unittest.skipUnless(NODE, 'node is not installed')
 class ResolverTests(unittest.TestCase):

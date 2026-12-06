@@ -9,6 +9,8 @@ function installNamMac(profiles, scanFailed) {
     throw new Error('Expected the native Apple Silicon HX Edit executable.');
   }
   const { at } = macSymbols;
+  // Off unless the launcher runs with HX_UNBOUND_MAC_TRACE=1.
+  const trace = globalThis.HX_MAC_TRACE ? text => send({type: 'trace', text}) : () => {};
   const native = (offset, result, types = []) => {
     const call = new NativeFunction(at(offset), result, ['pointer', ...types]);
     return types.includes('bool') ? (self, ...args) => call(self, ...args.map(value =>
@@ -221,29 +223,38 @@ function installNamMac(profiles, scanFailed) {
     if (tab === 3) syncModel();
   }
 
+  // The library panel (its view) and its controller: an HXLibrarianViewController, the tab controller of the panel.
+  function adoptLibrary(instance, view, how) {
+    library = view;
+    controller = instance.add(0xa8).readPointer();
+    list = controller.isNull() ? NULL : controller.add(0x70).readPointer();
+    panel = find(library, id('namv'), true);
+    namList = panel.isNull() ? NULL : find(panel, id('nlst'), true);
+    if (!namList.isNull()) {
+      singleSelection(namList, 1, false, false);
+      buttons = buttonIDs.map(button => find(panel, button, true));
+      render();
+    }
+    trace(`library ${how}: view=${library} controller=${controller} namList=${namList}`);
+  }
+
   hook('__ZN25HXLibrarianViewControllerC2ER14L6HelixEditAppP8XGWidget', { // HXLibrarianViewController constructor
     onEnter(args) { this.instance = args[0]; this.view = args[2]; },
     onLeave() {
       if (this.view.isNull()) return;
-      library = this.view;
-      controller = this.instance.add(0xa8).readPointer();
-      list = controller.isNull() ? NULL : controller.add(0x70).readPointer();
-      panel = find(library, id('namv'), true);
-      namList = panel.isNull() ? NULL : find(panel, id('nlst'), true);
-      if (!namList.isNull()) {
-        singleSelection(namList, 1, false, false);
-        buttons = buttonIDs.map(button => find(panel, button, true));
-        render();
-      }
+      adoptLibrary(this.instance, this.view, 'built');
       applyTab(0);
     },
   });
   hook('__ZN18HXLibrarianListBoxD1Ev', {
-    onEnter(args) { if (args[0].equals(namList)) { namList = NULL; library = NULL; } },
+    onEnter(args) {
+      if (args[0].equals(namList)) { trace(`NAM list ${namList} destroyed: library ${library} forgotten`); namList = NULL; library = NULL; }
+    },
   });
   hook('__ZN18HXIRViewControllerD2Ev', {
     onEnter(args) {
       if (!args[0].equals(controller)) return;
+      trace(`IR controller ${controller} destroyed`);
       controller = NULL;
       list = NULL;
       pending.clear();
@@ -258,7 +269,14 @@ function installNamMac(profiles, scanFailed) {
   });
   hook('__ZN19L6TabViewController12setActiveTabEi', { // L6TabViewController::setActiveTab, also called by inlined subclass handlers.
     onEnter(args) {
-      if (library.isNull() || !args[0].add(0x20).readPointer().equals(library)) return;
+      const view = args[0].add(0x20).readPointer();
+      // HX Edit can build the library without the constructor above seeing it (a device connecting to an editor
+      // that started without one): a tab switch on a panel holding the NAM view is that library.
+      if (!view.equals(library) && !view.isNull() && !find(view, id('namv'), true).isNull()) {
+        adoptLibrary(args[0], view, 'found at a tab switch');
+      }
+      trace(`setActiveTab(${args[1].toInt32()}) view=${view} library=${library}: ${view.equals(library) ? 'ours' : 'not ours'}`);
+      if (library.isNull() || !view.equals(library)) return;
       this.index = args[1].toInt32();
     },
     onLeave() {

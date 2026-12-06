@@ -58,20 +58,37 @@ Estimates are agent working time plus the owner's Floor sessions, which set the 
   asserts every name exists in a symbol list checked into `tests/fixtures/` (generated from `nm`, no binary bytes).
 - Tests: make the two launcher tests import the launcher on any OS; add a `macos-latest` job to CI.
 
-**Status, 2026-12-05** (macOS 27.0.1, HX Edit 3.82 arm64 `92d22d28…`, no Floor connected):
+**Status, 2026-12-05** (macOS 27.0.1, HX Edit 3.82 arm64 `92d22d28…`):
 - Done: the Mac build ran from `main`, once it bundled every module the launcher imports (`build-macos.py` named a fixed
   list, and the shared code had since started importing 14 more modules: the app failed with
   `No module named 'nam_light'`). Frida 17.5.2 attaches to the re-signed HX Edit and both Mac scripts load with no error.
 - Done: `native_mac.js` resolves every Mac hook by name (63 references; each checked against its old address, no
   mismatch); `tests/test_native_mac.py` and the symbol list in `tests/fixtures/`; the launcher tests load the `.pyw` on
   any OS; CI runs on `macos-latest` too. Full suite on this Mac: 1,109 passed, 49 skipped, none failed.
-- Still to do: run it with the Floor connected (NAM import, TONE3000 audition) and log it; see CI pass on GitHub.
-- Found on the Floor (2026-12-05): with HX Edit already open when the Floor was switched on and connected, the library
-  tabs (Presets, IRs, NAM, Favorites) did not switch. Launched with the Floor already connected, they switch normally
-  (traced: each click reaches `L6TabViewController::setActiveTab`). Next: reproduce with a trace across the connect.
-  The Windows launcher watches reconnects (`device_connection_watch.py`); the Mac one does not.
-- TONE3000 audition on Mac only uses User IR 128 and refuses when it is occupied ("Clear User IR 128"); Windows now
-  borrows the slot and puts it back. Port that in phase 2.
+- Still to do: see CI pass on GitHub.
+
+**Floor test, 2026-12-06** (Helix Floor on the owner's NAM build, macOS 27.0.1, HX Edit 3.82 arm64; the build traced with
+`HX_UNBOUND_MAC_TRACE=1`):
+
+| Test | Steps | Result |
+|---|---|---|
+| A. Floor on before launch | Launch, presets show, click IRs, NAM, Favorites, Presets | **Pass** (after fix 1) |
+| B. Floor on after launch | Launch with the Floor off, switch it on, presets show, click each tab | **Pass** (after fix 2) |
+| C. TONE3000 audition | Empty block, Amp > NAM > TONE3000, catalogue opens signed in, Select Tone | Loads and plays; then stuck (below) |
+
+- **Fix 1, the cause of the stuck tabs.** The gadget config had no `on_load`, and HX Edit was not held while the hooks
+  loaded: it could build its library first, the NAM script never saw it, and with four tabs the script is what swaps
+  the panels, so none swapped (traced: tab radio at IRs, Presets panel still shown, `library=0x0`). Whether the tabs
+  worked was a race, which is why the Floor's connect timing looked like the cause. Now `'on_load': 'wait'`.
+- **Fix 2.** Started without a device, HX Edit can build the library without passing the constructor the script hooks.
+  A tab switch on a panel holding the NAM view now adopts it (`adoptLibrary`).
+- The earlier "Clear User IR 128" refusal came with fix 1's bug (the script could not read the IR list); slot 128 was
+  empty.
+- **TONE3000, open.** After Select Tone the panel closed instead of staying open with the tone's versions; the audition
+  kept User IR 128 (the tone's name in the IRs list), and TONE3000 then opened on no block, with no error logged.
+  Phase 2: port the Windows preview lifecycle (`tone_view.js`) rather than patch the Mac one.
+- Not HX Edit: after the Floor is switched on, this Mac sees it on USB only once the cable is replugged (three times
+  in a row, through a USB hub).
 
 ### 1. Launcher and library (3–5 days, 1–2 sessions)
 - One launcher with a platform layer: settings in `~/Library/Application Support/HX Edit Unbound`, single launch with a
