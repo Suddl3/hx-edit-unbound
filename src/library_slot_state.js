@@ -63,7 +63,7 @@ function createLibrarySlotLedger() {
 // Python checks fresh file contents; this side checks that its reply is still
 // current before changing any presentation state. No native calls in replies.
 function connectNativeExportLibrary(config,namView,env) {
-  const api=env || createNativeExportObserverApi();
+  const api=env || createNativeExportObserverApiWin();
   let automatic=null;
   let hostReady=!config.requireHostMonitor,hostGeneration=-1;
   const observer=installNativeExportObserver({...config,trackSlots:true},{...api,

@@ -150,8 +150,28 @@ platform. 4. `pane_host_macos.m`. 5. Mac adapter: Captures tab, slot read-back, 
   the hook over the real `createNamViewWindowsUi` with stand-ins for user32. Text pins of Windows facts moved to
   `native_win.js`.
 - Left for later slices: `nam_import.js` (14 Windows-specific lines), `native_export_observer.js` (4) and
-  `automatic_slot_discovery.js` (2) are slice 3 and 5 work; `native_mac.js` has no view adapter yet (slice 5).
+  `automatic_slot_discovery.js` (2) are slice 3 and 5 work (slice 3 below); `native_mac.js` has no view adapter yet (slice 5).
 - Checked: suite 1,141 passed, 49 skipped.
+
+**Slice 3, 2026-12-06: done, offline (Windows by tests and Node replays only; the Mac waker not yet run in HX Edit).**
+- Fix to slice 2 first (87c73bc): `build-windows.py` did not ship `native_win.js`, so a packaged Windows build would
+  have failed to install the library view. A test now checks that every script the launcher reads is in `APP_FILES`.
+- `native_export_observer.js`: its three hooks read the IR manager as `this.self`, set by the platform's `attach`
+  (Windows: `ecx`). The Windows API (entry points 0x3f5f40 / 0x3e2b60 / 0x20c3f0 and the x86 variant layouts it
+  decodes) moved to `native_win.js` as `createNativeExportObserverApiWin`, the default; macOS will hand in its own.
+- `automatic_slot_discovery.js`: how the check gets onto HX Edit's UI thread is a waker (`onWake(ready, woke, run)`,
+  `canPost`, `post`), given as `options.waker`. Windows (`createSlotDiscoveryWakerWin`, `native_win.js`): the
+  registered message posted to HX Edit's main window, as before. macOS (`createSlotDiscoveryWakerMac`,
+  `native_mac.js`): `dispatch_async_f` on the main queue through libdispatch (Frida 17 has no ObjC bridge built in),
+  one block queued at most.
+- Hypothesis for the Floor session: the main queue drains during HX Edit's own modal loops (an IR-list drag), as the
+  1 s re-post covers on Windows.
+- Not in this slice: the Mac observer API (entry points by symbol and the arm64 variant layouts, re-derived) and the
+  Mac view adapter: slice 5. `nam_import.js` is still Windows-only (14 lines); it goes with slice 5's Captures tab.
+- Guards: `tests/test_platform_seams.py` (no register, address, Frida global or window system in the three shared
+  files; Windows entry points unchanged and `self` is `ecx`; the Mac waker drives a discovery pass on the main queue,
+  with no pile-up and no read while the view is down). The discovery and observer replays load `native_win.js`.
+- Checked: suite 1,147 passed, 49 skipped.
 
 ### 2. TONE3000 to today's level (2–4 days, 1 session)
 - Port `tone_view.js` (5,400 lines on Windows, 356 on Mac): the tray, previews on any NAM block, borrowing User IR 128

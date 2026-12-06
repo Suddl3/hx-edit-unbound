@@ -43,3 +43,37 @@ function createMacSymbols(module = Process.mainModule) {
 
 // One table for the scripts loaded together (nam_macos.js, tone_macos.js); read on first use.
 const macSymbols = createMacSymbols();
+
+// --- When automatic slot discovery (automatic_slot_discovery.js) runs: on the main thread, where HX Edit's widgets
+// live (AppKit). The Windows build posts a window message and runs on its dispatch (native_win.js); here the work goes
+// on the main dispatch queue (dispatch_async_f on _dispatch_main_q: Frida 17 has no ObjC bridge built in). One block
+// at most is queued: a wake asked for while one waits is the same wake. That the main queue drains during HX Edit's
+// own modal loops (an IR-list drag) as it does on Windows is a hypothesis until a Floor session (docs/MAC-PLAN.md).
+function createSlotDiscoveryWakerMac() {
+  const mainQueue = Module.getGlobalExportByName('_dispatch_main_q');
+  const dispatchAsync = new NativeFunction(Module.getGlobalExportByName('dispatch_async_f'), 'void',
+    ['pointer', 'pointer', 'pointer']);
+  let handler = null, queued = false;
+  const work = new NativeCallback(() => {
+    queued = false;
+    const wake = handler;
+    try {
+      if (!wake || !wake.ready()) return;
+      wake.woke();
+      wake.run();
+    } catch (_) { /* the discovery's own faults are caught inside run() */ }
+  }, 'void', ['pointer']);
+  return {
+    onWake(ready, woke, run) {
+      handler = {ready, woke, run};
+      return {detach() { handler = null; }};
+    },
+    canPost: () => handler !== null,
+    post() {
+      if (!queued) { queued = true; dispatchAsync(mainQueue, NULL, work); }
+      return true;
+    },
+    // (kept alive with the waker: a collected callback would leave a queued block pointing at freed code)
+    callback: work,
+  };
+}

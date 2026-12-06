@@ -497,3 +497,151 @@ function createNamViewWindowsUi() {
     confirm: (title, text) => messageBox(getActiveWindow(), Memory.allocUtf16String(text), Memory.allocUtf16String(title), 0x134) === 6,
   };
 }
+
+// --- The export observer's view of HX Edit (native_export_observer.js): the three entry points it watches and how
+// the Windows build lays out the variants they carry. Needs nativeExportRead / NativeExportDecodeError from that file.
+function createNativeExportObserverApiWin() {
+  if (Process.arch !== 'ia32') throw Error('Pinned x86 editor required');
+  const base=Process.mainModule.base;
+  const offsets={submit:0x3f5f40,worker:0x3e2b60,inventory:0x20c3f0};
+  const keys={indices:'indices',index:'index',paths:'filePaths',result:'result',details:'detailedResults',
+    setting:'setting',value:'value',onDevice:'onDevice',isUndo:'isUndo',resetAll:'resetAll'};
+  function requireTag(value,tags) {
+    if(value.isNull())throw new NativeExportDecodeError('null-variant');
+    const tag=value.readU32();
+    if(!tags.includes(tag))throw new NativeExportDecodeError('unexpected-variant-tag',tag);
+  }
+  function field(value,key,optional=false) {
+    return nativeExportRead('field.'+key,()=>{
+    requireTag(value,[13]);
+    // Do not call 5a6ea0: its missing-key path INSERTS an empty variant.
+    // Pinned map layout: variant+8 -> rep, rep+4 -> root; node key+8,
+    // value+24, children+40/+44. Walk bounded nodes without calling native code.
+    const rep=value.add(8).readPointer();
+    if(rep.isNull())throw new NativeExportDecodeError('dictionary-storage-missing');
+    const pending=[rep.add(4).readPointer()],seen=new Set();let found=null;
+    while(pending.length) {
+      const node=pending.pop();if(node.isNull())continue;
+      const identity=node.toString();
+      if(seen.has(identity))throw new NativeExportDecodeError('dictionary-cycle');
+      if(seen.size>=128)throw new NativeExportDecodeError('dictionary-too-large');
+      seen.add(identity);
+      if(nativeExportRead('node-key',()=>string(node.add(8)))===keys[key]) {
+        if(found!==null)throw new NativeExportDecodeError('duplicate-dictionary-key');
+        found=node.add(24);
+      }
+      pending.push(node.add(40).readPointer(),node.add(44).readPointer());
+    }
+    if(found!==null)return found;
+    if(optional)return null;
+    throw new NativeExportDecodeError('missing-dictionary-field');
+    });
+  }
+  function array(value) {
+    requireTag(value,[12]);
+    const rep=value.add(8).readPointer();
+    if(rep.isNull())throw new NativeExportDecodeError('array-storage-missing');
+    const begin=rep.add(16).readU32(),end=rep.add(20).readU32();
+    if(end<begin || end-begin>128 || begin>4096)throw new NativeExportDecodeError('invalid-array-bounds');
+    const data=rep.add(8).readPointer();
+    if(data.isNull() && end>begin)throw new NativeExportDecodeError('array-data-missing');
+    return Array.from({length:end-begin},(_,i)=>data.add((begin+i)*16));
+  }
+  function integer(value) {
+    requireTag(value,[4,5]);
+    return value.add(8).readS32();
+  }
+  function boolean(value, optional=false) {
+    // Only resetAll may be absent or an explicit empty (tag 9) variant.
+    // Candidate20 observed tag 9 here; pinned native bool conversion returns
+    // false for it. Do not extend this exemption to required fields.
+    if(optional && value===null)return false;
+    if(optional && !value.isNull() && value.readU32()===9)return false;
+    requireTag(value,[11]);
+    const n=value.add(8).readU8();
+    if(n!==0 && n!==1)throw new NativeExportDecodeError('invalid-boolean');
+    return n===1;
+  }
+  function stringObject(value) {
+    const rep=value.add(4).readPointer();
+    if(rep.isNull())return '';
+    const length=rep.add(4).readU32();
+    if(length>32767)throw new NativeExportDecodeError('string-too-long');
+    return rep.add(16).readPointer().readUtf8String(length);
+  }
+  function string(value) {
+    requireTag(value,[10]);
+    const text=value.add(8).readPointer();
+    if(text.isNull())throw new NativeExportDecodeError('string-missing');
+    return stringObject(text);
+  }
+  function vector(value,stride,read) {
+    const begin=value.add(16).readU32(),end=value.add(20).readU32();
+    if(end<begin || end-begin>128 || begin>4096)throw new NativeExportDecodeError('invalid-vector-bounds');
+    const data=value.add(8).readPointer();
+    if(data.isNull() && end>begin)throw new NativeExportDecodeError('vector-data-missing');
+    return Array.from({length:end-begin},(_,i)=>read(data.add((begin+i)*stride)));
+  }
+  return {
+    // this.self: the IR manager the hooked method runs on (thiscall: ecx).
+    attach:(name,handlers)=>Interceptor.attach(base.add(offsets[name]),{
+      onEnter(args){this.self=this.context.ecx;if(handlers.onEnter)handlers.onEnter.call(this,args);},
+      ...(handlers.onLeave?{onLeave(retval){handlers.onLeave.call(this,retval);}}:{})}),
+    emit:event=>send(event), now:()=>Date.now(),identity:p=>p.toString(),
+    setTimer:(fn,ms)=>setTimeout(fn,ms),clearTimer:id=>clearTimeout(id),
+    device:p=>p.add(0x44).readU32(),cancelled:p=>p.add(0x40).readU8()!==0,
+    submission:args=>({indices:nativeExportRead('submission.indices',()=>vector(args[0],4,p=>p.readU32())),
+      paths:nativeExportRead('submission.paths',()=>vector(args[1],8,stringObject))}),
+    notification:args=>nativeExportRead('notification.name',()=>stringObject(args[0])),
+    changedSlot:args=>nativeExportRead('notification.index',()=>{
+      // HX Edit3.82 branches 60c471/60c676/60c700 read dictionary "index"
+      // (ccab04), convert it with5a2450, and pass it directly to row methods.
+      const index=integer(field(args[1],'index'));
+      if(index<0||index>=128)throw new NativeExportDecodeError('invalid-notification-index',index);
+      return index+1;
+    }),
+    setting:args=>{
+      const name=nativeExportRead('setting.name',()=>string(field(args[1],'setting')));
+      // Do not log arbitrary setting values (they can contain private data).
+      const safeName=/^[A-Za-z0-9_.:-]{1,80}$/.test(name)?name:'(unclassified)';
+      if(name!=='UILockout')return {name:safeName};
+      return {name,value:nativeExportRead('setting.value',()=>boolean(field(args[1],'value'))),
+        onDevice:nativeExportRead('setting.onDevice',()=>boolean(field(args[1],'onDevice'))),
+        isUndo:nativeExportRead('setting.isUndo',()=>boolean(field(args[1],'isUndo'))),
+        resetAll:nativeExportRead('setting.resetAll',()=>boolean(field(args[1],'resetAll',true),true))};
+    },
+    job:value=>({indices:nativeExportRead('job.indices',()=>array(field(value,'indices')).map(integer)),
+      paths:nativeExportRead('job.paths',()=>array(field(value,'paths')).map(string))}),
+    result:value=>({result:nativeExportRead('result.overall',()=>integer(field(value,'result'))),
+      details:nativeExportRead('result.details',()=>array(field(value,'details')).map(item=>integer(field(item,'result'))))})
+  };
+}
+
+// --- When automatic slot discovery (automatic_slot_discovery.js) runs: on HX Edit's UI thread, after a registered
+// message posted to HX Edit's main window is dispatched. onWake(ready, woke, run): woke() when the message arrives
+// (ready(): the library view is up), run() once it has been dispatched; post() is true when the message was posted.
+function createSlotDiscoveryWakerWin() {
+  const win=Process.getModuleByName('user32.dll');
+  const fn=(name,result,args)=>new NativeFunction(win.getExportByName(name),result,args,'stdcall');
+  const post=fn('PostMessageW','int',['pointer','uint','uint','uint']);
+  const wake=fn('RegisterWindowMessageW','uint',['pointer'])(Memory.allocUtf16String('HX NAM slot discovery'));
+  const activeWindow=fn('GetActiveWindow','pointer',[]);
+  let window=ptr(0);
+  return {
+    onWake(ready,woke,run){
+      return Interceptor.attach(win.getExportByName('DispatchMessageW'),{
+        onEnter(args){
+          this.run=false;
+          if(!ready())return;
+          const hwnd=args[0].readPointer();
+          if(window.isNull() && !hwnd.isNull() && hwnd.equals(activeWindow()))window=hwnd;
+          this.run=!window.isNull() && hwnd.equals(window) && args[0].add(4).readU32()===wake;
+          if(this.run)woke();
+        },
+        onLeave(){if(this.run)run();}
+      });
+    },
+    canPost:()=>!window.isNull(),
+    post:()=>post(window,wake,0,0)!==0
+  };
+}

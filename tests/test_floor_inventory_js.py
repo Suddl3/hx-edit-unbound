@@ -21,7 +21,7 @@ class NativeInventoryTests(unittest.TestCase):
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
 
     def test_block_selection_preserves_completed_scan_and_only_changed_slots_reexport(self):
-        self.node(['library_slot_state.js', 'automatic_slot_discovery.js', 'native_export_observer.js'], r'''
+        self.node(['native_win.js', 'library_slot_state.js', 'automatic_slot_discovery.js', 'native_export_observer.js'], r'''
 const assert=require('node:assert/strict'),handlers={},ledger=createLibrarySlotLedger();
 const plans=[],exports=[];let now=0,name='EditBuffer_HelixCursorChange',slot=9;
 let automatic;
@@ -154,7 +154,7 @@ assert.equal(previewSlotUnused({reason:'preset-changing'},128),false);
 ''')
 
     def test_serial_scheduler_reconnect_busy_and_timeout(self):
-        self.node(['automatic_slot_discovery.js'], r'''
+        self.node(['native_win.js', 'automatic_slot_discovery.js'], r'''
 const assert=require('node:assert/strict');let now=0,plans=[],calls=[],states=[];
 const s=createAutomaticSlotDiscovery({now:()=>now,prepare:p=>plans.push(p),export:p=>{calls.push(p);return true;},status:v=>states.push(v.state)});
 const snap={device:0x210001,identity:'fixture',signature:'9,127',slots:[9,127],revision:3};
@@ -173,7 +173,7 @@ assert.equal(states.at(-1),'discovery-timeout');s.close();tick(3000);assert.equa
 ''')
 
     def test_workflow_cancels_only_unsubmitted_preparation(self):
-        self.node(['automatic_slot_discovery.js'], r'''
+        self.node(['native_win.js', 'automatic_slot_discovery.js'], r'''
 const assert=require('node:assert/strict');let now=0,plans=[],states=[],exports=[];
 const s=createAutomaticSlotDiscovery({now:()=>now,prepare:p=>plans.push(p),export:p=>{exports.push(p);return true;},status:v=>states.push(v.state)});
 const snap={device:0x210001,identity:'x',signature:'9',slots:[9],revision:1};
@@ -196,7 +196,7 @@ s.requestVerification();tick();tick(1501);assert.notEqual(plans.at(-1).token,sec
 ''')
 
     def test_lazy_verification_preserves_completed_slots_across_workflows(self):
-        self.node(['automatic_slot_discovery.js'], r'''
+        self.node(['native_win.js', 'automatic_slot_discovery.js'], r'''
 const assert=require('node:assert/strict');let now=0;const plans=[],exports=[];
 const s=createAutomaticSlotDiscovery({now:()=>now,prepare:p=>plans.push(p),export:p=>{exports.push(p.slot);return true;},status:()=>{}});
 let snap={device:0x210001,identity:'x',signature:'initial',slotSignatures:[[9,'A'],[127,'B']],slots:[9,127],revision:1};
@@ -222,7 +222,7 @@ assert.deepEqual(exports,[9,127,9,127,9,127]);
 ''')
 
     def test_browser_pause_preserves_inflight_receipt_and_explicit_request_is_bounded(self):
-        self.node(['automatic_slot_discovery.js'], r'''
+        self.node(['native_win.js', 'automatic_slot_discovery.js'], r'''
 const assert=require('node:assert/strict');let now=0;const plans=[],exports=[];
 const s=createAutomaticSlotDiscovery({now:()=>now,prepare:p=>plans.push(p),export:p=>{exports.push(p.slot);return true;},status:()=>{}});
 const snap={device:0x210001,identity:'x',signature:'9,10',slots:[9,10],revision:1};
@@ -241,7 +241,7 @@ assert.deepEqual(exports,[9,10]);assert.equal(s.inspect().requested,false);
 ''')
 
     def test_resume_only_restores_an_existing_unblocked_verification_request(self):
-        self.node(['automatic_slot_discovery.js'], r'''
+        self.node(['native_win.js', 'automatic_slot_discovery.js'], r'''
 const assert=require('node:assert/strict');let now=0;const plans=[];
 const s=createAutomaticSlotDiscovery({now:()=>now,prepare:p=>plans.push(p),export:()=>true,status:()=>{}});
 const snap={device:0x210001,identity:'x',signature:'9',slots:[9],revision:1};
@@ -265,7 +265,7 @@ s.close();assert.equal(resume(),false);
 ''')
 
     def test_paused_or_invalidated_preparation_releases_the_host_export_arm(self):
-        self.node(['automatic_slot_discovery.js'], r'''
+        self.node(['native_win.js', 'automatic_slot_discovery.js'], r'''
 const assert=require('node:assert/strict');let now=0,armed=false;const plans=[];
 const s=createAutomaticSlotDiscovery({now:()=>now,
  prepare:p=>{assert.equal(armed,false,'old host preparation must be cancelled first');armed=true;plans.push(p);},
@@ -292,7 +292,7 @@ s.invalidate();assert.deepEqual(s.entries(),[]);assert.deepEqual(s.displayEntrie
 ''')
 
     def test_idle_and_browsing_adapter_does_not_poll_native_rows_or_queue_wakes(self):
-        self.node(['automatic_slot_discovery.js'], r'''
+        self.node(['native_win.js', 'automatic_slot_discovery.js'], r'''
 const assert=require('node:assert/strict');let now=0,timer,hook,posts=0,snapshots=0;
 Date.now=()=>now;
 const window={value:7,isNull:()=>false,equals:other=>other.value===7};
@@ -332,7 +332,7 @@ assert.equal(posts,0);assert.equal(snapshots,0);quiet.close();
 ''')
 
     def test_local_ui_lock_is_not_content_mutation_and_unknown_events_stay_untrusted(self):
-        self.node(['native_export_observer.js'], r'''
+        self.node(['native_win.js', 'native_export_observer.js'], r'''
 const assert=require('node:assert/strict'),handlers={},invalidations=[],locks=[];
 let name='Device_SettingChanged',setting={name:'UILockout',value:true,onDevice:false,isUndo:false,resetAll:false};
 const api={attach:(n,h)=>(handlers[n]=h,{detach(){}}),emit:()=>{},now:()=>0,
@@ -349,7 +349,7 @@ assert.equal(invalidations.length,3,'device-side/unknown changes still invalidat
 ''')
 
     def test_exact_slot_notifications_preserve_preview_and_unaffected_permanent_proof(self):
-        self.node(['native_export_observer.js', 'library_slot_state.js'], r'''
+        self.node(['native_win.js', 'native_export_observer.js', 'library_slot_state.js'], r'''
 const assert=require('node:assert/strict');
 for(const event of ['Librarian_HelixIRChanged','Librarian_HelixIRDeleted','Librarian_HelixIRRenamed']){
  const handlers={},ledger=createLibrarySlotLedger(),invalidations=[];
@@ -380,7 +380,7 @@ for(const slot of [0,129,-1,1.5,'128',null]){
 ''')
 
     def test_native_notification_slot_decoder_is_passive_strict_and_bounded(self):
-        self.node(['native_export_observer.js'], r'''
+        self.node(['native_win.js', 'native_export_observer.js'], r'''
 const assert=require('node:assert/strict');let next=0x1000;const mem=new Map();
 class P{
  constructor(n){this.n=n;}add(n){return new P(this.n+n);}isNull(){return this.n===0;}toString(){return String(this.n);}
@@ -399,7 +399,7 @@ function dictionary(index,tag=4,key='index'){
 }
 global.Process={arch:'ia32',mainModule:{base:new P(0x400000)}};
 global.NativeFunction=function(){assert.fail('passive notification decode must never call native code');};
-const api=createNativeExportObserverApi();
+const api=createNativeExportObserverApiWin();
 for(const tag of [4,5])for(const index of [0,8,126,127]){
  const {value}=dictionary(index,tag),before=[...mem];
  assert.equal(api.changedSlot([null,value]),index+1);assert.deepEqual([...mem],before);
@@ -418,7 +418,7 @@ assert.throws(()=>api.changedSlot([null,many.value]),e=>e.code==='dictionary-too
 ''')
 
     def test_export_lock_pair_rejects_premature_reversed_and_duplicate_events(self):
-        self.node(['native_export_observer.js'], r'''
+        self.node(['native_win.js', 'native_export_observer.js'], r'''
 const assert=require('node:assert/strict');
 for(const scenario of ['premature','reversed','duplicate']){
  const handlers={},events=[];let epoch=0,setting;
@@ -431,7 +431,7 @@ for(const scenario of ['premature','reversed','duplicate']){
  observer.automaticSubmit({slot:9,path:batch.paths[0],device:0x210001,revision:0},'m',[batch],()=>{});
  function lock(value){setting={name:'UILockout',value,onDevice:false,isUndo:false,resetAll:false};handlers.inventory.onEnter([]);}
  if(scenario==='premature')lock(true);
- const frame={context:{ecx:'m'}};handlers.worker.onEnter.call(frame,[null,batch,{result:0,details:[0]}]);
+ const frame={self:'m'};handlers.worker.onEnter.call(frame,[null,batch,{result:0,details:[0]}]);
  if(scenario==='reversed')lock(false);
  lock(true);if(scenario==='duplicate')lock(true);lock(false);handlers.worker.onLeave.call(frame);
  assert(epoch>0);assert.equal(events.some(e=>e.stage==='completed'),false);
@@ -440,7 +440,7 @@ for(const scenario of ['premature','reversed','duplicate']){
 ''')
 
     def test_observer_only_publishes_after_unlock_and_current_epoch(self):
-        self.node(['native_export_observer.js'], r'''
+        self.node(['native_win.js', 'native_export_observer.js'], r'''
 const assert=require('node:assert/strict');
 for(const late of [false,true]){
  const handlers={},events=[],stored=[];let epoch=0,now=0,name='EdLib_TaskProgress',setting;
@@ -453,7 +453,7 @@ for(const late of [false,true]){
  const request={slot:127,path:batch.paths[0],device:0x210001,revision:0};
  assert(observer.automaticSubmit(request,'m',[batch],()=>{}));
  assert.equal(observer.automaticSubmit(request,'m',[batch],()=>{}),false);
- const frame={context:{ecx:'m'}};handlers.worker.onEnter.call(frame,[null,batch,{result:0,details:[0]}]);
+ const frame={self:'m'};handlers.worker.onEnter.call(frame,[null,batch,{result:0,details:[0]}]);
  function lock(value){name='Device_SettingChanged';setting={name:'UILockout',value,onDevice:false,isUndo:false,resetAll:false};handlers.inventory.onEnter([]);}
  lock(true);if(late){now=100;handlers.worker.onLeave.call(frame);assert.equal(events.at(-1).stage,'awaiting-unlock');}
  lock(false);if(!late)handlers.worker.onLeave.call(frame);
@@ -465,7 +465,7 @@ for(const late of [false,true]){
 ''')
 
     def test_browser_operation_guard_is_armed_before_native_export(self):
-        self.node(['native_export_observer.js', 'library_slot_state.js'], r'''
+        self.node(['native_win.js', 'native_export_observer.js', 'library_slot_state.js'], r'''
 const assert=require('node:assert/strict'),handlers={},messages=[];let busy=false,epoch=0;
 global.recv=()=>{};global.send=e=>messages.push(e);
 const batch={indices:[8],paths:['E:\\private\\9.wav']};
@@ -475,7 +475,7 @@ const api={attach:(n,h)=>(handlers[n]=h,{detach(){}}),emit:send,now:()=>0,
 const namView={slotEpoch:()=>epoch,invalidateVerifiedSlots:()=>epoch++,forgetVerifiedSlot:()=>{},
  recordVerifiedSlot:()=>true,setExportPending:value=>busy=value,setPayloadMetadata:()=>{}};
 const observer=connectNativeExportLibrary({request:'fixture',repeat:true},namView,api);
-handlers.submit.onEnter.call({context:{ecx:'m'}},[batch]);assert.equal(busy,true);
+handlers.submit.onEnter.call({self:'m'},[batch]);assert.equal(busy,true);
 observer.connectionChanged();assert.equal(busy,false);
 assert.equal(messages.at(-1).stage,'discarded');observer.close();
 ''')
@@ -483,7 +483,7 @@ assert.equal(messages.at(-1).stage,'discarded');observer.close();
     def test_actual_view_adapter_exports_exact_slot_without_selecting_or_importing(self):
         source = (ROOT / 'nam_view.js').read_text(encoding='utf-8')
         adapter = source[source.index('  const discoveryCount ='):source.index('  // HXCustomTab')]
-        self.node(['native_export_observer.js'], r'''
+        self.node(['native_win.js', 'native_export_observer.js'], r'''
 const assert=require('node:assert/strict');let next=0x1000;const mem=new Map();
 class P{
  constructor(n){this.n=n;}add(n){return new P(this.n+n);}isNull(){return this.n===0;}toString(){return String(this.n);}
@@ -505,7 +505,7 @@ const getIrRow=(l,i)=>rows[i];let calls=[],count=128;
 const vector=(data,count)=>{const v=Memory.alloc(24);v.add(8).writePointer(data);v.add(12).writeU32(count);v.add(16).writeU32(0);v.add(20).writeU32(count);return v;};
 const native={fn:{
  irRowCount:()=>count,
- exportIrRows:(m,indices,paths,mode)=>{assert.equal(m.n,manager.n);assert.equal(mode,0);calls.push(createNativeExportObserverApi().submission([indices,paths]));}},
+ exportIrRows:(m,indices,paths,mode)=>{assert.equal(m.n,manager.n);assert.equal(mode,0);calls.push(createNativeExportObserverApiWin().submission([indices,paths]));}},
  exportArguments(slot,path){
   const index=Memory.alloc(4);index.writeU32(slot-1);
   const string=Memory.alloc(8),text=Memory.allocUtf8String(path),rep=Memory.alloc(20);
@@ -661,9 +661,9 @@ api.close();
             with self.subTest(post_commit_flush=not negative):
                 scheduler = automatic
                 if negative:
-                    self.assertIn('        namView.flushInventoryPresentation?.();', scheduler)
-                    scheduler = scheduler.replace('        namView.flushInventoryPresentation?.();', '')
-                self.node(['library_slot_state.js'], scheduler + setup + presentation + snapshot + render +
+                    self.assertIn('      namView.flushInventoryPresentation?.();', scheduler)
+                    scheduler = scheduler.replace('      namView.flushInventoryPresentation?.();', '')
+                self.node(['native_win.js', 'library_slot_state.js'], scheduler + setup + presentation + snapshot + render +
                           checks.replace('NEGATIVE', 'true' if negative else 'false'))
 
 
