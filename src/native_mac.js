@@ -159,8 +159,16 @@ const MAC_VIEW_LAYOUT_EVIDENCE = {
     ['__ZN17HXSliderParamView16setDisplayTraitsEffffRK21HXWidgetDisplayFormatPFvbRiRfffiiPK8XGWidgetPvE+0x74', 'ldr x0, [x19, #0x1e8]', 'f940f660'],
     ['__ZN17HXSliderParamView16setDisplayTraitsEffffRK21HXWidgetDisplayFormatPFvbRiRfffiiPK8XGWidgetPvE+0x94', 'ldr x0, [x19, #0x1f0]', 'f940fa60'],
   ]},
-  notificationEditor: {sure: 'hypothesis', at: [
+  // (5c: the model selector's +0x60 is getEdLib(), the app's +0x190, which initialize sets to CreateEditor(1): a new
+  // HelixEditorLibrarian; onUIEvent hands it on as the IL6EditorLibrarian* of updateModelLoadability)
+  notificationEditor: {sure: 'disassembly', at: [
+    ['__ZN27HXModelSelectViewControllerC2ER5L6AppP8XGWidget+0xa8', 'bl __ZN14L6HelixEditApp8getEdLibEv', '97e8bc52'],
     ['__ZN27HXModelSelectViewControllerC2ER5L6AppP8XGWidget+0xac', 'str x0, [x19, #0x60]', 'f9003260'],
+    ['__ZN14L6HelixEditApp8getEdLibEv', 'ldr x0, [x0, #0x190]', 'f940c800'],
+    ['__ZN14L6HelixEditApp10initializeEPN5L6App13AppInitParamsE+0xbe0', 'bl __ZN7L6EdLib12CreateEditorE11eEdLibClassb', '941ad796'],
+    ['__ZN14L6HelixEditApp10initializeEPN5L6App13AppInitParamsE+0xbe4', 'str x0, [x19, #0x190]', 'f900ca60'],
+    ['__ZN27HXModelSelectViewController9onUIEventERK9L6UIEvent+0xa4', 'ldr x1, [x20, #0x60]', 'f9403281'],
+    ['__ZN27HXModelSelectViewController9onUIEventERK9L6UIEvent+0xc0', 'bl __ZN14HXModelCatalog22updateModelLoadabilityEP18IL6EditorLibrarianiRK8L6Stringj', '9400f110'],
   ]},
   presetRoot: {sure: 'disassembly', at: [
     ['__ZN20HelixEditorLibrarian37handleDeviceNotify_GlobalParamChangedERK9L6Variant+0x370', 'add x20, x19, #0x248', '91092274'],
@@ -173,6 +181,12 @@ const MAC_VIEW_LAYOUT_EVIDENCE = {
   presetHeader: {sure: 'hypothesis', at: [
     ['__ZN20HelixEditorLibrarian31handleDeviceNotify_PresetLoadedERK9L6Variant+0x414', 'ldr x0, [x19, #0x260]', 'f9413260'],
     ['__ZN16HelixServiceBase14handleInPacketEv+0x80', 'str x0, [x19, #0x60]', 'f9003260'],
+    // (5c: +0x68 is the buffer's capacity, not the packet's length: a longer packet gets a new buffer rounded up to
+    // 1 KiB; the length itself is not kept)
+    ['__ZN16HelixServiceBase14handleInPacketEv+0x50', 'ldr w8, [x19, #0x68]', 'b9406a68'],
+    ['__ZN16HelixServiceBase14handleInPacketEv+0x54', 'cmp w20, w8', '6b08029f'],
+    ['__ZN16HelixServiceBase14handleInPacketEv+0x74', 'and w0, w8, #0xfffffc00', '12165500'],
+    ['__ZN16HelixServiceBase14handleInPacketEv+0x78', 'str w0, [x19, #0x68]', 'b9006a60'],
   ]},
   variant: {sure: 'disassembly', at: [
     ['__ZNK9L6VariantixEj+0x1c', 'ldr w8, [x0]', 'b9400008'],
@@ -303,9 +317,13 @@ function createNamViewLayoutMac() {
       const root = context.add(0x60);                                // L6HelixPreset (an L6EdLibPresetV5)
       return root.add(8).readU32() === 6 ? root : null;              // the version L6HelixPreset gives its base
     },
-    presetHeader(editor) {                             // the editor service's last incoming packet
+    presetHeader(editor) {                             // the editor service's last incoming packet, or null
       const service = editor.add(0x260).readPointer();
-      return service.isNull() ? service : service.add(0x60).readPointer();
+      if (service.isNull()) return null;
+      // Its buffer holds at least the 128 bytes read (capacity +0x68). Past the packet's own length (not kept) the
+      // bytes are an older packet's: the header's unpacker refuses what does not parse.
+      const data = service.add(0x60).readPointer();
+      return data.isNull() || service.add(0x68).readU32() < 128 ? null : data;
     },
     // The variant tree readPresetTree walks (L6Variant: tag +0, value +8, 16 bytes; L6String rep +8; L6Array data
     // +0x10, bounds +0x1c/+0x20; map: tree root +8, nodes key +8, value +0x18, children +0x28/+0x30;
@@ -351,6 +369,223 @@ function createNamViewLayoutMac() {
   };
 }
 
+// --- The operations on arm64 (Mac phase 1, slice 5c): the shapes HX Edit 3.82 for Mac gives the objects the view
+// builds or reads through an operation (native_win.js has the 32-bit ones), and the instructions each comes from, as in
+// MAC_VIEW_LAYOUT_EVIDENCE. MAC_VIEW_VTABLE_EVIDENCE: vtable entries (the class's table + offset, the function there),
+// checked against the binary's pointers by tests/test_native_mac_layout.py like the words.
+const MAC_VIEW_OPERATION_EVIDENCE = {
+  // L6Mutex {vtable, platform object +8}; trylock: pthread_mutex_trylock on platform+0x10, true when taken; recursive
+  tryLock: {sure: 'disassembly', at: [
+    ['__ZN7L6Mutex7trylockEv+0x8', 'ldr x8, [x0, #0x8]', 'f9400408'],
+    ['__ZN7L6Mutex7trylockEv+0xc', 'add x0, x8, #0x10', '91004100'],
+    ['__ZN7L6Mutex7trylockEv+0x18', 'cset w0, eq', '1a9f17e0'],
+    ['__ZN7L6Mutex6unlockEv', 'ldr x8, [x0, #0x8]', 'f9400408'],
+    ['__ZN7L6MutexC2Ev+0x14', 'add x8, x8, #0xb38', '912ce108'],
+    ['__ZN7L6MutexC2Ev+0x18', 'str x8, [x0]', 'f9000008'],
+    ['__ZN7L6MutexC2Ev+0x30', 'mov w1, #0x2', '52800041'],
+  ]},
+  // L6Array<unsigned> {vtable, growth +8, data +0x10, capacity +0x18, begin +0x1c, end +0x20}: as Clear… of the
+  // favorites builds one for clearFavorites (growth 8, malloc'd data, capacity 8 and begin 0 from one double word)
+  uintArray: {sure: 'disassembly', at: [
+    ['__ZN7L6ArrayIjED1Ev+0x14', 'add x8, x8, #0x310', '910c4108'],
+    ['__ZN7L6ArrayIjED1Ev+0x18', 'str x8, [x0]', 'f9000008'],
+    ['__ZN7L6ArrayIjED1Ev+0x1c', 'ldr x0, [x0, #0x10]', 'f9400800'],
+    ['__ZN7L6ArrayIjED1Ev+0x24', 'stp wzr, wzr, [x19, #0x1c]', '2903fe7f'],
+    ['__ZN24HXFavoriteViewController11msgBoxEndedEiN8McDialog13eMsgBoxRetValEbPv+0x84', 'add x23, x23, #0x310', '910c42f7'],
+    ['__ZN24HXFavoriteViewController11msgBoxEndedEiN8McDialog13eMsgBoxRetValEbPv+0x88', 'str x23, [sp, #0x8]', 'f90007f7'],
+    ['__ZN24HXFavoriteViewController11msgBoxEndedEiN8McDialog13eMsgBoxRetValEbPv+0x90', 'str w8, [sp, #0x10]', 'b90013e8'],
+    ['__ZN24HXFavoriteViewController11msgBoxEndedEiN8McDialog13eMsgBoxRetValEbPv+0x9c', 'str x0, [sp, #0x18]', 'f9000fe0'],
+    ['__ZN24HXFavoriteViewController11msgBoxEndedEiN8McDialog13eMsgBoxRetValEbPv+0xb0', 'str d0, [sp, #0x20]', 'fd0013e0'],
+    ['__ZN24HXFavoriteViewController11msgBoxEndedEiN8McDialog13eMsgBoxRetValEbPv+0x140', 'str w24, [sp, #0x28]', 'b9002bf8'],
+  ]},
+  // L6Array<L6String>: the same header, its elements L6String objects of 16 bytes; L6String {vtable, rep +8}, made
+  // empty (rep null) and then assigned, as exportIRs copies each path
+  stringArray: {sure: 'disassembly', at: [
+    ['__ZN7L6ArrayI8L6StringED1Ev+0x1c', 'add x8, x8, #0x8d8', '91236108'],
+    ['__ZN7L6ArrayI8L6StringED1Ev+0x20', 'str x8, [x0]', 'f9000008'],
+    ['__ZN22L6HelixLibrarianWorker9exportIRsERK7L6ArrayIjERKS0_I8L6StringEb+0x554', 'ldp w8, w9, [x21, #0x1c]', '2943a6a8'],
+    ['__ZN22L6HelixLibrarianWorker9exportIRsERK7L6ArrayIjERKS0_I8L6StringEb+0x564', 'ldr x28, [x21, #0x10]', 'f9400abc'],
+    ['__ZN22L6HelixLibrarianWorker9exportIRsERK7L6ArrayIjERKS0_I8L6StringEb+0x588', 'add x1, x28, w20, uxtw #4', '8b345381'],
+  ]},
+  string: {sure: 'disassembly', at: [
+    ['__ZN22L6HelixLibrarianWorker9exportIRsERK7L6ArrayIjERKS0_I8L6StringEb+0x540', 'add x26, x26, #0x650', '9119435a'],
+    ['__ZN22L6HelixLibrarianWorker9exportIRsERK7L6ArrayIjERKS0_I8L6StringEb+0x57c', 'mov w0, #0x10', '52800200'],
+    ['__ZN22L6HelixLibrarianWorker9exportIRsERK7L6ArrayIjERKS0_I8L6StringEb+0x58c', 'stp x26, xzr, [x0]', 'a9007c1a'],
+    ['__ZN18HXIRViewController11DoExportIRsEv+0x64', 'stp x21, xzr, [sp, #0x20]', 'a9027ff5'],
+    ['__ZN18HXIRViewController11DoExportIRsEv+0x74', 'bl __ZN8L6StringaSEPKc', '97e296a1'],
+    ['__ZN8L6StringD1Ev+0x14', 'add x8, x8, #0x650', '91194108'],
+  ]},
+  // Clear… of the favorites: clearFavorites on the app's librarian worker (getLibrarianWorker: app+0x198), which the
+  // favorites view keeps at +0xb0; the app is an L6HelixEditApp itself (HXSuperApp news 0x350 bytes and runs its C1)
+  removeFavorites: {sure: 'disassembly', at: [
+    ['__ZN24HXFavoriteViewController11msgBoxEndedEiN8McDialog13eMsgBoxRetValEbPv+0x158', 'ldr x0, [x20, #0xb0]', 'f9405a80'],
+    ['__ZN24HXFavoriteViewController11msgBoxEndedEiN8McDialog13eMsgBoxRetValEbPv+0x15c', 'add x1, sp, #0x8', '910023e1'],
+    ['__ZN24HXFavoriteViewController11msgBoxEndedEiN8McDialog13eMsgBoxRetValEbPv+0x160', 'bl __ZN22L6HelixLibrarianWorker14clearFavoritesERK7L6ArrayIjE', '94010e59'],
+    ['__ZN24HXFavoriteViewControllerC2ER14L6HelixEditAppP8XGWidget+0x90', 'bl __ZN14L6HelixEditApp18getLibrarianWorkerEv', '97eb24f9'],
+    ['__ZN24HXFavoriteViewControllerC2ER14L6HelixEditAppP8XGWidget+0x94', 'stp x0, xzr, [x19, #0xb0]', 'a90b7e60'],
+    ['__ZN14L6HelixEditApp18getLibrarianWorkerEv', 'add x0, x0, #0x198', '91066000'],
+    ['__ZN10HXSuperApp16initAppForDeviceEjjb+0x25c', 'mov w0, #0x350', '52806a00'],
+    ['__ZN10HXSuperApp16initAppForDeviceEjjb+0x268', 'bl __ZN14L6HelixEditAppC1Ev', '97ff1368'],
+    ['__ZN14L6HelixEditAppC2Ev+0x20', 'add x8, x8, #0xd88', '91362108'],
+    ['__ZN14L6HelixEditAppC2Ev+0x28', 'stp x8, x9, [x0]', 'a9002408'],
+  ]},
+  // A value menu shows its text in its XGTextCell (+0x98, text +0xa0): XGTextWidget::SetText copies it there,
+  // GetText reads it; both are the menu's virtual text accessors (MAC_VIEW_VTABLE_EVIDENCE)
+  menuText: {sure: 'disassembly', at: [
+    ['__ZNK12XGTextWidget7GetTextEv', 'ldr x8, [x0, #0xa0]', 'f9405008'],
+    ['__ZN12XGTextWidget7SetTextEPKcb+0x14', 'add x0, x0, #0x98', '91026000'],
+    ['__ZN12XGTextWidget7SetTextEPKcb+0x1c', 'bl __ZN10XGTextCell7SetTextEPKcb', '97f12033'],
+    ['__ZN10XGTextCell7SetTextEPKcb+0x48', 'bl 0x100927b24 (_malloc)', '942116bc'],
+    ['__ZN10XGTextCell7SetTextEPKcb+0x50', 'str x0, [x20, #0x8]', 'f9000680'],
+    ['__ZN16XGTextMenuWidget14SetValInternalEijb+0x7c', 'add x0, x22, #0x98', '910262c0'],
+    ['__ZN16XGTextMenuWidget14SetValInternalEijb+0x94', 'bl __ZN10XGTextCell7SetTextEPKcb', '97ee2e65'],
+  ]},
+  // The IR list draws a row's number as sprintf("%d", index + 1); at +0x3f4 (reached only by branches to it) the list
+  // is x23, the row x24 and the number the variadic word at [sp]
+  rowNumber: {sure: 'disassembly', at: [
+    ['__ZNK18HXLibrarianListBox8DrawItemEP13XGDrawContextRK6XGRectPKN15XGListBoxWidget11LISTBOXITEMEib+0x2c', 'mov x24, x3', 'aa0303f8'],
+    ['__ZNK18HXLibrarianListBox8DrawItemEP13XGDrawContextRK6XGRectPKN15XGListBoxWidget11LISTBOXITEMEib+0x38', 'mov x23, x0', 'aa0003f7'],
+    ['__ZNK18HXLibrarianListBox8DrawItemEP13XGDrawContextRK6XGRectPKN15XGListBoxWidget11LISTBOXITEMEib+0x328', 'add w8, w22, #0x1', '110006c8'],
+    ['__ZNK18HXLibrarianListBox8DrawItemEP13XGDrawContextRK6XGRectPKN15XGListBoxWidget11LISTBOXITEMEib+0x32c', 'str x8, [sp]', 'f90003e8'],
+    ['__ZNK18HXLibrarianListBox8DrawItemEP13XGDrawContextRK6XGRectPKN15XGListBoxWidget11LISTBOXITEMEib+0x334', 'add x1, x1, #0xc3c ("%d")', '9130f021'],
+    ['__ZNK18HXLibrarianListBox8DrawItemEP13XGDrawContextRK6XGRectPKN15XGListBoxWidget11LISTBOXITEMEib+0x3f4', 'add x0, sp, #0x60', '910183e0'],
+    ['__ZNK18HXLibrarianListBox8DrawItemEP13XGDrawContextRK6XGRectPKN15XGListBoxWidget11LISTBOXITEMEib+0x3f8', 'bl 0x100927ed8 (_sprintf)', '940b822d'],
+  ]},
+  // GetItemTextColor(index) returns its XGColor through x8: the list x0, the index w1, the colour written at [x8]
+  rowColour: {sure: 'disassembly', at: [
+    ['__ZNK18HXLibrarianListBox16GetItemTextColorEi+0x10', 'mov x21, x1', 'aa0103f5'],
+    ['__ZNK18HXLibrarianListBox16GetItemTextColorEi+0x18', 'mov x19, x8', 'aa0803f3'],
+    ['__ZNK18HXLibrarianListBox16GetItemTextColorEi+0x20', 'str w8, [x19]', 'b9000268'],
+  ]},
+  // setTabControllers checks the radio's GetMaxVal() + 1 against the controllers given: the controller is x19 and the
+  // radio x0 when GetMaxVal is entered; the library constructor has stored its vtable and passes 3. The tabs lay
+  // themselves out from the radio's own maximum (calculateDetachedRect), which the binding never changes here.
+  tabBinding: {sure: 'disassembly', at: [
+    ['__ZN19L6TabViewController17setTabControllersER7L6ArrayIP16L6ViewControllerE+0x14', 'mov x19, x0', 'aa0003f3'],
+    ['__ZN19L6TabViewController17setTabControllersER7L6ArrayIP16L6ViewControllerE+0x18', 'ldr x0, [x0, #0x90]', 'f9404800'],
+    ['__ZN19L6TabViewController17setTabControllersER7L6ArrayIP16L6ViewControllerE+0x24', 'bl __ZNK8XGWidget9GetMaxValEv', '9403ed0a'],
+    ['__ZN19L6TabViewController17setTabControllersER7L6ArrayIP16L6ViewControllerE+0x28', 'add w10, w0, #0x1', '1100040a'],
+    ['__ZN25HXLibrarianViewControllerC2ER14L6HelixEditAppP8XGWidget+0x60', 'add x8, x8, #0xf0', '9103c108'],
+    ['__ZN25HXLibrarianViewControllerC2ER14L6HelixEditAppP8XGWidget+0x68', 'stp x8, x9, [x19]', 'a9002668'],
+    ['__ZN25HXLibrarianViewControllerC2ER14L6HelixEditAppP8XGWidget+0x18c', 'mov w8, #0x3', '52800068'],
+    ['__ZN25HXLibrarianViewControllerC2ER14L6HelixEditAppP8XGWidget+0x19c', 'bl __ZN19L6TabViewController17setTabControllersER7L6ArrayIP16L6ViewControllerE', '97f5e070'],
+    ['__ZN11HXCustomTab21calculateDetachedRectEv+0x34', 'bl __ZNK8XGWidget9GetMaxValEv', '941295c2'],
+  ]},
+  // configureTab / layoutTab: setDetachedStyle stores the tab's index, calculateDetachedRect places the tab by it
+  tabs: {sure: 'disassembly', at: [
+    ['__ZN11HXCustomTab16setDetachedStyleEbi+0x14', 'str w2, [x0, #0x260]', 'b9026002'],
+    ['__ZN11HXCustomTab21calculateDetachedRectEv+0x60', 'ldr w8, [x19, #0x260]', 'b9426268'],
+  ]},
+  // Edit-buffer notifications: the app posts each as UI event 0xe; L6App::onL6UIEvent hands it to every view
+  // controller's onUIEvent (vtable +0x38), and the model selector's calls its handleEdLibNotification(what, data)
+  editorNotification: {sure: 'disassembly', at: [
+    ['__ZN5L6App11onL6UIEventERK9L6UIEvent+0x80', 'ldr x8, [x8, #0x38]', 'f9401d08'],
+    ['__ZN5L6App11onL6UIEventERK9L6UIEvent+0x88', 'blr x8', 'd63f0100'],
+    ['__ZN27HXModelSelectViewController9onUIEventERK9L6UIEvent+0x38', 'cmp w8, #0xe', '7100391f'],
+    ['__ZN27HXModelSelectViewController9onUIEventERK9L6UIEvent+0x108', 'bl __ZNK9L6VariantixEPKc ("what")', '97e60ad5'],
+    ['__ZN27HXModelSelectViewController9onUIEventERK9L6UIEvent+0x118', 'mov x0, x20', 'aa1403e0'],
+    ['__ZN27HXModelSelectViewController9onUIEventERK9L6UIEvent+0x11c', 'mov x2, x21', 'aa1503e2'],
+    ['__ZN27HXModelSelectViewController9onUIEventERK9L6UIEvent+0x120', 'bl __ZN27HXModelSelectViewController23handleEdLibNotificationERK8L6StringRK9L6Variant', '940007c7'],
+  ]},
+  // The editor is a HelixEditorLibrarian: CreateEditor(1) news 0x430 bytes and returns them after C1, which stores the
+  // class's vtable first (editBufferEditor)
+  editBufferEditor: {sure: 'disassembly', at: [
+    ['__ZN7L6EdLib12CreateEditorE11eEdLibClassb+0x24', 'mov w0, #0x430', '52808600'],
+    ['__ZN7L6EdLib12CreateEditorE11eEdLibClassb+0x30', 'bl __ZN20HelixEditorLibrarianC1Ev', '97e9d1bb'],
+    ['__ZN7L6EdLib12CreateEditorE11eEdLibClassb+0x34', 'mov x0, x19', 'aa1303e0'],
+    ['__ZN20HelixEditorLibrarianC2Ev+0x28', 'add x8, x8, #0x978', '9125e108'],
+    ['__ZN20HelixEditorLibrarianC2Ev+0x3c', 'stp x8, x9, [x0]', 'a9002408'],
+  ]},
+  // GetAbsPos returns its XGPoint through x8 (not x0): the proxy's position when the widget has one, else the sum of
+  // the data block's origin (+4) up the parents (+0x18). widgetOrigin reads it so, without the call.
+  widgetOrigin: {sure: 'disassembly', at: [
+    ['__ZNK8XGWidget9GetAbsPosEv', 'ldr x9, [x0, #0x68]', 'f9403409'],
+    ['__ZNK8XGWidget9GetAbsPosEv+0x4', 'ldr x9, [x9, #0x100]', 'f9408129'],
+    ['__ZNK8XGWidget11GetAbsPosNSEv+0x18', 'mov x19, x8', 'aa0803f3'],
+    ['__ZNK8XGWidget11GetAbsPosNSEv+0x28', 'ldr x0, [x8, #0x18]', 'f9400d00'],
+    ['__ZNK8XGWidget11GetAbsPosNSEv+0x58', 'ldur d1, [x8, #0x4]', 'fc404101'],
+    ['__ZNK8XGWidget11GetAbsPosNSEv+0x5c', 'add.2s v0, v0, v1', '0ea18400'],
+  ]},
+  // modelActivate: engageEdit starts by asking whether the row is enabled (IsEnabled reads the data's +0x81)
+  modelActivate: {sure: 'disassembly', at: [
+    ['__ZN17HXSliderParamView10engageEditEv+0x10', 'mov w1, #0x1', '52800021'],
+    ['__ZN17HXSliderParamView10engageEditEv+0x14', 'bl __ZNK8XGWidget9IsEnabledEb', '94062994'],
+  ]},
+  // paramDetach / paramAttach: the parameter view's rows are taken off and put back with RemoveChild / AddChild
+  // (the child in x1). That the Model row itself is the child (not a container) is to be seen on the Floor.
+  paramAttach: {sure: 'hypothesis', at: [
+    ['__ZN25HXParameterViewController27syncModelParamsToEditBufferEv+0x68', 'bl __ZN8XGWidget11RemoveChildEPS_b', '97fe8578'],
+    ['__ZN25HXParameterViewController27syncModelParamsToEditBufferEv+0x1320', 'bl __ZN8XGWidget8AddChildEPS_b', '97fe77a4'],
+    ['__ZN8XGWidget8AddChildEPS_b+0x34', 'mov x21, x1', 'aa0103f5'],
+  ]},
+  // modelLayout (the view: "a hook on the Model's value setter"): every SetVal reaches SetValInternal through the
+  // vtable (+0x228 from the address point), the edit buffer's setParameterValue too. Matched by the view's comment,
+  // not by the Windows code.
+  modelLayout: {sure: 'hypothesis', at: [
+    ['__ZN8XGWidget6SetValEibb+0x1c', 'ldr x4, [x9, #0x228]', 'f9411524'],
+    ['__ZN8XGWidget6SetValEibb+0x24', 'br x4', 'd61f0080'],
+    ['__ZN17HXSliderParamView17setParameterValueERK9L6Variantb+0xd0', 'b __ZN8XGWidget6SetValEibb', '14062c8d'],
+  ]},
+  // modelCatalog: only its self is used (the catalog); the parameter view looks models up through it on every block
+  modelCatalog: {sure: 'disassembly', at: [
+    ['__ZN25HXParameterViewController27syncModelParamsToEditBufferEv+0x1184', 'bl __ZNK14HXModelCatalog9findModelERK8L6String12eModelOption', '94060dc3'],
+  ]},
+};
+
+// [vtable symbol + offset from its start, the function found there]
+const MAC_VIEW_VTABLE_EVIDENCE = [
+  ['__ZTV16XGTextMenuWidget+0x388', '__ZN12XGTextWidget7SetTextEPKcb'],       // the menu's setter, address point + 0x378
+  ['__ZTV16XGTextMenuWidget+0x390', '__ZNK12XGTextWidget7GetTextEv'],         // the menu's getter, address point + 0x380
+  ['__ZTV27HXModelSelectViewController+0x48', '__ZN27HXModelSelectViewController9onUIEventERK9L6UIEvent'],
+  ['__ZTV17HXSliderParamView+0x238', '__ZN17HXSliderParamView14SetValInternalEijb'],
+];
+
+// The arm64 shapes the operations build and read. Pure pointer arithmetic on the pointers it is given (no Frida
+// globals), so the Node replays load it.
+function createNamViewAbiMac() {
+  const ARRAY = {growth: 8, data: 0x10, capacity: 0x18, begin: 0x1c, end: 0x20, size: 0x28};
+  return {
+    ARRAY,
+    STRING_SIZE: 0x10,
+    MENU_TEXT: {set: 0x378, get: 0x380},              // from the vtable's address point
+    // An L6Array header at `at` over `count` elements at `data`.
+    writeArray(at, vtable, data, count, growth = 1) {
+      at.writePointer(vtable); at.add(ARRAY.growth).writeU32(growth);
+      at.add(ARRAY.data).writePointer(data); at.add(ARRAY.capacity).writeU32(count);
+      at.add(ARRAY.begin).writeU32(0); at.add(ARRAY.end).writeU32(count);
+      return at;
+    },
+    // The 1-based slots of an L6Array<unsigned> (null when it is not one, empty, or longer than 128).
+    arraySlots(vector, vtable) {
+      if (vector.isNull() || !vector.readPointer().equals(vtable)) return null;
+      const begin = vector.add(ARRAY.begin).readU32(), end = vector.add(ARRAY.end).readU32();
+      const data = vector.add(ARRAY.data).readPointer();
+      if (begin >= end || end - begin > 128 || data.isNull()) return null;
+      const slots = [];
+      for (let index = begin; index < end; index++) slots.push(data.add(index * 4).readU32() + 1);
+      return slots;
+    },
+    // An empty L6String at `at` (rep null), ready for operator=.
+    emptyString(at, vtable) { at.writePointer(vtable); at.add(8).writeU64(0); return at; },
+    // The menu's own text accessors (its vtable's entries), whatever function they are.
+    menuAccessors(menu) {
+      const table = menu.readPointer();
+      return {set: table.add(0x378).readPointer(), get: table.add(0x380).readPointer()};
+    },
+    // A widget's top-left corner in its window (XGWidget::GetAbsPos, read instead of called: evidence widgetOrigin).
+    widgetOrigin(widget) {
+      const proxy = widget.add(0x68).readPointer().add(0x100).readPointer();
+      let at = proxy.isNull() ? widget : proxy, x = 0, y = 0;
+      for (let depth = 0; !at.isNull() && depth < 64; depth++) {
+        const data = at.add(0x68).readPointer();
+        x += data.add(4).readS32(); y += data.add(8).readS32();
+        at = data.add(0x18).readPointer();
+      }
+      return {x, y};
+    },
+  };
+}
+
 // --- The library view (nam_view.js) on HX Edit 3.82 for Mac: its roles by symbol (Mac phase 1, slice 5).
 // native_win.js holds the same roles by Windows address. Each entry says how sure the match is:
 //   name         the Mac function's name says it is the role (and its arguments match the Windows call)
@@ -387,12 +622,14 @@ const MAC_VIEW_FUNCTIONS = {
   clearIrSlots: ['__ZN22L6HelixLibrarianWorker8clearIRsERK7L6ArrayIjE', 'void', ['pointer'], 'name'],
   rebuildModelMenu: ['__ZN17HXSliderParamView9setupMenuEv', 'void', [], 'name'],
   // (orderTabs: configureTab(tab, 1, index) then layoutTab(tab); the Windows call has setDetachedStyle's shape)
-  configureTab: ['__ZN11HXCustomTab16setDetachedStyleEbi', 'void', ['int', 'int'], 'hypothesis'],
-  layoutTab: ['__ZN11HXCustomTab21calculateDetachedRectEv', 'void', [], 'hypothesis'],
+  // (5c: setDetachedStyle stores the index calculateDetachedRect places the tab by: MAC_VIEW_OPERATION_EVIDENCE.tabs)
+  configureTab: ['__ZN11HXCustomTab16setDetachedStyleEbi', 'void', ['int', 'int'], 'disassembly'],
+  layoutTab: ['__ZN11HXCustomTab21calculateDetachedRectEv', 'void', [], 'disassembly'],
   getAnchor: ['__ZNK8XGWidget19GetAutoLayoutAnchorENS_12eOrientationE', 'int', ['int'], 'name'],
   setAnchor: ['__ZN8XGWidget19SetAutoLayoutAnchorENS_12eOrientationEib', 'void', ['int', 'int', 'int'], 'name'],
-  // (an XGPoint {int x, y} comes back in x0 on arm64, not through a pointer as on Windows: see widgetOrigin)
-  widgetOrigin: ['__ZNK8XGWidget9GetAbsPosEv', 'uint64', [], 'hypothesis'],
+  // (never called: it returns its XGPoint through x8, which a NativeFunction cannot give it. 5a read x0, wrongly;
+  // native.widgetOrigin reads the same fields instead, MAC_VIEW_OPERATION_EVIDENCE.widgetOrigin)
+  widgetOrigin: ['__ZNK8XGWidget9GetAbsPosEv', 'void', [], 'disassembly'],
   irRowCount: ['__ZNK15XGListBoxWidget11GetNumItemsEv', 'uint', [], 'name'],
   exportIrRows: ['__ZN22L6HelixLibrarianWorker9exportIRsERK7L6ArrayIjERKS0_I8L6StringEb', 'void',
     ['pointer', 'pointer', 'uint8'], 'name'],
@@ -415,11 +652,21 @@ const MAC_VIEW_SITES = {
   modelMenuBuild: {symbols: ['__ZN17HXSliderParamView9setupMenuEv'], sure: 'name'},
   // D0 runs the destruction itself instead of calling D1: both
   modelDetach: {symbols: ['__ZN17HXSliderParamViewD1Ev', '__ZN17HXSliderParamViewD0Ev'], sure: 'disassembly'},
+  // (paramDetach / paramAttach: the parameter view takes its rows off and puts them back with these, the child in x1;
+  // MAC_VIEW_OPERATION_EVIDENCE.paramAttach)
   paramDetach: {symbols: ['__ZN8XGWidget11RemoveChildEPS_b'], self: 'x1', sure: 'hypothesis'},
-  modelActivate: {symbols: ['__ZN17HXSliderParamView10engageEditEv'], sure: 'hypothesis'},
+  paramAttach: {symbols: ['__ZN8XGWidget8AddChildEPS_b'], self: 'x1', sure: 'hypothesis'},
+  // (the Model's value setter: MAC_VIEW_OPERATION_EVIDENCE.modelLayout)
+  modelLayout: {symbols: ['__ZN17HXSliderParamView14SetValInternalEijb'], sure: 'hypothesis'},
+  modelActivate: {symbols: ['__ZN17HXSliderParamView10engageEditEv'], sure: 'disassembly'},
   modelEvent: {symbols: ['__ZN17HXSliderParamView19OnChildWidgetNotifyEjP8XGWidgetPv'], sure: 'name'},
-  editorNotification: {symbols: ['__ZN14L6HelixEditApp23handleEdLibNotificationERK8L6StringRK9L6VariantPv'], sure: 'hypothesis'},
-  modelCatalog: {symbols: ['__ZNK14HXModelCatalog9findModelERK8L6String12eModelOption'], sure: 'hypothesis'},
+  // Every edit-buffer notification, as the model selector gets it (5a hooked the app's handler, whose self is the app:
+  // no editor at +0x60 and never the model selector). args: [what, data] (MAC_VIEW_OPERATION_EVIDENCE.editorNotification)
+  editorNotification: {symbols: ['__ZN27HXModelSelectViewController23handleEdLibNotificationERK8L6StringRK9L6Variant'],
+    sure: 'disassembly'},
+  modelCatalog: {symbols: ['__ZNK14HXModelCatalog9findModelERK8L6String12eModelOption'], sure: 'disassembly'},
+  // args as on Windows: [the out colour (x8, the indirect result), the index (x1)] (MAC_VIEW_OPERATION_EVIDENCE.rowColour)
+  irRowColour: {symbols: ['__ZNK18HXLibrarianListBox16GetItemTextColorEi'], args: ['x8', 'x1'], sure: 'disassembly'},
   // (replaced, not only watched: their arm64 signatures. The view's are 32-bit: a void* there is an 'int')
   clearIrSlots: {symbols: ['__ZN22L6HelixLibrarianWorker8clearIRsERK7L6ArrayIjE'], sure: 'name',
     signature: {result: 'void', args: ['pointer', 'pointer']}},
@@ -433,7 +680,7 @@ const MAC_VIEW_KINDS = {
   libraryTabs: ['__ZTV16HXCustomTabGroup+0x10', 'disassembly'],        // HXWidgetFactory::CreateXGRadioWidget stores it
   customTab: ['__ZTV11HXCustomTab+0x10', 'name'],
   modelSelectController: ['__ZTV27HXModelSelectViewController+0x10', 'name'],
-  editBufferEditor: ['__ZTV20HelixEditorLibrarian+0x10', 'hypothesis'],
+  editBufferEditor: ['__ZTV20HelixEditorLibrarian+0x10', 'disassembly'],     // (MAC_VIEW_OPERATION_EVIDENCE.editBufferEditor)
   favorite: ['__ZTVN14HXModelCatalog11FavoriteObjE+0x10', 'name'],
   libraryController: ['__ZTV25HXLibrarianViewController+0x10', 'name'],
   // call sites (return addresses)
@@ -442,49 +689,87 @@ const MAC_VIEW_KINDS = {
   transferDispatcher: ['__ZN25HXLibrarianViewController9onUIEventERK9L6UIEvent+0x3a0', 'disassembly'],
 };
 
-// Roles that cannot be a plain hook or call on arm64; what each needs before its feature can run on macOS.
+// Roles that cannot be a plain hook or call on arm64; what each needs before its feature can run on macOS (none left
+// after slice 5c).
 const MAC_VIEW_UNMAPPED = {
-  radioBind: 'operation: the Mac limits the library to three tab controllers through GetMaxVal at setTabControllers+0x28 ' +
-    '(nam_macos.js), not by writing the radio maximum in the bind',
-  irRowColour: 'operation: GetItemTextColor returns its XGColor in registers, not through an out pointer',
-  paramAttach: 'no Mac function found for "laid out on attachment" yet',
-  modelLayout: 'no Mac function found yet',
+};
+
+// Windows hook sites that are an operation of the adapter on both platforms since 5c (the view calls the operation).
+const MAC_VIEW_AS_OPERATIONS = {
+  radioBind: 'keepFourthLibraryTab: GetMaxVal answers 2 for the library\'s bind at setTabControllers+0x28 ' +
+    '(MAC_VIEW_OPERATION_EVIDENCE.tabBinding), as nam_macos.js does; no radio field is written',
+};
+
+// What each of the view's guards stands for on macOS (native_win.js checks reviewed bytes; the Mac build is pinned by
+// its hash in prepare_editor_macos.py and resolved by name). A guard not here is false.
+const MAC_VIEW_GUARDS = {
+  displayFormatter: 'nothing the view hooks: the check stands for "the reviewed build", which the pinned hash gives',
+  irRowColour: 'MAC_VIEW_SITES.irRowColour (GetItemTextColor, the colour through x8)',
+  favoritesClear: 'removeFavorites: clearFavorites on the app\'s librarian worker, as Clear… of the favorites does',
+};
+
+// The symbols the operations call or compare with (each in MAC_VIEW_OPERATION_EVIDENCE).
+const MAC_VIEW_OPERATION_SYMBOLS = {
+  mutex: '__ZTV7L6Mutex+0x10', trylock: '__ZN7L6Mutex7trylockEv', unlock: '__ZN7L6Mutex6unlockEv',
+  uintArray: '__ZTV7L6ArrayIjE+0x10', stringArray: '__ZTV7L6ArrayI8L6StringE+0x10', string: '__ZTV8L6String+0x10',
+  assignString: '__ZN8L6StringaSEPKc', destroyString: '__ZN8L6StringD1Ev',
+  editApp: '__ZTV14L6HelixEditApp+0x10', librarianWorker: '__ZN14L6HelixEditApp18getLibrarianWorkerEv',
+  setText: '__ZN12XGTextWidget7SetTextEPKcb', getText: '__ZNK12XGTextWidget7GetTextEv',
+  rowNumber: '__ZNK18HXLibrarianListBox8DrawItemEP13XGDrawContextRK6XGRectPKN15XGListBoxWidget11LISTBOXITEMEib+0x3f4',
+  maximum: '__ZNK8XGWidget9GetMaxValEv',
 };
 
 function createNamViewNativeMac(symbols = macSymbols) {
   const { at } = symbols;
   const fn = {};
   for (const [role, [symbol, result, args]] of Object.entries(MAC_VIEW_FUNCTIONS)) {
-    if (role === 'widgetOrigin') continue;
+    if (role === 'widgetOrigin') continue;           // (read, not called: see its entry)
     fn[role] = new NativeFunction(at(symbol), result, ['pointer', ...args]);
   }
-  const getAbsPos = new NativeFunction(at(MAC_VIEW_FUNCTIONS.widgetOrigin[0]), 'uint64', ['pointer']);
   const kind = name => {
     if (!(name in MAC_VIEW_KINDS)) throw new Error(`No Mac class or call site "${name}"`);
     return at(MAC_VIEW_KINDS[name][0]);
   };
   const isA = (object, name) => !object.isNull() && object.readPointer().equals(kind(name));
+  const O = MAC_VIEW_OPERATION_SYMBOLS, abi = createNamViewAbiMac(), layout = createNamViewLayoutMac();
+  const call = (name, result, args) => new NativeFunction(at(O[name]), result, args);
+  const trylock = call('trylock', 'uint8', ['pointer']), unlock = call('unlock', 'void', ['pointer']);
+  const assignString = call('assignString', 'pointer', ['pointer', 'pointer']);
+  const destroyString = call('destroyString', 'pointer', ['pointer']);
+  const librarianWorker = call('librarianWorker', 'pointer', ['pointer']);
+  const getText = call('getText', 'pointer', ['pointer']), setText = call('setText', 'void', ['pointer', 'pointer', 'int']);
+  const array = (vtable, data, count, growth) => abi.writeArray(Memory.alloc(abi.ARRAY.size), at(O[vtable]), data, count, growth);
+  const words = values => {
+    const data = Memory.alloc(4 * Math.max(1, values.length));
+    values.forEach((value, i) => data.add(4 * i).writeU32(value));
+    return data;
+  };
   // The view reads args as on Windows: the call's arguments after its object (thiscall's ecx is not in args there).
-  const after = args => new Proxy({}, {
-    get: (_, key) => /^\d+$/.test(key) ? args[Number(key) + 1] : undefined,
-    set: (_, key, value) => { if (/^\d+$/.test(key)) args[Number(key) + 1] = value; return true; },
+  // A site with its own `args` names where each comes from ('x8': the indirect result register).
+  const after = (args, site, context) => new Proxy({}, {
+    get: (_, key) => {
+      if (!/^\d+$/.test(key)) return undefined;
+      const from = site.args ? site.args[Number(key)] : `x${Number(key) + 1}`;
+      return from === 'x8' ? context.x8 : args[Number(from.slice(1))];
+    },
+    set: (_, key, value) => {
+      if (/^\d+$/.test(key) && !site.args) args[Number(key) + 1] = value;
+      return true;
+    },
   });
   const missing = new Set();
   return {
     platform: 'macos',
-    complete: false,               // ui and the operations come in slice 5c
+    complete: false,               // native.ui comes in slice 5c-2
     fn,
-    layout: createNamViewLayoutMac(),
+    layout,
     missing,
     unmapped: MAC_VIEW_UNMAPPED,
-    widgetOrigin(widget) {
-      const packed = getAbsPos(widget);          // XGPoint {int32 x, int32 y} in x0
-      const low = Number(packed.and(0xffffffff)), high = Number(packed.shr(32).and(0xffffffff));
-      return {x: low | 0, y: high | 0};
-    },
+    widgetOrigin: widget => abi.widgetOrigin(widget),
     attach(name, callbacks) {
       const site = MAC_VIEW_SITES[name];
       if (!site) {
+        if (name in MAC_VIEW_AS_OPERATIONS) throw new Error(`"${name}" is an operation on macOS: ${MAC_VIEW_AS_OPERATIONS[name]}`);
         if (!(name in MAC_VIEW_UNMAPPED)) throw new Error(`No Mac hook site "${name}"`);
         missing.add(name);
         return {detach() {}};
@@ -493,7 +778,7 @@ function createNamViewNativeMac(symbols = macSymbols) {
         onEnter(args) {
           this.self = site.self === 'x1' ? args[1] : args[0];
           this.skip = !!site.only && !isA(this.self, site.only);
-          if (!this.skip && callbacks.onEnter) callbacks.onEnter.call(this, after(args));
+          if (!this.skip && callbacks.onEnter) callbacks.onEnter.call(this, after(args, site, this.context));
         },
         ...(callbacks.onLeave ? {onLeave(result) { if (!this.skip) callbacks.onLeave.call(this, result); }} : {}),
       }));
@@ -516,8 +801,75 @@ function createNamViewNativeMac(symbols = macSymbols) {
     },
     is(pointer, name) { return !pointer.isNull() && pointer.equals(kind(name)); },
     isA,
-    // The byte guards of native_win.js check what an RVA holds; the Mac build is pinned by its hash and resolved by
-    // name. A guarded feature stays off here until its arm64 operation exists (MAC_VIEW_UNMAPPED, next steps).
-    guard: () => false,
+    // A guarded feature runs once its arm64 operation exists (MAC_VIEW_GUARDS says what each stands for).
+    guard: name => Object.hasOwn(MAC_VIEW_GUARDS, name),
+
+    // --- Operations (MAC_VIEW_OPERATION_EVIDENCE) ---
+    // The library's bind sees a maximum of 2 when its radio has a fourth button (hasFourth(radio)): GetMaxVal, called
+    // from setTabControllers+0x28 with the library controller in x19 and the radio in x0, answers 2 instead of 3.
+    keepFourthLibraryTab(hasFourth) {
+      const bind = kind('libraryConstructorBind');
+      return Interceptor.attach(at(O.maximum), {
+        onEnter() {
+          this.bind = this.returnAddress.equals(bind) && isA(this.context.x19, 'libraryController') &&
+            hasFourth(this.context.x0);
+        },
+        onLeave(result) { if (this.bind && result.toInt32() === 3) result.replace(ptr(2)); },
+      });
+    },
+    // The IR list draws a row's number from its index; for the NAM list it shows the row's slot instead.
+    numberRowsBySlot(list) {
+      return Interceptor.attach(at(O.rowNumber), {
+        onEnter() {
+          const context = this.context;
+          if (!context.x23.equals(list()) || context.x1.readCString() !== '%d') return;
+          context.sp.writeS64(layout.rowSlot(context.x24));
+        },
+      });
+    },
+    // The arguments of the librarian's export of one IR row to a file: {indices, paths, release()}.
+    exportArguments(slot, path) {
+      const index = words([slot - 1]);
+      const string = abi.emptyString(Memory.alloc(abi.STRING_SIZE), at(O.string)), text = Memory.allocUtf8String(path);
+      assignString(string, text);
+      return {indices: array('uintArray', index, 1), paths: array('stringArray', string, 1),
+        release() { destroyString(string); }, keep: [index, text]};
+    },
+    // The IR array the librarian's Clear takes, of these 1-based slots.
+    slotArray(slots) {
+      const index = words(slots.map(slot => slot - 1));
+      const result = array('uintArray', index, slots.length);
+      result.keep = index;
+      return result;
+    },
+    // The 1-based slots of a Clear's IR array, or null when it is not one.
+    arraySlots: vector => abi.arraySlots(vector, at(O.uintArray)),
+    // Delete HX Edit favorites by id, as its own Clear… does (owner: the model selector's app).
+    removeFavorites(owner, ids) {
+      if (owner.isNull() || !owner.readPointer().equals(at(O.editApp))) throw new Error('unexpected-favorites-owner');
+      fn.deleteFavorites(librarianWorker(owner), array('uintArray', words(ids), ids.length, 8));
+    },
+    // Try-lock one of the editor's L6Mutexes (recursive, like the Windows mutex): it goes on `held` to be unlocked,
+    // or an Error ('unexpected-lock', 'preset-busy').
+    tryLock(object, held) {
+      if (object.isNull() || !object.readPointer().equals(at(O.mutex))) throw new Error('unexpected-lock');
+      if (!trylock(object)) throw new Error('preset-busy');
+      held.push(object);
+    },
+    unlock(object) { unlock(object); },
+    // A value menu's text through its own text accessors, when they are XGTextWidget's (a class that overrides them
+    // is left alone).
+    menuText(menu) {
+      const accessors = abi.menuAccessors(menu);
+      if (!accessors.get.equals(at(O.getText))) return null;
+      const text = getText(menu);
+      return text.isNull() ? null : text.readCString();
+    },
+    setMenuText(menu, text) {
+      const accessors = abi.menuAccessors(menu);
+      if (!accessors.set.equals(at(O.setText))) return false;
+      setText(menu, Memory.allocUtf8String(text), 0);
+      return true;
+    },
   };
 }

@@ -161,6 +161,25 @@ function createNamViewNativeWin() {
     guard(name) {
       return name in GUARDS && GUARDS[name].every(([at, bytes]) => hex(at, bytes.length / 2) === bytes);
     },
+    // The library constructor binds its radio to exactly three controllers: for that bind only, a radio that has a
+    // fourth button (hasFourth) reports a maximum of 2, then 3 again (moved from nam_view.js unchanged).
+    keepFourthLibraryTab(hasFourth) {
+      return this.attach('radioBind', {
+        onEnter() {
+          if (!this.returnAddress.equals(address(KINDS.libraryConstructorBind))) return;
+          const radio = layout.bindingRadio(this.self);
+          if (radio.isNull()) return;
+          if (!hasFourth(radio)) return;
+          const maximum = layout.radioMaximum(radio);
+          if (maximum.readS32() !== 3) return;
+          this.maximum = maximum;
+          maximum.writeS32(2);
+        },
+        onLeave() {
+          if (this.maximum) this.maximum.writeS32(3);
+        },
+      });
+    },
     // The IR renderer formats a row's number from its index; for the NAM list it shows the row's slot instead.
     numberRowsBySlot(list) {
       return Interceptor.attach(address(0x1971e0), {

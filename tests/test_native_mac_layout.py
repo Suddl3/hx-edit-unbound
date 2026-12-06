@@ -30,8 +30,9 @@ def node(body):
     return json.loads(run.stdout.strip().splitlines()[-1])
 
 
-def evidence():
-    block = MAC[MAC.index('const MAC_VIEW_LAYOUT_EVIDENCE = {'):MAC.index('\n};\n', MAC.index('const MAC_VIEW_LAYOUT_EVIDENCE = {'))]
+def evidence(table='MAC_VIEW_LAYOUT_EVIDENCE'):
+    start = f'const {table} = {{'
+    block = MAC[MAC.index(start):MAC.index('\n};\n', MAC.index(start))]
     groups = {}
     for name, sure, body in re.findall(r"^  (\w+): \{sure: '(\w+)', at: \[\n(.*?)\n  \]\},", block, re.M | re.S):
         groups[name] = (sure, re.findall(r"\['(__Z[^'+]+)(?:\+0x([0-9a-f]+))?', '([^']+)', '([0-9a-f]{8})'\]", body))
@@ -58,17 +59,17 @@ console.log(JSON.stringify({win: keys, mac: Object.keys(createNamViewLayoutMac()
         self.assertEqual(set(out['mac']) | set(out['unused']), set(out['win']))
         self.assertFalse(set(out['mac']) & set(out['unused']))
 
-    def test_the_view_reads_no_unused_member_outside_the_roles_the_mac_lacks(self):
-        # bindingRadio and radioMaximum are read only inside the radioBind hook, which is unmapped on macOS.
-        hook = VIEW[VIEW.index("native.attach('radioBind'"):]
-        hook = hook[:hook.index('\n  });\n')]
+    def test_the_view_reads_no_unused_member(self):
+        # bindingRadio and radioMaximum are read only by native_win.js keepFourthLibraryTab (5c: an operation on both
+        # platforms); the Mac one changes what GetMaxVal answers and reads neither.
         for member in ('bindingRadio', 'radioMaximum'):
-            outside = VIEW.replace(hook, '')
-            self.assertNotIn(f'L.{member}', outside, member)
-        self.assertIn('radioBind', block_keys('const MAC_VIEW_UNMAPPED = {'))
+            self.assertNotIn(f'L.{member}', VIEW, member)
+            self.assertIn(f'layout.{member}(', WIN[WIN.index('keepFourthLibraryTab(hasFourth)'):], member)
+        self.assertIn('radioBind', block_keys('const MAC_VIEW_AS_OPERATIONS = {'))
 
     def test_the_adapter_hands_the_layout_to_the_view(self):
-        self.assertIn('layout: createNamViewLayoutMac(),', MAC)
+        self.assertIn('layout = createNamViewLayoutMac();', MAC)
+        self.assertRegex(MAC, r'\n    layout,\n')
 
 
 def block_keys(start):
@@ -86,13 +87,26 @@ class EveryOffsetNamesItsInstructions(unittest.TestCase):
 
     def test_the_position_matches_are_the_hypotheses(self):
         hypotheses = {name for name, (sure, _) in evidence().items() if sure == 'hypothesis'}
-        self.assertEqual(hypotheses, {'managerBusy', 'notificationEditor', 'presetHeader'})
+        # (5c: notificationEditor read through getEdLib to a HelixEditorLibrarian; presetHeader's +0x68 is a capacity)
+        self.assertEqual(hypotheses, {'managerBusy', 'presetHeader'})
+        operations = {name for name, (sure, _) in evidence('MAC_VIEW_OPERATION_EVIDENCE').items() if sure == 'hypothesis'}
+        self.assertEqual(operations, {'paramAttach', 'modelLayout'})
 
     def test_every_cited_function_is_a_symbol_of_hx_edit_382(self):
         table = symbols()
-        for name, (_, rows) in evidence().items():
+        for name, (_, rows) in {**evidence(), **evidence('MAC_VIEW_OPERATION_EVIDENCE')}.items():
             for symbol, _, _, _ in rows:
                 self.assertIn(symbol, table, name)
+        for entry, target in vtable_evidence():
+            self.assertIn(entry.split('+')[0], table)
+            self.assertIn(target, table)
+
+    def test_every_operation_group_cites_instructions(self):
+        groups = evidence('MAC_VIEW_OPERATION_EVIDENCE')
+        self.assertEqual(len(groups), 17)
+        for name, (sure, rows) in groups.items():
+            self.assertIn(sure, {'disassembly', 'hypothesis'}, name)
+            self.assertTrue(rows, name)
 
     @unittest.skipUnless(HX_EDIT.exists(), 'HX Edit 3.82 for Mac is not installed')
     def test_the_instructions_are_in_the_installed_hx_edit(self):
@@ -104,12 +118,46 @@ class EveryOffsetNamesItsInstructions(unittest.TestCase):
         arm64 = next(offset for cpu, _, offset, _, _ in slices if cpu == 0x0100000c)
         table = symbols()
         checked = 0
-        for name, (_, rows) in evidence().items():
+        for name, (_, rows) in {**evidence(), **evidence('MAC_VIEW_OPERATION_EVIDENCE')}.items():
             for symbol, offset, instruction, word in rows:
                 at = arm64 + table[symbol] + int(offset or '0', 16)
                 self.assertEqual(data[at:at + 4][::-1].hex(), word, f'{name}: {symbol}+0x{offset} {instruction}')
                 checked += 1
-        self.assertGreaterEqual(checked, 70)
+        self.assertGreaterEqual(checked, 170)
+
+    @unittest.skipUnless(HX_EDIT.exists(), 'HX Edit 3.82 for Mac is not installed')
+    def test_the_vtable_entries_are_in_the_installed_hx_edit(self):
+        # Each entry is a pointer the binary's chained fixups resolve (DYLD_CHAINED_PTR_64: target in the low 36 bits).
+        data = HX_EDIT.read_bytes()
+        if hashlib.sha256(data).hexdigest() != PINNED:
+            self.skipTest('the installed HX Edit is not the pinned 3.82 build')
+        (count,) = struct.unpack('>I', data[4:8])
+        slices = [struct.unpack('>5I', data[8 + 20 * i:28 + 20 * i]) for i in range(count)]
+        arm64 = next(offset for cpu, _, offset, _, _ in slices if cpu == 0x0100000c)
+        image = data[arm64:]
+        commands, = struct.unpack('<I', image[16:20])
+        at, segments = 32, []
+        for _ in range(commands):
+            command, size = struct.unpack('<II', image[at:at + 8])
+            if command == 0x19:                                      # LC_SEGMENT_64
+                segments.append(struct.unpack('<QQQQ', image[at + 24:at + 56]))
+            at += size
+        def word(address):
+            for vmaddr, vmsize, fileoff, _ in segments:
+                if vmaddr <= address < vmaddr + vmsize:
+                    return struct.unpack('<Q', image[fileoff + address - vmaddr:fileoff + address - vmaddr + 8])[0]
+            raise AssertionError(hex(address))
+        table = symbols()
+        for entry, target in vtable_evidence():
+            name, offset = entry.split('+')
+            pointer = word(0x100000000 + table[name] + int(offset, 16))
+            self.assertEqual(pointer >> 63, 0, entry)                # a rebase, not a bind
+            self.assertEqual((pointer & 0xfffffffff) - 0x100000000, table[target], entry)
+
+
+def vtable_evidence():
+    block = MAC[MAC.index('const MAC_VIEW_VTABLE_EVIDENCE = ['):MAC.index('\n];\n', MAC.index('const MAC_VIEW_VTABLE_EVIDENCE = ['))]
+    return re.findall(r"\['(__ZTV[^']+\+0x[0-9a-f]+)', '(__Z[^']+)'\]", block)
 
 
 @unittest.skipUnless(NODE, 'Node is required to load native_mac.js')
@@ -184,16 +232,20 @@ const block = alloc(0x80); value(block + 8, 'block0');
 group(block + 0x18, {model: 'HD2_AmpNAMLite', slots: [3, 9], ir: {index: 126}});
 put(preset + 0x88 + 8, block);
 const service = alloc(0x80), packet = alloc(128); put(editor + 0x260, service); put(service + 0x60, packet);
+put(service + 0x68, 0x400);                   // the buffer's capacity (handleInPacket rounds it up to 1 KiB)
 const L = createNamViewLayoutMac(), locked = [];
 const root = L.presetRoot(P(editor), object => locked.push(object.n - (object.n >= context ? context : editor)));
 put(preset + 8, 5);
 const wrongVersion = L.presetRoot(P(editor), () => {});
-console.log(JSON.stringify({tree: readPresetTree(root, false, L.presetTree), locked, wrongVersion,
-  header: L.presetHeader(P(editor)).n === packet}));
+const header = L.presetHeader(P(editor)).n === packet;
+put(service + 0x68, 64);
+const short = L.presetHeader(P(editor));
+console.log(JSON.stringify({tree: readPresetTree(root, false, L.presetTree), locked, wrongVersion, header, short}));
 ''')
         self.assertEqual(out['locked'], [0x248, 0x30])                      # the editor's own order
         self.assertIsNone(out['wrongVersion'])
         self.assertTrue(out['header'])
+        self.assertIsNone(out['short'])                                       # a buffer under 128 bytes is not read
         self.assertEqual(out['tree']['global'], {'tempo': 120, 'name': 'Test'})
         self.assertEqual(out['tree']['dsp0'], {'block0': {'model': 'HD2_AmpNAMLite', 'slots': [3, 9], 'ir': {'index': 126}}})
         self.assertEqual(out['tree']['globalNodes'], {})

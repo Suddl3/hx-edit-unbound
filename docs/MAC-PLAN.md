@@ -274,6 +274,73 @@ session: Captures tab, slot read-back, Use on Floor.
   and display type, and the notification name. 33 new symbols are in the fixture (from `nm`).
 - Checked: suite 1,180 passed, 49 skipped; the Mac build passes.
 
+**Slice 5c-1, 2026-12-06: done, offline (no Mac run of the view yet).** The operations and the four unmapped roles.
+- `native_mac.js`: `MAC_VIEW_OPERATION_EVIDENCE` (17 groups, 93 instructions, each symbol+offset, instruction, word) and
+  `MAC_VIEW_VTABLE_EVIDENCE` (4 vtable entries); `createNamViewAbiMac()`, the arm64 shapes, free of Frida globals.
+- Operations, each from the Mac code:
+  - `tryLock` / `unlock`: `L6Mutex::trylock()` / `unlock()` on an object whose vtable is `L6Mutex`'s (recursive:
+    `pthread_mutexattr_settype(2)` in its constructor). It goes on `held` only when taken.
+  - `L6Array` header: vtable, growth +8, data +0x10, capacity +0x18, begin +0x1c, end +0x20 (0x28 bytes), as Clear… of
+    the favorites builds one. `slotArray` / `arraySlots` (`L6Array<unsigned>`), `exportArguments` (that and an
+    `L6Array<L6String>` of 16-byte `L6String`s, each made empty, then `operator=(const char*)`, released with D1: there
+    is no named constructor, `exportIRs` and `DoExportIRs` build them so).
+  - `removeFavorites`: `clearFavorites` on `getLibrarianWorker(app)` with growth 8, as
+    `HXFavoriteViewController::msgBoxEnded` does; the owner must be an `L6HelixEditApp` (HXSuperApp creates exactly one).
+  - `menuText` / `setMenuText`: the menu's own vtable accessors (address point +0x378 / +0x380), used only when they are
+    `XGTextWidget::SetText` / `GetText` (the text is copied into the menu's text cell).
+  - `numberRowsBySlot`: an instruction hook at `HXLibrarianListBox::DrawItem(…, bool)+0x3f4`, just before
+    `sprintf(buf, "%d", index + 1)`: for the NAM list (x23) with the "%d" format (x1), the word at [sp] becomes the
+    row's slot (row x24). Only branches to its start reach that instruction.
+- The four roles 5a left unmapped:
+  - `radioBind` is now an operation on both platforms, `native.keepFourthLibraryTab(hasFourth)`. Windows: the hook
+    moved from `nam_view.js` unchanged (a Node replay checks it writes 2 for the constructor's bind and 3 after).
+    macOS: `GetMaxVal` called from `setTabControllers+0x28`, with the library controller in x19 and the radio in x0,
+    answers 2; nothing is written (the tabs size themselves from the radio's own maximum).
+  - `irRowColour`: `GetItemTextColor` with the arguments the view expects, `[x8, x1]` (the colour through x8).
+  - `paramAttach`: `XGWidget::AddChild` (child x1), the counterpart of `RemoveChild` for paramDetach; both called by
+    `HXParameterViewController::syncModelParamsToEditBuffer`. Hypothesis: that the Model row itself is the child.
+  - `modelLayout`: `HXSliderParamView::SetValInternal`, which every `SetVal` reaches through the vtable. Hypothesis:
+    matched by the view's own comment ("a hook on the Model's value setter"), not by the Windows code.
+- `editorNotification` fixed: `HXModelSelectViewController::handleEdLibNotification(what, data)`. The app posts each
+  notification as UI event 0xe; `L6App::onL6UIEvent` hands it to every view controller's `onUIEvent`; the model
+  selector's calls its handler for every one. So `self` is the model selector (its +0x60 the editor, the favorites
+  check works) and `data` is the notification's dictionary ("index" read as before). One call per notification, where
+  Windows had one per view: the view only counts them.
+- `presetHeader`: +0x68 of the service is the receive buffer's **capacity** (rounded up to 1 KiB), not the packet's
+  length, which is not kept. The header is read only when the buffer holds 128 bytes; past the packet the bytes are an
+  older packet's, which the unpacker refuses when they do not parse. (The 5b note "length at +0x68" was wrong.)
+- 5a hypotheses re-checked: `configureTab` / `layoutTab` (setDetachedStyle stores +0x260, calculateDetachedRect reads
+  it), `modelActivate` (engageEdit starts with `IsEnabled(true)`), `modelCatalog` (only its self is used; the parameter
+  view calls `findModel` on every block), `editBufferEditor` (`CreateEditor(1)` returns a new `HelixEditorLibrarian`)
+  and 5b's `notificationEditor` (the model selector's +0x60 is `getEdLib()`, app+0x190) are now `disassembly`.
+  `paramDetach` stays a hypothesis.
+- **5a error fixed:** `XGWidget::GetAbsPos` returns its `XGPoint` through x8, not x0, so `widgetOrigin` read a
+  register the function never set. It is now read without the call: the proxy (data +0x100) when there is one, then the
+  data's origin (+4) summed up the parents (+0x18), as `GetAbsPosNS` does.
+- `native.guard`: true for `displayFormatter` (the view only checks for the reviewed build: on the Mac the hash pinned
+  by `prepare_editor_macos.py`), `irRowColour` and `favoritesClear` (their operations exist); false otherwise.
+- `MAC_VIEW_UNMAPPED` is empty. `complete` stays false: `native.ui` is slice 5c-2.
+- For 5d/5e: `exportDiscoverySlot` in `nam_view.js` refuses any path that is not `X:\…\*.wav`, so the slot check
+  cannot export on macOS until it takes a POSIX path.
+- Guards: `test_native_mac_layout.py` reads the 93 new words and the 4 vtable entries (chained-fixup pointers) from the
+  installed HX Edit; hypotheses are exactly `managerBusy`, `presetHeader`, `paramAttach`, `modelLayout`.
+  `test_native_mac_view.py`: every Windows operation and guard has a Mac one, Node replays of each operation (the
+  arrays' bytes, the string's construction and release, the worker, the accessors check, the row number for the NAM
+  list only, the bind for the library only, x8 as `args[0]`). `test_native_win.py`: the moved bind. 25 new symbols.
+- Checked: suite 1,193 passed, 49 skipped; the Mac build passes.
+
+### Floor list (the slice 5 session, after 5d and 5e)
+
+Each is settled only on the Floor; until then the code treats it as a hypothesis.
+- The Model row is the child `AddChild` / `RemoveChild` take (paramAttach, paramDetach): the NAM list's selection follows
+  a block change.
+- `SetValInternal` is where the Model's value changes reach (modelLayout): the NAM list follows a capture picked in
+  HX Edit's own menu and a change from the Floor.
+- The NAM list draws its numbers with "%d" (numbering mode 1, like the IR list): slots, not row numbers, show.
+- The header read from the service's buffer is the loaded preset's (presetHeader), and `managerBusy` is the worker's
+  abort flag.
+- The main queue drains during HX Edit's own modal loops (slot discovery's waker, slice 3).
+
 ### 2. TONE3000 to today's level (2–4 days, 1 session)
 - Port `tone_view.js` (5,400 lines on Windows, 356 on Mac): the tray, previews on any NAM block, borrowing User IR 128
   and giving it back, recovery after a crash mid-preview.

@@ -1387,21 +1387,8 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
 
   // The stock constructor binds exactly three controllers. Keep that binding while
   // allowing the same radio widget to select the fourth, independently managed view.
-  native.attach('radioBind', {
-    onEnter() {
-      if (!native.is(this.returnAddress, 'libraryConstructorBind')) return;
-      const radio = L.bindingRadio(this.self);
-      if (radio.isNull()) return;
-      if (getRadioButton(radio, 3).isNull()) return;
-      const maximum = L.radioMaximum(radio);
-      if (maximum.readS32() !== 3) return;
-      this.maximum = maximum;
-      maximum.writeS32(2);
-    },
-    onLeave() {
-      if (this.maximum) this.maximum.writeS32(3);
-    },
-  });
+  // (how the binding is made to see three tabs is the platform's: native_win.js / native_mac.js)
+  native.keepFourthLibraryTab(radio => !getRadioButton(radio, 3).isNull());
 
   native.attach('showLibraryTab', {
     onEnter(args) {
@@ -1637,7 +1624,7 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
     const editor = presetEditor;
     if (!native.isA(editor, 'editBufferEditor')) return null;
     const data = L.presetHeader(editor);
-    if (data.isNull()) return null;
+    if (!data || data.isNull()) return null;          // (null on macOS when the packet buffer is short)
     const bytes = new Uint8Array(data.readByteArray(128));
     const header = unpackPresetHeader(bytes);
     if (!header) return null;

@@ -265,6 +265,36 @@ console.log(JSON.stringify({fns, selves, kinds, tabs: native.isA(new P(0x5000), 
                      'table.add(0x1b8).readPointer(), getter = table.add(0x1bc).readPointer()'):
             self.assertIn(text, NATIVE)
 
+    def test_the_fourth_library_tab_is_kept_as_the_view_kept_it(self):
+        # keepFourthLibraryTab is nam_view.js's radioBind hook moved unchanged: for the constructor's bind only, a radio
+        # whose maximum is 3 and that has a fourth button reads 2 during the bind and 3 after it.
+        script = NATIVE + r"""
+const attached = [], memory = new Map();
+class P { constructor(n){this.n=n;} add(k){return new P(this.n+k);} equals(o){return !!o && o.n===this.n;} isNull(){return this.n===0;}
+  readPointer(){const v=memory.get(this.n); return v instanceof P ? v : new P(v||0);} readS32(){return memory.get(this.n)||0;}
+  writeS32(v){memory.set(this.n,v);} readByteArray(){return new ArrayBuffer(0);} }
+globalThis.Process = {arch:'ia32', mainModule:{base:new P(0x400000), size:0x1000000}, getModuleByName:()=>({getExportByName:()=>new P(1)})};
+globalThis.NULL = new P(0); globalThis.ptr = n => new P(Number(n)); globalThis.Memory = {alloc: () => new P(0x9000)};
+globalThis.NativeFunction = function () { return () => 0; };
+globalThis.Interceptor = {attach(at, handlers){ attached.push({at:at.n-0x400000, handlers}); return {}; }};
+const native = createNamViewNativeWin();
+const binding = new P(0x5000), radio = new P(0x6000), data = new P(0x7000);
+memory.set(0x5000 + 0x50, radio); memory.set(0x6000 + 0x54, data); memory.set(0x7000 + 0x24, 3);
+native.keepFourthLibraryTab(r => r.n === 0x6000);
+const hook = attached.at(-1), seen = [];
+const bind = (returnAddress) => {
+  const frame = {returnAddress: new P(0x400000 + returnAddress), context: {ecx: binding}};
+  hook.handlers.onEnter.call(frame, []); seen.push(memory.get(0x7024)); hook.handlers.onLeave.call(frame); seen.push(memory.get(0x7024));
+};
+bind(0x214de1); bind(0x123456);
+console.log(JSON.stringify({at: hook.at, seen}));
+"""
+        run = subprocess.run([NODE], input=script, capture_output=True, text=True, timeout=30)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        out = json.loads(run.stdout)
+        self.assertEqual(out['at'], SITES['radioBind'][0])
+        self.assertEqual(out['seen'], [2, 3, 3, 3])
+
     def test_layout_reads_the_offsets_it_read_before(self):
         # Each accessor on a recording pointer: the chain of offsets it reads, as nam_view.js read them before the move.
         expected = {
