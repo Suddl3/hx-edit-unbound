@@ -16,13 +16,21 @@ import tempfile
 from threading import Event, Thread
 from time import monotonic, sleep
 
+import launch_core
 from prepare_editor_macos import EDITOR_BINARY, prepare_editor, run
+import user_data
 
 
 ROOT = Path(__file__).resolve().parent
 CONVERTER = ROOT / 'helix-lt-nam' / 'tools' / 'nam2ir.py'
 TITLE = 'HX Edit Unbound'
-APP_SUPPORT = Path.home() / 'Library' / 'Application Support' / TITLE
+APP_SUPPORT = user_data.folder()          # ~/Library/Application Support/HX Edit Unbound (user_data.py)
+
+
+def notice(text):
+    """A start-up notice that never stops the launch: shown beside HX Edit, logged in trace.log."""
+    launch_core.trace({'type': 'startup', 'event': 'notice', 'text': str(text)[:300]})
+    Thread(target=dialog, args=(text,), daemon=True).start()
 
 
 def dialog(text, confirm=False):
@@ -202,21 +210,24 @@ def run_editor(editor, workspace, profiles, scan_failed):
             manager.remove_remote_device(endpoint)
 
 
+def last_firmware():
+    from nam_catalog import nam_layers, nam_pedal
+    return 'pedal' if nam_pedal() else 'layers' if nam_layers() else 'plain'
+
+
 def main():
     from nam_inventory import HX_NAM_DEVICES
 
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--lt-nam', action='store_true', help='Confirm the Helix has the NAM firmware.')
+    parser.add_argument('--lt-nam', action='store_true', help='Skip the firmware question and use the last answer.')
     parser.add_argument('--hx-nam', choices=HX_NAM_DEVICES, help='Confirm the device runs NAM A2 Lite on preset ID 555.')
     parser.add_argument('--hx-edit-source', type=Path, help='Local HX Edit 3.82 app, PKG or DMG')
     args = parser.parse_args()
-    if not (args.lt_nam or args.hx_nam) and not dialog(
-        'Is NAM A2 Lite already available under Amp > NAM on your Helix?', confirm=True,
-    ):
-        return
     from nam_inventory_macos import scan_profiles
 
     with single_instance(), tempfile.TemporaryDirectory(prefix='hx-edit-nam-') as work:
+        # As on Windows: which NAM firmware the unit runs (Cancel: the last answer), asked once the launch is ours.
+        firmware = 'plain' if args.hx_nam else last_firmware() if args.lt_nam else launch_core.ask_firmware()
         workspace = Path(work)
         editor = working_editor(args.hx_edit_source, workspace, args.hx_nam)
         try:
@@ -227,6 +238,11 @@ def main():
                 raise
             print(f'Could not scan Helix NAM profiles: {error}', file=sys.stderr, flush=True)
             profiles, scan_failed = {}, True
+            notice('HX Edit Unbound could not read the NAM captures on the Helix, so their names are not shown. '
+                   'If the Floor was just switched on, close HX Edit and start HX Edit Unbound again.')
+        line = launch_core.startup_line(None, None, None)
+        line.update(platform='macos', firmwareAnswer=firmware, profiles=len(profiles), scanFailed=scan_failed)
+        launch_core.trace(line)
         run_editor(editor, workspace, profiles, scan_failed)
 
 
@@ -235,5 +251,6 @@ if __name__ == '__main__':
         main()
     except Exception as error:
         print(error, file=sys.stderr)
+        launch_core.trace({'type': 'startup', 'event': 'failed', 'error': str(error)[:300]})
         dialog(error)
         sys.exit(1)

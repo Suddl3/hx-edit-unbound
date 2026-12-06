@@ -36,8 +36,9 @@ import os
 import re
 from collections import Counter
 from pathlib import Path
+import user_data
 
-FILE = Path(os.environ.get('LOCALAPPDATA', Path.home())) / 'HX Edit NAM' / 'dsp-costs.json'
+FILE = user_data.folder() / 'dsp-costs.json'
 SETTLE = 5.0        # seconds any other reading must stay the same before it is the one to measure from
 GIVE_UP = 30.0      # a change the meter never showed is dropped after this long (nothing is measured from it)
 LOST_QUIET = 30.0   # after HX Edit said the device did not answer: nothing is measured or taken as steady for this long

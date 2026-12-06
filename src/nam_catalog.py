@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import user_data
 import shutil
 import struct
 from xml.etree import ElementTree as ET
@@ -38,7 +39,7 @@ NAM_LITE14_MODEL = NAM_LAYER_MODELS[2]
 HX_NAM_ID = 555
 HX_NAM_SYMBOL = 'HD2_DistNAMLite'
 DEVICE_IDS = (0x00210004, 0x00210001)  # Helix LT and Helix Floor
-SETTINGS = Path(os.environ.get('LOCALAPPDATA', Path.home())) / 'HX Edit NAM' / 'settings.json'
+SETTINGS = user_data.folder() / 'settings.json'
 SIDEBAR_WIDTHS = (220, 600)  # Stock width to the widest nam_view.js allows
 
 
@@ -72,7 +73,7 @@ REAL_GEAR_VARIANTS = ('named', 'plain')
 # gear names switch still moves "realNames": with it off the choice is Helix names whatever "showGearAs" says.
 GEAR_CHOICE_KEY = 'showGearAs'
 GEAR_CHOICES = ('helix-3d', 'real-3d', 'real-named', 'real-plain')
-REAL_GEAR_HOME = Path(os.environ.get('LOCALAPPDATA', Path.home())) / 'HX Edit NAM' / 'art' / 'real-gear'   # (the download's)
+REAL_GEAR_HOME = user_data.folder() / 'art' / 'real-gear'   # (the download's)
 
 
 def _chosen_art(settings):

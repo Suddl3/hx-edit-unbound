@@ -20,6 +20,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import user_data
 import shutil
 import subprocess
 import sys
@@ -33,7 +34,7 @@ import floor_store
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
-DATA = Path(os.environ.get('LOCALAPPDATA', Path.home())) / 'HX Edit NAM'
+DATA = user_data.folder()
 STORE_FILE, SENT_FILE, LOOK_FILE = 'floor-send.json', 'floor-sent.json', 'floor-look.json'
 
 # The real-gear art pack (Suddl3/hx-unbound-art, release real-gear-2026-12-02; SHA256SUMS.txt there)

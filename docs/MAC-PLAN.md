@@ -105,6 +105,32 @@ Estimates are agent working time plus the owner's Floor sessions, which set the 
   `native_export_observer.js`, `nam_import.js`): the Captures tab, Use on Floor, slot read-back, versions' slot rules.
 - Library page in a WKWebView pane (generalize `tone_browser_macos.m` into a `pane_host_macos.m` that any page can use).
 
+**Phase 1 decisions and slices** (owner, 2026-12-06): the full split. `installNamView`'s native calls move behind
+`native_win.js` (today's RVAs, Windows behaviour unchanged) and `native_mac.js`; the Windows tests that pin
+`nam_view.js` by its text follow the code to its new place. Slices, each with tests and a local commit:
+1. Launcher platform layer. 2. `native_win.js` split of `nam_view.js`. 3. Observer env and discovery waker per
+platform. 4. `pane_host_macos.m`. 5. Mac adapter: Captures tab, slot read-back, Use on Floor (Floor session).
+6. Library page in the pane, versions' slot rules (Floor session).
+
+**Slice 1, 2026-12-06: done, offline.**
+- `user_data.py`: the editor's own folder. Windows `%LOCALAPPDATA%\HX Edit NAM` as before; macOS
+  `~/Library/Application Support/HX Edit Unbound` (the folder the Mac launcher already used). A set `LOCALAPPDATA` wins
+  on any system, so tests stay in their temporary folder on a Mac too. Every module that worked the folder out itself
+  now asks `user_data`.
+- `launch_core.py`: what both launchers share: `trace.log`, the `startup` line, the firmware question. The `.pyw`
+  imports them (its `trace` still writes to its own `TRACE`).
+- macOS: the firmware question replaces the yes/no "Is NAM A2 Lite available?" gate (`nam_modes.ask` is a list
+  chooser on macOS; Cancel keeps the last answer, as on Windows); asked after the single-launch lock. `--lt-nam` now
+  skips the question and keeps the last answer. The answer is saved and traced but **not yet applied** to the Mac
+  copy's catalog (phase 2: tiles and NAM blocks). A failed profile scan is a start-up notice (dialog beside HX Edit,
+  logged), not a silent stderr line. Failures are traced.
+- The `.app` writes the launcher's stdout and stderr to `~/Library/Logs/HX Edit Unbound/launcher.log` (the run before
+  is kept as `launcher.previous.log`).
+- Not in this slice: the Floor's own firmware answer (`floor_firmware.detect`, 0x4f) and the Workbench's notices; they
+  come with the library page.
+- Checked: suite 1,131 passed, 49 skipped; the Mac build bundles the new modules and imports them in its runtime; the
+  chooser's AppleScript compiles. Not yet seen on screen: the chooser and the log file from a real `.app` start.
+
 ### 2. TONE3000 to today's level (2–4 days, 1 session)
 - Port `tone_view.js` (5,400 lines on Windows, 356 on Mac): the tray, previews on any NAM block, borrowing User IR 128
   and giving it back, recovery after a crash mid-preview.

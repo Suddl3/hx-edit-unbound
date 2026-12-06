@@ -1,0 +1,171 @@
+"""Mac phase 1, slice 1: one start-up path for both launchers (launch_core.py), the editor's own folder per platform
+(user_data.py), the firmware question on macOS (nam_modes._ask_mac) and a log file for the .app (macos-launcher.m)."""
+
+import importlib.util
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+from types import SimpleNamespace
+import unittest
+from unittest.mock import MagicMock, patch
+
+import launch_core
+import nam_modes
+import user_data
+
+SRC = Path(__file__).resolve().parents[1] / 'src'
+
+
+class EditorFolder(unittest.TestCase):
+    def test_windows_keeps_its_folder(self):
+        self.assertEqual(user_data.folder({'LOCALAPPDATA': r'C:\Users\p\AppData\Local'}, 'win32'),
+                         Path(r'C:\Users\p\AppData\Local') / 'HX Edit NAM')
+
+    def test_macos_uses_application_support(self):
+        self.assertEqual(user_data.folder({}, 'darwin'),
+                         Path.home() / 'Library' / 'Application Support' / 'HX Edit Unbound')
+        self.assertEqual(user_data.logs({}, 'darwin'), Path.home() / 'Library' / 'Logs' / 'HX Edit Unbound')
+
+    def test_a_set_localappdata_wins_so_tests_stay_in_their_temporary_folder(self):
+        self.assertEqual(user_data.folder({'LOCALAPPDATA': '/tmp/x'}, 'darwin'), Path('/tmp/x') / 'HX Edit NAM')
+        self.assertEqual(user_data.folder(), Path(os.environ['LOCALAPPDATA']) / 'HX Edit NAM')
+
+    def test_no_module_works_out_the_folder_by_itself(self):
+        pattern = "os.environ.get('LOCALAPPDATA', Path.home())"
+        for path in [*SRC.glob('*.py'), SRC / 'start-hx-edit-nam.pyw']:
+            self.assertNotIn(pattern, path.read_text(encoding='utf-8'), path.name)
+
+
+class StartupCore(unittest.TestCase):
+    def test_trace_goes_to_the_editor_folder(self):
+        launch_core.trace({'type': 'test-core'})
+        lines = launch_core.trace_file().read_text(encoding='utf-8').splitlines()
+        self.assertEqual(json.loads(lines[-1])['type'], 'test-core')
+        self.assertEqual(launch_core.trace_file(), user_data.folder() / 'trace.log')
+
+    def test_a_launch_without_a_library_says_none_not_an_error(self):
+        line = launch_core.startup_line(None, None, None)
+        self.assertEqual((line['library'], line['entries']), (None, None))
+        self.assertNotIn('libraryError', line)
+
+    def test_the_windows_launcher_uses_the_shared_pieces(self):
+        launcher = (SRC / 'start-hx-edit-nam.pyw').read_text(encoding='utf-8')
+        self.assertIn('from launch_core import ask_firmware, remembered_captures, startup_line', launcher)
+        self.assertIn('launch_core.trace(payload, TRACE)', launcher)
+        self.assertNotIn('def ask_firmware', launcher)
+
+
+class MacChooser(unittest.TestCase):
+    OPTIONS = nam_modes.FIRMWARES
+
+    def run_with(self, stdout='', returncode=0, stderr=''):
+        calls = []
+
+        def run(command, **_):
+            calls.append(command)
+            return SimpleNamespace(stdout=stdout, returncode=returncode, stderr=stderr)
+        return calls, run
+
+    def test_the_picked_title_is_its_key_and_values_are_arguments(self):
+        calls, run = self.run_with(self.OPTIONS[1][1] + '\n')
+        key = nam_modes._ask_mac('HX Edit Unbound', 'Which?', 'Pick one.', self.OPTIONS, 'plain', run=run)
+        self.assertEqual(key, 'layers')
+        command = calls[0]
+        tail = command[command.index('--') + 1:]
+        self.assertEqual(tail[0], 'HX Edit Unbound')
+        self.assertEqual(tail[2], '3')                                   # 'plain' is the third: Enter keeps it
+        self.assertEqual(tail[3:], [title for _, title, _ in self.OPTIONS])
+        script = ' '.join(command[:command.index('--')])
+        self.assertNotIn('Pick one.', script)
+
+    def test_cancel_is_none(self):
+        _, run = self.run_with('\n')
+        self.assertIsNone(nam_modes._ask_mac('t', 'i', 'c', self.OPTIONS, run=run))
+        _, run = self.run_with(returncode=1, stderr='execution error: User canceled. (-128)')
+        self.assertIsNone(nam_modes._ask_mac('t', 'i', 'c', self.OPTIONS, run=run))
+
+    def test_a_failed_chooser_is_an_oserror_so_the_last_answer_stays(self):
+        _, run = self.run_with(returncode=1, stderr='boom')
+        with self.assertRaises(OSError):
+            nam_modes._ask_mac('t', 'i', 'c', self.OPTIONS, run=run)
+
+    @unittest.skipUnless(sys.platform == 'darwin', 'macOS chooser')
+    def test_ask_uses_the_chooser_on_macos(self):
+        with patch.object(nam_modes, '_ask_mac', return_value='pedal') as chooser:
+            self.assertEqual(nam_modes.choose_firmware('plain'), 'pedal')
+        self.assertEqual(chooser.call_args.args[4], 'plain')
+
+
+def mac_launcher():
+    spec = importlib.util.spec_from_file_location('mac_launcher_under_test', SRC / 'start-hx-edit-nam-macos.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@unittest.skipIf(os.name == 'nt', 'fcntl')
+class MacLauncherStartup(unittest.TestCase):
+    def start(self, argv, firmware='layers', scan=None):
+        launcher = mac_launcher()
+        order = []
+
+        class Lock:
+            def __enter__(self):
+                order.append('lock')
+
+            def __exit__(self, *_):
+                order.append('unlock')
+        launcher.single_instance = Lock
+        launcher.working_editor = lambda *_: Path('/x/HX Edit')
+        launcher.run_editor = MagicMock(side_effect=lambda *_: order.append('run'))
+        launcher.dialog = MagicMock()
+        scan = scan or (lambda *_: {3: 'a'})
+        with patch.object(sys, 'argv', ['launcher', *argv]), \
+                patch.dict(sys.modules, {'nam_inventory_macos': SimpleNamespace(scan_profiles=scan)}), \
+                patch('launch_core.ask_firmware', side_effect=lambda: order.append('ask') or firmware) as ask:
+            launcher.main()
+        lines = [json.loads(line) for line in launch_core.trace_file().read_text(encoding='utf-8').splitlines()]
+        return launcher, order, ask, [line for line in lines if line.get('type') == 'startup']
+
+    def test_the_firmware_is_asked_once_the_launch_is_ours_and_traced(self):
+        _, order, ask, startup = self.start([])
+        self.assertEqual(order, ['lock', 'ask', 'run', 'unlock'])
+        self.assertEqual((startup[-1]['platform'], startup[-1]['firmwareAnswer'], startup[-1]['profiles'],
+                          startup[-1]['scanFailed']), ('macos', 'layers', 1, False))
+
+    def test_lt_nam_keeps_the_last_answer_without_asking(self):
+        _, _, ask, startup = self.start(['--lt-nam'])
+        ask.assert_not_called()
+        self.assertEqual(startup[-1]['firmwareAnswer'], 'plain')           # (conftest: no saved settings)
+
+    def test_a_failed_scan_is_a_notice_not_a_stop(self):
+        def scan(*_):
+            raise RuntimeError('no USB')
+        launcher, order, _, startup = self.start([], scan=scan)
+        self.assertIn('run', order)
+        self.assertTrue(startup[-1]['scanFailed'])
+        self.assertTrue(any(line.get('event') == 'notice' for line in startup))
+
+
+class AppLog(unittest.TestCase):
+    SOURCE = (SRC / 'macos-launcher.m').read_text(encoding='utf-8')
+
+    def test_the_app_keeps_the_launcher_output(self):
+        self.assertIn('@"Logs/HX Edit Unbound"', self.SOURCE)
+        self.assertIn('task.standardError = log;', self.SOURCE)
+        self.assertIn('task.standardOutput = log;', self.SOURCE)
+        self.assertIn('launcher.previous.log', self.SOURCE)
+
+    @unittest.skipUnless(sys.platform == 'darwin' and Path('/usr/bin/clang').exists(), 'macOS compiler')
+    def test_it_compiles(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as folder:
+            subprocess.run(['/usr/bin/clang', '-arch', 'arm64', '-mmacosx-version-min=11.0', '-fobjc-arc',
+                            '-framework', 'Cocoa', str(SRC / 'macos-launcher.m'), '-o', str(Path(folder, 'l'))],
+                           check=True, capture_output=True)
+
+
+if __name__ == '__main__':
+    unittest.main()
