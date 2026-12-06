@@ -10,7 +10,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / 'src'
 FIXTURE = ROOT / 'tests' / 'fixtures' / 'hx-edit-3.82-macos-arm64.symbols'
-SCRIPTS = ('nam_macos.js', 'tone_macos.js', 'native_mac.js')
+SCRIPTS = ('tone_macos.js', 'native_mac.js')      # (nam_macos.js retired in slice 5e: nam_view.js runs on the Mac)
 REFERENCE = re.compile(r"'(__Z[A-Za-z0-9_$.]+)(?:\+0x([0-9a-f]+))?'")
 NODE = shutil.which('node')
 
@@ -57,8 +57,8 @@ class MacScriptSymbolTests(unittest.TestCase):
 
     def test_the_launcher_and_the_build_load_the_resolver_first(self):
         launcher = (SRC / 'start-hx-edit-nam-macos.py').read_text(encoding='utf-8')
-        self.assertIn("(ROOT / 'native_mac.js')", launcher)
-        self.assertIn('f"{symbols}\\n{source}\\n{tone}', launcher)
+        self.assertIn("VIEW_SCRIPTS = ('native_mac.js', 'nam_view.js', 'nam_import.js', 'tone_macos.js')", launcher)
+        self.assertIn('f"{symbols}\\n{view}\\n{imports}\\n{IMPORT_INSTALL}\\n{tone}\\n"', launcher)
         self.assertIn("'native_mac.js'", (SRC / 'build-macos.py').read_text(encoding='utf-8'))
 
     def test_hx_edit_waits_for_the_hooks(self):
@@ -70,17 +70,19 @@ class MacScriptSymbolTests(unittest.TestCase):
 
     def test_a_library_the_constructor_missed_is_found_at_a_tab_switch(self):
         # Floor test 2026-12-06: a Floor connecting to an editor started without it gave a library the constructor
-        # hook did not see.
-        text = (SRC / 'nam_macos.js').read_text(encoding='utf-8')
-        switch = text[text.index("hook('__ZN19L6TabViewController12setActiveTabEi'"):]
-        switch = switch[:switch.index('  });')]
-        self.assertIn("find(view, id('namv'), true)", switch)
-        self.assertIn("adoptLibrary(args[0], view, 'found at a tab switch')", switch)
+        # hook did not see. nam_view.js (the Mac's library view since slice 5e) takes the library and its IR controller
+        # from the tab controller at every tab switch, never from a constructor.
+        text = (SRC / 'nam_view.js').read_text(encoding='utf-8')
+        switch = text[text.index("native.attach('showLibraryTab', {"):]
+        switch = switch[:switch.index('\n  });')]
+        self.assertIn('this.library = L.libraryWidget(this.self);', switch)
+        self.assertIn('irController = L.libraryIrController(this.self);', switch)
+        self.assertIn('libraryRoot = this.library;', switch)
 
     def test_the_trace_is_off_unless_asked_for(self):
         launcher = (SRC / 'start-hx-edit-nam-macos.py').read_text(encoding='utf-8')
-        self.assertIn("os.environ.get('HX_UNBOUND_MAC_TRACE') == '1'", launcher)
-        self.assertIn('globalThis.HX_MAC_TRACE ? text => send', (SRC / 'nam_macos.js').read_text(encoding='utf-8'))
+        self.assertIn("echo = os.environ.get('HX_UNBOUND_MAC_TRACE') == '1'", launcher)
+        self.assertIn('if echo:', launcher)
 
 
 class MacTonePaneTests(unittest.TestCase):

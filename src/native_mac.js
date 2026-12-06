@@ -41,7 +41,7 @@ function createMacSymbols(module = Process.mainModule) {
   return { at, check };
 }
 
-// One table for the scripts loaded together (nam_macos.js, tone_macos.js); read on first use.
+// One table for the scripts loaded together (this file's adapters, tone_macos.js); read on first use.
 const macSymbols = createMacSymbols();
 
 // --- When automatic slot discovery (automatic_slot_discovery.js) runs: on the main thread, where HX Edit's widgets
@@ -670,7 +670,7 @@ const MAC_VIEW_SITES = {
   // (replaced, not only watched: their arm64 signatures. The view's are 32-bit: a void* there is an 'int')
   clearIrSlots: {symbols: ['__ZN22L6HelixLibrarianWorker8clearIRsERK7L6ArrayIjE'], sure: 'name',
     signature: {result: 'void', args: ['pointer', 'pointer']}},
-  // InsertItem(int index, char const* label, int id, void* data, unsigned flags): nam_macos.js calls it so
+  // InsertItem(int index, char const* label, int id, void* data, unsigned flags): nam_macos.js (retired in 5e) called it so
   menuInsert: {symbols: ['__ZN16XGTextMenuWidget10InsertItemEiPKciPvj'], sure: 'name',
     signature: {result: 'pointer', args: ['pointer', 'int', 'pointer', 'int', 'pointer', 'uint']}},
 };
@@ -697,7 +697,7 @@ const MAC_VIEW_UNMAPPED = {
 // Windows hook sites that are an operation of the adapter on both platforms since 5c (the view calls the operation).
 const MAC_VIEW_AS_OPERATIONS = {
   radioBind: 'keepFourthLibraryTab: GetMaxVal answers 2 for the library\'s bind at setTabControllers+0x28 ' +
-    '(MAC_VIEW_OPERATION_EVIDENCE.tabBinding), as nam_macos.js does; no radio field is written',
+    '(MAC_VIEW_OPERATION_EVIDENCE.tabBinding), as nam_macos.js did; no radio field is written',
 };
 
 // What each of the view's guards stands for on macOS (native_win.js checks reviewed bytes; the Mac build is pinned by

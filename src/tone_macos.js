@@ -1,5 +1,33 @@
 'use strict';
 
+// What installToneMac asks of the NAM side, answered by the library view (nam_view.js) and the import gate
+// (nam_import.js), in place of nam_macos.js's own object (docs/MAC-PLAN.md, slice 5e). The view imports through HX
+// Edit's own import (importPreview: the gate hands the staged file to importIRs at the slot) and keeps no reservation:
+// a slot is protected by being filled. release() ends the gate's TONE3000 import (as tone_view.js finishTransfer does),
+// so the view's other work (the slot check, the NAM tab's Import) is not held up by a finished one.
+function toneNamFromView(view) {
+  return {
+    modelSlot: () => view.modelSlot(),
+    freeSlots: () => view.freeSlots(),
+    auditionSlotEmpty: () => !toneImport && view.slotEmpty(AUDITION_SLOT),
+    importPreview: (file, slot, audition) => view.importPreview(file, slot, audition),
+    // The gate's refusal of a TONE3000 import (it never reaches HX Edit), or ''.
+    importError: transfer => transfer && typeof transfer.error === 'string' ? transfer.error : '',
+    previewName: transfer => view.previewName(transfer),
+    release(transfer) {
+      if (!transfer || toneImport !== transfer) return;
+      toneImport = null;
+      if (namImportController.equals(transfer.controller)) namImportController = NULL;
+    },
+    previewSlotEmpty: transfer => view.previewSlotEmpty(transfer),
+    clearPreview: transfer => view.clearPreview(transfer),
+    playPreview: transfer => view.playPreview(transfer),
+    stopPreview: () => view.stopPreview(),
+    registerProfile: transfer => view.registerProfile(transfer),
+    selectProfile: transfer => view.selectProfile(transfer),
+  };
+}
+
 // HX Edit 3.82 arm64. All editor calls and WebKit work run on the AppKit thread.
 function installToneMac(nam) {
   const { at } = macSymbols;
@@ -193,8 +221,21 @@ function installToneMac(nam) {
       if (audition) state.trial = transfer;
       return transfer;
     });
-    const loaded = await until(() => sameTarget(state) && nam.previewName(transfer), 12000);
-    if (loaded) return transfer;
+    let loaded;
+    try {
+      loaded = await until(() => {
+        const refused = nam.importError(transfer);
+        if (refused) throw new Error(refused);   // (the gate refused it: HX Edit never started the transfer)
+        return sameTarget(state) && nam.previewName(transfer);
+      }, 12000);
+    } catch (error) {
+      await main(() => nam.release(transfer));
+      throw error;
+    }
+    if (loaded) {
+      await main(() => nam.release(transfer));
+      return transfer;
+    }
     if (!audition) await main(() => nam.release(transfer));
     throw new Error(`HX Edit did not confirm the import. Check User IR ${slot} before retrying.`);
   }

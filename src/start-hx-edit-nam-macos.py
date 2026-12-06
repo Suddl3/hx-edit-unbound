@@ -25,6 +25,42 @@ ROOT = Path(__file__).resolve().parent
 CONVERTER = ROOT / 'helix-lt-nam' / 'tools' / 'nam2ir.py'
 TITLE = 'HX Edit Unbound'
 APP_SUPPORT = user_data.folder()          # ~/Library/Application Support/HX Edit Unbound (user_data.py)
+# The library view (nam_view.js) and the import gate (nam_import.js) are shared with Windows; native_mac.js is this
+# build's adapter for both (docs/MAC-PLAN.md, slice 5e). tone_macos.js reaches the view through toneNamFromView.
+VIEW_SCRIPTS = ('native_mac.js', 'nam_view.js', 'nam_import.js', 'tone_macos.js')
+IMPORT_INSTALL = 'installNamImport(createNamImportApiMac());'
+# What the view and the gate send that this launcher only records (structural fields, as the .pyw traces them).
+TRACED = {'toneTrace', 'versionRound', 'presetUsage', 'favoritesRemoved', 'slotVerificationEvent'}
+
+
+def compose_script(scripts, profiles, sidebar, ir_parameters, options):
+    """The script injected into HX Edit, in the .pyw's order: adapter, view, import gate and its api, TONE3000."""
+    symbols, view, imports, tone = scripts
+    return ("new NativeFunction(Module.getGlobalExportByName('unsetenv'), 'int', ['pointer'])"
+            "(Memory.allocUtf8String('DYLD_INSERT_LIBRARIES'));\n"
+            f"{symbols}\n{view}\n{imports}\n{IMPORT_INSTALL}\n{tone}\n"
+            f"const namView = installNamView({json.dumps(profiles)}, {int(sidebar)}, {json.dumps(ir_parameters)}, "
+            f"{json.dumps(options)}, createNamViewNativeMac());\n"
+            "installToneMac(toneNamFromView(namView));\n"
+            "send({type: 'ready'});")
+
+
+def view_message(payload, trace=launch_core.trace, save_setting=None):
+    """The view's own messages: records and settings. True when handled here."""
+    kind = payload.get('type')
+    if kind in TRACED:
+        trace({key: value for key, value in payload.items() if key not in ('text', 'name', 'path', 'file', 'files')})
+        return True
+    if kind == 'sidebarWidth':
+        if save_setting is None:
+            from nam_catalog import save_setting
+        try:
+            save_setting('sidebarWidth', int(payload['width']))
+        except (OSError, TypeError, ValueError, KeyError) as error:
+            print(f'Could not save the sidebar width: {error}', file=sys.stderr, flush=True)
+        return True
+    # Floor memory (favoriteSlot, slotMemory, floorInventory) comes with the library page (slice 6).
+    return kind in {'favoriteSlot', 'slotMemory', 'floorInventory'}
 
 
 def notice(text):
@@ -126,19 +162,19 @@ def run_editor(editor, workspace, profiles, scan_failed):
         ready, detached = Event(), Event()
         session.on('detached', lambda *_: detached.set())
         errors = []
-        symbols = (ROOT / 'native_mac.js').read_text(encoding='utf-8')
-        # HX_UNBOUND_MAC_TRACE=1 logs the Mac scripts' view of HX Edit (library builds, tab switches) to stderr,
+        from nam_catalog import ir_parameters, sidebar_width
+        scripts = [(ROOT / name).read_text(encoding='utf-8') for name in VIEW_SCRIPTS]
+        # (the Mac copy's own model definitions: which parameters of each model hold an IR slot, for Clear's check)
+        resources = editor.parents[1] / 'Resources'
+        script = session.create_script(compose_script(scripts, profiles, sidebar_width(), ir_parameters(resources), {}))
+        # HX_UNBOUND_MAC_TRACE=1: what the view records (tab switches, imports, slot checks) goes to stderr as well,
         # from the first instant: an outside trace attaches only after HX Edit is running.
-        if os.environ.get('HX_UNBOUND_MAC_TRACE') == '1':
-            symbols += '\nglobalThis.HX_MAC_TRACE = true;\n'
-        source = (ROOT / 'nam_macos.js').read_text(encoding='utf-8')
-        tone = (ROOT / 'tone_macos.js').read_text(encoding='utf-8')
-        script = session.create_script(
-            "new NativeFunction(Module.getGlobalExportByName('unsetenv'), 'int', ['pointer'])"
-            "(Memory.allocUtf8String('DYLD_INSERT_LIBRARIES'));\n"
-            f"{symbols}\n{source}\n{tone}\ninstallToneMac(installNamMac({json.dumps(profiles)}, {json.dumps(scan_failed)}));\n"
-            "send({type: 'ready'});"
-        )
+        echo = os.environ.get('HX_UNBOUND_MAC_TRACE') == '1'
+
+        def record(line):
+            launch_core.trace(line)
+            if echo:
+                print(f"{datetime.now():%H:%M:%S.%f}"[:-3], json.dumps(line), file=sys.stderr, flush=True)
         key = os.environ.get('T3K_PUBLISHABLE_KEY', '').strip()
         if not key:
             try:
@@ -161,6 +197,8 @@ def run_editor(editor, workspace, profiles, scan_failed):
                 return
             payload = event.get('payload', {})
             kind = payload.get('type')
+            if view_message(payload, record):
+                return
             if kind == 'ready':
                 ready.set()
             elif kind == 'trace':
@@ -175,6 +213,7 @@ def run_editor(editor, workspace, profiles, scan_failed):
             elif kind in {'convert', 'validateImport', 'stageTone'}:
                 try:
                     if kind == 'convert':
+                        # No mode chooser on macOS: the lighter versions need the training tools, phase 4.
                         result = {'files': convert_batch(payload['files'], workspace, CONVERTER)}
                     elif kind == 'stageTone':
                         staged = stage_tone_import(payload['file'], workspace, audition=payload['audition'])

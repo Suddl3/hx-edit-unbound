@@ -32,7 +32,8 @@ FIRMWARE_FILES = (
 # shared code starts importing never leaves the app failing with "No module named ...".
 ENTRY_MODULES = ('start-hx-edit-nam-macos.py', 'prepare_editor_macos.py', 'tone_browser_macos.py',
                  'nam_inventory_macos.py')
-DATA_FILES = ('real_names.csv', 'native_mac.js', 'nam_macos.js', 'tone_card.html', 'tone_macos.js')
+# (the launcher's VIEW_SCRIPTS, and what they read beside them)
+DATA_FILES = ('real_names.csv', 'native_mac.js', 'nam_view.js', 'nam_import.js', 'tone_card.html', 'tone_macos.js')
 DATA_FOLDERS = ('nam_capture_icons', 'nam_category_icons')
 
 

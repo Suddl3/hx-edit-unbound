@@ -401,6 +401,42 @@ session: Captures tab, slot read-back, Use on Floor.
   Mac apis is 5e (`build-macos.py` ships neither yet).
 - Checked: suite 1,238 passed, 49 skipped; the Mac build passes.
 
+**Slice 5e-1, 2026-12-06: done, offline (not yet run in HX Edit).** The Mac launcher installs the shared view.
+- 5e is two slices: 5e-1 the composition (this), 5e-2 the slot check's Mac parts (the export observer api, the
+  discovery waker in place, `exportDiscoverySlot` on a POSIX path).
+- `start-hx-edit-nam-macos.py` composes, in the `.pyw`'s order: `native_mac.js`, `nam_view.js`, `nam_import.js`,
+  `installNamImport(createNamImportApiMac())`, `tone_macos.js`, then
+  `installNamView(profiles, sidebarWidth, irParameters, {}, createNamViewNativeMac())` and
+  `installToneMac(toneNamFromView(namView))` (`VIEW_SCRIPTS`, `compose_script`). `irParameters` come from the Mac copy's
+  own `Contents/Resources/HelixModelDefs.bin`. The view runs without the navigation options, as the `.pyw` without a
+  library: the library page and Floor memory are slice 6.
+- **`nam_macos.js` is retired** (removed; git keeps it). Fix 2 (a library the constructor missed) has no separate
+  counterpart: the view takes the library and its IR controller from the tab controller at every tab switch
+  (`showLibraryTab`). Its start-up text for a failed scan ("Connect your Helix and restart…") is no longer set at run
+  time; the start-up notice still says it.
+- **`tone_macos.js` stays** (`tone_view.js` is Windows-only until phase 2) and reaches the view through
+  `toneNamFromView(view)`: the same calls it made on nam_macos.js's object, answered by `namView`. The view imports
+  through HX Edit's own import (`importPreview` → `DoImportIRs` → the 5d dialog hook hands the staged file to
+  `importIRs` at the slot) and keeps no reservation (a filled slot protects itself). `release()` ends the gate's
+  TONE3000 import, as `tone_view.js` `finishTransfer` does; a confirmed upload is released at once, so the slot check
+  and the NAM tab's Import are not held up. A refusal by the gate (`transfer.error`) ends the upload at once instead of
+  after 12 s.
+- Python side: `view_message` records `toneTrace`, `versionRound`, `presetUsage`, `favoritesRemoved` and
+  `slotVerificationEvent` in `trace.log` without names, paths or text; saves `sidebarWidth`; leaves `favoriteSlot`,
+  `slotMemory` and `floorInventory` to slice 6 (Floor memory). `convert`, `validateImport` and `stageTone` were already
+  handled. `HX_UNBOUND_MAC_TRACE=1` now echoes what the view records to stderr (its JS flag had no reader left).
+- **Decision: the Mac import asks no mode chooser.** The lighter versions need the training tools on Apple Silicon
+  (phase 4); until then captures are converted as they are, as nam_macos.js did. The chooser comes with phase 4.
+- `build-macos.py` ships `nam_view.js` and `nam_import.js` (and no longer `nam_macos.js`).
+- Guards: `tests/test_mac_view_launcher.py`: the order of the composition; no Windows adapter in it; it parses with no
+  name declared twice (`node --check`); it **installs under stand-ins** for Frida's globals with every symbol from the
+  checked-in list (29 hooks, then `ready`; with `createNamViewNativeWin()` in its place it fails with a
+  ReferenceError, checked); the build ships every script the launcher reads; the bridge answers every call
+  `tone_macos.js` makes, releases only its own import, reports a refusal; the messages' records keep structure only.
+  `test_native_mac.py` follows the retired script.
+- Checked: suite 1,252 passed, 49 skipped; the Mac build passes and its own runtime composes the script from its copy
+  (682 models, 4 with IR parameters).
+
 ### Floor list (the slice 5 session, after 5d and 5e)
 
 Each is settled only on the Floor; until then the code treats it as a hypothesis.
@@ -416,6 +452,11 @@ Each is settled only on the Floor; until then the code treats it as a hypothesis
   drop, the Edit tab); `pixels` (the content view's layer tree, rendered) shows the status strip as the screen does;
   the captions the view fits are Roboto 12; mouse moves reach `sendEvent:` over the sidebar's edge (the resize cursor
   shows before the press); the sidebar drag holds when the pointer leaves the window, and ends on release outside it.
+- The TONE3000 audition through the view (5e-1): `importPreview` reaches `DoImportIRs`, the dialog hook hands the
+  staged file to `importIRs` at User IR 128 with no dialog shown, the gate names it, and `previewName` confirms it;
+  Close undoes and empties 128 as before (C2 again, now on the view).
+- The NAM tab on the view (5e-1): the captures from the scan are listed, Import fills free slots, the Model menu
+  shows capture names.
 - The import (5d): `handleIrImportResults` runs on the IR controller as HX Edit's import ends (the NAM tab is free
   again); HX Edit's drag into the IR list takes .nam files (else a drop of captures never reaches the gate); the import
   dialog offers .nam files with the extensions "nam|wav"; the TONE3000 import handed to `importIRs` without the dialog
