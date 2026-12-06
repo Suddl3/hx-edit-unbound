@@ -14,7 +14,7 @@ from threading import Lock
 import base64
 import capture_icons
 from capture_icons import UPLOADED, icon_for, known_icons, pick as pick_icon, picker_groups, small_data_uri
-from nam_convert import IR_NAME_LIMIT, ascii_name, keep_end
+from nam_convert import IR_NAME_LIMIT, ascii_file_stem, keep_end
 
 
 FOLDER = Path(os.environ.get('LOCALAPPDATA', Path.home())) / 'HX Edit NAM' / 'NAM Library'
@@ -100,7 +100,7 @@ def slot_names(entries):
     names that are the same all the way through (oldest first). Nothing in the catalog changes.
     Every name is plain ASCII (ascii_name), as preview names are: HX Edit stores any other character as "?", so a
     capture imported as "Klon – Bright" was put on the Floor as "Klon ? Bright"."""
-    names = {identity: keep_end(ascii_name(entry['irName'], 'NAM'))
+    names = {identity: keep_end(ascii_file_stem(entry['irName'], 'NAM'))
              for identity, entry in entries.items() if isinstance(entry.get('irName'), str)}
     groups = {}
     for identity, name in names.items():
@@ -111,7 +111,7 @@ def slot_names(entries):
             continue
         for identity in sorted(group, key=lambda item: (str(entries[item].get('added') or ''), item)):
             own = str(entries[identity].get('name') or names[identity])
-            wanted = ascii_name(re.sub(r'[<>:"/\\|?*\x00-\x1f]', '', own))
+            wanted = ascii_file_stem(own)
             name, number = keep_end(wanted), 2
             while name.casefold() in taken:
                 tag = f' {number}'
@@ -751,7 +751,7 @@ class Library:
         entries = self.entries()
         name = slot_names(entries).get(identity) or str(entries[identity].get('name') or '')
         tag = VERSION_TAGS[key]
-        name = keep_end(ascii_name(re.sub(r'[<>:"/\\|?*\x00-\x1f]', '', name)), IR_NAME_LIMIT - len(tag)) + tag
+        name = keep_end(ascii_file_stem(name), IR_NAME_LIMIT - len(tag)) + tag
         folder = Path(directory).resolve()
         destination = folder / (name + VERSIONS[key][1])
         if destination.is_symlink() or destination.resolve().parent != folder:

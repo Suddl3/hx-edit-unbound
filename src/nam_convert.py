@@ -2,6 +2,7 @@
 
 import os
 from pathlib import Path
+import re
 import secrets
 import shutil
 import struct
@@ -73,6 +74,15 @@ def ascii_name(stem, fallback='Preview'):
     return ' '.join(plain.split()) or fallback
 
 
+def ascii_file_stem(stem, fallback='NAM'):
+    """ascii_name, then without the characters a Windows file name may not hold, and no dot or space at the end. In
+    this order: ascii_name itself makes some of them (curly double quotes become '"', full-width "：？／＊＜＞｜＼．"
+    become the plain characters), so stripping them first let "5150 “Block Letter”" through as '5150 "Block Letter"',
+    which no export or import could write. fallback: the name when nothing is left."""
+    plain = re.sub(r'[<>:"/\\|?*\x00-\x1f]', '', ascii_name(stem, fallback))
+    return ' '.join(plain.split()).rstrip(' .') or fallback
+
+
 def keep_end(stem, limit=IR_NAME_LIMIT):
     """stem in at most limit characters. A longer one loses its middle ("~"), not its end: captures of one rig often
     differ only in the last words (the microphone, the last knob)."""
@@ -104,7 +114,7 @@ def import_name(source):
     already were: HX Edit stores any other character as "?" ("Klon – Bright" showed as "Klon ? Bright")."""
     stem = source.stem.translate(str.maketrans('[]{}', '()()'))
     if source.suffix.lower() == '.nam':
-        return (ascii_name(stem, 'NAM').rstrip(' .') or 'NAM') + '.wav'
+        return ascii_file_stem(stem, 'NAM') + '.wav'
     return stem + source.suffix
 
 
