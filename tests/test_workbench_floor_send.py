@@ -746,7 +746,16 @@ class SeenTests(unittest.TestCase):
             path.write_text(json.dumps(store), encoding='utf-8')
             self.assertEqual(window.estimate(path), 'About 40 min')
             self.assertEqual(window.estimate(Path(folder) / 'none.json'), '')
+        # the done screen says it as a person would: minutes, scenes, no bare "icons"
+        line = {'event': 'done', 'seconds': 2361, 'pictures': 520, 'backgrounds': 25, 'icons': True,
+                'message': 'Sent and checked in 2361 s: 520 pictures, 25 backgrounds, icons. Restart the Floor to see them.'}
+        self.assertEqual(window.sent_words(line), 'Sent and checked in 39 min: 520 pictures and 25 scenes.')
+        self.assertEqual(window.sent_words(dict(line, seconds=3900, backgrounds=1)), 'Sent and checked in 1 h 5 min: 520 pictures and 1 scene.')
+        self.assertEqual(window.sent_words(dict(line, seconds=20)), 'Sent and checked in under a minute: 520 pictures and 25 scenes.')
+        self.assertEqual(window.sent_words({'event': 'done', 'message': 'Sent. Restart the Floor to see them.'}), 'Sent.')
         source = (ROOT / 'floor_send_window.pyw').read_text(encoding='utf-8')
+        self.assertIn('self.detail.config(text=sent_words(last))', source)
+        self.assertIn("{event.get('backgrounds')} scenes, ", source)
         self.assertIn("about = '' if self.apply else estimate(self.args.store)", source)
         self.assertIn('floor_send.send_minutes(max(0, total - done))', source)        # (then the tool's own total)
 
