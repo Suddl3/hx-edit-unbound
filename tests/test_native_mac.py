@@ -10,7 +10,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / 'src'
 FIXTURE = ROOT / 'tests' / 'fixtures' / 'hx-edit-3.82-macos-arm64.symbols'
-SCRIPTS = ('nam_macos.js', 'tone_macos.js')
+SCRIPTS = ('nam_macos.js', 'tone_macos.js', 'native_mac.js')
 REFERENCE = re.compile(r"'(__Z[A-Za-z0-9_$.]+)(?:\+0x([0-9a-f]+))?'")
 NODE = shutil.which('node')
 

@@ -191,6 +191,40 @@ platform. 4. `pane_host_macos.m`. 5. Mac adapter: Captures tab, slot read-back, 
 - For slice 6: pages that build picture URLs (`focus_view.py` HOSTS, `https://<name>.focus.example/`) must use
   `hxpane://<name>/` on macOS. The `shown` event of `focus_view.cs` (first time visible) is not in the page pane yet.
 
+**Slice 5, steps.** 5a roles by symbol (below). 5b `native.layout` for arm64: every struct offset the view reads,
+re-derived from the Mac code (otool), each with the function and instruction it comes from. 5c the operations and
+`native.ui` on macOS: the four unmapped roles below, `exportArguments` / `slotArray` / `arraySlots` (`L6Array` and
+`L6String` on arm64; `L6String` has no named constructor here), `removeFavorites`, `tryLock`, `menuText`,
+`numberRowsBySlot`, and the window layer (AppKit events, the pane host for the library page). 5d `nam_import.js` split.
+5e the Mac launcher installs `nam_view.js` with the Mac adapter in place of `nam_macos.js`'s NAM tab. Then the Floor
+session: Captures tab, slot read-back, Use on Floor.
+
+**Slice 5a, 2026-12-06: done, offline (no Mac run of the view yet).**
+- `native_mac.js` `createNamViewNativeMac()`: every role of `native_win.js` by Mac symbol, each labelled `name`,
+  `disassembly` or `hypothesis`. Functions: 32 (3 hypotheses: `configureTab` = `HXCustomTab::setDetachedStyle`,
+  `layoutTab` = `calculateDetachedRect`, `widgetOrigin` = `XGWidget::GetAbsPos`). Sites: 15 (4 hypotheses:
+  `paramDetach`, `modelActivate`, `editorNotification`, `modelCatalog`). Kinds: 8 (1 hypothesis: `editBufferEditor`).
+  The export observer's three entry points are `L6HelixLibrarianWorker::exportIRs` / `doExportIRs` and
+  `HXIRViewController::HandleEdLibNotification`.
+- Read from the Mac code, not names: `HXLibrarianViewController::setActiveTab` is inlined; `onUIEvent` calls
+  `L6TabViewController::setActiveTab` directly, so the library-tab hook is there, passed on only when `self` is the
+  library controller (other tab controllers share it). The IR-transfer request for the IR tab returns to
+  `onUIEvent+0x3a0` (UI events 0x12-0x19). The library controller's deleting destructor calls the base's D2 directly
+  (D1 is a 4-byte branch), so its destruction is hooked there with the same filter. `HXSliderParamView`'s D0 runs the
+  destruction itself: both D0 and D1 are hooked. The library's tab radio is an `HXCustomTabGroup`
+  (`CreateXGRadioWidget` stores that vtable).
+- Same calling shapes as Windows: `this.self` (x0, or x1 for a site about its first argument), `args[i]` the call's
+  arguments after its object, readable and writable. Replaced sites use their own arm64 signature (the view's are
+  32-bit: a `void*` is an `'int'` there). `widgetOrigin` reads the `XGPoint` returned in x0.
+- Unmapped, feature off on macOS until 5c: `radioBind` (the Mac limits the library to three tab controllers through
+  `GetMaxVal`, as `nam_macos.js` does), `irRowColour` (the colour comes back in registers), `paramAttach`,
+  `modelLayout`. `native.guard()` is false on macOS until each guarded feature has its arm64 operation.
+- Guards: `tests/test_native_mac_view.py` (every Windows role mapped or listed as unmapped, a label on every entry,
+  arm64 signatures for replaced sites, no Windows offset copied; Node replays of self, args, the library filter,
+  two entry points, unmapped and unknown roles, replace, `widgetOrigin`, kinds). The 21 new symbols are in
+  `tests/fixtures/hx-edit-3.82-macos-arm64.symbols` (from `nm`), checked by `test_native_mac.py`, which now scans
+  `native_mac.js` too. Suite 1,169 passed, 49 skipped; the Mac build passes.
+
 ### 2. TONE3000 to today's level (2–4 days, 1 session)
 - Port `tone_view.js` (5,400 lines on Windows, 356 on Mac): the tray, previews on any NAM block, borrowing User IR 128
   and giving it back, recovery after a crash mid-preview.
