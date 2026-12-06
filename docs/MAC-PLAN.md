@@ -524,6 +524,65 @@ stock 3.80; macOS 27.0.1; HX Edit 3.82 (3.8.2) arm64; the build traced with `lau
   Windows and Mac signatures finds this the only int-vs-pointer position. Test: Node replay of `appendRow` (fails
   without the wrapper). Suite 1,269 passed, 49 skipped.
 
+| Test | Steps | Result |
+|---|---|---|
+| 2 (after 5f-1). NAM tab | Click the NAM tab | Captures listed by name (first "001 1966 AC30 Bril PD"). **Fail**: the number column is empty |
+| 2b. IR tab after NAM | NAM tab, then IRs | Stays open (no probe). The IR list shows numbers 1, 2, 3… |
+| (probe crash) | A second Frida client hooked `HXLibrarianListBox::DrawItem`'s entry while the view's hook sat at +0x3f4; IRs clicked | HX Edit crashed (SIGSEGV in `XGTextCell::SetText`, x0 = 0, DrawItem's saved registers trashed). Not the view: the same click without the probe passes. **Rule: never hook a function from a second client while the view has a hook inside it** |
+
+- **Why the numbers are empty (traced, temporary traces not committed).** The NAM list is a plain `XGListBoxWidget`
+  (vtable read at run time; id `nlst`, mode +0x21c 0), not an `HXLibrarianListBox`. That class draws no number, so
+  `numberRowsBySlot` never runs for it. From the Mac code: `XGScript::CreateXGWidgetFromWidgetDesc` asks the delegate
+  (vtable +0x90 = `HXWidgetFactory::CreateXGListBoxWidget`, read from the vtable's fixups at 0x100AA0120) and builds a
+  plain list when it returns null, which it does for any id but `flst`, `ilst`, `plst`, `sfls`; its only
+  `HXLibrarianListBox` constructor call is there, and the constructor sets mode 1 for `ilst`, 2 for `flst` / `sfls`,
+  0 otherwise (disassembly). The view's `createWidget` hook (`nlst` → `ilst`) is installed (the entry is patched) but
+  never fired: **HX Edit builds its library before the hooks are in.**
+- **Fix 1's hold does not hold (Frida 17.5.2 gadget).** Traced at the composed script's first line: 3 threads, main
+  waiting; at `installNamView`: 21-22 threads, main idle in its run loop. Standalone (the build's gadget,
+  `on_load: wait`, pane host first as the launcher does): HX Edit stays at 6 threads for 5 s with no client;
+  `enumerate_processes` keeps it held; **`attach` alone releases it** (27 threads within ~3 s, no script loaded). So
+  every hook that must see start-up (the `createWidget` swap; the library constructor, which fix 2's `adoptLibrary`
+  covers) races HX Edit. Earlier passes of test A rested on fix 2, not on the hold.
+
+Owner's decision after test 2: carry on with tests 3–7, fix afterwards. Tests 3–7 ran on the clean build (ac29b56, no
+temporary trace except where named).
+
+| Test | Steps | Result |
+|---|---|---|
+| 3a. Block change | NAM tab; click a block with a NAM capture | **Pass**: its row selected, the same capture as the block's Model row |
+| 3b. Block change | Click a non-NAM block (Teemah!) | **Pass**: no row selected |
+| 3c. HX Edit's menu | NAM block again; pick another capture in its Model menu | **Pass**: the selection moves to it (`modelLayout` = `SetValInternal` holds) |
+| 3d. From the Floor | Same block; change its Model on the Floor | **Pass**: the selection moves to it |
+| 4a. Import dialog | User IR 128 checked empty; NAM tab → Import | **Fail**: the dialog offers .wav, not .nam |
+| 4b. After Cancel | Cancel; look at the NAM toolbar | **Fail**: Import stays greyed (the gate still holds `namImportController`) |
+| 4c. HX Edit's own Import | IR tab → Import (state from 4b) | Offers .nam: the dialog hook ran (traced: return address `DoImportIRs+0x2cc`, match, plan `nam: true`, extensions "wav|hir" swapped). Cancelled, no file picked |
+| 5. TONE3000 audition | — | **Not run**: it reaches `DoImportIRs` the same way as 4a (blocked by the same defect) |
+| 6a. Resize cursor | Pointer over the sidebar's edge, no press | **Pass**: the resize cursor shows before the press |
+| 6b. Drag outside | Press on the edge, drag past the window's right edge | **Fail**: the sidebar stops following outside the window |
+| 6c. Release outside | Release outside; move back in, no button | **Pass**: the drag has ended, the sidebar stays |
+| 6d. Captions | A NAM block with a long capture name: its Model row | **Fail**: the name is cut off at the edge (not fitted) |
+| 7a. presetHeader | Load another preset in HX Edit | **Fail**: `presetUsage` `no-header` after all six tries (and at every start): the header is not read where the hypothesis says |
+| 7b. managerBusy | — | **Not tested**: read only by the slot check and the inventory flush, both off until slice 6 |
+
+- **Why 4a (traced with a temporary hook, not committed).** `DoImportIRs` has one dialog call, `bl doFileDialog` at
+  +0x2c8 (disassembly; the only "wav|hir" user), and the replacement is installed there (entry patched, read without a
+  hook). From HX Edit's own Import button it runs; from the NAM tab it never does. The NAM tab calls `importIr`
+  (`DoImportIRs`) from inside the `widgetNotify` hook's callback, and Frida does not run hooks nested inside a hook's
+  callback on that thread, so HX Edit's own "wav|hir" dialog opens. `importPreview` (the TONE3000 audition) calls it the
+  same way. Hypothesis for the fix: run the NAM tab's actions (and `importPreview`) on the main queue after the
+  callback returns, not inside it.
+- **Why 4b.** On the Mac the dialog is answered later (`fileDialogEnded_UIThread`); a cancel never reaches `importIRs`,
+  so `handleIrImportResults` never frees the NAM tab. The gate needs the cancel (Windows learns it from
+  `GetOpenFileNameW`'s answer).
+- 6b, 6d and 7a are not diagnosed yet.
+- Second-client probes: reading memory is safe; hooking a function the view already hooks inside crashed HX Edit (above).
+
+**Fix slices from this session, in order:** 5f-2 the NAM tab's import and the audition (actions off the hook's
+callback; the cancel frees the NAM tab), then a Floor check of tests 4–5; 5f-3 a real start-up hold (the pane host
+keeps the main thread until the script says the hooks are in, with a logged timeout; the gadget's `on_load: wait`
+does not survive `attach`), then a Floor check of test 2's numbers; then 6b, 6d, 7a.
+
 ### 2. TONE3000 to today's level (2–4 days, 1 session)
 - Port `tone_view.js` (5,400 lines on Windows, 356 on Mac): the tray, previews on any NAM block, borrowing User IR 128
   and giving it back, recovery after a crash mid-preview.
