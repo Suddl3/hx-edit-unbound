@@ -685,6 +685,78 @@ UI driven by Claude through computer use; no second Frida client).
   "008 64 Fender Vib?N Bright…" in slot 11 (Clear refused, above).
 - 5c's Clear joins 7a (the preset header): the IR slot protection needs the preset's IR usage before it lets any Clear go.
 
+**Slice 5f-3, 2026-12-06: done, offline (not yet run in HX Edit; the Floor check is below).** A real start-up hold, so
+the view's hooks (the `createWidget` swap `nlst` → `ilst`) are in before HX Edit builds its library. Labels as in 5f-2:
+*disassembly*, *experiment* (run, not on HX Edit), *code*, *hypothesis*.
+- **Where the hold sits.** `pane_host_macos.m` has an initializer (`HoldUntilHooks`) that, when `HX_UNBOUND_HOLD_MS` is
+  set, keeps the main thread on a semaphore until `hx_hooks_ready()` is called, or until the timeout passes; it unsets
+  the variable at once. stderr gets one line when it starts waiting and one when it ends: "released by the hooks after
+  N ms" or "timed out after N ms: HX Edit starts before the hooks are in (the NAM list may show no slot numbers)".
+  `hx_hooks_ready()` answers the milliseconds held, -1 when nothing is held (or it was already released), -2 after a
+  timeout. An initializer, not the first run-loop turn: it runs before any of HX Edit's own code, its static
+  initializers included, so nothing HX Edit builds can come before the hooks.
+- **What runs first, and when** (*experiment*: a throwaway C program standing for HX Edit, an initializer of its own and a
+  `main` that calls a "build the library" function at once; the build's own gadget, Frida 17.5.2, driven as the launcher
+  drives it; scratch only, not committed):
+  - dyld runs inserted libraries' initializers **in `DYLD_INSERT_LIBRARIES` order**, all before the program's own
+    initializers and `main` (with the pane host first, the gadget only listens once the hold has timed out: attach
+    failed for 8 s). So **the launcher now inserts the gadget first**, then the pane host.
+  - With the hold, the script's hook on the "library" function fires (the function is called once the script released
+    the hold, 1–7 ms after it began on a warm run); without the hold (the control) the function had run before the
+    hook was in, as on the Floor; with a timeout and no release, `main` started at the timeout and the log said so.
+  - **One trap, measured**: `Module#getExportByName` on the program's own module, while it is held, makes Frida
+    `dlopen` it, and dyld runs the program's initializers **on Frida's thread** (backtrace: `dlopen` from inside
+    `gadget.dylib`). `enumerateSymbols`, `Module.getGlobalExportByName`, `Interceptor.attach` by address and the pane
+    host's own exports do not (bisected one call at a time; the program's initializer stays on the main thread).
+    *Code*: the composed script never asks HX Edit's module for an export (`createMacSymbols` enumerates symbols;
+    every `getExportByName` is on `pane-host-macos.dylib`, already initialized). A new script must keep that rule.
+  - `on_load` `wait` or `resume` both work with the hold; the gadget now uses **`resume`**: its `wait` let go at the
+    client's attach (slice 5), so the pane host is the only hold, and the launcher no longer calls `device.resume`.
+- **The release** (`compose_script`): the installs (`installNamImport`, `installNamView`, `installToneMac`, the slot
+  check when on) run in `try { … } finally { releaseStartupHold(); }`, then `send ready`. So HX Edit is released once
+  every hook is in, and also after a failed install (Frida reports the error; the launcher closes HX Edit as before).
+  `releaseStartupHold` sends `startupHold` {stage `released` with `ms`, `timed-out`, `none`, or `unavailable` when the
+  pane host lacks the export}; the launcher records it in `trace.log` (and on stderr with `HX_UNBOUND_MAC_TRACE=1`).
+- **Timeout: 15 s** (`HOLD_MS`): the launcher gives attach 10 s and the hooks 5 s more, so HX Edit starts by itself
+  only after the launcher would have given up.
+- **Decision: no fallback for the `createWidget` swap.** If the hold times out, HX Edit builds its own plain
+  `XGListBoxWidget` (mode 0) once; replacing a live widget is out of reach. The NAM list still lists the captures, with
+  no numbers. Instead the view records which list it got: `toneTrace` `nam-list` `built-as-ir-list` when the swap fires,
+  then at the first NAM-tab switch `numbered` (the list the swap built) or `plain`. Fix 2 (`adoptLibrary`: the library
+  and IR controller taken at every tab switch) stays as the library's fallback.
+- Guards: `tests/test_mac_startup_hold.py`. The real pane host inserted into a throwaway program with a stand-in for
+  the gadget (a library inserted before it whose thread "installs", then calls `hx_hooks_ready`): `main` and the
+  program's own initializer wait until the install is done, the release is logged with its time and happens once;
+  the control without the hold runs `main` first; a timeout lets the program start, says so and answers -2; a slow
+  install is told the hold timed out; with the pane host inserted first the "gadget" starts only at the timeout; no
+  hold without the variable or with a bad one, and the variable is not passed on. Node replays of the composed script
+  under the stand-ins: `hx_hooks_ready` is called once, after every hook (with the slot check too), then `startupHold`
+  and `ready`; a throwing `installToneMac` still releases (no `ready`); timed-out, none and a missing export are
+  recorded and the hooks go on. The launcher (mocked Frida and process): gadget first, `HX_UNBOUND_HOLD_MS`,
+  `on_load` `resume`, no `device.resume`. The view's two traces. Older guards follow the composition
+  (`test_native_mac.py`'s "waits for the hooks" now checks the hold). No HX Edit symbol is new (`hx_hooks_ready` is
+  the pane host's), so the fixture is unchanged. Windows: `test_native_win.py` and the TONE3000 import replay pass
+  unchanged; the view's `nam-list` records reach the `.pyw`'s trace as any `toneTrace` does.
+- *Hypothesis* (the Floor settles it): HX Edit's start-up, held in the pane host's initializer, goes on normally once
+  released (its own initializers and `main` on the main thread), and its NAM list is built by the swap.
+- Checked: suite 1,295 passed, 49 skipped; the Mac build passes (`hx_hooks_ready` exported). **HX Edit not launched**:
+  the Floor was on USB, and this slice runs no Floor.
+
+### Floor check, slice 5f-3 (prepared, not run)
+
+On the owner's Helix Floor with the **third-party NAM Lite build from 3.80.0** (not stock 3.80); build from the 5f-3
+commit, launched with `src/build/mac-trace/launch-traced.sh LOGFILE` (`HX_UNBOUND_MAC_TRACE=1`). No second Frida client
+hooks anything the view hooks (reading memory is fine).
+1. Start-up: the log has "start-up hold: HX Edit waits for the hooks (up to 15000 ms)", then "released by the hooks
+   after N ms" (note N; expect well under 15 s), the `startupHold` record with stage `released`, and no "timed out".
+   HX Edit's window opens normally, with no visible delay beyond N; `ready` with no hook error.
+2. The log has `nam-list` `built-as-ir-list` during start-up.
+3. **Test 2's numbers**: click the NAM tab. The log has `nam-list` `numbered` (not `plain`); each capture row shows its
+   User IR slot number (the 9 scanned captures, plus slots 10 and 11 from the 5f-2 check), not 1, 2, 3… and not empty.
+4. IR tab: still numbers its rows 1, 2, 3… as before; its dots beside the NAM slots (`ir-marks`) as before.
+5. Back to the NAM tab: numbers still there; select a row, then a NAM block: the selection follows as in test 3a.
+6. Afterwards: close HX Edit; keep the log. If any step fails, note whether the log said `plain` or "timed out".
+
 ### 2. TONE3000 to today's level (2–4 days, 1 session)
 - Port `tone_view.js` (5,400 lines on Windows, 356 on Mac): the tray, previews on any NAM block, borrowing User IR 128
   and giving it back, recovery after a crash mid-preview.

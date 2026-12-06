@@ -358,6 +358,8 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
   const pending = new Map();
   let slots = [];
   let namList = NULL;
+  // The list the createWidget swap built (an IR-list class, so its rows are numbered): NULL until it fires.
+  let namListBuilt = NULL;
   let namPanel = NULL;
   let irController = NULL;
   let activeModel = NULL;
@@ -1335,7 +1337,10 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
       args[0] = ptr(0x696c7374); // ilst
     },
     onLeave(result) {
-      if (this.nam && !result.isNull()) L.setWidgetId(result, namListId);
+      if (!this.nam || result.isNull()) return;
+      L.setWidgetId(result, namListId);
+      namListBuilt = result;
+      send({type: 'toneTrace', reason: 'nam-list', stage: 'built-as-ir-list'});
     },
   });
 
@@ -1428,6 +1433,9 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
       if (namList.isNull()) {
         namList = findWidget(this.library, namListId, 1);
         if (namList.isNull()) return;
+        // 'plain': HX Edit built the list before the hooks were in (macOS: the start-up hold timed out); its rows
+        // show no slot numbers. No fallback: the list is HX Edit's own widget, built once (docs/MAC-PLAN.md, 5f-3).
+        send({type: 'toneTrace', reason: 'nam-list', stage: namList.equals(namListBuilt) ? 'numbered' : 'plain'});
         namPanel = findWidget(this.library, libraryViews[3], 1);
         buttons = Object.fromEntries(Object.entries(buttonIds)
           .map(([action, id]) => [action, findWidget(namPanel, id, 1)]));

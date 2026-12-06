@@ -34,7 +34,25 @@ IMPORT_INSTALL = 'installNamImport(createNamImportApiMac());'
 # prepared export files).
 SLOT_CHECK_SCRIPTS = ('library_slot_state.js', 'automatic_slot_discovery.js', 'native_export_observer.js')
 # What the view and the gate send that this launcher only records (structural fields, as the .pyw traces them).
-TRACED = {'toneTrace', 'versionRound', 'presetUsage', 'favoritesRemoved', 'slotVerificationEvent'}
+TRACED = {'toneTrace', 'versionRound', 'presetUsage', 'favoritesRemoved', 'slotVerificationEvent', 'startupHold'}
+# The start-up hold (slice 5f-3): pane-host-macos.dylib keeps HX Edit's main thread in its initializer, before HX Edit's
+# own initializers and main, until the script has installed its hooks (hx_hooks_ready), so the hooks see HX Edit build
+# its library (the NAM list's createWidget swap). After this long HX Edit starts anyway and stderr says so.
+HOLD_MS = 15000
+# The script's last step whatever its install did: HX Edit is released, and the launcher's log says how long it waited.
+RELEASE_HOLD = (
+    "function releaseStartupHold() {\n"
+    "  let held;\n"
+    "  try {\n"
+    "    held = Number(new NativeFunction(Process.getModuleByName('pane-host-macos.dylib')"
+    ".getExportByName('hx_hooks_ready'), 'long', [])());\n"
+    "  } catch (error) {\n"
+    "    send({type: 'startupHold', stage: 'unavailable', error: String(error.message)});\n"
+    "    return;\n"
+    "  }\n"
+    "  send({type: 'startupHold', stage: held >= 0 ? 'released' : held === -2 ? 'timed-out' : 'none', "
+    "ms: held >= 0 ? held : null});\n"
+    "}\n")
 
 
 def compose_script(scripts, profiles, sidebar, ir_parameters, options, slot_check=None):
@@ -48,13 +66,21 @@ def compose_script(scripts, profiles, sidebar, ir_parameters, options, slot_chec
         before = '\n'.join(texts) + '\n'
         after = (f"connectNativeExportLibrary({json.dumps(config)}, namView, createNativeExportObserverApiMac(), "
                  "{waker: createSlotDiscoveryWakerMac()});\n")
+    # The installs run inside try / finally: HX Edit is released from the start-up hold once they are done, or once
+    # one has thrown (the launcher then reports the error and closes HX Edit). The script's files only declare.
     return ("new NativeFunction(Module.getGlobalExportByName('unsetenv'), 'int', ['pointer'])"
             "(Memory.allocUtf8String('DYLD_INSERT_LIBRARIES'));\n"
-            f"{before}{symbols}\n{view}\n{imports}\n{IMPORT_INSTALL}\n{tone}\n"
-            f"const namView = installNamView({json.dumps(profiles)}, {int(sidebar)}, {json.dumps(ir_parameters)}, "
+            f"{RELEASE_HOLD}{before}{symbols}\n{view}\n{imports}\n{tone}\n"
+            "let namView;\n"
+            "try {\n"
+            f"{IMPORT_INSTALL}\n"
+            f"namView = installNamView({json.dumps(profiles)}, {int(sidebar)}, {json.dumps(ir_parameters)}, "
             f"{json.dumps(options)}, createNamViewNativeMac());\n"
             "installToneMac(toneNamFromView(namView));\n"
             f"{after}"
+            "} finally {\n"
+            "releaseStartupHold();\n"
+            "}\n"
             "send({type: 'ready'});")
 
 
@@ -149,16 +175,18 @@ def run_editor(editor, workspace, profiles, scan_failed):
     token = secrets.token_hex(32)
     gadget = workspace / 'gadget.dylib'
     shutil.copyfile(ROOT / 'gadget.dylib', gadget)
-    # on_load "wait": HX Edit stays paused until the hooks are in and the launcher resumes it (device.resume below).
-    # Without it HX Edit can build its library before the hooks load, and the NAM tab's views never switch.
+    # The gadget does not hold HX Edit (on_load "resume"): its own "wait" let go at a client's attach, before any
+    # script loaded (Floor session, slice 5). The pane host holds it instead (HOLD_MS), and is inserted after the gadget:
+    # dyld runs inserted libraries' initializers in their order, so the gadget listens before the pane host waits.
     gadget.with_suffix('.config').write_text(json.dumps({'interaction': {
-        'type': 'listen', 'address': address, 'port': port, 'token': token, 'on_load': 'wait',
+        'type': 'listen', 'address': address, 'port': port, 'token': token, 'on_load': 'resume',
     }}), encoding='utf-8')
     manager = frida.get_device_manager()
     endpoint = f'{address}:{port}'
     browser = ROOT / 'pane-host-macos.dylib'
     process = subprocess.Popen([str(editor)], cwd=editor.parent,
-                               env={**os.environ, 'DYLD_INSERT_LIBRARIES': f'{browser}:{gadget}'})
+                               env={**os.environ, 'DYLD_INSERT_LIBRARIES': f'{gadget}:{browser}',
+                                    'HX_UNBOUND_HOLD_MS': str(HOLD_MS)})
     device = None
     try:
         device = manager.add_remote_device(endpoint, token=token)
@@ -243,7 +271,6 @@ def run_editor(editor, workspace, profiles, scan_failed):
         script.load()
         if not ready.wait(5) or errors:
             raise RuntimeError(errors[0] if errors else 'HX Edit Unbound did not initialize its hooks.')
-        device.resume(process.pid)
         code = process.wait()
         detached.set()
         if preview.thread:

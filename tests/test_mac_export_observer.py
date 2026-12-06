@@ -375,8 +375,8 @@ class TheSlotCheckInTheMacComposition(unittest.TestCase):
         self.assertIn('connectNativeExportLibrary({"request": "r", "repeat": true, "automatic": true, '
                       '"requireHostMonitor": true}, namView, createNativeExportObserverApiMac(), '
                       '{waker: createSlotDiscoveryWakerMac()});', script)
-        self.assertLess(script.index('function connectNativeExportLibrary('), script.index('const namView = '))
-        self.assertLess(script.index('const namView = '), script.index('connectNativeExportLibrary({'))
+        self.assertLess(script.index('function connectNativeExportLibrary('), script.index('namView = installNamView('))
+        self.assertLess(script.index('namView = installNamView('), script.index('connectNativeExportLibrary({'))
         self.assertNotIn('connectNativeExportLibrary({', launcher.compose_script(
             [(SRC / name).read_text(encoding='utf-8') for name in launcher.VIEW_SCRIPTS], {}, 0, {}, {}))
         library = (SRC / 'library_slot_state.js').read_text(encoding='utf-8')

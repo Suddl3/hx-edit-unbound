@@ -58,15 +58,16 @@ class MacScriptSymbolTests(unittest.TestCase):
     def test_the_launcher_and_the_build_load_the_resolver_first(self):
         launcher = (SRC / 'start-hx-edit-nam-macos.py').read_text(encoding='utf-8')
         self.assertIn("VIEW_SCRIPTS = ('native_mac.js', 'nam_view.js', 'nam_import.js', 'tone_macos.js')", launcher)
-        self.assertIn('f"{before}{symbols}\\n{view}\\n{imports}\\n{IMPORT_INSTALL}\\n{tone}\\n"', launcher)
+        self.assertIn('f"{RELEASE_HOLD}{before}{symbols}\\n{view}\\n{imports}\\n{tone}\\n"', launcher)
         self.assertIn("'native_mac.js'", (SRC / 'build-macos.py').read_text(encoding='utf-8'))
 
     def test_hx_edit_waits_for_the_hooks(self):
-        # Floor test 2026-12-06: without on_load "wait" HX Edit built its library before the hooks loaded, and the
-        # library tabs never switched (the NAM script never saw the library).
+        # Floor test 2026-12-06: HX Edit built its library before the hooks loaded. The gadget's on_load "wait" let go
+        # at the client's attach, so since slice 5f-3 the pane host holds HX Edit until the script calls
+        # hx_hooks_ready (tests/test_mac_startup_hold.py runs it).
         launcher = (SRC / 'start-hx-edit-nam-macos.py').read_text(encoding='utf-8')
-        self.assertIn("'on_load': 'wait'", launcher)
-        self.assertLess(launcher.index('script.load()'), launcher.index('device.resume(process.pid)'))
+        self.assertIn("'HX_UNBOUND_HOLD_MS': str(HOLD_MS)", launcher)
+        self.assertLess(launcher.index('installToneMac(toneNamFromView(namView));'), launcher.index('releaseStartupHold();\\n'))
 
     def test_a_library_the_constructor_missed_is_found_at_a_tab_switch(self):
         # Floor test 2026-12-06: a Floor connecting to an editor started without it gave a library the constructor

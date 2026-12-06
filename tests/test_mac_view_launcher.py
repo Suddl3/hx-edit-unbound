@@ -77,9 +77,9 @@ class TheComposition(unittest.TestCase):
         self.assertNotIn('installNamMac', script)
         # (the .pyw's order: adapter, view, gate, the gate's api, TONE3000, then the view and the tone side)
         order = ['function createNamViewNativeMac(', 'function installNamView(', 'function installNamImport(',
-                 'installNamImport(createNamImportApiMac());', 'function installToneMac(',
-                 'const namView = installNamView({"3": "Clean"}, 300, {"HD2_X": ["irslot"]}, {}, createNamViewNativeMac());',
-                 'installToneMac(toneNamFromView(namView));', "send({type: 'ready'});"]
+                 'function installToneMac(', 'installNamImport(createNamImportApiMac());',
+                 'namView = installNamView({"3": "Clean"}, 300, {"HD2_X": ["irslot"]}, {}, createNamViewNativeMac());',
+                 'installToneMac(toneNamFromView(namView));', 'releaseStartupHold();', "send({type: 'ready'});"]
         places = [script.index(piece) for piece in order]
         self.assertEqual(places, sorted(places))
         # (DYLD_INSERT_LIBRARIES is unset before anything else runs, as before)

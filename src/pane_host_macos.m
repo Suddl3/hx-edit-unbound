@@ -9,8 +9,62 @@
 // Commands and events are JSON. Every call runs on the main thread (hx_nam_dispatch).
 #import <Cocoa/Cocoa.h>
 #import <WebKit/WebKit.h>
+#include <pthread.h>
+#include <stdatomic.h>
+#include <time.h>
 
 typedef void (*PaneMessage)(const char *);
+
+// ---------------------------------------------------------------------------------------------------------------
+// The start-up hold (slice 5f-3). HX Edit builds its library (and the NAM tab's list) early in its start-up; the
+// view's hooks must be in before that, or the NAM list is a plain list with no slot numbers (Floor test 2, slice 5).
+// The gadget's own on_load "wait" does not hold: a client's attach releases it before any script loads (measured with
+// Frida 17.5.2). So this library holds HX Edit's main thread in its initializer, which dyld runs before HX Edit's own
+// initializers and main, until the hooks call hx_hooks_ready(), or until the launcher's timeout passes (HX Edit then
+// starts without waiting, and stderr says so). The launcher sets HX_UNBOUND_HOLD_MS and inserts the gadget before
+// this library, so the gadget's initializer (its listener) has run when this one waits. Without the variable (the
+// probes, a plain dlopen) nothing is held.
+
+enum { HoldNone, HoldWaiting, HoldReleased, HoldTimedOut };
+static _Atomic int holdState = HoldNone;
+static dispatch_semaphore_t holdSignal;
+static uint64_t holdStart;
+
+static long ElapsedMs(void) {
+    return (long)((clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - holdStart) / NSEC_PER_MSEC);
+}
+
+__attribute__((constructor)) static void HoldUntilHooks(void) {
+    const char *setting = getenv("HX_UNBOUND_HOLD_MS");
+    if (!setting) return;
+    long timeout = strtol(setting, NULL, 10);
+    unsetenv("HX_UNBOUND_HOLD_MS");                          // (never inherited by what HX Edit starts)
+    if (timeout <= 0 || !pthread_main_np()) return;
+    holdSignal = dispatch_semaphore_create(0);
+    holdStart = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+    atomic_store(&holdState, HoldWaiting);
+    fprintf(stderr, "HX Edit Unbound: start-up hold: HX Edit waits for the hooks (up to %ld ms)\n", timeout);
+    long waited = dispatch_semaphore_wait(holdSignal, dispatch_time(DISPATCH_TIME_NOW, (int64_t)timeout * NSEC_PER_MSEC));
+    int expected = HoldWaiting;
+    if (waited != 0 && atomic_compare_exchange_strong(&holdState, &expected, HoldTimedOut)) {
+        fprintf(stderr, "HX Edit Unbound: start-up hold timed out after %ld ms: HX Edit starts before the hooks are in "
+                "(the NAM list may show no slot numbers)\n", ElapsedMs());
+    } else {
+        fprintf(stderr, "HX Edit Unbound: start-up hold released by the hooks after %ld ms\n", ElapsedMs());
+    }
+}
+
+// Called by the hooks once installed (or after a failed install: HX Edit is never left waiting on them). Answers the
+// milliseconds HX Edit was held, -1 when nothing was held, -2 when the hold had already timed out.
+long hx_hooks_ready(void) {
+    int expected = HoldWaiting;
+    if (atomic_compare_exchange_strong(&holdState, &expected, HoldReleased)) {
+        long held = ElapsedMs();
+        dispatch_semaphore_signal(holdSignal);
+        return held;
+    }
+    return expected == HoldTimedOut ? -2 : -1;
+}
 
 void hx_nam_dispatch(void (*run)(void)) {
     dispatch_async(dispatch_get_main_queue(), ^{ run(); });
