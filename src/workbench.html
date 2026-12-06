@@ -2907,7 +2907,8 @@ function snapshotShown(index, name) {
 let savedMark = {key: '', at: null}, leaving = false;
 // (after a restart of HX Edit: the preset the page last saw unsaved, from the prefs (undefined until they came); checked
 // once, at the first reading with a preset (workbenchCarriedMark); then kept up to date (noteUnsaved))
-let carriedNote, carryChecked = false, noteSent = null;
+let carriedNote, carryChecked = false, noteSent = null, carryFirst = 0;
+const CARRY_WAIT = 8000;
 function noteUnsaved() {
   if (!carryChecked || !state || !state.preset) return;
   const note = unsaved() ? {key: presetWord(), word: workbenchChainWord(state)} : null, text = JSON.stringify(note);
@@ -5394,9 +5395,16 @@ function receive(message) {
     // 2026-11-24 11:47, 032 kept the dot after End preview. A change made during it keeps the dot.)
     savedMark = workbenchPreviewMark(savedMark, after, state.undoAt, state.previewEnded, Date.now());
     // (a preset left unsaved before HX Edit restarted: its dot back, and the question before it is left)
+    // Checked until a reading shows the noted preset with the noted chain, or for CARRY_WAIT ms after the first reading
+    // with a preset: the first one can be a passing preset or a chain still being read (review 2026-12-06), and the
+    // stored note is not written over (noteUnsaved) until the check is done.
     if (!carryChecked && carriedNote !== undefined && after && typeof state.undoAt === 'number') {
-      carryChecked = true;
-      savedMark = workbenchCarriedMark(savedMark, carriedNote, after, workbenchChainWord(state));
+      const word = workbenchChainWord(state);
+      carryFirst = carryFirst || Date.now();
+      if (workbenchCarryDone(carriedNote, after, word, carryFirst, Date.now(), CARRY_WAIT)) {
+        carryChecked = true;
+        savedMark = workbenchCarriedMark(savedMark, carriedNote, after, word);
+      }
     }
     noteUnsaved();
 

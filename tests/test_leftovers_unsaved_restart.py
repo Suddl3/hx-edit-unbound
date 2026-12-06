@@ -44,9 +44,24 @@ class PageTests(unittest.TestCase):
             L.workbenchCarriedMark(fresh, null, '3:31', word) === fresh]));''')
         self.assertEqual(found, [True, False, False, True, True, True, True])
 
+    def test_a_passing_first_reading_does_not_end_the_check(self):
+        # (review 2026-12-06: the note was checked once, on the first reading with a preset; a passing preset or a chain
+        # still being read then ended the check and the note was written over)
+        found = js('''
+          const note = {key: '3:31', word: '0a1b2c3d'};
+          console.log(JSON.stringify([
+            L.workbenchCarryDone(note, '1:5', 'ffffffff', 1000, 1200, 8000),       // another preset first: go on
+            L.workbenchCarryDone(note, '3:31', '12345678', 1000, 1200, 8000),      // the chain not read in full: go on
+            L.workbenchCarryDone(note, '3:31', '0a1b2c3d', 1000, 1200, 8000),      // the noted preset and chain: done
+            L.workbenchCarryDone(note, '1:5', 'ffffffff', 1000, 9001, 8000),       // waited long enough: done
+            L.workbenchCarryDone(null, '1:5', 'ffffffff', 1000, 1000, 8000)]));    // no note: done''')
+        self.assertEqual(found, [False, False, True, True, True])
+
     def test_the_page_keeps_the_note_and_checks_it_once(self):
         page = (ROOT / 'workbench.html').read_text(encoding='utf-8')
-        self.assertIn("savedMark = workbenchCarriedMark(savedMark, carriedNote, after, workbenchChainWord(state));", page)
+        self.assertIn("if (workbenchCarryDone(carriedNote, after, word, carryFirst, Date.now(), CARRY_WAIT)) {", page)
+        self.assertIn("savedMark = workbenchCarriedMark(savedMark, carriedNote, after, word);", page)
+        self.assertIn("if (!carryChecked || !state || !state.preset) return;", page)   # the note is kept meanwhile
         self.assertIn("ask('unsavedNote', note || {});", page)
         self.assertIn('noteUnsaved();', page)
         launcher = (ROOT / 'start-hx-edit-nam.pyw').read_text(encoding='utf-8')

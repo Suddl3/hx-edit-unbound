@@ -724,7 +724,7 @@ class LevelsTests(unittest.TestCase):
         self.assertEqual((fallback['metric'], fallback['target'], fallback['custom'], fallback['snapshots']), ('lufs', 'middle', None, 'all'))
         self.assertIsNone(workbench.prefs_after({}, {'levels': 3}))
         launcher = (ROOT / 'start-hx-edit-nam.pyw').read_text(encoding='utf-8')
-        self.assertIn('nam_catalog.save_setting(PREFS, prefs)', launcher)
+        self.assertIn("nam_catalog.save_setting(PREFS, {'levels': prefs['levels']})", launcher)
 
 
 class LibraryTests(unittest.TestCase):

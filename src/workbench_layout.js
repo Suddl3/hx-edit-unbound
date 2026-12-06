@@ -737,6 +737,13 @@ function workbenchCarriedMark(mark, note, key, word) {
   if (!key || !word || !note || typeof note !== 'object' || note.key !== key || note.word !== word) return mark;
   return {key, at: -1, carried: true};
 }
+// Whether the check of a carried note is over: no note, a reading with the noted preset and chain, or wait ms since
+// the first reading with a preset (the first one can be a passing preset or a chain still being read).
+function workbenchCarryDone(note, key, word, first, now, wait) {
+  if (!note || typeof note !== 'object') return true;
+  if (key && word && note.key === key && note.word === word) return true;
+  return now - first > wait;
+}
 
 // The chain's width: the room the board has for it (leftovers 2026-12-04, item 6). It was at least 800 px, and its eight
 // places at least 90 px each (868 px in all): Rig on stage at 1280x720 with a drawer open has about 738 px, so the
@@ -804,7 +811,7 @@ function workbenchPreviewBlock(blocks, dsp, need, gear) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { workbenchPreviewBlock, workbenchChainWidth, workbenchChainPlaces, WORKBENCH_CHAIN_LEAST, WORKBENCH_STEP_LEAST, workbenchChainWord, workbenchCarriedMark, workbenchCaptureVersion, WORKBENCH_VERSION_ENGINES, workbenchSceneSettled, WORKBENCH_SCENE_SETTLE_MS, workbenchSwitchSide, workbenchSecondClick, WORKBENCH_DOUBLE_MS, workbenchName, workbenchShape, workbenchPaths, workbenchPending, workbenchRedo, workbenchOwnSteps, workbenchUndoRedo, workbenchSwapRepeat, WORKBENCH_SWAP_REPEAT_MS, workbenchPicked, workbenchPick, WORKBENCH_PICK_HOLD_MS, workbenchSplitNote, workbenchMixNote, workbenchNodeGaps,
+  module.exports = { workbenchPreviewBlock, workbenchChainWidth, workbenchChainPlaces, WORKBENCH_CHAIN_LEAST, WORKBENCH_STEP_LEAST, workbenchChainWord, workbenchCarriedMark, workbenchCarryDone, workbenchCaptureVersion, WORKBENCH_VERSION_ENGINES, workbenchSceneSettled, WORKBENCH_SCENE_SETTLE_MS, workbenchSwitchSide, workbenchSecondClick, WORKBENCH_DOUBLE_MS, workbenchName, workbenchShape, workbenchPaths, workbenchPending, workbenchRedo, workbenchOwnSteps, workbenchUndoRedo, workbenchSwapRepeat, WORKBENCH_SWAP_REPEAT_MS, workbenchPicked, workbenchPick, WORKBENCH_PICK_HOLD_MS, workbenchSplitNote, workbenchMixNote, workbenchNodeGaps,
                      WORKBENCH_NOTE_GAP, WORKBENCH_NOTE_LEAST, workbenchNoteRoom, WORKBENCH_SIZES,
                      workbenchAdded, WORKBENCH_ADD_SELECT_MS, workbenchPresetKey, workbenchAddFollow, workbenchAddSelect, workbenchView, workbenchRailOn, workbenchUnsaved,
                      WORKBENCH_LAYOUTS, workbenchLayoutOf, workbenchSizes, WORKBENCH_SIDE_FIRST, workbenchSwitch, workbenchPlaces, WORKBENCH_NAME_LIMITS, workbenchNameTyped, workbenchNameDone,
