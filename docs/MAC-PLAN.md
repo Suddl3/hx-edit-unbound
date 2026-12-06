@@ -75,6 +75,7 @@ Estimates are agent working time plus the owner's Floor sessions, which set the 
 | A. Floor on before launch | Launch, presets show, click IRs, NAM, Favorites, Presets | **Pass** (after fix 1) |
 | B. Floor on after launch | Launch with the Floor off, switch it on, presets show, click each tab | **Pass** (after fix 2) |
 | C. TONE3000 audition | Empty block, Amp > NAM > TONE3000, catalogue opens signed in, Select Tone | Loads and plays; then stuck (below) |
+| C2. TONE3000 audition | As C, then Close, check User IR 128, reopen, click TONE3000 with the pane open | **Pass** (after fix 3) |
 
 - **Fix 1, the cause of the stuck tabs.** The gadget config had no `on_load`, and HX Edit was not held while the hooks
   loaded: it could build its library first, the NAM script never saw it, and with four tabs the script is what swaps
@@ -84,9 +85,16 @@ Estimates are agent working time plus the owner's Floor sessions, which set the 
   A tab switch on a panel holding the NAM view now adopts it (`adoptLibrary`).
 - The earlier "Clear User IR 128" refusal came with fix 1's bug (the script could not read the IR list); slot 128 was
   empty.
-- **TONE3000, open.** After Select Tone the panel closed instead of staying open with the tone's versions; the audition
-  kept User IR 128 (the tone's name in the IRs list), and TONE3000 then opened on no block, with no error logged.
-  Phase 2: port the Windows preview lifecycle (`tone_view.js`) rather than patch the Mac one.
+- **Fix 3, TONE3000.** After Select Tone the pane seemed to close, the audition kept User IR 128, and TONE3000 then
+  opened on no block. The pane had not closed: HX Edit draws its panels as layers added straight to its content view's
+  layer, and the NAM panel it built when Select Tone inserted the block went on top of the pane (read from the running
+  editor: the pane's view was shown, on top of the subviews, and under a `CAScrollLayer` at the same place). The session
+  went on unseen, so nothing ended the audition, and the script ignored TONE3000 clicks while a session lived. Now the
+  pane's layer sits above HX Edit's (`zPosition`), a click while a pane is open brings it forward (as on Windows), and
+  `toneAbandon` lets a session the launcher has given up on go. C2: the pane stays with the tone's card; Close puts the
+  block back and empties User IR 128; TONE3000 opens again.
+- Closing a pane long after its audition began (the stuck one from C, after other edits) refused to undo and said
+  "Check User IR 128": the safe answer when the undo history no longer matches. The slot was cleared by hand.
 - Not HX Edit: after the Floor is switched on, this Mac sees it on USB only once the cable is replugged (three times
   in a row, through a USB hub).
 

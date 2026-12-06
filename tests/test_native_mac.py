@@ -83,6 +83,31 @@ class MacScriptSymbolTests(unittest.TestCase):
         self.assertIn('globalThis.HX_MAC_TRACE ? text => send', (SRC / 'nam_macos.js').read_text(encoding='utf-8'))
 
 
+class MacTonePaneTests(unittest.TestCase):
+    # Floor test 2026-12-06: after Select Tone inserted the NAM block, HX Edit's new parameter panel (a layer added to
+    # its content view after the pane's) covered the TONE3000 pane. The pane ran on unseen, the audition stayed on User
+    # IR 128, and TONE3000 clicks were ignored while that session lived.
+    def test_the_pane_stays_above_hx_edits_panel_layers(self):
+        host = (SRC / 'tone_browser_macos.m').read_text(encoding='utf-8')
+        self.assertIn('self.view.layer.zPosition = 1000;', host)
+        layout = host[host.index('- (void)layout {'):]
+        self.assertIn('[self raise];', layout[:layout.index('}')])
+
+    def test_a_click_while_the_pane_is_open_brings_it_forward(self):
+        script = (SRC / 'tone_macos.js').read_text(encoding='utf-8')
+        self.assertNotIn('if (active) return;', script)
+        self.assertIn("if (active) return send({type: 'toneFocus', session: active.id, page: ''});", script)
+        host = (SRC / 'tone_browser_macos.m').read_text(encoding='utf-8')
+        focus = host[host.index('[type isEqual:@"focus"]'):]
+        self.assertIn('[self layout];', focus[:focus.index('} else if')])
+
+    def test_an_abandoned_session_no_longer_blocks_tone3000(self):
+        script = (SRC / 'tone_macos.js').read_text(encoding='utf-8')
+        self.assertIn("recv('toneAbandon'", script)
+        self.assertIn('listenAbandon();\n}', script)
+        self.assertIn('if (state.abandoned && active === state) active = null;', script)
+
+
 @unittest.skipUnless(NODE, 'node is not installed')
 class ResolverTests(unittest.TestCase):
     def run_resolver(self, body):

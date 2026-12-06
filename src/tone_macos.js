@@ -113,7 +113,8 @@ function installToneMac(nam) {
       return modelEvent(controller, event, sender, data, flags);
     }
     clearSelection(sender, 0, 1);
-    if (active) return;
+    // A pane is already open (perhaps out of sight): bring it forward, as on Windows, rather than ignore the click.
+    if (active) return send({type: 'toneFocus', session: active.id, page: ''});
     const editor = editorOf(controller);
     const panel = parameterPanel(sender);
     const layout = bounds(panel);
@@ -328,6 +329,7 @@ function installToneMac(nam) {
           result.freeSlots = nam.freeSlots().filter(slot => slot !== state.scratch);
         }
         state.busy = false;
+        if (state.abandoned && active === state) active = null;
         send({type: 'toneReply', id: request.id, ...result});
       });
     }
@@ -350,6 +352,19 @@ function installToneMac(nam) {
       listenBrowser();
     });
   }
+  function listenAbandon() {
+    // The launcher has no session any more (its close went unconfirmed): forget ours, so the next TONE3000 click
+    // opens a new pane. Nothing is edited on Helix; an unconfirmed audition stays for the user to check.
+    recv('toneAbandon', ({payload}) => {
+      main(() => {
+        if (!active || active.id !== payload?.session) return;
+        if (active.busy) active.abandoned = true;   // (the command in progress lets it go when it ends)
+        else active = null;
+      });
+      listenAbandon();
+    });
+  }
   listenCommands();
   listenBrowser();
+  listenAbandon();
 }
