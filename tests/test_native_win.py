@@ -357,6 +357,15 @@ console.log(JSON.stringify([readPresetTree(P(root), false, T), readPresetTreeBef
         self.assertEqual(after, before)
         self.assertEqual(after['dsp0']['block0']['slots'], [3, 9])
 
+    def test_the_windows_build_ships_every_script_the_launcher_reads(self):
+        launcher = (SRC / 'start-hx-edit-nam.pyw').read_text(encoding='utf-8')
+        build = (SRC / 'build-windows.py').read_text(encoding='utf-8')
+        app_files = build[build.index('APP_FILES = ('):build.index('\n)\n', build.index('APP_FILES = ('))]
+        scripts = set(re.findall(r"'([a-z_0-9]+\.js)'", launcher))
+        self.assertIn('native_win.js', scripts)
+        self.assertFalse({name for name in scripts if f"'{name}'" not in app_files},
+                         'a script the launcher reads is missing from the Windows build')
+
     def test_the_windows_launcher_loads_the_adapter_before_the_view(self):
         launcher = (SRC / 'start-hx-edit-nam.pyw').read_text(encoding='utf-8')
         self.assertIn("(ROOT / 'native_win.js').read_text(encoding='utf-8') + '\\n' + (ROOT / 'nam_view.js')", launcher)
