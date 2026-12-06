@@ -1969,7 +1969,9 @@ class StatusStripRepaintTests(unittest.TestCase):
         repaint = between(view, '  function stripRepaint(strip) {', '\n  }\n')
         self.assertIn('redraw(strip);', repaint)                                   # HX Edit's own widget redraw (0x3baa40)
         self.assertLess(repaint.index('redraw(strip);'), repaint.index('redrawWindow('))
-        self.assertIn("const redraw = method(0x3baa40, 'void', []);", view)
+        native = (ROOT / 'native_win.js').read_text(encoding='utf-8')         # (Windows: the RVA lives in native_win.js)
+        self.assertIn("redraw: method(0x3baa40, 'void', []),", native)
+        self.assertIn('const { findWidget, setVisible, setEnabled, redraw,', view)
         strip = between(view, '    statusStrip(dark) {', '\n    },')
         write = strip[strip.index("if (stripAt.kind === 'argb') stripAt.at.writeU32(abgr(colour));"):]
         self.assertLess(write.index('stripRepaint(strip);'), write.index('const shown = stripOnScreen(strip, colour);'))

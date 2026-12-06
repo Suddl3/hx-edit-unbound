@@ -378,10 +378,13 @@ assert.deepEqual(favoritesPlaying(list,[18],new Map()),[]);                     
         tone = (ROOT / 'tone_view.js').read_text(encoding='utf-8')
         self.assertIn("namView.flushFavoriteNotes?.();", tone)
         self.assertIn("'3c90c0': '558bec6aff68e252'", tone)
-        self.assertIn('this.context.ecx.readPointer().equals(address(0x8d948c))', view)
+        native = (ROOT / 'native_win.js').read_text(encoding='utf-8')         # (Windows: addresses and bytes in native_win.js)
+        self.assertIn("if (native.isA(this.self, 'modelSelectController')) {", view)
+        self.assertIn('modelSelectController: 0x8d948c,', native)
         self.assertIn('owner.add(0x17c).readPointer()', view)
         self.assertIn('removeFavoritesOnSlots(selected || []);', view)
-        self.assertIn("read(0x3d9f30, 6) === '558bec6aff68'", view)
+        self.assertIn("favoritesReady = native.guard('favoritesClear')", view)
+        self.assertIn("favoritesClear: [[0x3d9f30, '558bec6aff68'],", native)
         self.assertIn('favoritesNote(selected)', view)
 
 

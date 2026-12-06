@@ -498,13 +498,17 @@ const rows=Array.from({length:128},(_,i)=>{const r=Memory.alloc(0x120);mem.set(r
 rows[8].add(0x10c).writeU32(1);rows[126].add(0x10c).writeU32(1);rows[127].add(0x10c).writeU32(1);
 rows[10].add(0x10c).writeU32(1);rows[10].add(0x114).writeU32(0x10);
 const getIrRow=(l,i)=>rows[i];let calls=[],count=128;
-const method=rva=>{
- if(rva===0x379fb0)return ()=>count;
- if(rva===0x1a1640)return (p,text,copy)=>{assert.equal(copy,1);const rep=Memory.alloc(20);p.add(4).writePointer(rep);rep.add(4).writeU32(text.readCString().length);rep.add(16).writePointer(text);calls.push('construct');return p;};
- if(rva===0x1a0120)return ()=>calls.push('destroy');
- if(rva===0x3f5f40)return (m,indices,paths,mode)=>{assert.equal(m.n,manager.n);assert.equal(mode,0);calls.push(createNativeExportObserverApi().submission([indices,paths]));};
- throw Error('Unexpected native call '+rva);
-};
+// native_win.js's roles, as the Windows build lays out their arguments (L6Array {vt, grow, data, capacity, first, end})
+const vector=(data,count)=>{const v=Memory.alloc(24);v.add(8).writePointer(data);v.add(12).writeU32(count);v.add(16).writeU32(0);v.add(20).writeU32(count);return v;};
+const native={fn:{
+ irRowCount:()=>count,
+ exportIrRows:(m,indices,paths,mode)=>{assert.equal(m.n,manager.n);assert.equal(mode,0);calls.push(createNativeExportObserverApi().submission([indices,paths]));}},
+ exportArguments(slot,path){
+  const index=Memory.alloc(4);index.writeU32(slot-1);
+  const string=Memory.alloc(8),text=Memory.allocUtf8String(path),rep=Memory.alloc(20);
+  string.add(4).writePointer(rep);rep.add(4).writeU32(path.length);rep.add(16).writePointer(text);calls.push('construct');
+  return {indices:vector(index,1),paths:vector(string,1),release(){calls.push('destroy');}};
+ }};
 ''' + adapter + r'''
 let snapshot=discoverySnapshot(3);assert.deepEqual(snapshot.slots,[9,127]);assert.equal(snapshot.excluded,1);
 const request={slot:127,device:0x210001,revision:3,path:'E:\\private\\fresh.wav'};

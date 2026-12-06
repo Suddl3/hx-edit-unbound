@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
 const source = fs.readFileSync(path.join(__dirname, '../src/nam_view.js'), 'utf8');
-const start = source.indexOf('  Interceptor.attach(address(0x2156a0),');
+const start = source.indexOf("  native.attach('showLibraryTab',");
 const end = source.indexOf('  const constructing =', start);
 assert.ok(start >= 0 && end > start);
 const memory = new Map();
@@ -21,8 +21,9 @@ const controller = ptr(0x1000), library = ptr(0x2000);
 memory.set(0x1010, library.value); memory.set(0x105c, 0x3000);
 let hook, requests = 0;
 const context = vm.createContext({
-  Process: {getCurrentThreadId: () => 7}, ptr, address: ptr,
-  Interceptor: {attach(_address, value) { hook = value; }},
+  Process: {getCurrentThreadId: () => 7}, ptr,
+  // native_win.js: attach sets this.self (the thiscall object); the transfer dispatcher is the return address 0x2153b4
+  native: {attach(_site, value) { hook = value; }, is: (pointer, kind) => kind === 'transferDispatcher' && pointer.value === 0x2153b4},
   libraryUiThread: 7, libraryInputDepth: 0, irController: ptr(0), tab: 0,
   libraryViews: [1,2,3,4], libraryRoot: ptr(0), allCapturesButton: ptr(0),
   namList: ptr(0x4000),
@@ -34,7 +35,7 @@ const context = vm.createContext({
 vm.runInContext(source.slice(start, end), context, {timeout:1000});
 function select(tab, inputDepth=0, caller=0xabcdef) {
   context.libraryInputDepth = inputDepth;
-  const invocation = {context: {ecx: controller}, returnAddress: ptr(caller)};
+  const invocation = {self: controller, returnAddress: ptr(caller)};
   const args = [ptr(tab)];
   hook.onEnter.call(invocation, args); hook.onLeave.call(invocation);
 }

@@ -168,10 +168,11 @@ class FloorNativePolicyTests(unittest.TestCase):
     def test_native_tab_order_repairs_both_visual_indexes_without_changing_page_ids(self):
         function = re.search(r'^  function orderTabs\(\).*?^  }$', NAM, re.S | re.M).group(0)
         script = '''
-          const address = x => x, libraryRoot = {};
-          function tab(index, page) { return { index, page, isNull:()=>false,
-            readPointer:()=>({equals:x=>x===0x8c35a0}), add:()=>({readS32:()=>index}) }; }
-          const radio = {isNull:()=>false, readPointer:()=>({equals:x=>x===0x915358})};
+          const libraryRoot = {};
+          function tab(index, page) { return { index, page, kind:'customTab', isNull:()=>false,
+            add:()=>({readS32:()=>index}) }; }
+          const radio = {kind:'libraryTabs', isNull:()=>false};
+          const native = {isA:(object, kind)=>!object.isNull() && object.kind===kind};
           const findWidget=()=>radio, getRadioButton=(_,i)=>tabs[i];
           const configureTab=(t,unused,index)=>{t.index=index;}, layoutTab=()=>{}, redraw=()=>{};
           let tabs;

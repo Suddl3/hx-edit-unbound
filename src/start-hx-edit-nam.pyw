@@ -226,7 +226,8 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
         errors = []
         session.on('detached', lambda *_: detached.set())
         imports = (ROOT / 'nam_import.js').read_text(encoding='utf-8')
-        view = (ROOT / 'nam_view.js').read_text(encoding='utf-8')
+        # nam_view.js names what it calls and hooks by role; native_win.js is this build's (docs/MAC-PLAN.md)
+        view = (ROOT / 'native_win.js').read_text(encoding='utf-8') + '\n' + (ROOT / 'nam_view.js').read_text(encoding='utf-8')
         tone = (ROOT / 'tone_view.js').read_text(encoding='utf-8')
         options = dict(FLOOR_REFERENCE_OPTIONS) if floor_reference else {}
         before, initialize, after = '', '', ''
