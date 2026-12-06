@@ -35,7 +35,7 @@ def evidence(table='MAC_VIEW_LAYOUT_EVIDENCE'):
     block = MAC[MAC.index(start):MAC.index('\n};\n', MAC.index(start))]
     groups = {}
     for name, sure, body in re.findall(r"^  (\w+): \{sure: '(\w+)', at: \[\n(.*?)\n  \]\},", block, re.M | re.S):
-        groups[name] = (sure, re.findall(r"\['(__Z[^'+]+)(?:\+0x([0-9a-f]+))?', '([^']+)', '([0-9a-f]{8})'\]", body))
+        groups[name] = (sure, re.findall(r"\['((?:__Z|-\[)[^'+]+)(?:\+0x([0-9a-f]+))?', '([^']+)', '([0-9a-f]{8})'\]", body))
     return groups
 
 
@@ -43,7 +43,7 @@ def symbols():
     table = {}
     for line in FIXTURE.read_text(encoding='utf-8').splitlines():
         if line and not line.startswith('#'):
-            offset, name = line.split()
+            offset, name = line.split(None, 1)                        # (Objective-C names have spaces)
             table[name] = int(offset, 16)
     return table
 
@@ -94,12 +94,26 @@ class EveryOffsetNamesItsInstructions(unittest.TestCase):
 
     def test_every_cited_function_is_a_symbol_of_hx_edit_382(self):
         table = symbols()
-        for name, (_, rows) in {**evidence(), **evidence('MAC_VIEW_OPERATION_EVIDENCE')}.items():
+        for name, (_, rows) in {**evidence(), **evidence('MAC_VIEW_OPERATION_EVIDENCE'), **evidence('MAC_VIEW_UI_EVIDENCE')}.items():
             for symbol, _, _, _ in rows:
                 self.assertIn(symbol, table, name)
         for entry, target in vtable_evidence():
             self.assertIn(entry.split('+')[0], table)
             self.assertIn(target, table)
+
+    def test_the_window_layer_cites_hx_edits_appkit_code(self):
+        groups = evidence('MAC_VIEW_UI_EVIDENCE')
+        self.assertEqual(set(groups), {'contentView', 'eventPoint', 'clickCount', 'keyCode', 'font'})
+        self.assertEqual({sure for sure, _ in groups.values()}, {'disassembly'})
+        self.assertEqual(sum(len(rows) for _, rows in groups.values()), 25)
+        # what only the Floor settles is listed, and each is on MAC-PLAN.md's Floor list
+        block = MAC[MAC.index('const MAC_VIEW_UI_HYPOTHESES = ['):MAC.index('\n];\n', MAC.index('const MAC_VIEW_UI_HYPOTHESES = ['))]
+        hypotheses = re.findall(r"^  '(.+)',$", block, re.M)
+        self.assertEqual(len(hypotheses), 4)
+        plan = (ROOT / 'docs' / 'MAC-PLAN.md').read_text(encoding='utf-8')
+        floor = plan[plan.index('### Floor list'):]
+        for key in ('postClick', 'pixels', 'Roboto 12', 'resize cursor'):
+            self.assertIn(key, floor)
 
     def test_every_operation_group_cites_instructions(self):
         groups = evidence('MAC_VIEW_OPERATION_EVIDENCE')
@@ -118,12 +132,12 @@ class EveryOffsetNamesItsInstructions(unittest.TestCase):
         arm64 = next(offset for cpu, _, offset, _, _ in slices if cpu == 0x0100000c)
         table = symbols()
         checked = 0
-        for name, (_, rows) in {**evidence(), **evidence('MAC_VIEW_OPERATION_EVIDENCE')}.items():
+        for name, (_, rows) in {**evidence(), **evidence('MAC_VIEW_OPERATION_EVIDENCE'), **evidence('MAC_VIEW_UI_EVIDENCE')}.items():
             for symbol, offset, instruction, word in rows:
                 at = arm64 + table[symbol] + int(offset or '0', 16)
                 self.assertEqual(data[at:at + 4][::-1].hex(), word, f'{name}: {symbol}+0x{offset} {instruction}')
                 checked += 1
-        self.assertGreaterEqual(checked, 170)
+        self.assertGreaterEqual(checked, 195)
 
     @unittest.skipUnless(HX_EDIT.exists(), 'HX Edit 3.82 for Mac is not installed')
     def test_the_vtable_entries_are_in_the_installed_hx_edit(self):

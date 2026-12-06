@@ -43,8 +43,9 @@ class PaneHostRuns(unittest.TestCase):
         work = Path(cls.work.name)
         dylib, probe = work / 'pane-host-macos.dylib', work / 'probe'
         common = [str(CLANG), '-arch', 'arm64', '-mmacosx-version-min=11.0', '-fobjc-arc', '-Wall', '-Werror']
-        subprocess.run([*common, '-framework', 'Cocoa', '-framework', 'WebKit', '-dynamiclib',
-                        str(SRC / 'pane_host_macos.m'), '-o', str(dylib)], check=True, capture_output=True)
+        subprocess.run([*common, '-framework', 'Cocoa', '-framework', 'WebKit', '-framework', 'QuartzCore', '-dynamiclib',
+                        str(SRC / 'pane_host_macos.m'), str(SRC / 'window_host_macos.m'), '-o', str(dylib)],
+                       check=True, capture_output=True)
         subprocess.run([*common, '-framework', 'Cocoa', str(ROOT / 'tests' / 'pane_host_probe.m'), '-o', str(probe)],
                        check=True, capture_output=True)
         app = work / 'app'
@@ -109,7 +110,7 @@ class PaneHostSource(unittest.TestCase):
             self.assertIn(export, HOST)
         self.assertIn("ROOT / 'pane-host-macos.dylib'", (SRC / 'start-hx-edit-nam-macos.py').read_text(encoding='utf-8'))
         build = (SRC / 'build-macos.py').read_text(encoding='utf-8')
-        self.assertIn("ROOT / 'pane_host_macos.m', '-o', browser", build)
+        self.assertIn("ROOT / 'pane_host_macos.m', ROOT / 'window_host_macos.m', '-o', browser", build)
         self.assertIn("resources / 'pane-host-macos.dylib'", build)
         self.assertIn("Process.getModuleByName('pane-host-macos.dylib')", (SRC / 'tone_macos.js').read_text(encoding='utf-8'))
         self.assertFalse((SRC / 'tone_browser_macos.m').exists())

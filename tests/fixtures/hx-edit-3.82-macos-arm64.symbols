@@ -143,3 +143,11 @@
 0xa942b0 __ZTV16XGTextMenuWidget
 0xa8f990 __ZTV17HXSliderParamView
 0xa9db28 __ZTV7L6Mutex
+0x168ee8 __Z20XGInitPlatformWindowPv
+0x203ba4 __ZN18XGWindowPortXGView15HandleMouseDownEibRK7XGPointh
+0x203d54 __ZN18XGWindowPortXGView13HandleKeyDownE6eXGKeyhb
+0x2051bc __ZN18XGWindowPortXGView16NSFontFromXGFontERK6XGFontj
+0x603f30 -[XGView mouseDown:]
+0x604258 -[XGView rightMouseDown:]
+0x604b10 -[XGView keyDown:]
+0x6069d8 -[XGView XGPointFromEvent:]

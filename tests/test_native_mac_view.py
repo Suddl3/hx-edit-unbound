@@ -59,12 +59,12 @@ class EveryWindowsRoleIsAccountedFor(unittest.TestCase):
             body = source[source.index(start):]
             body = body[body.index('  return {'):]
             body = body[:body.index('\n  };\n')]
-            return set(re.findall(r'^    (\w+)(?:\(|: |,)', body, re.M))
+            return set(re.findall(r'^    (?:get )?(\w+)(?:\(|: |,)', body, re.M))
         win = operations(WIN, 'function createNamViewNativeWin()')
         mac = operations(MAC, 'function createNamViewNativeMac(')
-        self.assertFalse(win - mac - {'ui'}, win - mac)                # (ui: slice 5c-2)
+        self.assertFalse(win - mac, win - mac)
         used = set(re.findall(r'\bnative\.(\w+)', VIEW))
-        self.assertFalse(used - mac - {'ui'}, used - mac)
+        self.assertFalse(used - mac, used - mac)
 
     def test_kinds(self):
         self.assertEqual(WIN_KINDS - MAC_KINDS, set())

@@ -329,6 +329,46 @@ session: Captures tab, slot read-back, Use on Floor.
   list only, the bind for the library only, x8 as `args[0]`). `test_native_win.py`: the moved bind. 25 new symbols.
 - Checked: suite 1,193 passed, 49 skipped; the Mac build passes.
 
+**Slice 5c-2, 2026-12-06: done, offline (no Mac run of the view yet).** `native.ui` on macOS; `complete: true`.
+- `src/window_host_macos.m`, built into `pane-host-macos.dylib` with the pane host (one library loaded with the hooks):
+  a handler on `-[NSApplication sendEvent:]` (the method of NSApp's own class: added to it when only inherited, so
+  NSApplication itself never changes), where Windows hooks `DispatchMessageW`. Before HX Edit sees an event (enter, may
+  swallow it) and after it (leave). Window notifications arrive the same way: resize, the window resigning key, the app
+  resigning active (once per window) and close. Plus click (posted move, press, release), wake (an
+  application-defined event HX Edit never sees), repaint, pixels, cursor position, text width, alert and confirm.
+- From HX Edit's own Mac code (`MAC_VIEW_UI_EVIDENCE`, 25 instructions, each checked against the binary):
+  `XGInitPlatformWindow` makes an `XGView` the window's content view, so a window's XG coordinates are its content
+  view's; `-[XGView XGPointFromEvent:]` gives x = (int)(x − 1), y = (int)(height − y − 2) in view points, no backing
+  scale (the host uses that rule, and `postClick` its inverse, so a posted click comes back at the same point);
+  `mouseDown:` / `rightMouseDown:` hand `clickCount` to `HandleMouseDown`, so a double click is the press with an even
+  `clickCount`; `keyDown:` reads `keyCode` (Escape is 53); `NSFontFromXGFont` asks `NSFontManager` for the family at
+  weight 5 and the XG size in points (`textWidth`: Roboto 12, `null` when Roboto is not there).
+- `native_mac.js`: `createNamViewMacUiCore(host)` (free of Frida globals, so Node replays load it) gives the view the
+  Windows names for each event: `EVENTS` has every Windows name, with Mac numbers. `paint`, `captureChanged`,
+  `cancelMode`, `killFocus` and `ncDestroy` never arrive: a drag ends when the key window or the app resigns, the window
+  closes, or a move comes with the button up. Several `onEvent` listeners share one handler, each with its own `this`
+  from enter to leave; nested events (a modal loop inside a handler) nest. After a swallow the rest see the empty event,
+  as WM_NULL on Windows. A failing listener is logged, never thrown into AppKit.
+- Windows: an HX Edit window is one of this app's, its content an `XGView`, able to be main, with no parent window
+  (the J4 rule's "no owner": a pane, alert or menu is never taken for it). Pointers are messaged only while they are
+  one of `NSApp.windows` (never a stale one). Capture is the view's claim on a drag, kept in JS: AppKit already sends a
+  press's drags and release to its window. A closed window gives the claim up.
+- Threads: repaint, pixels and the resize cursor act only on the main thread. Clicks and wakes are posted from any
+  thread. An alert off the main thread is shown later; a question there answers No without showing.
+- `createNamViewMacUi()` binds the core to the dylib's calls. `native.ui` is made on first use (the adapter itself
+  still loads without the library, as the replays do). The library page goes through the pane host's `page` kind
+  (slice 4), in the same content-view coordinates.
+- For 5e: the view's `sidebarSink` gets the `NSWindow` pointer; the pane host's `open` takes HX Edit's top-left bounds
+  and finds the window itself (`hx_pane_window`).
+- Guards: `test_window_host_macos.py` runs the real library in a throwaway app with an offscreen window. A posted click
+  arrives at the point it was posted to, every event is entered then left, a swallowed press never reaches the app's
+  own `sendEvent:` (an `NSApplication` subclass that defines it: the host takes its method), a wake reaches the handler
+  only, resize and close arrive, a pointer that is no window is never messaged, pixels read top-left first, Roboto from
+  HX Edit's own font file, a question off the main thread answers No. Node replays: every event's name and wparam,
+  `this` per listener and nesting, swallow, windows, capture, the calls, every member of the Windows `ui`, `ui` made
+  only when asked. `test_native_mac_layout.py` reads the 25 words; Objective-C names are in the symbol fixture (8 new).
+- Checked: suite 1,215 passed, 49 skipped; the Mac build passes and its library exports the 11 `hx_ui_*` calls.
+
 ### Floor list (the slice 5 session, after 5d and 5e)
 
 Each is settled only on the Floor; until then the code treats it as a hypothesis.
@@ -340,6 +380,10 @@ Each is settled only on the Floor; until then the code treats it as a hypothesis
 - The header read from the service's buffer is the loaded preset's (presetHeader), and `managerBusy` is the worker's
   abort flag.
 - The main queue drains during HX Edit's own modal loops (slot discovery's waker, slice 3).
+- The window layer (5c-2): clicks posted to the queue (`postClick`) reach HX Edit's views as the user's own do (the chain
+  drop, the Edit tab); `pixels` (the content view's layer tree, rendered) shows the status strip as the screen does;
+  the captions the view fits are Roboto 12; mouse moves reach `sendEvent:` over the sidebar's edge (the resize cursor
+  shows before the press); the sidebar drag holds when the pointer leaves the window, and ends on release outside it.
 
 ### 2. TONE3000 to today's level (2–4 days, 1 session)
 - Port `tone_view.js` (5,400 lines on Windows, 356 on Mac): the tray, previews on any NAM block, borrowing User IR 128

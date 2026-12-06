@@ -719,6 +719,219 @@ const MAC_VIEW_OPERATION_SYMBOLS = {
   maximum: '__ZNK8XGWidget9GetMaxValEv',
 };
 
+// --- native.ui on macOS: the window system, what createNamViewWindowsUi is on Windows. The AppKit half is
+// src/window_host_macos.m (in pane-host-macos.dylib); here the view's event codes and the calls it makes.
+// Each fact the window layer rests on, from HX Edit 3.82's own Mac code (symbol+offset, instruction, word):
+const MAC_VIEW_UI_EVIDENCE = {
+  // XGInitPlatformWindow: alloc an XGView, initWithFrame: the window's content rect, setContentView: it. A window's
+  // XG coordinates are its content view's.
+  contentView: {sure: 'disassembly', at: [
+    ['__Z20XGInitPlatformWindowPv+0x24', 'ldr x0, [x8, #0xd10]', 'f9468900'],
+    ['__Z20XGInitPlatformWindowPv+0x70', 'ldr x1, [x8, #0xaf8]', 'f9457d01'],
+    ['__Z20XGInitPlatformWindowPv+0x98', 'bl 0x100927c14', '941efb25'],
+    ['__Z20XGInitPlatformWindowPv+0xb0', 'bl 0x100927c14', '941efb1f'],
+  ]},
+  // -[XGView XGPointFromEvent:]: local = [self convertPoint:locationInWindow fromView:nil]; x = (int)(local.x - 1),
+  // y = (int)(frame.height - local.y - 2), stored through x8. Points, no backing scale.
+  eventPoint: {sure: 'disassembly', at: [
+    ['-[XGView XGPointFromEvent:]+0x2c', 'ldr x1, [x8, #0x2d0]', 'f9416901'],
+    ['-[XGView XGPointFromEvent:]+0x44', 'bl 0x100927c14', '940c847e'],
+    ['-[XGView XGPointFromEvent:]+0x5c', 'bl 0x100927c14', '940c8478'],
+    ['-[XGView XGPointFromEvent:]+0x60', 'fmov d0, #-1.00000000', '1e7e1000'],
+    ['-[XGView XGPointFromEvent:]+0x64', 'fadd d0, d8, d0', '1e602900'],
+    ['-[XGView XGPointFromEvent:]+0x68', 'fsub d1, d3, d9', '1e693861'],
+    ['-[XGView XGPointFromEvent:]+0x6c', 'fmov d2, #-2.00000000', '1e701002'],
+    ['-[XGView XGPointFromEvent:]+0x74', 'fadd d0, d1, d2', '1e622820'],
+    ['-[XGView XGPointFromEvent:]+0x7c', 'stp w8, w9, [x20]', '29002688'],
+  ]},
+  // -[XGView mouseDown:] / rightMouseDown: hand the event's clickCount (x1) to HandleMouseDown(int, bool right, …):
+  // a double click is the press with clickCount 2.
+  clickCount: {sure: 'disassembly', at: [
+    ['-[XGView mouseDown:]+0x1c8', 'bl 0x100927c14', '940c8ec7'],
+    ['-[XGView mouseDown:]+0x1cc', 'mov x1, x0', 'aa0003e1'],
+    ['-[XGView mouseDown:]+0x1e0', 'bl __ZN18XGWindowPortXGView15HandleMouseDownEibRK7XGPointh', '97effea5'],
+    ['-[XGView rightMouseDown:]+0x98', 'mov w2, #0x1', '52800022'],
+    ['-[XGView rightMouseDown:]+0xa0', 'bl __ZN18XGWindowPortXGView15HandleMouseDownEibRK7XGPointh', '97effe2b'],
+  ]},
+  // -[XGView keyDown:] reads the event's keyCode for HandleKeyDown: Escape arrives as kVK_Escape (53).
+  keyCode: {sure: 'disassembly', at: [
+    ['-[XGView keyDown:]+0x5c', 'bl 0x100927c14', '940c8c2a'],
+    ['-[XGView keyDown:]+0xdc', 'bl __ZN18XGWindowPortXGView13HandleKeyDownE6eXGKeyhb', '97effc5a'],
+  ]},
+  // NSFontFromXGFont: [NSFontManager fontWithFamily:traits:weight:size:], weight 5 (10 when bold), the size the XG
+  // font gives (w2) as points.
+  font: {sure: 'disassembly', at: [
+    ['__ZN18XGWindowPortXGView16NSFontFromXGFontERK6XGFontj+0x20', 'mov x20, x2', 'aa0203f4'],
+    ['__ZN18XGWindowPortXGView16NSFontFromXGFontERK6XGFontj+0x90', 'mov w8, #0x5', '528000a8'],
+    ['__ZN18XGWindowPortXGView16NSFontFromXGFontERK6XGFontj+0x98', 'csel x4, x9, x8, gt', '9a88c124'],
+    ['__ZN18XGWindowPortXGView16NSFontFromXGFontERK6XGFontj+0x9c', 'ucvtf s0, w20', '1e230280'],
+    ['__ZN18XGWindowPortXGView16NSFontFromXGFontERK6XGFontj+0xb4', 'bl 0x100927c14', '941c8a69'],
+  ]},
+};
+// What the window layer assumes and only the Floor session settles (MAC-PLAN.md, Floor list).
+const MAC_VIEW_UI_HYPOTHESES = [
+  'Clicks posted to the queue (postClick) reach HX Edit\'s views as the user\'s own do.',
+  'The content view\'s layer tree, rendered (pixels), shows HX Edit\'s panels as the screen does.',
+  'The captions the view fits are Roboto 12 (Windows: CreateFontW(-12, "Roboto")).',
+  'Mouse moves reach -[NSApplication sendEvent:] while the pointer is over the sidebar\'s edge (the resize cursor).',
+];
+
+// HXUIEvent of window_host_macos.m, and its kinds: AppKit's NSEventType numbers, and the host's own above 0xff.
+const MAC_UI_EVENT = {type: 0, clickCount: 4, keyCode: 8, buttons: 0xc, x: 0x10, y: 0x14, window: 0x18};
+const MAC_UI_KIND = {leftDown: 1, leftUp: 2, rightDown: 3, rightUp: 4, mouseMoved: 5, leftDragged: 6, rightDragged: 7,
+  keyDown: 10, wake: 0x100, size: 0x101, resignKey: 0x102, resignApp: 0x103, close: 0x104};
+const MAC_UI_INFO = {window: 1, parent: 2, canBeMain: 4, visible: 8, xgView: 16};
+const MAC_UI_FONT = {family: 'Roboto', size: 12};
+
+// The window system over a host (the dylib's calls, or a test's), free of Frida globals so replays load it.
+// host: setHandler(dispatch(phase, raw) -> swallow), windowInfo(w) -> {flags, w, h} | null, activeWindow(), NULL,
+// postClick(w, x, y), wake(w), repaint(w), pixel(w, x, y) -> [r, g, b] | null, cursor(w) -> {x, y} | null,
+// resizeCursor(), textWidth(family, text, size) -> number (< 0: no such family), alert(title, text, question) -> bool.
+function createNamViewMacUiCore(host) {
+  const K = MAC_UI_KIND, I = MAC_UI_INFO;
+  // The view's codes (Mac numbers; only the names are shared with Windows). paint, captureChanged, cancelMode,
+  // killFocus and ncDestroy never arrive on macOS: AppKit has no such events (a drag ends on resignation of the key
+  // window or the app, a close, or a move with the button up).
+  const EVENTS = {keyDown: 10, mouseMove: 5, leftDown: 1, leftUp: 2, leftDouble: 0x201, rightDown: 3, rightUp: 4,
+    rightDouble: 0x203, size: 0x101, paint: 0x301, activate: 0x102, activateApp: 0x103, captureChanged: 0x302,
+    cancelMode: 0x303, killFocus: 0x304, destroy: 0x104, ncDestroy: 0x305};
+  const ESCAPE = 53;                                                           // kVK_Escape
+  // raw -> {code, wparam} as on Windows: a press with an even clickCount is the double click; a move carries the
+  // buttons held (1 left, 2 right); a key its keyCode; a wake is the empty event (code 0); resignations carry 0.
+  function translate(raw) {
+    switch (raw.type) {
+      case K.leftDown: return {code: raw.clickCount > 1 && raw.clickCount % 2 === 0 ? EVENTS.leftDouble : EVENTS.leftDown, wparam: 1};
+      case K.rightDown: return {code: raw.clickCount > 1 && raw.clickCount % 2 === 0 ? EVENTS.rightDouble : EVENTS.rightDown, wparam: 2};
+      case K.leftUp: return {code: EVENTS.leftUp, wparam: 0};
+      case K.rightUp: return {code: EVENTS.rightUp, wparam: 0};
+      case K.mouseMoved: case K.leftDragged: case K.rightDragged: return {code: EVENTS.mouseMove, wparam: raw.buttons};
+      case K.keyDown: return {code: EVENTS.keyDown, wparam: raw.keyCode};
+      case K.wake: return {code: 0, wparam: 0};
+      case K.size: return {code: EVENTS.size, wparam: 0};
+      case K.resignKey: return {code: EVENTS.activate, wparam: 0};
+      case K.resignApp: return {code: EVENTS.activateApp, wparam: 0};
+      case K.close: return {code: EVENTS.destroy, wparam: 0};
+      default: return null;
+    }
+  }
+  const listeners = [], frames = [];
+  let installed = false, captured = null;
+  // phase 0 before HX Edit sees the event (each listener's onEnter with a `this` of its own; true: swallow it),
+  // phase 1 after (each onLeave with the same `this`). Nested events (a modal loop in a handler) nest their frames.
+  function dispatch(phase, raw) {
+    if (phase === 1) {
+      const frame = frames.pop();
+      if (frame) for (const [listener, context] of frame) {
+        if (listener.onLeave) try { listener.onLeave.call(context); } catch (error) { console.error('native.ui onLeave: ' + error.stack); }
+      }
+      return false;
+    }
+    const frame = [];
+    frames.push(frame);
+    const known = translate(raw);
+    if (!known) return false;
+    if (known.code === EVENTS.destroy && captured && raw.window && captured.equals(raw.window)) captured = null;
+    let swallowed = false;
+    for (const listener of listeners.slice()) {
+      const context = {};
+      frame.push([listener, context]);
+      if (!listener.onEnter) continue;
+      // (after a swallow the rest see the empty event, as on Windows, where it became WM_NULL)
+      const event = {code: swallowed ? 0 : known.code, window: raw.window, wparam: known.wparam, x: raw.x, y: raw.y,
+                     swallow() { swallowed = true; }};
+      try { listener.onEnter.call(context, event); } catch (error) { console.error('native.ui onEnter: ' + error.stack); }
+    }
+    return swallowed;
+  }
+  const info = window => (window && !window.isNull() ? host.windowInfo(window) : null);
+  // An HX Edit window: one of this app's, its content an XGView, no parent window (the J4 rule's "no owner": a pane,
+  // an alert or a menu is never taken for it), at least this big.
+  const editorWindow = (window, minimumWidth = 0, minimumHeight = 0) => {
+    const about = info(window);
+    return !!about && (about.flags & (I.xgView | I.parent | I.canBeMain)) === (I.xgView | I.canBeMain) &&
+      about.w >= minimumWidth && about.h >= minimumHeight;
+  };
+  return {
+    EVENTS, ESCAPE,
+    onEvent(handlers) {
+      listeners.push(handlers);
+      if (!installed) installed = host.setHandler(dispatch);
+      return {detach() { const at = listeners.indexOf(handlers); if (at >= 0) listeners.splice(at, 1); }};
+    },
+    isRoot: window => { const about = info(window); return !!about && !(about.flags & I.parent); },
+    isMainWindow: (window, minimumWidth) => editorWindow(window, minimumWidth),
+    editorRoot: (window, minimumWidth, minimumHeight) => editorWindow(window, minimumWidth, minimumHeight) ? window : null,
+    activeEditorWindow(minimumWidth, minimumHeight) {
+      const window = host.activeWindow();
+      return editorWindow(window, minimumWidth, minimumHeight) ? window : host.NULL;
+    },
+    activeWindow: () => host.activeWindow(),
+    // AppKit sends a press's drags and release to its window by itself: capture is the view's claim on the drag,
+    // kept here, so another claim fails while one holds, and a closed window gives it up.
+    hasCapture: window => !!captured && !!window && captured.equals(window),
+    takeCapture(window) {
+      if (captured && !captured.equals(window)) return false;
+      if (!info(window)) return false;
+      captured = window;
+      return true;
+    },
+    releaseCapture() { captured = null; },
+    showResizeCursor: () => host.resizeCursor(),
+    postClick: (window, x, y) => host.postClick(window, x, y),
+    wake: window => host.wake(window),
+    repaintWindow: window => host.repaint(window),
+    pixels(window, points) {
+      if (!info(window)) return null;
+      return points.map(([x, y]) => host.pixel(window, x, y));
+    },
+    cursorIn: window => (info(window) ? host.cursor(window) : null),
+    // A caption's width as HX Edit draws it (Roboto, 12 points: one to one with widget units), rounded up; null when
+    // Roboto is not there.
+    textWidth(text) {
+      const width = host.textWidth(MAC_UI_FONT.family, String(text), MAC_UI_FONT.size);
+      return width >= 0 ? Math.ceil(width - 1e-9) : null;
+    },
+    alert: (title, text) => { host.alert(title, text, false); },
+    confirm: (title, text) => host.alert(title, text, true) === true,
+  };
+}
+
+// The core over window_host_macos.m's calls in pane-host-macos.dylib (loaded with the hooks).
+function createNamViewMacUi(library = Process.getModuleByName('pane-host-macos.dylib')) {
+  const call = (name, result, args) => new NativeFunction(library.getExportByName(name), result, args);
+  const setHandler = call('hx_ui_set_handler', 'int', ['pointer']), windowInfo = call('hx_ui_window_info', 'int', ['pointer', 'pointer']);
+  const activeWindow = call('hx_ui_active_window', 'pointer', []), postClick = call('hx_ui_post_click', 'int', ['pointer', 'int', 'int']);
+  const wake = call('hx_ui_wake', 'int', ['pointer']), repaint = call('hx_ui_repaint', 'int', ['pointer']);
+  const pixel = call('hx_ui_pixel', 'int', ['pointer', 'int', 'int', 'pointer']), cursor = call('hx_ui_cursor', 'int', ['pointer', 'pointer']);
+  const resizeCursor = call('hx_ui_resize_cursor', 'void', []), textWidth = call('hx_ui_text_width', 'double', ['pointer', 'pointer', 'double']);
+  const alert = call('hx_ui_alert', 'int', ['pointer', 'pointer', 'int']);
+  const size = Memory.alloc(16), point = Memory.alloc(8), rgb = Memory.alloc(4), E = MAC_UI_EVENT;
+  let handler = null;                                   // (kept: the host calls it for as long as HX Edit runs)
+  const read = event => ({type: event.add(E.type).readS32(), clickCount: event.add(E.clickCount).readS32(),
+    keyCode: event.add(E.keyCode).readS32(), buttons: event.add(E.buttons).readS32(), x: event.add(E.x).readS32(),
+    y: event.add(E.y).readS32(), window: event.add(E.window).readPointer()});
+  return createNamViewMacUiCore({
+    NULL,
+    setHandler(dispatch) {
+      handler = new NativeCallback((phase, event) => (dispatch(phase, read(event)) ? 1 : 0), 'int', ['int', 'pointer']);
+      return setHandler(handler) === 1;
+    },
+    windowInfo(window) {
+      const flags = windowInfo(window, size);
+      return flags ? {flags, w: size.readDouble(), h: size.add(8).readDouble()} : null;
+    },
+    activeWindow: () => activeWindow(),
+    postClick: (window, x, y) => postClick(window, x, y) === 1,
+    wake: window => wake(window) === 1,
+    repaint: window => repaint(window) === 1,
+    pixel: (window, x, y) => (pixel(window, x, y, rgb) ? [rgb.readU8(), rgb.add(1).readU8(), rgb.add(2).readU8()] : null),
+    cursor: window => (cursor(window, point) ? {x: point.readS32(), y: point.add(4).readS32()} : null),
+    resizeCursor: () => resizeCursor(),
+    textWidth: (family, text, points) => textWidth(Memory.allocUtf8String(family), Memory.allocUtf8String(text), points),
+    alert: (title, text, question) => alert(Memory.allocUtf8String(title), Memory.allocUtf8String(text), question ? 1 : 0) === 1,
+  });
+}
+
 function createNamViewNativeMac(symbols = macSymbols) {
   const { at } = symbols;
   const fn = {};
@@ -758,9 +971,12 @@ function createNamViewNativeMac(symbols = macSymbols) {
     },
   });
   const missing = new Set();
+  let ui = null;
   return {
     platform: 'macos',
-    complete: false,               // native.ui comes in slice 5c-2
+    complete: true,                // every role, operation and native.ui (5c)
+    // The window system, made when the view first asks (it needs pane-host-macos.dylib, loaded with the hooks).
+    get ui() { return ui || (ui = createNamViewMacUi()); },
     fn,
     layout,
     missing,

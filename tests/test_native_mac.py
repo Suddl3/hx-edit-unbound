@@ -19,7 +19,7 @@ def symbols():
     table = {}
     for line in FIXTURE.read_text(encoding='utf-8').splitlines():
         if line and not line.startswith('#'):
-            offset, name = line.split()
+            offset, name = line.split(None, 1)                        # (Objective-C names have spaces)
             table[name] = int(offset, 16)
     return table
 

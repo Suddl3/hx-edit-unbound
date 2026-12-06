@@ -126,8 +126,8 @@ def package(source, checkout, release_version):
             shutil.copytree(ROOT / name, resources / name)
         browser = resources / 'pane-host-macos.dylib'
         run('/usr/bin/clang', '-arch', 'arm64', '-mmacosx-version-min=11.0', '-fobjc-arc',
-            '-framework', 'Cocoa', '-framework', 'WebKit', '-dynamiclib',
-            ROOT / 'pane_host_macos.m', '-o', browser)
+            '-framework', 'Cocoa', '-framework', 'WebKit', '-framework', 'QuartzCore', '-dynamiclib',
+            ROOT / 'pane_host_macos.m', ROOT / 'window_host_macos.m', '-o', browser)
         run('/usr/bin/codesign', '--force', '--sign', '-', browser)
         plist = {}
         if source:
