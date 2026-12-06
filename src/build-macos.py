@@ -124,10 +124,10 @@ def package(source, checkout, release_version):
             shutil.copyfile(ROOT / name, resources / name)
         for name in DATA_FOLDERS:
             shutil.copytree(ROOT / name, resources / name)
-        browser = resources / 'tone-browser-macos.dylib'
+        browser = resources / 'pane-host-macos.dylib'
         run('/usr/bin/clang', '-arch', 'arm64', '-mmacosx-version-min=11.0', '-fobjc-arc',
             '-framework', 'Cocoa', '-framework', 'WebKit', '-dynamiclib',
-            ROOT / 'tone_browser_macos.m', '-o', browser)
+            ROOT / 'pane_host_macos.m', '-o', browser)
         run('/usr/bin/codesign', '--force', '--sign', '-', browser)
         plist = {}
         if source:

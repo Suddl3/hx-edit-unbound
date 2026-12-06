@@ -1,0 +1,479 @@
+// Panes over HX Edit's window on macOS: WKWebViews inside HX Edit's own process, loaded with the hooks
+// (DYLD_INSERT_LIBRARIES). The Windows build runs each pane as its own WebView2 process placed over HX Edit's window
+// (focus_view.cs, tone_browser.cs); here one library hosts every kind:
+//   tone  TONE3000's catalog and the import card (what tone_browser_macos.m was);
+//   page  one local page (the library page, the Workbench) served from local folders, with the same contract as
+//         focus_view.cs: only that page, no other address, new window, download or external program; messages from
+//         the page are JSON {name, value} up to 4096 bytes; messages to it wait until it has loaded.
+// One pane of each kind at a time: opening a kind again closes its last pane, never another kind's.
+// Commands and events are JSON. Every call runs on the main thread (hx_nam_dispatch).
+#import <Cocoa/Cocoa.h>
+#import <WebKit/WebKit.h>
+
+typedef void (*PaneMessage)(const char *);
+
+void hx_nam_dispatch(void (*run)(void)) {
+    dispatch_async(dispatch_get_main_queue(), ^{ run(); });
+}
+
+// HX Edit's main window: the window a pane opens over.
+NSInteger hx_pane_window(void) {
+    NSWindow *window = NSApp.keyWindow ?: NSApp.mainWindow;
+    if (window.canBecomeMainWindow) return window.windowNumber;
+    for (NSWindow *candidate in NSApp.orderedWindows) {
+        if (candidate.isVisible && candidate.canBecomeMainWindow) return candidate.windowNumber;
+    }
+    return 0;
+}
+
+NSInteger hx_tone_window(void) { return hx_pane_window(); }
+
+static NSString *JSONText(id value) {
+    if (!value || ![NSJSONSerialization isValidJSONObject:@[value]]) return nil;
+    NSData *data = [NSJSONSerialization dataWithJSONObject:@[value] options:0 error:nil];
+    NSString *text = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+    return text.length >= 2 ? [text substringWithRange:NSMakeRange(1, text.length - 2)] : nil;   // (fragments too)
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// What every pane does: sit in HX Edit's content view at the bounds the hooks give (HX Edit's top-left coordinates),
+// above HX Edit's own panels, and report to the hooks under its session.
+
+@interface HXPane : NSObject
+@property (weak) NSView *host;
+@property NSView *view;
+@property NSNumber *session;
+@property NSString *kind;
+@property NSDictionary *bounds;
+@property (assign) PaneMessage message;
+- (BOOL)build:(NSDictionary *)command;
+- (void)arrange:(NSSize)size;
+- (void)receive:(NSDictionary *)command;
+- (void)stop;
+@end
+
+@implementation HXPane
+
+- (void)emitEvent:(NSDictionary *)event {
+    NSMutableDictionary *full = event.mutableCopy;
+    full[@"session"] = self.session;
+    NSString *json = JSONText(full);
+    if (json && self.message) self.message(json.UTF8String);
+}
+
+- (void)emit:(NSString *)kind value:(NSString *)value {
+    [self emitEvent:@{@"type": kind, @"value": value ?: @""}];
+}
+
+- (BOOL)open:(NSWindow *)window command:(NSDictionary *)command {
+    self.host = window.contentView;
+    if (!self.host) return NO;
+    self.view = [[NSView alloc] initWithFrame:NSZeroRect];
+    self.view.hidden = YES;
+    [self.host addSubview:self.view positioned:NSWindowAbove relativeTo:nil];
+    if (![self build:command]) { [self.view removeFromSuperview]; return NO; }
+    self.bounds = command[@"bounds"];
+    [self layout];
+    return YES;
+}
+
+- (BOOL)build:(NSDictionary *)command { return YES; }
+- (void)arrange:(NSSize)size {}
+- (void)stop {}
+
+- (void)close {
+    [self stop];
+    [self.view removeFromSuperview];
+}
+
+// HX Edit draws its panels as layers it adds straight to its content view's layer, after ours: a panel it builds
+// later (the NAM block's, once Select Tone inserts the block) covered the TONE3000 pane, which went on running unseen
+// with the audition on User IR 128 (Floor test 2026-12-06). Sibling layers stack by zPosition before their order.
+- (void)raise {
+    self.view.wantsLayer = YES;
+    self.view.layer.zPosition = 1000;
+}
+
+- (void)layout {
+    [self raise];
+    CGFloat x = [self.bounds[@"x"] doubleValue], y = [self.bounds[@"y"] doubleValue];
+    CGFloat w = [self.bounds[@"w"] doubleValue], h = [self.bounds[@"h"] doubleValue];
+    self.view.hidden = ![self.bounds[@"visible"] boolValue] || w < 60 || h < 60;
+    if (self.view.hidden) return;
+    CGFloat bottom = self.host.isFlipped ? y : NSHeight(self.host.bounds) - y - h;
+    self.view.frame = NSMakeRect(x, bottom, w, h);
+    [self arrange:NSMakeSize(w, h)];
+}
+
+// Commands every kind takes; the rest are the kind's own.
+- (void)command:(NSDictionary *)command {
+    NSString *type = command[@"type"];
+    if ([type isEqual:@"focus"]) {
+        // The pane's button clicked while it is open: bring it back over HX Edit's panels.
+        [self layout];
+    } else if ([type isEqual:@"bounds"]) {
+        self.bounds = command;
+        [self layout];
+    } else {
+        [self receive:command];
+    }
+}
+
+- (void)receive:(NSDictionary *)command {}
+
+@end
+
+// ---------------------------------------------------------------------------------------------------------------
+// TONE3000: the catalog (tone3000.com only, and the sign-in callback on 127.0.0.1) above the import card.
+
+static BOOL IsToneURL(NSURL *url) {
+    return [url.scheme isEqual:@"https"] && !url.user && !url.password &&
+        (!url.port || url.port.integerValue == 443) &&
+        ([url.host isEqual:@"www.tone3000.com"] || [url.host isEqual:@"tone3000.com"]);
+}
+
+@interface HXTonePane : HXPane <WKNavigationDelegate, WKScriptMessageHandler>
+@property WKWebView *catalog;
+@property WKWebView *card;
+@property NSURL *callback;
+@property NSURL *catalogPage;
+@property NSMutableDictionary *status;
+@property BOOL hasTone;
+@property BOOL retry;
+@end
+
+@implementation HXTonePane
+
+- (BOOL)build:(NSDictionary *)command {
+    self.status = [NSMutableDictionary dictionary];
+    WKWebViewConfiguration *catalog = [[WKWebViewConfiguration alloc] init];
+    self.catalog = [[WKWebView alloc] initWithFrame:NSZeroRect configuration:catalog];
+    self.catalog.navigationDelegate = self;
+    [self.view addSubview:self.catalog];
+
+    WKWebViewConfiguration *card = [[WKWebViewConfiguration alloc] init];
+    card.websiteDataStore = WKWebsiteDataStore.nonPersistentDataStore;
+    [card.userContentController addScriptMessageHandler:self name:@"hxToneCard"];
+    self.card = [[WKWebView alloc] initWithFrame:NSZeroRect configuration:card];
+    self.card.navigationDelegate = self;
+    [self.view addSubview:self.card];
+    return YES;
+}
+
+- (void)stop {
+    [self.card.configuration.userContentController removeScriptMessageHandlerForName:@"hxToneCard"];
+    [self.catalog stopLoading];
+    [self.card stopLoading];
+}
+
+- (void)arrange:(NSSize)size {
+    CGFloat cardHeight = MIN(size.height, self.hasTone ? MIN(150, MAX(130, size.height - 100)) : 48);
+    self.card.frame = NSMakeRect(0, 0, size.width, cardHeight);
+    self.catalog.frame = NSMakeRect(0, cardHeight, size.width, size.height - cardHeight);
+}
+
+- (void)updateCard {
+    self.status[@"viewing_source"] = @(self.catalogPage != nil);
+    self.status[@"can_retry"] = @(self.retry);
+    NSString *json = JSONText(self.status);
+    if (json) [self.card evaluateJavaScript:[NSString stringWithFormat:@"window.hxToneStatus?.(%@)", json] completionHandler:nil];
+}
+
+- (void)receive:(NSDictionary *)command {
+    NSString *type = command[@"type"];
+    if ([type isEqual:@"navigate"]) {
+        NSURL *url = [NSURL URLWithString:command[@"url"]];
+        if (!IsToneURL(url)) return;
+        self.retry = NO;
+        self.catalogPage = nil;
+        self.callback = [NSURL URLWithString:command[@"callback"]];
+        [self.catalog loadRequest:[NSURLRequest requestWithURL:url]];
+        [self updateCard];
+    } else if ([type isEqual:@"card"]) {
+        self.hasTone = [command[@"has_tone"] boolValue];
+        [self layout];
+        [self.card loadHTMLString:command[@"html"] baseURL:nil];
+    } else if ([type isEqual:@"source"]) {
+        NSURL *url = [NSURL URLWithString:command[@"url"]];
+        if (self.catalogPage || !IsToneURL(url) || !IsToneURL(self.catalog.URL)) return;
+        self.catalogPage = self.catalog.URL;
+        [self.catalog loadRequest:[NSURLRequest requestWithURL:url]];
+        [self updateCard];
+    } else if ([type isEqual:@"status"]) {
+        self.status = command.mutableCopy;
+        [self updateCard];
+    } else if ([type isEqual:@"browseError"]) {
+        self.status[@"text"] = command[@"text"];
+        self.retry = YES;
+        [self updateCard];
+    }
+}
+
+- (void)userContentController:(WKUserContentController *)controller didReceiveScriptMessage:(WKScriptMessage *)event {
+    if (event.webView != self.card || !event.frameInfo.mainFrame ||
+        ![event.body isKindOfClass:NSString.class]) return;
+    NSString *action = event.body;
+    if ([action isEqual:@"back"] && self.catalogPage) {
+        NSURL *page = self.catalogPage;
+        self.catalogPage = nil;
+        [self.catalog loadRequest:[NSURLRequest requestWithURL:page]];
+        [self updateCard];
+    } else if (![action isEqual:@"back"]) {
+        [self emit:@"action" value:action];
+    }
+}
+
+- (void)webView:(WKWebView *)webView decidePolicyForNavigationAction:(WKNavigationAction *)action
+    decisionHandler:(void (^)(WKNavigationActionPolicy))decide {
+    NSURL *url = action.request.URL;
+    if (webView == self.card) {
+        decide([url.absoluteString isEqual:@"about:blank"] ? WKNavigationActionPolicyAllow : WKNavigationActionPolicyCancel);
+        return;
+    }
+    BOOL callback = !self.catalogPage && [url.scheme isEqual:@"http"] && !url.user && !url.password &&
+        [url.host isEqual:@"127.0.0.1"] && [url.port isEqual:self.callback.port] &&
+        [url.path isEqual:self.callback.path];
+    if (!IsToneURL(url) && !callback) {
+        decide(WKNavigationActionPolicyCancel);
+    } else if (!action.targetFrame) {
+        decide(WKNavigationActionPolicyCancel);
+        [webView loadRequest:action.request];
+    } else {
+        decide(WKNavigationActionPolicyAllow);
+    }
+}
+
+- (void)webView:(WKWebView *)webView didFinishNavigation:(WKNavigation *)navigation {
+    if (webView == self.card) [self updateCard];
+}
+
+- (void)webViewWebContentProcessDidTerminate:(WKWebView *)webView {
+    [self emit:@"error" value:@"WebKit closed the TONE3000 panel. Reopen it to try again."];
+}
+
+@end
+
+// ---------------------------------------------------------------------------------------------------------------
+// A local page. "open" gives {page: "hxpane://<host>/<file>", hosts: {<host>: <folder>}}: each host name serves one
+// folder (WebView2's virtual hosts on Windows), nothing outside it. The page talks to the hooks through
+// window.chrome.webview as on Windows (postMessage, addEventListener('message')), so one page serves both.
+
+static NSString *const PaneScheme = @"hxpane";
+static const NSUInteger PageMessageLimit = 4096, PageWaitingLimit = 64;
+
+static NSString *const PageBridge =
+    @"(() => {\n"
+     "  const handler = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.hxPane;\n"
+     "  if (!handler) return;\n"
+     "  const listeners = [];\n"
+     "  window.chrome = window.chrome || {};\n"
+     "  window.chrome.webview = {\n"
+     "    postMessage: message => handler.postMessage(typeof message === 'string' ? message : JSON.stringify(message)),\n"
+     "    addEventListener: (type, listener) => { if (type === 'message' && typeof listener === 'function') listeners.push(listener); },\n"
+     "    removeEventListener: (type, listener) => { const at = listeners.indexOf(listener); if (at >= 0) listeners.splice(at, 1); },\n"
+     "  };\n"
+     "  Object.defineProperty(window, '__hxPaneDeliver', {value: data => {\n"
+     "    for (const listener of listeners.slice()) { try { listener({data}); } catch (error) { console.error(error); } }\n"
+     "  }});\n"
+     "})();\n";
+
+static NSString *ContentType(NSString *extension) {
+    NSDictionary *types = @{@"html": @"text/html", @"htm": @"text/html", @"js": @"text/javascript",
+        @"css": @"text/css", @"json": @"application/json", @"svg": @"image/svg+xml", @"png": @"image/png",
+        @"jpg": @"image/jpeg", @"jpeg": @"image/jpeg", @"gif": @"image/gif", @"webp": @"image/webp",
+        @"ico": @"image/x-icon", @"woff": @"font/woff", @"woff2": @"font/woff2", @"ttf": @"font/ttf",
+        @"otf": @"font/otf", @"wav": @"audio/wav", @"mp3": @"audio/mpeg"};
+    return types[extension.lowercaseString] ?: @"application/octet-stream";
+}
+
+@interface HXPagePane : HXPane <WKNavigationDelegate, WKScriptMessageHandler, WKURLSchemeHandler>
+@property WKWebView *web;
+@property NSURL *page;
+@property NSDictionary<NSString *, NSString *> *folders;
+@property NSMutableArray<NSString *> *waiting;
+@property BOOL loaded;
+@end
+
+@implementation HXPagePane
+
+- (BOOL)build:(NSDictionary *)command {
+    NSURL *page = [NSURL URLWithString:command[@"page"]];
+    NSDictionary *hosts = command[@"hosts"];
+    if (![page.scheme isEqual:PaneScheme] || ![hosts isKindOfClass:NSDictionary.class]) return NO;
+    NSMutableDictionary *folders = [NSMutableDictionary dictionary];
+    for (NSString *name in hosts) {
+        NSString *folder = hosts[name];
+        BOOL directory = NO;
+        if (![name isKindOfClass:NSString.class] || ![folder isKindOfClass:NSString.class] ||
+            ![NSFileManager.defaultManager fileExistsAtPath:folder isDirectory:&directory] || !directory) return NO;
+        folders[name.lowercaseString] = folder.stringByResolvingSymlinksInPath.stringByStandardizingPath;
+    }
+    if (!folders[page.host.lowercaseString]) return NO;
+    self.page = page;
+    self.folders = folders;
+    self.waiting = [NSMutableArray array];
+
+    WKWebViewConfiguration *configuration = [[WKWebViewConfiguration alloc] init];
+    [configuration setURLSchemeHandler:self forURLScheme:PaneScheme];
+    WKUserScript *bridge = [[WKUserScript alloc] initWithSource:PageBridge
+        injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES];
+    [configuration.userContentController addUserScript:bridge];
+    [configuration.userContentController addScriptMessageHandler:self name:@"hxPane"];
+    self.view.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
+    self.web = [[WKWebView alloc] initWithFrame:NSZeroRect configuration:configuration];
+    self.web.navigationDelegate = self;
+    self.web.allowsMagnification = NO;
+    [self.view addSubview:self.web];
+    [self.web loadRequest:[NSURLRequest requestWithURL:page]];
+    return YES;
+}
+
+- (void)stop {
+    [self.web.configuration.userContentController removeScriptMessageHandlerForName:@"hxPane"];
+    [self.web stopLoading];
+}
+
+- (void)arrange:(NSSize)size {
+    self.web.frame = NSMakeRect(0, 0, size.width, size.height);
+}
+
+- (void)deliver:(NSString *)json {
+    [self.web evaluateJavaScript:[NSString stringWithFormat:@"window.__hxPaneDeliver?.(%@)", json] completionHandler:nil];
+}
+
+- (void)receive:(NSDictionary *)command {
+    if (![command[@"type"] isEqual:@"post"]) return;
+    NSString *json = JSONText(command[@"message"]);
+    if (!json) return;
+    if (!self.loaded) { if (self.waiting.count < PageWaitingLimit) [self.waiting addObject:json]; return; }
+    [self deliver:json];
+}
+
+- (BOOL)isPage:(NSURL *)url {
+    return [url.scheme isEqual:PaneScheme] && [url.host.lowercaseString isEqual:self.page.host.lowercaseString] &&
+        [url.path isEqual:self.page.path] && !url.user && !url.password && !url.port;
+}
+
+// Only the page itself is ever a document here (its fragment may change); never a new window or a download.
+- (void)webView:(WKWebView *)webView decidePolicyForNavigationAction:(WKNavigationAction *)action
+    decisionHandler:(void (^)(WKNavigationActionPolicy))decide {
+    BOOL page = action.targetFrame.isMainFrame && [self isPage:action.request.URL];
+    decide(page ? WKNavigationActionPolicyAllow : WKNavigationActionPolicyCancel);
+}
+
+- (void)webView:(WKWebView *)webView decidePolicyForNavigationResponse:(WKNavigationResponse *)response
+    decisionHandler:(void (^)(WKNavigationResponsePolicy))decide {
+    decide(response.canShowMIMEType ? WKNavigationResponsePolicyAllow : WKNavigationResponsePolicyCancel);
+}
+
+- (void)webView:(WKWebView *)webView didFinishNavigation:(WKNavigation *)navigation {
+    self.loaded = YES;
+    for (NSString *json in self.waiting) [self deliver:json];
+    [self.waiting removeAllObjects];
+    [self emitEvent:@{@"type": @"ready"}];
+}
+
+- (void)webView:(WKWebView *)webView didStartProvisionalNavigation:(WKNavigation *)navigation {
+    self.loaded = NO;            // (a reload: messages wait for the page again)
+}
+
+- (void)webViewWebContentProcessDidTerminate:(WKWebView *)webView {
+    self.loaded = NO;
+    [self emit:@"error" value:@"WebKit closed the page. Reopen it to try again."];
+}
+
+- (void)userContentController:(WKUserContentController *)controller didReceiveScriptMessage:(WKScriptMessage *)event {
+    WKSecurityOrigin *origin = event.frameInfo.securityOrigin;
+    if (event.webView != self.web || !event.frameInfo.mainFrame || ![origin.protocol isEqual:PaneScheme] ||
+        ![origin.host.lowercaseString isEqual:self.page.host.lowercaseString] ||
+        ![event.body isKindOfClass:NSString.class]) return;
+    NSString *text = event.body;
+    NSData *data = [text dataUsingEncoding:NSUTF8StringEncoding];
+    if (!data.length || data.length > PageMessageLimit) return;
+    NSDictionary *message = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+    if (![message isKindOfClass:NSDictionary.class] || ![message[@"name"] isKindOfClass:NSString.class]) return;
+    [self emitEvent:@{@"type": @"action", @"name": message[@"name"], @"value": message[@"value"] ?: NSNull.null}];
+}
+
+// The page's files: hxpane://<host>/<path> -> <folder>/<path>, never outside the folder.
+- (NSString *)fileFor:(NSURL *)url {
+    NSString *folder = self.folders[url.host.lowercaseString];
+    NSString *path = url.path.stringByRemovingPercentEncoding;
+    if (!folder || !path.length || url.user || url.password || url.port) return nil;
+    NSString *file = [folder stringByAppendingPathComponent:path].stringByResolvingSymlinksInPath.stringByStandardizingPath;
+    return [file hasPrefix:[folder stringByAppendingString:@"/"]] ? file : nil;
+}
+
+- (void)webView:(WKWebView *)webView startURLSchemeTask:(id<WKURLSchemeTask>)task {
+    NSURL *url = task.request.URL;
+    NSString *file = [self fileFor:url];
+    NSData *data = file ? [NSData dataWithContentsOfFile:file options:NSDataReadingMappedIfSafe error:nil] : nil;
+    if (!data) {
+        [task didFailWithError:[NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorFileDoesNotExist userInfo:nil]];
+        return;
+    }
+    NSHTTPURLResponse *response = [[NSHTTPURLResponse alloc] initWithURL:url statusCode:200 HTTPVersion:@"HTTP/1.1"
+        headerFields:@{@"Content-Type": ContentType(file.pathExtension), @"Content-Length": @(data.length).stringValue,
+                       @"Cache-Control": @"no-store"}];
+    [task didReceiveResponse:response];
+    [task didReceiveData:data];
+    [task didFinish];
+}
+
+- (void)webView:(WKWebView *)webView stopURLSchemeTask:(id<WKURLSchemeTask>)task {}
+
+@end
+
+// ---------------------------------------------------------------------------------------------------------------
+
+static NSMutableDictionary<NSString *, HXPane *> *panes;
+
+static HXPane *NewPane(NSString *kind) {
+    if ([kind isEqual:@"tone"]) return [[HXTonePane alloc] init];
+    if ([kind isEqual:@"page"]) return [[HXPagePane alloc] init];
+    return nil;
+}
+
+static void PaneCommand(const char *json, PaneMessage message, NSString *defaultKind) {
+    @autoreleasepool {
+        if (!json) return;
+        if (!panes) panes = [NSMutableDictionary dictionary];
+        NSData *data = [NSData dataWithBytes:json length:strlen(json)];
+        NSDictionary *command = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+        if (![command isKindOfClass:NSDictionary.class]) return;
+        NSString *type = command[@"type"];
+        NSNumber *session = command[@"session"];
+        NSString *kind = [command[@"pane"] isKindOfClass:NSString.class] ? command[@"pane"] : defaultKind;
+        if (!kind) return;
+        HXPane *current = panes[kind];
+        if ([type isEqual:@"open"]) {
+            [current close];
+            [panes removeObjectForKey:kind];
+            HXPane *pane = NewPane(kind);
+            if (!pane) return;
+            pane.session = session;
+            pane.kind = kind;
+            pane.message = message;
+            NSWindow *window = [NSApp windowWithWindowNumber:[command[@"window"] integerValue]];
+            if ([pane open:window command:command]) {
+                panes[kind] = pane;
+                if ([kind isEqual:@"tone"]) [pane emit:@"ready" value:nil];   // (a page says so once it has loaded)
+            } else {
+                [pane emit:@"error" value:window ? @"The pane could not be set up." : @"The HX Edit window is unavailable."];
+            }
+        } else if ([current.session isEqual:session]) {
+            if ([type isEqual:@"close"]) {
+                [current close];
+                [panes removeObjectForKey:kind];
+            } else {
+                [current command:command];
+            }
+        }
+    }
+}
+
+// {"pane": "tone" | "page", "type": ..., "session": ...}
+void hx_pane(const char *json, PaneMessage message) { PaneCommand(json, message, nil); }
+
+// TONE3000's commands as tone_macos.js sends them (no "pane": a tone pane).
+void hx_tone_browser(const char *json, PaneMessage message) { PaneCommand(json, message, @"tone"); }

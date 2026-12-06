@@ -107,7 +107,7 @@ def run_editor(editor, workspace, profiles, scan_failed):
     }}), encoding='utf-8')
     manager = frida.get_device_manager()
     endpoint = f'{address}:{port}'
-    browser = ROOT / 'tone-browser-macos.dylib'
+    browser = ROOT / 'pane-host-macos.dylib'
     process = subprocess.Popen([str(editor)], cwd=editor.parent,
                                env={**os.environ, 'DYLD_INSERT_LIBRARIES': f'{browser}:{gadget}'})
     device = None

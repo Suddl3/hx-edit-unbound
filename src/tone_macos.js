@@ -4,7 +4,7 @@
 function installToneMac(nam) {
   const { at } = macSymbols;
   const method = (offset, result, args = []) => new NativeFunction(at(offset), result, ['pointer', ...args]);
-  const library = Process.getModuleByName('tone-browser-macos.dylib');
+  const library = Process.getModuleByName('pane-host-macos.dylib');
   const dispatch = new NativeFunction(library.getExportByName('hx_nam_dispatch'), 'void', ['pointer']);
   const windowNumber = new NativeFunction(library.getExportByName('hx_tone_window'), 'long', []);
   const browser = new NativeFunction(library.getExportByName('hx_tone_browser'), 'void', ['pointer', 'pointer']);

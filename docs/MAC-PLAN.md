@@ -173,6 +173,24 @@ platform. 4. `pane_host_macos.m`. 5. Mac adapter: Captures tab, slot read-back, 
   with no pile-up and no read while the view is down). The discovery and observer replays load `native_win.js`.
 - Checked: suite 1,147 passed, 49 skipped.
 
+**Slice 4, 2026-12-06: done, offline (run in a throwaway app, not yet in HX Edit).**
+- `tone_browser_macos.m` is now `pane_host_macos.m` (built as `pane-host-macos.dylib`): one `HXPane` base for what
+  every pane needs (HX Edit's content view, its top-left bounds, `zPosition` 1000 above HX Edit's panel layers: fix 3
+  kept, events under the pane's session) and two kinds on it. `tone`: TONE3000 as before (same commands, events and
+  entry points `hx_tone_browser`, `hx_tone_window`, `hx_nam_dispatch`). `page`: one local page through `hx_pane`
+  with the contract of `focus_view.cs`: `hxpane://<host>/<file>` served from the folder each host name maps to
+  (WebView2's virtual hosts), nothing outside it (`..` and symlinks refused); only that page as a document, no new
+  window, download or other address; messages from the page JSON `{name, value}` up to 4096 bytes; messages to it
+  wait (64 at most) until it has loaded; `window.chrome.webview` provided, so the Windows pages run unchanged.
+- One pane per kind: opening TONE3000 never closes the library page, and the reverse.
+- Checked: `tests/test_pane_host_macos.py` builds the real dylib and a probe app (`tests/pane_host_probe.m`), opens
+  both kinds over an offscreen window that is never shown and drives a test page: messages both ways (queued before
+  load, live after), the 4096-byte limit, refused traversal and symlink, navigation away cancelled, other sessions
+  ignored, both layers at 1000, closing one kind leaves the other. The Mac build ships `pane-host-macos.dylib`.
+  Suite 1,156 passed, 49 skipped.
+- For slice 6: pages that build picture URLs (`focus_view.py` HOSTS, `https://<name>.focus.example/`) must use
+  `hxpane://<name>/` on macOS. The `shown` event of `focus_view.cs` (first time visible) is not in the page pane yet.
+
 ### 2. TONE3000 to today's level (2–4 days, 1 session)
 - Port `tone_view.js` (5,400 lines on Windows, 356 on Mac): the tray, previews on any NAM block, borrowing User IR 128
   and giving it back, recovery after a crash mid-preview.

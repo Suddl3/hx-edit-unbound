@@ -88,7 +88,7 @@ class MacTonePaneTests(unittest.TestCase):
     # its content view after the pane's) covered the TONE3000 pane. The pane ran on unseen, the audition stayed on User
     # IR 128, and TONE3000 clicks were ignored while that session lived.
     def test_the_pane_stays_above_hx_edits_panel_layers(self):
-        host = (SRC / 'tone_browser_macos.m').read_text(encoding='utf-8')
+        host = (SRC / 'pane_host_macos.m').read_text(encoding='utf-8')
         self.assertIn('self.view.layer.zPosition = 1000;', host)
         layout = host[host.index('- (void)layout {'):]
         self.assertIn('[self raise];', layout[:layout.index('}')])
@@ -97,7 +97,7 @@ class MacTonePaneTests(unittest.TestCase):
         script = (SRC / 'tone_macos.js').read_text(encoding='utf-8')
         self.assertNotIn('if (active) return;', script)
         self.assertIn("if (active) return send({type: 'toneFocus', session: active.id, page: ''});", script)
-        host = (SRC / 'tone_browser_macos.m').read_text(encoding='utf-8')
+        host = (SRC / 'pane_host_macos.m').read_text(encoding='utf-8')
         focus = host[host.index('[type isEqual:@"focus"]'):]
         self.assertIn('[self layout];', focus[:focus.index('} else if')])
 
