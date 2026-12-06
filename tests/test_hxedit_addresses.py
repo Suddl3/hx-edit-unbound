@@ -5,6 +5,7 @@ with or without HX Edit on the PC); the map and the scripts' own byte guards hol
 (skipped when it is not installed; HX_EDIT_EXE names another copy); and the checker itself refuses wrong entries,
 on a small executable built in the test, so that part runs everywhere. HX Edit is only read, never started.
 """
+import os
 import struct
 
 import pytest
@@ -20,7 +21,13 @@ CODE_USES = {'hook', 'replace', 'call', 'return-check', 'class-check', 'ref', 'g
 
 @pytest.fixture(scope='module')
 def executable():
-    return M.Executable(EXE)
+    """The HX Edit to check. One found where the installer puts it but not the build the map was made for (another
+    version, or the 64-bit one) skips these tests: the map is for that one build. HX_EDIT_EXE checks any copy anyway."""
+    found = M.Executable(EXE)
+    if not os.environ.get('HX_EDIT_EXE') and found.sha256() != MAPPING['target']['sha256']:
+        pytest.skip(f"{EXE} is not {MAPPING['target']['name']} (SHA-256 differs), the HX Edit the map was made for; "
+                    'HX_EDIT_EXE names a copy to check anyway')
+    return found
 
 
 def lines(problems):
