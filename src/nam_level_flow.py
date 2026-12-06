@@ -520,15 +520,6 @@ class LevelFlow:
                     if isinstance(value, dict) and isinstance(value.get('value'), (int, float)):
                         self.command('levelPut', dsp=tie['dsp'], key=key, snapshot=snapshot, value=value, **mine)
 
-    def _mark(self, phase, ident):
-        """HX Edit's undo position before the player's own preset is measured (begin) and after it is back as it was,
-        its snapshot too (end): the scan's own undo steps (about 18, each write of the measuring) then leave no unsaved
-        dot in the Workbench, and its Undo steps over them as one (tone_view levelMark). Never stops a scan."""
-        try:
-            self.command('levelMark', phase=phase, preset=ident)
-        except Exception:
-            pass
-
     def _keep(self, state, ties=()):
         """HX Edit's measuring record (a levelBegin / levelPrepare reply's 'saved') on disk, for putting the
         routing back if this is cut short."""
@@ -599,7 +590,6 @@ class LevelFlow:
         self._update(skipped={}, fraction=0.0)
         self._update(rows=[])
         meter = self.meter_factory(signal)
-        back = None                      # the player's own preset, measured and put back as it was (levelMark)
         try:
             for number in numbers:
                 if self.cancelled.is_set():
@@ -608,8 +598,6 @@ class LevelFlow:
                 own = number == here
                 every = [s['number'] for s in state.get('snapshots') or []]
                 ident = identity(state['preset'])
-                if own:
-                    self._mark('begin', ident)
                 # What measuring will change, kept (in HX Edit and on disk) before anything is changed.
                 # HX Edit refuses here, before the test signal is routed, a preset Level cannot measure
                 # silently (a lane B with an output of its own).
@@ -704,13 +692,9 @@ class LevelFlow:
                     self._end(own, ties, ident, failure)
                     raise
                 self._end(own, ties, ident)
-                if own:
-                    back = ident
         finally:
             meter.close()
             self._home(start)
-        if back:
-            self._mark('end', back)
         measured = sum(1 for row in rows if row['lufs'] is not None)
         presets = len({row['preset'] for row in rows})
         if self.cancelled.is_set():

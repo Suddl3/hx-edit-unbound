@@ -100,9 +100,8 @@ function focusPreviewChain(list, at, size, undoing, canRedo) {
   while (chain < 16) {
     const index = list.findIndex((s, k) => !used.has(k) && s && (undoing ? s.to === here : s.from === here));
     if (index < 0) break;
-    // (a Levels scan's own steps, level: about 18 on a one-path preset, all of the ring but one at most)
     const s = list[index], steps = (s.to - s.from + size) % size;
-    if (steps < 1 || steps > (s.level ? size - 1 : 8)) break;
+    if (steps < 1 || steps > 8) break;
     used.add(index); count += steps; chain++; here = undoing ? s.from : s.to;
     if (s.tainted) { tainted = true; break; }
   }
@@ -1153,8 +1152,6 @@ function installFocusView(options, parts) {
       // (the last preview that ended with its block back on its own capture: the undo positions before it and after
       // its step back, so the Workbench's unsaved mark does not count the preview's own two steps; tone_view)
       try { state.previewEnded = toneView.previewEnded ? toneView.previewEnded() : null; } catch (_) { state.previewEnded = null; }
-      // (a Levels scan of this preset that put everything back: its own undo steps, the same way; tone_view levelMark)
-      try { state.levelEnded = toneView.levelEnded ? toneView.levelEnded() : null; } catch (_) { state.levelEnded = null; }
       // (a preview on a block now: the Workbench's Save ends it first; tone_view previewing)
       try { state.previewing = toneView.previewing ? toneView.previewing() : null; } catch (_) { state.previewing = null; }
 
