@@ -262,7 +262,7 @@ globalThis.NativeFunction = function (target) {
     if (name === S.getItem) return new P(0x50000 + args[1]);
     if (name === S.importIRs && !globalThis.insideImport) {        // (outside its replacement: the gate)
       globalThis.insideImport = true;
-      try { replaced.get(S.importIRs)(...args); } finally { globalThis.insideImport = false; }
+      try { replaced.get(S.importIRs).call({returnAddress: new P(0x77)}, ...args); } finally { globalThis.insideImport = false; }
     }
     return new P(0);
   };
@@ -306,7 +306,7 @@ result.flags = [api.convertsInBatch];
         out = self.run_mac(r'''
 const {batch, data} = batchOf(['/a/amp.nam', '/a/cab.wav']);
 api.onImportBatch((controller, b, first, run) => run(first + 2, ['/t/amp.wav', '/a/cab.wav']));
-globalThis.insideImport = true; replaced.get(S.importIRs)(new P(0x900), batch, 4); globalThis.insideImport = false;
+globalThis.insideImport = true; replaced.get(S.importIRs).call({returnAddress: new P(0x77)}, new P(0x900), batch, 4); globalThis.insideImport = false;
 result.strings = [readString(data), readString(data.add(0x10))];
 result.assigned = calls.filter(c => c[0] === S.assignString).length;
 result.imported = calls.filter(c => c[0] === S.importIRs).map(c => [c[1], c[3]]);
@@ -368,10 +368,10 @@ result.seen = seen;
 class TheMacImportCitesTheMacCode(unittest.TestCase):
     def test_hypotheses_are_on_the_floor_list(self):
         block = MAC[MAC.index('const MAC_IMPORT_HYPOTHESES = ['):MAC.index('\n];\n', MAC.index('const MAC_IMPORT_HYPOTHESES = ['))]
-        self.assertEqual(len(re.findall(r"^  '(.+)',$", block, re.M)), 3)
+        self.assertEqual(len(re.findall(r"^  '(.+)',$", block, re.M)), 4)
         plan = (ROOT / 'docs' / 'MAC-PLAN.md').read_text(encoding='utf-8')
         floor = plan[plan.index('### Floor list'):]
-        for key in ('handleIrImportResults', '.nam files', 'nam|wav'):
+        for key in ('handleIrImportResults', '.nam files', 'nam|wav', 'fileDialogEnded_UIThread+0x674'):
             self.assertIn(key, floor)
 
     def test_the_dialog_return_is_the_cited_instruction(self):

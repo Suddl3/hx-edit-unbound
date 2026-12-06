@@ -346,6 +346,10 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
   const L = native.layout;
   const ui = native.ui;
   const origin = widget => native.widgetOrigin(widget);   // {x, y}: the widget's top left in its window
+  // The NAM tab's buttons call into HX Edit from widgetNotify's callback. Frida runs no hook nested inside a hook's
+  // callback, so on macOS (native.later: the main queue, once the callback has returned) HX Edit's Import reaches the
+  // import dialog's hook (slice 5f-2, Floor test 4a). Windows has no `later`: the actions run in the callback as before.
+  const afterCallback = native.later ? fn => native.later(fn) : fn => fn();
   const libraryViews = [0x70727677, 0x69727677, 0x66767677, 0x6e616d76]; // prvw, irvw, fvvw, namv
   const namListId = 0x6e6c7374; // nlst
   const buttonIds = { copy: 0x6e636f70, paste: 0x6e706173, import: 0x6e696d70,
@@ -1377,7 +1381,10 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
         if (libraryOpener && !window.isNull()) libraryOpener(window);
         return;
       }
-      if (this.action) runAction(this.action);
+      if (this.action) {
+        const action = this.action;
+        afterCallback(() => runAction(action));
+      }
       if (!this.selection) return;
       refreshButtons();
       const slot = selectedSlot();

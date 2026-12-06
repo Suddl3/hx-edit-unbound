@@ -78,6 +78,30 @@ function createSlotDiscoveryWakerMac() {
   };
 }
 
+// --- Work for HX Edit's main thread, run once the current hook's callback has returned (slice 5f-2). Frida runs no
+// hook nested inside a hook's callback on that thread: measured with Frida 17.5.2's gadget (a throwaway program, not HX
+// Edit), a replaced function called from an onLeave runs its original code, and the same call queued here reaches the
+// replacement (and, from there, a second replacement and its original). Floor test 4a: the NAM tab's Import, called
+// from widgetNotify's callback, opened HX Edit's own "wav|hir" dialog. One block per call, run in order; the callback
+// is kept with the runner so a queued block never points at freed code.
+function createMainQueueMac() {
+  const mainQueue = Module.getGlobalExportByName('_dispatch_main_q');
+  const dispatchAsync = new NativeFunction(Module.getGlobalExportByName('dispatch_async_f'), 'void',
+    ['pointer', 'pointer', 'pointer']);
+  const waiting = [];
+  const work = new NativeCallback(() => {
+    const run = waiting.shift();
+    if (run) run();
+  }, 'void', ['pointer']);
+  return {
+    run(fn) {
+      waiting.push(fn);
+      dispatchAsync(mainQueue, NULL, work);
+    },
+    callback: work,
+  };
+}
+
 // --- native.layout on arm64 (Mac phase 1, slice 5b): where HX Edit 3.82 for Mac keeps what the library view reads,
 // the counterpart of native_win.js createNamViewLayoutWin. Every offset was read again from the Mac code (otool), never
 // copied from the 32-bit build; MAC_VIEW_LAYOUT_EVIDENCE names, for each group, the instructions it comes from (symbol
@@ -985,7 +1009,7 @@ function createNamViewNativeMac(symbols = macSymbols) {
     },
   });
   const missing = new Set();
-  let ui = null;
+  let ui = null, mainQueue = null;
   return {
     platform: 'macos',
     complete: true,                // every role, operation and native.ui (5c)
@@ -996,6 +1020,9 @@ function createNamViewNativeMac(symbols = macSymbols) {
     missing,
     unmapped: MAC_VIEW_UNMAPPED,
     widgetOrigin: widget => abi.widgetOrigin(widget),
+    // Run fn on the main queue once the hook's callback that asks has returned (createMainQueueMac): the NAM tab's
+    // actions, so HX Edit's code they call reaches the hooks (the import dialog's above all).
+    later(fn) { (mainQueue || (mainQueue = createMainQueueMac())).run(fn); },
     attach(name, callbacks) {
       const site = MAC_VIEW_SITES[name];
       if (!site) {
@@ -1142,17 +1169,66 @@ const MAC_IMPORT_EVIDENCE = {
     ['__ZN18HXIRViewController24fileDialogEnded_UIThreadEiRKN8McDialog19FileDialogSelectionE+0x670', 'bl __ZN18HXIRViewController9importIRsERK7L6ArrayI8L6StringEi', '97fff525'],
     ['__ZN18HXIRViewController6OnDropEP8XGWidgetPK14XGDragDropItemRK12XGDragActioniRb+0x300', 'bl __ZN18HXIRViewController9importIRsERK7L6ArrayI8L6StringEi', '94000060'],
   ]},
+  // A cancelled dialog (slice 5f-2, Floor test 4b) reaches importIRs too, with an empty batch. McDialog's completion
+  // block calls the delegate (vtable +0x10: L6ViewController::fileDialogEnded through its thunk) with result = (answer
+  // == 1, OK) and fills the selection only for OK; an answer of -9999 calls no delegate. fileDialogEnded stores
+  // "result" and adds "files" only when it is set, then posts UI event 1 << 16 | 2. HXIRViewController::onUIEvent
+  // passes it to L6ViewController::onUIEvent, which calls vtable +0x58 (fileDialogEnded_UIThread) with "dlgID" and the
+  // selection, whatever "result" is. DoImportIRs's dialog is id 0; for id 0 with IR rows selected (+0x4b0, the count
+  // onUIEvent stores) and no file (selection count +8 = 0), it branches straight to the importIRs call (+0x670), with
+  // its empty array: the return address +0x674 marks the cancel.
+  cancel: {sure: 'disassembly', at: [
+    ['____ZN8McDialog10FileDialogERKNS_14FileDialogInfoEiPNS_26IFileDlgCompletionDelegateE_block_invoke+0x28', 'mov x8, #-0x270f', '9284e1c8'],
+    ['____ZN8McDialog10FileDialogERKNS_14FileDialogInfoEiPNS_26IFileDlgCompletionDelegateE_block_invoke+0x2c', 'cmp x20, x8', 'eb08029f'],
+    ['____ZN8McDialog10FileDialogERKNS_14FileDialogInfoEiPNS_26IFileDlgCompletionDelegateE_block_invoke+0x44', 'cmp x20, #0x1', 'f100069f'],
+    ['____ZN8McDialog10FileDialogERKNS_14FileDialogInfoEiPNS_26IFileDlgCompletionDelegateE_block_invoke+0x48', 'b.ne 0x10083fa84', '540000e1'],
+    ['____ZN8McDialog10FileDialogERKNS_14FileDialogInfoEiPNS_26IFileDlgCompletionDelegateE_block_invoke+0x64', 'cmp x20, #0x1', 'f100069f'],
+    ['____ZN8McDialog10FileDialogERKNS_14FileDialogInfoEiPNS_26IFileDlgCompletionDelegateE_block_invoke+0x68', 'cset w2, eq', '1a9f17e2'],
+    ['____ZN8McDialog10FileDialogERKNS_14FileDialogInfoEiPNS_26IFileDlgCompletionDelegateE_block_invoke+0x74', 'ldr x8, [x8, #0x10]', 'f9400908'],
+    ['____ZN8McDialog10FileDialogERKNS_14FileDialogInfoEiPNS_26IFileDlgCompletionDelegateE_block_invoke+0x7c', 'blr x8', 'd63f0100'],
+    ['__ZN16L6ViewController15fileDialogEndedEibRKN8McDialog19FileDialogSelectionE+0x20', 'mov x21, x2', 'aa0203f5'],
+    ['__ZN16L6ViewController15fileDialogEndedEibRKN8McDialog19FileDialogSelectionE+0x27c', 'strb w21, [sp, #0x10]', '390043f5'],
+    ['__ZN16L6ViewController15fileDialogEndedEibRKN8McDialog19FileDialogSelectionE+0x284', 'add x1, x1, #0x4e2', '91138821'],
+    ['__ZN16L6ViewController15fileDialogEndedEibRKN8McDialog19FileDialogSelectionE+0x328', 'cbz w21, 0x1002773cc', '340013d5'],
+    ['__ZN16L6ViewController15fileDialogEndedEibRKN8McDialog19FileDialogSelectionE+0x5c8', 'bl __ZN5L6App9postEventERK9L6UIEvent', '97f8c673'],
+    ['__ZN18HXIRViewController9onUIEventERK9L6UIEvent+0x7c', 'cmp w9, #0x10, lsl #12', '7140413f'],
+    ['__ZN18HXIRViewController9onUIEventERK9L6UIEvent+0x80', 'b.ne 0x100778224', '54005281'],
+    ['__ZN18HXIRViewController9onUIEventERK9L6UIEvent+0x88', 'str w0, [x20, #0x4b0]', 'b904b280'],
+    ['__ZN18HXIRViewController9onUIEventERK9L6UIEvent+0xad8', 'bl __ZN16L6ViewController9onUIEventERK9L6UIEvent', '97ebf887'],
+    ['__ZN16L6ViewController9onUIEventERK9L6UIEvent+0x24', 'mov w9, #0x2', '52800049'],
+    ['__ZN16L6ViewController9onUIEventERK9L6UIEvent+0x28', 'movk w9, #0x1, lsl #16', '72a00029'],
+    ['__ZN16L6ViewController9onUIEventERK9L6UIEvent+0x2c', 'cmp w8, w9', '6b09011f'],
+    ['__ZN16L6ViewController9onUIEventERK9L6UIEvent+0xbc', 'add x1, x1, #0x4e2', '91138821'],
+    ['__ZN16L6ViewController9onUIEventERK9L6UIEvent+0xcc', 'cbz w0, 0x100276688', '34000ba0'],
+    ['__ZN16L6ViewController9onUIEventERK9L6UIEvent+0x244', 'add x1, x1, #0x4dc', '91137021'],
+    ['__ZN16L6ViewController9onUIEventERK9L6UIEvent+0x25c', 'ldr x8, [x8, #0x58]', 'f9402d08'],
+    ['__ZN16L6ViewController9onUIEventERK9L6UIEvent+0x268', 'blr x8', 'd63f0100'],
+    ['__ZN18HXIRViewController11DoImportIRsEv+0x2c4', 'mov w2, #0x0', '52800002'],
+    ['__ZN18HXIRViewController24fileDialogEnded_UIThreadEiRKN8McDialog19FileDialogSelectionE+0x11c', 'cbnz w21, 0x100780884', '35003115'],
+    ['__ZN18HXIRViewController24fileDialogEnded_UIThreadEiRKN8McDialog19FileDialogSelectionE+0x120', 'ldr w8, [x19, #0x4b0]', 'b944b268'],
+    ['__ZN18HXIRViewController24fileDialogEnded_UIThreadEiRKN8McDialog19FileDialogSelectionE+0x124', 'cbz w8, 0x100780884', '340030c8'],
+    ['__ZN18HXIRViewController24fileDialogEnded_UIThreadEiRKN8McDialog19FileDialogSelectionE+0x15c', 'ldr w8, [x20, #0x8]', 'b9400a88'],
+    ['__ZN18HXIRViewController24fileDialogEnded_UIThreadEiRKN8McDialog19FileDialogSelectionE+0x160', 'cbz w8, 0x1007807a8', '34002808'],
+    ['__ZN18HXIRViewController24fileDialogEnded_UIThreadEiRKN8McDialog19FileDialogSelectionE+0x674', 'add x0, sp, #0x58', '910163e0'],
+  ]},
 };
+// [vtable + offset, the function there], as MAC_VIEW_VTABLE_EVIDENCE: the two calls the cancel takes through a vtable.
+const MAC_IMPORT_VTABLE_EVIDENCE = [
+  ['__ZTV18HXIRViewController+0x68', '__ZN18HXIRViewController24fileDialogEnded_UIThreadEiRKN8McDialog19FileDialogSelectionE'],
+  ['__ZTV18HXIRViewController+0xe0', '__ZThn16_N16L6ViewController15fileDialogEndedEibRKN8McDialog19FileDialogSelectionE'],
+];
 // What the Mac import assumes and only the Floor session settles (MAC-PLAN.md, Floor list).
 const MAC_IMPORT_HYPOTHESES = [
   'handleIrImportResults runs on the IR controller as HX Edit\'s import ends (the NAM tab\'s import is over then).',
   'HX Edit\'s drag into the IR list takes .nam files (else a drop of captures never reaches the gate).',
   'The import dialog offers .nam files with the extensions "nam|wav".',
+  'Cancel in the import dialog ends as the code reads (fileDialogEnded_UIThread+0x674, an empty batch): the NAM tab\'s Import is free again.',
 ];
 const MAC_IMPORT_SYMBOLS = {
   importIRs: '__ZN18HXIRViewController9importIRsERK7L6ArrayI8L6StringEi',
   doFileDialog: '__ZN16L6ViewController12doFileDialogERKN8McDialog14FileDialogInfoEi',
   dialogReturn: '__ZN18HXIRViewController11DoImportIRsEv+0x2cc',
+  dialogEnded: '__ZN18HXIRViewController24fileDialogEnded_UIThreadEiRKN8McDialog19FileDialogSelectionE+0x674',
   importDone: '__ZN18HXIRViewController21handleIrImportResultsERK9L6UIEvent',
   getItem: '__ZNK15XGListBoxWidget14GetItemByIndexEj',
   string: '__ZTV8L6String+0x10',
@@ -1191,7 +1267,7 @@ function createNamImportApiMac(symbols = macSymbols) {
   const doFileDialog = native('doFileDialog', 'void', ['pointer', 'pointer', 'int']);
   const assignString = native('assignString', 'pointer', ['pointer', 'pointer']);
   const destroyString = native('destroyString', 'void', ['pointer']);
-  let alertCall = null;
+  let alertCall = null, dialogEvents = null;
   const strings = paths => {
     const data = Memory.alloc(abi.STRING_SIZE * paths.length), keep = [];
     paths.forEach((path, i) => {
@@ -1208,7 +1284,15 @@ function createNamImportApiMac(symbols = macSymbols) {
     convertsInBatch: true,
     batchFiles: macImportBatchFiles,
     onImportBatch(gate) {
-      Interceptor.replace(at(S.importIRs), new NativeCallback((controller, batch, first) => {
+      const cancelled = at(S.dialogEnded);
+      Interceptor.replace(at(S.importIRs), new NativeCallback(function (controller, batch, first) {
+        // An empty batch from the dialog's end is a cancel (MAC_IMPORT_EVIDENCE.cancel): the gate learns it there, as
+        // Windows learns it from GetOpenFileNameW's answer. HX Edit's importIRs is not run with it (as before).
+        const A = abi.ARRAY;
+        if (this.returnAddress.equals(cancelled) && batch.add(A.end).readU32() === batch.add(A.begin).readU32()) {
+          if (dialogEvents) dialogEvents.cancelled(controller);
+          return;
+        }
         gate(controller, batch, first, (start, files) => {
           // Converted captures go in place of the batch's own paths (L6String operator=), so HX Edit reads the WAVs.
           const given = macImportBatchFiles(batch), A = abi.ARRAY;
@@ -1230,6 +1314,7 @@ function createNamImportApiMac(symbols = macSymbols) {
     // (through the gate, at the transfer's slot); otherwise the dialog offers captures too. Captures chosen there are
     // converted in the gate (convertsInBatch): the dialog's selection is not read here.
     onFileDialog(dialog) {
+      dialogEvents = dialog;
       const fromImport = at(S.dialogReturn);
       const nam = Memory.allocUtf8String(MAC_IMPORT_DIALOG.nam), ir = Memory.allocUtf8String(MAC_IMPORT_DIALOG.ir);
       Interceptor.replace(at(S.doFileDialog), new NativeCallback(function (controller, info, flags) {

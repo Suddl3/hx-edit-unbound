@@ -13,7 +13,8 @@
 //   convertsInBatch          whether run() can hand HX Edit other files than the batch's (macOS: its L6Strings are
 //                            rewritten; Windows: captures are converted before the batch, in the dialog or the drop)
 //   onImportDone(done)       done(controller) as HX Edit's import ends; it returns what to run after
-//   onFileDialog(dialog)     HX Edit's import dialog: dialog.plan() and dialog.chosen(...) below
+//   onFileDialog(dialog)     HX Edit's import dialog: dialog.plan(), dialog.chosen(...) and dialog.cancelled(...)
+//                            below (cancelled: where the platform learns a cancel apart from chosen, macOS)
 //   onDrop(drop)             drags into the IR list: drop.convert(files) gives the converted files, or null
 //   alert(text, title)       an error notice
 
@@ -146,6 +147,20 @@ function installNamImport(api = createNamImportApiWin()) {
       if (!selected.some(isCapture)) return selected;
       const reply = requestImport({ type: 'convert', files: selected, ask: true, owner });
       return reply.cancelled ? null : reply.files;
+    },
+    // The dialog was closed with no file picked (macOS: HX Edit's dialog ends later, apart from the import; Windows
+    // learns it from the dialog's own answer and never calls this). Frees the NAM tab, or ends the TONE3000 import
+    // through its error (tone_macos releases it).
+    cancelled(controller) {
+      const nam = !namImportController.isNull() && controller.equals(namImportController);
+      send({ type: 'toneTrace', reason: 'import-dialog-cancelled', nam, tone: nam && !!toneImport });
+      if (!nam) return;
+      if (toneImport) {
+        toneImport.error = 'No file was picked for the TONE3000 import.';
+        return;
+      }
+      namImportController = NULL;
+      namView.refreshProfiles(controller);
     },
   });
 

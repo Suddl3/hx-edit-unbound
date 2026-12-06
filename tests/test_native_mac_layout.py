@@ -35,7 +35,7 @@ def evidence(table='MAC_VIEW_LAYOUT_EVIDENCE'):
     block = MAC[MAC.index(start):MAC.index('\n};\n', MAC.index(start))]
     groups = {}
     for name, sure, body in re.findall(r"^  (\w+): \{sure: '(\w+)', at: \[\n(.*?)\n  \]\},", block, re.M | re.S):
-        groups[name] = (sure, re.findall(r"\['((?:__Z|-\[)[^'+]+)(?:\+0x([0-9a-f]+))?', '([^']+)', '([0-9a-f]{8})'\]", body))
+        groups[name] = (sure, re.findall(r"\['((?:__Z|____Z|-\[)[^'+]+)(?:\+0x([0-9a-f]+))?', '([^']+)', '([0-9a-f]{8})'\]", body))
     return groups
 
 
@@ -118,9 +118,9 @@ class EveryOffsetNamesItsInstructions(unittest.TestCase):
 
     def test_the_import_cites_hx_edits_import_code(self):
         groups = evidence('MAC_IMPORT_EVIDENCE')
-        self.assertEqual(set(groups), {'batch', 'rows', 'dialog', 'callers'})
+        self.assertEqual(set(groups), {'batch', 'rows', 'dialog', 'callers', 'cancel'})   # (cancel: slice 5f-2)
         self.assertEqual({sure for sure, _ in groups.values()}, {'disassembly'})
-        self.assertEqual(sum(len(rows) for _, rows in groups.values()), 17)
+        self.assertEqual(sum(len(rows) for _, rows in groups.values()), 17 + 32)
 
     def test_every_operation_group_cites_instructions(self):
         groups = evidence('MAC_VIEW_OPERATION_EVIDENCE')
@@ -145,7 +145,7 @@ class EveryOffsetNamesItsInstructions(unittest.TestCase):
                 at = arm64 + table[symbol] + int(offset or '0', 16)
                 self.assertEqual(data[at:at + 4][::-1].hex(), word, f'{name}: {symbol}+0x{offset} {instruction}')
                 checked += 1
-        self.assertGreaterEqual(checked, 212)
+        self.assertGreaterEqual(checked, 212 + 32)
 
     @unittest.skipUnless(HX_EDIT.exists(), 'HX Edit 3.82 for Mac is not installed')
     def test_the_vtable_entries_are_in_the_installed_hx_edit(self):
@@ -178,8 +178,12 @@ class EveryOffsetNamesItsInstructions(unittest.TestCase):
 
 
 def vtable_evidence():
-    block = MAC[MAC.index('const MAC_VIEW_VTABLE_EVIDENCE = ['):MAC.index('\n];\n', MAC.index('const MAC_VIEW_VTABLE_EVIDENCE = ['))]
-    return re.findall(r"\['(__ZTV[^']+\+0x[0-9a-f]+)', '(__Z[^']+)'\]", block)
+    found = []
+    for table in ('MAC_VIEW_VTABLE_EVIDENCE', 'MAC_IMPORT_VTABLE_EVIDENCE'):         # (the import's: slice 5f-2)
+        start = f'const {table} = ['
+        block = MAC[MAC.index(start):MAC.index('\n];\n', MAC.index(start))]
+        found += re.findall(r"\['(__ZTV[^']+\+0x[0-9a-f]+)', '(__Z[^']+)'\]", block)
+    return found
 
 
 @unittest.skipUnless(NODE, 'Node is required to load native_mac.js')

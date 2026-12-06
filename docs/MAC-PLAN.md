@@ -583,6 +583,85 @@ callback; the cancel frees the NAM tab), then a Floor check of tests 4–5; 5f-3
 keeps the main thread until the script says the hooks are in, with a logged timeout; the gadget's `on_load: wait`
 does not survive `attach`), then a Floor check of test 2's numbers; then 6b, 6d, 7a.
 
+**Slice 5f-2, 2026-12-06: done, offline (not yet run in HX Edit; the Floor check is below).** The NAM tab's Import and
+the TONE3000 audition. Each fact is labelled: *disassembly* (otool -arch arm64 -tV of HX Edit 3.82, `92d22d28…`),
+*experiment* (run, not on HX Edit), *code* (read from our scripts), *hypothesis* (the Floor settles it).
+- **The rule behind 4a, measured** (*experiment*: Frida 17.5.2's gadget, the build's own, injected into a throwaway C
+  program with a dispatch main loop; scratch only, not committed). A replaced function called from an `onLeave` runs
+  its original code (the replacement is skipped), as the Floor saw. The same call queued on the main dispatch queue
+  from that `onLeave` (`dispatch_async_f` to a `NativeCallback`, or straight to the native function) reaches the
+  replacement; from there a call into a second replaced function reaches that replacement, and its call back into its
+  own function reaches the original. So queueing is enough; no native trampoline is needed.
+- **Fix 4a (macOS only).** `createMainQueueMac()` in `native_mac.js` runs work on the main queue (`dispatch_async_f` on
+  `_dispatch_main_q`, one block per call, in order; its callback kept alive), and `createNamViewNativeMac()` gives the
+  view `later(fn)`. `nam_view.js` runs a NAM-tab button's action through `afterCallback`: `native.later` where the
+  platform has it, at once otherwise. Windows' adapter has no `later` (checked by test), so Windows runs the actions in
+  the callback as before.
+- **Which calls need it** (*disassembly*, the direct calls of each `HXIRViewController` action; the view's hooks and
+  replacements are the ones in `MAC_VIEW_SITES`, the import api, the export observer, `tone_macos.js`):
+  - Import: `DoImportIRs` → `doFileDialog` (replaced, `DoImportIRs+0x2c8`). **Needs it** (and the Floor saw it).
+  - Export: `DoExportIRs` → `doFileDialog` twice; the replacement passes any other return address through unchanged,
+    and `exportIRs` (the observer's hook) is called later, from `fileDialogEnded_UIThread`. Not needed today.
+  - Clear: `DoClearIRs` → `doMsgBoxPrompt` only; `clearIRs` (the view's replacement) comes after the prompt's answer.
+    Paste: `DoPasteIRs` → `L6HelixLibrarianWorker::pasteIRs`, `doMsgBoxPrompt`, list calls; none hooked. Copy:
+    `DoCopyIRs` → `EnableDisableActions`. Not needed today; *hypothesis* that their `blr` (virtual) calls reach no hook.
+  - All five run through `afterCallback` anyway, so no NAM-tab action calls into HX Edit inside a hook's callback.
+  - `importPreview` (the audition) needs no change (*code*): `tone_macos.js` calls it only inside `main()`
+    (`hx_nam_dispatch`, a block on the main queue), never inside a hook's callback. That is the queued case the
+    experiment shows reaching the replacement, so **"Why 4a"'s "importPreview calls it the same way" was wrong**: test 5
+    was not run, and should now pass the dialog hook. (Test guards the single call inside `main()`.)
+- **Why 4b, corrected** (*disassembly*, `MAC_IMPORT_EVIDENCE.cancel`, 32 instructions, and
+  `MAC_IMPORT_VTABLE_EVIDENCE`, 2 entries). A cancel **does** reach `importIRs`, with an empty batch; the gate's
+  `if (!files.length) return;` dropped it without freeing the NAM tab. The path: McDialog's completion block calls the
+  delegate (vtable +0x10, the thunk to `L6ViewController::fileDialogEnded` at `__ZTV18HXIRViewController+0xe0`) with
+  result = (answer == 1) and fills the selection only for OK; `fileDialogEnded` stores `result`, adds `files` only when
+  set, and posts UI event 1 << 16 | 2; `HXIRViewController::onUIEvent` passes it to `L6ViewController::onUIEvent`, which
+  calls vtable +0x58 (`fileDialogEnded_UIThread`, `__ZTV18HXIRViewController+0x68`) with `dlgID` and the selection
+  whatever the result; for `dlgID` 0 (`DoImportIRs+0x2c4` `mov w2, #0x0`) with IR rows selected (+0x4b0, the count
+  `onUIEvent` stores from `GetNumSelectedItems`) and no file (selection +8 = 0), `+0x160` branches straight to the
+  `importIRs` call at +0x670. The return address `fileDialogEnded_UIThread+0x674` marks the cancel. One exception
+  (*disassembly*): an answer of -9999 calls no delegate at all (what sends it is not traced); the NAM tab would stay
+  held then, as before.
+- **Fix 4b.** The Mac api's `importIRs` replacement reports an empty batch returning to `+0x674` to the gate's new
+  `dialog.cancelled(controller)` (and runs nothing, as before); any other batch goes to the gate as before. The gate
+  (`nam_import.js`): for the NAM tab's controller it frees `namImportController` and refreshes the tab (Import enabled
+  again); with a TONE3000 import it sets the transfer's error ("No file was picked…"), so `tone_macos.js` ends the
+  upload at once and `release()` frees both; any other controller (HX Edit's own IR tab) only traces
+  `import-dialog-cancelled`. Windows never calls `cancelled` (its dialog answer is read in `GetOpenFileNameW`'s hook).
+- Guards: `tests/test_mac_import_dialog.py`, Node replays under a Frida stand-in that enforces the measured rule:
+  an Import started inside a callback reaches the dialog hook (`nam|wav`) once the callback has returned and the main
+  queue drains; the negative control (the same call inside the callback) opens HX Edit's `wav|hir`; queued actions run
+  in order, one block each; the audition queued the same way is handed to the gate at slot 128 with no dialog; a cancel
+  frees the NAM tab (no import run); a cancel ends the TONE3000 import and `release` frees both; an empty batch from
+  elsewhere, HX Edit's own IR tab cancelled, and a picked file are not cancels; the view queues where the platform can;
+  Windows has no `later` and never reports a cancel. The 32 instructions and 2 vtable entries are checked in the
+  installed HX Edit (`test_native_mac_layout.py`, whose evidence reader now takes a block's `____Z` symbol); 5 symbols
+  added to the fixture from `nm`. `test_nam_import_split.py`'s Mac replays call the replacement with a return address.
+  Windows: `test_native_win.py` and the TONE3000 import replay (`tone_import_pipeline_probe.cjs`) pass unchanged.
+- New hypothesis (`MAC_IMPORT_HYPOTHESES`, 4 now): Cancel ends as the code reads (`fileDialogEnded_UIThread+0x674`,
+  an empty batch) and the NAM tab's Import is free again.
+- Checked: suite 1,281 passed, 49 skipped; the Mac build passes. HX Edit not launched for this slice.
+
+### Floor check, slice 5f-2 (to run; not run yet)
+
+On the owner's Helix Floor with the **third-party NAM Lite build from 3.80.0** (not stock 3.80); build from the 5f-2
+commit, launched with `src/build/mac-trace/launch-traced.sh LOGFILE` (`HX_UNBOUND_MAC_TRACE=1`). No second Frida client
+hooks anything the view hooks (reading memory is fine). Test 2's numbers stay empty until 5f-3.
+1. Start-up: `ready` with no hook error; the NAM tab lists the captures.
+2. **4a**: note a free slot; NAM tab → Import. The dialog offers .nam (and .wav), not "wav|hir". Pick one capture: it
+   lands in the first free slot 1–127 and is listed in the NAM tab; Import is enabled again after HX Edit's import ends
+   (`handleIrImportResults`).
+3. **4b**: NAM tab → Import → Cancel. The trace shows `import-dialog-cancelled` with `nam: true`; Import is enabled
+   again at once. Then IR tab → Import → Cancel: the trace shows `nam: false`, nothing else changes.
+4. **4c** (regression): IR tab → Import still offers .nam; pick a .wav IR: it imports at the selected slot as before.
+5. Other NAM-tab buttons (each runs from the main queue now): Copy then Paste a capture to a free slot; Export one
+   capture to a file (HX Edit's save dialog); Clear one (HX Edit's confirm prompt; Cancel there leaves it). Each does
+   what HX Edit's own button does on the IR tab.
+6. **5, TONE3000 audition**: User IR 128 empty; Model menu → TONE3000, audition a tone. No dialog opens; the trace
+   shows the dialog hook supplied the staged file (`import-batch-check` `accepted`) and the tone lands in User IR 128;
+   Close undoes and empties 128 (C2). Then Import from the NAM tab works (the audition released the gate).
+7. Afterwards: close HX Edit; keep the log; note any script error in the log or a dialog that showed "wav|hir".
+
 ### 2. TONE3000 to today's level (2–4 days, 1 session)
 - Port `tone_view.js` (5,400 lines on Windows, 356 on Mac): the tray, previews on any NAM block, borrowing User IR 128
   and giving it back, recovery after a crash mid-preview.
