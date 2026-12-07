@@ -700,7 +700,8 @@ class SeenTests(unittest.TestCase):
                 f'FORMAT = 1\nCONTRACT = {floor_send.TOOLS_CONTRACT}\n    out["nam_set"] = None\n', encoding='utf-8')
             settings = {'floorTools': str(tools)}
             with mock.patch.object(floor_send, 'hx_edit_res', return_value=Path(folder)), \
-                    mock.patch.object(floor_send, 'live_json', return_value=None):
+                    mock.patch.object(floor_send, 'live_json', return_value=None), \
+                    mock.patch.dict(sys.modules, {'usb': mock.MagicMock(), 'libusb_package': mock.MagicMock()}):
                 self.assertTrue(floor_send.can_read(settings))
                 ready, missing = floor_send.readiness(settings)
                 self.assertTrue(any('run setup.ps1 again' in m for m in missing), missing)
