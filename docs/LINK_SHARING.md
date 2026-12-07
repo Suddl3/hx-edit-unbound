@@ -1,6 +1,6 @@
 # Sharing the Floor's USB link with HX Edit
 
-Design note, December 6, 2026. Step 0 (the proxy, offline) is built. Step 1 ran on the Floor the same day and changed the design: see "Step 1 result" and "Next: design B". The option G firmware spike followed the same day, and **passed live on December 7**: with our firmware's second editor port, design A works as built. See "Option G" and "Next: step 2 through the bridge port".
+Design note, December 6, 2026. Step 0 (the proxy, offline) is built. Step 1 ran on the Floor the same day and changed the design: see "Step 1 result" and "Next: design B". The option G firmware spike followed the same day, and **passed live on December 7**: with our firmware's second editor port, design A works as built. See "Option G" and "Next: step 2 through the bridge port". **Step 2 passed live on December 7 too**: our tool read from the Floor through the proxy while HX Edit was open and in use. See "Rerun with the pinned proxy" and "What's left to make it real for users".
 
 ## The question
 
@@ -379,6 +379,83 @@ The goal is HX Edit open on our test copy, with the proxy `WinUSB.dll` beside it
 What happened: HX Edit's libusb loaded the proxy and probed the Floor (a SYN, one request and a FIN on `0x03EF`). It then freed WinUSB, which unloaded the proxy. Next, it loaded "WinUSB" again by name. The real `winusb.dll`, which the proxy had loaded by its full path and never freed, was still in the process under the same module name. Windows uses a DLL already loaded under that name, so HX Edit's real session went straight to Windows' WinUSB, with no bridge and no pipe.
 
 The fix: the proxy now pins itself on its first call (`GetModuleHandleExW(..._PIN)`), so the bare-name load finds it again. It starts a fresh bridge on that `WinUsb_Initialize`. `tests/test_link_bridge.py` covers this: the stand-in for the real DLL is named `winusb.dll`, the proxy is loaded by bare name, and the test runs a probe, `WinUsb_Free`, `FreeLibrary`, then a real session. That test failed before the fix with the same result as live.
+
+**Rerun with the pinned proxy (December 7): every live step passed.** The DLL was `59a385db`, from CI at `c36792a`; Nick was at the Floor. The logs are local and not in the repository: `bridge-test\proxy-bridge-2.log`, plus the `link-step1-20261207-*-pipe.log` files.
+
+- **Launch:**
+  - The `loaded` line ends with `pinned`.
+  - HX Edit's libusb opened and closed the Floor three times before its real session: twice with no traffic, and once for its probe on `0x03EF`. Each session got a bridge of its own, and each was stopped at its `WinUsb_Free`.
+  - The fourth session, HX Edit's real one, started a fresh bridge and opened the pipe, and its traffic ran through the proxy. Its editor stream came from host `0x1080` this time.
+  - Nick used HX Edit for two minutes, and it was normal.
+- **Live step 2, HX Edit idle:** PASS, twice. Each run gave 60 + 59 replies (`0x17` + `0x4f`), slowest 16 ms. Pipelined, with no Floor changes: 119 + 119, slowest 16 ms.
+- **Live step 3, HX Edit busy:** pipelined runs passed while Nick changed presets on the Floor, five presets in each run.
+  - Run 1: 117 + 117 replies, slowest 281 ms.
+  - Run 2: 117 + 117 replies, slowest 188 ms.
+  - The slow replies came during preset loads, when the bridge's requests waited behind the Floor's own work. Nick watched the second run: HX Edit followed every change with no lag.
+- **Live step 4, client exit:** the client was killed, not stopped with Ctrl+C, after 5 s. This tested the proxy's own FIN, which before had only been tested offline.
+  - The proxy logged `client read ended: error 109`, then `FIN for bridge stream 10f0 -> 03f1` in the same millisecond.
+  - The Floor answered the FIN 2 ms later.
+  - A rerun right after passed: 10 + 10.
+  - The client's own FIN at the end of a run worked in every run. Ctrl+C itself is tested offline only.
+- **Live step 5, closing HX Edit:** the log ends with `bridge stopped: 15315 IN transfers, 13696 to HX Edit, 1618 frames to the client, 1 dropped`. It has no `refused`, `doesn't parse` or `bridge closed` lines.
+  - The one dropped frame is the Floor's answer to the proxy's FIN for the killed client, at 13:05:23.396. The proxy drops a bridge-addressed frame only when no client is connected (`route` in `winusb_proxy.c`). That frame is the only one in the log to arrive outside a client's connected-to-gone window.
+
+So the bridge works as designed on a real Floor with HX Edit open, for reads. Writes come next.
+
+## What's left to make it real for users
+
+Today HX Edit has to be closed for every Floor change our tools make. The goal: Send to Floor, Apply now for a look, the start-up and closing look change, and Check the Floor again all go through the bridge while HX Edit stays open. Closing HX Edit stays as the fallback.
+
+**1. Firmware (hx-unbound-floor #53).**
+- Dragon reviews the module and the risks in `BRIDGE_PORT.md`.
+- Merge it; it stays off by default.
+- Add a toggle in the browser builder. The worker already fetches the files.
+- Then a reference build, a soak on Nick's Floor (it runs this build already), and marking it "has run on a Floor".
+- Later, decide whether it becomes on by default. Every user needs to flash a firmware with it.
+
+**2. The Floor tools take the pipe (hx-unbound-floor `auto/hx`).**
+- A `PipeLink` next to `UsbLink`: step 1's `PipeLink`, moved into `hx_dfu_reboot` or `hx_ctl`.
+- `hx_ctl` in bridge mode:
+  - a host address from `0x10F0..0x10F3`;
+  - only the editor stream, to `0x03F1`; HX Edit services notify;
+  - the link is chosen with `HX_LINK=pipe` or by the pipe existing.
+- `floor_look.py`'s `connect()` uses it. Its writes are `0x50` requests on that one stream (`floor_poke.write_bulk`), so the bridge carries them unchanged.
+- When `0x03F1` doesn't answer a SYN within about 1 s (a Floor without the flag), it sends a FIN and returns "busy", as today. The editor then falls back to closing HX Edit.
+
+**3. Writes and pacing.**
+- Looks first. A look change is a few RAM pokes and one manifest write: seconds of work, close to what step 3 already showed.
+- Then a full Send to Floor, about 31 KB/s of `0x50` eMMC writes. Those hold the Floor's one command queue: HX Edit's requests and heartbeats wait behind each write. So:
+  - measure how long one eMMC write holds the queue;
+  - pace the send in bridge mode: start at half duty, with a gap after each request about as long as the request took;
+  - add the proxy's "fair turns" (at most one of our frames behind each of HX Edit's);
+  - keep "Close HX Edit for a fast send" as a choice.
+- One trap to check: `enable_bulk` uploads code and repoints the params check of `0x50`. HX Edit doesn't use `0x50`, but this needs a look.
+
+**4. The editor.**
+- **Ship the DLL:** `prepare_copy` puts it in every copy for a Floor launch (`--unbound`), not just test launches.
+  - The DLL comes from CI, as a release asset pinned by SHA-256 in the code, as the art packs are, since users have no MSVC.
+  - A Workbench setting turns it off. Antivirus and SmartScreen may flag an unsigned DLL next to an exe: a code-signing certificate is a separate decision.
+- **Use the pipe:** `floor_send.start_window`, `apply_floor_look` and the send window use the pipe when it's there and skip `close_hx_edit`.
+- **Show what's happening:** a "through HX Edit" state while a send is paced.
+- **Tests:** offline end to end, a simulated Floor behind the proxy taking a look change and a paced send, the way `test_link_bridge_pipe.py` does it today.
+
+**5. Live sessions with Nick.**
+- One look change through the bridge (plan step 4), with HX Edit open and then busy.
+- One paced full Send to Floor, with HX Edit open.
+- A soak of a few days of normal use, with the proxy in his own install.
+
+**macOS** needs its own libusb shim, which is not part of this plan: about 2 to 3 more days if wanted.
+
+**Estimate (honest).**
+- Offline work, about 8 to 11 working days:
+  - firmware review fixes, builder toggle and reference build: 1 to 2 days;
+  - the Floor tools: 1.5 to 2 days;
+  - writes, pacing and the queue measurement: 2 to 3 days;
+  - the editor: 3 to 4 days.
+- Live sessions: three short ones.
+- Waiting on Dragon's review, and the soak.
+
+About 2.5 to 3 weeks of calendar time. The biggest unknown is how long an eMMC write holds the Floor's command queue with HX Edit busy. If it's long, a full send through the bridge stays slow, and "close HX Edit for a fast send" stays the main way. Look changes, the everyday case, don't depend on it.
 
 ### Risks
 
