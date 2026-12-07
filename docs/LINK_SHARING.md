@@ -1,12 +1,14 @@
 # Sharing the Floor's USB link with HX Edit
 
-Design note, December 6, 2026. Research only: nothing here has run against a Floor, and no code has changed.
+Design note, December 6, 2026. Step 0 (the proxy, offline) is built. Step 1 ran on the Floor the same day and changed the design: see "Step 1 result" and "Next: design B".
 
 ## The question
 
 Every Floor change made by our tools (Send to Floor, Apply now for a look, a background or a capture picture, Check the Floor again) needs Line 6 HX Edit closed, because HX Edit holds the Floor's only USB link. Can our tools talk to the Floor while HX Edit stays open?
 
 ## Answer and recommendation
+
+**Update after step 1 (December 6).** The Floor takes one stream per device port. It silently ignores a second SYN to the editor port while a stream is open there, whatever the host address. So design A below (our own stream next to HX Edit's) can't work. The bridge is still possible, but only by sharing HX Edit's own editor stream (design B, in "Next: design B"). That's harder and riskier. Closing HX Edit stays the default path until B is proven. The rest of this section is the original recommendation, kept for the record.
 
 **Yes, with a small bridge inside our own copy of HX Edit.** Put a proxy `WinUSB.dll` (32-bit) next to `HX Edit NAM.exe` in the copy that `nam_catalog.prepare_copy` makes. HX Edit loads it in place of Windows' own. The proxy passes HX Edit's traffic through unchanged. It also opens a local pipe for our tools, sends their frames on the same USB interface and hands back the Floor's replies addressed to them.
 
@@ -36,14 +38,15 @@ So there is no Line 6-supported way to share the Floor's link on Windows. The In
 
 | Option | Verdict |
 |---|---|
-| **A. Proxy `WinUSB.dll` in our HX Edit copy, with our own stream** | **Recommended.** No change to the installed HX Edit and no driver. It works for look, capture and background changes and the full send. Our tools stay as they are. |
-| B. Inject our requests into HX Edit's own editor stream | Rejected. Each direction has an 8-bit stream sequence, the device drops the stream on any gap, and the receive window counts bytes. The proxy would have to renumber every later frame in both directions and hide our replies. One slip and HX Edit's session is gone. |
+| A. Proxy `WinUSB.dll` in our HX Edit copy, with our own stream | **Ruled out by step 1**: the Floor takes one stream per port. It was the recommendation: no change to the installed HX Edit, no driver, and our tools unchanged. |
+| **B. The same proxy, injecting our requests into HX Edit's own editor stream** | **Now the only bridge.** First rejected as too risky: each direction has an 8-bit stream sequence, the device drops the stream on any gap, and the receive window counts bytes, so the proxy must renumber every later frame both ways and hide our replies. Step 1 and the captures make it smaller than feared (see "Next: design B"), but a slip still costs HX Edit its session. |
 | C. A kernel filter driver on interface 0 (or UsbDk) | Rejected. It needs an EV-signed, Microsoft-attested driver that every user installs. Too much for a community tool. |
 | D. Use Line 6's Interposer as a second client | Not available for the Floor (see above). It would only work if Line 6 routed `0x4248` through it. |
 | E. Firmware takes look choices over **USB-MIDI SysEx** | Possible later. HX Edit never opens the MIDI ports (its WINMM imports are timers only), and `floor/auto/midi.py` already sends SysEx. It needs a hook in the ARM MIDI input path, which nobody has found yet. Firmware has to be flashed for every user, and 7-bit SysEx is far too slow for a full send. Its one advantage: no host hooking at all, on Windows and macOS alike. |
 | F. Firmware works out more on its own, so the link is needed less | Complementary. hx-unbound-floor #49 already picks capture pictures by name. It can't learn choices made on the PC (which background, which gear art), so it doesn't remove the need for A. |
+| G. Our firmware gives the bridge its own device port | **Added after step 1.** The Floor runs our firmware, so it could listen on one more port (for example `0x03F1`) served by the editor service. Then design A, already built in step 0, works as it is: our stream goes to that port. Unknown: where the firmware's port and stream tables are, and whether adding a port is a small patch. It needs a firmware spike (static analysis first, no probing of unknown ports on the Floor), and every user needs that firmware, as they already need ours. |
 
-## Design of A
+## Design of A (ruled out by step 1; its proxy parts carry over to B)
 
 **The proxy** ([src/link_bridge/winusb_proxy.c](../src/link_bridge/winusb_proxy.c), about 1,000 lines of C with logging) is built with MSVC for x86 (the PC's VS 2022 has the x86 tools). It exports all 37 functions of the real `%SystemRoot%\SysWOW64\winusb.dll` and forwards them there. HX Edit's libusb looks up 20 of them. The proxy wraps these:
 
@@ -94,7 +97,7 @@ So there is no Line 6-supported way to share the Floor's link on Windows. The In
 3. Full sends compete with HX Edit for the editor task. Mitigation: pacing, plus the existing fast path that closes HX Edit.
 4. macOS needs its own shim. HX Edit there bundles `libusb-1.0.0.dylib`, and TonePush already runs a re-signed copy with `DYLD_INSERT_LIBRARIES`. Wrapping `libusb_submit_transfer` and the IN callback is simpler than the Windows overlapped emulation, but it's separate work and needs its own test.
 
-## Effort
+## Effort (design A; design B has its own estimate below)
 
 | Piece | Days |
 |---|---|
@@ -189,18 +192,128 @@ The script now takes `--streams` (which of editor, librarian, notify and bridge 
 | B | `--streams editor,bridge --bridge-host 0x1004 --seconds 10` | a port takes two streams (then the cap is on the total: run all four with `0x1004`) | one stream per port |
 | C | `--streams editor --pipeline --seconds 20` | the editor service handles two requests in flight on one stream, matched by id | it serializes or drops them |
 
-What each result means for the design:
+Results, run with Nick at the Floor on December 6 (logs `link-step1-20261206-2046*.log` and `-204715.log`, not in the repository). The Floor was fine after each run.
 
-- **B silent (one stream per port).** Our requests have to share HX Edit's own editor stream. The proxy becomes a stream-level go-between on that one stream:
-  - It renumbers the stream sequence numbers and window edges in both directions, so that HX Edit and the Floor each see a gapless stream.
-  - It gives our requests ids (`0x66`) far from HX Edit's (`0xF000` and up), and takes replies with those ids out of the Floor's message stream.
-  - That's the message layer, not just frames, and it can split a message across transfers.
-  - Run C must pass first. This is several days more than the current design, and a proxy bug would now break HX Edit's own link, not only ours.
-- **A silent, B answers (address filter).** Choose bridge addresses the Floor accepts, near HX Edit's (`0x1004` and up, past the ones HX Edit uses). The design is otherwise unchanged. Then rerun step 1 with `--bridge-host 0x1004`.
-- **A and B answer.** The limit is the total number of streams (three). Run all four with `0x1004` to confirm; that leaves the same choice as one stream per port.
+| Run | Result |
+|---|---|
+| A, `0x10F0` alone | **Pass.** 10 replies to `0x17` and 10 to `0x4f`, slowest 16 ms. The Floor accepts that host address. |
+| B, `0x1001` then `0x1004`, both to the editor port | **Stopped.** The first stream opened; the SYN from `0x1004` got no answer for 5 s. Both FINs went out. |
+| C, two requests in flight on one editor stream | **Pass.** 40 pairs, no stalls, slowest 16 ms. Replies always came back in send order (HX Edit-style id first, then `0xF0xx`), each with its id echoed. |
+
+So the rule is **one stream per device port**, and it isn't the host address. A bridge has to share HX Edit's own editor stream (design B below) or get a port of its own from our firmware (option G).
+
+The `0x4f` replies printed "ver None ... mf None", and that's correct. This Floor's firmware answers `0x4f` with `fmt`, `blocks` and `feat` only (`pair`, `mirror`, `meter`, `focus`, `art`, `clk`): it was built before the `ver` and `mf` keys (hx-unbound-floor 36fce8c, December 3). `floor_look.py status` handles that: `floor_info.firmware()` reports `identify: false` and `version: null`, and the manifest is read from the eMMC through the poke instead. The editor's last reading (`floor-seen.json`, December 4) says the same: `via: "emmc"`, `firmware.version: null`, manifest ok. Through a bridge, `status` would therefore need the eMMC path (a few `0x50` peeks) until the Floor gets a firmware with the identify key.
+
+## Next: design B, sharing HX Edit's editor stream
+
+Not built yet. The proxy from step 0 stays (DLL loading, overlapped read emulation, pipe, fail-closed splitter). What changes is how our requests reach the Floor: inside HX Edit's own editor stream, not in a stream of our own.
+
+### What the captures and step 1 say
+
+Checked on the raw captures (12, all of HX Edit's editor-port traffic) and the step 1 runs:
+
+- HX Edit's request ids (`0x66`) run from 1000 to 1029 in every capture, and it never has more than one request in flight: it waits for each reply.
+- Every message on the editor port from the Floor is a reply to a request. Nothing unsolicited arrives there.
+- Each of HX Edit's requests fits in one frame: no OUT message is split.
+- The Floor never puts two messages in one frame. A long reply (a preset) is split across frames: 711 of 871 IN data frames are continuations, but a frame never holds the end of one message and the start of the next.
+- The Floor answers in the order it was asked, and echoes every id, with two requests in flight on one stream (run C).
+- One status-1 ("pending, completes on notify") reply in 152 requests, from HX Edit's own commands.
+
+So our replies can be taken out as **whole frames**, and which reply is next is known from the order of the requests.
+
+### How it works
+
+The proxy finds HX Edit's editor stream from its SYN to `0x03ED` and keeps four counters for it:
+
+- `k_out`: frames the proxy injected toward the Floor.
+- `k_in`: frames it removed from the Floor's side.
+- `b_out`: data bytes it injected.
+- `b_in`: data bytes it removed.
+
+All arithmetic is mod 256 for sequence numbers and mod 2^32 for window edges. A new SYN from HX Edit resets everything to zero.
+
+**HX Edit to the Floor.**
+- Every frame of HX Edit's on that stream goes out with `seq + k_out`, and with its window edge plus `b_in`. The Floor counts every byte it sent, ours included, and HX Edit's edge doesn't.
+- An injected request is a DATA frame with the next sequence number and the current window edge.
+- It goes out only:
+  - at a message boundary (each HX Edit request is one frame, but the proxy tracks message lengths anyway in case one isn't);
+  - when HX Edit has no request in flight;
+  - when the Floor's window has room.
+- At most one of ours is in flight. HX Edit's next request queues behind ours on the Floor, and the order from run C delivers both.
+- While our reply arrives, the proxy sends its own window updates for the bytes it consumes. Otherwise a long reply would wait for HX Edit's next heartbeat, up to 1 s per window.
+
+**The Floor to HX Edit.**
+- The proxy keeps the queue of requests in flight, HX Edit's and ours, in send order.
+- The first frame of each reply belongs to the head of that queue.
+- Frames of our replies are removed whole and their bytes go to the pipe. Every other frame goes to HX Edit with `seq - k_in`, and with its window edge minus `b_out`, so HX Edit never sees our bytes counted.
+- When a reply completes, the proxy checks its id. Ours run from `0xF000` up, and HX Edit's are around 1000. The proxy stops injecting if HX Edit's ids ever reach `0xE000`.
+- Heartbeats and window updates from the Floor go to HX Edit renumbered.
+
+**The pipe** now carries messages, not frames. The client sends a request (command and parameters), and the proxy assigns the id, frames it, and returns the reply map. The Python side gets a `PipeChannel` with `hx_ctl.Channel`'s `request()`, so the Floor tools, which only call `ctl.ed.request(...)`, keep working unchanged.
+
+Only `0x17`, `0x4f` and `0x50` (current preset, identify, peek and poke) are allowed: the commands our Floor tools use, which answer with status 0. Anything else is refused at the pipe.
+
+**Notify.** HX Edit's notify stream isn't touched. Our three commands aren't known to produce notifications, but that's unchecked for `0x50` eMMC writes. A cheap check with HX Edit closed: run `floor_look.py status`, then one look change, with `HX_SHOW_NOTIFY=1`. hx_ctl opens notify and prints what arrives there. If writes do notify, HX Edit would receive notifications it didn't cause; its reaction is unknown, so then a look change through the bridge needs a closer look first. A status-1 reply to one of ours means its completion would land on HX Edit's notify stream, so the proxy treats it as an error (below).
+
+### Failing closed
+
+The proxy has three states:
+
+1. **Clean**: nothing injected yet this stream. It's a pure pass-through, as in step 0.
+2. **Sharing**: counters in use.
+3. **Frozen**: no more injection, the pipe closed, and translation continues with the counters as they are until HX Edit's stream ends (its FIN, or a new SYN, which resets to clean).
+
+Frozen can always continue safely as long as nothing of ours is in flight. The proxy freezes on:
+- a message header it can't parse;
+- a reply id that isn't the queue head's;
+- a status other than 0 to one of ours;
+- a sequence gap from the Floor;
+- window arithmetic that goes wrong;
+- HX Edit using an id in our range;
+- an over-size reply;
+- our reply not back within 5 s (it stays in the queue, because it may still come).
+
+The one case it can't save is a wrong guess made after frames were already passed or removed, for example if the order assumption ever fails. Then HX Edit's stream has a gap or foreign bytes. HX Edit drops its connection and has to reconnect, and the proxy resets on its new SYN. The Floor itself always sees a consistent stream, so the risk is HX Edit's session, not the Floor. That's why the tests below aim at this case.
+
+### Testing it without risking HX Edit's link
+
+1. **The translator is a pure C module**: frames in, frames out, no Windows calls. It's tested directly and through the step 0 harness. With nothing injected, the step 0 replay tests must still pass byte for byte.
+2. **A simulated Floor** in the stub `winusb.dll`. It implements the stream and message layers the way the Floor behaves: it answers SYN, drops the stream on any sequence gap or window overrun (so a translator bug fails the test loudly), answers `0x17`, `0x4f` and `0x50` in order, splits long replies across frames, and sends heartbeats.
+3. **HX Edit's side** is played by the harness. Locally it replays the raw captures' request sequence. In CI it uses synthetic scripts, so no private payload is needed.
+   - With injection, HX Edit's side must see exactly the stream it would have seen alone: same bytes, sequence numbers and window edges.
+   - The simulated Floor's side must stay valid throughout.
+4. **Fault tests**: random interleavings of HX Edit's requests and ours, long replies, heartbeats at every point, HX Edit's FIN or a new SYN mid-request, the client vanishing, timeouts, a status-1 reply, an id collision, a garbled frame. Each must end with HX Edit's stream intact (frozen) or, for the deliberately impossible cases, a clean reset.
+5. **Live, HX Edit closed first.** A Python stand-in for HX Edit (hx_ctl's editor stream, requesting `0x17` in a loop) runs through a Python port of the same translator. It injects `0x4f`, then `0x50` peeks, into that stream on the real Floor. This proves the Floor accepts the rewritten stream with no HX Edit involved.
+6. **Live with HX Edit, in order, each with Nick's yes:**
+   - the proxy translating with nothing injected;
+   - read-only injection (`0x17`, `0x4f`, then `status` through `0x50` peeks);
+   - one look change;
+   - a paced full send while HX Edit is idle.
+
+### Estimate
+
+| Piece | Days |
+|---|---|
+| Translator in the proxy: counters both ways, request queue, message tracking, injection rules, own window updates, the three states | 4 to 6 |
+| Pipe at message level, `PipeChannel` for the Floor tools, command allowlist | 1 to 2 |
+| Simulated Floor, HX Edit side, invariant and fault tests | 4 to 5 |
+| Python translator for the HX Edit-closed live check | 1 |
+| Live sessions (four or five short ones with Nick) and the fixes between them | 2 to 3 |
+| Editor integration: ship the DLL, choose the pipe in Apply now and at start-up, pacing a full send | 2 |
+
+**About 3 to 4 weeks of focused work for Windows, against 1.5 to 2 for design A.** The extra work is the translator and the tests that keep it from hurting HX Edit. Confidence is medium.
+
+The captures cover reads and one preset load, not HX Edit's large writes. A preset save or a whole edit buffer would be the first OUT message split across frames. They also don't cover what `0x50` writes do on the notify stream, or how a full send shares one editor stream with HX Edit.
+
+macOS would need the same translator in its libusb shim: 3 to 4 more days.
+
+Before committing to B, a 1 to 2 day firmware spike on option G is worth it. If our firmware can open a second port cheaply, design A works as already built and HX Edit's stream is never touched. If it can't, B is the path.
 
 ## Open questions
 
-- How many concurrent streams the Floor firmware allows, and whether it checks host addresses (step 1).
+- Answered by step 1: one stream per device port; host addresses aren't checked.
+- Whether our firmware can serve a second port (option G).
+- Whether `0x50` eMMC writes send anything on the notify stream (design B, Notify).
+- How HX Edit sends large writes (a preset save, the whole edit buffer): the first OUT messages that would span frames.
 - Which pipe policies HX Edit's libusb sets on `0x81`, and the size of its read buffers (the step 2 log).
 - Whether 0x50 pokes that write the eMMC hold the editor task long enough to matter to HX Edit (timed in step 3 or 4).

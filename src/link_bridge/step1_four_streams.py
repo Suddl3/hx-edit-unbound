@@ -230,7 +230,7 @@ def describe(cmd, rep):
         return 'setlist %s preset %s %r' % (rep.get(0x6B), rep.get(0x6C), name)
     keys = {(k.decode() if isinstance(k, bytes) else k): v for k, v in rep.items()}
     mf = keys.get('mf')
-    return 'ver %s feat %s mf %s' % (keys.get('ver'), keys.get('feat'),
+    return 'keys %s ver %s feat %s mf %s' % (sorted(keys), keys.get('ver'), keys.get('feat'),
                                      '%d bytes' % len(mf) if isinstance(mf, bytes) else mf)
 
 
