@@ -33,7 +33,7 @@ def dll(tmp_path):
 
 def env(dll, tmp_path, **changes):
     base = {link_proxy.SETTING: str(dll), link_proxy.HASH_SETTING: hashlib.sha256(dll.read_bytes()).hexdigest(),
-            link_proxy.COPY_SETTING: str(tmp_path / 'copy')}
+            link_proxy.COPY_SETTING: str(tmp_path / 'copy'), 'LOCALAPPDATA': str(tmp_path / 'test-appdata')}
     base.update(changes)
     return {k: v for k, v in base.items() if v is not None}
 
@@ -62,6 +62,23 @@ def test_a_test_launch_gets_the_proxy(dll, tmp_path):
 def test_refused(dll, tmp_path, changes, why):
     with pytest.raises(link_proxy.ProxyRefused, match=why):
         link_proxy.requested(env(dll, tmp_path, **changes))
+
+
+@pytest.mark.parametrize('variant', [lambda own: own, lambda own: own.upper(), lambda own: own + '\\',
+                                     lambda own: own.replace('\\', '/')])
+def test_refused_with_the_users_own_appdata(dll, tmp_path, variant):
+    own = str(tmp_path / 'Users' / 'nick' / 'AppData' / 'Local')
+    with pytest.raises(link_proxy.ProxyRefused, match='LOCALAPPDATA'):
+        link_proxy.requested(env(dll, tmp_path, LOCALAPPDATA=variant(own)), own=own)
+    with pytest.raises(link_proxy.ProxyRefused, match='LOCALAPPDATA'):
+        link_proxy.requested(env(dll, tmp_path, LOCALAPPDATA=None), own=own)
+    assert link_proxy.requested(env(dll, tmp_path), own=own)        # a test folder: accepted
+
+
+@pytest.mark.skipif(sys.platform != 'win32', reason='the shell known folder is Windows only')
+def test_the_users_own_appdata_is_found():
+    own = link_proxy.own_local_appdata()
+    assert own and Path(own).is_dir() and own.lower().endswith('local')
 
 
 def test_refused_without_the_file(dll, tmp_path):

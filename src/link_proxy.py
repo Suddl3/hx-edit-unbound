@@ -3,6 +3,8 @@
     HX_EDIT_COPY_DIR=<the test copy folder>            required: the launch uses that fixed folder (start-hx-edit-nam.pyw)
     HX_EDIT_WINUSB_PROXY=<path to WinUSB.dll>          the proxy, as built by the link-bridge CI run
     HX_EDIT_WINUSB_PROXY_SHA256=<its SHA-256>          the hash that run printed; the file must match it
+    LOCALAPPDATA=<a test folder>                       not the user's own: the editor keeps its settings, library,
+                                                       Floor records and trace.log there (research/costfix-appdata)
 
 With these set, the launcher copies the proxy next to "HX Edit NAM.exe" in that launch's copy, checks the copy's hash
 again and writes a line to trace.log. HX Edit's libusb then loads it in place of Windows' WinUSB. The proxy's own
@@ -10,8 +12,10 @@ settings (HXU_PROXY_LOG, HXU_PROXY_LOG_FRAMES, HXU_BRIDGE_OFF, HXU_LINK_PIPE) re
 environment: frida's spawn passes it on.
 
 Without HX_EDIT_WINUSB_PROXY nothing changes, and a launch whose copy holds a WinUSB.dll anyway is stopped. The setting
-is refused, before the launcher does anything else, unless HX_EDIT_COPY_DIR is set, the hash is given and matches, and
-the file is a 32-bit DLL. An everyday launch (start.ps1, the desktop shortcut) sets none of these."""
+is refused, before the launcher does anything else, unless HX_EDIT_COPY_DIR is set, LOCALAPPDATA points away from the
+user's own folder (so the test changes nothing of theirs, and with no record of a send there the start-up look change
+cannot run), the hash is given and matches, and the file is a 32-bit DLL. An everyday launch (start.ps1, the desktop
+shortcut) sets none of these."""
 import hashlib
 import os
 from pathlib import Path
@@ -30,6 +34,30 @@ class ProxyRefused(RuntimeError):
     pass
 
 
+def own_local_appdata():
+    """The user's own Local AppData folder (the shell's known folder, whatever LOCALAPPDATA says), or None."""
+    if os.name != 'nt':
+        return None
+    import ctypes
+    from ctypes import wintypes
+
+    class GUID(ctypes.Structure):
+        _fields_ = [('a', wintypes.DWORD), ('b', wintypes.WORD), ('c', wintypes.WORD), ('d', ctypes.c_ubyte * 8)]
+
+    local = GUID(0xF1B32785, 0x6FBA, 0x4FCF, (ctypes.c_ubyte * 8)(0x9D, 0x55, 0x7B, 0x8E, 0x7F, 0x15, 0x70, 0x91))
+    out = ctypes.c_wchar_p()
+    if ctypes.windll.shell32.SHGetKnownFolderPath(ctypes.byref(local), 0, None, ctypes.byref(out)) != 0:
+        return None
+    try:
+        return out.value
+    finally:
+        ctypes.windll.ole32.CoTaskMemFree(out)
+
+
+def same_folder(a, b):
+    return os.path.normcase(os.path.abspath(a)).rstrip('\\/') == os.path.normcase(os.path.abspath(b)).rstrip('\\/')
+
+
 def sha256(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
@@ -45,9 +73,10 @@ def is_x86_dll(data):
     return machine == 0x014C and bool(characteristics & 0x2000)
 
 
-def requested(environ=None):
+def requested(environ=None, own=None):
     """The proxy this launch puts in its copy, as (path, sha256), or None. Raises ProxyRefused when the setting is
-    there but any condition fails; call it before the launcher talks to the Floor or prepares the copy."""
+    there but any condition fails; call it before the launcher talks to the Floor or prepares the copy. own: the
+    user's own Local AppData (default: the shell's)."""
     environ = os.environ if environ is None else environ
     given = environ.get(SETTING, '').strip()
     if not given:
@@ -55,6 +84,12 @@ def requested(environ=None):
     if not environ.get(COPY_SETTING, '').strip():
         raise ProxyRefused('%s is for test launches only: it needs %s (the test copy folder) as well. Nothing was '
                            'started.' % (SETTING, COPY_SETTING))
+    data_folder = environ.get('LOCALAPPDATA', '').strip()
+    own = own_local_appdata() if own is None else own
+    if not data_folder or not own or same_folder(data_folder, own):
+        raise ProxyRefused('%s is for test launches only: set LOCALAPPDATA to a test folder (for example '
+                           r'E:\Dev\HelixNam\research\costfix-appdata), so the test leaves your own settings, library '
+                           'and Floor records alone. Nothing was started.' % SETTING)
     expected = environ.get(HASH_SETTING, '').strip().lower()
     if not re.fullmatch(r'[0-9a-f]{64}', expected):
         raise ProxyRefused('%s needs %s: the SHA-256 the link-bridge CI run printed for this WinUSB.dll. Nothing was '

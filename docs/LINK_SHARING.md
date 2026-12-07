@@ -345,8 +345,9 @@ The goal is HX Edit open on our test copy, with the proxy `WinUSB.dll` beside it
 
 **Prepared offline (December 7).** Nick allowed the proxy in a test HX Edit copy, for these tests only (not his install). The four pieces below are done:
 
-- **The launcher setting** is `src/link_proxy.py`, called by `start-hx-edit-nam.pyw`. It needs three settings together:
+- **The launcher setting** is `src/link_proxy.py`, called by `start-hx-edit-nam.pyw`. It needs four settings together:
   - `HX_EDIT_COPY_DIR`: the test copy folder;
+  - `LOCALAPPDATA`: a test folder, not the user's own. The editor keeps its settings, library, Floor records and trace there. With no `floor-sent.json` in the test folder, the launcher's start-up look change cannot write to the Floor;
   - `HX_EDIT_WINUSB_PROXY`: the DLL;
   - `HX_EDIT_WINUSB_PROXY_SHA256`: the hash CI printed for that DLL.
 
@@ -385,6 +386,7 @@ The goal is HX Edit open on our test copy, with the proxy `WinUSB.dll` beside it
 The Floor stays on the bridge-port firmware (status `1` at `0x28078498`).
 
 1. **Pass-through, 10 minutes.** Launch the test copy with the proxy in forward-only mode. Set:
+   - `LOCALAPPDATA=E:\Dev\HelixNam\research\costfix-appdata` (the test library of the earlier test launches, so Nick's own stays untouched)
    - `HX_EDIT_COPY_DIR=E:\Dev\HelixNam\bridge-test\copy`
    - `HX_EDIT_WINUSB_PROXY=<the CI artifact's WinUSB.dll>`
    - `HX_EDIT_WINUSB_PROXY_SHA256=<its SHA-256 from the CI log>`
