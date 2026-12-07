@@ -1,6 +1,6 @@
 # Sharing the Floor's USB link with HX Edit
 
-Design note, December 6, 2026. Step 0 (the proxy, offline) is built. Step 1 ran on the Floor the same day and changed the design: see "Step 1 result" and "Next: design B".
+Design note, December 6, 2026. Step 0 (the proxy, offline) is built. Step 1 ran on the Floor the same day and changed the design: see "Step 1 result" and "Next: design B". The option G firmware spike followed the same day: see "Option G: a second editor port in our firmware".
 
 ## The question
 
@@ -309,10 +309,37 @@ macOS would need the same translator in its libusb shim: 3 to 4 more days.
 
 Before committing to B, a 1 to 2 day firmware spike on option G is worth it. If our firmware can open a second port cheaply, design A works as already built and HX Edit's stream is never touched. If it can't, B is the path.
 
+## Option G: a second editor port in our firmware (spike, December 6)
+
+**Possible, and small.** Suddl3/hx-unbound-floor#53 (draft, flag `NAM_BRIDGE_PORT`, off by default) makes the Floor serve the editor a second time on port `0x03F1`. Design A then works unchanged, with one difference: our stream goes to `0x03F1` instead of `0x03ED`. HX Edit's three streams are never touched. Firmware design, costs and risks: hx-unbound-floor `helix-floor/docs/BRIDGE_PORT.md`.
+
+- **How.** Stock's editor server is an object (`0x281bb7d0`) with a stream port bound to `0xED`, run by a generic server task. Each command's reply goes back to the port it came from. The patch changes the boot's one call of the editor init to a wrapper: stock's init runs, then a second server is built the same way on `0xF1` with its own task.
+  - The second server has its own receive buffers, so the two sessions never share one.
+  - It has a mask word that limits it to the editor's services. The librarian and notify services are refused with `0xff`.
+- **Cost.** About 9.5 KB of SDRAM, in the unused DSP-program copy, so it takes no room any other module or Look A needs. Also one RTOS task (6 KB stack, sleeping until a host connects) of the 40 slots.
+- **Host address.** Not checked, and not needed: nothing else opens `0x03F1`.
+- **Proved offline.** The firmware's own init, port and session code ran from the built image in unicorn, with only the RTOS stubbed:
+  - both ports come up;
+  - while HX Edit's stream holds `0x03ED`, a SYN from `0x10F0` to `0x03F1` is taken;
+  - `0x03ED` still ignores a second host;
+  - the bridge's session takes editor commands into its own buffer and hands them over with its own port.
+- **Not proved offline.** The RTOS, the real USB router, and the shared command queue with two ports.
+- **Risks for HX Edit**, all only while the bridge is connected:
+  - editor commands from both ports share one queue, so a bridge request delays HX Edit's next reply by one command;
+  - both ports share one request pool;
+  - any service-6 command is accepted on `0x03F1`, so the PC-side allowlist (`0x17`, `0x4f`, `0x50`) stays the guard;
+  - the task table could fill at run time. The wrapper keeps a spare slot and records the free count.
+- **Live test** (needs a flash, so it waits for Nick's yes):
+  1. Build with `NAM_BRIDGE_PORT=1` plus the current flags, then install it with Line 6 Updater.
+  2. Check that HX Edit works as before.
+  3. With HX Edit closed, run `floor_peek.py words 0x28078498 3` and expect `1 0 N`, with N ≥ 2 free task slots.
+  4. With HX Edit closed, run `python src/link_bridge/step1_four_streams.py --live --bridge-port 0x03F1`, then again with `--pipeline`. Both should PASS.
+- **If the live test passes,** step 2 of the plan (the pass-through proxy with HX Edit open) follows with the bridge's stream on `0x03F1`, and design B isn't needed.
+
 ## Open questions
 
 - Answered by step 1: one stream per device port; host addresses aren't checked.
-- Whether our firmware can serve a second port (option G).
+- Whether our firmware can serve a second port (option G): yes offline (Suddl3/hx-unbound-floor#53); the live test is open.
 - Whether `0x50` eMMC writes send anything on the notify stream (design B, Notify).
 - How HX Edit sends large writes (a preset save, the whole edit buffer): the first OUT messages that would span frames.
 - Which pipe policies HX Edit's libusb sets on `0x81`, and the size of its read buffers (the step 2 log).

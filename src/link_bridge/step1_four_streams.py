@@ -12,6 +12,8 @@ Every packet, every reply and every stall goes to the log file, with the time si
 
     python src/link_bridge/step1_four_streams.py --dry-run         prints the packets; no USB (a simulated Floor answers)
     python src/link_bridge/step1_four_streams.py --live            the real run: Floor on USB, HX Edit closed
+    ... --bridge-port 0x03F1                                        the fourth stream to the bridge port of a Floor built
+                                                                    with NAM_BRIDGE_PORT=1 (hx-unbound-floor), not 0x03ED
 
 Exit code 0: both editor streams answered throughout. 1: stopped on an error. 2: not started (HX Edit open, no Floor
 tools, no Floor). The Floor tools (hx_ctl, hx_dfu_reboot) come from an hx-unbound-floor checkout: --floor-tools,
@@ -308,7 +310,8 @@ def pipelined(channels, pair, n, args, msgpack):
 def run(args, hx_ctl, hxu, link):
     import msgpack
     chosen = [s for s in STREAMS if s[0] in args.streams]
-    chosen = [(n, args.bridge_host if n == 'bridge' else local, remote, svc) for n, local, remote, svc in chosen]
+    chosen = [(n, args.bridge_host if n == 'bridge' else local, args.bridge_port if n == 'bridge' else remote, svc)
+              for n, local, remote, svc in chosen]
     pair = plan(args.streams)
     channels = {}
     pending = None
@@ -403,6 +406,9 @@ def main(argv=None):
                              ' bridge (--bridge-host) [all four]')
     parser.add_argument('--bridge-host', type=lambda v: int(v, 0), default=0x10F0,
                         help='host address of the extra editor stream [0x10F0]')
+    parser.add_argument('--bridge-port', type=lambda v: int(v, 0), default=0x03ED,
+                        help='device port of the extra stream [0x03ED, the editor port]. 0x03F1 on a Floor built with'
+                             ' hx-unbound-floor NAM_BRIDGE_PORT=1, which serves the editor a second time there')
     parser.add_argument('--pipeline', action='store_true',
                         help='send both requests of each pair before reading either reply; the second with id 0xF000+n')
     args = parser.parse_args(argv)
