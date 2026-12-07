@@ -1821,10 +1821,21 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
         this.flagged = false;
         try {
           const D = this.context.ecx, entry = args[2], info = args[3];
-          dropMode = D.add(0x48).readS32();   // (the paste mode, for the chain-drag trace: 0 replace, 1 before, 2 after)
+          // (the chosen zone's mode, for the chain-drag trace: 2 before the cell, 3 after it - HX Edit pastes them with
+          // flag nibble 1 and 2 - and 0 this editor's replace zone)
+          dropMode = D.add(0x48).readS32();
           if (entry.isNull()) return;
           const effect = info.readU8();
           if (effect !== 1 && effect !== 2) return;
+          if (droppingDrag) {
+            // A drop this editor drives (startChainDrag) arrives as one from HX Edit's own panels does: a copy (effect 1)
+            // with a source (the first argument, only tested for null in 0x412560). HX Edit opens its undo step around an
+            // insert that moves one block only for such a drop (0x412746, 0x4127cc); without it the block after the place
+            // was moved unrecorded (flags 0) and the paste was a step of its own, so one Undo took the new block away and
+            // left the next block a place over (seen 2026-12-06). The drops this hook makes itself set the effect to 0.
+            args[0] = droppingDrag.window;
+            info.writeU8(1);
+          }
           if (entry.readU32() === XGFI && droppingDrag?.symbol) {
             // A model from the picker, onto a block or an empty cell: as the picker itself changes a
             // block's model or adds one (quick: HX Edit fills the defaults), not by pasting the
@@ -1976,7 +1987,7 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
         dropRefused = false;
         // (leftovers 2026-12-04, "dropping a block between two others is slow": took, the time inside HX Edit's own
         // drop (its paste moves the blocks after the place); paste, the drop delegate's mode as the drop hook read it
-        // (0 replace, 1 before, 2 after; null when the hook did not run))
+        // (the chosen zone's mode: 0 replace, 2 before, 3 after; null when the hook did not run))
         const dropAt = Date.now();
         dropMode = null;
         if (!entry.isNull()) native.drop(drag.window, 0, drag.point, entry, drag.info);
