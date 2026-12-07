@@ -937,7 +937,7 @@ def unsent(sent, store, settings=None):
 
 # -- reading the Floor (floor_look.py status), kept in floor-seen.json
 
-WHYS = ('not-connected', 'unsupported', 'busy', 'no-developer-file', 'error')
+WHYS = ('not-connected', 'unsupported', 'busy', 'no-developer-file', 'error') + BRIDGE_FALLBACK
 
 
 def seen_from_status(event, when=None):

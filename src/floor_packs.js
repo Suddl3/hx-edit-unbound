@@ -412,7 +412,10 @@
   function sheetView(s) {
     const c = s.connection || {}, last = c.last;
     const why = {'not-connected': 'the Floor wasn’t connected', unsupported: 'its firmware doesn’t support Art packs',
-                 busy: 'HX Edit had the link', error: 'the Floor didn’t answer'};
+                 busy: 'HX Edit had the link', error: 'the Floor didn’t answer',
+                 // (through HX Edit's link, settings.json "linkBridge")
+                 'no-bridge-port': 'its firmware can’t share HX Edit’s link', 'bridge-busy': 'another tool was using HX Edit’s link',
+                 'bridge-gone': 'HX Edit closed during the reading'};
     return {title: 'Floor connection', items: [
       ['Floor tools', c.tools ? 'Found.' : 'Not found. Run setup.ps1 again: it puts hx-unbound-floor next to this editor.'],
       ['USB packages', c.usb ? 'Found.' : 'Missing. Run setup.ps1 again.'],

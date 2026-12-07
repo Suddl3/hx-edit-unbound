@@ -172,6 +172,11 @@ class LinkChoiceTests(unittest.TestCase):
         with mock.patch.object(floor_send, 'tools_root', return_value=None):
             self.assertFalse(floor_send.bridge_ready({'linkBridge': True}))
 
+    def test_a_reading_through_the_bridge_that_failed_keeps_its_why(self):
+        for why in ('no-bridge-port', 'bridge-busy', 'bridge-gone'):
+            seen = floor_send.seen_from_status({'event': 'error', 'why': why, 'message': 'x', 'link': 'bridge', 'code': 1})
+            self.assertEqual((seen['ok'], seen['why']), (False, why))
+
     def test_a_shared_send_takes_about_twice_as_long(self):
         rate = floor_send.SEND_RATE
         self.assertEqual(floor_send.send_minutes(rate * 2361), 40)
