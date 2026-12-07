@@ -1961,6 +1961,8 @@ class TonePreview:
                         floor().art_get(argument)
                     elif command == 'artStop' and floor_actions is not None:
                         floor_actions.art_stop()
+                    elif command == 'floorRestarted' and self.library:
+                        floor().restarted()
                     elif command in ('level', 'levelOpen') and self.level:
                         try:
                             level_open()

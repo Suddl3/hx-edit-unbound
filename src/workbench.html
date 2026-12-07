@@ -1285,7 +1285,8 @@ function chainSizes(paths) {
 let shownChain = '';
 function geometry(width) {
   // Eight places between the input (left) and the output (right); a gap is where the split or the mixer sits.
-  const end = Math.max(X0 + 8 * 90, width - 74), step = (end - X0) / 8, tile = Math.min(TILE_W, step - 18);
+  // (as wide as the board's room: workbenchChainWidth, workbenchChainPlaces)
+  const {end, step, tile} = workbenchChainPlaces(width, TILE_W, X0);
   return {width, end, step, tile, px: k => X0 + step * k + (step - tile) / 2, gap: k => X0 + step * k};
 }
 // A change to the chain asked for here, shown until HX Edit's reading has it (workbenchPending).
@@ -1314,7 +1315,7 @@ function shownBlocks() {
 const same = (a, b) => !!a && !!b && a.dsp === b.dsp && a.id === b.id;
 function drawChain(force) {
   const board = $('board'), paths = workbenchPaths(shownBlocks(), catalog, state.topology), sizes = chainSizes(paths);
-  const style = getComputedStyle(board), width = Math.max(800, board.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - sizes.TAG);
+  const style = getComputedStyle(board), width = workbenchChainWidth(board.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - sizes.TAG);
   // (while an add's "Adding ..." card shows, the coming tile is the lit one, not the block picked before)
   const now = picking && picking.adding ? state.blocks.find(b => b.dsp === picking.dsp && /^block/.test(b.id) && b.position === picking.place && b.path === picking.lane) || {dsp: picking.dsp, id: 'pending'} : current();
   const key = JSON.stringify([width, layout, sizes, paths.map(p => [p.a, p.b, p.from, p.to, p.split, p.join, p.inputB, p.outputB, p.input, p.output].map(x => JSON.stringify(x))),
@@ -2253,11 +2254,20 @@ function pickModel(block, symbol) {
     ask('model', {dsp: block.dsp, id: block.id, symbol});
   }
 }
+// A capture goes on the chain as its default version, as Load and Use on Floor put it (workbenchCaptureVersion): that
+// version's slot and NAM block. A default version not on the Floor yet: the original, said so.
+function captureVersion(c) {
+  const v = workbenchCaptureVersion(c, lib && lib.rows, state && state.versionCaptures, catalog && catalog.models);
+  if (v.missing) toast('The ' + ((VERSION_INFO[v.missing] || {}).name || v.missing) + ' version of ' + (c.name || 'this capture') +
+                       ' is not on the Floor yet, so the original is used. Load on Floor in the NAM library puts it there.');
+  return v;
+}
 function pickCapture(block, c) {
-  if (block.isPlace) { startAdding(c.name, captureUrls(c)); chainAsk('add', {dsp: block.dsp, lane: block.lane, place: block.place, slot: c.slot}); drawPanel(); }
-  else if (!(isNam(block) && block.slot === c.slot) && !workbenchSwapRepeat(swapAsked, block, {slot: c.slot}, Date.now())) {
-    swapAsked = {dsp: block.dsp, id: block.id, slot: c.slot, at: Date.now()};
-    ask('capture', {dsp: block.dsp, id: block.id, slot: c.slot});
+  const v = captureVersion(c);
+  if (block.isPlace) { startAdding(c.name, captureUrls(c)); chainAsk('add', {dsp: block.dsp, lane: block.lane, place: block.place, slot: v.slot, engine: v.engine}); drawPanel(); }
+  else if (!(isNam(block) && block.slot === v.slot && block.model === v.engine) && !workbenchSwapRepeat(swapAsked, block, {slot: v.slot}, Date.now())) {
+    swapAsked = {dsp: block.dsp, id: block.id, slot: v.slot, at: Date.now()};
+    ask('capture', {dsp: block.dsp, id: block.id, slot: v.slot, engine: v.engine});
   }
 }
 // After a model or a capture is clicked for a "+", the place stays the new block's (a quiet "Adding ..." card) until
@@ -2895,6 +2905,15 @@ function snapshotShown(index, name) {
 // Only the Workbench's own ways to another preset ask (the top bar's list and arrows, the drawer, the grid): a
 // footswitch on the Floor and HX Edit's own screen load as they always did.
 let savedMark = {key: '', at: null}, leaving = false;
+// (after a restart of HX Edit: the preset the page last saw unsaved, from the prefs (undefined until they came); checked
+// once, at the first reading with a preset (workbenchCarriedMark); then kept up to date (noteUnsaved))
+let carriedNote, carryChecked = false, noteSent = null, carryFirst = 0;
+const CARRY_WAIT = 8000;
+function noteUnsaved() {
+  if (!carryChecked || !state || !state.preset) return;
+  const note = unsaved() ? {key: presetWord(), word: workbenchChainWord(state)} : null, text = JSON.stringify(note);
+  if (text !== noteSent) { noteSent = text; ask('unsavedNote', note || {}); }
+}
 const presetWord = () => state && state.preset ? state.preset.setlist + ':' + state.preset.number : '';
 const unsaved = () => !!state && workbenchUnsaved(state.undoAt, presetWord(), savedMark);
 const changedHere = () => unsaved() || !!pendingHere();          // (a pending name is an unsaved change too)
@@ -3254,8 +3273,8 @@ const DRAWERS = {
     empty: 'No captures on the Floor yet. Add some with the NAM library (in the rail).', none: 'No capture matches.',
     items: () => state.captures || [], model: () => catalog.nam[0], fits: block => isNam(block),
     words: c => [c.name || 'IR slot ' + c.slot, namKind(c)], picture: c => image(captureUrls(c), '', true, true), kinds: true,
-    swap: (block, c) => ask('capture', {dsp: block.dsp, id: block.id, slot: c.slot}),
-    add: (place, c) => chainAsk('add', {...place, slot: c.slot}),
+    swap: (block, c) => { const v = captureVersion(c); ask('capture', {dsp: block.dsp, id: block.id, slot: v.slot, engine: v.engine}); },
+    add: (place, c) => { const v = captureVersion(c); chainAsk('add', {...place, slot: v.slot, engine: v.engine}); },
     select: 'Select a NAM block first, or drag the capture onto the chain.',
   },
   irs: {
@@ -5375,6 +5394,19 @@ function receive(message) {
     // (a preview that ended with its block back on its own capture: its own two steps are not a change; live check
     // 2026-11-24 11:47, 032 kept the dot after End preview. A change made during it keeps the dot.)
     savedMark = workbenchPreviewMark(savedMark, after, state.undoAt, state.previewEnded, Date.now());
+    // (a preset left unsaved before HX Edit restarted: its dot back, and the question before it is left)
+    // Checked until a reading shows the noted preset with the noted chain, or for CARRY_WAIT ms after the first reading
+    // with a preset: the first one can be a passing preset or a chain still being read (review 2026-12-06), and the
+    // stored note is not written over (noteUnsaved) until the check is done.
+    if (!carryChecked && carriedNote !== undefined && after && typeof state.undoAt === 'number') {
+      const word = workbenchChainWord(state);
+      carryFirst = carryFirst || Date.now();
+      if (workbenchCarryDone(carriedNote, after, word, carryFirst, Date.now(), CARRY_WAIT)) {
+        carryChecked = true;
+        savedMark = workbenchCarriedMark(savedMark, carriedNote, after, word);
+      }
+    }
+    noteUnsaved();
 
 
     // (values set in other snapshots are shown as set until HX Edit's own record agrees: forgotten on another preset
@@ -5419,6 +5451,7 @@ function receive(message) {
   else if (message.type === 'session') { levelSessionMessage(message.kind, message.data || {}); return; }
 
   else if (message.type === 'prefs') {
+    if (carriedNote === undefined) carriedNote = message.prefs && message.prefs.unsaved && typeof message.prefs.unsaved === 'object' ? message.prefs.unsaved : null;
     const kept = message.prefs && message.prefs.levels;
     if (kept && typeof kept === 'object') { levelPrefs = {...levelPrefs, ...kept, offsets: kept.offsets && typeof kept.offsets === 'object' ? kept.offsets : {}}; shownLevels = ''; drawLevels(); }
     return;

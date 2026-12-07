@@ -724,7 +724,7 @@ class LevelsTests(unittest.TestCase):
         self.assertEqual((fallback['metric'], fallback['target'], fallback['custom'], fallback['snapshots']), ('lufs', 'middle', None, 'all'))
         self.assertIsNone(workbench.prefs_after({}, {'levels': 3}))
         launcher = (ROOT / 'start-hx-edit-nam.pyw').read_text(encoding='utf-8')
-        self.assertIn('nam_catalog.save_setting(PREFS, prefs)', launcher)
+        self.assertIn("nam_catalog.save_setting(PREFS, {'levels': prefs['levels']})", launcher)
 
 
 class LibraryTests(unittest.TestCase):
@@ -1051,9 +1051,9 @@ class SplitMoveTests(unittest.TestCase):
         body = page[page.index('const DRAWERS = {'):page.index('// ---- everything together')]
         # onto an empty place: a block with it (checked_add with a slot; an IR with the IR block's model); onto a
         # block of the drawer's kind: its capture or its IR
-        self.assertIn("add: (place, c) => chainAsk('add', {...place, slot: c.slot}),", body)
+        self.assertIn("add: (place, c) => { const v = captureVersion(c); chainAsk('add', {...place, slot: v.slot, engine: v.engine}); },", body)   # (the capture's default version since 2026-12-04: test_leftovers_capture_version)
         self.assertIn("add: (place, i) => chainAsk('add', {...place, symbol: IR_BLOCK, slot: i.slot}),", body)
-        self.assertIn("swap: (block, c) => ask('capture', {dsp: block.dsp, id: block.id, slot: c.slot}),", body)
+        self.assertIn("swap: (block, c) => { const v = captureVersion(c); ask('capture', {dsp: block.dsp, id: block.id, slot: v.slot, engine: v.engine}); },", body)
         self.assertIn("swap: (block, i) => ask('ir', {dsp: block.dsp, id: block.id, slot: i.slot}),", body)
         self.assertIn("under.closest('.tile.' + kind.tile)", body)                 # only blocks of its kind take a swap
         self.assertIn('fitsOn(engine, Number(target.dataset.dsp))', body)          # a path without room is greyed
@@ -1593,7 +1593,7 @@ class WiringTests(unittest.TestCase):
             self.assertIn(script, page)
         import re
         asked = set(re.findall(r"(?:ask|chainAsk|askUndo)\('([a-zA-Z]+)'", page + (ROOT / 'pane_controls.js').read_text(encoding='utf-8')))
-        self.assertEqual(asked, {'select', 'set', 'model', 'capture', 'snapshot', 'preset', 'undo', 'redo', 'save', 'menu', 'add', 'remove', 'move', 'moveSplit', 'route', 'assign', 'snapValue', 'splitType', 'ir', 'tool', 'toolPlace', 'toolClose', 'toolDock', 'toolFront', 'pin', 'export', 'look', 'lookSave', 'levels', 'prefs', 'library', 'choose', 'tray', 'menuBar', 'rename', 'setlist', 'clear', 'layout', 'scenePin', 'endpoint', 'floor'})
+        self.assertEqual(asked, {'select', 'set', 'model', 'capture', 'snapshot', 'preset', 'undo', 'redo', 'save', 'menu', 'add', 'remove', 'move', 'moveSplit', 'route', 'assign', 'snapValue', 'splitType', 'ir', 'tool', 'toolPlace', 'toolClose', 'toolDock', 'toolFront', 'pin', 'export', 'look', 'lookSave', 'levels', 'prefs', 'unsavedNote', 'library', 'choose', 'tray', 'menuBar', 'rename', 'setlist', 'clear', 'layout', 'scenePin', 'endpoint', 'floor'})
 
     def test_the_menu_is_the_logo_and_holds_the_layout_and_hx_edits_menu_bar(self):
         # Batch 1 (Nick, 2026-11-23): the app icon top left opens the menu, the "Unbound" button is gone, and the menu

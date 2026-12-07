@@ -288,6 +288,8 @@ class PacksStateTests(unittest.TestCase):
         self.assertEqual(self.row(state, 'capture-set')['pc']['state'], 'installed')
         self.assertEqual((state['chip']['key'], state['chip']['why'], state['chip']['set']), ('behind', 'set-missing', {'floor': 17, 'of': 108, 'older': False}))
         self.assertEqual(state['sends']['captures'], 108)
+        self.assertEqual(state['sends']['minutes'], floor_send.send_minutes(floor_send.send_bytes(store)))   # (the page's time)
+        self.assertFalse(state['restart'])
 
     @staticmethod
     def sha(path):
@@ -684,7 +686,7 @@ class SeenTests(unittest.TestCase):
             self.assertIs(floor_send.load_seen(folder)['firmware']['artPacks'], False)
 
     def test_reading_needs_no_developer_file(self):
-        missing = ["your firmware's developer file (.live.json from the firmware builder)", 'Line 6 HX Edit 3.82']
+        missing = [floor_send.LIVE_MISSING, 'Line 6 HX Edit 3.82']
         with mock.patch.object(floor_send, 'readiness', return_value=(False, missing)):
             self.assertTrue(floor_send.can_read({}))
         with mock.patch.object(floor_send, 'readiness', return_value=(False, ['the USB packages (pyusb, libusb-package: run setup.ps1 again)'])):
@@ -716,6 +718,70 @@ class SeenTests(unittest.TestCase):
             self.assertIsNone(floor_send.load_seen(folder))
             floor_send.note_send({'event': 'done', 'pictures': 429}, folder)
             self.assertTrue(floor_send.load_seen(folder)['ok'])
+
+    def test_a_send_says_how_long_from_what_it_writes(self):
+        """Nick's full send of 2026-12-04: 520 pictures (the models' 412 and the 108 of the capture set) at 240 px, 25
+        scenes, the chain icons: 73.0 MB in 2361 s. The same file says "About 40 min"."""
+        full = {f'id{k}': f'/full/id{k}.png' for k in range(108)}
+        store = {'pictures': {'size': 256}, 'nam': {'set': full, 'slots': {'5': {'ident': 'id1'}, '6': {'ident': 'id1'}}},
+                 'backgrounds': {'assign': {'scenes': [f's{k}' for k in range(25)]}}}
+        nbytes = floor_send.send_bytes(store)
+        self.assertAlmostEqual(nbytes / 1e6, 73.0, delta=0.05)
+        self.assertEqual(floor_send.send_minutes(nbytes), 40)
+        # a picture of one's own is one picture more (and its icon); the same file twice is one
+        own = dict(store, nam=dict(store['nam'], slots={'7': {'picture': '/p/u_1.png', 'icon': '/p/u_1.png'},
+                                                        '8': {'picture': '/p/u_1.png', 'icon': '/p/u_1.png'}}))
+        self.assertEqual(floor_send.send_bytes(own) - nbytes, 240 * 240 * 2 + 6 * 512)
+        # rounded up to 5 minutes, never less than 5
+        rate = floor_send.SEND_RATE
+        self.assertEqual([floor_send.send_minutes(rate * s) for s in (1, 300, 301, 2361)], [5, 5, 10, 40])
+        # the send window says the same before its first progress line
+        import importlib.util
+        from importlib.machinery import SourceFileLoader
+        loader = SourceFileLoader('floor_send_window', str(ROOT / 'floor_send_window.pyw'))
+        window = importlib.util.module_from_spec(importlib.util.spec_from_loader('floor_send_window', loader))
+        loader.exec_module(window)
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'floor-send.json'
+            path.write_text(json.dumps(store), encoding='utf-8')
+            self.assertEqual(window.estimate(path), 'About 40 min')
+            self.assertEqual(window.estimate(Path(folder) / 'none.json'), '')
+        # the done screen says it as a person would: minutes, scenes, no bare "icons"
+        line = {'event': 'done', 'seconds': 2361, 'pictures': 520, 'backgrounds': 25, 'icons': True,
+                'message': 'Sent and checked in 2361 s: 520 pictures, 25 backgrounds, icons. Restart the Floor to see them.'}
+        self.assertEqual(window.sent_words(line), 'Sent and checked in 39 min: 520 pictures and 25 scenes.')
+        self.assertEqual(window.sent_words(dict(line, seconds=3900, backgrounds=1)), 'Sent and checked in 1 h 5 min: 520 pictures and 1 scene.')
+        self.assertEqual(window.sent_words(dict(line, seconds=20)), 'Sent and checked in under a minute: 520 pictures and 25 scenes.')
+        self.assertEqual(window.sent_words({'event': 'done', 'message': 'Sent. Restart the Floor to see them.'}), 'Sent.')
+        source = (ROOT / 'floor_send_window.pyw').read_text(encoding='utf-8')
+        self.assertIn('self.detail.config(text=sent_words(last))', source)
+        self.assertIn("{event.get('backgrounds')} scenes, ", source)
+        self.assertIn("about = '' if self.apply else estimate(self.args.store)", source)
+        self.assertIn('floor_send.send_minutes(max(0, total - done))', source)        # (then the tool's own total)
+
+    def test_after_a_send_art_packs_says_restart_until_the_floor_restarts(self):
+        with tempfile.TemporaryDirectory() as folder:
+            self.assertFalse(floor_send.restart_due(folder))
+            floor_send.note_send({'event': 'progress'}, folder)
+            self.assertFalse(floor_send.restart_due(folder))
+            floor_send.note_send({'event': 'done', 'pictures': 520}, folder)
+            self.assertTrue(floor_send.restart_due(folder))
+            self.assertTrue(floor_send.floor_restarted(folder))
+            self.assertFalse(floor_send.restart_due(folder))
+            self.assertFalse(floor_send.floor_restarted(folder))
+            # a look the Floor shows at once: nothing to say; one it shows after a restart: the same note
+            floor_send.note_look({'event': 'look', 'ram': 'live', 'icons_ram': 'live'}, folder)
+            self.assertFalse(floor_send.restart_due(folder))
+            floor_send.note_look({'event': 'look', 'ram': 'live', 'icons_ram': 'restart'}, folder)
+            self.assertTrue(floor_send.restart_due(folder))
+            actions = floor_send.FloorActions(type('L', (), {'folder': folder})(), memory_of=lambda: None, settings={})
+            self.assertTrue(actions.restarted())                                  # (Art packs' "Done")
+            self.assertFalse(floor_send.restart_due(folder))
+        window = (ROOT / 'floor_send_window.pyw').read_text(encoding='utf-8')
+        self.assertIn("self.title.config(text='Restart your Floor to see the new pictures')", window)
+        launcher = (ROOT / 'start-hx-edit-nam.pyw').read_text(encoding='utf-8')
+        self.assertIn('floor_send.floor_restarted(library.folder)', launcher)
+        self.assertIn("elif do == 'restarted':\n                    actions.restarted()", launcher)
 
     def test_the_launcher_reads_at_start_beside_the_copy_and_again_at_close(self):
         launcher = (ROOT / 'start-hx-edit-nam.pyw').read_text(encoding='utf-8')
@@ -1103,7 +1169,7 @@ class PaneTests(unittest.TestCase):
     def test_only_art_packs_own_asks_are_taken(self):
         check = focus_view.checked_floor_ask
         self.assertIs(workbench.checked_floor_ask, check)
-        for do in ('send', 'apply', 'check', 'refresh', 'artStop'):
+        for do in ('send', 'apply', 'check', 'refresh', 'artStop', 'restarted'):
             self.assertEqual(check({'do': do}), (do, None))
         self.assertEqual(check({'do': 'artGet', 'variant': 'plain'}), ('artGet', 'plain'))
         self.assertEqual(check({'do': 'use', 'choice': 'real-named'}), ('use', 'real-named'))
@@ -1403,6 +1469,45 @@ const chip = P.FloorChip((d, more) => asked.push(more ? [d, more] : [d]), {openP
         self.assertTrue(view['calm'])
         self.assertNotIn('primary', view)                               # (never a warning: the send is the quiet button)
 
+    def test_the_send_says_its_time_and_the_restart_before_it_starts(self):
+        state = self.state('gear-behind', self.BEHIND, headline={'now': 'named', 'floor': '3d'})
+        state['sends']['minutes'] = 40
+        found = self.draw(state)
+        self.assertIn('Update your Floor About 40 min · HX Edit closes meanwhile', found['text'])
+        found = self.draw(state, "find(packs.el, 'Update your Floor').onclick();")
+        self.assertIn('It takes about 40 minutes, because the Floor’s USB link is slow. Until it finishes, the Floor shows no '
+                      'gear pictures. When it’s done, turn your Floor off and on to see them.', found['text'])
+        self.assertNotIn('30 min', found['text'])
+        del state['sends']['minutes']                                   # (no estimate: no number made up)
+        self.assertIn('Update your Floor HX Edit closes meanwhile', self.draw(state)['text'])
+
+    def test_after_a_send_a_calm_restart_note_until_the_floor_restarts(self):
+        state = self.state('in-step', {'key': 'in-step', 'tone': 'ok', 'source': 'read'}, restart=True)
+        found = self.draw(state)
+        self.assertIn('HX Edit and your Floor show the same pictures.', found['text'])
+        self.assertIn('Restart your Floor to see the new pictures: turn it off and on once. Done', found['text'])
+        self.assertEqual(found['chip'], 'Restart your Floor to see the new pictures')
+        self.assertFalse(found['dot'])
+        view = run_js_source(self.source(), 'P.packsView(' + json.dumps(state) + ', {}).card')
+        self.assertTrue(view['calm'])
+        self.assertNotIn('primary', view)
+        self.assertEqual(self.draw(state, "find(packs.el, 'Done').onclick();")['asked'], [['restarted']])
+        found = self.draw(dict(state, restart=False))
+        self.assertNotIn('Restart your Floor', found['text'] + found['chip'])
+
+    def test_the_live_json_in_plain_words(self):
+        state = self.state('in-step', {'key': 'in-step', 'tone': 'ok'},
+                           connection={'tools': True, 'live': False, 'hx_edit': True, 'usb': True, 'can_read': True, 'last': None})
+        text = self.draw(state, "find(packs.el, 'Floor connection…').onclick();")['text']
+        self.assertIn('Firmware’s .live.json Not found. It’s the small “.live.json” file the firmware builder gave you with '
+                      'your firmware (its “Developer file (.live.json)”).', text)
+        self.assertEqual(text.count('Developer file'), 1)
+        self.assertNotIn('developer file', text)
+        self.assertIn('the small ".live.json" file the firmware builder gave you with your firmware', floor_send.LIVE_MISSING)
+        window = (ROOT / 'floor_send_window.pyw').read_text(encoding='utf-8')
+        self.assertIn("text='Choose the .live.json file that came with your firmware'", window)
+        self.assertNotIn("developer file')", window)
+
     def test_update_your_floor_is_asked_first_on_the_page(self):
         state = self.state('gear-behind', self.BEHIND, headline={'now': 'named', 'floor': '3d'})
         found = self.draw(state, "find(packs.el, 'Update your Floor').onclick();")
@@ -1467,7 +1572,7 @@ const chip = P.FloorChip((d, more) => asked.push(more ? [d, more] : [d]), {openP
         text = words({'artPacks': None, 'names': None, 'version': None}, via=None)
         self.assertIn('Floor firmware Can’t tell: the Floor tools here are older than Art packs.', text)
         self.assertNotIn('Not checked', text)
-        self.assertIn('Only sending needs it, not reading.', words(None, live=False))
+        self.assertIn('Only sending needs it, not reading;', words(None, live=False))
 
     def test_a_floor_whose_store_could_not_be_read(self):
         state = self.state('unknown', dict(self.BEHIND, why='unknown'), floor={'source': 'unknown', 'store': None, 'read_at': time.time(), 'fresh': True})

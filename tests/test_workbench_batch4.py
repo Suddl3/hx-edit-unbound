@@ -204,8 +204,8 @@ class ClassicPlusTests(unittest.TestCase):
         pick = between(text, 'function pickModel(block, symbol) {', '// The choices shown')
         self.assertIn("chainAsk('add', {dsp: block.dsp, lane: block.lane, place: block.place, symbol});", pick)
         self.assertIn("ask('model', {dsp: block.dsp, id: block.id, symbol});", pick)
-        self.assertIn("chainAsk('add', {dsp: block.dsp, lane: block.lane, place: block.place, slot: c.slot});", pick)
-        self.assertIn("ask('capture', {dsp: block.dsp, id: block.id, slot: c.slot});", pick)
+        self.assertIn("chainAsk('add', {dsp: block.dsp, lane: block.lane, place: block.place, slot: v.slot, engine: v.engine});", pick)   # (the capture's default version since 2026-12-04: test_leftovers_capture_version)
+        self.assertIn("ask('capture', {dsp: block.dsp, id: block.id, slot: v.slot, engine: v.engine});", pick)
         self.assertIn('item.symbol ? pickModel(block, item.symbol) : pickCapture(block, item.capture);', shared)
         # the same DSP room check: the room line, a choice that does not fit marked "full"
         self.assertIn('space: room(block)', shared)

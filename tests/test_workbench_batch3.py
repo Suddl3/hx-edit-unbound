@@ -564,7 +564,7 @@ class LiveCheckFixTests(unittest.TestCase):
         # was then treated as not ours after 12 s.
         from nam_convert import ascii_name
         self.assertEqual(ascii_name('LA-2A Classic – Medium'), 'LA-2A Classic - Medium')
-        self.assertEqual(ascii_name('Café “Big” — Amp…'), 'Caf "Big" - Amp...')
+        self.assertEqual(ascii_name('Café “Big” — Amp…'), 'Cafe "Big" - Amp...')   # accents dropped since 2026-12-04
         self.assertEqual(ascii_name('☃☃'), 'Preview')
         convert = (ROOT / 'nam_convert.py').read_text(encoding='utf-8')
         self.assertIn("name = ascii_name(source.stem)[:IR_NAME_LIMIT - len(tag)].rstrip(' .') + tag + '.wav'", convert)

@@ -2,12 +2,14 @@
 
 import os
 from pathlib import Path
+import re
 import secrets
 import shutil
 import struct
 import subprocess
 import sys
 import tempfile
+import unicodedata
 
 from nam_inventory import is_nam_profile
 
@@ -62,13 +64,23 @@ ASCII_LOOKALIKES = str.maketrans({'–': '-', '—': '-', '‒': '-', '−': '-'
                                   '‘': "'", '’': "'", '“': '"', '”': '"', ' ': ' ', '…': '...'})
 
 
-def ascii_name(stem):
-    """A file name stem HX Edit keeps as it is: dashes, quotes and spaces of other kinds made plain, anything else
-    outside printable ASCII left out (HX Edit stores each such character as "?", so an IR name read back from the
-    Floor never matched the file's: live check 2026-11-24, "LA-2A Classic – Medium")."""
-    plain = str(stem).translate(ASCII_LOOKALIKES)
+def ascii_name(stem, fallback='Preview'):
+    """A file name stem HX Edit keeps as it is: dashes, quotes and spaces of other kinds made plain, accented letters
+    without their accents ("Überdrive" -> "Uberdrive"), anything else outside printable ASCII left out (HX Edit stores
+    each such character as "?", so an IR name read back from the Floor never matched the file's: live check
+    2026-11-24, "LA-2A Classic – Medium"). fallback: the name when nothing is left."""
+    plain = unicodedata.normalize('NFKD', str(stem).translate(ASCII_LOOKALIKES))
     plain = ''.join(ch for ch in plain if ' ' <= ch <= '~')
-    return ' '.join(plain.split()) or 'Preview'
+    return ' '.join(plain.split()) or fallback
+
+
+def ascii_file_stem(stem, fallback='NAM'):
+    """ascii_name, then without the characters a Windows file name may not hold, and no dot or space at the end. In
+    this order: ascii_name itself makes some of them (curly double quotes become '"', full-width "：？／＊＜＞｜＼．"
+    become the plain characters), so stripping them first let "5150 “Block Letter”" through as '5150 "Block Letter"',
+    which no export or import could write. fallback: the name when nothing is left."""
+    plain = re.sub(r'[<>:"/\\|?*\x00-\x1f]', '', ascii_name(stem, fallback))
+    return ' '.join(plain.split()).rstrip(' .') or fallback
 
 
 def keep_end(stem, limit=IR_NAME_LIMIT):
@@ -97,9 +109,13 @@ def stage_tone_import(file, workspace, *, audition=False):
 
 def import_name(source):
     """The file name handed to HX Edit's import. Square brackets became round ones after a
-    batch of '[10 layers]' captures failed with -401 (unconfirmed cause, harmless change)."""
+    batch of '[10 layers]' captures failed with -401 (unconfirmed cause, harmless change).
+    A .nam capture goes on the Floor for good under this name, so it is made plain ASCII (ascii_name), as previews
+    already were: HX Edit stores any other character as "?" ("Klon – Bright" showed as "Klon ? Bright")."""
     stem = source.stem.translate(str.maketrans('[]{}', '()()'))
-    return stem + ('.wav' if source.suffix.lower() == '.nam' else source.suffix)
+    if source.suffix.lower() == '.nam':
+        return ascii_file_stem(stem, 'NAM') + '.wav'
+    return stem + source.suffix
 
 
 def convert_batch(files, workspace, converter):
