@@ -244,48 +244,134 @@ def read_notify(ch):
         print('-- notify: %d bytes %s' % (len(body), body[:48].hex()))
 
 
+OURS = 0xF000                           # request ids (0x66) for the second request of a pipelined pair: far from HX Edit's
+
+
+def plan(names):
+    """The two requests that alternate: [(stream, command)]."""
+    if 'editor' in names and 'bridge' in names:
+        return [('editor', CMD_CURRENT), ('bridge', CMD_IDENTIFY)]
+    only = 'bridge' if 'bridge' in names else 'editor'
+    return [(only, CMD_CURRENT), (only, CMD_IDENTIFY)]
+
+
+def send_request(ch, cmd, rid, msgpack):
+    req = msgpack.packb({0x66: rid, 0x64: cmd, 0x65: None}, use_bin_type=False)
+    ch._write(struct.pack('<HHI', 1, ch.svc, len(req)) + req)
+
+
+def read_reply(ch, timeout, msgpack):
+    _a, _s, body = ch._read_msg(timeout)
+    rep = msgpack.unpackb(body, raw=True, strict_map_key=False)
+    if not isinstance(rep, dict):
+        raise Stop('stream from 0x%04x: a reply that is not a map: %r' % (ch.st.local, rep))
+    return rep
+
+
+def pipelined(channels, pair, n, args, msgpack):
+    """Both requests of a pair sent before either reply is read; the second gets id OURS + n. Returns {cmd: seconds}."""
+    sent = []
+    t0 = time.monotonic()
+    for i, (name, cmd) in enumerate(pair):
+        ch = channels[name]
+        if i == 0:
+            ch.seq = (ch.seq + 1) & 0x7FFF
+            rid = ch.seq
+        else:
+            rid = OURS + (n & 0xFFF)
+        send_request(ch, cmd, rid, msgpack)
+        sent.append((name, cmd, rid))
+    print('-- sent %s before reading a reply' % ', '.join('%s 0x%02x id 0x%04x' % s for s in sent))
+    took, order = {}, []
+    want = {rid: (name, cmd) for name, cmd, rid in sent}
+    for name in dict.fromkeys(name for name, _cmd, _rid in sent):     # each stream once, in sending order
+        for _ in range(sum(1 for s in sent if s[0] == name)):
+            try:
+                rep = read_reply(channels[name], args.timeout, msgpack)
+            except Exception as error:
+                raise Stop('%s: waiting for a pipelined reply after %.0f ms: %s'
+                           % (name, (time.monotonic() - t0) * 1000, error))
+            rid = rep.get(0x66)
+            if rid not in want or want[rid][0] != name:
+                raise Stop('%s: a reply with id %r, which this stream did not send (sent %s)' % (name, rid, sent))
+            got_name, cmd = want.pop(rid)
+            if rep.get(0x67) != 0:
+                raise Stop('%s 0x%02x id 0x%04x refused: status %r' % (got_name, cmd, rid, rep.get(0x67)))
+            took[cmd] = time.monotonic() - t0
+            order.append('0x%04x' % rid)
+            print('-- reply %s 0x%02x id 0x%04x in %.0f ms: %s'
+                  % (got_name, cmd, rid, took[cmd] * 1000, describe(cmd, rep.get(0x68))))
+    print('-- replies came in the order %s' % ', '.join(order))
+    return took
+
+
 def run(args, hx_ctl, hxu, link):
-    import msgpack  # noqa: F401  (hx_ctl's own dependency; imported here so a missing package fails before USB)
+    import msgpack
+    chosen = [s for s in STREAMS if s[0] in args.streams]
+    chosen = [(n, args.bridge_host if n == 'bridge' else local, remote, svc) for n, local, remote, svc in chosen]
+    pair = plan(args.streams)
     channels = {}
+    pending = None
     stats = {CMD_CURRENT: [], CMD_IDENTIFY: []}
     stalls = 0
     outcome = 0
     try:
         link.purge(0.5)
-        for name, local, remote, svc in STREAMS:
+        for name, local, remote, svc in chosen:
+            pending = (name, local, remote)
             channels[name] = open_stream(hx_ctl, hxu, link, name, local, remote, svc, args.timeout)
-        print('-- all four streams open; alternating 0x17 (editor) and 0x4f (bridge) for %d s' % args.seconds)
+            pending = None
+        print('-- %s open; %s 0x%02x and %s 0x%02x%s for %d s'
+              % (', '.join('%s 0x%04x' % (n, l) for n, l, _r, _s in chosen), pair[0][0], pair[0][1], pair[1][0],
+                 pair[1][1], ', pipelined' if args.pipeline else ', alternating', args.seconds))
         end = time.monotonic() + args.seconds
         turn = 0
         while time.monotonic() < end:
-            name, cmd = ('editor', CMD_CURRENT) if turn % 2 == 0 else ('bridge', CMD_IDENTIFY)
-            t0 = time.monotonic()
-            try:
-                rep = channels[name].request(cmd, timeout=args.timeout, pending_wait=0)
-            except (hx_ctl.HxError, hxu.ProtocolError) as error:
-                raise Stop('%s 0x%02x after %.0f ms: %s' % (name, cmd, (time.monotonic() - t0) * 1000, error))
-            took = time.monotonic() - t0
-            if rep is hx_ctl.PENDING:
-                raise Stop('%s 0x%02x: the Floor answered "pending", not a result' % (name, cmd))
-            stats[cmd].append(took)
-            print('-- reply %s 0x%02x #%d in %.0f ms: %s' % (name, cmd, len(stats[cmd]), took * 1000, describe(cmd, rep)))
-            if took > args.stall:
-                stalls += 1
-                print('-- STALL: %s 0x%02x took %.0f ms (over %.0f ms)' % (name, cmd, took * 1000, args.stall * 1000))
+            if args.pipeline:
+                took = pipelined(channels, pair, turn, args, msgpack)
+            else:
+                name, cmd = pair[turn % 2]
+                t0 = time.monotonic()
+                try:
+                    rep = channels[name].request(cmd, timeout=args.timeout, pending_wait=0)
+                except (hx_ctl.HxError, hxu.ProtocolError) as error:
+                    raise Stop('%s 0x%02x after %.0f ms: %s' % (name, cmd, (time.monotonic() - t0) * 1000, error))
+                if rep is hx_ctl.PENDING:
+                    raise Stop('%s 0x%02x: the Floor answered "pending", not a result' % (name, cmd))
+                took = {cmd: time.monotonic() - t0}
+                print('-- reply %s 0x%02x #%d in %.0f ms: %s'
+                      % (name, cmd, len(stats[cmd]) + 1, took[cmd] * 1000, describe(cmd, rep)))
+            for cmd, seconds in took.items():
+                stats[cmd].append(seconds)
+                if seconds > args.stall:
+                    stalls += 1
+                    print('-- STALL: 0x%02x took %.0f ms (over %.0f ms)' % (cmd, seconds * 1000, args.stall * 1000))
             for ch in channels.values():
                 if getattr(ch.st, 'error', None):
                     raise Stop('stream from 0x%04x: %s' % (ch.st.local, ch.st.error))
-            read_notify(channels['notify'])
-            channels['editor'].st.sleep(args.interval)        # polls the link: heartbeats for all four
-            read_notify(channels['notify'])
+            if 'notify' in channels:
+                read_notify(channels['notify'])
+            next(iter(channels.values())).st.sleep(args.interval)     # polls the link: heartbeats for every stream
+            if 'notify' in channels:
+                read_notify(channels['notify'])
             turn += 1
     except KeyboardInterrupt:
         print('-- STOP: interrupted')
         outcome = 1
     except (Stop, hx_ctl.HxError, hxu.ProtocolError) as error:
-        print('-- STOP: %s' % error)
+        where = ' (while opening %s from 0x%04x to port 0x%04x)' % pending if pending else ''
+        print('-- STOP%s: %s' % (where, error))
         outcome = 1
     finally:
+        if pending:                     # its SYN went unanswered: close it anyway, so nothing half-open is left behind
+            name, local, remote = pending
+            print('-- FIN %s (host 0x%04x, never answered)' % (name, local))
+            try:
+                stream = hxu.Stream(link, local, remote, heartbeat=False)
+                stream.tx_seq = 2
+                stream._send(hxu.F_FIN, what='FIN')
+            except Exception as error:
+                print('   (could not send it: %s)' % error)
         for name in reversed(list(channels)):
             print('-- FIN %s (host 0x%04x)' % (name, channels[name].st.local))
             channels[name].close()
@@ -296,7 +382,7 @@ def run(args, hx_ctl, hxu, link):
                   % (cmd, len(times), 1000 * sum(times) / len(times), 1000 * max(times)))
         else:
             print('-- 0x%02x: no replies' % cmd)
-    print('-- %d stall(s); %s' % (stalls, 'PASS: both editor streams answered throughout' if outcome == 0
+    print('-- %d stall(s); %s' % (stalls, 'PASS: every stream opened and answered throughout' if outcome == 0
                                   else 'STOPPED: see the line marked STOP'))
     return outcome
 
@@ -312,7 +398,19 @@ def main(argv=None):
     parser.add_argument('--stall', type=float, default=1.0, help='log a stall when a reply takes longer, s')
     parser.add_argument('--log', help='log file (default: link-step1-<time>.log in the current folder)')
     parser.add_argument('--floor-tools', help='the hx-unbound-floor checkout')
+    parser.add_argument('--streams', default='editor,librarian,notify,bridge',
+                        help='which streams to open, in this order of: editor (0x1001), librarian (0x1002), notify (0x1003),'
+                             ' bridge (--bridge-host) [all four]')
+    parser.add_argument('--bridge-host', type=lambda v: int(v, 0), default=0x10F0,
+                        help='host address of the extra editor stream [0x10F0]')
+    parser.add_argument('--pipeline', action='store_true',
+                        help='send both requests of each pair before reading either reply; the second with id 0xF000+n')
     args = parser.parse_args(argv)
+    args.streams = [n.strip() for n in args.streams.split(',') if n.strip()]
+    if not args.streams or set(args.streams) - {s[0] for s in STREAMS}:
+        parser.error('--streams takes editor, librarian, notify and bridge')
+    if not {'editor', 'bridge'} & set(args.streams):
+        parser.error('--streams needs editor or bridge: the requests go there')
 
     if args.live:
         running = running_hx_edits()

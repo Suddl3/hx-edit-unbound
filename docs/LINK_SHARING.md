@@ -177,6 +177,28 @@ Reading the result:
 - **Stopped** (exit 1): the line marked `STOP` names the stream, the request and what happened. If the Floor stops answering after that, pull power and note the time. The bridge as designed needs a fourth stream, so a refusal or a wedge here ends design A.
 - **Exit 2**: not started (HX Edit open, no Floor found, or no Floor tools).
 
+### Step 1 result (December 6) and the follow-up runs
+
+The Floor opened the three HX Edit-like streams and kept their heartbeats, but never answered the fourth SYN, from `0x10F0` to the editor port `0x03ED`. It didn't reset or close anything: it stayed silent for 5 s. It acknowledged the three FINs afterwards, and no request was sent. That matches what hx_ctl already notes: "a new SYN is ignored" while the port still has a stream. The likely rule is one stream per device port, but an address filter (`0x10F0` rejected) or a cap of three streams would look the same.
+
+The script now takes `--streams` (which of editor, librarian, notify and bridge to open), `--bridge-host` and `--pipeline`. A stream whose SYN goes unanswered also gets a FIN. Run these in order, each with HX Edit closed, and stop at the first wedge:
+
+| Run | Flags | Answers if | Silent if |
+|---|---|---|---|
+| A | `--streams bridge --seconds 10` | `0x10F0` is an accepted address | the Floor filters host addresses |
+| B | `--streams editor,bridge --bridge-host 0x1004 --seconds 10` | a port takes two streams (then the cap is on the total: run all four with `0x1004`) | one stream per port |
+| C | `--streams editor --pipeline --seconds 20` | the editor service handles two requests in flight on one stream, matched by id | it serializes or drops them |
+
+What each result means for the design:
+
+- **B silent (one stream per port).** Our requests have to share HX Edit's own editor stream. The proxy becomes a stream-level go-between on that one stream:
+  - It renumbers the stream sequence numbers and window edges in both directions, so that HX Edit and the Floor each see a gapless stream.
+  - It gives our requests ids (`0x66`) far from HX Edit's (`0xF000` and up), and takes replies with those ids out of the Floor's message stream.
+  - That's the message layer, not just frames, and it can split a message across transfers.
+  - Run C must pass first. This is several days more than the current design, and a proxy bug would now break HX Edit's own link, not only ours.
+- **A silent, B answers (address filter).** Choose bridge addresses the Floor accepts, near HX Edit's (`0x1004` and up, past the ones HX Edit uses). The design is otherwise unchanged. Then rerun step 1 with `--bridge-host 0x1004`.
+- **A and B answer.** The limit is the total number of streams (three). Run all four with `0x1004` to confirm; that leaves the same choice as one stream per port.
+
 ## Open questions
 
 - How many concurrent streams the Floor firmware allows, and whether it checks host addresses (step 1).
