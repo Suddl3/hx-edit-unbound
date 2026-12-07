@@ -90,11 +90,33 @@ def load_tools(auto, live):
     return hx_ctl, hx_dfu_reboot
 
 
-def hx_edit_running():
-    if os.name != 'nt':
-        return False
-    out = subprocess.run(['tasklist', '/FI', 'IMAGENAME eq HX Edit.exe', '/NH'], capture_output=True, text=True).stdout
-    return 'HX Edit.exe' in out
+def hx_edit_names(names):
+    """The process names that are an HX Edit: any whose name starts with "HX Edit" (HX Edit.exe, Nick's HX Edit NAM.exe,
+    test builds), in any case."""
+    return sorted({n for n in names if os.path.basename(n.strip()).lower().startswith('hx edit')})
+
+
+def tasklist_names(csv_text):
+    """Image names from `tasklist /FO CSV /NH` output."""
+    import csv
+    import io
+    return [row[0] for row in csv.reader(io.StringIO(csv_text)) if row]
+
+
+def running_hx_edits():
+    """The running HX Edits' process names; None when the process list can't be read (then the live run refuses)."""
+    try:
+        if os.name == 'nt':
+            done = subprocess.run(['tasklist', '/FO', 'CSV', '/NH'], capture_output=True, text=True)
+            names = tasklist_names(done.stdout)
+        else:
+            done = subprocess.run(['ps', '-A', '-o', 'comm='], capture_output=True, text=True)
+            names = done.stdout.splitlines()
+    except OSError:
+        return None
+    if done.returncode or not names:
+        return None
+    return hx_edit_names(names)
 
 
 # ---- a simulated Floor for --dry-run ---------------------------------------------------------------------------------
@@ -292,12 +314,18 @@ def main(argv=None):
     parser.add_argument('--floor-tools', help='the hx-unbound-floor checkout')
     args = parser.parse_args(argv)
 
+    if args.live:
+        running = running_hx_edits()
+        if running is None:
+            print('error: cannot read the process list to check that HX Edit is closed', file=sys.stderr)
+            return 2
+        if running:
+            print('error: HX Edit is running (%s). Close it first: this run opens the Floor\'s USB link itself.'
+                  % ', '.join(running), file=sys.stderr)
+            return 2
     auto = floor_tools(args.floor_tools)
     if auto is None:
         print('error: no hx-unbound-floor checkout (give --floor-tools or set HX_UNBOUND_FLOOR)', file=sys.stderr)
-        return 2
-    if args.live and hx_edit_running():
-        print('error: HX Edit is running. Close it first: this run opens the Floor\'s USB link itself.', file=sys.stderr)
         return 2
     log = Path(args.log or 'link-step1-%s%s.log' % (time.strftime('%Y%m%d-%H%M%S'), '-dry' if args.dry_run else ''))
     tee = Tee(log, sys.stdout)

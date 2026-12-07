@@ -155,7 +155,7 @@ It needs Nick's yes in that session, HX Edit closed, and Nick at the Floor ready
 2. For 60 s it sends `0x17` on the first stream and `0x4f` on the fourth, alternating, one every 0.5 s. All four streams keep their heartbeats, and the notify stream is read as messages arrive.
 3. It sends FIN on all four.
 
-It stops at once on the first error, timeout (5 s), FIN or sequence gap from the Floor, and still sends the FINs. A reply slower than 1 s is logged as a stall. Every packet and reply goes to `link-step1-<time>.log` in the current folder, with seconds since the start. It refuses to start while HX Edit is running.
+It stops at once on the first error, timeout (5 s), FIN or sequence gap from the Floor, and still sends the FINs. A reply slower than 1 s is logged as a stall. Every packet and reply goes to `link-step1-<time>.log` in the current folder, with seconds since the start. It refuses to start while any process whose name starts with "HX Edit" is running (`HX Edit.exe`, the everyday `HX Edit NAM.exe`, test builds), or when it can't read the process list.
 
 First a check, with no USB (a simulated Floor answers):
 

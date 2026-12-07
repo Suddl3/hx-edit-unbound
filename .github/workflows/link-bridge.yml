@@ -10,12 +10,14 @@ on:
     paths:
       - src/link_bridge/**
       - tests/test_link_bridge.py
+      - tests/test_link_bridge_step1.py
       - tests/fixtures/link_bridge_captures.bin.gz
       - .github/workflows/link-bridge.yml
   pull_request:
     paths:
       - src/link_bridge/**
       - tests/test_link_bridge.py
+      - tests/test_link_bridge_step1.py
       - tests/fixtures/link_bridge_captures.bin.gz
       - .github/workflows/link-bridge.yml
 
@@ -36,7 +38,7 @@ jobs:
           python src/link_bridge/build.py --out link-bridge
           Get-Content link-bridge/WinUSB.dll.sha256
       - name: Replay tests
-        run: python -m pytest tests/test_link_bridge.py -q -rs
+        run: python -m pytest tests/test_link_bridge.py tests/test_link_bridge_step1.py -q -rs
       - uses: actions/upload-artifact@v4
         with:
           name: link-bridge-WinUSB
