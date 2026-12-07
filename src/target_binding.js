@@ -575,6 +575,71 @@ function installTargetBinding(options = {}) {
     }
     return true;
   }
+  // A block put BETWEEN two blocks of a path, as HX Edit's own drop inserts one (0x412560) but as ONE undo step and
+  // with its capture: the blocks after the place move as HX Edit itself moves them for that drop (moves: the list its
+  // drop works out, 0x263fa0, in its order, each through +0xa0 with flags 0 as 0x412932 does), then the new block is
+  // added on the place (+0xa8 with flags 0) and, for a capture, given its slot (Index), all inside one undo step (+0xd4
+  // opens it, +0xd8 closes it with the outcome: as the drop and addCapture do). HX Edit's own insert pasted a favorite
+  // or an IR instead: seconds, and for a capture two more steps after it (a plain IR, then the NAM block, then the slot).
+  // Nothing is changed and null is returned when the moves and the place do not add up against the edit buffer as it
+  // is (a block not found, a place taken): the caller then leaves the drop to HX Edit. Else the new block's name ('' when
+  // it could not be found at once).
+  function insertBlock(editor, dsp, moves, row, col, symbol, slot = null) {
+    const capture = slot !== null;
+    if (!editorReady(editor) || ![0, 1].includes(dsp) || ![0, 1].includes(row) || !Number.isInteger(col) || col < 0 || col > 15 ||
+        !Array.isArray(moves) || moves.length > 16 || !symbolPattern.test(symbol) ||
+        (capture && (!(engines.has(symbol) || IR_MODEL.test(symbol)) || !Number.isInteger(slot) || slot < 1 || slot > 127))) {
+      fail('unsupported insert');
+    }
+    const at = new Map(blockCells(editor, dsp).map(b => [b.name, {path: b.path, position: b.position}]));
+    const taken = (path, position, except) => [...at].some(([name, c]) => name !== except && c.path === path && c.position === position);
+    for (const move of moves) {
+      if (!move || !/^block\d{1,2}$/.test(move.name) || !at.has(move.name) || ![0, 1].includes(move.row) ||
+          !Number.isInteger(move.col) || move.col < 0 || move.col > 15 || taken(move.row, move.col, move.name)) return null;
+      at.set(move.name, {path: move.row, position: move.col});
+    }
+    if (taken(row, col)) return null;
+    const move = new NativeFunction(editorEntry(editor, 0xa0, 0x5123c0, 'move-block'), 'int', ['pointer', 'int', 'pointer', 'pointer', 'uint'], 'thiscall');
+    const add = new NativeFunction(editorEntry(editor, 0xa8, 0x4ff300, 'add-block'), 'int', ['pointer', 'int', 'pointer', 'pointer', 'uint'], 'thiscall');
+    const open = new NativeFunction(editorEntry(editor, 0xd4, 0x4ffa80, 'undo-open'), 'int', ['pointer', 'uint'], 'thiscall');
+    const close = new NativeFunction(editorEntry(editor, 0xd8, 0x5044b0, 'undo-close'), 'int', ['pointer', 'int'], 'thiscall');
+    const before = [...at.keys()];
+    let made = null, result = 0;
+    open(editor, 0x80000000);
+    try {
+      for (const step of moves) {
+        let name = null;
+        const cell = emptyVariant();
+        try {
+          name = string(step.name);
+          cell.writeU32(5); cell.add(8).writeU32(((step.row << 16) | step.col) >>> 0);
+          result = move(editor, dsp, name, cell, 0);
+        } finally {
+          if (name) destroyVariant(name);
+        }
+        if (result < 0) break;
+      }
+      if (result >= 0) {
+        let value = null;
+        const cell = emptyVariant();
+        try {
+          value = string(symbol);
+          cell.writeU32(5); cell.add(8).writeU32(((row << 16) | col) >>> 0);
+          result = add(editor, dsp, value, cell, 0);
+        } finally {
+          if (value) destroyVariant(value);
+        }
+        if (result >= 0) {
+          made = blockCells(editor, dsp).find(b => !before.includes(b.name) && b.path === row && b.position === col) || null;
+          if (made && capture) setIndex(editor, dsp, made.name, slot, 0);
+        }
+      }
+    } finally {
+      close(editor, result);
+    }
+    if (result < 0) fail(`the insert was rejected (${result})`);
+    return made ? made.name : '';
+  }
   // The Workbench: a block removed or moved as HX Edit itself does it, through the edit buffer's own entries beside
   // add (research/modern-ui/STAGE2-FINDINGS.md, read from HX Edit.exe 3.82 on disk). Remove is vtbl+0xb0 = 0x514bc0
   // (dsp, &Variant(block name), flags): what HX Edit's block picker calls when "None" is chosen (0x21a565). Move is
@@ -766,7 +831,7 @@ function installTargetBinding(options = {}) {
     }
     return true;
   }
-  return { capture, read, restore, release, peekSlot, peekModel, peekValue, peekGlobal, peekTree, writeTree, recallSnapshot, renameSnapshot, setValue, setValues, setIndex, setModel, setModelCapture, addModel, addCapture, undo, redo, canRedo, canUndo,
+  return { capture, read, restore, release, peekSlot, peekModel, peekValue, peekGlobal, peekTree, writeTree, recallSnapshot, renameSnapshot, setValue, setValues, setIndex, setModel, setModelCapture, addModel, addCapture, insertBlock, undo, redo, canRedo, canUndo,
            removeBlock, moveBlock, moveAcross, moveSplit, selectNode, removeNode, restoreNode };
 }
 
