@@ -528,6 +528,35 @@ function installTargetBinding(options = {}) {
     }
     return true;
   }
+  function setModelCapture(editor, dsp, blockName, symbol, slot) {
+    // A block of the chain to another NAM engine with its capture as ONE undo step: the model (@model) and then the
+    // slot (Index) inside an undo step of their own (+0xd4 opens it, +0xd8 closes it with the outcome, the writes
+    // inside with flags 0: as addCapture). Two steps apart (setModel, then setIndex), the first Undo left the block on
+    // the new engine and IR slot 1 (seen 2026-12-06). The slot after the model: a new model gets HX Edit's defaults.
+    if (!editorReady(editor) || ![0, 1].includes(dsp) || !/^block\d{1,2}$/.test(blockName) || !engines.has(symbol) ||
+        !Number.isInteger(slot) || slot < 1 || slot > 127) fail('unsupported block, engine or slot');
+    const open = new NativeFunction(editorEntry(editor, 0xd4, 0x4ffa80, 'undo-open'), 'int', ['pointer', 'uint'], 'thiscall');
+    const close = new NativeFunction(editorEntry(editor, 0xd8, 0x5044b0, 'undo-close'), 'int', ['pointer', 'int'], 'thiscall');
+    let block = null, key = null, value = null, result = -1;
+    try {
+      block = string(blockName); key = string('@model'); value = string(symbol);
+      open(editor, 0x80000000);
+      try {
+        result = writeValue(editor, dsp, block, key, value, 0);
+        // (a slot refused after the model: the step is closed with the model's outcome, so one Undo still puts the
+        // old block back)
+        if (result >= 0) setIndex(editor, dsp, blockName, slot, 0);
+      } finally {
+        close(editor, result);
+      }
+      if (result < 0) fail(`model change was rejected (${result})`);
+    } finally {
+      if (value) destroyVariant(value);
+      if (key) destroyVariant(key);
+      if (block) destroyVariant(block);
+    }
+    return true;
+  }
   function addModel(editor, dsp, row, col, symbol) {
     if (!editorReady(editor) || ![0, 1].includes(dsp) || ![0, 1].includes(row) || !Number.isInteger(col) ||
         col < 0 || col > 15 || !symbolPattern.test(symbol)) fail('unsupported cell or model');
@@ -737,7 +766,7 @@ function installTargetBinding(options = {}) {
     }
     return true;
   }
-  return { capture, read, restore, release, peekSlot, peekModel, peekValue, peekGlobal, peekTree, writeTree, recallSnapshot, renameSnapshot, setValue, setValues, setIndex, setModel, addModel, addCapture, undo, redo, canRedo, canUndo,
+  return { capture, read, restore, release, peekSlot, peekModel, peekValue, peekGlobal, peekTree, writeTree, recallSnapshot, renameSnapshot, setValue, setValues, setIndex, setModel, setModelCapture, addModel, addCapture, undo, redo, canRedo, canUndo,
            removeBlock, moveBlock, moveAcross, moveSplit, selectNode, removeNode, restoreNode };
 }
 

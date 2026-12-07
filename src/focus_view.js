@@ -656,19 +656,25 @@ function installFocusView(options, parts) {
       send({type: 'toneTrace', reason: 'focus-view', stage: 'swap-same', action: command.action, to: next});
       return;
     }
+    // (HX Edit's undo position before and after: one step for each swap)
+    const undoIndex = () => { try { return editor.add(0x294).readS32(); } catch (_) { return null; } };
+    const before = undoIndex();
     if (next !== model) {
       const full = focusRoom(typeof dspLoadsNow === 'undefined' ? null : dspLoadsNow[block.dsp], costsNow(), focusCostKey(block.model, block.slot, onFloor),
                              command.action === 'capture' ? focusCostKey(next, command.slot, onFloor) : next, block.dsp);
       if (full) { send({type: 'dspNotice', text: full}); send({type: 'toneTrace', reason: 'focus-view', stage: 'swap-no-room'}); return; }
-      targetBinding.setModel(editor, block.dsp, block.id, next);
+      // A capture on a block of another engine: the engine and its slot as ONE undo step (target_binding
+      // setModelCapture), as a capture added is. Two steps apart, one Undo left the block on IR slot 1.
+      if (command.action === 'capture') targetBinding.setModelCapture(editor, block.dsp, block.id, next, command.slot);
+      else targetBinding.setModel(editor, block.dsp, block.id, next);
+    } else if (command.action === 'capture') {
+      // the same engine: the slot alone (one undo step)
+      targetBinding.setIndex(editor, block.dsp, block.id, command.slot);
     }
     // A NAM block's capture at once: left on slot 1 (a plain IR) it would silence the Floor (tone_view drop-replace).
-    if (command.action === 'capture') {
-      targetBinding.setIndex(editor, block.dsp, block.id, command.slot);
-      finish(editor, block.dsp, block.id, 'Index', command.slot);
-    }
+    if (command.action === 'capture') finish(editor, block.dsp, block.id, 'Index', command.slot);
     changed = true;
-    send({type: 'toneTrace', reason: 'focus-view', stage: 'swap', action: command.action, to: next});
+    send({type: 'toneTrace', reason: 'focus-view', stage: 'swap', action: command.action, to: next, undo: [before, undoIndex()]});
   }
   // The Workbench changes the chain itself: a block added on an empty place, removed, or moved to an empty place of
   // its own path (HX Edit's own entries: target_binding addModel, removeBlock, moveBlock; one undo step each). A capture
