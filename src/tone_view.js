@@ -1731,7 +1731,7 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
     // 0x4127b0; it works on a copy of the path and only fills the list) is read here; HX Edit's own insert pasted a
     // favorite or an IR as a step of its own, and for a capture two more steps followed (seen 2026-12-06: three Undos).
     const planMoves = new NativeFunction(base.add(0x263fa0), 'uint8', ['pointer', 'pointer', 'pointer', 'pointer', 'int'], 'thiscall');
-    const hxAlloc = new NativeFunction(base.add(0x61bcce), 'pointer', ['uint'], 'cdecl');
+    const hxAlloc = new NativeFunction(base.add(0x61bcce), 'pointer', ['uint'], 'mscdecl');
     const dropMoveList = new NativeFunction(base.add(0x411ab0), 'void', ['pointer'], 'thiscall');
     const MOVE_LIST = 0x926bd8, MOVE_LIST_DROP = 0x411cb0;
     const insertGuards = {'263fa0': '558bec6aff68????????64a100000000', '411ab0': '558bec6aff68????????64a100000000',
