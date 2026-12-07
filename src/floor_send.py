@@ -60,6 +60,13 @@ class SendError(Exception):
 
 
 HANDED_OVER = False     # Send to Floor / Apply now started the send window this run: it has the Floor's link now
+SHARED_WINDOW = None    # the send window started through HX Edit's link (bridge_ready): HX Edit stayed open
+
+
+def window_running():
+    """A send window started through HX Edit's link is still at work: if HX Edit closes now, that window finishes the
+    work the usual way, so the launcher's close leaves the link to it (as HANDED_OVER does for today's window)."""
+    return SHARED_WINDOW is not None and SHARED_WINDOW.poll() is None
 
 
 def _settings():
@@ -97,6 +104,14 @@ def tools_contract(root):
     if found:
         return int(found.group(1))
     return 1 if 'nam_set' in text else 0
+
+
+# Floor tools that can go through HX Edit's own link (hx-unbound-floor: floor_look.py honours HX_LINK, answers with
+# "link" and the why codes below, and paces its writes there). Older tools are only ever run the usual way.
+BRIDGE_CONTRACT = 3
+# A run through the bridge that ends with one of these goes the usual way instead: the Floor's firmware has no bridge
+# port, another program holds the pipe, or HX Edit closed (and took the bridge with it) during the run.
+BRIDGE_FALLBACK = ('no-bridge-port', 'bridge-busy', 'bridge-gone')
 
 
 def tools_current(settings=None):
@@ -165,8 +180,23 @@ def tool_command(action, store, record, settings=None):
             '--record', str(record), '--json']
 
 
-def tool_env(settings=None):
+def bridge_ready(settings=None):
+    """The Floor tools can share HX Edit's link now: settings.json "linkBridge" is on, the tools are new enough, and
+    the proxy's pipe is there (HX Edit runs with it and holds the Floor). Whether this Floor's firmware has the bridge
+    port only the tools can tell, when they try."""
+    import link_proxy
+    settings = _settings() if settings is None else settings
+    if not link_proxy.wanted(settings):
+        return False
+    root = tools_root(settings)
+    return bool(root) and tools_contract(root) >= BRIDGE_CONTRACT and link_proxy.pipe_up()
+
+
+def tool_env(settings=None, link='usb'):
+    """The tools' environment. link: "usb" (HX Edit closed: the tools take the USB link themselves, as always) or
+    "pipe" (through HX Edit's link, bridge_ready). Said every time, so a tool never picks the pipe by itself."""
     env = dict(os.environ)
+    env['HX_LINK'] = 'pipe' if link == 'pipe' else 'usb'
     live = live_json(settings)
     if live:
         env['HX_LIVE_JSON'] = str(live)
@@ -177,13 +207,13 @@ def tool_env(settings=None):
     return env
 
 
-def run_tool(action, store, record, on_event=None, settings=None, timeout=None, command=None):
+def run_tool(action, store, record, on_event=None, settings=None, timeout=None, command=None, link='usb'):
     """Run floor_look.py; on_event(dict) for each line it says. The last event (done / look / status / error /
-    cancelled; {"timeout": True} with it when `timeout` ran out and the tool was stopped)."""
+    cancelled; {"timeout": True} with it when `timeout` ran out and the tool was stopped). link: tool_env's."""
     flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
     process = subprocess.Popen(command or tool_command(action, store, record, settings), stdout=subprocess.PIPE,
                                stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='replace',
-                               env=tool_env(settings), creationflags=flags)
+                               env=tool_env(settings, link), creationflags=flags)
     last = {'event': 'error', 'message': 'The Floor tool ended without a word.'}
     killed = []
 
@@ -809,9 +839,15 @@ def send_bytes(store):
     return pictures * (_sectors(size * size * 2) + ICON_BYTES) + scenes * _sectors(SCENE_BYTES)
 
 
-def send_minutes(nbytes):
-    """The minutes a send of nbytes takes, rounded up to 5 (said before it starts: "About 40 min")."""
-    return max(5, -(-int(nbytes / SEND_RATE) // 300) * 5)
+# Through HX Edit's link the tools write at most half the time (floor_look.py's default pace there), so HX Edit's own
+# traffic always gets its turn: a send takes about twice as long.
+BRIDGE_PACE = 0.5
+
+
+def send_minutes(nbytes, pace=1.0):
+    """The minutes a send of nbytes takes, rounded up to 5 (said before it starts: "About 40 min"). pace: the share
+    of the time the tools write (BRIDGE_PACE through HX Edit's link)."""
+    return max(5, -(-int(nbytes / (SEND_RATE * pace)) // 300) * 5)
 
 
 def record_packs(sent):
@@ -901,7 +937,7 @@ def unsent(sent, store, settings=None):
 
 # -- reading the Floor (floor_look.py status), kept in floor-seen.json
 
-WHYS = ('not-connected', 'unsupported', 'busy', 'no-developer-file', 'error')
+WHYS = ('not-connected', 'unsupported', 'busy', 'no-developer-file', 'error') + BRIDGE_FALLBACK
 
 
 def seen_from_status(event, when=None):
@@ -1364,7 +1400,10 @@ def packs_state(library, memory, settings=None, art=None, launched_at=None):
             'restart': restart_due(folder) and not partial,
             'sends': {'overlay': now['gear']['overlay'], 'scenes': now['scenes']['count'],
                       'captures': (now['captures'].get('set') or {}).get('count') or now['captures']['count'],
-                      'minutes': send_minutes(send_bytes(store))},
+                      'minutes': send_minutes(send_bytes(store)),
+                      'minutes_shared': send_minutes(send_bytes(store), BRIDGE_PACE)},
+            # (the Floor tools can go through HX Edit's link now: Send to Floor and Apply now leave HX Edit open)
+            'bridge': bridge_ready(settings),
             'connection': {'tools': tools_current(settings),'live': bool(live_json(settings)), 'hx_edit': hx_edit_res() is not None,
                            'usb': not any('USB packages' in m for m in missing), 'can_read': can_read(settings),
                            'last': None if side['read_at'] is None else {'at': side['read_at'], 'why': side['why'],
@@ -1377,10 +1416,12 @@ def packs_state(library, memory, settings=None, art=None, launched_at=None):
 
 # ---- Send to Floor / Apply now: hand over to the window ------------------------------------------------------------------
 
-def start_window(kind, library, memory, relaunch, settings=None):
+def start_window(kind, library, memory, relaunch, settings=None, bridge=False):
     """kind "send": write the file (with the models folder) and start the send window; "apply": the look only; "check":
     read the Floor again (Art packs' Check the Floor again). The window waits for HX Edit to close, does the work, and
-    opens HX Edit Unbound again with `relaunch` (the launcher's own command line). The window's process."""
+    opens HX Edit Unbound again with `relaunch` (the launcher's own command line). bridge: HX Edit stays open and the
+    window goes through its link (bridge_ready); if that can't be done it says so and offers the usual way. The
+    window's process."""
     settings = _settings() if settings is None else settings
     ready, missing = readiness(settings)
     if kind == 'check' and not can_read(settings):
@@ -1399,7 +1440,8 @@ def start_window(kind, library, memory, relaunch, settings=None):
     windowed = exe.with_name('pythonw.exe') if exe.with_name('pythonw.exe').is_file() else exe
     flags = getattr(subprocess, 'DETACHED_PROCESS', 0) | getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0)
     return subprocess.Popen([str(windowed), str(window), '--store', str(store_path), '--record', str(sent_path),
-                             '--relaunch', json.dumps(relaunch or []), *({'apply': ['--apply'], 'check': ['--check']}.get(kind, []))],
+                             '--relaunch', json.dumps(relaunch or []), *({'apply': ['--apply'], 'check': ['--check']}.get(kind, [])),
+                             *(['--bridge'] if bridge else [])],
                             cwd=str(HERE), creationflags=flags, close_fds=True)
 
 
@@ -1486,13 +1528,22 @@ class FloorActions:
         asks about unsaved changes itself). True when the window started."""
         if kind not in ('send', 'apply', 'check'):
             return False
+        bridge = bridge_ready(self.settings)
         try:
-            start_window(kind, self.library, self.memory_of(), relaunch_command() if self.relaunch is None else self.relaunch,
-                         self.settings)
+            window = start_window(kind, self.library, self.memory_of(),
+                                  relaunch_command() if self.relaunch is None else self.relaunch, self.settings, bridge=bridge)
         except (SendError, OSError, ValueError) as error:
             self.say(f'Floor: {error}')
             return False
-        global HANDED_OVER
+        global HANDED_OVER, SHARED_WINDOW
+        if bridge:
+            # (HX Edit stays open: the launcher's close leaves the link alone only while this window works, so a look
+            # changed after it is done still goes to the Floor when HX Edit closes)
+            SHARED_WINDOW = window
+            self.say({'send': 'Sending to the Floor in its own window, through HX Edit’s link. HX Edit stays open.',
+                      'apply': 'Putting the look on the Floor through HX Edit’s link. HX Edit stays open.',
+                      'check': 'Reading your Floor through HX Edit’s link.'}[kind])
+            return True
         HANDED_OVER = True
         self.say({'send': 'Sending to the Floor in its own window. HX Edit closes now and opens again when it is done.',
                   'apply': 'Putting the look on the Floor. HX Edit closes now and opens again in a moment.',

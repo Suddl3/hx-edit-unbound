@@ -107,7 +107,7 @@ def test_a_file_changed_after_the_check_is_not_left_in_the_copy(dll, tmp_path):
 @pytest.mark.parametrize('name', ['WinUSB.dll', 'winusb.dll', 'WINUSB.DLL'])
 def test_an_everyday_launch_refuses_a_copy_with_a_winusb(tmp_path, name):
     (tmp_path / name).write_bytes(b'x')
-    with pytest.raises(link_proxy.ProxyRefused, match='not set'):
+    with pytest.raises(link_proxy.ProxyRefused, match='neither HX_EDIT_WINUSB_PROXY nor settings.json "linkBridge" asked'):
         link_proxy.check_clean(tmp_path)
 
 

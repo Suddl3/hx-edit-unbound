@@ -16,6 +16,11 @@ on:
       - tests/test_link_bridge_step1.py
       - tests/test_link_bridge_pipe.py
       - tests/test_link_proxy.py
+      - tests/test_link_bridge_editor.py
+      - tests/test_link_bridge_tools.py
+      - src/floor_send.py
+      - src/floor_send_window.pyw
+      - src/floor_packs.js
       - tests/fixtures/link_bridge_captures.bin.gz
       - .github/workflows/link-bridge.yml
   pull_request:
@@ -27,6 +32,11 @@ on:
       - tests/test_link_bridge_step1.py
       - tests/test_link_bridge_pipe.py
       - tests/test_link_proxy.py
+      - tests/test_link_bridge_editor.py
+      - tests/test_link_bridge_tools.py
+      - src/floor_send.py
+      - src/floor_send_window.pyw
+      - src/floor_packs.js
       - tests/fixtures/link_bridge_captures.bin.gz
       - .github/workflows/link-bridge.yml
 
@@ -56,7 +66,7 @@ jobs:
       - name: Replay tests, and step 1 --pipe through the proxy
         env:
           HX_UNBOUND_FLOOR: ${{ github.workspace }}/hx-unbound-floor
-        run: python -m pytest tests/test_link_bridge.py tests/test_link_bridge_step1.py tests/test_link_bridge_pipe.py tests/test_link_proxy.py -q -rs
+        run: python -m pytest tests/test_link_bridge.py tests/test_link_bridge_step1.py tests/test_link_bridge_pipe.py tests/test_link_proxy.py tests/test_link_bridge_editor.py tests/test_link_bridge_tools.py -q -rs
       - uses: actions/upload-artifact@v4
         with:
           name: link-bridge-WinUSB
