@@ -152,13 +152,40 @@ class TheViewsMessages(unittest.TestCase):
         # (a bad width is reported, never raised into Frida's message thread)
         self.assertTrue(launcher.view_message({'type': 'sidebarWidth', 'width': 'x'}, None, lambda *_: None))
 
-    def test_floor_memory_waits_for_the_library_page_and_the_rest_goes_on(self):
+    def test_floor_memory_and_the_slot_check_go_to_the_floor_host_and_the_rest_goes_on(self):
+        # Slice 6-1: view_message no longer drops Floor memory; floor_host_macos.MacFloorHost takes it first.
         launcher, lines = mac_launcher(), []
-        for kind in ('favoriteSlot', 'slotMemory', 'floorInventory'):
-            self.assertTrue(launcher.view_message({'type': kind, 'name': 'Clean'}, lines.append), kind)
+        for kind in ('favoriteSlot', 'slotMemory', 'floorInventory', 'ready', 'convert', 'validateImport', 'stageTone',
+                     'toneStart', 'importError'):
+            self.assertFalse(launcher.view_message({'type': kind, 'name': 'Clean'}, lines.append), kind)
         self.assertEqual(lines, [])
-        for kind in ('ready', 'convert', 'validateImport', 'stageTone', 'toneStart', 'importError'):
-            self.assertFalse(launcher.view_message({'type': kind}, lines.append), kind)
+
+    def test_the_launcher_runs_the_slot_check_with_its_host(self):
+        text = (SRC / 'start-hx-edit-nam-macos.py').read_text(encoding='utf-8')
+        run = text[text.index('def run_editor('):text.index('def last_firmware(')]
+        # options and the slot check from the host, composed; the host attached before the script loads (its
+        # messages may come at once), its watch started once the hooks are in, closed at the end
+        self.assertIn('options = floor.view_options()', run)
+        self.assertIn('floor.slot_check_config())', run)
+        self.assertIn('options, slot_check))', run)
+        self.assertLess(run.index('floor.attach(script, detached)'), run.index('script.load()'))
+        self.assertLess(run.index('script.load()'), run.index('floor.start()'))
+        self.assertLess(run.index("if not ready.wait(5) or errors:"), run.index('floor.start()'))
+        self.assertIn('floor.close()', run[run.index('finally:'):])
+        self.assertLess(run.index('floor.receive(payload)'), run.index('view_message(payload, record)'))
+
+    def test_without_its_host_hx_edit_runs_as_before_and_says_so(self):
+        launcher, lines, said = mac_launcher(), [], []
+        launcher.notice = said.append
+        import floor_host_macos
+        original = floor_host_macos.MacFloorHost
+        floor_host_macos.MacFloorHost = lambda *_a, **_k: (_ for _ in ()).throw(ValueError('catalog unreadable'))
+        try:
+            self.assertIsNone(launcher.floor_host(Path('/nonexistent'), lines.append))
+        finally:
+            floor_host_macos.MacFloorHost = original
+        self.assertEqual(lines[0]['event'], 'floor-host-unavailable')
+        self.assertTrue(said and 'catalog unreadable' in said[0])
 
     def test_the_mac_conversion_asks_no_mode_chooser(self):
         # Decision (5e): the lighter versions need the training tools on Apple Silicon (phase 4); until then the

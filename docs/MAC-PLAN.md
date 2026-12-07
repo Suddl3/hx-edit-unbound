@@ -979,6 +979,50 @@ full-screen control; earlier diagnosis runs used temporary traces and one read-o
   and picking another changes the preset. The Node replay covers it.
 - Left on the Floor: the imported capture in slot 10 (5f-2); slot 11 is empty. Left open: 7b.
 
+**Slice 6 split** (2026-12-07): 6-1 the slot check's host (connection watch, Floor memory, the slot check on); 6-2 the
+library page in the pane; 6-3 the versions' slot rules. (Numbered 6-1… so they are not taken for tests 6a–6d.)
+
+**Slice 6-1, 2026-12-07: done, Floor-checked.** The slot check runs on the Mac.
+- `device_watch_macos.py`: the Floor's USB presence from IOKit's registry (`IOUSBHostDevice`, vendor 0x0e41, product
+  0x4248, as `ioreg -p IOUSB` shows the Floor). It counts and never opens the device. `MacNotifications` polls the count
+  every 0.5 s and reports rises as arrivals (0) and falls as removals (1), as the Windows PnP callback does, so
+  `ConnectionWatch` runs unchanged. A failed first read fails the registration (the watch then says not ready).
+- `NavigationHost` takes the platform's `presence` (Windows' PnP list by default) and `tone_events` (`tone_macos.js` has no
+  `toneDeviceChange` listener; Windows keeps posting it).
+- `floor_host_macos.py` `MacFloorHost`: the library, Floor memory (read at launch, kept from `favoriteSlot`,
+  `slotMemory`, `presetUsage`), the view options `nam_view.js` reads (`nativeDiscovery`, `payloadMetadata`,
+  `rememberedSlots`, `presetUsage`, `favoriteSlots`), the slot check's config as Windows' navigation mode has it (a fresh
+  `request`, `repeat`, `automatic`, `requireHostMonitor`) and `NavigationHost` on the Mac watch. Records structure only
+  (no names, paths, tokens). A failing handler is logged, never raised into Frida's message thread.
+- The Mac launcher composes the slot check with those options, attaches the host before the script loads, starts the
+  watch once the hooks are in and closes it at the end. Without a host (an unreadable catalog, say) HX Edit runs as
+  before, and a start-up notice says the slots cannot be checked. `view_message` no longer drops Floor memory.
+- Guards: `tests/test_device_watch_macos.py` (arrivals and removals, presence is exactly one Floor, failures,
+  `ConnectionWatch` on it, a real IOKit read), `tests/test_floor_host_macos.py` (options from memory, config, the host
+  on the Mac watch without tone events, routing, structure-only records, a failing handler), the launcher's order of
+  attach / load / start, and the stand-in install of the composition with the slot check and memory options on.
+  Suite 1,330 passed, 49 skipped.
+
+**Floor test, slice 6-1, 2026-12-07** (Helix Floor on the owner's **third-party NAM Lite build from 3.80.0**, not stock
+3.80; macOS 27.0.1; HX Edit 3.82 arm64; the build from this slice's working tree, launched with `launch-traced.sh`,
+`HX_UNBOUND_MAC_TRACE=1`; Claude drove the UI through computer use; no second client).
+
+| Test | Steps | Result |
+|---|---|---|
+| IOKit | `iokit_count()` with the Floor on USB | **Pass**: 1; `floor_presence()` true |
+| Start-up | Launch traced (01A), no Floor memory yet | **Pass**: `libraryConnectionGuard` ready, generation 0; `automaticSlotStatus` `verification-needed`; no error |
+| First check | NAM tab | **Pass**: `verification-requested`, then slots 1–10, 30 and 31 exported and checked one by one (about 0.5 s each, `librarySlotEvidenceResult` accepted); `floorInventory` `verified` with 10; `complete`, checked 12. The NAM list shows the 10 captures with their numbers |
+| 7b. managerBusy | (the inventory flush reads it before it renders) | **Pass, idle case**: the flush ran at once after the check (no busy retry loop) and filled the list. Not observed: a flush during an export |
+| Floor memory | Quit; `floor-memory.json` | **Pass**: 12 slots and 1 preset remembered (counts only read) |
+| Second launch | Launch traced again; no click | **Pass**: `complete`, checked 12, `verified` 10 from memory, with no export, 2.7 s after the preset report |
+| End | Quit HX Edit | Closed; no error in either log; no preset changed, nothing saved on the Floor |
+
+- Not checked: unplugging the Floor while HX Edit runs (`hostDeviceChange` not ready, then ready at a new generation).
+  It needs the owner at the Floor.
+- Before 6-1 the NAM list showed the launch scan's names at once. With the slot check on, as on Windows, it shows only
+  verified captures, so the list is empty until the first check finishes (about 10 s on this Floor) or memory answers.
+- Left open: 6-2, 6-3. 7b's busy case comes with Use on Floor.
+
 ### 2. TONE3000 to today's level (2–4 days, 1 session)
 - Port `tone_view.js` (5,400 lines on Windows, 356 on Mac): the tray, previews on any NAM block, borrowing User IR 128
   and giving it back, recovery after a crash mid-preview.

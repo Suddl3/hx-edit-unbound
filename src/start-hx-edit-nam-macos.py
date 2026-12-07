@@ -30,8 +30,8 @@ APP_SUPPORT = user_data.folder()          # ~/Library/Application Support/HX Edi
 VIEW_SCRIPTS = ('native_mac.js', 'nam_view.js', 'nam_import.js', 'tone_macos.js')
 IMPORT_INSTALL = 'installNamImport(createNamImportApiMac());'
 # The slot check (the .pyw's navigation scripts): read before the view, connected after it with the Mac observer api and
-# waker (slice 5e-2). Off until the library page's host answers its messages (slice 6: hostDeviceChange, the
-# prepared export files).
+# waker (slice 5e-2). Its host (floor_host_macos.py, slice 6-1) answers hostDeviceChange from IOKit's connection watch,
+# prepares the export files and keeps Floor memory.
 SLOT_CHECK_SCRIPTS = ('library_slot_state.js', 'automatic_slot_discovery.js', 'native_export_observer.js')
 # What the view and the gate send that this launcher only records (structural fields, as the .pyw traces them).
 TRACED = {'toneTrace', 'versionRound', 'presetUsage', 'favoritesRemoved', 'slotVerificationEvent', 'startupHold'}
@@ -98,8 +98,8 @@ def view_message(payload, trace=launch_core.trace, save_setting=None):
         except (OSError, TypeError, ValueError, KeyError) as error:
             print(f'Could not save the sidebar width: {error}', file=sys.stderr, flush=True)
         return True
-    # Floor memory (favoriteSlot, slotMemory, floorInventory) comes with the library page (slice 6).
-    return kind in {'favoriteSlot', 'slotMemory', 'floorInventory'}
+    # (Floor memory and the slot check's messages go to floor_host_macos.MacFloorHost, slice 6-1)
+    return False
 
 
 def notice(text):
@@ -163,6 +163,18 @@ def working_editor(source, workspace, hx_nam=None):
         return prepare_editor(source.expanduser().resolve(), destination, Path(work), model_names=names, hx_nam=hx_nam)
 
 
+def floor_host(workspace, record):
+    """The slot check's host and Floor memory (slice 6-1), or None: then HX Edit runs without the slot check, as
+    before, and the start-up notice says so."""
+    try:
+        from floor_host_macos import MacFloorHost
+        return MacFloorHost(workspace, record=record)
+    except Exception as error:
+        record({'type': 'startup', 'event': 'floor-host-unavailable', 'error': str(error)[:200]})
+        notice(f'HX Edit Unbound cannot check the Floor\'s slots this time: {error}')
+        return None
+
+
 def run_editor(editor, workspace, profiles, scan_failed):
     import frida
     from nam_convert import convert_batch, stage_tone_import, validate_import
@@ -187,7 +199,7 @@ def run_editor(editor, workspace, profiles, scan_failed):
     process = subprocess.Popen([str(editor)], cwd=editor.parent,
                                env={**os.environ, 'DYLD_INSERT_LIBRARIES': f'{gadget}:{browser}',
                                     'HX_UNBOUND_HOLD_MS': str(HOLD_MS)})
-    device = None
+    device = floor = None
     try:
         device = manager.add_remote_device(endpoint, token=token)
         deadline = monotonic() + 10
@@ -207,7 +219,6 @@ def run_editor(editor, workspace, profiles, scan_failed):
         scripts = [(ROOT / name).read_text(encoding='utf-8') for name in VIEW_SCRIPTS]
         # (the Mac copy's own model definitions: which parameters of each model hold an IR slot, for Clear's check)
         resources = editor.parents[1] / 'Resources'
-        script = session.create_script(compose_script(scripts, profiles, sidebar_width(), ir_parameters(resources), {}))
         # HX_UNBOUND_MAC_TRACE=1: what the view records (tab switches, imports, slot checks) goes to stderr as well,
         # from the first instant: an outside trace attaches only after HX Edit is running.
         echo = os.environ.get('HX_UNBOUND_MAC_TRACE') == '1'
@@ -216,6 +227,16 @@ def run_editor(editor, workspace, profiles, scan_failed):
             launch_core.trace(line)
             if echo:
                 print(f"{datetime.now():%H:%M:%S.%f}"[:-3], json.dumps(line), file=sys.stderr, flush=True)
+        floor = floor_host(workspace, record)
+        options, slot_check = {}, None
+        if floor is not None:
+            options = floor.view_options()
+            slot_check = ([(ROOT / name).read_text(encoding='utf-8') for name in SLOT_CHECK_SCRIPTS],
+                          floor.slot_check_config())
+        script = session.create_script(compose_script(scripts, profiles, sidebar_width(), ir_parameters(resources),
+                                                      options, slot_check))
+        if floor is not None:
+            floor.attach(script, detached)
         key = os.environ.get('T3K_PUBLISHABLE_KEY', '').strip()
         if not key:
             try:
@@ -238,6 +259,8 @@ def run_editor(editor, workspace, profiles, scan_failed):
                 return
             payload = event.get('payload', {})
             kind = payload.get('type')
+            if floor is not None and floor.receive(payload) and kind not in TRACED:
+                return
             if view_message(payload, record):
                 return
             if kind == 'ready':
@@ -271,6 +294,8 @@ def run_editor(editor, workspace, profiles, scan_failed):
         script.load()
         if not ready.wait(5) or errors:
             raise RuntimeError(errors[0] if errors else 'HX Edit Unbound did not initialize its hooks.')
+        if floor is not None and not floor.start():
+            record({'type': 'startup', 'event': 'floor-watch-unavailable'})
         code = process.wait()
         detached.set()
         if preview.thread:
@@ -285,6 +310,8 @@ def run_editor(editor, workspace, profiles, scan_failed):
             except subprocess.TimeoutExpired:
                 process.kill()
                 process.wait()
+        if floor is not None:
+            floor.close()
         if device is not None:
             manager.remove_remote_device(endpoint)
 

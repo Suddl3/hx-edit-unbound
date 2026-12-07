@@ -1,7 +1,7 @@
 """Mac phase 1, slice 5e-2: the slot check's Mac parts. The export observer's api from the Mac code
 (native_mac.js createNativeExportObserverApiMac, MAC_EXPORT_EVIDENCE), the export file rule per platform
 (native.exportPath), the discovery waker handed through connectNativeExportLibrary, and the slot check in the Mac
-launcher's composition (off until slice 6)."""
+launcher's composition (on since slice 6-1, floor_host_macos.py)."""
 
 import hashlib
 import importlib.util
@@ -367,9 +367,12 @@ class TheSlotCheckInTheMacComposition(unittest.TestCase):
         scripts = [(SRC / name).read_text(encoding='utf-8') for name in launcher.VIEW_SCRIPTS]
         texts = [(SRC / name).read_text(encoding='utf-8') for name in launcher.SLOT_CHECK_SCRIPTS]
         config = {'request': 'r', 'repeat': True, 'automatic': True, 'requireHostMonitor': True}
-        return launcher.compose_script(scripts, {}, 0, {}, {}, (texts, config))
+        # (the options floor_host_macos.MacFloorHost gives the view since slice 6-1: the slot check on, memory read)
+        options = {'nativeDiscovery': True, 'payloadMetadata': {}, 'rememberedSlots': [[9, 'Clean', 'a' * 64]],
+                   'presetUsage': [[2, 1, '01B', [3]]], 'favoriteSlots': {'Clean': 9}}
+        return launcher.compose_script(scripts, {}, 0, {}, options, (texts, config))
 
-    def test_it_connects_with_the_mac_api_and_waker_and_is_off_by_default(self):
+    def test_it_connects_with_the_mac_api_and_waker_and_only_when_given(self):
         launcher = mac_launcher()
         script = self.compose(launcher)
         self.assertIn('connectNativeExportLibrary({"request": "r", "repeat": true, "automatic": true, '
