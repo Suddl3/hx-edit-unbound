@@ -10,6 +10,8 @@ are key=value:
   hx=FILE (frames HX Edit writes)  abort_at=MS (AbortPipe on the IN pipe that long after the start)
   readlen_small=N (every other read asks for N bytes only)
   until=PATH (keep reads posted until that file exists, within timeout: for a client outside the harness)
+  reload=1 (first libusb's probe: load, Initialize, Free, FreeLibrary; then the session loads the DLL again by the same
+           name; result.txt names the module that session got)
 
 Out: DIR/hx_in.bin {u32 error, u32 n, data} per completed read; DIR/pipe_in.bin {u32 n, data} per frame, then
 {0xFFFFFFFF, u32 error} when the pipe drops; DIR/result.txt key=value lines. Exit 0 when everything expected arrived. */
@@ -226,11 +228,30 @@ int main(int argc, char **argv)
     if (!GetEnvironmentVariableW(L"HXU_LINK_PIPE", pipe_name, 256))
         wcscpy(pipe_name, L"\\\\.\\pipe\\hx-unbound-floor-link");
 
+    if (atoi(arg(argc, argv, "reload", "0"))) {
+        /* libusb's probe before the real session: load WinUSB, open and close the device, then free the DLL (its
+           libusb_exit). The session below loads it again by the same name. */
+        HMODULE first = LoadLibraryA(arg(argc, argv, "proxy", "WinUSB.dll"));
+        IFACE h0 = NULL;
+        HANDLE d0 = CreateEventW(NULL, TRUE, FALSE, NULL);
+        Init_t init0 = first ? (Init_t)GetProcAddress(first, "WinUsb_Initialize") : NULL;
+        Free_t free0 = first ? (Free_t)GetProcAddress(first, "WinUsb_Free") : NULL;
+        if (!init0 || !free0) {
+            say("load_failed=%lu", GetLastError());
+            return 3;
+        }
+        say("probe_init=%d", init0(d0, &h0));
+        say("probe_free=%d", free0(h0));
+        say("probe_freelibrary=%d", FreeLibrary(first));
+        CloseHandle(d0);
+    }
     dll = LoadLibraryA(arg(argc, argv, "proxy", "WinUSB.dll"));
     if (!dll) {
         say("load_failed=%lu", GetLastError());
         return 3;
     }
+    if (GetModuleFileNameA(dll, path, MAX_PATH))
+        say("module=%s", path);
     Initialize = (Init_t)GetProcAddress(dll, "WinUsb_Initialize");
     Free_ = (Free_t)GetProcAddress(dll, "WinUsb_Free");
     AbortPipe = (Pipe_t)GetProcAddress(dll, "WinUsb_AbortPipe");

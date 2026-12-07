@@ -146,6 +146,8 @@ static BOOL CALLBACK load_real(PINIT_ONCE once, PVOID p, PVOID *ctx)
     char frames[8];
     DWORD n;
     int i;
+    HMODULE self_pin = NULL;
+    BOOL pinned;
     (void)once; (void)p; (void)ctx;
     InitializeCriticalSection(&g_logcs);
     n = GetEnvironmentVariableW(L"HXU_PROXY_LOG", logpath, MAX_PATH);
@@ -171,8 +173,14 @@ static BOOL CALLBACK load_real(PINIT_ONCE once, PVOID p, PVOID *ctx)
     g_real_dll = LoadLibraryExW(path, NULL, LOAD_WITH_ALTERED_SEARCH_PATH);
     if (g_real_dll == g_self)
         g_real_dll = NULL;
-    plog("proxy %p loaded in process %lu; real WinUSB %ls: %s", (void *)g_self, GetCurrentProcessId(), path,
-         g_real_dll ? "loaded" : "NOT loaded");
+    /* Stay loaded for the life of the process. libusb frees WinUSB after a session (HX Edit probes the Floor, then opens
+       it again) and loads it again by the bare name. The real winusb.dll loaded above has the same module name and stays
+       in the process, so that second load would find it, not this proxy (live step 2, 2026-12-07). Pinned, the proxy
+       is the loaded "winusb.dll" every later load finds first. (Done here, on the first call, not in DllMain.) */
+    pinned = GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
+                                (LPCWSTR)(void *)&load_real, &self_pin);
+    plog("proxy %p loaded in process %lu; real WinUSB %ls: %s; %s", (void *)g_self, GetCurrentProcessId(), path,
+         g_real_dll ? "loaded" : "NOT loaded", pinned ? "pinned" : "NOT pinned");
     for (i = 0; i < NREAL; i++) {
         g_real[i] = g_real_dll ? GetProcAddress(g_real_dll, g_names[i]) : NULL;
         if (!g_real[i])

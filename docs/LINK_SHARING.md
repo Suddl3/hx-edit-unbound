@@ -372,6 +372,14 @@ The goal is HX Edit open on our test copy, with the proxy `WinUSB.dll` beside it
    Test it offline against the built proxy and the stub WinUSB that `tests/test_link_bridge.py` already uses: the stub plays the Floor, so the whole path runs without hardware.
 4. **Nick's yes to lift one rule for this test.** The rule is "don't place the DLL in any HX Edit copy that gets launched". The proxy would run only in the test copy, never in his install.
 
+**First live run (December 7).**
+- **Live step 1** (pass-through, about 7 minutes of normal use) passed.
+- **Live step 2** stopped: `--pipe` found no pipe. HX Edit itself worked normally the whole time.
+
+What happened: HX Edit's libusb loaded the proxy and probed the Floor (a SYN, one request and a FIN on `0x03EF`). It then freed WinUSB, which unloaded the proxy. Next, it loaded "WinUSB" again by name. The real `winusb.dll`, which the proxy had loaded by its full path and never freed, was still in the process under the same module name. Windows uses a DLL already loaded under that name, so HX Edit's real session went straight to Windows' WinUSB, with no bridge and no pipe.
+
+The fix: the proxy now pins itself on its first call (`GetModuleHandleExW(..._PIN)`), so the bare-name load finds it again. It starts a fresh bridge on that `WinUsb_Initialize`. `tests/test_link_bridge.py` covers this: the stand-in for the real DLL is named `winusb.dll`, the proxy is loaded by bare name, and the test runs a probe, `WinUsb_Free`, `FreeLibrary`, then a real session. That test failed before the fix with the same result as live.
+
 ### Risks
 
 - **The overlapped-read emulation against the real HX Edit.** It was tested against replays of 12 captures and a harness that drives it the way libusb 1.0.21 does, but never inside HX Edit. If it misbehaves, HX Edit stalls or loses the Floor. The pass-through run comes first for this reason. The way out is to close HX Edit; the DLL exists only in the test copy, and the next normal launch is clean.
@@ -396,7 +404,12 @@ The Floor stays on the bridge-port firmware (status `1` at `0x28078498`).
 
    Use HX Edit as usual, but save nothing: connect, change presets from HX Edit and from the Floor, turn a knob on the Floor, open a block, and look at an IR slot.
    - **Pass:** it behaves as without the proxy, and the log has the proxy's `loaded` line. With the bridge off, the proxy only forwards and logs nothing more: this step checks that the DLL loads and forwards inside HX Edit.
-2. **Bridge on, HX Edit idle.** Close HX Edit, then launch it again with the same settings minus `HXU_BRIDGE_OFF`. This is the first run of the read emulation inside HX Edit. Use HX Edit for two minutes as in step 1, and check that the log shows the Floor (`device 0e41:4248`), `bridge started` and HX Edit's three SYNs. Then run:
+2. **Bridge on, HX Edit idle.** Close HX Edit, then launch it again with the same settings minus `HXU_BRIDGE_OFF`. This is the first run of the read emulation inside HX Edit. Use HX Edit for two minutes as in step 1, and check the log:
+   - the `loaded` line ends with `pinned`;
+   - the probe comes first: a SYN, a request and a FIN on `0x03EF`, then `bridge stopped`;
+   - after it, a new `WinUsb_Initialize: device 0e41:4248` and `bridge started`, the pipe `open`, and HX Edit's three SYNs (`03ed`, `03ef`, `03f0`) with traffic going on.
+
+   Then run:
 
    ```powershell
    & "E:\Dev\HelixNam\HX Edit Unbound\.venv\Scripts\python.exe" src\link_bridge\step1_four_streams.py --pipe --bridge-port 0x03F1 --floor-tools E:\Dev\HelixNam\hx-unbound-floor

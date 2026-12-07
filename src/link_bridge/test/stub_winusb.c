@@ -174,6 +174,7 @@ BOOL WINAPI WinUsb_Initialize(HANDLE file, IFACE *out)
     (void)file;
     load();
     *out = (IFACE)(ULONG_PTR)0x5157;
+    stopping = 0;                       /* (a new session after a Free: libusb opens the device again) */
     if (!server)
         server = CreateThread(NULL, 0, device != INVALID_HANDLE_VALUE ? serve_device : serve, NULL, 0, NULL);
     return TRUE;
@@ -319,13 +320,7 @@ BOOL WINAPI WinUsb_Free(IFACE h)
         CloseHandle(server);
         server = NULL;
     }
-    if (outf) {
-        fclose(outf);
-        outf = NULL;
-    }
-    if (device != INVALID_HANDLE_VALUE) {
-        CloseHandle(device);
-        device = INVALID_HANDLE_VALUE;
-    }
+    /* The OUT record and the simulated Floor stay open: like the real WinUSB, the stub serves the next Initialize
+       (each OUT transfer is flushed as it is written). The scenario starts again from its beginning. */
     return TRUE;
 }

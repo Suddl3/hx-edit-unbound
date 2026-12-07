@@ -325,3 +325,35 @@ def test_another_device_is_only_forwarded(binaries, tmp_path):
 def test_the_build_is_reproducible(binaries, tmp_path):
     again = build.build(tmp_path)
     assert again['WinUSB.dll'].read_bytes() == binaries['WinUSB.dll'].read_bytes()
+
+
+# ---- libusb loading WinUSB again ------------------------------------------------------------------------------------
+
+def test_a_second_libusb_session_after_freelibrary_still_gets_the_proxy(binaries, tmp_path):
+    """Live step 2 (2026-12-07): HX Edit's libusb loaded WinUSB, probed the Floor, freed the DLL, then loaded
+    "WinUSB" again. The real winusb.dll, which the proxy had loaded and never freed, was still in the process under the
+    same module name, so the second load got it and the bridge was gone. Here the real one is named winusb.dll too,
+    the proxy is loaded by bare name from the program's folder, and the session after the probe must still be the
+    proxy's, bridge included."""
+    import shutil
+    app, real = tmp_path / 'app', tmp_path / 'real'
+    app.mkdir()
+    real.mkdir()
+    shutil.copy(binaries['bridge_harness.exe'], app / 'bridge_harness.exe')
+    shutil.copy(binaries['WinUSB.dll'], app / 'WinUSB.dll')
+    shutil.copy(binaries['stub_winusb.dll'], real / 'winusb.dll')
+    events = FIXTURE[BUSY]
+    mixed, ours = mix(ins(events))
+    loaded = {'bridge_harness.exe': app / 'bridge_harness.exe', 'WinUSB.dll': 'WinUSB',
+              'stub_winusb.dll': real / 'winusb.dll'}
+    r = run(loaded, tmp_path / 'run', [('sleep', 300)] + mixed, len(ins(events)), client=[client_syn()],
+            hx=outs(events), expect_pipe=len(ours), reload=1)
+    assert r['result'].get('probe_freelibrary') == '1'
+    assert Path(r['result'].get('module', '')).resolve() == (app / 'WinUSB.dll').resolve(), \
+        'the session after the probe got %s, not the proxy' % r['result'].get('module')
+    assert r['code'] == 0, r['result']
+    assert [t for _, t in r['hx_in']] == ins(events)
+    assert r['pipe_in'] == ours
+    assert r['log'].count('bridge started') == 2
+    assert '; pinned' in r['log']
+    check_clean_end(r)
