@@ -888,6 +888,46 @@ the Floor connected. Labels as in 5f-2: *memory read*, *disassembly*, *code*.
   references) or the NAM tab's Clear moves to the lenient reader as the Workbench's did. Left open: 6b, 6d, 7b. The
   Floor still has the 5f-2 captures in slots 10 and 11.
 
+**Slice 7a-2, 2026-12-07: done, and checked on the Floor the same evening.** The strict preset reader reads a Floor
+preset's per-block global nodes instead of refusing them (owner's decision: read them properly, not fall back to the
+lenient reader). Shared code (`nam_view.js`), so Windows gets it too. Labels: *experiment* (a survey of the 166 `.hlx`
+files on the owner's Mac, read as data), *code*, *memory read*.
+- **The shapes** (*experiment*): `footswitch` dsp → block → `{@fs_index, @fs_label, @fs_enabled, @fs_ledcolor,
+  @fs_momentary}`, plain values only, never a slot. `controller` dsp → block → parameter → `{@controller, @min, @max,
+  @cc, @snapshot_disable}`. Every block either names is in that DSP's signal flow (612 controller and 1,159
+  footswitch entries). `irUuidTable` `"000"`–`"127"` → a 32-digit hex UUID or `""` (40 files): the whole IR library
+  at the preset's save, every slot, so it says nothing about which slots the preset plays. None of the 58 IR blocks
+  surveyed has a controller on its `Index`, but HX Edit allows one, and then the block plays every slot in between.
+- **The reader** (`presetIrSlots`): `irUuidTable` is accepted when every key is a slot index 0–127 and every value
+  text; `controller` and `footswitch` when every dsp is `dsp0` / `dsp1`, every block is in its signal flow and every
+  field is a plain value (controllers: each parameter a record of plain values). A controller on an IR parameter adds
+  every slot from `@min` to `@max`, either way round; a bound that is not a slot 1–128 is `invalid-slot-value`. Any
+  other shape, and any global node it does not know, is still refused, and the reason now names the node:
+  `unsupported-global-node (irUuidTable)` and so on. `footswitch` left the plain metadata list (its values are nested).
+- **The lenient reader** (`presetIrSlotsLenient`: the record of opened presets, the Workbench's Clear) counts a
+  controller's range too, up to its `last`; a bad range is skipped there, as it skips anything it cannot read.
+- Not changed: `slotRefsBeside` (a version swap's count of other uses) does not count controller ranges yet. The tag
+  6 / 7 values of HX Edit's empty buffer (7a's log) still stop the strict read there; no Floor preset showed them.
+- Guards: `tests/test_clear_protection.py` (a preset shaped as 01A reads, empty nodes read, controller ranges both
+  ways, bad bounds, every malformed shape and unknown node refused with its name) and the lenient replay in
+  `tests/test_floor_memory.py`. Suite 1,308 passed, 49 skipped.
+
+**Floor test, slice 7a-2, 2026-12-07** (Helix Floor on the owner's **third-party NAM Lite build from 3.80.0**, not
+stock 3.80; macOS 27.0.1; HX Edit 3.82 arm64; the build from this slice's working tree, launched with
+`launch-traced.sh`, `HX_UNBOUND_MAC_TRACE=1`; the UI driven by Claude through computer use; one read-only second
+client, no hooks, no locks).
+
+| Test | Steps | Result |
+|---|---|---|
+| Start-up | Launch traced (Floor on 01D) | **Pass**: released after 730 ms; `presetUsage` 2 / 3; no hook error |
+| The reader on 01A | Load 01A from HX Edit's list; replay the new `presetIrSlots` from a second client | **Pass**: slots [30, 31], the same as the record's (*memory read*) |
+| Clear | NAM tab → row 11 (the 5f-2 copy) → Clear → Yes (Return) | **Pass**: cleared, no alert; the NAM list 10 rows, `ir-marks` 11 → 10. The preset untouched (Undo greyed) |
+| End | Quit HX Edit | Closed; no error in the log |
+
+- HX Edit's prompt was answered with Return (its default button) this time: 7a's stray slider click came from a click
+  on an alert's button.
+- Left on the Floor: the imported capture in slot 10 (5f-2); slot 11 is empty again. Left open: 6b, 6d, 7b.
+
 ### 2. TONE3000 to today's level (2–4 days, 1 session)
 - Port `tone_view.js` (5,400 lines on Windows, 356 on Mac): the tray, previews on any NAM block, borrowing User IR 128
   and giving it back, recovery after a crash mid-preview.

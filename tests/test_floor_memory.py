@@ -277,6 +277,13 @@ assert.deepEqual([...presetIrSlotsLenient(tree,ir).slots].sort((a,b)=>a-b),[9,12
 assert.deepEqual([...presetIrSlotsLenient({global:{},globalNodes:{},dsp0:{},dsp1:{}},ir).slots],[]);
 // (a Workbench Clear's check counts 128 too: a preset playing a preview from it uses it)
 assert.deepEqual([...presetIrSlotsLenient(tree,ir,128).slots].sort((a,b)=>a-b),[9,12,40,128]);
+// An IR parameter on a controller plays every slot from @min to @max (slice 7a-2); a bad range is skipped here.
+tree.globalNodes.controller={dsp1:{block1:{Index:{'@controller':2,'@min':52,'@max':50},Level:{'@min':0,'@max':1}}},
+  dsp0:{block1:{Index:{'@min':0,'@max':3}},block9:{Index:{'@min':60,'@max':61}}},dsp9:{}};
+assert.deepEqual([...presetIrSlotsLenient(tree,ir).slots].sort((a,b)=>a-b),[9,12,40,50,51,52]);
+tree.globalNodes.controller.dsp1.block1.Index={'@min':126,'@max':128};
+assert.deepEqual([...presetIrSlotsLenient(tree,ir).slots].sort((a,b)=>a-b),[9,12,40,126,127]);
+assert.deepEqual([...presetIrSlotsLenient(tree,ir,128).slots].sort((a,b)=>a-b),[9,12,40,126,127,128]);
 '''
         run = subprocess.run(['node'], input=code, capture_output=True, text=True, encoding='utf-8', timeout=15)
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)

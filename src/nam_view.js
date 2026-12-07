@@ -121,7 +121,7 @@ function presetIrSlots(tree, irParameters) {
     }
   }
   const snapshotKeys = new Set(['@name', '@tempo', '@valid', '@custom_name', '@ledcolor', '@pedalstate']);
-  const metadata = new Set(['global', 'variax', 'dt0', 'dt1', 'dtdual', 'powercab0', 'powercab1', 'powercabdual', 'footswitch']);
+  const metadata = new Set(['global', 'variax', 'dt0', 'dt1', 'dtdual', 'powercab0', 'powercab1', 'powercabdual']);
   // Snapshot-controlled parameters (controllers.dsp0.block0.Bass = {@value, …}): an IR parameter's
   // values are slots too; anything shaped otherwise fails closed.
   function snapshotSlots(controllers) {
@@ -141,9 +141,40 @@ function presetIrSlots(tree, irParameters) {
     }
     return null;
   }
+  // The per-block global nodes (as .hlx files and the Floor's presets have them): dsp -> block in that DSP's signal
+  // flow -> fields. controller: block -> parameter -> {@controller, @min, @max, …}; an IR parameter on a controller
+  // plays every slot from @min to @max (either way round). footswitch: block -> {@fs_index, @fs_label, …}.
+  function perBlock(node, each) {
+    for (const [dsp, blocks] of Object.entries(node)) {
+      if (!['dsp0', 'dsp1'].includes(dsp) || !record(blocks)) return false;
+      for (const [name, fields] of Object.entries(blocks)) {
+        if (!record(fields) || !record(tree[dsp][name]) || each(fields, tree[dsp][name]) === false) return false;
+      }
+    }
+    return true;
+  }
+  let badSlot = false;
+  const globalNodeReaders = {
+    // The IR library's UUIDs by slot index ("000".."127" -> UUID or ''): every slot, so no slot this preset plays.
+    irUuidTable: node => Object.entries(node).every(([key, value]) =>
+      /^\d{1,3}$/.test(key) && Number(key) <= 127 && typeof value === 'string'),
+    controller: node => perBlock(node, (parameters, block) => {
+      const ir = irParameters[block['@model']] ?? irParameters[block['@model'].replace(/(Mono|Stereo)$/, '')] ?? [];
+      for (const [parameter, control] of Object.entries(parameters)) {
+        if (!record(control) || !Object.values(control).every(scalar)) return false;
+        if (!ir.includes(parameter)) continue;
+        const ends = [control['@min'], control['@max']];
+        if (!ends.every(slot => Number.isInteger(slot) && slot >= 1 && slot <= 128)) { badSlot = true; return false; }
+        for (let slot = Math.min(...ends); slot <= Math.max(...ends); slot++) slots.add(slot);
+      }
+    }),
+    footswitch: node => perBlock(node, fields => Object.values(fields).every(scalar)),
+  };
   for (const [name, node] of Object.entries(tree.globalNodes)) {
-    if (!record(node)) return { reason: 'unsupported-global-node' };
-    if (/^snapshot\d$/.test(name)) {
+    if (!record(node)) return { reason: `unsupported-global-node (${name})` };
+    if (Object.hasOwn(globalNodeReaders, name)) {
+      if (!globalNodeReaders[name](node)) return { reason: badSlot ? 'invalid-slot-value' : `unsupported-global-node (${name})` };
+    } else if (/^snapshot\d$/.test(name)) {
       for (const [key, value] of Object.entries(node)) {
         if (key === 'controllers' && record(value)) {
           const failed = snapshotSlots(value);
@@ -153,7 +184,7 @@ function presetIrSlots(tree, irParameters) {
         }
       }
     } else if (Object.keys(node).length && (!metadata.has(name) || Object.values(node).some(value => !scalar(value)))) {
-      return { reason: 'unsupported-global-node' };
+      return { reason: `unsupported-global-node (${name})` };
     }
   }
   return { slots };
@@ -187,6 +218,21 @@ function presetIrSlotsLenient(tree, irParameters, last = 127) {
           if (!parameters.includes(parameter)) continue;
           const slot = slotOf(control); if (slot) slots.add(slot);
         }
+      }
+    }
+  }
+  // An IR parameter on a controller plays every slot from @min to @max (either way round); a bad range is skipped.
+  const controller = record(tree.globalNodes) && record(tree.globalNodes.controller) ? tree.globalNodes.controller : {};
+  for (const [dsp, blocks] of Object.entries(controller)) {
+    if (!['dsp0', 'dsp1'].includes(dsp) || !record(blocks)) continue;
+    for (const [block, controlled] of Object.entries(blocks)) {
+      if (!record(controlled)) continue;
+      const parameters = parametersOf(record(tree[dsp]) ? tree[dsp][block] : undefined);
+      for (const [parameter, control] of Object.entries(controlled)) {
+        if (!parameters.includes(parameter) || !record(control)) continue;
+        const ends = [control['@min'], control['@max']];
+        if (!ends.every(slot => Number.isInteger(slot) && slot >= 1 && slot <= 128)) continue;
+        for (let slot = Math.min(...ends); slot <= Math.min(Math.max(...ends), last); slot++) slots.add(slot);
       }
     }
   }
