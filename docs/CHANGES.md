@@ -7,13 +7,14 @@ On `main` since v0.8.0; these come with the next release.
 - **An unsaved preset keeps its dot after a restart**: if HX Edit closes while the loaded preset has unsaved changes, the Workbench shows the unsaved dot again when it opens on the same preset with the same chain, and asks before you load another preset (#44).
 - **Dragging a capture uses the version you chose**: a capture dragged onto the chain, or picked for a block, goes on as its default version (with that version's block and slot) when that version is on the Floor. If it isn't there yet, the Original goes on and a note says so. An Original dropped on a NAM Pedal block is no longer silent (#44).
 - **A capture dropped on another kind of NAM block is one Undo**: for example an A2 Lite capture on a NAM Lite 16 block. Before, it took two presses of Undo, and after the first the block sat on IR slot 1 (#47).
+- **A block dropped between two blocks is one Undo, and quick**: a model or a capture dragged from HX Edit's block list or the NAM tab and dropped between two blocks goes in as one step, in a fraction of a second. Before, a model took seconds and Undo left the other blocks moved over, and a capture took three presses of Undo. On a full path HX Edit opens no gap, so the drop replaces the block under it (#49).
 - **A new NAM block starts on its capture**: a capture dragged from HX Edit's own list onto an empty place adds the block and its capture in one step, so the block no longer starts on another slot first (#44).
 - **Small windows**: at 1280×720 with a drawer open, Rig on stage no longer cuts off the end of the chain, and the Workbench's last place no longer sits under the output's button. With the drawer open the names under the blocks get very short (#44).
 - **Capture names with accents or symbols**: a capture put on the Floor for good gets a plain name the Floor can show, instead of "?" for each letter it can't: "Café" becomes "Cafe". Curly quotes and full-width punctuation are handled too. A name with no plain letters at all becomes "NAM" (#44).
 - **Settings are written safely**: two saves at the same moment no longer lose one of them, and a failed write leaves the old file whole (#44).
-- For developers: a checked map of the HX Edit 3.82 addresses the scripts use (#45), and more trace lines for three open faults in HX Edit's own block list (a slow drop between two blocks, Ctrl+Z while the list has the focus, an outline left on a row). Those three are not fixed yet.
+- For developers: a checked map of the HX Edit 3.82 addresses the scripts use (#45), and more trace lines for two open faults in HX Edit's own block list (Ctrl+Z while the list has the focus, an outline left on a row). Those two are not fixed yet.
 - **Known**:
-  - Seen working in HX Edit with a Floor: the unsaved dot after a restart, the one Undo, a capture dragged from the Workbench's Captures drawer, and the 1280×720 layout. The rest is covered by tests only so far.
+  - Seen working in HX Edit with a Floor: the unsaved dot after a restart, the one Undo (on another kind of NAM block, and between two blocks), a capture dragged from the Workbench's Captures drawer, and the 1280×720 layout. The rest is covered by tests only so far.
   - A Levels scan still leaves many Undo steps and the unsaved dot.
 
 ## December 6: v0.8.0

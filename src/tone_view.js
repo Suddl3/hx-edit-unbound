@@ -1725,18 +1725,97 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
       onEnter(args) { if (!overD.isNull() && args[1].toInt32() === 0xaf) args[1] = ptr(GLIDE_MS); },
     });
 
+    // A drop BETWEEN two blocks (an insert zone, 2 before the cell or 3 after it, on a block): this editor inserts the
+    // block itself (target_binding insertBlock), the blocks after the place moved as HX Edit's own drop would move them.
+    // HX Edit's list of those moves (0x263fa0(clone; path model, the clone's cell, list, 1), as its drop calls it at
+    // 0x4127b0; it works on a copy of the path and only fills the list) is read here; HX Edit's own insert pasted a
+    // favorite or an IR as a step of its own, and for a capture two more steps followed (seen 2026-12-06: three Undos).
+    const planMoves = new NativeFunction(base.add(0x263fa0), 'uint8', ['pointer', 'pointer', 'pointer', 'pointer', 'int'], 'thiscall');
+    const hxAlloc = new NativeFunction(base.add(0x61bcce), 'pointer', ['uint'], 'mscdecl');
+    const dropMoveList = new NativeFunction(base.add(0x411ab0), 'void', ['pointer'], 'thiscall');
+    const MOVE_LIST = 0x926bd8, MOVE_LIST_DROP = 0x411cb0;
+    const insertGuards = {'263fa0': '558bec6aff68????????64a100000000', '411ab0': '558bec6aff68????????64a100000000',
+                          '61bcce': '8bff558bec5de997df0100'};
+    const insertReady = guardsMatch(insertGuards);   // else every insert stays HX Edit's own
+    function plannedMoves(D, row, col) {
+      // [{name, row, col}] in HX Edit's order, or null when HX Edit would move something else than blocks (a split, a
+      // mixer), would move one with a flag of its own, or has no plan. The list as the drop builds it (0x412764): its
+      // table, 8, items (0x14 bytes each: the name's String, row +8, column +0xc, a flag byte +0x10), 8, first, end.
+      const clone = D.add(0x18).readPointer(), model = D.add(0x14).readPointer();
+      if (!insertReady || clone.isNull() || model.isNull() || !base.add(MOVE_LIST).readPointer().equals(base.add(MOVE_LIST_DROP))) return null;
+      const cell = cellAt(clone, row, col);
+      if (cell.isNull()) return null;
+      const items = hxAlloc(0xa0);
+      if (items.isNull()) return null;
+      const list = Memory.alloc(0x18);
+      list.writePointer(base.add(MOVE_LIST)); list.add(4).writeU32(8); list.add(8).writePointer(items);
+      list.add(0xc).writeU32(8); list.add(0x10).writeU32(0); list.add(0x14).writeU32(0);
+      try {
+        if (!planMoves(clone, model, cell, list, 1)) return null;
+        const data = list.add(8).readPointer(), first = list.add(0x10).readU32(), end = list.add(0x14).readU32();
+        if (end < first || end - first > 16) return null;
+        const moves = [];
+        for (let i = first; i < end; i++) {
+          const item = data.add(i * 0x14), rep = item.add(4).readPointer();
+          const length = rep.isNull() ? 0 : rep.add(4).readU32();
+          const name = length > 0 && length < 16 ? rep.add(0x10).readPointer().readUtf8String(length) : '';
+          if (!/^block\d{1,2}$/.test(name) || item.add(0x10).readU8() !== 0) return null;
+          moves.push({name, row: item.add(8).readS32(), col: item.add(0xc).readS32()});
+        }
+        return moves;
+      } finally {
+        dropMoveList(list);                  // the items and their names, as the drop's own list is freed (0x412d51)
+      }
+    }
+    function insertBetween(D, info, symbol, slot) {
+      // null: not between two blocks, or a case this editor leaves to HX Edit (fallback); else {dsp, editor, model,
+      // row, col, block}: inserted, and HX Edit's own drop only tidies up.
+      const mode = D.add(0x48).readS32();
+      if (mode !== 2 && mode !== 3) return null;
+      const editor = D.add(8).readPointer(), dsp = D.add(0x10).readS32(), model = D.add(0x14).readPointer();
+      const row = D.add(0x4c).readS32(), col = D.add(0x50).readS32();
+      const object = cellAt(model, row, col);
+      if (object.isNull() || object.readU32() !== 0 || cellEmpty(object)) return null;
+      const place = mode === 2 ? col : col + 1;      // before the block: its place; after it: the next one
+      const moves = plannedMoves(D, row, col);
+      const made = moves ? targetBinding.insertBlock(editor, dsp, moves, row, place, symbol, slot) : null;
+      if (made === null) {
+        send({type: 'toneTrace', reason: 'drop-replace', stage: 'insert-left-to-hx-edit', mode, moves: moves ? moves.length : null});
+        return null;
+      }
+      info.writeU8(0);
+      send({type: 'toneTrace', reason: 'drop-replace', stage: 'inserted', mode, moves: moves.length, slot, block: made, ms: Date.now()});
+      return {dsp, editor, model, row, col: place, block: made};
+    }
+    function insertCapture(D, info, slot) {
+      // A capture between two blocks: on the engine and slot the empty place's drop gives it (pickerCaptureDrop).
+      let done = null;
+      try { done = insertBetween(D, info, PICKER_CAPTURE_ENGINE, slot); } catch (error) {
+        info.writeU8(0);
+        namView.clearIrPick?.();
+        send({type: 'dspNotice', text: 'HX Edit did not take the capture there.'});
+        send({type: 'toneTrace', reason: 'drop-replace', stage: 'insert-failed', error: String(error.message)});
+        return true;
+      }
+      if (!done) return false;
+      namView.clearIrPick?.();
+      pickerNamFollow = {slot, dsp: done.dsp, editor: done.editor, model: done.model, row: done.row, col: done.col,
+                         block: done.block, indexSet: !!done.block, until: Date.now() + 3000};
+      return true;
+    }
+    const PICKER_CAPTURE_ENGINE = 'HD2_AmpNAMLite';
     function pickerCaptureDrop(D, entry, info) {
       // A capture row dragged from the block picker ('lbir', its slot): onto an empty cell or over a
       // block, the NAM block is made or changed in place, as the picker changes models (setModel /
       // addModel, then its capture with setIndex) - not HX Edit's IR paste and a conversion after it,
-      // which took seconds. Between blocks it stays HX Edit's insert. true: handled here.
+      // which took seconds. Between blocks it is inserted (insertCapture). true: handled here.
       const slot = entry.add(4).readPointer().readU32() + 1;
       if (!namView.isNamSlot(slot)) return false;
       const editor = D.add(8).readPointer(), dsp = D.add(0x10).readS32();
       const model = D.add(0x14).readPointer(), row = D.add(0x4c).readS32(), col = D.add(0x50).readS32();
       const object = cellAt(model, row, col);
       const empty = object.isNull() || object.readU32() !== 0 || cellEmpty(object);
-      if (!empty && D.add(0x48).readS32() !== REPLACE) return false;
+      if (!empty && D.add(0x48).readS32() !== REPLACE) return insertCapture(D, info, slot);
       const name = empty ? '' : blockName(object);
       const seen = name ? targetBinding.peekModel(editor, dsp, name) : null;
       info.writeU8(0);                         // HX Edit's own drop only tidies up
@@ -1764,7 +1843,7 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
         // as a plain NAM A2 Lite block, it played HX Edit's default capture until runNamFollow found it and set the
         // slot (leftovers 2026-12-04: "a new NAM block briefly plays the wrong capture"). When the new block cannot be
         // found at once, it is added all the same and runNamFollow sets the slot, by its cell, as before.
-        made = targetBinding.addCapture(editor, dsp, row, col, 'HD2_AmpNAMLite', slot);
+        made = targetBinding.addCapture(editor, dsp, row, col, PICKER_CAPTURE_ENGINE, slot);
         target = made || '';
       } else targetBinding.setModel(editor, dsp, name, 'HD2_AmpNAMLite');
       // Its capture at once where the block is known: a NAM block left on slot 1 (a plain IR) silences the Floor.
@@ -1819,16 +1898,32 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
       onEnter(args) {
         undim();
         this.flagged = false;
+        this.undoFrom = null;
         try {
           const D = this.context.ecx, entry = args[2], info = args[3];
-          dropMode = D.add(0x48).readS32();   // (the paste mode, for the chain-drag trace: 0 replace, 1 before, 2 after)
+          // (HX Edit's undo position before and after the drop, for the trace: one drop should be one step)
+          try { this.undoEditor = D.add(8).readPointer(); this.undoFrom = this.undoEditor.add(0x294).readS32(); this.undoMs = Date.now(); }
+          catch (_) { this.undoFrom = null; }
+          // (the chosen zone's mode, for the chain-drag trace: 2 before the cell, 3 after it - HX Edit pastes them with
+          // flag nibble 1 and 2 - and 0 this editor's replace zone)
+          dropMode = D.add(0x48).readS32();
           if (entry.isNull()) return;
           const effect = info.readU8();
           if (effect !== 1 && effect !== 2) return;
+          if (droppingDrag) {
+            // A drop this editor drives (startChainDrag) arrives as one from HX Edit's own panels does: a copy (effect 1)
+            // with a source (the first argument, only tested for null in 0x412560). HX Edit opens its undo step around an
+            // insert that moves one block only for such a drop (0x412746, 0x4127cc); without it the block after the place
+            // was moved unrecorded (flags 0) and the paste was a step of its own, so one Undo took the new block away and
+            // left the next block a place over (seen 2026-12-06). The drops this hook makes itself set the effect to 0.
+            args[0] = droppingDrag.window;
+            info.writeU8(1);
+          }
           if (entry.readU32() === XGFI && droppingDrag?.symbol) {
             // A model from the picker, onto a block or an empty cell: as the picker itself changes a
             // block's model or adds one (quick: HX Edit fills the defaults), not by pasting the
-            // favorite, which writes every setting. Between blocks it is HX Edit's own insert.
+            // favorite, which writes every setting. Between blocks it is inserted the same quick way, the blocks after
+            // the place moved as HX Edit would (insertBetween); a case that does not add up stays HX Edit's own insert.
             const editor = D.add(8).readPointer(), dsp = D.add(0x10).readS32();
             const row = D.add(0x4c).readS32(), col = D.add(0x50).readS32();
             const object = cellAt(D.add(0x14).readPointer(), row, col);
@@ -1841,6 +1936,12 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
               info.writeU8(0);
               targetBinding.addModel(editor, dsp, row, col, droppingDrag.symbol);
               send({type: 'toneTrace', reason: 'drop-replace', stage: 'model-added', ms: Date.now()});
+            } else {
+              try { insertBetween(D, info, droppingDrag.symbol, null); } catch (error) {
+                info.writeU8(0);                 // refused inside its undo step: HX Edit must not insert it again
+                send({type: 'dspNotice', text: 'HX Edit did not take the block there.'});
+                send({type: 'toneTrace', reason: 'drop-replace', stage: 'insert-failed', error: String(error.message)});
+              }
             }
             return;
           }
@@ -1855,6 +1956,12 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
             return;
           }
           if (entry.readU32() === LBIR && droppingDrag?.fromPicker && pickerCaptureDrop(D, entry, info)) return;
+          if (entry.readU32() === LBIR && droppingDrag && !droppingDrag.fromPicker && D.add(0x48).readS32() !== REPLACE) {
+            // A capture from the NAM tab or the library between two blocks: inserted as the picker's are (insertCapture),
+            // not HX Edit's IR paste with the NAM block and its slot as two more steps after it.
+            const slot = entry.add(4).readPointer().readU32() + 1;
+            if (namView.isNamSlot(slot) && insertCapture(D, info, slot)) return;
+          }
           if (D.add(0x48).readS32() !== REPLACE || entry.readU32() !== LBIR) return;
           const slot = entry.add(4).readPointer().readU32() + 1;
           const editor = D.add(8).readPointer(), dsp = D.add(0x10).readS32();
@@ -1883,7 +1990,13 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
           send({type: 'toneTrace', reason: 'drop-replace', stage: 'drop-skipped', error: String(error.message)});
         }
       },
-      onLeave() { if (this.flagged) dropReplace = false; },
+      onLeave() {
+        if (this.flagged) dropReplace = false;
+        if (this.undoFrom === null) return;
+        let to = null;
+        try { to = this.undoEditor.add(0x294).readS32(); } catch (_) { to = null; }
+        send({type: 'toneTrace', reason: 'drop-replace', stage: 'undo-steps', from: this.undoFrom, to, took: Date.now() - this.undoMs});
+      },
     });
 
     Interceptor.attach(base.add(0x513620), {
@@ -1976,7 +2089,7 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
         dropRefused = false;
         // (leftovers 2026-12-04, "dropping a block between two others is slow": took, the time inside HX Edit's own
         // drop (its paste moves the blocks after the place); paste, the drop delegate's mode as the drop hook read it
-        // (0 replace, 1 before, 2 after; null when the hook did not run))
+        // (the chosen zone's mode: 0 replace, 2 before, 3 after; null when the hook did not run))
         const dropAt = Date.now();
         dropMode = null;
         if (!entry.isNull()) native.drop(drag.window, 0, drag.point, entry, drag.info);
