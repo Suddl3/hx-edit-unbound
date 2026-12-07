@@ -930,6 +930,55 @@ client, no hooks, no locks).
   on an alert's button.
 - Left on the Floor: the imported capture in slot 10 (5f-2); slot 11 is empty again. Left open: 6b, 6d, 7b.
 
+**Slices 6b and 6d, 2026-12-07: done, Floor-checked.** Each fact is labelled: *experiment*, *memory read*, *code*,
+*Floor*.
+- **6b: no event reached the view at all, so leaving the window was not the cause.** With a temporary trace at the top of the
+  view's `onEvent` listener, no press was ever reported (*Floor*). Read from a second client
+  (`pane-host-macos.dylib` statics, *memory read*): the handler pointer set, `installed` 0, the original `sendEvent:`
+  NULL. `hx_ui_set_handler` gave up when `NSApp` was nil (*code*), and since 5f-3 the hooks install under the start-up
+  hold, from Frida's thread, before `NSApplicationMain` has made `NSApp`. Nothing retried. So the sidebar drag, its
+  double click and the resize cursor were all dead on the Mac (6a's pass in slice 5 came before 5f-3's hold).
+- **Fix 6b** (`window_host_macos.m`): the swizzle and the window notifications moved into `Install()`. When `NSApp`
+  does not exist yet, `hx_ui_set_handler` (now callable from any thread) installs on
+  `NSApplicationWillFinishLaunchingNotification` (posted on the main thread before the first event is sent) and
+  answers 1. Test: the probe's `HX_PROBE_EARLY=1` run sets the handler from another thread before `NSApp` exists, then
+  finishes launching: the posted click arrives, and a swallowed press never reaches the app (failed before the fix
+  with `installed` 0).
+- **What the drag gets outside the window** (*Floor*, temporary trace): left-mouse-dragged events below the window's
+  bottom edge arrive for HX Edit's window with window-relative XG points (y 966–975, past the content height), and
+  the width follows. AppKit sends a press's drags to its window as 5c-2 assumed. The window fills the DELL display, so
+  "past the right edge" cannot be reached. The width also stops at its 600 cap well inside the window. The check
+  drags below the window instead.
+- **6d: the Mac caption was never measured.** `captionSpace` measured only beside the NAM categories' padlock, and the
+  Mac passes no `namCategory`, so only `friendlyNamCaption`'s glyph estimate (room 21) applied. On 01B's NAM A2 Lite
+  block it cut HX Edit's "3: TF JTM50 3 - Normal 9080 390e63" (200 units by Roboto 12) to "3: TF JTM50 3 - Norma…"
+  (132) in a Model menu 227 units wide (*Floor*, temporary trace).
+- **Fix 6d** (`nam_view.js`): `fitNamCaption(caption, measure, fit)`, top level. Without a padlock the room is the
+  value menu's own (its width less the 12-unit right margin and a 4-unit gap), and the caption starts from an
+  estimated room of 64 and is shortened until it measures within it. Beside a padlock nothing changes (never longer
+  than the estimate's 21; 19 when unmeasured). This also applies to Windows NAM blocks without a padlock (a plain
+  NAM A2 Lite, or a build without the categories), which were estimate-only before. Test: Node replay in
+  `tests/test_floor_inventory_js.py` (fails without the function).
+- Suite 1,311 passed, 49 skipped.
+
+**Floor test, slices 6b and 6d, 2026-12-07** (Helix Floor on the owner's **third-party NAM Lite build from 3.80.0**,
+not stock 3.80; macOS 27.0.1; HX Edit 3.82 arm64; the clean build from this slice's working tree (no temporary
+trace), launched with `launch-traced.sh`, `HX_UNBOUND_MAC_TRACE=1`; the UI driven by Claude through computer use with
+full-screen control; earlier diagnosis runs used temporary traces and one read-only second client, no hooks).
+
+| Test | Steps | Result |
+|---|---|---|
+| Start-up | Launch traced (Floor on 01B, saved `sidebarWidth` 387 from a diagnosis run) | **Pass**: no hook error; the first click restored the width to 387 |
+| 6d. Caption | 01B's NAM A2 Lite block (slot 3), its Model row | **Pass**: "3: TF JTM50 3 - Normal 9080 390e63", whole; `caption-fit` width 200, space 211, padlock false |
+| 6b. Drag outside | NAM tab; press on the sidebar's edge, drag below the window's bottom edge, right to the cap and back left | **Pass**: the sidebar follows the whole way outside the window (grows to 600, shrinks back) |
+| 6c. Release outside | Release below the window; move back in, no button | **Pass**: the drag ends there; the sidebar stays; `sidebarWidth` 492 saved |
+| Reset | Double-click the sidebar's edge | **Pass**: back to the minimum, 220 saved (as before the session) |
+| End | Load 01A again (double-click); quit HX Edit | Closed; no error in the log; no preset changed (Undo greyed throughout), nothing saved on the Floor |
+
+- Not checked: a name too long for the menu's room on the Mac (shortened with "…"); the Floor has no such capture
+  and picking another changes the preset. The Node replay covers it.
+- Left on the Floor: the imported capture in slot 10 (5f-2); slot 11 is empty. Left open: 7b.
+
 ### 2. TONE3000 to today's level (2–4 days, 1 session)
 - Port `tone_view.js` (5,400 lines on Windows, 356 on Mac): the tray, previews on any NAM block, borrowing User IR 128
   and giving it back, recovery after a crash mid-preview.

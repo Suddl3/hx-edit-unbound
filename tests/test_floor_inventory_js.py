@@ -111,6 +111,37 @@ assert.equal(friendlyNamCaption(127,raw,raw,'Deluxe Reverb'),'127: Deluxe Reverb
 assert.equal(friendlyNamCaption(128,raw,raw,undefined),raw);
 ''')
 
+    def test_the_caption_is_fitted_to_the_measured_room(self):
+        # Slice 6d (Floor, 2026-12-07, Mac): a NAM block with no padlock was never measured, and the estimate cut
+        # "3: TF JTM50 3 - Normal…" to "3: TF JTM50 3 - Norma…" (132 units) in a Model menu 227 units wide.
+        source = (ROOT / 'nam_view.js').read_text(encoding='utf-8')
+        helper = source[source.index('function friendlyNamCaption('):source.index('function installNamView(')]
+        self.node([], helper + r'''
+const assert=require('node:assert/strict');
+const raw='TF JTM50 3 - Normal 9080 DI 1', title='TF JTM50 3 - Normal 9080 DI 1';
+const caption=room=>friendlyNamCaption(3,raw,raw,title,room);
+const measure=text=>[...text].length*6;                // 6 units a glyph
+const asked=[];
+const counting=text=>{asked.push(text);return measure(text);};
+// No padlock: the menu's own room, measured; the whole name when it fits.
+assert.equal(fitNamCaption(caption,measure,{space:211,padlock:false}),'3: '+title);
+// No padlock, narrower: shortened until it fits, not to the estimate's 21.
+const fitted=fitNamCaption(caption,measure,{space:150,padlock:false});
+assert.ok(measure(fitted)<=150 && fitted.endsWith('…'),fitted);
+assert.ok(fitted.length>caption(21).length,fitted);
+// The padlock: never longer than the estimate (as on Windows since November 13), shortened further to fit.
+assert.equal(fitNamCaption(caption,measure,{space:400,padlock:true}),caption(21));
+assert.ok(measure(fitNamCaption(caption,measure,{space:100,padlock:true}))<=100);
+// Unmeasured: the estimate (two glyphs fewer beside a padlock); no room known: the estimate.
+assert.equal(fitNamCaption(caption,()=>null,{space:211,padlock:false}),caption(21));
+assert.equal(fitNamCaption(caption,()=>null,{space:211,padlock:true}),caption(19));
+assert.equal(fitNamCaption(caption,measure,null),caption(21));
+// Nothing fits: the shortest candidate.
+assert.equal(fitNamCaption(caption,measure,{space:5,padlock:false}),caption(6));
+// Once it fits, no more measuring.
+fitNamCaption(caption,counting,{space:211,padlock:false});assert.equal(asked.length,1);
+''')
+
     def test_use_on_floor_requires_current_content_identity(self):
         source = (ROOT / 'nam_view.js').read_text(encoding='utf-8')
         begin = source.index('    verifiedCaptureSlot(identity, requestedSlot, version, ask = true) {')

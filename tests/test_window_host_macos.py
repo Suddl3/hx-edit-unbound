@@ -5,6 +5,7 @@ real library in a throwaway app with an offscreen window that is never shown; no
 core over a recorded host."""
 
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -22,6 +23,15 @@ NODE = shutil.which('node')
 ROBOTO = Path('/Applications/Line6/HX Edit.app/Contents/Resources/fonts/Roboto-Regular.ttf')
 
 
+def run_probe(probe, dylib, early=False):
+    args = [str(probe), str(dylib)] + ([str(ROBOTO)] if ROBOTO.exists() else [])
+    env = {**os.environ, 'HX_PROBE_EARLY': '1' if early else '0'}
+    run = subprocess.run(args, capture_output=True, text=True, timeout=60, env=env)
+    if not run.stdout.strip():
+        raise AssertionError(f'probe printed nothing (exit {run.returncode}): {run.stderr[-2000:]}')
+    return json.loads(run.stdout.strip().splitlines()[-1]), run.returncode
+
+
 @unittest.skipUnless(sys.platform == 'darwin' and CLANG.exists(), 'macOS compiler')
 class WindowHostRuns(unittest.TestCase):
     @classmethod
@@ -35,19 +45,19 @@ class WindowHostRuns(unittest.TestCase):
                        check=True, capture_output=True)
         subprocess.run([*common, '-framework', 'Cocoa', '-framework', 'CoreText', '-framework', 'QuartzCore',
                         str(ROOT / 'tests' / 'window_host_probe.m'), '-o', str(probe)], check=True, capture_output=True)
-        args = [str(probe), str(dylib)] + ([str(ROBOTO)] if ROBOTO.exists() else [])
-        run = subprocess.run(args, capture_output=True, text=True, timeout=60)
-        if not run.stdout.strip():
-            raise AssertionError(f'probe printed nothing (exit {run.returncode}): {run.stderr[-2000:]}')
-        cls.result = json.loads(run.stdout.strip().splitlines()[-1])
-        cls.exit = run.returncode
+        cls.result, cls.exit = run_probe(probe, dylib)
+        cls.early, cls.earlyExit = run_probe(probe, dylib, early=True)
 
     @classmethod
     def tearDownClass(cls):
         cls.work.cleanup()
 
     def entered(self, key):
-        return [(e['type'], e['clicks'], e['x'], e['y']) for e in self.result[key] if e['phase'] == 0]
+        return self.entered_in(self.result, key)
+
+    @staticmethod
+    def entered_in(result, key):
+        return [(e['type'], e['clicks'], e['x'], e['y']) for e in result[key] if e['phase'] == 0]
 
     def test_a_posted_click_arrives_at_the_point_it_was_posted_to(self):
         self.assertEqual(self.exit, 0, self.result)
@@ -56,6 +66,18 @@ class WindowHostRuns(unittest.TestCase):
         # a move, a press (clickCount 1) and a release, each at XG (40, 30) by HX Edit's own rule, each in our window
         self.assertEqual(self.entered('click'), [(5, 0, 40, 30), (1, 1, 40, 30), (2, 1, 40, 30)])
         self.assertTrue(all(e['ours'] for e in self.result['click']))
+
+    def test_a_handler_set_before_the_app_exists_still_gets_the_events(self):
+        # Slice 6b (Floor, 2026-12-07): the hooks install under the start-up hold (5f-3), from Frida's thread, before
+        # NSApplicationMain has made NSApp; the host then gave up (installed 0, no sendEvent: taken) and no mouse event
+        # ever reached the view. The host takes sendEvent: once the app finishes launching.
+        self.assertEqual(self.earlyExit, 0, self.early)
+        self.assertFalse(self.early['appBeforeHandler'])
+        self.assertEqual(self.early['installed'], 1)
+        self.assertEqual(self.entered_in(self.early, 'click'), [(5, 0, 40, 30), (1, 1, 40, 30), (2, 1, 40, 30)])
+        self.assertEqual(self.early['clickReached'], [1, 2])
+        self.assertEqual(self.entered_in(self.early, 'swallowed'), [(5, 0, 7, 150), (1, 1, 7, 150), (2, 1, 7, 150)])
+        self.assertEqual(self.early['swallowedReached'], [2])
 
     def test_every_event_is_entered_then_left(self):
         phases = [e['phase'] for e in self.result['click']]

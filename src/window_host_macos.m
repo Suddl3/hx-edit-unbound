@@ -108,16 +108,15 @@ static void Notify(int32_t type, NSWindow *window) {
     Deliver(1, &event);
 }
 
-// Install (once) or change the handler; NULL stops delivery. Main thread.
-int hx_ui_set_handler(HXUIHandler next) {
-    static BOOL installed;
-    handler = next;
-    if (installed) return 1;
-    if (!NSApp) return 0;
+// Takes -[NSApplication sendEvent:] (once) and observes the window notifications. Needs NSApp.
+static BOOL installed;
+static BOOL Install(void) {
+    if (installed) return YES;
+    if (!NSApp) return NO;
     Class class = object_getClass(NSApp);
     SEL selector = @selector(sendEvent:);
     Method method = class_getInstanceMethod(class, selector);
-    if (!method) return 0;
+    if (!method) return NO;
     originalSendEvent = method_getImplementation(method);
     // (a method NSApp's class only inherits is added to it, so NSApplication itself is never changed)
     if (!class_addMethod(class, selector, (IMP)SendEvent, method_getTypeEncoding(method)))
@@ -134,7 +133,31 @@ int hx_ui_set_handler(HXUIHandler next) {
         for (NSWindow *window in NSApp.windows) Notify(HXUI_RESIGN_APP, window);
     }];
     installed = YES;
-    return 1;
+    return YES;
+}
+
+// Install (once) or change the handler; NULL stops delivery. Any thread. HX Edit's hooks call it under the start-up
+// hold (slice 5f-3), before NSApplicationMain has made NSApp: then sendEvent: is taken as the app finishes launching
+// (NSApplicationWillFinishLaunchingNotification, posted on the main thread before the first event is sent). Slice 6b,
+// Floor 2026-12-07: without this the host gave up and no event ever reached the view. 1: delivered now or once the
+// app launches; 0: never (NSApp's class has no sendEvent:).
+int hx_ui_set_handler(HXUIHandler next) {
+    static dispatch_once_t once;
+    static BOOL waiting;
+    handler = next;
+    dispatch_once(&once, ^{
+        if (NSApp) { Install(); return; }
+        waiting = YES;
+        __block id observer = [NSNotificationCenter.defaultCenter
+            addObserverForName:NSApplicationWillFinishLaunchingNotification object:nil queue:nil
+                    usingBlock:^(NSNotification *note) {
+            Install();
+            [NSNotificationCenter.defaultCenter removeObserver:observer];
+            observer = nil;
+        }];
+    });
+    if (installed || waiting) return 1;
+    return Install() ? 1 : 0;
 }
 
 // What the hooks ask of a window: bit 0 a window of this app, bit 1 it has a parent window, bit 2 it can become the

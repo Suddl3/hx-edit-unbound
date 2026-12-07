@@ -398,6 +398,26 @@ function friendlyNamCaption(slot, original, physicalName, title, room = 21) {
   return bytes <= 255 && !result.includes('\0') ? result : original;
 }
 
+// The Model caption fitted to its measured room. caption(room) -> the caption shortened to an estimated room (see
+// friendlyNamCaption); measure(text) -> widget units or null; fit: {space, padlock} or null (no room known). Beside a
+// padlock the caption is never longer than the estimate's 21 (Windows, since the Floor of November 13); without one
+// (the Mac, and Windows builds without the NAM categories) the menu's own room is the limit (slice 6d, Floor
+// 2026-12-07: the estimate alone cut "3: TF JTM50 3 - Norma…" to 132 units in a menu 227 wide).
+function fitNamCaption(caption, measure, fit) {
+  if (!fit) return caption(21);
+  const longest = fit.padlock ? 21 : 64;
+  let fitted = null;
+  for (let room = longest; room >= 6; room--) {
+    const candidate = caption(room);
+    if (candidate === fitted) continue;                      // (the same text as one room more: already too wide)
+    const width = measure(candidate);
+    if (width === null) return caption(fit.padlock ? 19 : 21);
+    fitted = candidate;
+    if (width <= fit.space) break;
+  }
+  return fitted;
+}
+
 // native: what this view calls and hooks in HX Edit, by role (native_win.js on Windows, native_mac.js on macOS).
 function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, profile = {}, native = createNamViewNativeWin()) {
   const { findWidget, setVisible, setEnabled, redraw, getRadioButton, isVisible, getParent, getValue, setValue,
@@ -535,17 +555,17 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
     try { return ui.textWidth(text); } catch (_) { return null; }
   }
   function captionSpace(slider, menu) {
-    // Widget units between the padlock (plus a small gap) and the end of the caption; null when
-    // no padlock is shown (a plain NAM A2 Lite block, or no NAM categories).
+    // The caption's room in widget units: {space, padlock}, or null when none is known. The caption ends 12 units
+    // left of the value menu's right edge. Beside a padlock it must start after it (plus a small gap); without one
+    // (a plain NAM A2 Lite block, or no NAM categories, as on the Mac) the menu's own left edge is the limit.
     // Whichever padlock is shown: asking the lock state here was a moment early right after a
     // capture pick (the block had not reported its new capture yet) and gave the full width.
-    if (!profile.namCategory || !modelLockQuery) return null;
-    const button = Object.keys(LOCK_BUTTONS).map(name => lockButton(slider, name))
-      .find(candidate => candidate && isVisible(candidate, 0));
-    if (!button) return null;
-    const value = box(menu), padlock = box(button);
-    const space = (value.x + value.w - 12) - (padlock.x + padlock.w + 4);
-    return space > 40 && space < 600 ? space : null;
+    const value = box(menu);
+    const button = profile.namCategory && modelLockQuery ? Object.keys(LOCK_BUTTONS).map(name => lockButton(slider, name))
+      .find(candidate => candidate && isVisible(candidate, 0)) : null;
+    const padlock = button ? box(button) : null;
+    const space = (value.x + value.w - 12) - (padlock ? padlock.x + padlock.w + 4 : value.x + 4);
+    return space > 40 && space < 600 ? {space, padlock: !!padlock} : null;
   }
 
   function refreshDisplayedModelName() {
@@ -565,20 +585,12 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
       if (original === null) return;
       const source = previous && previous.menu.equals(menu) && previous.slot === slot &&
         previous.physicalName === physicalName && previous.text === original ? previous.source : original;
-      let replacement = friendlyNamCaption(slot, source, physicalName, title || physicalName);
-      const space = captionSpace(slider, menu);
-      if (space !== null) {
-        // Shorten until the measured caption ends before the padlock ("127: NAM AC Deluxe Re…"
-        // ran under it when only estimated). Without a measurement, two glyphs fewer.
-        for (let room = 21; room >= 6; room--) {
-          const candidate = friendlyNamCaption(slot, source, physicalName, title || physicalName, room);
-          const width = captionWidth(candidate);
-          if (width === null) { replacement = friendlyNamCaption(slot, source, physicalName, title || physicalName, 19); break; }
-          replacement = candidate;
-          if (width <= space) break;
-        }
-        if (captionReports-- > 0) send({type: 'toneTrace', reason: 'caption-fit', text: replacement, width: captionWidth(replacement), space, original});
-      }
+      const fit = captionSpace(slider, menu);
+      // Shortened until the measured caption fits ("127: NAM AC Deluxe Re…" ran under the padlock when only
+      // estimated; on the Mac the estimate alone cut names that fitted the menu).
+      const replacement = fitNamCaption(room => friendlyNamCaption(slot, source, physicalName, title || physicalName, room),
+        captionWidth, fit);
+      if (fit && captionReports-- > 0) send({type: 'toneTrace', reason: 'caption-fit', text: replacement, width: captionWidth(replacement), space: fit.space, padlock: fit.padlock, original});
       if (replacement === original || !native.setMenuText(menu, replacement)) return;
       lastModelAlias = {menu, slot, physicalName, source, text:replacement};
       // Lay the value out again for the new text. After a capture pick HX Edit had placed the

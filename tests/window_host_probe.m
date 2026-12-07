@@ -1,7 +1,8 @@
 // Drives window_host_macos.m as native_mac.js does, in a throwaway app with an offscreen window that is never shown.
 // NSApp is a subclass that defines sendEvent: (the host must take its method, not NSApplication's) and records the
 // mouse events that reach it past the host. Usage: window_host_probe <pane-host-macos.dylib>
-// [<font file>]. Prints one JSON line.
+// [<font file>]. Prints one JSON line. With HX_PROBE_EARLY=1 the handler is set as HX Edit's hooks set it under the
+// start-up hold: from another thread, before NSApp exists; the app then finishes launching as NSApplicationMain does.
 #import <Cocoa/Cocoa.h>
 #import <CoreText/CoreText.h>
 #import <QuartzCore/QuartzCore.h>
@@ -62,10 +63,22 @@ int main(int argc, char **argv) {
         void *(*active)(void) = dlsym(library, "hx_ui_active_window");
         if (!setHandler || !windowInfo || !postClick || !wake || !pixel || !cursor || !textWidth || !alert || !repaint || !active)
             return 1;
-        [ProbeApp sharedApplication];
-        NSApp.activationPolicy = NSApplicationActivationPolicyProhibited;
         seen = [NSMutableArray array]; reached = [NSMutableArray array];
         NSMutableDictionary *result = [NSMutableDictionary dictionary];
+        BOOL early = getenv("HX_PROBE_EARLY") && !strcmp(getenv("HX_PROBE_EARLY"), "1");
+        __block int installedEarly = -1;
+        if (early) {
+            dispatch_semaphore_t set = dispatch_semaphore_create(0);
+            dispatch_async(dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{
+                installedEarly = setHandler(Observe);
+                dispatch_semaphore_signal(set);
+            });
+            dispatch_semaphore_wait(set, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC));
+            result[@"appBeforeHandler"] = @(NSApp != nil);
+        }
+        [ProbeApp sharedApplication];
+        NSApp.activationPolicy = NSApplicationActivationPolicyProhibited;
+        if (early) [NSApp finishLaunching];
 
         NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(-4000, -4000, 300, 200)
                                                        styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:NO];
@@ -84,7 +97,7 @@ int main(int argc, char **argv) {
         result[@"info"] = @(windowInfo(ourWindow, size));
         result[@"size"] = @[@(size[0]), @(size[1])];
         result[@"stranger"] = @(windowInfo((void *)0x1234, size));    // never messaged: not one of the app's windows
-        result[@"installed"] = @(setHandler(Observe));
+        result[@"installed"] = @(early ? installedEarly : setHandler(Observe));
 
         result[@"posted"] = @(postClick(ourWindow, 40, 30));
         Pump(0.3);
