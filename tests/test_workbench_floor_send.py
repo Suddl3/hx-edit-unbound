@@ -757,7 +757,7 @@ class SeenTests(unittest.TestCase):
         self.assertIn('self.detail.config(text=sent_words(last))', source)
         self.assertIn("{event.get('backgrounds')} scenes, ", source)
         self.assertIn("about = '' if self.apply else estimate(self.args.store)", source)
-        self.assertIn('floor_send.send_minutes(max(0, total - done))', source)        # (then the tool's own total)
+        self.assertIn('floor_send.send_minutes(max(0, total - done), floor_send.BRIDGE_PACE if self.bridge else 1.0)', source)        # (then the tool's own total)
 
     def test_after_a_send_art_packs_says_restart_until_the_floor_restarts(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -795,7 +795,7 @@ class SeenTests(unittest.TestCase):
         apply = launcher[launcher.index('def apply_floor_look('):launcher.index('def read_floor(')]
         self.assertIn('read_floor(floor_send, library, FLOOR_READ_CAP)', apply)
         self.assertIn('read_floor(floor_send, library, 20)', apply)
-        self.assertIn('if closing and floor_send.HANDED_OVER:\n            return', apply)
+        self.assertIn('if closing and (floor_send.HANDED_OVER or floor_send.window_running()):\n            return', apply)
         window = (ROOT / 'floor_send_window.pyw').read_text(encoding='utf-8')
         for piece in ("'--check'", 'floor_send.status_command(', 'floor_send.keep_reading(', 'floor_send.note_send(',
                       'floor_send.missing_slots(last)', 'floor_send.note_missing(store', "kind == 'missing'", 'Needs Update your Floor'):

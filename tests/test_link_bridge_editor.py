@@ -186,6 +186,8 @@ class HandOverTests(unittest.TestCase):
         self.library = FakeLibrary(Path(tmp.name))
         self.said = []
         self.addCleanup(setattr, floor_send, 'HANDED_OVER', floor_send.HANDED_OVER)
+        self.addCleanup(setattr, floor_send, 'SHARED_WINDOW', floor_send.SHARED_WINDOW)
+        floor_send.HANDED_OVER = False
 
     def actions(self):
         return floor_send.FloorActions(self.library, memory_of=FakeMemory, relaunch=['launcher'], settings={'linkBridge': True},
@@ -199,10 +201,27 @@ class HandOverTests(unittest.TestCase):
                 self.assertTrue(self.actions().hand_over(kind))
         self.assertEqual([c.kwargs['bridge'] for c in start.call_args_list], [True, True, True])
         timer.assert_not_called()                                   # (HX Edit is never asked to close)
-        self.assertTrue(floor_send.HANDED_OVER)                     # (if HX Edit closes meanwhile, the window finishes)
+        self.assertFalse(floor_send.HANDED_OVER)                    # (a look changed after the window is done still goes at close)
+        self.assertIs(floor_send.SHARED_WINDOW, start.return_value)
         self.assertIn('HX Edit stays open', self.said[0])
         self.assertIn('HX Edit stays open', self.said[1])
         self.assertNotIn('closes', ' '.join(self.said))
+
+    def test_the_close_leaves_the_link_to_a_shared_window_only_while_it_works(self):
+        class Window:
+            code = None
+
+            def poll(self):
+                return self.code
+        window = Window()
+        with mock.patch.object(floor_send, 'SHARED_WINDOW', window):
+            self.assertTrue(floor_send.window_running())
+            window.code = 0
+            self.assertFalse(floor_send.window_running())
+        with mock.patch.object(floor_send, 'SHARED_WINDOW', None):
+            self.assertFalse(floor_send.window_running())
+        text = (ROOT / 'start-hx-edit-nam.pyw').read_text(encoding='utf-8')
+        self.assertIn('if closing and (floor_send.HANDED_OVER or floor_send.window_running()):', text)
 
     def test_without_the_bridge_today_s_way_is_unchanged(self):
         with mock.patch.object(floor_send, 'bridge_ready', return_value=False), \

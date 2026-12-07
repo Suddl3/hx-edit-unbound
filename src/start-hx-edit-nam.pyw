@@ -1244,7 +1244,7 @@ def apply_floor_look(closing=False):
     Check the Floor again handed the link to the send window."""
     try:
         import floor_send
-        if closing and floor_send.HANDED_OVER:
+        if closing and (floor_send.HANDED_OVER or floor_send.window_running()):
             return
         if closing:
             time.sleep(1.5)                         # (HX Edit's process lets the USB interface go as it ends)

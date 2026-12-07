@@ -60,6 +60,13 @@ class SendError(Exception):
 
 
 HANDED_OVER = False     # Send to Floor / Apply now started the send window this run: it has the Floor's link now
+SHARED_WINDOW = None    # the send window started through HX Edit's link (bridge_ready): HX Edit stayed open
+
+
+def window_running():
+    """A send window started through HX Edit's link is still at work: if HX Edit closes now, that window finishes the
+    work the usual way, so the launcher's close leaves the link to it (as HANDED_OVER does for today's window)."""
+    return SHARED_WINDOW is not None and SHARED_WINDOW.poll() is None
 
 
 def _settings():
@@ -1523,18 +1530,21 @@ class FloorActions:
             return False
         bridge = bridge_ready(self.settings)
         try:
-            start_window(kind, self.library, self.memory_of(), relaunch_command() if self.relaunch is None else self.relaunch,
-                         self.settings, bridge=bridge)
+            window = start_window(kind, self.library, self.memory_of(),
+                                  relaunch_command() if self.relaunch is None else self.relaunch, self.settings, bridge=bridge)
         except (SendError, OSError, ValueError) as error:
             self.say(f'Floor: {error}')
             return False
-        global HANDED_OVER
-        HANDED_OVER = True              # (with the bridge too: if HX Edit closes meanwhile, the window finishes the work)
+        global HANDED_OVER, SHARED_WINDOW
         if bridge:
+            # (HX Edit stays open: the launcher's close leaves the link alone only while this window works, so a look
+            # changed after it is done still goes to the Floor when HX Edit closes)
+            SHARED_WINDOW = window
             self.say({'send': 'Sending to the Floor in its own window, through HX Edit’s link. HX Edit stays open.',
                       'apply': 'Putting the look on the Floor through HX Edit’s link. HX Edit stays open.',
                       'check': 'Reading your Floor through HX Edit’s link.'}[kind])
             return True
+        HANDED_OVER = True
         self.say({'send': 'Sending to the Floor in its own window. HX Edit closes now and opens again when it is done.',
                   'apply': 'Putting the look on the Floor. HX Edit closes now and opens again in a moment.',
                   'check': 'Reading your Floor. HX Edit closes now and opens again in a moment.'}[kind])
