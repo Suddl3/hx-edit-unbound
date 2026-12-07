@@ -269,6 +269,21 @@ function slotRefsBeside(tree, irParameters, slot, dsp, block) {
       }
     }
   }
+  // An IR parameter on a controller plays every slot from @min to @max (either way round), as presetIrSlots reads it.
+  const controller = record(tree.globalNodes) && record(tree.globalNodes.controller) ? tree.globalNodes.controller : {};
+  for (const [where, blocks] of Object.entries(controller)) {
+    if (!['dsp0', 'dsp1'].includes(where) || !record(blocks)) continue;
+    for (const [key, controlled] of Object.entries(blocks)) {
+      if (skipped(where, key) || !record(controlled)) continue;
+      const parameters = parametersOf(record(tree[where]) ? tree[where][key] : undefined);
+      for (const [parameter, control] of Object.entries(controlled)) {
+        if (!parameters.includes(parameter) || !record(control)) continue;
+        const ends = [control['@min'], control['@max']];
+        if (ends.every(end => Number.isInteger(end) && end >= 1 && end <= 128) &&
+            slot >= Math.min(...ends) && slot <= Math.max(...ends)) count++;
+      }
+    }
+  }
   return count;
 }
 

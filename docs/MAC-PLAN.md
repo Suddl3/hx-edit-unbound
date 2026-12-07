@@ -906,8 +906,10 @@ files on the owner's Mac, read as data), *code*, *memory read*.
   `unsupported-global-node (irUuidTable)` and so on. `footswitch` left the plain metadata list (its values are nested).
 - **The lenient reader** (`presetIrSlotsLenient`: the record of opened presets, the Workbench's Clear) counts a
   controller's range too, up to its `last`; a bad range is skipped there, as it skips anything it cannot read.
-- Not changed: `slotRefsBeside` (a version swap's count of other uses) does not count controller ranges yet. The tag
-  6 / 7 values of HX Edit's empty buffer (7a's log) still stop the strict read there; no Floor preset showed them.
+- `slotRefsBeside` (a version swap's count of the slot's other uses) counts a controller range over the slot as one
+  use, leaving out the selected block as it does its value (follow-up commit; `tests/test_version_slots.py`).
+- Not changed: the tag 6 / 7 values of HX Edit's empty buffer (7a's log) still stop the strict read there; no Floor
+  preset showed them.
 - Guards: `tests/test_clear_protection.py` (a preset shaped as 01A reads, empty nodes read, controller ranges both
   ways, bad bounds, every malformed shape and unknown node refused with its name) and the lenient replay in
   `tests/test_floor_memory.py`. Suite 1,308 passed, 49 skipped.
