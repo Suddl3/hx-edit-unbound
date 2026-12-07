@@ -446,6 +446,31 @@ Today HX Edit has to be closed for every Floor change our tools make. The goal: 
 
 **macOS** needs its own libusb shim, which is not part of this plan: about 2 to 3 more days if wanted.
 
+### Sharing the link: the editor's side (built offline, December 7)
+
+The Floor tools' side is in hx-unbound-floor (`HX_LINK`, `PipeLink`, the bridge-mode `HxCtl`, `--pace`), and is separate from #53. The editor's side:
+
+- **The setting.** `settings.json` `"linkBridge": true`. It's off unless it's exactly `true`, and nothing in the app turns it on yet. With it on, a launch copies `link-bridge\WinUSB.dll` (in the editor's folder, never committed) into that launch's HX Edit copy, but only when the file's SHA-256 is `link_proxy.PINNED`: the CI build that passed step 2 live (`59a385db…`).
+  - Without the right file, the launch goes on as always, with no proxy, and `trace.log` says why (`winusb-proxy-skipped`).
+  - With the setting off, nothing changes, and a `WinUSB.dll` in a copy still stops the launch.
+  - The test setting `HX_EDIT_WINUSB_PROXY`, with its guards, wins when both are there.
+- **When the bridge is used.** `floor_send.bridge_ready` needs three things:
+  - the setting;
+  - Floor tools of `BRIDGE_CONTRACT` 3 (`store_input.py` `CONTRACT`);
+  - the proxy's pipe, looked up without connecting.
+
+  Then Send to Floor, Apply now and Check the Floor again start the send window with `--bridge` and don't close HX Edit.
+- **Today's path.** Every tool run now sets `HX_LINK` itself: `usb` everywhere it did before (the start and close readings, the look change at close), and `pipe` only in the bridge window. A tool never picks the pipe on its own behalf.
+- **The window through the bridge.** Words: "HX Edit stays open". A full send shows the shared time (about twice as long, `BRIDGE_PACE` 0.5) and a **Close HX Edit for a faster send** button. That button cancels after the current piece, closes HX Edit, and resumes the usual way where it stopped.
+  - `no-bridge-port` / `bridge-busy`: the window says so in one line, and offers **Close HX Edit and go on** (today's path) or **Not now**. Nothing has changed on the Floor at that point.
+  - `bridge-gone` (HX Edit closed meanwhile): the window goes on the usual way by itself. At the end it offers to open HX Edit Unbound rather than launching it.
+- **Art packs' words** follow the state's `bridge` flag. For example, "About 80 min · HX Edit stays open" and an **Apply** button in place of **Close HX Edit and apply**. Without the flag they're unchanged.
+- **Tests:** `tests/test_link_bridge_editor.py`.
+- **Not built yet:**
+  - the DLL as a release asset that setup downloads, and an in-app switch;
+  - the proxy's "fair turns";
+  - the eMMC queue measurement (live).
+
 **Estimate (honest).**
 - Offline work, about 8 to 11 working days:
   - firmware review fixes, builder toggle and reference build: 1 to 2 days;

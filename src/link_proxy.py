@@ -15,7 +15,12 @@ Without HX_EDIT_WINUSB_PROXY nothing changes, and a launch whose copy holds a Wi
 is refused, before the launcher does anything else, unless HX_EDIT_COPY_DIR is set, LOCALAPPDATA points away from the
 user's own folder (so the test changes nothing of theirs, and with no record of a send there the start-up look change
 cannot run), the hash is given and matches, and the file is a 32-bit DLL. An everyday launch (start.ps1, the desktop
-shortcut) sets none of these."""
+shortcut) sets none of these.
+
+The everyday way in (docs/LINK_SHARING.md, "Sharing the link"): settings.json "linkBridge": true, off unless set. Then
+a launch puts link-bridge/WinUSB.dll (in this editor's folder) into its own HX Edit copy, but only that exact file:
+its SHA-256 must be PINNED, the build this editor was tested with. Without the setting nothing changes, as above. With
+it but without the right file, the launch goes on as usual, with no proxy, and says why in trace.log."""
 import hashlib
 import os
 from pathlib import Path
@@ -28,6 +33,14 @@ HASH_SETTING = 'HX_EDIT_WINUSB_PROXY_SHA256'
 COPY_SETTING = 'HX_EDIT_COPY_DIR'
 NAME = 'WinUSB.dll'
 PROXY_SETTINGS = ('HXU_PROXY_LOG', 'HXU_PROXY_LOG_FRAMES', 'HXU_BRIDGE_OFF', 'HXU_LINK_PIPE', 'HXU_REAL_WINUSB')
+
+# settings.json's switch (off unless true), where the file is kept, and the one build it may be: the link-bridge CI
+# artifact of #43 commit c36792a (run 47882313998, MSVC 19.52.37029), the DLL that passed step 2 live on 2026-12-07.
+# A new proxy build means a new hash here, in the same change that is tested with it.
+USER_SETTING = 'linkBridge'
+BUNDLED = Path(__file__).resolve().parent.parent / 'link-bridge' / NAME
+PINNED = '59a385dbc4f2f3b4378a1bc0bdf1ab1265ded81f8343382a23c02fca341785df'
+PIPE = r'\\.\pipe\hx-unbound-floor-link'
 
 
 class ProxyRefused(RuntimeError):
@@ -107,6 +120,43 @@ def requested(environ=None, own=None):
     return path.resolve(), digest
 
 
+def wanted(settings):
+    """settings.json's "linkBridge" is on (exactly true: anything else is off)."""
+    return isinstance(settings, dict) and settings.get(USER_SETTING) is True
+
+
+def from_setting(settings, bundled=None, pinned=PINNED):
+    """The everyday switch: (proxy, why). proxy is (path, sha256) for place(), or None; why says in words why not
+    (None when the setting is off, which needs no word). Never raises: without the right file the launch goes on
+    as it always did."""
+    if not wanted(settings):
+        return None, None
+    path = Path(bundled or BUNDLED)
+    if not path.is_file():
+        return None, 'the link bridge file is not in this editor (%s)' % path
+    data = path.read_bytes()
+    digest = hashlib.sha256(data).hexdigest()
+    if digest != pinned:
+        return None, '%s is not the build this editor was tested with (SHA-256 %s, not %s)' % (path, digest, pinned)
+    if not is_x86_dll(data):
+        return None, '%s is not a 32-bit DLL' % path
+    return (path.resolve(), digest), None
+
+
+def pipe_up(name=PIPE):
+    """The proxy's pipe is there: HX Edit runs with the proxy and has the Floor's link (looked up in the pipe
+    folder, without connecting, so a client already there is not disturbed)."""
+    if os.name != 'nt':
+        return False
+    prefix = '\\\\.\\pipe\\'
+    if not name.lower().startswith(prefix):
+        return False
+    try:
+        return name[len(prefix):].lower() in (entry.lower() for entry in os.listdir(prefix))
+    except OSError:
+        return False
+
+
 def place(copy_folder, proxy):
     """Copy the proxy next to HX Edit NAM.exe in this launch's copy; returns the placed file. proxy: requested()'s
     (path, sha256). The placed file is hashed again, so a file that changed in between is not left there."""
@@ -120,15 +170,17 @@ def place(copy_folder, proxy):
 
 
 def check_clean(copy_folder):
-    """Without the setting, a WinUSB.dll in the copy (any case) stops the launch: only a test launch may have one."""
+    """Without either setting, a WinUSB.dll in the copy (any case) stops the launch: only a launch that asked for the
+    proxy may have one."""
     found = [p for p in Path(copy_folder).iterdir() if p.name.lower() == NAME.lower()]
     if found:
-        raise ProxyRefused('%s found in HX Edit\'s copy (%s) though %s is not set. Close HX Edit, remove the copy '
-                           'folder and start again.' % (found[0].name, copy_folder, SETTING))
+        raise ProxyRefused('%s found in HX Edit\'s copy (%s) though neither %s nor settings.json "%s" asked for it. '
+                           'Close HX Edit, remove the copy folder and start again.'
+                           % (found[0].name, copy_folder, SETTING, USER_SETTING))
 
 
-def describe(placed, digest, environ=None):
-    """The trace.log line for a launch with the proxy."""
+def describe(placed, digest, environ=None, by='test'):
+    """The trace.log line for a launch with the proxy. by: "test" (HX_EDIT_WINUSB_PROXY) or "setting" (linkBridge)."""
     environ = os.environ if environ is None else environ
-    return {'type': 'startup', 'event': 'winusb-proxy', 'file': str(placed), 'sha256': digest,
+    return {'type': 'startup', 'event': 'winusb-proxy', 'file': str(placed), 'sha256': digest, 'by': by,
             'settings': {k: environ[k] for k in PROXY_SETTINGS if k in environ}}

@@ -1335,8 +1335,15 @@ def main():
 
     # The link bridge's proxy WinUSB.dll, for test launches only (link_proxy: refused unless HX_EDIT_COPY_DIR and the
     # DLL's expected SHA-256 are set too); checked first, so a refused setting stops the launch before anything happens.
+    # The everyday switch, settings.json "linkBridge" (off unless true): this editor's own pinned link-bridge/WinUSB.dll
+    # goes into this launch's copy, so the Floor tools can share HX Edit's link (docs/LINK_SHARING.md). Without the
+    # right file the launch goes on as always, with no proxy; the test setting above wins when both are there.
     import link_proxy
-    proxy = link_proxy.requested()
+    proxy, proxy_by, proxy_skipped = link_proxy.requested(), 'test', None
+    if proxy is None:
+        from nam_catalog import load_settings
+        proxy, proxy_skipped = link_proxy.from_setting(load_settings())
+        proxy_by = 'setting'
     if args.navigation and not args.floor_reference:
         parser.error('--navigation requires --floor-reference')
     if args.nam_category and not args.navigation:
@@ -1375,10 +1382,12 @@ def main():
         exe = prepare_copy(workspace, scan_error, hx_nam=args.hx_nam, floor=floor)
         if proxy:
             placed = link_proxy.place(exe.parent, proxy)
-            print(f'Link bridge proxy (test launch): {placed} ({proxy[1]})')
-            trace(link_proxy.describe(placed, proxy[1]))
+            print(f'Link bridge proxy ({"test launch" if proxy_by == "test" else "Share the Floor link"}): {placed} ({proxy[1]})')
+            trace(link_proxy.describe(placed, proxy[1], by=proxy_by))
         else:
             link_proxy.check_clean(exe.parent)
+            if proxy_skipped:
+                trace({'type': 'startup', 'event': 'winusb-proxy-skipped', 'why': proxy_skipped})
         if args.navigation:
             from nav_resources import patch_navigation_resources, patch_library_navigation
             patch_navigation_resources(exe.parent)

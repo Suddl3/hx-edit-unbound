@@ -114,7 +114,8 @@
   const GROUPS = {helix: 'For Helix models', captures: 'For your NAM captures', backgrounds: 'Backgrounds'};
   const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   // (a send's time, from what it writes: floor_send.send_minutes, rounded up to 5)
-  const sendTime = min => (min ? 'About ' + min + ' min · ' : '') + 'HX Edit closes meanwhile';
+  // (through HX Edit's link, s.bridge: HX Edit stays open, and the time is the shared one, about twice as long)
+  const sendTime = (min, shared) => (min ? 'About ' + min + ' min · ' : '') + (shared ? 'HX Edit stays open' : 'HX Edit closes meanwhile');
   const mb = bytes => Math.round((bytes || 0) / 1e6);
   const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many || one + 's');
   const list = items => items.length < 2 ? items.join('') : items.slice(0, -1).join(', ') + ' and ' + items[items.length - 1];
@@ -151,7 +152,7 @@
     const canRead = !!(s.connection && s.connection.can_read);
     // (without the full-size capture pictures a send waits: it never sends the small icons instead)
     const capReady = s.captures_ready !== false;
-    const send = {do: 'confirm', label: 'Update your Floor', sub: capReady ? sendTime(sends.minutes) : 'Download Gear art for captures first', disabled: !canSend || !capReady};
+    const send = {do: 'confirm', label: 'Update your Floor', sub: capReady ? (s.bridge ? sendTime(sends.minutes_shared, true) : sendTime(sends.minutes)) : 'Download Gear art for captures first', disabled: !canSend || !capReady};
     const what = () => {
       const o = sends.overlay, parts = [o ? GEAR[o.variant] + (o.count ? ' (' + o.count + ' pictures)' : '') : '3D renders'];
       if (sends.captures) parts.push(plural(sends.captures, 'capture picture'));
@@ -190,7 +191,7 @@
                 quiet: s.connection && s.connection.can_read === false ? {do: 'sheet', label: 'Floor connection…'} : {do: 'check', label: 'Check the Floor now', disabled: !canRead}}; break;
       case 'partial':
         card = {title: 'A send to your Floor stopped part way.', line: 'It picks up where it left off. Until it finishes, your Floor shows no gear pictures.',
-                primary: {do: 'confirm', label: 'Resume', sub: capReady ? 'HX Edit closes meanwhile' : 'Download Gear art for captures first', disabled: !canSend || !capReady}}; break;
+                primary: {do: 'confirm', label: 'Resume', sub: capReady ? (s.bridge ? 'HX Edit stays open' : 'HX Edit closes meanwhile') : 'Download Gear art for captures first', disabled: !canSend || !capReady}}; break;
       case 'need-download': {
         const p = row('real-' + h.variant).pc || {};
         card = {title: 'You chose ' + GEAR[h.variant] + ', but its pictures aren’t on this PC.',
@@ -280,13 +281,25 @@
     // (a finished send the Floor shows only after a restart: said calmly until it restarts, or the player says they did)
     if (s.restart) card.restart = {text: 'Restart your Floor to see the new pictures: turn it off and on once.', link: {do: 'restarted', label: 'Done'}};
     if ((s.notes || []).includes('names')) card.note = 'Your Floor was built with ' + (f.names === 'real' ? 'real' : 'Helix') + ' names. It can’t switch them yet.';
-    if (local.applyAsk) {
+    // (settings.json "linkBridge" and HX Edit holds the Floor with the proxy: the tools share its link, HX Edit stays open;
+    // the window says so plainly and offers the usual way if this Floor's firmware can't share it)
+    if (local.applyAsk && s.bridge) {
+      card = {title: 'Apply now?', confirm: true,
+              line: 'Your Floor takes the look through HX Edit’s link. HX Edit stays open.',
+              primary: {do: 'apply', label: 'Apply'}, quiet: {do: 'cancel', label: 'Not now'}};
+    } else if (local.applyAsk) {
       card = {title: 'Apply now?', confirm: true,
               line: 'HX Edit closes for a few seconds while your Floor takes the look, then opens again by itself.',
               line2: 'Save your preset first.',
               primary: {do: 'apply', label: 'Close HX Edit and apply'}, quiet: {do: 'cancel', label: 'Not now'}};
     }
-    if (local.confirm) {
+    if (local.confirm && s.bridge) {
+      const shared = sends.minutes_shared || (sends.minutes ? sends.minutes * 2 : 0);
+      card = {title: 'Update your Floor?', confirm: true,
+              line: what() + ' go to the Floor through HX Edit’s link, so HX Edit stays open. It takes ' + (shared ? 'about ' + shared + ' minutes' : 'a while') + ', about twice as long as with HX Edit closed. Until it finishes, the Floor shows no gear pictures. When it’s done, turn your Floor off and on to see them.',
+              line2: 'For a faster send, the send window can close HX Edit at any point and go on from there.',
+              primary: {do: 'send', label: 'Send'}, quiet: {do: 'cancel', label: 'Not now'}};
+    } else if (local.confirm) {
       card = {title: 'Update your Floor?', confirm: true,
               line: what() + ' go to the Floor. It takes ' + (sends.minutes ? 'about ' + sends.minutes + ' minutes' : 'a while') + ', because the Floor’s USB link is slow. Until it finishes, the Floor shows no gear pictures. When it’s done, turn your Floor off and on to see them.',
               line2: 'HX Edit has to close while it runs, and opens again by itself. Save your preset first.',
@@ -415,7 +428,7 @@
     const c = s && s.chip;
     if (!c) return null;
     local = local || {};
-    if (local.applyAsk) return {tone: 'wait', lead: 'HX Edit closes for a few seconds', rest: '', actions: [{do: 'apply', label: 'Apply now'}, {do: 'cancel', label: 'Not now', ghost: true}]};
+    if (local.applyAsk) return {tone: 'wait', lead: s.bridge ? 'Through HX Edit’s link' : 'HX Edit closes for a few seconds', rest: '', actions: [{do: 'apply', label: 'Apply now'}, {do: 'cancel', label: 'Not now', ghost: true}]};
     const what = () => {
       const bits = [];
       if ((c.slots || []).length) bits.push(plural(c.slots.length, 'capture picture'));

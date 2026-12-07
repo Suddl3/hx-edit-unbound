@@ -2,6 +2,13 @@
 hx-unbound-floor floor_look.py send), with a progress bar, time left, Cancel and Resume, then opens HX Edit Unbound again.
 
   pythonw floor_send_window.pyw --store floor-send.json --record floor-sent.json [--relaunch JSON list] [--apply | --check]
+                                [--bridge]
+
+--bridge (settings.json "linkBridge", floor_send.bridge_ready): HX Edit stays open and the tools go through its link,
+paced so HX Edit keeps its turn. A send offers "Close HX Edit for a faster send" (it stops after the piece it is on, HX
+Edit closes, and the usual way goes on where it stopped). When the Floor can't take it through HX Edit's link (its
+firmware has no bridge port, or the link is in use), the window says so and offers the usual way; when HX Edit closes
+meanwhile, the work goes on the usual way by itself.
 """
 import argparse
 import ctypes
@@ -31,13 +38,14 @@ def keep_awake(on):
         pass
 
 
-def estimate(store_path):
-    """"About 40 min" for the send this file asks for (floor_send.send_minutes), or '' when the file can't be read."""
+def estimate(store_path, pace=1.0):
+    """"About 40 min" for the send this file asks for (floor_send.send_minutes; pace: through HX Edit's link,
+    floor_send.BRIDGE_PACE), or '' when the file can't be read."""
     try:
         store = json.loads(Path(store_path).read_text(encoding='utf-8'))
     except (OSError, ValueError, TypeError):
         return ''
-    return f'About {floor_send.send_minutes(floor_send.send_bytes(store))} min'
+    return f'About {floor_send.send_minutes(floor_send.send_bytes(store), pace)} min'
 
 
 def took(seconds):
@@ -74,6 +82,11 @@ class Window:
         self.root = root = tk.Tk()
         self.apply = args.apply or args.check        # (both short: an indeterminate bar, then HX Edit opens again)
         self.check = args.check
+        self.bridge = bool(getattr(args, 'bridge', False))   # (through HX Edit's link: HX Edit stays open)
+        # Who opens HX Edit Unbound again at the end: "auto" when this window closed it (today's way), "offer" when it
+        # closed by itself meanwhile (a button, no surprise launch), None while it is still open (nothing to open).
+        self.reopen = None if self.bridge else 'auto'
+        self.faster = False                          # ("Close HX Edit for a faster send" was clicked)
         root.title(('Floor look' if self.apply else 'Send to Floor') + ' · HX Unbound')
         root.configure(bg=BG)
         root.geometry('520x250')
@@ -111,12 +124,22 @@ class Window:
 
     def start(self):
         self.running = True
-        self.line.config(text='Waiting for HX Edit to close ...')
-        # (the time first, before any progress: the whole send, from what it writes)
-        about = '' if self.apply else estimate(self.args.store)
-        self.detail.config(text=(about + ' once it starts. ' if about else '') + 'HX Edit and the Floor tools share one USB link. Close HX Edit if it is still open '
-                                '(choose Don\'t save unless you want to keep a change).')
-        self.set_buttons(('Cancel', self.cancel))
+        if self.bridge:
+            self.line.config(text='Reading your Floor through HX Edit’s link ...' if self.check else
+                             'Going through HX Edit’s link ...')
+            about = '' if self.apply else estimate(self.args.store, floor_send.BRIDGE_PACE)
+            self.detail.config(text='HX Edit stays open.' if self.apply else
+                               (about + ' once it starts. ' if about else '') + 'HX Edit stays open, and sharing its link '
+                               'makes the send about twice as slow. Closing HX Edit makes it faster.')
+            self.set_buttons(*((('Close HX Edit for a faster send', self.go_faster),) if not self.apply else ()),
+                             ('Cancel', self.cancel))
+        else:
+            self.line.config(text='Waiting for HX Edit to close ...')
+            # (the time first, before any progress: the whole send, from what it writes)
+            about = '' if self.apply else estimate(self.args.store)
+            self.detail.config(text=(about + ' once it starts. ' if about else '') + 'HX Edit and the Floor tools share one USB link. Close HX Edit if it is still open '
+                                    '(choose Don\'t save unless you want to keep a change).')
+            self.set_buttons(('Cancel', self.cancel))
         if self.apply:
             self.bar.config(mode='indeterminate')
             self.bar.start(12)
@@ -130,12 +153,20 @@ class Window:
             return
         deadline = time.time() + WAIT_FOR_LINK
         while True:
+            link = 'pipe' if self.bridge else 'usb'
             if self.check:                            # Art packs' Check the Floor again: a reading, kept for the tab
                 last = floor_send.run_tool('status', None, self.args.record, on_event=self.events.put, settings=settings,
-                                           command=floor_send.status_command(self.args.record, settings))
+                                           command=floor_send.status_command(self.args.record, settings), link=link)
             else:
                 last = floor_send.run_tool('look' if self.apply else 'send', self.args.store, self.args.record,
-                                           on_event=self.events.put, settings=settings)
+                                           on_event=self.events.put, settings=settings, link=link)
+            if self.bridge:
+                turn = self.after_bridge(last)
+                if turn == 'usual':                   # (HX Edit let go of the link: the usual way, where it stopped)
+                    deadline = time.time() + WAIT_FOR_LINK
+                    continue
+                if turn == 'ask':                     # (the window asks before HX Edit is closed)
+                    return
             if last.get('event') == 'error' and last.get('busy') and time.time() < deadline and self.running:
                 self.events.put({'event': 'waiting'})
                 time.sleep(3)
@@ -168,6 +199,59 @@ class Window:
                 pass
         self.events.put({'event': 'finished', 'last': last})
 
+    def after_bridge(self, last):
+        """What a run through HX Edit's link leads to (on the work thread): None to finish as usual, "usual" to go on
+        the usual way at once (HX Edit closed, by this window for a faster send or by itself), "ask" when the window
+        asks first (the Floor can't take it through HX Edit's link)."""
+        why = last.get('why') if last.get('event') == 'error' else None
+        if last.get('event') == 'cancelled' and self.faster:
+            self.faster, self.bridge, self.reopen = False, False, 'auto'
+            floor_send.close_hx_edit()
+            self.events.put({'event': 'faster'})
+            return 'usual'
+        if why == 'bridge-gone':
+            self.bridge, self.reopen = False, 'offer'
+            self.events.put({'event': 'gone'})
+            return 'usual'
+        if why in floor_send.BRIDGE_FALLBACK:
+            self.running = False
+            self.events.put({'event': 'no-bridge', 'why': why})
+            return 'ask'
+        return None
+
+    def go_faster(self):
+        """Close HX Edit for a faster send: the tool stops after the piece it is on, HX Edit closes, and the usual way
+        goes on where it stopped (after_bridge)."""
+        if not (self.running and self.bridge):
+            return
+        self.faster = True
+        Path(str(self.args.record) + '.cancel').write_text('cancel', encoding='utf-8')
+        self.line.config(text='Stopping after this piece. Then HX Edit closes and the send goes on without it ...')
+        self.set_buttons(('Cancel', self.cancel))
+
+    def ask_usual(self, why):
+        keep_awake(False)
+        self.bar.stop()
+        self.title.config(text='HX Edit has to close for this')
+        self.line.config(text={'no-bridge-port': 'Your Floor’s firmware can’t share HX Edit’s link yet.',
+                               'bridge-busy': 'Another Floor tool is using HX Edit’s link right now.'}.get(
+                                   why, 'The Floor didn’t answer through HX Edit’s link.'))
+        self.detail.config(text='It can go the usual way: HX Edit closes while it runs and opens again by itself. '
+                                'Save your preset first. Nothing has changed on the Floor yet.'
+                           if why != 'bridge-busy' else 'Try again in a moment, or go the usual way: HX Edit closes '
+                                                        'while it runs and opens again by itself. Save your preset first.')
+        self.set_buttons(('Close HX Edit and go on', self.go_usual),
+                         *((('Try again', self.start),) if why == 'bridge-busy' else ()), ('Not now', self.close))
+
+    def go_usual(self):
+        self.bridge, self.reopen = False, 'auto'
+        floor_send.close_hx_edit()
+        self.start()
+
+    def open_or_close(self):
+        """The end screen's way back: HX Edit Unbound again when it is closed, else just Close."""
+        return ('Close', self.close) if self.reopen is None else ('Open HX Edit Unbound', self.relaunch)
+
     def pump(self):
         try:
             while True:
@@ -180,6 +264,14 @@ class Window:
         kind = event.get('event')
         if kind == 'waiting':
             self.line.config(text='Waiting for HX Edit to let go of the Floor ...')
+        elif kind == 'faster':
+            self.line.config(text='Closing HX Edit. The send goes on where it stopped, at full speed ...')
+            self.set_buttons(('Cancel', self.cancel))
+        elif kind == 'gone':
+            self.line.config(text='HX Edit closed. Going on without it, where it stopped ...')
+            self.set_buttons(('Cancel', self.cancel))
+        elif kind == 'no-bridge':
+            self.ask_usual(event.get('why'))
         elif kind == 'progress' and self.apply:
             self.line.config(text='Writing the new look ...')
             self.bar.config(mode='indeterminate')
@@ -188,14 +280,14 @@ class Window:
             done, total = event.get('done') or 0, event.get('total') or 0
             if event.get('phase') == 'prepare':
                 self.line.config(text='Getting the pictures ready (about a minute) ...')
-                about = estimate(self.args.store)
+                about = estimate(self.args.store, floor_send.BRIDGE_PACE if self.bridge else 1.0)
                 if about:
                     self.detail.config(text=f'Then {about[0].lower()}{about[1:]} of sending.')
             elif event.get('phase') == 'start':
                 what = f"{event.get('pictures')} pictures and {event.get('backgrounds')} scenes, {total / 1e6:.0f} MB"
                 self.line.config(text=('Going on where it stopped: ' if event.get('resumed') else 'Sending ') + what)
                 # (the tool's own total: what is left to write, at the Floor's USB speed)
-                left = floor_send.send_minutes(max(0, total - done)) if total else None
+                left = floor_send.send_minutes(max(0, total - done), floor_send.BRIDGE_PACE if self.bridge else 1.0) if total else None
                 self.detail.config(text=(f'About {left} min. ' if left else '') + 'Keep the Floor on and the cable in. You can use the Floor meanwhile; '
                                         'Focus View may show odd pictures until it is done.')
             elif event.get('phase') == 'check':
@@ -238,9 +330,17 @@ class Window:
             later = (' The chain icons show the new capture pictures after a restart.'
                      if last.get('icons_ram') == 'restart' and last.get('ram') != 'restart' else '')
             self.line.config(text=last.get('message', '') + later)
-            self.detail.config(text='Opening HX Edit Unbound again ...')
-            self.set_buttons(('Open HX Edit Unbound', self.relaunch))
-            self.root.after(2500, self.relaunch)
+            if self.reopen == 'auto':
+                self.detail.config(text='Opening HX Edit Unbound again ...')
+                self.set_buttons(('Open HX Edit Unbound', self.relaunch))
+                self.root.after(2500, self.relaunch)
+            elif self.reopen is None:
+                self.detail.config(text='HX Edit stayed open.')
+                self.set_buttons(('Close', self.close))
+                self.root.after(2500, self.close)
+            else:
+                self.detail.config(text='')
+                self.set_buttons(('Open HX Edit Unbound', self.relaunch), ('Close', self.close))
         elif kind == 'missing':
             slots = last.get('slots') or []
             self.title.config(text='Needs Update your Floor')
@@ -250,26 +350,28 @@ class Window:
             self.detail.config(text='Apply now links pictures the Floor already has. Update your Floor (in Art packs) puts '
                                     'every capture picture there; ' +
                                     ('the rest of the look is on your Floor now.' if last.get('rest') else 'nothing else changed.'))
-            self.set_buttons(('Open HX Edit Unbound', self.relaunch))
+            self.set_buttons(self.open_or_close())
         elif kind == 'done':
             self.bar['value'] = 1000
             # (the firmware reads the pictures once, at start: the restart is the one thing left, said biggest)
             self.title.config(text='Restart your Floor to see the new pictures')
             self.line.config(text='Everything is on your Floor now. Turn it off and on once.')
             self.detail.config(text=sent_words(last))
-            self.set_buttons(('Open HX Edit Unbound', self.relaunch), ('Close', self.close))
+            self.set_buttons(*((('Close', self.close),) if self.reopen is None else
+                               (('Open HX Edit Unbound', self.relaunch), ('Close', self.close))))
         elif kind == 'cancelled':
             self.title.config(text='Stopped')
             self.line.config(text='Nothing is lost: Resume goes on where it stopped.')
             self.detail.config(text='Until it is finished, Focus View and the tiles may show odd or no pictures.')
-            self.set_buttons(('Resume', self.start), ('Open HX Edit Unbound', self.relaunch))
+            self.set_buttons(('Resume', self.start), self.open_or_close())
         else:
             self.title.config(text='Not finished')
             self.line.config(text=last.get('message') or 'The send stopped.')
             self.detail.config(text='Resume goes on where it stopped. If the Floor stopped answering, turn it off and on first.')
-            self.set_buttons(('Resume', self.start), ('Open HX Edit Unbound', self.relaunch))
+            self.set_buttons(('Resume', self.start), self.open_or_close())
 
     def cancel(self):
+        self.faster = False                          # (Cancel wins over a faster send asked a moment ago)
         if self.running:
             Path(str(self.args.record) + '.cancel').write_text('cancel', encoding='utf-8')
             self.line.config(text='Stopping after this piece ...')
@@ -311,6 +413,7 @@ def main():
     ap.add_argument('--relaunch', default='[]')
     ap.add_argument('--apply', action='store_true', help='the look only (floor_look.py look), then open HX Edit Unbound')
     ap.add_argument('--check', action='store_true', help='read the Floor (floor_look.py status), then open HX Edit Unbound')
+    ap.add_argument('--bridge', action='store_true', help='through HX Edit\'s link (settings.json "linkBridge"): HX Edit stays open')
     window = Window(ap.parse_args())
     window.root.mainloop()
 
