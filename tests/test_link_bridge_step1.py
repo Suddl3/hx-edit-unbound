@@ -56,3 +56,26 @@ def test_the_dry_run_does_not_check(monkeypatch):
 @pytest.mark.skipif(sys.platform != 'win32', reason='tasklist is Windows only')
 def test_the_process_list_can_be_read_here():
     assert step1.running_hx_edits() is not None
+
+
+# ---- --pipe (step 2: through the proxy's pipe while HX Edit runs) ------------------------------------------------------
+
+def test_the_pipe_run_needs_the_pipe_not_a_closed_hx_edit(monkeypatch, capsys):
+    monkeypatch.setattr(step1, 'running_hx_edits', _no_floor)          # HX Edit may be open: not checked
+    monkeypatch.setattr(step1, 'pipe_exists', lambda name: False)
+    monkeypatch.setattr(step1, 'floor_tools', _no_floor)
+    assert step1.main(['--pipe', '--pipe-name', r'\\.\pipe\hxu-none']) == 2
+    assert 'no link bridge pipe' in capsys.readouterr().err
+
+
+@pytest.mark.parametrize('extra', [['--streams', 'editor'], ['--streams', 'editor,bridge'], ['--bridge-host', '0x1001']])
+def test_the_pipe_run_opens_the_bridge_stream_only(extra):
+    with pytest.raises(SystemExit) as stopped:
+        step1.main(['--pipe', *extra])
+    assert stopped.value.code == 2
+
+
+@pytest.mark.skipif(sys.platform != 'win32', reason='named pipes are Windows only')
+def test_a_missing_pipe_is_seen_without_connecting():
+    assert step1.pipe_exists(r'\\.\pipe\hxu-surely-not-' + 'x' * 20) is False
+    assert step1.pipe_exists('not a pipe name') is False

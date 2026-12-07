@@ -7,6 +7,8 @@ It plays the Floor's side from a scenario file. IN reads complete in order, the 
                      op 3 the end (later reads stay pending until aborted)
   HXU_STUB_OUT       the OUT record: {u32 n, data} per transfer
   HXU_STUB_PID       the product ID in the device descriptor, hex (default 4248)
+  HXU_STUB_DEVICE    instead of the scenario: a named pipe (message mode) to a simulated Floor in the test. Every OUT
+                     transfer goes there as one message, and every message from it completes the next IN read.
 */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -29,6 +31,8 @@ static UCHAR *scen;
 static ULONG scen_len;
 static USHORT pid = 0x4248;
 static int ready;
+static HANDLE device = INVALID_HANDLE_VALUE;     /* HXU_STUB_DEVICE */
+static CRITICAL_SECTION dcs;
 
 static void complete(LPOVERLAPPED ov, LONG status, ULONG n)
 {
@@ -85,6 +89,52 @@ static DWORD WINAPI serve(LPVOID unused)
     return 0;
 }
 
+/* HXU_STUB_DEVICE: each message from the simulated Floor completes the oldest pending read. */
+static DWORD WINAPI serve_device(LPVOID unused)
+{
+    UCHAR *buf = (UCHAR *)malloc(1 << 16);
+    OVERLAPPED ov;
+    (void)unused;
+    memset(&ov, 0, sizeof ov);
+    ov.hEvent = CreateEventW(NULL, TRUE, FALSE, NULL);
+    while (!stopping) {
+        DWORD got = 0;
+        Rd *r;
+        ResetEvent(ov.hEvent);
+        if (!ReadFile(device, buf, 1 << 16, NULL, &ov) && GetLastError() != ERROR_IO_PENDING)
+            break;
+        if (!GetOverlappedResult(device, &ov, &got, TRUE))
+            break;
+        while ((r = take()) == NULL && !stopping)
+            WaitForSingleObject(wake, 50);
+        if (!r)
+            break;
+        if (got > r->len) {
+            fprintf(stderr, "stub: a transfer of %lu bytes for a read of %lu\n", got, r->len);
+            got = r->len;
+        }
+        memcpy(r->buf, buf, got);
+        complete(r->ov, 0, got);
+        free(r);
+    }
+    CloseHandle(ov.hEvent);
+    free(buf);
+    return 0;
+}
+
+static void to_device(const UCHAR *p, ULONG n)
+{
+    OVERLAPPED ov;
+    DWORD got = 0;
+    memset(&ov, 0, sizeof ov);
+    ov.hEvent = CreateEventW(NULL, TRUE, FALSE, NULL);
+    EnterCriticalSection(&dcs);
+    if (WriteFile(device, p, n, NULL, &ov) || GetLastError() == ERROR_IO_PENDING)
+        GetOverlappedResult(device, &ov, &got, TRUE);
+    LeaveCriticalSection(&dcs);
+    CloseHandle(ov.hEvent);
+}
+
 static void load(void)
 {
     char path[MAX_PATH], v[16];
@@ -98,7 +148,17 @@ static void load(void)
         pid = (USHORT)strtoul(v, NULL, 16);
     if (GetEnvironmentVariableA("HXU_STUB_OUT", path, sizeof path))
         outf = fopen(path, "wb");
-    if (GetEnvironmentVariableA("HXU_STUB_SCENARIO", path, sizeof path) && (f = fopen(path, "rb")) != NULL) {
+    InitializeCriticalSection(&dcs);
+    if (GetEnvironmentVariableA("HXU_STUB_DEVICE", path, sizeof path)) {
+        DWORD start = GetTickCount(), mode = PIPE_READMODE_MESSAGE;
+        while ((device = CreateFileA(path, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, FILE_FLAG_OVERLAPPED,
+                                     NULL)) == INVALID_HANDLE_VALUE && GetTickCount() - start < 5000)
+            Sleep(20);
+        if (device != INVALID_HANDLE_VALUE)
+            SetNamedPipeHandleState(device, &mode, NULL, NULL);
+        else
+            fprintf(stderr, "stub: no simulated Floor at %s (error %lu)\n", path, GetLastError());
+    } else if (GetEnvironmentVariableA("HXU_STUB_SCENARIO", path, sizeof path) && (f = fopen(path, "rb")) != NULL) {
         fseek(f, 0, SEEK_END);
         scen_len = (ULONG)ftell(f);
         fseek(f, 0, SEEK_SET);
@@ -115,7 +175,7 @@ BOOL WINAPI WinUsb_Initialize(HANDLE file, IFACE *out)
     load();
     *out = (IFACE)(ULONG_PTR)0x5157;
     if (!server)
-        server = CreateThread(NULL, 0, serve, NULL, 0, NULL);
+        server = CreateThread(NULL, 0, device != INVALID_HANDLE_VALUE ? serve_device : serve, NULL, 0, NULL);
     return TRUE;
 }
 
@@ -175,6 +235,8 @@ BOOL WINAPI WinUsb_WritePipe(IFACE h, UCHAR pipe, PUCHAR buf, ULONG len, PULONG 
         fflush(outf);
     }
     LeaveCriticalSection(&cs);
+    if (device != INVALID_HANDLE_VALUE)
+        to_device(buf, len);
     if (!ov) {
         if (got)
             *got = len;
@@ -249,6 +311,8 @@ BOOL WINAPI WinUsb_Free(IFACE h)
 {
     (void)h;
     stopping = 1;
+    if (device != INVALID_HANDLE_VALUE)
+        CancelIoEx(device, NULL);
     abort_reads();
     if (server) {
         WaitForSingleObject(server, 5000);
@@ -258,6 +322,10 @@ BOOL WINAPI WinUsb_Free(IFACE h)
     if (outf) {
         fclose(outf);
         outf = NULL;
+    }
+    if (device != INVALID_HANDLE_VALUE) {
+        CloseHandle(device);
+        device = INVALID_HANDLE_VALUE;
     }
     return TRUE;
 }

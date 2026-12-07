@@ -14,9 +14,16 @@ Every packet, every reply and every stall goes to the log file, with the time si
     python src/link_bridge/step1_four_streams.py --live            the real run: Floor on USB, HX Edit closed
     ... --bridge-port 0x03F1                                        the fourth stream to the bridge port of a Floor built
                                                                     with NAM_BRIDGE_PORT=1 (hx-unbound-floor), not 0x03ED
+    python src/link_bridge/step1_four_streams.py --pipe --bridge-port 0x03F1
+                                                                    step 2: HX Edit open in its test copy with the proxy
+                                                                    WinUSB.dll; only the bridge stream, through the pipe
 
-Exit code 0: both editor streams answered throughout. 1: stopped on an error. 2: not started (HX Edit open, no Floor
-tools, no Floor). The Floor tools (hx_ctl, hx_dfu_reboot) come from an hx-unbound-floor checkout: --floor-tools,
+--pipe opens no USB. It talks to the proxy's pipe (hx-unbound-floor-link, or --pipe-name), one transport
+frame per message each way, and opens only the bridge stream: HX Edit holds the other three. It needs the pipe to exist
+(the proxy makes it once HX Edit has the Floor open) instead of needing HX Edit closed.
+
+Exit code 0: both editor streams answered throughout (with --pipe: the bridge stream). 1: stopped on an error. 2: not
+started (HX Edit open, or with --pipe no pipe; no Floor tools, no Floor). The Floor tools (hx_ctl, hx_dfu_reboot) come from an hx-unbound-floor checkout: --floor-tools,
 HX_UNBOUND_FLOOR, or ../hx-unbound-floor next to this repository.
 """
 import argparse
@@ -29,6 +36,8 @@ import time
 
 ROOT = Path(__file__).resolve().parents[2]
 PID_FLOOR = 0x4248
+PIPE = r'\\.\pipe\hx-unbound-floor-link'
+BRIDGE_RANGE = range(0x10F0, 0x10F4)        # the host addresses the proxy routes to the pipe (winusb_proxy.c)
 
 # (name, host address, device port, service): HX Edit's three, in the order it opens them, then the bridge's.
 STREAMS = [
@@ -119,6 +128,64 @@ def running_hx_edits():
     if done.returncode or not names:
         return None
     return hx_edit_names(names)
+
+
+# ---- the link bridge's pipe (--pipe) ----------------------------------------------------------------------------------
+
+def pipe_exists(name):
+    """Whether the named pipe exists, without connecting to it (the proxy's pipe takes one client)."""
+    if os.name != 'nt':
+        return False
+    prefix = '\\\\.\\pipe\\'
+    if not name.lower().startswith(prefix):
+        return False
+    try:
+        return name[len(prefix):].lower() in {n.lower() for n in os.listdir(prefix)}
+    except OSError:
+        return False
+
+
+class PipeLink:
+    """The proxy's pipe with hx_dfu_reboot.UsbLink's write / read / purge / close: one transport frame per message each
+    way. The proxy sends each frame on the Floor's USB link as one OUT transfer and hands back the frames addressed to
+    the bridge range."""
+
+    mtu = 512                           # the Floor's bulk packet size, as UsbLink reads it (the SYN carries it)
+
+    def __init__(self, hxu, name=PIPE):
+        from multiprocessing.connection import Client
+        self.hxu, self.name = hxu, name
+        self.conn = Client(name, family='AF_PIPE')      # (no authentication: the proxy's pipe is this user's only)
+        print('pipe %s: connected' % name)
+
+    def write(self, data, what):
+        print('OUT pipe    %3d bytes  %-26s %s' % (len(data), what, self.hxu.hexs(data)))
+        try:
+            self.conn.send_bytes(data)
+        except (OSError, EOFError) as error:
+            raise self.hxu.ProtocolError('the bridge pipe closed while writing: %s' % (error or 'ended by the proxy'))
+
+    def read(self, timeout_ms=100):
+        try:
+            if not self.conn.poll(timeout_ms / 1000):
+                return b''
+            b = self.conn.recv_bytes()
+        except (OSError, EOFError) as error:
+            raise self.hxu.ProtocolError('the bridge pipe closed: %s' % (error or 'ended by the proxy'))
+        print('IN  pipe    %3d bytes  %-26s %s' % (len(b), '', self.hxu.hexs(b)))
+        return b
+
+    def purge(self, seconds=1.0):
+        end = time.monotonic() + seconds
+        n = 0
+        while time.monotonic() < end:
+            if self.conn.poll(0.05):
+                n += len(self.conn.recv_bytes())
+        if n:
+            print('purged %d stale bytes from the pipe' % n)
+
+    def close(self):
+        self.conn.close()
 
 
 # ---- a simulated Floor for --dry-run ---------------------------------------------------------------------------------
@@ -395,15 +462,20 @@ def main(argv=None):
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument('--dry-run', action='store_true', help='print the packets; no USB')
     mode.add_argument('--live', action='store_true', help='the real run (Floor on USB, HX Edit closed)')
+    mode.add_argument('--pipe', action='store_true',
+                      help='step 2: through the proxy\'s pipe while HX Edit (test copy, proxy WinUSB.dll) has the Floor; '
+                           'the bridge stream only')
     parser.add_argument('--seconds', type=float, default=60)
     parser.add_argument('--interval', type=float, default=0.5, help='pause between requests, s')
     parser.add_argument('--timeout', type=float, default=5.0, help='stop when a reply takes longer, s')
     parser.add_argument('--stall', type=float, default=1.0, help='log a stall when a reply takes longer, s')
     parser.add_argument('--log', help='log file (default: link-step1-<time>.log in the current folder)')
     parser.add_argument('--floor-tools', help='the hx-unbound-floor checkout')
-    parser.add_argument('--streams', default='editor,librarian,notify,bridge',
+    parser.add_argument('--streams', default=None,
                         help='which streams to open, in this order of: editor (0x1001), librarian (0x1002), notify (0x1003),'
-                             ' bridge (--bridge-host) [all four]')
+                             ' bridge (--bridge-host) [all four; with --pipe only bridge]')
+    parser.add_argument('--pipe-name', default=os.environ.get('HXU_LINK_PIPE') or PIPE,
+                        help='with --pipe: the proxy\'s pipe [HXU_LINK_PIPE, else %(default)s]')
     parser.add_argument('--bridge-host', type=lambda v: int(v, 0), default=0x10F0,
                         help='host address of the extra editor stream [0x10F0]')
     parser.add_argument('--bridge-port', type=lambda v: int(v, 0), default=0x03ED,
@@ -412,11 +484,17 @@ def main(argv=None):
     parser.add_argument('--pipeline', action='store_true',
                         help='send both requests of each pair before reading either reply; the second with id 0xF000+n')
     args = parser.parse_args(argv)
+    if args.streams is None:
+        args.streams = 'bridge' if args.pipe else 'editor,librarian,notify,bridge'
     args.streams = [n.strip() for n in args.streams.split(',') if n.strip()]
     if not args.streams or set(args.streams) - {s[0] for s in STREAMS}:
         parser.error('--streams takes editor, librarian, notify and bridge')
     if not {'editor', 'bridge'} & set(args.streams):
         parser.error('--streams needs editor or bridge: the requests go there')
+    if args.pipe and args.streams != ['bridge']:
+        parser.error('--pipe opens the bridge stream only: HX Edit holds the editor, librarian and notify streams')
+    if args.pipe and args.bridge_host not in BRIDGE_RANGE:
+        parser.error('--pipe needs --bridge-host in 0x10F0..0x10F3: the proxy sends nothing else to the pipe')
 
     if args.live:
         running = running_hx_edits()
@@ -427,20 +505,32 @@ def main(argv=None):
             print('error: HX Edit is running (%s). Close it first: this run opens the Floor\'s USB link itself.'
                   % ', '.join(running), file=sys.stderr)
             return 2
+    if args.pipe and not pipe_exists(args.pipe_name):
+        print('error: no link bridge pipe (%s). Start HX Edit from its test copy with the proxy WinUSB.dll, wait until it '
+              'has connected to the Floor, then run this again.' % args.pipe_name, file=sys.stderr)
+        return 2
     auto = floor_tools(args.floor_tools)
     if auto is None:
         print('error: no hx-unbound-floor checkout (give --floor-tools or set HX_UNBOUND_FLOOR)', file=sys.stderr)
         return 2
-    log = Path(args.log or 'link-step1-%s%s.log' % (time.strftime('%Y%m%d-%H%M%S'), '-dry' if args.dry_run else ''))
+    log = Path(args.log or 'link-step1-%s%s.log' % (time.strftime('%Y%m%d-%H%M%S'),
+                                                   '-dry' if args.dry_run else '-pipe' if args.pipe else ''))
     tee = Tee(log, sys.stdout)
     sys.stdout = tee
     try:
-        print('link bridge step 1 (%s): %s' % ('dry run' if args.dry_run else 'LIVE', ' '.join(sys.argv)))
+        print('link bridge step 1 (%s): %s' % ('dry run' if args.dry_run else 'PIPE' if args.pipe else 'LIVE',
+                                               ' '.join(sys.argv)))
         print('floor tools: %s' % auto)
         hx_ctl, hxu = load_tools(auto, args.live)
         if args.dry_run:
             import msgpack
             link = DryFloor(hxu, msgpack)
+        elif args.pipe:
+            try:
+                link = PipeLink(hxu, args.pipe_name)
+            except OSError as error:                # gone since the check, or another client has it
+                print('error: cannot connect to %s: %s' % (args.pipe_name, error))
+                return 2
         else:
             try:
                 link = hxu.UsbLink(PID_FLOOR, int(args.timeout * 1000), True)

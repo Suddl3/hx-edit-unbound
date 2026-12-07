@@ -343,7 +343,22 @@ Before committing to B, a 1 to 2 day firmware spike on option G is worth it. If 
 
 The goal is HX Edit open on our test copy, with the proxy `WinUSB.dll` beside it and a tool talking to the Floor through the pipe on `0x03F1`. This merges steps 2 and 3 of the plan above: pass-through first, then read-only requests through the bridge. Nothing is written to the Floor in this step.
 
-### What it needs (offline work first, about 1.5 to 2 days)
+**Prepared offline (December 7).** Nick allowed the proxy in a test HX Edit copy, for these tests only (not his install). The four pieces below are done:
+
+- **The launcher setting** is `src/link_proxy.py`, called by `start-hx-edit-nam.pyw`. It needs three settings together:
+  - `HX_EDIT_COPY_DIR`: the test copy folder;
+  - `HX_EDIT_WINUSB_PROXY`: the DLL;
+  - `HX_EDIT_WINUSB_PROXY_SHA256`: the hash CI printed for that DLL.
+
+  Without all three, the launch stops before it talks to the Floor. The file must match the hash and be a 32-bit DLL. The launcher hashes the copy again and writes a `winusb-proxy` line to trace.log. An everyday launch sets none of these, and it stops if a `WinUSB.dll` turns up in its copy anyway. Frida's spawn passes the launcher's environment on to HX Edit (checked), so the proxy's `HXU_*` settings reach it.
+- **`step1_four_streams.py --pipe`** opens only the bridge stream, through the pipe, with one frame per message (`PipeLink`). It refuses any other stream, and any host outside `0x10F0..0x10F3`. Instead of needing HX Edit closed, it needs the pipe to exist; it checks without connecting, because the pipe takes one client.
+- **Offline test** (`tests/test_link_bridge_pipe.py`, in the link-bridge CI). The chain is: step 1 `--pipe` in its own process, the real proxy, the stub WinUSB, then a simulated Floor in the test. Step 1's `DryFloor` answers the bridge, while frames for HX Edit's stream keep coming, some in the same transfer as a bridge reply. The test checks three things:
+  - Plain and pipelined runs pass, and HX Edit's side gets its frames whole, in order, with none of the bridge's.
+  - A client killed without a FIN gets one from the proxy.
+  - A rerun opens the stream again.
+- **The DLL used** is the link-bridge CI artifact, not a local build. CI's MSVC (19.52) differs from this PC's (19.32), so the bytes differ. The artifact's SHA-256 is checked against the CI log, and the local tests are run on that same file (`HXU_TEST_PROXY`).
+
+### What it needed (offline work first, about 1.5 to 2 days)
 
 1. **The DLL, built and pinned.** `python src/link_bridge/build.py --tests` gives `out/WinUSB.dll`. Its SHA-256 has to match the link-bridge CI artifact for the same commit, so the file that's run is the one the tests ran.
 2. **A test-only way into the copy.** The launcher (`start-hx-edit-nam.pyw`) builds a fresh HX Edit copy at every launch (`prepare_copy`), in a temporary folder or in `HX_EDIT_COPY_DIR`. Add one opt-in setting, for example `HX_EDIT_WINUSB_PROXY=<path to WinUSB.dll>`. The launcher then copies that DLL next to `HX Edit NAM.exe`, after checking it against an expected SHA-256, and logs that it did. Without the setting nothing changes, so Nick's everyday install (`E:\Dev\HelixNam\HX Edit Unbound`) never gets the DLL. The test launches from the #43 checkout with `HX_EDIT_COPY_DIR` set to a test folder of its own.
@@ -371,7 +386,8 @@ The Floor stays on the bridge-port firmware (status `1` at `0x28078498`).
 
 1. **Pass-through, 10 minutes.** Launch the test copy with the proxy in forward-only mode. Set:
    - `HX_EDIT_COPY_DIR=E:\Dev\HelixNam\bridge-test\copy`
-   - `HX_EDIT_WINUSB_PROXY=<the built WinUSB.dll>`
+   - `HX_EDIT_WINUSB_PROXY=<the CI artifact's WinUSB.dll>`
+   - `HX_EDIT_WINUSB_PROXY_SHA256=<its SHA-256 from the CI log>`
    - `HXU_BRIDGE_OFF=1`
    - `HXU_PROXY_LOG=E:\Dev\HelixNam\bridge-test\proxy-passthrough.log`
    - `HXU_PROXY_LOG_FRAMES=1`

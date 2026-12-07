@@ -9,6 +9,7 @@ are key=value:
   pipe=1 expect_pipe=M client=FILE (frames to send once connected) expect_disconnect=1 reconnect=FILE
   hx=FILE (frames HX Edit writes)  abort_at=MS (AbortPipe on the IN pipe that long after the start)
   readlen_small=N (every other read asks for N bytes only)
+  until=PATH (keep reads posted until that file exists, within timeout: for a client outside the harness)
 
 Out: DIR/hx_in.bin {u32 error, u32 n, data} per completed read; DIR/pipe_in.bin {u32 n, data} per frame, then
 {0xFFFFFFFF, u32 error} when the pipe drops; DIR/result.txt key=value lines. Exit 0 when everything expected arrived. */
@@ -203,6 +204,7 @@ int main(int argc, char **argv)
     int expect_disconnect = atoi(arg(argc, argv, "expect_disconnect", "0"));
     const char *reconnect = arg(argc, argv, "reconnect", NULL);
     HxArgs hxa = {arg(argc, argv, "hx", NULL)};
+    const char *until = arg(argc, argv, "until", NULL);
     char path[MAX_PATH];
     HMODULE dll;
     HANDLE dummy, writer = NULL;
@@ -280,6 +282,7 @@ int main(int argc, char **argv)
     /* Like HX Edit, keep reads posted the whole time: until every expected transfer came, and the pipe's frames (or
        its drop) too. The proxy only reads once HX Edit does. */
     while (got_ok < expect ||
+           (until && GetFileAttributesA(until) == INVALID_FILE_ATTRIBUTES && GetTickCount() - start < timeout) ||
            (use_pipe && pipe != INVALID_HANDLE_VALUE && !pipe_dropped &&
             (expect_disconnect || pipe_frames < expect_pipe) && GetTickCount() - start < timeout)) {
         Slot *s;

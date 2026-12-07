@@ -1321,6 +1321,10 @@ def main():
     if args.navigation and not args.no_nam_category:
         args.nam_category = True
 
+    # The link bridge's proxy WinUSB.dll, for test launches only (link_proxy: refused unless HX_EDIT_COPY_DIR and the
+    # DLL's expected SHA-256 are set too); checked first, so a refused setting stops the launch before anything happens.
+    import link_proxy
+    proxy = link_proxy.requested()
     if args.navigation and not args.floor_reference:
         parser.error('--navigation requires --floor-reference')
     if args.nam_category and not args.navigation:
@@ -1357,6 +1361,12 @@ def main():
             # (after that question, which uses the same link: the Floor read for Art packs and a waiting look change)
             floor_work = floor_start_work()
         exe = prepare_copy(workspace, scan_error, hx_nam=args.hx_nam, floor=floor)
+        if proxy:
+            placed = link_proxy.place(exe.parent, proxy)
+            print(f'Link bridge proxy (test launch): {placed} ({proxy[1]})')
+            trace(link_proxy.describe(placed, proxy[1]))
+        else:
+            link_proxy.check_clean(exe.parent)
         if args.navigation:
             from nav_resources import patch_navigation_resources, patch_library_navigation
             patch_navigation_resources(exe.parent)

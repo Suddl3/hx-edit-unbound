@@ -2,7 +2,9 @@
 
 A stub WinUSB plays the Floor's side from stock HX Edit's captured traffic. A harness drives the proxy the way HX
 Edit's libusb does and acts as the bridge's client on the pipe. The captures come from the sanitized fixture, or from
-the raw USBPcap files when HXU_CAPTURE_DIR names their folder. The tests need MSVC's x86 tools and skip without them."""
+the raw USBPcap files when HXU_CAPTURE_DIR names their folder. The tests need MSVC's x86 tools and skip without them.
+HXU_TEST_PROXY=<a WinUSB.dll> runs them against that file (for example the link-bridge CI artifact) instead of a fresh
+build; the stub and the harness are still built here."""
 import os
 from pathlib import Path
 import struct
@@ -29,9 +31,15 @@ ABORTED = 995                   # ERROR_OPERATION_ABORTED
 @pytest.fixture(scope='module')
 def binaries(tmp_path_factory):
     try:
-        return build.build(tmp_path_factory.mktemp('link_bridge'), tests=True)
+        made = build.build(tmp_path_factory.mktemp('link_bridge'), tests=True)
     except build.BuildToolsMissing as error:
         pytest.skip(str(error))
+    if GIVEN:
+        made['WinUSB.dll'] = Path(GIVEN)
+    return made
+
+
+GIVEN = os.environ.get('HXU_TEST_PROXY')
 
 
 FIXTURE = captures.read_fixture()
@@ -313,6 +321,7 @@ def test_another_device_is_only_forwarded(binaries, tmp_path):
     check_clean_end(r)
 
 
+@pytest.mark.skipif(bool(GIVEN), reason='HXU_TEST_PROXY: a DLL built elsewhere, maybe by another MSVC version')
 def test_the_build_is_reproducible(binaries, tmp_path):
     again = build.build(tmp_path)
     assert again['WinUSB.dll'].read_bytes() == binaries['WinUSB.dll'].read_bytes()

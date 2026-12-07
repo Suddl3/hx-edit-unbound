@@ -3,21 +3,30 @@ name: link-bridge
 # The link bridge's proxy WinUSB.dll (docs/LINK_SHARING.md), built from source on every change to it, then the offline
 # replay tests against it. The DLL is deterministic (/Brepro, no debug info): the same source and the same MSVC version
 # give the same bytes, so its SHA-256 and the compiler that made it are printed here and kept with the artifact.
-# Nothing here touches a Helix; the tests replay sanitized captures through a stub WinUSB.
+# Nothing here touches a Helix; the tests replay sanitized captures through a stub WinUSB, and run step 1's --pipe
+# client through the proxy against a simulated Floor behind the stub.
 on:
   push:
     branches: [main]
     paths:
       - src/link_bridge/**
+      - src/link_proxy.py
+      - src/start-hx-edit-nam.pyw
       - tests/test_link_bridge.py
       - tests/test_link_bridge_step1.py
+      - tests/test_link_bridge_pipe.py
+      - tests/test_link_proxy.py
       - tests/fixtures/link_bridge_captures.bin.gz
       - .github/workflows/link-bridge.yml
   pull_request:
     paths:
       - src/link_bridge/**
+      - src/link_proxy.py
+      - src/start-hx-edit-nam.pyw
       - tests/test_link_bridge.py
       - tests/test_link_bridge_step1.py
+      - tests/test_link_bridge_pipe.py
+      - tests/test_link_proxy.py
       - tests/fixtures/link_bridge_captures.bin.gz
       - .github/workflows/link-bridge.yml
 
@@ -26,6 +35,13 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      # The Floor tools (hx_ctl, hx_dfu_reboot) for step 1's --pipe test: public, read only, nothing is built from it.
+      - uses: actions/checkout@v4
+        with:
+          repository: Suddl3/hx-unbound-floor
+          ref: main
+          path: hx-unbound-floor
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
@@ -37,8 +53,10 @@ jobs:
         run: |
           python src/link_bridge/build.py --out link-bridge
           Get-Content link-bridge/WinUSB.dll.sha256
-      - name: Replay tests
-        run: python -m pytest tests/test_link_bridge.py tests/test_link_bridge_step1.py -q -rs
+      - name: Replay tests, and step 1 --pipe through the proxy
+        env:
+          HX_UNBOUND_FLOOR: ${{ github.workspace }}/hx-unbound-floor
+        run: python -m pytest tests/test_link_bridge.py tests/test_link_bridge_step1.py tests/test_link_bridge_pipe.py tests/test_link_proxy.py -q -rs
       - uses: actions/upload-artifact@v4
         with:
           name: link-bridge-WinUSB
