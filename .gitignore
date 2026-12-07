@@ -21,3 +21,4 @@ __pycache__/
 
 # The link bridge build (python src/link_bridge/build.py)
 /src/link_bridge/out/
+/link-step1-*.log

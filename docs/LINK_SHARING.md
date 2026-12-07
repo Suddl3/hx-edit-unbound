@@ -145,9 +145,37 @@ What the replay changed in the design:
 - `WinUsb_ResetPipe` and `WinUsb_FlushPipe` on `0x81` aren't forwarded either: they end HX Edit's reads and leave the proxy's real reads running, as the abort does.
 - One capture (`floor-20261106-150705`) has no IN data at all. The splitter treats an empty or all-padding tail as part of the last frame.
 
-### Step 1: what it needs
+### How to run step 1
 
-Nick's yes in that session, HX Edit closed, and Nick at the Floor ready to pull power if it wedges. The script (not written yet) opens HX Edit's three streams plus an editor stream from `0x10F0`, alternates `0x17` and `0x4f` for 60 s with heartbeats and ACKs, and closes all four with FIN. It doesn't use the proxy. Nothing is written to the Floor.
+It needs Nick's yes in that session, HX Edit closed, and Nick at the Floor ready to pull power if it wedges. It doesn't use the proxy, and nothing is written to the Floor.
+
+[src/link_bridge/step1_four_streams.py](../src/link_bridge/step1_four_streams.py) uses the Floor tools' own `hx_ctl` and `hx_dfu_reboot`, unchanged, from an hx-unbound-floor checkout.
+
+1. It opens HX Edit's three streams (editor, librarian and notify, from `0x1001`..`0x1003`), then an editor stream from `0x10F0`. Each stream gets one SYN and no retry, so a refused fourth stream shows up as a refusal.
+2. For 60 s it sends `0x17` on the first stream and `0x4f` on the fourth, alternating, one every 0.5 s. All four streams keep their heartbeats, and the notify stream is read as messages arrive.
+3. It sends FIN on all four.
+
+It stops at once on the first error, timeout (5 s), FIN or sequence gap from the Floor, and still sends the FINs. A reply slower than 1 s is logged as a stall. Every packet and reply goes to `link-step1-<time>.log` in the current folder, with seconds since the start. It refuses to start while HX Edit is running.
+
+First a check, with no USB (a simulated Floor answers):
+
+```powershell
+& "E:\Dev\HelixNam\HX Edit Unbound\.venv\Scripts\python.exe" src\link_bridge\step1_four_streams.py --dry-run --seconds 3 --floor-tools E:\Dev\HelixNam\hx-unbound-floor
+```
+
+Then the run, from this repository's folder, with HX Edit closed and Nick at the Floor:
+
+```powershell
+& "E:\Dev\HelixNam\HX Edit Unbound\.venv\Scripts\python.exe" src\link_bridge\step1_four_streams.py --live --floor-tools E:\Dev\HelixNam\hx-unbound-floor
+```
+
+The installed app's Python is used only because it has `pyusb`, `msgpack` and `libusb-package`; nothing in the install changes.
+
+Reading the result:
+
+- **Pass** (exit 0, last line `PASS`): both editor streams answered throughout, and Nick saw no change on the panel or in the audio. Step 2 is next.
+- **Stopped** (exit 1): the line marked `STOP` names the stream, the request and what happened. If the Floor stops answering after that, pull power and note the time. The bridge as designed needs a fourth stream, so a refusal or a wedge here ends design A.
+- **Exit 2**: not started (HX Edit open, no Floor found, or no Floor tools).
 
 ## Open questions
 
