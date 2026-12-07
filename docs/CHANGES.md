@@ -1,8 +1,6 @@
 # What's new
 
-## Not released yet
-
-On `main` since v0.8.0; these come with the next release.
+## December 7: v0.8.1
 
 - **An unsaved preset keeps its dot after a restart**: if HX Edit closes while the loaded preset has unsaved changes, the Workbench shows the unsaved dot again when it opens on the same preset with the same chain, and asks before you load another preset (#44).
 - **Dragging a capture uses the version you chose**: a capture dragged onto the chain, or picked for a block, goes on as its default version (with that version's block and slot) when that version is on the Floor. If it isn't there yet, the Original goes on and a note says so. An Original dropped on a NAM Pedal block is no longer silent (#44).
