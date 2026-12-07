@@ -1,12 +1,14 @@
 # Sharing the Floor's USB link with HX Edit
 
-Design note, December 6, 2026. Step 0 (the proxy, offline) is built. Step 1 ran on the Floor the same day and changed the design: see "Step 1 result" and "Next: design B". The option G firmware spike followed the same day: see "Option G: a second editor port in our firmware".
+Design note, December 6, 2026. Step 0 (the proxy, offline) is built. Step 1 ran on the Floor the same day and changed the design: see "Step 1 result" and "Next: design B". The option G firmware spike followed the same day, and **passed live on December 7**: with our firmware's second editor port, design A works as built. See "Option G" and "Next: step 2 through the bridge port".
 
 ## The question
 
 Every Floor change made by our tools (Send to Floor, Apply now for a look, a background or a capture picture, Check the Floor again) needs Line 6 HX Edit closed, because HX Edit holds the Floor's only USB link. Can our tools talk to the Floor while HX Edit stays open?
 
 ## Answer and recommendation
+
+**Update after option G (December 7).** Our firmware now serves the editor a second time on port `0x03F1` (hx-unbound-floor #53, `NAM_BRIDGE_PORT`), and that passed live on Nick's Floor. So design A is back: our own stream, on our own port, next to HX Edit's untouched three. Design B isn't needed. Next is step 2 with HX Edit open (see "Next: step 2 through the bridge port").
 
 **Update after step 1 (December 6).** The Floor takes one stream per device port. It silently ignores a second SYN to the editor port while a stream is open there, whatever the host address. So design A below (our own stream next to HX Edit's) can't work. The bridge is still possible, but only by sharing HX Edit's own editor stream (design B, in "Next: design B"). That's harder and riskier. Closing HX Edit stays the default path until B is proven. The rest of this section is the original recommendation, kept for the record.
 
@@ -309,7 +311,7 @@ macOS would need the same translator in its libusb shim: 3 to 4 more days.
 
 Before committing to B, a 1 to 2 day firmware spike on option G is worth it. If our firmware can open a second port cheaply, design A works as already built and HX Edit's stream is never touched. If it can't, B is the path.
 
-## Option G: a second editor port in our firmware (spike, December 6)
+## Option G: a second editor port in our firmware (spike December 6, passed live December 7)
 
 **Possible, and small.** Suddl3/hx-unbound-floor#53 (draft, flag `NAM_BRIDGE_PORT`, off by default) makes the Floor serve the editor a second time on port `0x03F1`. Design A then works unchanged, with one difference: our stream goes to `0x03F1` instead of `0x03ED`. HX Edit's three streams are never touched. Firmware design, costs and risks: hx-unbound-floor `helix-floor/docs/BRIDGE_PORT.md`.
 
@@ -329,17 +331,73 @@ Before committing to B, a 1 to 2 day firmware spike on option G is worth it. If 
   - both ports share one request pool;
   - any service-6 command is accepted on `0x03F1`, so the PC-side allowlist (`0x17`, `0x4f`, `0x50`) stays the guard;
   - the task table could fill at run time. The wrapper keeps a spare slot and records the free count.
-- **Live test** (needs a flash, so it waits for Nick's yes):
-  1. Build with `NAM_BRIDGE_PORT=1` plus the current flags, then install it with Line 6 Updater.
-  2. Check that HX Edit works as before.
-  3. With HX Edit closed, run `floor_peek.py words 0x28078498 3` and expect `1 0 N`, with N ≥ 2 free task slots.
-  4. With HX Edit closed, run `python src/link_bridge/step1_four_streams.py --live --bridge-port 0x03F1`, then again with `--pipeline`. Both should PASS.
-- **If the live test passes,** step 2 of the plan (the pass-through proxy with HX Edit open) follows with the bridge's stream on `0x03F1`, and design B isn't needed.
+- **Live test: passed, December 7** (Nick's Floor, with his yes). The flashed file was his current firmware (builder mix SPMNL, Look A, built at `6e7b23e`, MD5 `21a39fdc`) plus only the bridge port: `bridge-port-20261206-SPMNL.hxf`, MD5 `b79d4c1a`, built from hx-unbound-floor branch `claude/bridge-port-on-6e7b23e`. The checklist and both files are in `E:\Dev\HelixNam\firmware-tests`.
+  - Line 6 Updater reported success. The bridge port's status words at `0x28078498` read `1 0 0x15`: port up, no error, 21 free task slots at boot. They read the same after the tests.
+  - HX Edit Unbound connected normally: 33 IR slots checked, preset names and setlists read. Then it was closed.
+  - `step1_four_streams.py --live --bridge-port 0x03F1`: **PASS**. All four streams opened (HX Edit's three and the bridge's on `0x03F1`). 59 replies to `0x17` and 59 to `0x4f` in 60 s, slowest 16 ms, 0 stalls (`link-step1-20261207-115324.log`).
+  - The same with `--pipeline` (a request in flight on each port at once): **PASS**. 118 + 118 replies, slowest 16 ms, 0 stalls (`link-step1-20261207-115430.log`).
+  - The Floor was fine afterwards. The flash changed 4 Global Settings rows: id 56 (preset numbering, back to its default) and ids 27 to 29 (the last setlist and preset).
+- **What this settles:** a fourth stream on its own port works next to HX Edit's three, read-only and with requests overlapping. Design A goes ahead unchanged: the proxy needs no change, because it sends a client's frames wherever they're addressed and sends its FIN to the port the SYN named.
+
+## Next: step 2 through the bridge port (HX Edit open)
+
+The goal is HX Edit open on our test copy, with the proxy `WinUSB.dll` beside it and a tool talking to the Floor through the pipe on `0x03F1`. This merges steps 2 and 3 of the plan above: pass-through first, then read-only requests through the bridge. Nothing is written to the Floor in this step.
+
+### What it needs (offline work first, about 1.5 to 2 days)
+
+1. **The DLL, built and pinned.** `python src/link_bridge/build.py --tests` gives `out/WinUSB.dll`. Its SHA-256 has to match the link-bridge CI artifact for the same commit, so the file that's run is the one the tests ran.
+2. **A test-only way into the copy.** The launcher (`start-hx-edit-nam.pyw`) builds a fresh HX Edit copy at every launch (`prepare_copy`), in a temporary folder or in `HX_EDIT_COPY_DIR`. Add one opt-in setting, for example `HX_EDIT_WINUSB_PROXY=<path to WinUSB.dll>`. The launcher then copies that DLL next to `HX Edit NAM.exe`, after checking it against an expected SHA-256, and logs that it did. Without the setting nothing changes, so Nick's everyday install (`E:\Dev\HelixNam\HX Edit Unbound`) never gets the DLL. The test launches from the #43 checkout with `HX_EDIT_COPY_DIR` set to a test folder of its own.
+3. **A pipe client.** Give `step1_four_streams.py` a `--pipe` mode:
+   - a `PipeLink` with the `write` / `read` / `purge` / `close` that `UsbLink` has, on `\\.\pipe\hx-unbound-floor-link`;
+   - frames are self-delimiting, so a reader thread can split the byte stream by the transport header's length;
+   - it opens only the bridge stream (`0x10F0` to `0x03F1`, service 6), alternates `0x17` and `0x4f` for `--seconds`, then sends FIN;
+   - instead of refusing to run while HX Edit is open, it requires the pipe to exist.
+
+   Test it offline against the built proxy and the stub WinUSB that `tests/test_link_bridge.py` already uses: the stub plays the Floor, so the whole path runs without hardware.
+4. **Nick's yes to lift one rule for this test.** The rule is "don't place the DLL in any HX Edit copy that gets launched". The proxy would run only in the test copy, never in his install.
+
+### Risks
+
+- **The overlapped-read emulation against the real HX Edit.** It was tested against replays of 12 captures and a harness that drives it the way libusb 1.0.21 does, but never inside HX Edit. If it misbehaves, HX Edit stalls or loses the Floor. The pass-through run comes first for this reason. The way out is to close HX Edit; the DLL exists only in the test copy, and the next normal launch is clean.
+- **HX Edit doing things the captures don't cover.** Large writes, preset saves and firmware-update mode aren't in the captures. The proxy forwards OUT transfers unchanged and passes non-Floor devices through, but don't save presets or run the Updater in this step.
+- **The Frida hooks the launcher injects into HX Edit.** These work on the UI, not on USB, so a conflict is unlikely, but this is the first launch with both in place.
+- **Timing on the Floor.** Our requests queue on the same command task as HX Edit's. Live, two requests in flight answered within 16 ms, so a read every 0.5 s should be unnoticeable. Writes (step 4 of the plan) need pacing.
+- **A stream left open.** If our tool dies, the proxy sends a FIN for its stream, and the bridge port's 4 s heartbeat timeout is the backstop. TonePush's warning about wedged sessions is the reason someone stays at the Floor.
+- **Antivirus.** An unsigned `WinUSB.dll` next to an exe looks like DLL hijacking. Check that Defender leaves the test copy alone before the session.
+
+### The live steps (each needs Nick's yes in that session; someone at the Floor ready to pull power)
+
+The Floor stays on the bridge-port firmware (status `1` at `0x28078498`).
+
+1. **Pass-through, 10 minutes.** Launch the test copy with the proxy in forward-only mode. Set:
+   - `HX_EDIT_COPY_DIR=E:\Dev\HelixNam\bridge-test\copy`
+   - `HX_EDIT_WINUSB_PROXY=<the built WinUSB.dll>`
+   - `HXU_BRIDGE_OFF=1`
+   - `HXU_PROXY_LOG=E:\Dev\HelixNam\bridge-test\proxy-passthrough.log`
+   - `HXU_PROXY_LOG_FRAMES=1`
+
+   Use HX Edit as usual, but save nothing: connect, change presets from HX Edit and from the Floor, turn a knob on the Floor, open a block, and look at an IR slot.
+   - **Pass:** it behaves as without the proxy, and the log shows the proxy loaded, the Floor recognised, and HX Edit's three streams.
+2. **Bridge on, HX Edit idle.** Close HX Edit, then launch it again with the same settings minus `HXU_BRIDGE_OFF`. Once HX Edit is connected, run:
+
+   ```powershell
+   & "E:\Dev\HelixNam\HX Edit Unbound\.venv\Scripts\python.exe" src\link_bridge\step1_four_streams.py --pipe --bridge-port 0x03F1 --floor-tools E:\Dev\HelixNam\hx-unbound-floor
+   ```
+
+   - **Pass:** `PASS`, and HX Edit stays connected and responsive.
+3. **Bridge on, HX Edit busy.** Run the same command again, while Nick changes presets on the Floor and turns a knob, and while he edits a block in HX Edit.
+   - **Pass:** `PASS`, HX Edit's screen follows the Floor throughout, and there are no stalls.
+4. **Client exit.** Start the run and stop it with Ctrl+C after a few seconds.
+   - **Pass:** the proxy log shows a FIN for `0x10F0`, HX Edit is unaffected, and an immediate rerun opens the port again.
+5. **Close HX Edit normally.**
+   - **Pass:** the proxy log has no `refused` or fail-closed lines.
+
+Undo: nothing to undo on the Floor. Delete `E:\Dev\HelixNam\bridge-test` if wanted; Nick's install was never touched. If step 1 fails, stop and keep its log: the problem is the overlapped emulation, not the bridge port. After step 3 passes, the next step is plan step 4, one look change (`floor_look.py look` through the pipe). That needs a `PipeLink` in hx-unbound-floor's `hx_ctl`.
 
 ## Open questions
 
 - Answered by step 1: one stream per device port; host addresses aren't checked.
-- Whether our firmware can serve a second port (option G): yes offline (Suddl3/hx-unbound-floor#53); the live test is open.
+- Whether our firmware can serve a second port (option G): yes, live on December 7 (Suddl3/hx-unbound-floor#53).
 - Whether `0x50` eMMC writes send anything on the notify stream (design B, Notify).
 - How HX Edit sends large writes (a preset save, the whole edit buffer): the first OUT messages that would span frames.
 - Which pipe policies HX Edit's libusb sets on `0x81`, and the size of its read buffers (the step 2 log).
