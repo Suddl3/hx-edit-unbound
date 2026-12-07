@@ -134,7 +134,7 @@ def run(binaries, tmp_path, steps, expect, client=(), hx=(), pid='4248', **optio
     env = dict(os.environ, HXU_REAL_WINUSB=str(binaries['stub_winusb.dll']),
                HXU_STUB_SCENARIO=str(tmp_path / 'scenario.bin'), HXU_STUB_OUT=str(tmp_path / 'device_out.bin'),
                HXU_STUB_PID=pid, HXU_LINK_PIPE='\\\\.\\pipe\\hxu-test-' + uuid.uuid4().hex,
-               HXU_PROXY_LOG=str(tmp_path / 'proxy.log'), HXU_PROXY_LOG_FRAMES='1')
+               HXU_PROXY_LOG=str(tmp_path / 'proxy.log'), HXU_PROXY_LOG_FRAMES=options.pop('log_frames', '1'))
     env.pop('HXU_BRIDGE_OFF', None)
     args = [str(binaries['bridge_harness.exe']), 'proxy=%s' % binaries['WinUSB.dll'], 'out=%s' % tmp_path,
             'expect=%d' % expect, 'readlen=%d' % READ_LEN, 'hx=%s' % (tmp_path / 'hx.bin')]
@@ -238,6 +238,25 @@ def test_bridge_frames_reach_the_pipe_and_hx_edit_sees_none(binaries, tmp_path, 
     assert r['device_out'].index(syn) < r['device_out'].index(fin[0])
     assert 'IN  -> bridge' in r['log']
     check_clean_end(r)
+
+
+def test_frame_log_level_2_has_the_window_and_the_bytes(binaries, tmp_path):
+    """HXU_PROXY_LOG_FRAMES=2 (diagnostics, session A's step 5): each frame's line also has its stream window edge and
+    its first 64 bytes in hex, and nothing else changes."""
+    events = FIXTURE[sorted(FIXTURE)[0]]
+    mixed, ours = mix(ins(events))
+    r = run(binaries, tmp_path, [('sleep', 300)] + mixed, len(ins(events)), client=[client_syn()], hx=outs(events),
+            expect_pipe=len(ours), log_frames='2')
+    assert r['code'] == 0, r
+    assert [t for _, t in r['hx_in']] == ins(events)
+    assert r['pipe_in'] == ours
+    lines = [line for line in r['log'].splitlines() if 'IN  -> bridge' in line]
+    assert len(lines) == len(ours)
+    for line, f in zip(lines, ours):
+        at = 12 if f[3] >> 4 == 2 else 8                 # (a SYN, type 2, has 4 more bytes before its stream header)
+        win = struct.unpack_from('<I', f, at + 4)[0]
+        assert ' win %08x ' % win in line, line
+        assert line.endswith(' ' + f[:64].hex() + ('..' if len(f) > 64 else '')), line
 
 
 def test_a_transfer_bigger_than_hx_edits_read_goes_in_whole_frames(binaries, tmp_path):

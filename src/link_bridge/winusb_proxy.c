@@ -18,7 +18,7 @@ Environment (tests and diagnostics):
   HXU_REAL_WINUSB        the WinUSB to forward to (default: the system's)
   HXU_LINK_PIPE          the pipe name (default \\.\pipe\hx-unbound-floor-link)
   HXU_PROXY_LOG          the log file (default %TEMP%\hx-unbound-winusb-proxy.log)
-  HXU_PROXY_LOG_FRAMES   1: log every frame header
+  HXU_PROXY_LOG_FRAMES   1: log every frame header; 2: also each stream frame's window edge and its first 64 bytes (hex)
   HXU_BRIDGE_OFF         1: forward only, no bridge
 */
 #define WIN32_LEAN_AND_MEAN
@@ -86,10 +86,13 @@ static void plog(const char *fmt, ...)
     LeaveCriticalSection(&g_logcs);
 }
 
+#define LOG_BYTES 64
+
 static void log_frame(const char *what, const UCHAR *p, ULONG n)
 {
-    ULONG w0, w1, s0 = 0;
+    ULONG w0, w1, s0 = 0, s1 = 0, i, m;
     int type, at;
+    char hex[2 * LOG_BYTES + 1];
     if (!g_log_frames || n < 8)
         return;
     memcpy(&w0, p, 4);
@@ -98,8 +101,21 @@ static void log_frame(const char *what, const UCHAR *p, ULONG n)
     at = type == 2 ? 12 : 8;
     if (n >= (ULONG)at + 4)
         memcpy(&s0, p + at, 4);
-    plog("%s src %04lx dst %04lx type %d len %lu flags %02lx seq %lu (%lu bytes)", what, w1 & 0xFFFF, w1 >> 16, type,
-         w0 & 0xFFFF, s0 >> 24, (s0 >> 8) & 0xFF, n);
+    if (g_log_frames < 2) {
+        plog("%s src %04lx dst %04lx type %d len %lu flags %02lx seq %lu (%lu bytes)", what, w1 & 0xFFFF, w1 >> 16, type,
+             w0 & 0xFFFF, s0 >> 24, (s0 >> 8) & 0xFF, n);
+        return;
+    }
+    /* (2: the stream header's window edge, then the frame from its start, padding included, up to LOG_BYTES: enough
+       for a whole small reply, the size that went missing in session A's step 5) */
+    if (n >= (ULONG)at + 8)
+        memcpy(&s1, p + at + 4, 4);
+    m = n < LOG_BYTES ? n : LOG_BYTES;
+    for (i = 0; i < m; i++)
+        sprintf_s(hex + 2 * i, 3, "%02x", p[i]);
+    hex[2 * m] = 0;
+    plog("%s src %04lx dst %04lx type %d len %lu flags %02lx seq %lu win %08lx (%lu bytes) %s%s", what, w1 & 0xFFFF,
+         w1 >> 16, type, w0 & 0xFFFF, s0 >> 24, (s0 >> 8) & 0xFF, s1, n, hex, n > m ? ".." : "");
 }
 
 /* ---------------------------------------------------------------------------------------------------- the real WinUSB */
@@ -161,7 +177,7 @@ static BOOL CALLBACK load_real(PINIT_ONCE once, PVOID p, PVOID *ctx)
     if (logpath[0])
         g_log = _wfsopen(logpath, L"a", _SH_DENYNO);
     n = GetEnvironmentVariableA("HXU_PROXY_LOG_FRAMES", frames, sizeof frames);
-    g_log_frames = n > 0 && n < sizeof frames && frames[0] == '1';
+    g_log_frames = n > 0 && n < sizeof frames && (frames[0] == '1' || frames[0] == '2') ? frames[0] - '0' : 0;
 
     n = GetEnvironmentVariableW(L"HXU_REAL_WINUSB", path, MAX_PATH);
     if (n == 0 || n >= MAX_PATH) {
