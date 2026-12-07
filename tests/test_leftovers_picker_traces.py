@@ -20,8 +20,16 @@ class TraceTests(unittest.TestCase):
         self.assertNotIn('paste = drag.info.add(4)', end)
         self.assertLess(end.index('dropMode = null;'), end.index('native.drop(drag.window'))
         self.assertLess(end.index('native.drop(drag.window'), end.index('const paste = dropMode;'))
-        hook = TONE[TONE.index('Interceptor.attach(base.add(0x412560), {'):][:600]
+        start = TONE.index('Interceptor.attach(base.add(0x412560), {')
+        hook = TONE[start:TONE.index('if (entry.isNull()) return;', start)]
         self.assertIn('dropMode = D.add(0x48).readS32();', hook)
+
+    def test_1_the_drop_says_how_many_undo_steps_it_made(self):
+        # HX Edit's undo position (editor+0x294) before the drop hook and after it: one drop should be one step.
+        start = TONE.index('Interceptor.attach(base.add(0x412560), {')
+        hook = TONE[start:TONE.index('    });', TONE.index('      onLeave() {', start))]
+        self.assertIn('this.undoFrom = this.undoEditor.add(0x294).readS32();', hook)
+        self.assertIn("stage: 'undo-steps', from: this.undoFrom, to, took: Date.now() - this.undoMs", hook)
 
     def test_2_ctrl_z_in_the_picker_says_whether_hx_edit_undid(self):
         self.assertIn('let undoKey = null, undoKeyReports = 20;', TONE)

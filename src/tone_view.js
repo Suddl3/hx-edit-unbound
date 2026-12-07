@@ -1898,8 +1898,12 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
       onEnter(args) {
         undim();
         this.flagged = false;
+        this.undoFrom = null;
         try {
           const D = this.context.ecx, entry = args[2], info = args[3];
+          // (HX Edit's undo position before and after the drop, for the trace: one drop should be one step)
+          try { this.undoEditor = D.add(8).readPointer(); this.undoFrom = this.undoEditor.add(0x294).readS32(); this.undoMs = Date.now(); }
+          catch (_) { this.undoFrom = null; }
           // (the chosen zone's mode, for the chain-drag trace: 2 before the cell, 3 after it - HX Edit pastes them with
           // flag nibble 1 and 2 - and 0 this editor's replace zone)
           dropMode = D.add(0x48).readS32();
@@ -1986,7 +1990,13 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
           send({type: 'toneTrace', reason: 'drop-replace', stage: 'drop-skipped', error: String(error.message)});
         }
       },
-      onLeave() { if (this.flagged) dropReplace = false; },
+      onLeave() {
+        if (this.flagged) dropReplace = false;
+        if (this.undoFrom === null) return;
+        let to = null;
+        try { to = this.undoEditor.add(0x294).readS32(); } catch (_) { to = null; }
+        send({type: 'toneTrace', reason: 'drop-replace', stage: 'undo-steps', from: this.undoFrom, to, took: Date.now() - this.undoMs});
+      },
     });
 
     Interceptor.attach(base.add(0x513620), {
