@@ -404,7 +404,6 @@
       ['Floor tools', c.tools ? 'Found.' : 'Not found. Run setup.ps1 again: it puts hx-unbound-floor next to this editor.'],
       ['USB packages', c.usb ? 'Found.' : 'Missing. Run setup.ps1 again.'],
       ['Line 6 HX Edit 3.82', c.hx_edit ? 'Found.' : 'Not found. Install it from Line 6.'],
-      ['Firmware’s .live.json', c.live ? 'Found.' : 'Not found. It’s the small “.live.json” file the firmware builder gave you with your firmware (its “Developer file (.live.json)”). Only sending needs it, not reading; Update your Floor asks for it.'],
       ['Floor firmware', firmwareWords(c.firmware)],
       ['Last reading', !last ? 'None yet.' : when(last.at)[0].toUpperCase() + when(last.at).slice(1) + (last.why ? ' · ' + (why[last.why] || 'it failed') + '.' : ' · the Floor answered' + (VIA[last.via] || '') + '.')],
     ]};

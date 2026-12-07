@@ -13,8 +13,10 @@ What this keeps, next to the NAM library:
   floor-look.json      the look last applied to the Floor ({"look": hash}); a different hash = a change still to apply
 
 The Floor tools come from an hx-unbound-floor checkout: HX_UNBOUND_FLOOR, settings "floorTools", or ../hx-unbound-floor
-next to this editor's folder (setup.ps1 puts it there, like helix-lt-nam). They need the firmware's developer file
-(.live.json, from the firmware builder): settings "floorLiveJson" or HX_LIVE_JSON, else the newest one in Downloads.
+next to this editor's folder (setup.ps1 puts it there, like helix-lt-nam). They find where things are in the firmware
+on the Floor itself (hx-unbound-floor auto/floor_addresses.py: the identify answer, else a probe), so nobody is asked
+for the firmware's developer file (.live.json). A developer's own one still goes to them: settings "floorLiveJson" or
+HX_LIVE_JSON.
 """
 import hashlib
 import json
@@ -100,20 +102,27 @@ def tools_contract(root):
 
 
 def tools_current(settings=None):
-    """The Floor tools are there and new enough for this editor's send and look files."""
+    """The Floor tools are there and new enough for this editor's send and look files, and find the firmware's addresses
+    on the Floor (or a developer named a .live.json for older ones)."""
     root = tools_root(settings)
-    return bool(root) and tools_contract(root) >= TOOLS_CONTRACT
+    return bool(root) and tools_contract(root) >= TOOLS_CONTRACT and (tools_find_addresses(root) or bool(live_json(settings)))
 
 
 def live_json(settings=None):
-    """The firmware's .live.json (the firmware builder's "Developer file"), or None."""
+    """A developer's own .live.json (the firmware builder's "Developer file"), named in settings "floorLiveJson" or
+    HX_LIVE_JSON, or None. Never needed and never asked for: the Floor tools find the addresses on the Floor
+    (tools_find_addresses); they use this file only where the Floor cannot say (developer tools, odd builds)."""
     settings = _settings() if settings is None else settings
     for candidate in (settings.get('floorLiveJson'), os.environ.get('HX_LIVE_JSON')):
         if candidate and Path(candidate).is_file():
             return Path(candidate)
-    downloads = Path.home() / 'Downloads'
-    found = sorted(downloads.glob('*.live.json'), key=lambda p: p.stat().st_mtime, reverse=True) if downloads.is_dir() else []
-    return found[0] if found else None
+    return None
+
+
+def tools_find_addresses(root):
+    """The Floor tools at root find the firmware's addresses on the Floor (hx-unbound-floor auto/floor_addresses.py), so
+    no .live.json is needed."""
+    return bool(root) and (Path(root) / 'helix-floor' / 'floor' / 'auto' / 'floor_addresses.py').is_file()
 
 
 def hx_edit_res():
@@ -132,10 +141,6 @@ def python():
     return console if console.is_file() else exe
 
 
-# The firmware's .live.json, in plain words: what it is and where it came from; the builder's own label once, to find it by.
-LIVE_MISSING = 'the small ".live.json" file the firmware builder gave you with your firmware (its "Developer file (.live.json)")'
-
-
 def readiness(settings=None):
     """(ready, what is missing in words) for the Floor tools."""
     settings = _settings() if settings is None else settings
@@ -143,10 +148,9 @@ def readiness(settings=None):
     root = tools_root(settings)
     if not root:
         missing.append('the Floor tools (hx-unbound-floor next to this editor: run setup.ps1 again)')
-    elif tools_contract(root) < TOOLS_CONTRACT:
+    elif tools_contract(root) < TOOLS_CONTRACT or not (tools_find_addresses(root) or live_json(settings)):
+        # (tools from before auto/floor_addresses.py need the firmware's .live.json: setup.ps1 updates them instead)
         missing.append('newer Floor tools (the hx-unbound-floor next to this editor is older than it: run setup.ps1 again)')
-    if not live_json(settings):
-        missing.append(LIVE_MISSING)
     if not hx_edit_res():
         missing.append('Line 6 HX Edit 3.82')
     try:
@@ -467,10 +471,15 @@ def missing_slots(event, store=None):
 
 def note_missing(store, folder, event):
     """Keep the tool's "missing" answer for this look (floor-look.json "missing"): the page says it needs one Send to
-    Floor, and the look is not tried again at every start and close until it changes."""
+    Floor, and the look is not tried again at every start and close until it changes. When the rest of the look went on
+    (the look's success line with missing_captures, Floor tools of CONTRACT 2), this look is also the one on the Floor
+    ("look"): nothing is left waiting for the close, so the chip settles on what the Floor lacks, not "Look changed"."""
     _, sent_path, look_path = paths(folder)
     entry = _read(look_path) or {}
-    entry['missing'] = {'hash': look_hash(store, _read(sent_path)), 'slots': missing_slots(event, store) or []}
+    current = look_hash(store, _read(sent_path))
+    entry['missing'] = {'hash': current, 'slots': missing_slots(event, store) or []}
+    if isinstance(event, dict) and event.get('event') == 'look':
+        entry['look'] = current
     look_path.write_text(json.dumps(entry) + '\n', encoding='utf-8')
 
 
@@ -901,7 +910,7 @@ def unsent(sent, store, settings=None):
 
 # -- reading the Floor (floor_look.py status), kept in floor-seen.json
 
-WHYS = ('not-connected', 'unsupported', 'busy', 'no-developer-file', 'error')
+WHYS = ('not-connected', 'unsupported', 'busy', 'no-developer-file', 'no-addresses', 'error')
 
 
 def seen_from_status(event, when=None):
@@ -944,7 +953,7 @@ def seen_from_status(event, when=None):
             why = 'not-connected'
         else:
             why = 'error'
-    if why == 'no-developer-file':              # (status never needs it; only a back-fill does)
+    if why in ('no-developer-file', 'no-addresses'):   # (status never needs them; only a back-fill does)
         why = 'error'
     if why == 'unsupported' and firmware is None:
         firmware = {'artPacks': False, 'names': None, 'version': None}
@@ -973,8 +982,10 @@ def save_seen(seen, folder=None):
 def can_read(settings=None):
     """The Floor tools and the USB packages are here: status needs only these (the firmware's identify query, else one
     peek window; no developer file since hx-unbound-floor #47)."""
-    missing = readiness(settings)[1]
-    return not any('Floor tools' in m or 'USB packages' in m for m in missing)
+    if any('USB packages' in m for m in readiness(settings)[1]):
+        return False
+    root = tools_root(settings)                 # (tools too old to find the firmware's addresses still read)
+    return bool(root) and tools_contract(root) >= TOOLS_CONTRACT
 
 
 def status_command(record, settings=None):
@@ -1230,9 +1241,10 @@ def packs_state(library, memory, settings=None, art=None, launched_at=None):
     if sent:
         current = look_hash(store, sent)
         pending = told.get('look') != current
-        # (the Floor answered that this look's capture pictures are not on it: one send, said calmly, not tried again)
+        # (the Floor answered that this look's capture pictures are not on it: one send, said calmly, not tried again.
+        # Also when the rest of that look went on, which leaves nothing pending)
         said = told['missing']['slots'] if isinstance(told.get('missing'), dict) and told['missing'].get('hash') == current \
-            and pending else None
+            else None
     known = side['source'] in ('read', 'record')
     stale = side['source'] == 'record'
     floor_gear = (side['packs'] or {}).get('gear') if known else None
@@ -1358,14 +1370,14 @@ def packs_state(library, memory, settings=None, art=None, launched_at=None):
             'floor': dict({k: side[k] for k in ('source', 'read_at', 'fresh', 'why', 'names', 'store')}, sent_at=(sent or {}).get('written'),
                           from_floor=from_floor, sent_read_at=(sent or {}).get('read_at') if from_floor else None),
             'headline': headline, 'chip': chip, 'notes': notes, 'pending': pending, 'partial': partial,
-            'ready': ready, 'missing': missing, 'can_send': ready or missing == [LIVE_MISSING],
+            'ready': ready, 'missing': missing, 'can_send': ready,
             'captures_ready': not no_capture_art,
             # (a finished send the Floor shows only after a restart: a calm note until it restarts)
             'restart': restart_due(folder) and not partial,
             'sends': {'overlay': now['gear']['overlay'], 'scenes': now['scenes']['count'],
                       'captures': (now['captures'].get('set') or {}).get('count') or now['captures']['count'],
                       'minutes': send_minutes(send_bytes(store))},
-            'connection': {'tools': tools_current(settings),'live': bool(live_json(settings)), 'hx_edit': hx_edit_res() is not None,
+            'connection': {'tools': tools_current(settings), 'hx_edit': hx_edit_res() is not None,
                            'usb': not any('USB packages' in m for m in missing), 'can_read': can_read(settings),
                            'last': None if side['read_at'] is None else {'at': side['read_at'], 'why': side['why'],
                                                                          'via': (seen or {}).get('via'),
@@ -1385,7 +1397,7 @@ def start_window(kind, library, memory, relaunch, settings=None):
     ready, missing = readiness(settings)
     if kind == 'check' and not can_read(settings):
         raise SendError('Missing: ' + '; '.join(m for m in missing if 'Floor tools' in m or 'USB packages' in m) + '.')
-    if kind != 'check' and not ready and missing != [LIVE_MISSING]:    # (the window asks for that one)
+    if kind != 'check' and not ready:
         raise SendError('Missing: ' + '; '.join(missing) + '.')
     _, sent_path, _ = paths(getattr(library, 'folder', None))
     if kind == 'apply' and not sent_path.is_file():

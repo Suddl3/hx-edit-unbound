@@ -14,7 +14,7 @@ import sys
 import threading
 import time
 import tkinter as tk
-from tkinter import filedialog, ttk
+from tkinter import ttk
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import floor_send  # noqa: E402
@@ -124,10 +124,7 @@ class Window:
         threading.Thread(target=self.work, daemon=True).start()
 
     def work(self):
-        settings = floor_send._settings()
-        if not self.check and not floor_send.live_json(settings):     # (a reading needs no .live.json)
-            self.events.put({'event': 'need-live'})
-            return
+        settings = floor_send._settings()       # (no file to ask for: the Floor tools find the firmware's addresses)
         deadline = time.time() + WAIT_FOR_LINK
         while True:
             if self.check:                            # Art packs' Check the Floor again: a reading, kept for the tab
@@ -205,25 +202,8 @@ class Window:
                 eta = event.get('eta')
                 if event.get('phase') not in ('prepare', 'start', 'check'):
                     self.detail.config(text=f'{done / 1e6:.1f} of {total / 1e6:.1f} MB · {minutes(eta)}')
-        elif kind == 'need-live':
-            self.ask_live()
         elif kind == 'finished':
             self.finish(event['last'])
-
-    def ask_live(self):
-        self.line.config(text='Choose the .live.json file that came with your firmware')
-        self.detail.config(text='It is the small ".live.json" file the firmware builder gave you with your firmware '
-                                '(its "Developer file (.live.json)"), often in Downloads. It tells these tools where '
-                                'things are in your firmware.')
-        self.set_buttons(('Choose ...', self.choose_live), ('Close', self.close))
-
-    def choose_live(self):
-        path = filedialog.askopenfilename(title='The .live.json file that came with your firmware',
-                                          filetypes=[('.live.json file', '*.live.json'), ('JSON', '*.json')])
-        if path:
-            from nam_catalog import save_setting
-            save_setting('floorLiveJson', path)
-            self.start()
 
     def finish(self, last):
         self.running = False
@@ -242,14 +222,11 @@ class Window:
             self.set_buttons(('Open HX Edit Unbound', self.relaunch))
             self.root.after(2500, self.relaunch)
         elif kind == 'missing':
-            slots = last.get('slots') or []
-            self.title.config(text='Needs Update your Floor')
-            self.line.config(text=(('Slot ' if len(slots) == 1 else 'Slots ') + ', '.join(slots) +
-                                   (' shows a picture' if len(slots) == 1 else ' show pictures') if slots else
-                                   'This look uses a picture') + " your Floor doesn't hold yet.")
-            self.detail.config(text='Apply now links pictures the Floor already has. Update your Floor (in Art packs) puts '
-                                    'every capture picture there; ' +
-                                    ('the rest of the look is on your Floor now.' if last.get('rest') else 'nothing else changed.'))
+            self.bar['value'] = 1000 if last.get('rest') else 0
+            title, line, detail = missing_words(last.get('slots') or [], last.get('rest'))
+            self.title.config(text=title)
+            self.line.config(text=line)
+            self.detail.config(text=detail)
             self.set_buttons(('Open HX Edit Unbound', self.relaunch))
         elif kind == 'done':
             self.bar['value'] = 1000
@@ -302,6 +279,28 @@ class Window:
             self.root.destroy()
         else:
             self.root.after(800, self.close_when_stopped)
+
+
+def missing_words(slots, rest):
+    """(title, line, detail) when a look used capture pictures the Floor doesn't have: what happened, what the Floor
+    shows now, and the one thing to do. rest: the rest of the look went on (Floor tools of CONTRACT 2); else nothing
+    changed (older tools, or a scene the Floor doesn't have)."""
+    n = len(slots)
+    which = ('slot ' + slots[0] if n == 1 else 'slots ' + ', '.join(slots[:-1]) + ' and ' + slots[-1]) if n else ''
+    if rest:
+        title = ('Look applied, except one capture picture' if n == 1 else
+                 f'Look applied, except {n} capture pictures' if n else 'Look applied, except some pictures')
+        line = (f"Your Floor doesn't have the new picture for {which} yet, so it keeps the one it had." if n == 1 else
+                f"Your Floor doesn't have the new pictures for {which} yet, so they keep the ones they had." if n else
+                "Your Floor doesn't have some pictures this look uses yet, so those places keep what they showed.")
+        detail = 'Everything else in the look is on your Floor now. To add the missing pictures, use Update your Floor in Art packs.'
+    else:
+        title = 'Look not applied'
+        line = (f"Your Floor doesn't have the picture for {which} yet." if n == 1 else
+                f"Your Floor doesn't have the pictures for {which} yet." if n else
+                "Your Floor doesn't have every picture this look uses yet.")
+        detail = 'Nothing on your Floor changed. Use Update your Floor in Art packs, then apply the look again.'
+    return title, line, detail
 
 
 def main():
