@@ -7,7 +7,8 @@ itself) and pasting the new one. It opens an undo step around the two (+0xd4 ...
 or when the drop is a copy (effect 1) of a new item that has a source (its first argument not null): the case of a drag
 from HX Edit's own Favorites panel, whose one Undo puts everything back. Without the step the paste is a step of its
 own (flags | 0x80000000) and the move is lost to Undo. The editor's own drags (startChainDrag) reached it with no source
-and effect 2. The drop hook now hands HX Edit a source and a copy for those.
+and effect 2. The drop hook now hands HX Edit a source and a copy for those (for the inserts the editor does not do
+itself: test_insert_between).
 
 The hook's own onEnter runs here against a fake HX Edit that follows that rule (read from HX Edit.exe 3.82). No HX Edit,
 device or browser."""
@@ -31,6 +32,8 @@ const cell = (fields) => ({add: offset => ({readS32: () => fields[offset], readU
                                              readPointer: () => fields[offset]}), isNull: () => false});
 let sent = [], dropRefused = false, dropReplace = false, irReplace = null, dropMode = null, droppingDrag = null;
 const send = message => sent.push(message), undim = () => {}, namDropFull = () => null, pickerCaptureDrop = () => false;
+// (a case the editor's own insert leaves to HX Edit, test_insert_between: HX Edit's own insert, as here)
+const insertBetween = () => null, insertCapture = () => false;
 const cellAt = () => ({isNull: () => false, readU32: () => 0}), cellEmpty = () => 0, blockName = () => 'block1';
 const targetBinding = {setModel: () => { throw new Error('not a replace'); }, addModel: () => { throw new Error('not empty'); },
                        peekModel: () => null, setIndex: () => {}};

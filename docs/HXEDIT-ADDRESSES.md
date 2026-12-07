@@ -53,6 +53,7 @@ routine does: that comes from the code that uses it and the notes in `what`.
 | `0x240210` | HXPresetViewController::ctor | Presets list controller constructor. | setlists.js (hook/guard) | high | called directly; bytes `558bec6aff682e76` |
 | `0x244a60` | HXPresetViewController::onEvent | Presets list command handler (vtable slot 1). | setlists.js (hook/guard) | high | slot +0x4 of `HXPresetViewController`; bytes `558bec6aff68357a` |
 | `0x25f3d0` | favoriteDialogSetup | Sets up the "add favorite" dialog with a category for the new entry. | tone_view.js (hook/guard) | high | called directly; bytes `558bec56ff75088b` |
+| `0x263fa0` | SignalFlowModel::planMoves | Signal-flow drop: the blocks an insert moves (name, row, column), worked out on a copy of the path into a move list; called by the chain drop 0x4127b0. | tone_view.js (call/guard) | medium | called directly; bytes `558bec6aff683d94` |
 | `0x264e70` | SignalFlowModel::cellAt | Signal-flow model: the cell at (row, column). | tone_view.js (call/guard) | high | called directly; bytes `558bec568b750883` |
 | `0x265df0` | SignalFlowModel::openGap | Opens a gap at a drop position during a drag; replaced so REPLACE zones open none. | tone_view.js (replace/call/guard) | high | called directly; bytes `558bec53578bf98b` |
 | `0x265e50` | SignalFlowModel::cellEmpty | True when a cell holds no block. | tone_view.js (call/guard) | high | called directly; bytes `83390075128b410c` |
@@ -149,6 +150,8 @@ routine does: that comes from the code that uses it and the notes in `what`.
 | `0x40c6b0` | DropZones::push | Signal-flow view: add a drop zone. | tone_view.js (call/guard) | high | called directly; bytes `558bec568bf1578b` |
 | `0x40e730` | HXSignalFlowView::buildDropZones | Builds the drop zones for a drag over the chain. | tone_view.js (hook/guard) | high | called directly; bytes `558bec83ec605357` |
 | `0x40eff0` | HXSignalFlowView::itemAt | The chain item at (row, column). | tone_view.js (call/guard) | high | called directly; bytes `558bec8b417c3d05` |
+| `0x411ab0` | L6Array<MoveOperation>::~L6Array | Frees a move list and its names (the chain drop frees its own at 0x412d51). | tone_view.js (call/guard) | medium | called directly; bytes `558bec6aff6860bf` |
+| `0x411cb0` | L6Array<MoveOperation> table entry | First entry of the move list's table (checked before a list is built). | tone_view.js (ref) | medium | in a table; bytes `558bec568bf1e8f5` |
 | `0x412560` | HXSignalFlowViewController::onEvent | Signal-flow controller event handler (vtable slot 1). | tone_view.js (hook/guard) | high | slot +0x4 of `HXSignalFlowViewController`; bytes `558bec6aff687ca7` |
 | `0x413a90` | HXSignalFlowViewController::dragLeave | Signal-flow controller drag leave (vtable slot 3). | tone_view.js (hook/guard) | high | slot +0xc of `HXSignalFlowViewController`; bytes `558bec6aff68b5a7` |
 | `0x413d70` | HXSignalFlowViewController::dragOver | Signal-flow controller drag over (vtable slot 2). | tone_view.js (hook/guard) | high | slot +0x8 of `HXSignalFlowViewController`; bytes `558bec6aff6855a8` |
@@ -180,6 +183,7 @@ routine does: that comes from the code that uses it and the notes in `what`.
 | `0x5b4200` | menuFindCommand | Searches a native menu for a command id (menu, id). | menu_row.js (hook/guard) | high | called directly; bytes `558bec83ec305356` |
 | `0x5b4740` | menuCommandHandler | The window's command handler (comment only). | menu_row.js (comment) | medium | called directly; bytes `558bec518b4510b9` |
 | `0x60ccc0` | showWindowHelper | Framework helper (hwnd, show, activate) that shows a window. | window_keep.js (hook/guard) | high | called directly; bytes `558bec568b750885` |
+| `0x61bcce` | operator new | HX Edit's allocator (the move list's items, as the chain drop allocates them at 0x412772). | tone_view.js (call/guard) | high | called directly; in a table; bytes `8bff558bec5de997` |
 
 ## Return addresses (how a hook tells one caller from another)
 
@@ -215,6 +219,7 @@ routine does: that comes from the code that uses it and the notes in `what`.
 | `0x91ebb4` | HXLibrarianListBox::vtable | Class table of the Librarian lists (presets, IRs, NAM). | nam_view.js (comment), tone_view.js (ref) | high | class name `HXLibrarianListBox` |
 | `0x91fcd0` | HXModelBrowserListBox::vtable | Class table of the block picker lists. | tone_view.js (class-check/ref) | high | class name `HXModelBrowserListBox` |
 | `0x924324` | HXSFVItem::vtable | Class table of a chain block widget. | tone_view.js (hook) | high | class name `HXSFVItem` |
+| `0x926bd8` | L6Array<HXSignalFlowData::MoveOperation> table | The move list's table, written into a list built for 0x263fa0. | tone_view.js (ref) | high | class name `?$L6Array@UMoveOperation@HXSignalFlowData@@@@` |
 | `0x92dc4c` | L6Mutex::vtable | Class table of a mutex. | nam_view.js (class-check) | high | class name `L6Mutex` |
 | `0x962930` | HelixEditBufferContext::vtable | Class table of the device object the DSP meter reads. | dsp_meter.js (ref) | high | class name `HelixEditBufferContext` |
 | `0x963dfc` | HelixEditorLibrarian::vtable | Class table of the editor (read / write / add / move / undo). | focus_view.js (ref), nam_view.js (ref), target_binding.js (class-check), tone_view.js (ref) | high | class name `HelixEditorLibrarian` |

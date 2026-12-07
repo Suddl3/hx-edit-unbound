@@ -15,7 +15,8 @@ class DropTests(unittest.TestCase):
 
     def test_an_empty_place_gets_the_block_with_its_capture_at_once(self):
         body = self.drop()
-        self.assertIn("made = targetBinding.addCapture(editor, dsp, row, col, 'HD2_AmpNAMLite', slot);", body)
+        self.assertIn("made = targetBinding.addCapture(editor, dsp, row, col, PICKER_CAPTURE_ENGINE, slot);", body)
+        self.assertIn("const PICKER_CAPTURE_ENGINE = 'HD2_AmpNAMLite';", TONE)
         self.assertNotIn("targetBinding.addModel(editor, dsp, row, col, 'HD2_AmpNAMLite');", body)
         # (found at once: the follow-up only selects and locks it; not found: the follow-up sets the slot, as before)
         self.assertIn('if (target && !made) targetBinding.setIndex(editor, dsp, target, slot);', body)
