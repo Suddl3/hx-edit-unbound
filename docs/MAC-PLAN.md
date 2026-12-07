@@ -830,7 +830,7 @@ on macOS. Labels as in 5f-2: *disassembly* (otool of HX Edit 3.82, `92d22d28…`
   TONE3000 import replay pass unchanged.
 - Checked: suite 1,305 passed, 49 skipped; the Mac build passes. HX Edit not launched for this slice.
 
-### Floor check, slice 7a (prepared, not run)
+### Floor check, slice 7a (run 2026-12-07, results below the list)
 
 On the owner's Helix Floor with the **third-party NAM Lite build from 3.80.0** (not stock 3.80); build from the 7a
 commit, launched with `src/build/mac-trace/launch-traced.sh LOGFILE` (`HX_UNBOUND_MAC_TRACE=1`). No second Frida client
@@ -846,6 +846,47 @@ hooks anything the view hooks (reading memory is fine). Change no preset content
    preset doesn't use slot 11), or note the alert's exact reason in brackets (expected: the strict read's, not
    `no-header`). Only slot 11's copy, never a capture from the scan.
 5. Afterwards: close HX Edit; keep the log.
+
+**Floor test, slice 7a, 2026-12-07** (Helix Floor on the owner's **third-party NAM Lite build from 3.80.0**, not stock
+3.80; macOS 27.0.1; HX Edit 3.82 arm64; build from cc38acc launched with `launch-traced.sh`, `HX_UNBOUND_MAC_TRACE=1`;
+the UI driven by Claude through computer use; two read-only second Frida clients, no hooks, no locks, no calls into
+HX Edit). A first launch had no Floor on USB (logged "Floor not on USB at launch"); it was closed and relaunched with
+the Floor connected. Labels as in 5f-2: *memory read*, *disassembly*, *code*.
+
+| Test | Steps | Result |
+|---|---|---|
+| 1. Start-up | Launch traced (01A "AC30 WT IR", setlist "Worship - Guitar") | **Pass**: "released by the hooks after 741 ms", `startupHold` `released`, no hook error; `presetUsage` setlist 2, preset 0, slots [30, 31], 8.8 s after the release; no `no-header` |
+| 2a. From HX Edit's list | Double-click 01C, then 01B | **Pass**: `presetUsage` 2 / 2 slots [] and 2 / 1 slots [3], each 1.5–2 s after the load |
+| 2b. From the Floor | Owner's footswitches: 01A, then 01D | **Pass**: back on 01A no new record (its entry was unchanged, and the view sends only a changed one); 01D gave `presetUsage` 2 / 3 slots [] |
+| 3. The name | Read at each load with a second client, where `presetHeader` reads it | **Pass**: group 2's `"name"` was "AC30 WT IR", "New Preset", "Manual Preset", "AC30 WT IR", "New Preset", each matching HX Edit's name box |
+| 4. Clear's reason | NAM tab → row 11 (the 5f-2 copy) → Clear → Yes | **Refused**: "Could not check which IR slots the current preset uses (unsupported-global-node)… Nothing was deleted." Not `no-header`. The copy stays in slot 11 |
+| End | Quit HX Edit | Closed; no error in the log |
+
+- **The header is read where HX Edit keeps it** (*memory read*): the position at context +0x7c8 / +0x7cc matched every
+  load (setlist 2 is "Worship - Guitar", preset 0 = 01A), and the `presetName` hypothesis holds: group 2 holds
+  `"name"`. On the loaded presets group 2 also had `build_sha`; HX Edit's empty buffer before the Floor connected had
+  `application`, `appversion`, `build_sha`, `modifieddate` and `"name"` = "New Preset" (position -1 / -1, no header).
+- **The checklist expected the name in the log; it never is** (*code*): `start-hx-edit-nam-macos.py` `view_message`
+  drops `name` (and `text`, `path`, `file`, `files`) from every traced record, so `trace.log` holds no preset names.
+  The name was checked with the second client instead.
+- **Presets load with a double-click** in HX Edit's list here; a single click on an already selected row opens its
+  rename field. One did; it was closed with Return, name unchanged ("Manual Preset"), Undo still greyed.
+- **Why Clear is refused** (*memory read*: the strict reader of `nam_view.js`, lines 16–160 unchanged, replayed by a
+  second client on 01A without locks): the variant read passes; `presetIrSlots` refuses at the global nodes. 01A has
+  `irUuidTable` (128 keys) and `controller`, neither in the reader's metadata list, and `footswitch` with nested
+  values (`dsp0`, `dsp1`) where scalars are allowed. Any one of them gives `unsupported-global-node`. The 5f-2
+  log's "unsupported-global-mode" was this reason misread; no such reason exists in the code. The NAM tab's Clear
+  (`clearIrSlots`) uses the strict reader; the Workbench's `clearSlotsChecked` already uses the lenient one.
+- **Also seen** (*memory read*, HX Edit's empty buffer before the Floor connected): the strict read refuses there
+  earlier, `unsupported-variant-7`. HX Edit for Mac stores `@guitarpad` as tag 7 and the snapshots' `@ledcolor`,
+  `@pedalstate`, `@tempo`, `variax`'s tunings and split/join `@position` as tag 6, tags the shared reader does not
+  read (it knows 4, 5, 8–13). On 01A from the Floor every value read, so this only touches the empty buffer.
+- One stray click: the click that closed the alert also reached the Amp's Bass slider (3.1 → 2.7); undone with HX
+  Edit's Undo ("Undo Set Parameter"), Bass back at 3.1, the Edit menu then "Nothing to Undo". Nothing was saved.
+- 7a is settled. Clear's refusal is its own slice (the strict preset reader's global nodes, shared with Windows):
+  decide whether `irUuidTable`, `controller` and a nested `footswitch` are read (an IR's UUID table may hold slot
+  references) or the NAM tab's Clear moves to the lenient reader as the Workbench's did. Left open: 6b, 6d, 7b. The
+  Floor still has the 5f-2 captures in slots 10 and 11.
 
 ### 2. TONE3000 to today's level (2–4 days, 1 session)
 - Port `tone_view.js` (5,400 lines on Windows, 356 on Mac): the tray, previews on any NAM block, borrowing User IR 128
