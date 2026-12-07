@@ -393,8 +393,8 @@ The Floor stays on the bridge-port firmware (status `1` at `0x28078498`).
    - `HXU_PROXY_LOG_FRAMES=1`
 
    Use HX Edit as usual, but save nothing: connect, change presets from HX Edit and from the Floor, turn a knob on the Floor, open a block, and look at an IR slot.
-   - **Pass:** it behaves as without the proxy, and the log shows the proxy loaded, the Floor recognised, and HX Edit's three streams.
-2. **Bridge on, HX Edit idle.** Close HX Edit, then launch it again with the same settings minus `HXU_BRIDGE_OFF`. Once HX Edit is connected, run:
+   - **Pass:** it behaves as without the proxy, and the log has the proxy's `loaded` line. With the bridge off, the proxy only forwards and logs nothing more: this step checks that the DLL loads and forwards inside HX Edit.
+2. **Bridge on, HX Edit idle.** Close HX Edit, then launch it again with the same settings minus `HXU_BRIDGE_OFF`. This is the first run of the read emulation inside HX Edit. Use HX Edit for two minutes as in step 1, and check that the log shows the Floor (`device 0e41:4248`), `bridge started` and HX Edit's three SYNs. Then run:
 
    ```powershell
    & "E:\Dev\HelixNam\HX Edit Unbound\.venv\Scripts\python.exe" src\link_bridge\step1_four_streams.py --pipe --bridge-port 0x03F1 --floor-tools E:\Dev\HelixNam\hx-unbound-floor

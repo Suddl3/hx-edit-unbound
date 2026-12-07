@@ -246,3 +246,27 @@ def test_a_killed_client_gets_its_stream_closed_and_a_rerun_works(setup):
     assert code == 0, result
     check_hx_edit_untouched(setup, hx_in)
     assert len(fins(setup.floor.bridge_out(), BRIDGE)) == 2
+
+
+def test_ctrl_c_still_closes_the_stream_through_the_pipe(setup, tmp_path, capsys):
+    """Live step 4: Ctrl+C during a run. The run stops as "interrupted" and sends its own FIN through the pipe."""
+    import _thread
+    timer = threading.Timer(1.5, _thread.interrupt_main)
+    timer.start()
+    try:
+        code = step1.main(['--pipe', '--bridge-port', '0x%04X' % BRIDGE_PORT, '--floor-tools', str(AUTO.parents[2]),
+                           '--pipe-name', setup.pipe, '--interval', '0.05', '--seconds', '30',
+                           '--log', str(tmp_path / 'step1-ctrl-c.log')])
+    finally:
+        timer.cancel()
+    printed = capsys.readouterr().out
+    assert code == 1 and 'STOP: interrupted' in printed
+    assert '-- FIN bridge (host 0x10f0)' in printed
+    end = time.monotonic() + 5
+    while not fins(setup.floor.bridge_out(), BRIDGE):
+        assert time.monotonic() < end, 'no FIN reached the Floor'
+        time.sleep(0.05)
+    code, hx_in, result, log = setup.finish()
+    assert code == 0, result
+    assert len(fins(setup.floor.bridge_out(), BRIDGE)) == 1
+    check_hx_edit_untouched(setup, hx_in)
