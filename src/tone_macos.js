@@ -31,6 +31,13 @@ function toneNamFromView(view) {
     libraryDockPanel: () => view.libraryDockPanel(),
     browserSession: value => view.setBrowserSessionActive?.(value),
     libraryBrowsing: value => view.setLibraryBrowsing?.(value),
+    // Load / Use from the library page (slice 6-4), as tone_view.js installPermanent asks the view.
+    verifiedCaptureSlot: (identity, ask) => view.verifiedCaptureSlot(identity, undefined, undefined, ask),
+    shownCaptureSlots: identity => view.shownCaptureSlots(identity),
+    setSlot: slot => view.setSlot(slot),
+    inventoryBusy: () => view.inventoryBusy(),
+    setWorkflowBusy: value => view.setWorkflowBusy(value),
+    profileLabel: slot => view.profileLabel(slot),
   };
 }
 
@@ -48,10 +55,56 @@ function toneLibraryOpen(active, window, layout, session) {
   return {type: 'toneStart', session, window, bounds: layout, navigation: true, library: true};
 }
 
-// A library session has no block bound on the Mac yet (tone_view.js's target binding is Windows-only): the page keeps
-// Preview, Load and Use off (can_audition, can_install), and anything but close is refused here as well. '' = allowed.
+// What a library session runs (slice 6-4): Preview (audition, end), Load on Floor and Use on Floor on the bound block,
+// and close. '' = allowed. Saving a TONE3000 audition, Remove from Floor and the Plays on row stay Windows-only.
+const TONE_LIBRARY_ACTIONS = ['close', 'end', 'bind', 'audition', 'load', 'use'];
 function toneLibraryCommand(action) {
-  return action === 'close' ? '' : 'Not on this Mac yet: the library page shows the captures but cannot put one on the Floor.';
+  return TONE_LIBRARY_ACTIONS.includes(action) ? '' : 'Not on this Mac yet: the library page cannot do that here.';
+}
+
+// The library session's block (slice 6-4), as tone_view.js autoBindSelected binds the selected NAM block on Windows.
+// seen: the NAM block selected in HX Edit ({position, block, slot}) or null. A new block, or the same place after a
+// preset change (valid false), is a new target: a new version, so a command meant for the old one is refused. Nothing
+// changes while a preview plays or a command runs. True when the binding changed.
+function toneLibraryBind(state, seen) {
+  if (state.busy || state.trial) return false;
+  if (!seen) {
+    if (!state.bound) return false;
+    Object.assign(state, {bound: false, valid: false, key: '', version: state.version + 1});
+    return true;
+  }
+  const key = seen.position + '|' + seen.block;
+  if (state.bound && state.valid && key === state.key) return false;
+  Object.assign(state, {bound: true, valid: true, key, position: seen.position, block: seen.block,
+    version: state.version + 1});
+  return true;
+}
+
+function toneLibraryLabel(block, name, slot) {
+  return `${block} · ${name || 'NAM'} · User IR ${slot}`;
+}
+
+// What TonePreview is told (tone_view.js publishTarget's toneTarget): bound turns the page's Preview, Load and Use on.
+function toneLibraryTarget(state) {
+  const bound = !!state.bound, preview = !!state.trial;
+  return {type: 'toneTarget', session: state.id, version: state.version, bound,
+    label: bound ? state.label || '' : '', selected: bound ? state.label || '' : '', canBind: bound,
+    choices: [], target: null, ask: false, none: false, held: false, blockModel: null, blockSlot: null,
+    preview, quarantined: false, ends: state.ends || 0,
+    text: !bound ? 'Select a NAM block in HX Edit to preview or load a capture.' :
+      preview ? 'Auditioning in User IR 128 on the selected NAM block.' : 'Ready on the selected NAM block.'};
+}
+
+// A library command checked against the bound block before anything runs: '' = go on.
+function toneLibraryRequest(request, state) {
+  if (!['audition', 'load', 'use'].includes(request.action)) return '';
+  if (!state.bound) return 'Select a NAM block in HX Edit, then try again.';
+  if (request.targetVersion !== state.version) return 'The selected NAM block changed. Select the capture again for the current block.';
+  if (request.pedal === true || request.version !== undefined || request.model !== undefined) {
+    return 'Versions do not play from this Mac yet: use the original capture.';
+  }
+  if (request.action === 'audition') return typeof request.file === 'string' && request.file ? '' : 'No capture file to preview.';
+  return typeof request.identity === 'string' && /^[a-f0-9]{64}$/.test(request.identity) ? '' : 'Invalid library capture identity.';
 }
 
 // HX Edit 3.82 arm64. All editor calls and WebKit work run on the AppKit thread.
@@ -109,6 +162,9 @@ function installToneMac(nam) {
 
   let active = null;
   let nextSession = 0;
+  // The model controller of the block selected in HX Edit (setupModelList runs for each selected block): what a library
+  // session binds (slice 6-4). NULL once its view goes.
+  let selectedController = NULL;
   const samePosition = state => state.valid && positionOf(state.controller) === state.position;
   const sameTarget = state => samePosition(state) && blockOf(state.controller) === state.block;
 
@@ -153,7 +209,7 @@ function installToneMac(nam) {
 
   Interceptor.attach(at('__ZN27HXModelSelectViewController14setupModelListEPKN14HXModelCatalog11CategoryObjEiPKNS0_8ModelObjEb'), { // HXModelSelectViewController::setupModelList
     onEnter(args) { this.controller = args[0]; },
-    onLeave() { ensureEntry(this.controller); },
+    onLeave() { selectedController = this.controller; ensureEntry(this.controller); },
   });
 
   Interceptor.replace(at('__ZN27HXModelSelectViewController14OnWidgetNotifyEjP8XGWidgetPvS2_'), new NativeCallback(function (controller, event, sender, data, flags) {
@@ -187,6 +243,7 @@ function installToneMac(nam) {
 
   Interceptor.attach(at('__ZN27HXModelSelectViewController17onViewWillDestroyEv'), { // HXModelSelectViewController::onViewWillDestroy
     onEnter(args) {
+      if (args[0].equals(selectedController)) selectedController = NULL;
       if (active && args[0].equals(active.controller)) {
         active.valid = false;
         active.panel = NULL;
@@ -215,7 +272,40 @@ function installToneMac(nam) {
           state.layout = value;
           send({type: 'toneBounds', session: state.id, bounds: layout});
         }
+        if (state.library) bindLibrary(state);
       });
+    }
+  }
+
+  // --- The library session's block (slice 6-4): the NAM block selected in HX Edit, on HX Edit's thread ---
+  const librarianTable = at('__ZTV20HelixEditorLibrarian+0x10');
+  function readSelected() {
+    const controller = selectedController;
+    if (controller.isNull()) return null;
+    const editor = editorOf(controller);
+    if (editor.isNull() || !editor.readPointer().equals(librarianTable)) return null;
+    const slot = nam.modelSlot();          // (a slot only while a NAM block's Model is shown)
+    if (!Number.isInteger(slot) || slot < 1 || slot > 128) return null;
+    return {controller, editor, position: positionOf(controller), block: blockOf(controller), slot};
+  }
+  function bindLibrary(state) {
+    let seen = null;
+    try { seen = readSelected(); } catch (_) { seen = null; }
+    if (toneLibraryBind(state, seen)) {
+      state.controller = seen ? seen.controller : NULL;
+      state.editor = seen ? seen.editor : NULL;
+      state.model = NULL;                  // (only NAM blocks are bound: apply never inserts one)
+    }
+    if (seen && state.bound && !state.busy && !state.trial && sameTarget(state)) {
+      state.index = undoIndex(state.editor);   // (the player's own edits since: the next command starts from here)
+      let name = '';
+      try { name = nam.profileLabel(seen.slot) || ''; } catch (_) { name = ''; }
+      state.label = toneLibraryLabel(state.block, name, seen.slot);
+    }
+    const message = toneLibraryTarget(state), text = JSON.stringify(message);
+    if (text !== state.published) {
+      state.published = text;
+      send(message);
     }
   }
 
@@ -349,7 +439,7 @@ function installToneMac(nam) {
     const message = toneLibraryOpen(active, windowNumber().toNumber(), layout, nextSession + 1);
     if (message.type === 'toneStart') {
       active = {id: ++nextSession, library: true, controller: NULL, editor: NULL, panel,
-        layout: JSON.stringify(layout), valid: false};
+        layout: JSON.stringify(layout), valid: false, bound: false, version: 0, ends: 0, published: ''};
       nam.browserSession(true);
     }
     send(message);
@@ -357,14 +447,80 @@ function installToneMac(nam) {
   }
   nam.setLibraryOpener(openLibrary);
 
+  async function place(state, slot) {
+    // A slot already on the Floor goes on the bound block (Use, or Load of a capture already there).
+    const expected = await main(() => {
+      requireTarget(state);
+      const expected = state.index + Number(nam.modelSlot() !== slot);
+      if (!nam.setSlot(slot)) throw new Error('Could not select the capture on this NAM block.');
+      return expected;
+    });
+    const confirmed = await until(() => {
+      if (!sameTarget(state) || nam.modelSlot() !== slot || undoIndex(state.editor) < expected) return false;
+      state.index = undoIndex(state.editor);
+      return true;
+    }, 3500);
+    if (!confirmed) throw new Error(`Could not confirm User IR ${slot} on the selected NAM block.`);
+  }
+
+  async function install(state, request) {
+    // Load on Floor / Use on Floor of a library capture (tone_view.js installPermanent): its slot read back on this
+    // connection, waiting up to 10 s for one only remembered; Load then puts it in a free slot 1–127 (never 128). Every
+    // refusal comes before the block changes.
+    if (state.trial) throw new Error('End the current preview before loading a library capture.');
+    const identity = request.identity;
+    let slot = await main(() => { requireTarget(state); return nam.verifiedCaptureSlot(identity, true); });
+    if (!slot && (await main(() => nam.shownCaptureSlots(identity))).length) {
+      // (asked once, above: each request restarts the slot check's settling)
+      slot = await until(() => { requireTarget(state); return nam.verifiedCaptureSlot(identity, false); }, 10000);
+    }
+    if (slot) {
+      await place(state, slot);
+      return {usedSlot: slot};
+    }
+    if (request.action === 'use') {
+      throw new Error('The capture’s slot could not be read back from the Floor. Nothing was changed; try again in a moment, or use Load on Floor.');
+    }
+    if (typeof request.file !== 'string' || !request.file) throw new Error('No capture file to load.');
+    // The upload waits for the slot check to finish and holds it off meanwhile (tone_view.js run: setWorkflowBusy).
+    const settled = await until(() => {
+      if (nam.inventoryBusy()) return false;
+      nam.setWorkflowBusy(true);
+      return true;
+    }, 12000);
+    if (!settled) throw new Error('The Floor’s slots are still being read. Try again in a moment; nothing was changed.');
+    try {
+      const free = await main(() => nam.freeSlots().find(value => value >= 1 && value <= 127));
+      if (!free) throw new Error('No empty User IR slot 1–127 is available. Slot 128 is kept for previews. Nothing was changed.');
+      const saved = await upload(state, request.file, free, false);
+      await main(() => {
+        if (!nam.registerProfile(saved)) throw new Error(`The capture is in User IR ${free}; HX Edit did not confirm it.`);
+      });
+      await apply(state, saved, false);
+      return {loadedSlot: free};
+    } finally {
+      await main(() => nam.setWorkflowBusy(false));
+    }
+  }
+
   async function operate(state, request) {
     let result = {};
     try {
-      const refused = state.library ? toneLibraryCommand(request.action) : '';
+      const refused = state.library ? toneLibraryCommand(request.action) || toneLibraryRequest(request, state) : '';
       if (refused) {
         throw new Error(refused);
       } else if (request.action === 'close') {
         await restore(state);
+      } else if (request.action === 'end') {
+        await restore(state);
+        result.ended = true;
+        state.ends = (state.ends || 0) + 1;
+      } else if (request.action === 'bind') {
+        if (!state.bound) throw new Error('Select a NAM block in HX Edit.');
+        result.target = true;
+        result.version = state.version;
+      } else if (request.action === 'load' || request.action === 'use') {
+        Object.assign(result, await install(state, request));
       } else if (request.action === 'audition') {
         await restore(state);
         if (!state.scratch && !await main(() => nam.auditionSlotEmpty())) {

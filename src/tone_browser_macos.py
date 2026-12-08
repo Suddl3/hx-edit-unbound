@@ -24,7 +24,8 @@ class MacToneBrowser(ToneBrowser):
         if self.is_set():
             return False
         try:
-            self.script.post({'type': 'toneBrowser', 'payload': dict(type=kind, session=self.session, **data)})
+            # (the data's own type and session give way: a toneTarget is handed on with its session, slice 6-4)
+            self.script.post({'type': 'toneBrowser', 'payload': {**data, 'type': kind, 'session': self.session}})
             return True
         except Exception:
             self.closed.set()

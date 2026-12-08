@@ -186,7 +186,7 @@ static BOOL IsToneURL(NSURL *url) {
         ([url.host isEqual:@"www.tone3000.com"] || [url.host isEqual:@"tone3000.com"]);
 }
 
-@interface HXTonePane : HXPane <WKNavigationDelegate, WKScriptMessageHandler>
+@interface HXTonePane : HXPane <WKNavigationDelegate, WKScriptMessageHandler, WKUIDelegate>
 @property WKWebView *catalog;
 @property WKWebView *card;
 @property NSURL *callback;
@@ -227,8 +227,27 @@ static NSString *const CardBridge =
         injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES]];
     self.card = [[WKWebView alloc] initWithFrame:NSZeroRect configuration:card];
     self.card.navigationDelegate = self;
+    self.card.UIDelegate = self;          // (the library page's Import: its file input's panel, below)
     [self.view addSubview:self.card];
     return YES;
+}
+
+// The library page's Import (slice 6-4's Floor check): an <input type=file> opens nothing in a WKWebView unless its UI
+// delegate runs a panel. NSOpenPanel, as a sheet on HX Edit's window; files or a folder as the input asks.
+- (void)webView:(WKWebView *)webView runOpenPanelWithParameters:(WKOpenPanelParameters *)parameters
+    initiatedByFrame:(WKFrameInfo *)frame completionHandler:(void (^)(NSArray<NSURL *> *))completionHandler {
+    if (webView != self.card) { completionHandler(nil); return; }
+    NSOpenPanel *panel = [NSOpenPanel openPanel];
+    panel.canChooseFiles = !parameters.allowsDirectories;
+    panel.canChooseDirectories = parameters.allowsDirectories;
+    panel.allowsMultipleSelection = parameters.allowsMultipleSelection;
+    void (^done)(NSModalResponse) = ^(NSModalResponse result) {
+        if (result == NSModalResponseOK) completionHandler(panel.URLs);
+        else completionHandler(nil);
+    };
+    NSWindow *window = self.view.window;
+    if (window) [panel beginSheetModalForWindow:window completionHandler:done];
+    else done([panel runModal]);
 }
 
 - (void)stop {

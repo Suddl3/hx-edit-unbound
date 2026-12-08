@@ -1142,6 +1142,90 @@ client).
 - Left on the Floor: the 5f-2 capture in slot 10; slot 11 empty. Left open: the alert with a real sentence (needs a
   library entry with a version, made on Windows or after phase 4); a bound target on the Mac (Preview / Load / Use).
 
+**Slice 6-4, scope (2026-12-08, from the code before coding).** A bound target on the Mac: Preview, Load on Floor and Use
+on Floor from the library page (ALL CAPTURES) on the NAM block selected in HX Edit.
+- **How Windows does it** (*code*, `tone_view.js`): a navigation session binds the NAM block selected in HX Edit
+  (`selectedTarget` / `autoBindSelected` on every model-controller notification) and tells TonePreview with
+  `toneTarget` {`session`, `version`, `bound`, `label`, `text`, `preview`, `quarantined`, …}. TonePreview turns the
+  page's Preview (`can_audition`) and Load / Use (`can_install`) on while `bound`, and sends `targetVersion` with each
+  command. `installPermanent`: Use = a slot read back holding the capture (`verifiedCaptureSlot`, waiting up to 10 s
+  for a remembered slot's read back), else refused; Load = that slot, or a free slot 1–127 (never 128), uploaded
+  (`importPreview`), registered, then set on the block; replies `usedSlot` / `loadedSlot`. Preview = `audition` into
+  128, undone by `end` / `close`.
+- **What the Mac has** (*code*, `tone_macos.js`): a library session with no block (`controller` NULL); every command
+  but close refused (`toneLibraryCommand`). The TONE3000 pane's session already binds a block (the model controller
+  the TONE3000 row was picked in) and has the whole audition path (`upload`, `apply`, `restore` by HX Edit's Undo),
+  Floor-checked in slice 5. The launcher does not pass `toneTarget` to TonePreview.
+- **6-4 does** (Mac-only: `tone_macos.js`, the launcher):
+  - The library session binds the selected NAM block: the model controller from `setupModelList` (already hooked),
+    when `modelSlot()` reads a slot (a NAM block is selected). Checked on the existing 125 ms layout poll, on HX Edit's
+    thread; another block gives a new `version`. No rebinding while a preview plays. `toneTarget` is sent when what it
+    says changes, as Windows sends it.
+  - `load` / `use`: the original capture only. A version, or a request for another block model, is refused (the Mac
+    makes no versions until phase 4 and has no model switch). Use: `verifiedCaptureSlot`, with the 10 s wait for a
+    remembered slot; Load: that slot, else the first free slot 1–127, through `upload` and `apply` (the Mac's confirmed
+    import and slot change); replies `usedSlot` / `loadedSlot`.
+  - `audition` / `end`: the TONE3000 pane's audition path on the bound block; `end` undoes it (`restore`) and replies
+    `ended`. `floorRemove` and `save` stay refused on a library session.
+  - Launcher: `toneTarget` goes to TonePreview.
+- **Floor check** (needs the owner's agreement: it adds a capture to this Mac's library and edits a preset): ALL
+  CAPTURES with a NAM block selected → the page is bound, Preview / Load / Use on; Preview plays in 128, Stop undoes
+  it; Load on Floor puts it in free slot 11 and on the block; Use on Floor on another NAM block; then Undo the preset's
+  edits and clear slot 11 (or keep it, as the owner says).
+
+**Slice 6-4, 2026-12-08: done, Floor-checked.** Preview, Load on Floor and Use on Floor from the library page on the
+selected NAM block.
+- `tone_macos.js`: `selectedController` (kept from `setupModelList`, dropped at `onViewWillDestroy`); `bindLibrary` on
+  the layout poll (`toneLibraryBind`, `toneLibraryLabel`, `toneLibraryTarget`); `toneLibraryCommand` lets close, end,
+  bind, audition, load and use run; `toneLibraryRequest` checks the bound block, its version and the original
+  capture; `install` (Use: the read-back slot with the 10 s wait; Load: that slot, else the first free 1–127, behind
+  `setWorkflowBusy`) and `place`; `end` undoes a preview (`restore`), replies `ended`. The bridge forwards
+  `verifiedCaptureSlot`, `shownCaptureSlots`, `setSlot`, `inventoryBusy`, `setWorkflowBusy`, `profileLabel`.
+- Launcher: `toneTarget` goes to TonePreview.
+- **Found at the Floor check, fixed (both Mac-only):**
+  - *Experiment / code:* TonePreview closed the library session as soon as the first `toneTarget` arrived. It hands the
+    pane the payload with its own `session` (`browser.send('target', **payload)`), and `MacToneBrowser.send` built
+    `dict(type=kind, session=…, **data)`: the duplicate keyword raised, the bare `except` marked the browser closed,
+    the run loop ended and sent `close`. Seen as a blank first page and page clicks reaching nothing (temporary
+    traces, removed). Fix: `{**data, 'type': kind, 'session': self.session}`.
+  - *Experiment / code:* the page's Import (an `<input type=file>`) opened nothing: a WKWebView shows no file panel
+    without a UI delegate. `pane_host_macos.m`: the card's `UIDelegate` runs `NSOpenPanel` (files or a folder, as the
+    input asks; the catalog gets none). Not seen in 6-2 (Import was not tried there).
+- Guards: `tests/test_mac_bound_target.py` (binding and versions, the target message, commands and request checks,
+  the bridge, the wiring, the launcher route, the open panel, `MacToneBrowser.send` with a target's session);
+  `test_mac_library_page.py` follows the new command rule. No file Windows runs changed (`tone_preview.py` held only
+  temporary traces, removed). Suite 1,449 passed, 53 skipped, 1 failed (the known `test_workbench_floor_send`, no Tk).
+
+**Floor test, slice 6-4, 2026-12-08** (Helix Floor on the owner's **third-party NAM Lite build from 3.80.0**, not stock
+3.80; macOS 27.0.1; HX Edit 3.82 arm64; builds from this slice's working tree (with temporary traces while
+diagnosing; the committed tree has none), launched with `launch-traced.sh`; Claude drove the UI with full-screen
+computer use; no second client. The owner agreed to adding a capture to this Mac's library and editing a preset).
+
+| Test | Steps | Result |
+|---|---|---|
+| Start-up | Launch traced, Floor on USB | **Pass**: `complete`, checked 12, `verified` 10 |
+| Open (first builds) | 01B, its NAM A2 Lite block selected (slot 3; 01A has no NAM block); NAM tab → ALL CAPTURES | **Fail**: blank page, session closed at once (above); Import opened no panel. Both fixed, rebuilt |
+| Open | ALL CAPTURES | **Pass**: page drawn, `toneTarget` bound (version 1), "Ready on the selected NAM block." |
+| Import | Import → NAM files… → `AmpgSVTClassic_SweetSpot_FullRig.nam` (the owner's file) | **Pass**: "Added 1 capture to your NAM library on this PC. Nothing was put on the Floor."; one row |
+| Preview | Select the row → Preview | **Pass**: `audition`, the gate accepted the file, the page says "Previewing. Nothing is saved yet." Preview again plays it again |
+| End by close | The page's X | **Pass**: `close` undid it: Model back on 3, Undo greyed, nothing left in 128 |
+| Load on Floor | ALL CAPTURES → row → Load on Floor | **Pass**: "Loaded into User IR 11; verifying capture content. Preset remains unsaved."; the NAM list's row 11; the slot check `verified` 11 |
+| Use on Floor | Edit → Undo (Model back on 3) → Use on Floor | **Pass**: `use`, no upload: "Using the verified capture in User IR 11. Preset remains unsaved."; the block on 11 |
+| Clean-up | X; Edit → Undo; select the reverb; NAM row 11 → Clear → Return | **Pass**: slot 11 cleared, `verified` 10; Undo greyed, the block back on slot 3 |
+| End | Quit HX Edit | Closed; no traceback; nothing saved on the Floor |
+
+- **Experiment:** clicking a NAM-list row while a NAM block is selected puts that capture on the block (an edit). The
+  first Clear of row 11 did so; the slot protection then refused the Clear ("User IR 11 is used by the current
+  preset… Nothing was deleted."); the edit was undone with HX Edit's Undo, and row 11 cleared with the reverb
+  selected. HX Edit's clear prompt takes no Escape or Cmd-period; Return (Yes) was safe because the protection asks
+  again.
+- **Experiment:** the library page has no Stop of its own (on Windows a preview ends from the tray, the Workbench or a
+  block change); on the Mac it ends when the page closes.
+- Not checked: Use on Floor on a second NAM block (01B has one); the 10 s wait for a remembered slot; a version or
+  NAM Pedal block (refused by design); a block change while previewing.
+- Left: the SVT capture stays in this Mac's library (the owner's agreement covered adding it). On the Floor: the 5f-2
+  capture in slot 10; slot 11 empty. 01B unchanged, unsaved edits undone.
+
 ### 2. TONE3000 to today's level (2–4 days, 1 session)
 - Port `tone_view.js` (5,400 lines on Windows, 356 on Mac): the tray, previews on any NAM block, borrowing User IR 128
   and giving it back, recovery after a crash mid-preview.

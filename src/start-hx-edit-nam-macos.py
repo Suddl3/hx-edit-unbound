@@ -287,7 +287,7 @@ def run_editor(editor, workspace, profiles, scan_failed):
                 ready.set()
             elif kind == 'trace':
                 print(f"{datetime.now():%H:%M:%S.%f}"[:-3], payload.get('text'), file=sys.stderr, flush=True)
-            elif kind in {'toneStart', 'toneBounds', 'toneReply', 'toneFocus'}:
+            elif kind in {'toneStart', 'toneBounds', 'toneReply', 'toneFocus', 'toneTarget'}:
                 preview.receive(payload)
             elif kind == 'toneBrowserEvent':
                 if preview.browser:

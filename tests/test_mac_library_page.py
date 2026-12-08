@@ -94,7 +94,7 @@ class TheWiring(unittest.TestCase):
 
     def test_a_second_click_reaches_the_open_pane(self):
         text = (SRC / 'start-hx-edit-nam-macos.py').read_text(encoding='utf-8')
-        self.assertIn("elif kind in {'toneStart', 'toneBounds', 'toneReply', 'toneFocus'}:", text)
+        self.assertIn("elif kind in {'toneStart', 'toneBounds', 'toneReply', 'toneFocus',", text)
 
     def test_the_floor_host_gives_slot_usage_and_takes_payload_changes(self):
         from floor_host_macos import MacFloorHost
@@ -170,10 +170,11 @@ result.small = toneLibraryOpen(null, 77, {visible: true, w: 900, h: 40}, 4);
             self.assertEqual(result[key]['stage'], 'no-panel')
             self.assertNotEqual(result[key].get('type'), 'toneStart')
 
-    def test_a_library_session_does_nothing_on_the_floor_yet(self):
+    def test_a_library_session_saves_and_removes_nothing_yet(self):
+        # (slice 6-4 lets Preview, Load and Use run: tests/test_mac_bound_target.py)
         result = self.run_js(r'''
 result.close = toneLibraryCommand('close');
-result.others = ['audition', 'save', 'bind', 'install', 'use', 'end'].map(toneLibraryCommand);
+result.others = ['save', 'install', 'floorRemove', 'target'].map(toneLibraryCommand);
 ''')
         self.assertEqual(result['close'], '')
         self.assertTrue(all(answer.startswith('Not on this Mac yet') for answer in result['others']), result)
