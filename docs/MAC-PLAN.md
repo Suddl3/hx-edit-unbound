@@ -44,6 +44,12 @@ What still needs care:
    title-bar work in `window_frame.py` have no Mac counterpart.
 4. **Evidence per feature.** Each phase ends with a live check on the Floor, logged in `FLOOR-WORKFLOW.md`'s style
    (date, macOS, HX Edit build, firmware build, what ran, what didn't). Offline tests are not a pass.
+5. **Windows files stay as they are** (decision 2026-12-08, from slice 6-2 on). Mac work goes into Mac-only files
+   (`*_macos*`, `*-macos*`, `native_mac.js`). `tests/test_windows_untouched.py` pins every other top-level file in
+   `src/` by SHA-256 (`tests/fixtures/windows-files.sha256`); a change Windows needs too is its own commit, with the list
+   refreshed (`python tests/test_windows_untouched.py --update`). The shared changes made before this (the adapter split
+   and the rest, 21 files against `main`) go to the maintainers as their own groundwork PR, so the Mac PR itself touches
+   only Mac files.
 
 ## Phases
 
