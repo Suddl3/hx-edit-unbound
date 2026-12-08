@@ -124,6 +124,7 @@ def checked_floor(value, entries):
             return f'light:{capture}:{layers}:{quality}'
     return None
 PREFS = 'workbenchPrefs'               # settings.json: the page's choices that outlive it (the Levels page's)
+UNSAVED = 'workbenchUnsaved'           # settings.json: the preset the page last saw unsaved (checked_unsaved)
 LEVEL_KEY = re.compile(r'[^:]{0,4}:\d{1,3}:[^\n]{0,40}:\d{1,2}')
 
 
@@ -147,14 +148,26 @@ def prefs(settings):
         db = value.get('dB')
         if isinstance(db, (int, float)) and not isinstance(db, bool) and db and -12 <= db <= 12:
             kept['offsets'][key] = {'dB': round(float(db), 1), 'when': str(value.get('when') or '')[:40]}
-    return {'levels': kept}
+    return {'levels': kept, 'unsaved': checked_unsaved(settings.get(UNSAVED) if isinstance(settings, dict) else None)}
 
 
 def prefs_after(settings, value):
     """The kept choices once the page's {"levels": {...}} replaces them, or None for a request that is not one."""
     if not isinstance(value, dict) or not isinstance(value.get('levels'), dict):
         return None
-    return prefs({PREFS: {'levels': value['levels']}})
+    return prefs({PREFS: {'levels': value['levels']}, UNSAVED: settings.get(UNSAVED) if isinstance(settings, dict) else None})
+
+
+def checked_unsaved(value):
+    """The page's note of the preset it saw unsaved, {"key": "<setlist>:<number>", "word": 8 hex digits}
+    (workbench_layout workbenchChainWord), or None (nothing unsaved, or not such a note). After HX Edit restarts its undo
+    position starts again at 0, so this note is how a preset left unsaved on the Floor keeps its dot (leftovers 2026-12-04)."""
+    if not isinstance(value, dict):
+        return None
+    key, word = value.get('key'), value.get('word')
+    if not isinstance(key, str) or not re.fullmatch(r'\d{1,2}:\d{1,3}', key) or not isinstance(word, str) or not re.fullmatch(r'[0-9a-f]{8}', word):
+        return None
+    return {'key': key, 'word': word}
 
 
 # The Workbench's NAM library (stage 5, part 1): the library on this PC, read and changed here, not in a session.

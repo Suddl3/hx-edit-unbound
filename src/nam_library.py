@@ -15,7 +15,7 @@ from threading import Lock
 import base64
 import capture_icons
 from capture_icons import UPLOADED, icon_for, known_icons, pick as pick_icon, picker_groups, small_data_uri
-from nam_convert import IR_NAME_LIMIT, ascii_name, keep_end
+from nam_convert import IR_NAME_LIMIT, ascii_file_stem, keep_end
 
 
 FOLDER = user_data.folder() / 'NAM Library'
@@ -95,11 +95,25 @@ def data_gear(data):
             'pedal': 'pedal', 'pedal_amp': 'pedal', 'studio': 'outboard'}.get(gear, '')
 
 
+FILE_ILLEGAL = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+
+
+def slot_name(ir_name):
+    """One stored irName as a slot name. An irName is a file's stem, so it never holds a character a file name may not:
+    one that does was not written by the library (edited catalog metadata) and stays as it is, so export refuses it
+    rather than quietly writing something else."""
+    return ir_name if FILE_ILLEGAL.search(ir_name) else ascii_file_stem(ir_name, 'NAM')
+
+
 def slot_names(entries):
     """The User IR name of each kept capture, {identity: name}: its irName. Different captures whose names were cut to the
     same irName would look alike on the Floor, so those get a name that keeps the end of their own, then " 2", " 3" for
-    names that are the same all the way through (oldest first). Nothing in the catalog changes."""
-    names = {identity: entry['irName'] for identity, entry in entries.items() if isinstance(entry.get('irName'), str)}
+    names that are the same all the way through (oldest first). Nothing in the catalog changes.
+    Every name is plain ASCII (ascii_name), as preview names are: HX Edit stores any other character as "?", so a
+    capture imported as "Klon – Bright" was put on the Floor as "Klon ? Bright". The characters a file name may not
+    hold are taken out after that step (ascii_file_stem), which makes some of them ("“" -> '"', "／" -> "/")."""
+    names = {identity: keep_end(slot_name(entry['irName']))
+             for identity, entry in entries.items() if isinstance(entry.get('irName'), str)}
     groups = {}
     for identity, name in names.items():
         groups.setdefault(name.casefold(), []).append(identity)
@@ -109,7 +123,7 @@ def slot_names(entries):
             continue
         for identity in sorted(group, key=lambda item: (str(entries[item].get('added') or ''), item)):
             own = str(entries[identity].get('name') or names[identity])
-            wanted = ascii_name(re.sub(r'[<>:"/\\|?*\x00-\x1f]', '', own))
+            wanted = ascii_file_stem(own)
             name, number = keep_end(wanted), 2
             while name.casefold() in taken:
                 tag = f' {number}'
@@ -749,7 +763,7 @@ class Library:
         entries = self.entries()
         name = slot_names(entries).get(identity) or str(entries[identity].get('name') or '')
         tag = VERSION_TAGS[key]
-        name = keep_end(ascii_name(re.sub(r'[<>:"/\\|?*\x00-\x1f]', '', name)), IR_NAME_LIMIT - len(tag)) + tag
+        name = keep_end(ascii_file_stem(name), IR_NAME_LIMIT - len(tag)) + tag
         folder = Path(directory).resolve()
         destination = folder / (name + VERSIONS[key][1])
         if destination.is_symlink() or destination.resolve().parent != folder:

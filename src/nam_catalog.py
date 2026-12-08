@@ -9,6 +9,9 @@ from pathlib import Path
 import user_data
 import shutil
 import struct
+import tempfile
+import threading
+import time
 from xml.etree import ElementTree as ET
 
 import msgpack
@@ -109,15 +112,15 @@ def save_gear_choice(choice):
     folder stays; the download's own folder when none was named). False for an unknown choice."""
     if choice not in GEAR_CHOICES:
         return False
-    settings = load_settings()
-    settings[GEAR_CHOICE_KEY] = choice
-    settings[REAL_NAMES_KEY] = choice != 'helix-3d'
-    if choice in ('real-named', 'real-plain'):
-        art = settings.get(REAL_GEAR_ART_KEY)
-        folder = art.get('folder') if isinstance(art, dict) else art if isinstance(art, str) and not art.lstrip().startswith('{') else None
-        settings[REAL_GEAR_ART_KEY] = {'folder': folder or str(REAL_GEAR_HOME), 'variant': choice.split('-', 1)[1]}
-    SETTINGS.parent.mkdir(parents=True, exist_ok=True)
-    SETTINGS.write_text(json.dumps(settings, indent=2) + '\n', encoding='utf-8')
+    with SETTINGS_LOCK:
+        settings = load_settings()
+        settings[GEAR_CHOICE_KEY] = choice
+        settings[REAL_NAMES_KEY] = choice != 'helix-3d'
+        if choice in ('real-named', 'real-plain'):
+            art = settings.get(REAL_GEAR_ART_KEY)
+            folder = art.get('folder') if isinstance(art, dict) else art if isinstance(art, str) and not art.lstrip().startswith('{') else None
+            settings[REAL_GEAR_ART_KEY] = {'folder': folder or str(REAL_GEAR_HOME), 'variant': choice.split('-', 1)[1]}
+        write_settings(settings)
     return True
 
 
@@ -772,11 +775,38 @@ def load_settings():
     return settings if isinstance(settings, dict) else {}
 
 
-def save_setting(key, value):
-    settings = load_settings()
-    settings[key] = value
+# settings.json is read, changed and written again from more than one thread (the pages' handlers): one change at a
+# time, and never a half-written file, since load_settings reads a file it cannot parse as {} and the next write would
+# then drop every other setting (layout, pins, Level offsets).
+SETTINGS_LOCK = threading.RLock()
+
+
+def write_settings(settings):
+    """Write the whole of settings.json through a temporary file in its folder and a replace, so a reader sees the old
+    file or the new one, never a part. Call it with SETTINGS_LOCK held."""
     SETTINGS.parent.mkdir(parents=True, exist_ok=True)
-    SETTINGS.write_text(json.dumps(settings, indent=2) + '\n', encoding='utf-8')
+    fd, temp = tempfile.mkstemp(prefix='settings-', suffix='.tmp', dir=SETTINGS.parent)
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8') as file:
+            file.write(json.dumps(settings, indent=2) + '\n')
+        for attempt in range(5):
+            try:
+                os.replace(temp, SETTINGS)
+                return
+            except PermissionError:        # (Windows: another reader has the file open for a moment)
+                if attempt == 4:
+                    raise
+                time.sleep(0.02)
+    finally:
+        if os.path.exists(temp):
+            os.remove(temp)
+
+
+def save_setting(key, value):
+    with SETTINGS_LOCK:
+        settings = load_settings()
+        settings[key] = value
+        write_settings(settings)
 
 
 def sidebar_width():

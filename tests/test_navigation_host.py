@@ -188,6 +188,19 @@ def test_unavailable_sidebar_stops_before_any_editor_or_device_session(tmp_path)
     device.attach.assert_not_called()
 
 
+def test_the_floor_turned_off_ends_art_packs_restart_note(tmp_path):
+    # After a send the Floor shows the new pictures only after a restart; the Floor leaving USB (turned off) is that
+    # restart, so Art packs stops asking for it (floor_send.floor_restarted, given by the launcher).
+    gone = Mock()
+    host = NavigationHost(Mock(), tmp_path, Mock(), Event(), service=Mock(), watch_factory=Mock(), on_floor_gone=gone)
+    host.connection_changed({'generation': 1, 'ready': True, 'present': True})
+    host.connection_changed({'generation': 2, 'ready': False, 'present': False})      # (no notifications: not known)
+    gone.assert_not_called()
+    host.connection_changed({'generation': 3, 'ready': True, 'present': False})
+    gone.assert_called_once_with()
+    host_fixture(tmp_path)[0].connection_changed({'generation': 1, 'ready': True, 'present': False})   # (none given: fine)
+
+
 def test_the_platform_gives_its_presence_and_may_leave_tone_events_out(tmp_path):
     # Slice 6-1 (macOS): the watch reads IOKit (device_watch_macos.floor_presence), and tone_macos.js has no
     # toneDeviceChange listener, so only the slot check's hostDeviceChange is posted there.

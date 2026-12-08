@@ -1,7 +1,7 @@
 """Send to Floor: every picture on the Floor once, then each look change in seconds (hx-unbound-floor auto/floor_look.py).
 
 The Floor and HX Edit share one USB link, and HX Edit holds it while it runs. So:
-  - Send to Floor (about 30 min) runs in its own window (floor_send_window.pyw) after HX Edit closes, and opens HX Edit
+  - Send to Floor (about 40 min for everything: send_minutes) runs in its own window (floor_send_window.pyw) after HX Edit closes, and opens HX Edit
     Unbound again when it is done.
   - A look change (a background per kind of block, a preset's own background, set A/B) is kept here and reaches the
     Floor in a few seconds whenever the link is free: when HX Edit Unbound starts (before HX Edit takes the link), or
@@ -36,6 +36,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 DATA = user_data.folder()
 STORE_FILE, SENT_FILE, LOOK_FILE = 'floor-send.json', 'floor-sent.json', 'floor-look.json'
+RESTART_FILE = 'floor-restart.json'     # a send (or a look) the Floor shows only after a restart, until it restarts
 
 # The real-gear art pack (Suddl3/hx-unbound-art, release real-gear-2026-12-02; SHA256SUMS.txt there)
 ART_REPO = 'Suddl3/hx-unbound-art'
@@ -106,7 +107,7 @@ def tools_current(settings=None):
 
 
 def live_json(settings=None):
-    """The firmware's developer file (.live.json), or None."""
+    """The firmware's .live.json (the firmware builder's "Developer file"), or None."""
     settings = _settings() if settings is None else settings
     for candidate in (settings.get('floorLiveJson'), os.environ.get('HX_LIVE_JSON')):
         if candidate and Path(candidate).is_file():
@@ -132,6 +133,10 @@ def python():
     return console if console.is_file() else exe
 
 
+# The firmware's .live.json, in plain words: what it is and where it came from; the builder's own label once, to find it by.
+LIVE_MISSING = 'the small ".live.json" file the firmware builder gave you with your firmware (its "Developer file (.live.json)")'
+
+
 def readiness(settings=None):
     """(ready, what is missing in words) for the Floor tools."""
     settings = _settings() if settings is None else settings
@@ -142,7 +147,7 @@ def readiness(settings=None):
     elif tools_contract(root) < TOOLS_CONTRACT:
         missing.append('newer Floor tools (the hx-unbound-floor next to this editor is older than it: run setup.ps1 again)')
     if not live_json(settings):
-        missing.append("your firmware's developer file (.live.json from the firmware builder)")
+        missing.append(LIVE_MISSING)
     if not hx_edit_res():
         missing.append('Line 6 HX Edit 3.82')
     try:
@@ -472,7 +477,10 @@ def note_missing(store, folder, event):
 
 def note_look(event, folder=None):
     """A look went on (floor_look.py look's success line): when it rewrote the Floor's manifest (a capture slot changed),
-    the last reading keeps the new one, so the page does not wait for the next reading to know the slots are linked."""
+    the last reading keeps the new one, so the page does not wait for the next reading to know the slots are linked.
+    When the Floor shows it only after a restart (ram or icons_ram "restart"), Art packs says so until it restarts."""
+    if isinstance(event, dict) and event.get('event') == 'look' and 'restart' in (event.get('ram'), event.get('icons_ram')):
+        note_restart(folder)
     if not (isinstance(event, dict) and event.get('event') == 'look' and isinstance(event.get('manifest'), dict)):
         return
     seen = load_seen(folder)
@@ -775,6 +783,38 @@ def packs_now(store, settings=None):
             'names': 'helix' if gear_choice(settings) == 'helix-3d' else 'real', 'by': 'hx-edit-unbound ' + editor_version()}
 
 
+# How long a send takes: what it writes, at the Floor's USB speed. Nick's full send of 2026-12-04 wrote 73.0 MB (520
+# pictures at 240 px for Look A, 25 scenes, the chain icons) in 2361 s: about 31 KB/s. The sizes are floor_look.py's
+# (hx-unbound-floor #48): a picture is size x size x 2 bytes in whole sectors, a scene 288 rows x 800 x 2, an icon 36 x 36 x 2.
+SEND_RATE = 73.0e6 / 2361          # bytes a second
+MODEL_PICTURES = 412               # (the Helix models' pictures: 520 less the 108 of the capture set)
+LOOK_A_SIZE, SCENE_BYTES, ICON_BYTES = 240, 288 * 800 * 2, 6 * 512
+
+
+def _sectors(n):
+    return (n + 511) // 512 * 512
+
+
+def send_bytes(store):
+    """About how many bytes a send of this file writes to the Floor (floor_look.py's plan, without building it): every
+    model picture, each capture picture once (the set and pictures of one's own), every scene, an icon for each picture."""
+    nam = store.get('nam') or {}
+    captures = set((nam.get('set') or {}).values())
+    for entry in (nam.get('slots') or {}).values():
+        if isinstance(entry, dict) and entry.get('picture'):
+            captures.add(entry['picture'])
+    size = min(int((store.get('pictures') or {}).get('size') or 256), LOOK_A_SIZE)
+    pictures = MODEL_PICTURES + len(captures)
+    assign = (store.get('backgrounds') or {}).get('assign') or {}
+    scenes = len(assign.get('scenes') or []) or len(floor_store.scenes())
+    return pictures * (_sectors(size * size * 2) + ICON_BYTES) + scenes * _sectors(SCENE_BYTES)
+
+
+def send_minutes(nbytes):
+    """The minutes a send of nbytes takes, rounded up to 5 (said before it starts: "About 40 min")."""
+    return max(5, -(-int(nbytes / SEND_RATE) // 300) * 5)
+
+
 def record_packs(sent):
     """The packs this PC's last finished send (or look) put on the Floor, from floor-sent.json: its "packs" when the tool
     kept them, else what its older fields say; the capture slots always from the record's own "captures" when it has
@@ -1043,6 +1083,33 @@ def note_send(event, folder=None):
     the tool reported one."""
     if isinstance(event, dict) and event.get('event') == 'done':
         save_seen(seen_from_status(event), folder)
+        note_restart(folder)            # (the firmware reads the store's headers once: the new pictures show after a restart)
+
+
+def _restart_path(folder=None):
+    return paths(folder)[0].parent / RESTART_FILE
+
+
+def note_restart(folder=None):
+    """The Floor holds pictures it shows only after a restart: Art packs says "Restart your Floor" until it does."""
+    try:
+        _restart_path(folder).write_text(json.dumps({'at': time.time()}), encoding='utf-8')
+    except OSError:
+        pass
+
+
+def restart_due(folder=None):
+    return _restart_path(folder).is_file()
+
+
+def floor_restarted(folder=None):
+    """The Floor restarted (it left USB while HX Edit Unbound ran: turned off), or the player said they did: the note goes.
+    True when there was one."""
+    try:
+        _restart_path(folder).unlink()
+        return True
+    except OSError:
+        return False
 
 
 def floor_side(seen, sent, launched_at=None):
@@ -1292,10 +1359,13 @@ def packs_state(library, memory, settings=None, art=None, launched_at=None):
             'floor': dict({k: side[k] for k in ('source', 'read_at', 'fresh', 'why', 'names', 'store')}, sent_at=(sent or {}).get('written'),
                           from_floor=from_floor, sent_read_at=(sent or {}).get('read_at') if from_floor else None),
             'headline': headline, 'chip': chip, 'notes': notes, 'pending': pending, 'partial': partial,
-            'ready': ready, 'missing': missing, 'can_send': ready or (len(missing) == 1 and 'developer file' in missing[0]),
+            'ready': ready, 'missing': missing, 'can_send': ready or missing == [LIVE_MISSING],
             'captures_ready': not no_capture_art,
+            # (a finished send the Floor shows only after a restart: a calm note until it restarts)
+            'restart': restart_due(folder) and not partial,
             'sends': {'overlay': now['gear']['overlay'], 'scenes': now['scenes']['count'],
-                      'captures': (now['captures'].get('set') or {}).get('count') or now['captures']['count']},
+                      'captures': (now['captures'].get('set') or {}).get('count') or now['captures']['count'],
+                      'minutes': send_minutes(send_bytes(store))},
             'connection': {'tools': tools_current(settings),'live': bool(live_json(settings)), 'hx_edit': hx_edit_res() is not None,
                            'usb': not any('USB packages' in m for m in missing), 'can_read': can_read(settings),
                            'last': None if side['read_at'] is None else {'at': side['read_at'], 'why': side['why'],
@@ -1316,7 +1386,7 @@ def start_window(kind, library, memory, relaunch, settings=None):
     ready, missing = readiness(settings)
     if kind == 'check' and not can_read(settings):
         raise SendError('Missing: ' + '; '.join(m for m in missing if 'Floor tools' in m or 'USB packages' in m) + '.')
-    if kind != 'check' and not ready and not (len(missing) == 1 and 'developer file' in missing[0]):    # (the window asks for that one)
+    if kind != 'check' and not ready and missing != [LIVE_MISSING]:    # (the window asks for that one)
         raise SendError('Missing: ' + '; '.join(missing) + '.')
     _, sent_path, _ = paths(getattr(library, 'folder', None))
     if kind == 'apply' and not sent_path.is_file():
@@ -1431,6 +1501,10 @@ class FloorActions:
         if self.close_after is not None:
             threading.Timer(self.close_after, close_hx_edit).start()
         return True
+
+    def restarted(self):
+        """Art packs' "Done" on its "Restart your Floor" note: the player turned the Floor off and on."""
+        return floor_restarted(getattr(self.library, 'folder', None))
 
     def art_get(self, variant, download=None):
         """Get real-gear pictures ("named", "plain") or the full-size capture pictures ("captures"): the pack downloads on

@@ -297,7 +297,7 @@ def tidy_looks(looks, assign, scenes, models):
     return looks
 
 
-FLOOR_ASKS = ('refresh', 'send', 'apply', 'check', 'use', 'artGet', 'artStop')
+FLOOR_ASKS = ('refresh', 'send', 'apply', 'check', 'use', 'artGet', 'artStop', 'restarted')
 ART_VARIANTS = ('named', 'plain', 'captures')   # floor_send.ART_FILES (the real-gear pack with brand names, or plain), or the full-size capture pictures
 GEAR_CHOICES = ('helix-3d', 'real-3d', 'real-named', 'real-plain')     # nam_catalog.GEAR_CHOICES: Show gear as
 
@@ -306,7 +306,7 @@ def checked_floor_ask(value):
     """Floor look's Art packs tab or its chip asking (floor_packs.js, in either pane: {do, variant?, choice?}), as (do,
     argument) or None: "refresh" (its state again), "send" (Update your Floor, asked on the page first: HX Edit closes),
     "apply" (Apply now), "check" (Check the Floor again: HX Edit closes for a moment), "use" with a Show gear as choice,
-    "artGet" with the variant ("named", "plain" or "captures"), "artStop"."""
+    "artGet" with the variant ("named", "plain" or "captures"), "artStop", "restarted" (Done on "Restart your Floor")."""
     if not isinstance(value, dict) or value.get('do') not in FLOOR_ASKS:
         return None
     if value['do'] == 'artGet':
@@ -830,17 +830,38 @@ class FocusView:
             return None
         return {'action': 'model', 'dsp': block['dsp'], 'id': block['id'], 'symbol': symbol}
 
+    # The NAM block each version of a capture plays in (nam_library.VERSIONS; workbench_layout WORKBENCH_VERSION_ENGINES)
+    VERSION_ENGINES = {'original': 'HD2_AmpNAMLite', 'pedal': 'HD2_AmpNAMPedal', 'light16': 'HD2_AmpNAMLite16',
+                       'light14': 'HD2_AmpNAMLite14'}
+
+    def _capture_engine(self, slot, engine):
+        """The NAM engine a capture's slot is put on the chain with, or None when the pair is not one the page was shown:
+        the original's slot (state.captures) on NAM A2 Lite, or a version's verified slot (state.versionCaptures) on
+        that version's block, when this HX Edit has it. engine None: an older page's request, the original's slot."""
+        state = self.state if isinstance(self.state, dict) else {}
+        if isinstance(slot, bool) or not isinstance(slot, int) or not 1 <= slot <= 127:
+            return None
+        if engine is None or engine == self.VERSION_ENGINES['original']:
+            on_floor = {c.get('slot') for c in state.get('captures') or [] if isinstance(c, dict)}
+            return (engine or False) if slot in on_floor else None
+        if engine not in self.VERSION_ENGINES.values() or engine not in self.catalog()['models']:
+            return None
+        held = {(v.get('slot'), self.VERSION_ENGINES.get(v.get('version'))) for v in state.get('versionCaptures') or []
+                if isinstance(v, dict)}
+        return engine if (slot, engine) in held else None
+
     def checked_capture(self, value):
         """The page's request to put a capture on a block, or None: a capture that is on the Floor (by its slot), on a
-        block of the chain. A NAM block changes capture; another block becomes a NAM block with that capture."""
+        block of the chain. A NAM block changes capture; another block becomes a NAM block with that capture.
+        engine (leftovers 2026-12-04): the NAM block the capture's version plays in (_capture_engine); the block is
+        changed to it first when it is another (as Load on Floor does for a version)."""
         block = self._block(value)
         slot = value.get('slot') if isinstance(value, dict) else None
-        state = self.state if isinstance(self.state, dict) else {}
-        on_floor = {c.get('slot') for c in state.get('captures') or [] if isinstance(c, dict)}
-        if (not block or not str(block.get('id', '')).startswith('block') or isinstance(slot, bool) or not isinstance(slot, int)
-                or not 1 <= slot <= 127 or slot not in on_floor):
+        engine = self._capture_engine(slot, value.get('engine') if isinstance(value, dict) else None)
+        if not block or not str(block.get('id', '')).startswith('block') or engine is None:
             return None
-        return {'action': 'capture', 'dsp': block['dsp'], 'id': block['id'], 'slot': slot}
+        command = {'action': 'capture', 'dsp': block['dsp'], 'id': block['id'], 'slot': slot}
+        return {**command, 'engine': engine} if engine else command
 
     def _empty(self, dsp, lane, place):
         """Whether a place of a path's lane is empty in the state the page was shown."""
@@ -870,11 +891,13 @@ class FocusView:
         if isinstance(symbol, str) and slot is None:
             offered = {s for group in self.catalog()['lists'] for folder in group['folders'] for s in folder['models']}
             return {**command, 'symbol': symbol} if symbol in offered else None
-        state = self.state if isinstance(self.state, dict) else {}
-        on_floor = {c.get('slot') for c in state.get('captures') or [] if isinstance(c, dict)}
         whole = not isinstance(slot, bool) and isinstance(slot, int) and 1 <= slot <= 127
-        if symbol is None and whole and slot in on_floor:
-            return {**command, 'slot': slot}
+        if symbol is None and whole:
+            # (a capture: its original on NAM A2 Lite, or its default version on that version's block: _capture_engine)
+            engine = self._capture_engine(slot, value.get('engine'))
+            if engine is None:
+                return None
+            return {**command, 'slot': slot, 'engine': engine} if engine else {**command, 'slot': slot}
         # an IR block with one of the Floor's plain IRs (the IRs drawer)
         if symbol == self.IR_BLOCK and whole and slot in self._plain_irs():
             return {**command, 'symbol': symbol, 'slot': slot}

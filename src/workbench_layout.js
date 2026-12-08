@@ -166,7 +166,7 @@ function workbenchPending(blocks, pending, namEngine) {
   }
   if (pending.action === 'add') {
     // (a slot alone: a capture, on NAM's engine; a slot with a model: an IR block with that IR, as focus_view.js adds)
-    const model = pending.slot && !pending.symbol ? namEngine : pending.symbol;
+    const model = pending.slot && !pending.symbol ? (typeof pending.engine === 'string' ? pending.engine : namEngine) : pending.symbol;
     const there = all.find(at);
     if (workbenchAdded(all, pending, namEngine)) return {blocks: all, settled: true};
     const shown = {dsp: pending.dsp, id: there ? there.id : 'pending', model, position: pending.place, path: pending.lane, enabled: true,
@@ -181,7 +181,7 @@ function workbenchPending(blocks, pending, namEngine) {
 // with that slot; an IR: the IR block with that IR), else null. The add is asked only on an empty place.
 function workbenchAdded(blocks, add, namEngine) {
   if (!add) return null;
-  const model = add.slot && !add.symbol ? namEngine : add.symbol;
+  const model = add.slot && !add.symbol ? (typeof add.engine === 'string' ? add.engine : namEngine) : add.symbol;   // (engine: a capture's version)
   return (Array.isArray(blocks) ? blocks : []).find(b => b && b.dsp === add.dsp && /^block\d{1,2}$/.test(b.id) && b.position === add.place &&
     b.path === add.lane && b.model === model && (!add.slot || b.slot === add.slot)) || null;
 }
@@ -191,7 +191,7 @@ function workbenchAdded(blocks, add, namEngine) {
 const WORKBENCH_ADD_SELECT_MS = 6000;
 const workbenchPresetKey = state => state && state.preset ? state.preset.setlist + ':' + state.preset.number : '';
 function workbenchAddFollow(add, state, now) {
-  return {dsp: add.dsp, lane: add.lane, place: add.place, symbol: add.symbol, slot: add.slot,
+  return {dsp: add.dsp, lane: add.lane, place: add.place, symbol: add.symbol, slot: add.slot, engine: add.engine,
           was: state && state.selected ? {dsp: state.selected.dsp, id: state.selected.id} : null,
           preset: workbenchPresetKey(state), until: now + WORKBENCH_ADD_SELECT_MS};
 }
@@ -694,8 +694,124 @@ function workbenchFirmwareNote(options, dismissed) {
   return text && text !== dismissed ? text : '';
 }
 
+// The version of a capture the Captures drawer's drag and the block picker put on the chain (leftovers 2026-12-04):
+// its default version, as Load and Use on Floor choose it (tone_preview: library.default_version where the Floor plays
+// it), when that version is on the Floor now (versions: state.versionCaptures, verified slots) and this HX Edit has its
+// block (models: catalog.models); else the original, on NAM A2 Lite. capture: a row of state.captures {slot, id};
+// rows: the library's rows (lib.rows, with defaultVersion). {slot, engine, version, missing}: engine, the NAM block's
+// model to play it in (an original in a NAM Pedal or Lite block is silent, and the other way round); missing, the
+// default version's key when it is not on the Floor yet (the original is used, and the page says so).
+const WORKBENCH_VERSION_ENGINES = {original: 'HD2_AmpNAMLite', pedal: 'HD2_AmpNAMPedal', light16: 'HD2_AmpNAMLite16', light14: 'HD2_AmpNAMLite14'};
+function workbenchCaptureVersion(capture, rows, versions, models) {
+  const original = {slot: capture && capture.slot, engine: WORKBENCH_VERSION_ENGINES.original, version: 'original', missing: null};
+  const id = capture && typeof capture.id === 'string' ? capture.id : null;
+  const row = id && Array.isArray(rows) ? rows.find(r => r && r.id === id) : null;
+  const key = row && typeof row.defaultVersion === 'string' ? row.defaultVersion : 'original';
+  const engine = key !== 'original' && Object.hasOwn(WORKBENCH_VERSION_ENGINES, key) ? WORKBENCH_VERSION_ENGINES[key] : null;
+  if (!engine || !models || typeof models !== 'object' || !models[engine]) return original;   // (as Load: the Floor cannot play it)
+  const held = (Array.isArray(versions) ? versions : []).filter(v => v && v.id === id && v.version === key &&
+    Number.isInteger(v.slot) && v.slot >= 1 && v.slot <= 127).map(v => v.slot).sort((a, b) => a - b);
+  return held.length ? {slot: held[0], engine, version: key, missing: null} : {...original, missing: key};
+}
+
+// ---- a preset left unsaved, across a restart of HX Edit (leftovers 2026-12-04) --------------------------------------
+// The unsaved dot is HX Edit's undo position against where it stood at the load (workbenchUnsaved), and that position
+// starts again at 0 when HX Edit restarts: a preset left unsaved on the Floor then read as unchanged, and was left without
+// a question. The page keeps a note (settings.json workbenchUnsaved, workbench.checked_unsaved) while the loaded preset
+// is unsaved: its key and a word for its chain (workbenchChainWord). When the first reading after the page starts shows
+// that preset with that chain, the dot is on again (workbenchCarriedMark: a mark no undo position equals) until a Save.
+// Knob changes are not in the word (a chain the same, the knobs perhaps not); a preset saved or reloaded on the Floor
+// itself while HX Edit was closed keeps the dot until the next Save.
+function workbenchChainWord(state) {
+  if (!state || typeof state !== 'object' || !state.preset) return '';
+  const blocks = (Array.isArray(state.blocks) ? state.blocks : []).filter(b => b && typeof b.id === 'string')
+    .map(b => [b.dsp, b.id, String(b.model || ''), b.position, b.path, b.enabled !== false, Number.isInteger(b.slot) ? b.slot : null])
+    .sort((a, b) => (a[0] - b[0]) || (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0));
+  const snaps = (Array.isArray(state.snapshots) ? state.snapshots : []).map(s => (s && typeof s === 'object' ? s.name : s) || '');
+  const text = JSON.stringify([String(state.preset.name || ''), blocks, snaps]);
+  let hash = 0x811c9dc5;                                    // FNV-1a, 32 bits: a short word for settings.json
+  for (let i = 0; i < text.length; i++) { hash ^= text.charCodeAt(i); hash = Math.imul(hash, 0x01000193) >>> 0; }
+  return ('00000000' + hash.toString(16)).slice(-8);
+}
+function workbenchCarriedMark(mark, note, key, word) {
+  if (!key || !word || !note || typeof note !== 'object' || note.key !== key || note.word !== word) return mark;
+  return {key, at: -1, carried: true};
+}
+// Whether the check of a carried note is over: no note, a reading with the noted preset and chain, or wait ms since
+// the first reading with a preset (the first one can be a passing preset or a chain still being read).
+function workbenchCarryDone(note, key, word, first, now, wait) {
+  if (!note || typeof note !== 'object') return true;
+  if (key && word && note.key === key && note.word === word) return true;
+  return now - first > wait;
+}
+
+// The chain's width: the room the board has for it (leftovers 2026-12-04, item 6). It was at least 800 px, and its eight
+// places at least 90 px each (868 px in all): Rig on stage at 1280x720 with a drawer open has about 738 px, so the
+// chain's right end was cut off (the board hides what is wider). Now eight places of at least 60 px: 628 px in all.
+const WORKBENCH_CHAIN_X0 = 74, WORKBENCH_STEP_LEAST = 60;
+const WORKBENCH_CHAIN_LEAST = WORKBENCH_CHAIN_X0 + 8 * WORKBENCH_STEP_LEAST + 74;
+function workbenchChainWidth(room) {
+  return Math.max(WORKBENCH_CHAIN_LEAST, Math.floor(Number(room) || 0));
+}
+// The places for a width: the last one ends at `end`, 74 px before the output (its button is the last 64 px).
+function workbenchChainPlaces(width, tileWidth, x0 = WORKBENCH_CHAIN_X0) {
+  const end = Math.max(x0 + 8 * WORKBENCH_STEP_LEAST, width - 74), step = (end - x0) / 8;
+  return {end, step, tile: Math.min(tileWidth, step - 18)};
+}
+
+// ---- A TONE3000 preview when the preset has no NAM block (Batch 2 rules sheet, rows 4 and 5) -----------------------
+// Row 4: a preview block is added and the amp is switched off while you listen; a pedal tone goes before the amp, which
+// stays on; an amp + cab tone switches the cab off too. Row 5: no DSP has room for a NAM block: nothing changes, the
+// tray says why. (leftovers 2026-12-04, item 11: these are the rules only; see REPORT.md for what is wired)
+//   blocks: the preset's blocks [{dsp, id, lane, place, kind, enabled}] (kind: the catalog category, 'amp', 'preamp',
+//   'cab', 'amp-cab', ...); dsp: [{used, budget}] for DSP 1 and 2; need: what HX Edit needs free for a NAM block
+//   (admitOf); gear: the tone's TONE3000 gear ('amp', 'pedal', 'full-rig', 'amp-cab', 'ir', ...).
+// Returns {add: {dsp, lane, place, before}, off: [{dsp, id}], words} or {add: null, off: [], words} (row 5).
+const WORKBENCH_PREVIEW_PLACES = 8;
+const workbenchIsAmp = b => ['amp', 'preamp', 'amp-cab'].includes(String(b.kind || '').toLowerCase());
+const workbenchIsCab = b => String(b.kind || '').toLowerCase() === 'cab';
+function workbenchPreviewBlock(blocks, dsp, need, gear) {
+  const list = (blocks || []).filter(b => b && [0, 1].includes(b.dsp) && Number.isInteger(b.place));
+  const roomOn = d => { const v = (dsp || [])[d]; return !!v && typeof v.used === 'number' && typeof v.budget === 'number' &&
+                                                  Number.isFinite(need) && v.budget - v.used + 1e-6 >= need; };
+  const order = (a, b) => a.dsp - b.dsp || (a.lane || 0) - (b.lane || 0) || a.place - b.place;
+  const amp = list.filter(b => workbenchIsAmp(b) && b.enabled !== false).sort(order)[0] || null;
+  const taken = (d, lane) => new Set(list.filter(b => b.dsp === d && (b.lane || 0) === lane).map(b => b.place));
+  const placeOn = (d, lane, near) => {
+    const used = taken(d, lane), free = [...Array(WORKBENCH_PREVIEW_PLACES).keys()].filter(p => !used.has(p));
+    if (!free.length) return null;
+    if (near === null) return {dsp: d, lane, place: free[0], before: true};
+    const left = free.filter(p => p < near), right = free.filter(p => p > near);
+    return left.length ? {dsp: d, lane, place: left[left.length - 1], before: true} : {dsp: d, lane, place: right[0], before: false};
+  };
+  // (the amp's own DSP first, then the other one; on the amp's lane, before it, else the first free place)
+  const firstDsp = amp ? amp.dsp : 0;
+  let add = null;
+  for (const d of [firstDsp, 1 - firstDsp]) {
+    if (!roomOn(d)) continue;
+    add = amp && amp.dsp === d ? placeOn(d, amp.lane || 0, amp.place) : placeOn(d, 0, null);
+    if (add) break;
+  }
+  if (!add) {
+    return {add: null, off: [], words: 'Not enough room on DSP 1 or 2 for a preview block. Free some room, or pick a preset ' +
+            'with a NAM block. You can still keep the tone on this PC or load it on the Floor without hearing it.'};
+  }
+  const kind = String(gear || '').toLowerCase(), pedal = kind === 'pedal', withCab = /cab|full|rig/.test(kind);
+  const off = [];
+  if (amp && !pedal) {
+    off.push({dsp: amp.dsp, id: amp.id});
+    const cab = withCab ? list.filter(b => workbenchIsCab(b) && b.enabled !== false && b.dsp === amp.dsp &&
+                                           (b.lane || 0) === (amp.lane || 0) && b.place > amp.place).sort(order)[0] : null;
+    if (cab) off.push({dsp: cab.dsp, id: cab.id});
+  }
+  const words = 'Playing on a preview block, Path ' + (add.dsp + 1) +
+    (off.length ? ' (your ' + (off.length > 1 ? 'amp and cab are' : 'amp is') + ' off while you listen)' : '') +
+    '. Stop takes it out; Keep the block leaves it in.';
+  return {add, off, words};
+}
+
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { workbenchSceneSettled, WORKBENCH_SCENE_SETTLE_MS, workbenchSwitchSide, workbenchSecondClick, WORKBENCH_DOUBLE_MS, workbenchName, workbenchShape, workbenchPaths, workbenchPending, workbenchRedo, workbenchOwnSteps, workbenchUndoRedo, workbenchSwapRepeat, WORKBENCH_SWAP_REPEAT_MS, workbenchPicked, workbenchPick, WORKBENCH_PICK_HOLD_MS, workbenchSplitNote, workbenchMixNote, workbenchNodeGaps,
+  module.exports = { workbenchPreviewBlock, workbenchChainWidth, workbenchChainPlaces, WORKBENCH_CHAIN_LEAST, WORKBENCH_STEP_LEAST, workbenchChainWord, workbenchCarriedMark, workbenchCarryDone, workbenchCaptureVersion, WORKBENCH_VERSION_ENGINES, workbenchSceneSettled, WORKBENCH_SCENE_SETTLE_MS, workbenchSwitchSide, workbenchSecondClick, WORKBENCH_DOUBLE_MS, workbenchName, workbenchShape, workbenchPaths, workbenchPending, workbenchRedo, workbenchOwnSteps, workbenchUndoRedo, workbenchSwapRepeat, WORKBENCH_SWAP_REPEAT_MS, workbenchPicked, workbenchPick, WORKBENCH_PICK_HOLD_MS, workbenchSplitNote, workbenchMixNote, workbenchNodeGaps,
                      WORKBENCH_NOTE_GAP, WORKBENCH_NOTE_LEAST, workbenchNoteRoom, WORKBENCH_SIZES,
                      workbenchAdded, WORKBENCH_ADD_SELECT_MS, workbenchPresetKey, workbenchAddFollow, workbenchAddSelect, workbenchView, workbenchRailOn, workbenchUnsaved,
                      WORKBENCH_LAYOUTS, workbenchLayoutOf, workbenchSizes, WORKBENCH_SIDE_FIRST, workbenchSwitch, workbenchPlaces, WORKBENCH_NAME_LIMITS, workbenchNameTyped, workbenchNameDone,

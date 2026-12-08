@@ -13,8 +13,10 @@ class NavigationHost:
     # presence: the platform's Floor check (Windows' PnP list here; device_watch_macos.floor_presence on macOS).
     # tone_events: whether the TONE3000 view listens for toneDeviceChange (tone_view.js; tone_macos.js does not).
     def __init__(self, script, workspace, library, detached, *, service=None, watch_factory=ConnectionWatch,
-                 presence=floor_presence, tone_events=True):
+                 presence=floor_presence, tone_events=True, on_floor_gone=None):
         self.script, self.library, self.detached = script, library, detached
+        # (the Floor left USB: turned off. After a send, that is the restart that shows the new pictures: floor_send)
+        self.on_floor_gone = on_floor_gone
         self.service = service or FloorInventoryService(Path(workspace) / 'slot-exports')
         self.closed = False
         self.tone_events = tone_events
@@ -31,6 +33,11 @@ class NavigationHost:
             self.script.post({'type': kind, 'payload': payload})
 
     def connection_changed(self, value):
+        if self.on_floor_gone is not None and value.get('ready') and value.get('present') is False:
+            try:
+                self.on_floor_gone()
+            except OSError:
+                pass
         self.service.connection_changed()
         if self.tone_events:
             self.post('toneDeviceChange', value)

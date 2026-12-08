@@ -329,7 +329,11 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
             f"\nconst toneView = installToneView({json.dumps(nam_modes.tiles(firmware))}, {json.dumps(options)}, targetBinding);{after}\nsend({{ type: 'ready' }});"
         )
         if navigation:
-            host = NavigationHost(script, workspace, library, detached)
+            def floor_gone():
+                # (the Floor turned off after a send: the restart Art packs asks for, so its note goes)
+                import floor_send
+                floor_send.floor_restarted(library.folder)
+            host = NavigationHost(script, workspace, library, detached, on_floor_gone=floor_gone)
         def slot_usage():
             from workbench import usage_view
             return usage_view(memory.presets())
@@ -600,6 +604,8 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     actions.art_get(argument)
                 elif do == 'artStop':
                     actions.art_stop()
+                elif do == 'restarted':
+                    actions.restarted()
                 floor_refresh()
             def focus_look_save(view=None):
                 view = view or focus                     # the pane that asked (Focus Mode or the Workbench)
@@ -846,12 +852,18 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                             workbench.notice(f'Library: {error}')
                     Thread(target=run_chosen, daemon=True).start()
                     return
+                if name == 'unsavedNote':
+                    # The preset the Workbench last saw unsaved (its dot), kept for the next launch: HX Edit's undo
+                    # position starts again at 0 after a restart (workbench.checked_unsaved; leftovers 2026-12-04).
+                    nam_catalog.save_setting(UNSAVED, checked_unsaved(value))
+                    return
                 if name == 'prefs':
                     # The Workbench's own choices that outlive the page (the Levels page's target, metric, offsets):
                     # kept in settings.json, checked by workbench.prefs_after, never in the page.
                     prefs = prefs_after(nam_catalog.load_settings(), value)
                     if prefs is not None:
-                        nam_catalog.save_setting(PREFS, prefs)
+                        # (only the Levels choices: the unsaved note prefs() also returns is kept under UNSAVED)
+                        nam_catalog.save_setting(PREFS, {'levels': prefs['levels']})
                         workbench.show_prefs(prefs)
                     return
                 if name == 'clear':
@@ -971,7 +983,7 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
             if workbench is not None:
                 workbench.on_action = workbench_action
                 workbench.show_options(menu_options())
-                from workbench import (LAYOUT, SCENE_PIN, checked_scene_pin, LEVEL_COMMANDS, PINS, PREFS, SESSION_PAGES, checked_chosen, checked_floor, checked_layout, checked_library, import_files,
+                from workbench import (LAYOUT, SCENE_PIN, checked_scene_pin, LEVEL_COMMANDS, PINS, PREFS, UNSAVED, checked_unsaved, SESSION_PAGES, checked_chosen, checked_floor, checked_layout, checked_library, import_files,
                                        library_view, pinned, pins_after, prefs, prefs_after, previews_view, usage_view)
                 workbench.show_pins(pinned(nam_catalog.load_settings()))
                 workbench.show_prefs(prefs(nam_catalog.load_settings()))
