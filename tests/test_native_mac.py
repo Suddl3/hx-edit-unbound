@@ -67,7 +67,7 @@ class MacScriptSymbolTests(unittest.TestCase):
         # hx_hooks_ready (tests/test_mac_startup_hold.py runs it).
         launcher = (SRC / 'start-hx-edit-nam-macos.py').read_text(encoding='utf-8')
         self.assertIn("'HX_UNBOUND_HOLD_MS': str(HOLD_MS)", launcher)
-        self.assertLess(launcher.index('installToneMac(toneNamFromView(namView));'), launcher.index('releaseStartupHold();\\n'))
+        self.assertLess(launcher.index('installToneMac(toneNamFromView(namView), '), launcher.index('releaseStartupHold();\\n'))
 
     def test_a_library_the_constructor_missed_is_found_at_a_tab_switch(self):
         # Floor test 2026-12-06: a Floor connecting to an editor started without it gave a library the constructor

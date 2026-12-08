@@ -168,7 +168,7 @@ class TheWiring(unittest.TestCase):
         check = body.index('const refusal = tonePreviewRefusal(block);')
         self.assertLess(body.index('if (refused) throw'), check)
         self.assertLess(check, body.index('await hold(state, TONE_EXPORT_BUSY)'))
-        self.assertLess(check, body.index('await restore(state);'))
+        self.assertLess(check, body.index('await restore(state, request);'))
         self.assertIn('const slot = state.trial ? state.originalSlot : nam.modelSlot();', body)
         self.assertIn('state.blockModel = modelOf(state.controller);', body)
 

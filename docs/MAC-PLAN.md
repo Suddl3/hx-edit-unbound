@@ -1453,6 +1453,103 @@ to auditioning in 128 and unsaved edits to 01B, undone).
   the TONE3000 card.
 - Left on the Floor: as before (the 5f-2 capture in slot 10; 11 and 128 empty). 01A and 01B unchanged.
 
+**Slice 2-2, scope (2026-12-08, from the code before coding).** Borrowing User IR 128 and giving it back (differences
+3, 4, 5), as `tone_view.js` does it in navigation mode with `strictPreview`. All Mac-only: `tone_macos.js`,
+`start-hx-edit-nam-macos.py`, `floor_host_macos.py`; `tone_preview.py` and `nam_view.js` already have what is needed
+and do not change.
+- *Code, what the Mac needs:*
+  - The bridge (`toneNamFromView`) forwards `slotName`, `slotEmpty`, `slotUse`, `previewUse`, `clearSlot` and
+    `noteCapture` (all already in `nam_view.js`'s api), plus `importBusy` (a TONE3000 import still running) in place of
+    `auditionSlotEmpty`. `setSlot`, `selectProfile`, `clearPreview`, `previewSlotEmpty` are forwarded already.
+  - `ownPreviews` reaches `tone_macos.js` as `installToneMac`'s second argument: `floor_host_macos.py`'s new
+    `tone_options()` gives `FloorMemory.previews()`, `compose_script` writes it into the call. The view sends
+    `previewOwned` with the preview's name once an audition plays (`FloorMemory` already keeps the newest 32).
+    No `tonePreviewState` yet: the leftover record and its recovery are 2-3.
+  - `tone_preview.py` needs nothing new: a reply with `replace: [[128, name]]` makes the card ask (`replace:128` → the
+    audition again with `replace: 128`); Save sends `save` with `slot`, `capture`, `targetVersion`, and reads
+    `savedSlot`, `freeSlots`, `notice`, `error`, then keeps the capture in the library (`mark_pending`).
+- `tone_macos.js`:
+  - *User IR 128 before a preview* (`toneSlot128Plan`, Node-testable, from `floorPreviewPlan` and `audition`): empty →
+    used at once; a name in `ownPreviews` → cleared without asking, then used; anything else → the reply carries
+    `replace: [[128, name]]` and Windows' "Slot 128 is in use. Replace it to preview?" sentence; with
+    `request.replace === 128` it is cleared; never while the preset uses it (`slotUse` 'used': Windows' sentence). The
+    Clear is confirmed (3.5 s) before the upload. A TONE3000 import still running is refused as the view refuses it.
+  - *Giving 128 back* (`restore`, with `toneGiveBack` and `toneReleaseStep`, Node-testable, from
+    `restoreOwnedPreview`, `slotGone`, `slotTaken`, `slotKept`): 128 emptied meanwhile → ended, no note; something else
+    in 128 → ended, both left, Windows' note; the bound block on 128 → `setSlot(originalSlot)` as a new edit,
+    confirmed (3.5 s); on its own slot already → nothing set; on a third slot → the preview stays, Windows' "edited
+    independently" sentence. Then 128 is cleared only while it still holds our preview and `previewUse` says
+    'unused' ('unknown' asked again until 6 s); otherwise kept, with Windows' slotKept sentence (ours by name, so the
+    next preview replaces it). No HX Edit Undo any more; `state.index` is re-read after the block is back.
+  - *The next tone*: the same give-back, then the 128 plan (a kept 128 with a note stops it, as on Windows), then the
+    upload. *Close* and *End* run the same give-back; its note goes in the reply's `notice`.
+  - *Save of an audition* (`keepSaved`): while the preview plays, upload the converted file (`trial.source`, as Windows:
+    the saved capture's name carries no preview tag) to the chosen free slot 1–127, register it, `noteCapture`, put it
+    on the block with `selectProfile` (a new edit, no Undo; refused with Windows' sentence if the block or version
+    changed), then release 128 as above (kept: Windows' save sentence). The block's own slot is now the saved one.
+    Difference kept until 2-4: Windows quarantines a session whose 128 could not be cleared after a Save; the Mac
+    ends the preview and keeps 128 named as ours.
+  - Traces `preview-cleanup` (stages, slots, reasons; no names) as Windows' `cleanupTrace`.
+- Tests first: Node replays of the 128 plan, the give-back and release steps and their sentences (checked against
+  `tone_view.js`); the bridge's new members; the launcher's `installToneMac(…, options)`; `tone_options()`; the wiring
+  (no `undoEditBuffer` call in the preview paths, give-back before the upload, Save without restore-by-Undo).
+- Not in 2-2: auto-end, the leftover record and recovery (2-3); quarantine, the connection, a queued Close (2-4).
+- **Floor check** (needs the owner's agreement: auditions in 128, unsaved edits to 01B, undone): two tones on 01B's NAM
+  block, then Close (block back on 3 as a new edit, 128 empty, the preview's name in Floor memory); a preview while
+  128 holds our own earlier preview (used without asking); only if the owner agrees, a non-preview capture in 128 for
+  the "Replace it to preview?" question, and a Save to free slot 11 (then undone and slot 11 cleared).
+
+**Slice 2-2, 2026-12-08: done, Floor-checked.**
+- `tone_macos.js`: `toneSlot128Plan` (128 before a first preview), `toneGiveBack` and `toneReleaseStep` (giving it
+  back), `toneSlotKept`, `TONE_SAVE_KEPT`, all in Windows' sentences. `restore(state, request)` sets the bound block
+  back to its own slot with `setSlot` (a new edit), re-reads `state.index`, then `release128` clears 128 only while
+  ours and unused (`previewUse`); its note goes in the reply's `notice` (Close, End). The next tone gives back first,
+  then plans 128 (own name → cleared unasked; anything else → `replace: [[128, name]]`; `request.replace === 128` →
+  cleared; never while `slotUse` says 'used'), then uploads. Save uploads `trial.source` (no preview tag), registers,
+  `noteCapture`, then `keepSaved` moves the block with `selectProfile` and releases 128. No `undoEditBuffer` any more;
+  `state.scratch` and `undoIssued` gone. The view sends `previewOwned` once a preview plays. Traces `preview-slot` and
+  `preview-cleanup` (no names).
+- Bridge: `slotName`, `slotEmpty`, `slotUse`, `previewUse`, `clearSlot`, `noteCapture`, `importBusy` (replacing
+  `auditionSlotEmpty`). `floor_host_macos.py` `tone_options()` → `compose_script(…, tone_options=…)` →
+  `installToneMac(nam, {ownPreviews})`.
+- Guards: `tests/test_mac_tone_slot128.py` (17: the plan, give-back and release steps against `tone_view.js`'s
+  sentences, the bridge, the wiring); `test_floor_host_macos.py`, `test_mac_view_launcher.py`, `test_native_mac.py`,
+  `test_mac_startup_hold.py`, `test_mac_tone_navigation.py` follow. No file Windows runs changed
+  (`test_windows_untouched.py` passes unchanged). Suite 1,498 passed, 53 skipped, 1 failed (the known
+  `test_workbench_floor_send`, no Tk).
+- Not replayed offline: the native sequencing (it needs a model of HX Edit's controller memory); the Floor check
+  covers it.
+
+**Floor test, slice 2-2, 2026-12-08** (Helix Floor on the owner's **third-party NAM Lite build from 3.80.0**, not stock
+3.80; macOS 27.0.1; HX Edit 3.82 arm64; this slice's build, launched with `launch-traced.sh` (`s22-1.log`); Claude drove
+the UI with full-screen computer use; no second client. The owner agreed to auditioning in 128, unsaved edits to 01B
+(undone), a non-preview capture in 128 for the replace question, and a Save to slot 11 (cleared afterwards)).
+
+| Test | Steps | Result |
+|---|---|---|
+| Start-up | Launch traced (01B), Floor on USB | **Pass**: hold released after 939 ms; `complete`, checked 12; Undo greyed |
+| Open bound | 01B's NAM A2 Lite block (slot 3) → Model → TONE3000 | **Pass**: "Ready to audition on this NAM block."; `navigation-target` bound dsp 0, slot 3, `HD2_AmpNAMLite` |
+| First tone | Gibson GA-9 → Select Tone | **Pass**: `preview-slot` `use` (128 empty); plays from 128, "Previewing. Nothing is saved yet." |
+| Second tone | Friedman BE-100 → Select Tone | **Pass**: `preview-cleanup` observed 128 → `restore-accepted` (block on 3) → `completed` (128 cleared), then `use` and the upload; no Undo; 128 holds the Friedman capture |
+| Close | The pane's Close | **Pass**: observed 128 → restore-accepted 3 → completed; block on 3, 128 `<EMPTY>`; Undo now offered (the give-backs are new edits, as on Windows); Floor memory `previewNames` 2 |
+| Our own preview in 128 | Dyn block selected; IRs tab, row 128 → Import the earlier tagged Gibson preview file from the workspace; NAM block → TONE3000 → Peavey 5150 → Select Tone | **Pass**: `preview-slot` `clear`, `own: true`; no question; 128 cleared, then the Peavey preview plays |
+| Save | Save to PC + Floor while the Peavey preview plays | **Pass**: "Saved to this PC and loaded on the Floor in User IR 11. The preset is not saved yet."; `saved-on-block` slot 11 → `completed` (128 `<EMPTY>`); the block on 11; no Undo; the NAM tab names slot 11 as the library does ("Peavey 5150 Block Letter …": `noteCapture`) |
+| Replace question | Dyn selected; IRs row 128 → Import the converted Friedman capture (untagged name, not in Floor memory); NAM block → TONE3000 → Gibson → Select Tone | **Pass**: "Slot 128 is in use. Replace it to preview? It holds FMAN B100D II Drive2 BAL 949515. HX Edit Unbound has no record of putting it there." with a Replace button; nothing uploaded. Replace: `preview-slot` `clear`, `allowed: true`; the Gibson preview plays |
+| Close after Save | The pane's Close | **Pass**: observed 128 → restore-accepted **11** (the block's own slot since the Save) → completed; 128 `<EMPTY>` |
+| Clean-up | HX Edit's Undo ×8; Dyn selected, NAM tab → slot 11 → Clear (Return) | Block back on 3, "Nothing to Undo"; slot 11 empty; Quit HX Edit: closed, no traceback, access violation or `toneError` in the log; nothing saved on the Floor |
+
+- **Experiment:** the owner's suggested SVT capture is kept in this Mac's library only as a `.nam`, which HX Edit's IR
+  import does not take; the replace question used the converted Friedman `.wav` from the session's workspace instead
+  (a capture in 128 that is not one of our previews by name: the same case).
+- **Experiment:** our own earlier preview was put back into 128 by importing its tagged staged copy (still in the
+  workspace) through the IRs tab: the stand-in for a preview left after a crash, whose recovery is 2-3.
+- **Code / memory read:** Floor memory (`floor-memory.json` `previewNames`) held 2 names after the first Close and 4 at
+  the end (one per preview played); `preview` stayed `null` (no leftover record before 2-3).
+- *Observation:* `app_menu`'s Edit list lags one step behind an Undo pressed from it; the block's slot read on screen
+  is the check.
+- Left on this Mac: the Peavey 5150 capture stays in the NAM library (the Save's `mark_pending`; the owner agreed).
+  Left on the Floor: as before (the 5f-2 capture in slot 10; 11 and 128 empty). 01A and 01B unchanged.
+
 ### 3. Edit buffer and the Workbench (1–2 weeks, 2–3 sessions)
 - `target_binding.js`: the typed EditBuffer access everything else uses (Focus, Workbench, Levels, versions' knobs).
 - Workbench and Classic+ layouts, Focus Mode and Rig on stage, docked over HX Edit's window as child views; the

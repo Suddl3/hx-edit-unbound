@@ -177,7 +177,7 @@ class TheScriptReleasesTheHold(unittest.TestCase):
         launcher = mac_launcher()
         scripts = [(SRC / name).read_text(encoding='utf-8') for name in launcher.VIEW_SCRIPTS]
         if tone_patch:
-            scripts[3] = scripts[3].replace('function installToneMac(nam) {', 'function installToneMac(nam) {' + tone_patch)
+            scripts[3] = scripts[3].replace('function installToneMac(nam, options = {}) {', 'function installToneMac(nam, options = {}) {' + tone_patch)
         check = None
         if slot_check:
             check = ([(SRC / name).read_text(encoding='utf-8') for name in launcher.SLOT_CHECK_SCRIPTS],

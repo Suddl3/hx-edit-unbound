@@ -55,10 +55,11 @@ RELEASE_HOLD = (
     "}\n")
 
 
-def compose_script(scripts, profiles, sidebar, ir_parameters, options, slot_check=None):
+def compose_script(scripts, profiles, sidebar, ir_parameters, options, slot_check=None, tone_options=None):
     """The script injected into HX Edit, in the .pyw's order: adapter, view, import gate and its api, TONE3000.
 
-    slot_check: None, or (the SLOT_CHECK_SCRIPTS' texts, the observer's config) to connect the slot check."""
+    slot_check: None, or (the SLOT_CHECK_SCRIPTS' texts, the observer's config) to connect the slot check.
+    tone_options: what installToneMac reads (slice 2-2: ownPreviews, from Floor memory)."""
     symbols, view, imports, tone = scripts
     before, after = '', ''
     if slot_check is not None:
@@ -76,7 +77,7 @@ def compose_script(scripts, profiles, sidebar, ir_parameters, options, slot_chec
             f"{IMPORT_INSTALL}\n"
             f"namView = installNamView({json.dumps(profiles)}, {int(sidebar)}, {json.dumps(ir_parameters)}, "
             f"{json.dumps(options)}, createNamViewNativeMac());\n"
-            "installToneMac(toneNamFromView(namView));\n"
+            f"installToneMac(toneNamFromView(namView), {json.dumps(tone_options or {})});\n"
             f"{after}"
             "} finally {\n"
             "releaseStartupHold();\n"
@@ -243,13 +244,14 @@ def run_editor(editor, workspace, profiles, scan_failed):
             if echo:
                 print(f"{datetime.now():%H:%M:%S.%f}"[:-3], json.dumps(line), file=sys.stderr, flush=True)
         floor = floor_host(workspace, record)
-        options, slot_check = {}, None
+        options, slot_check, tone_options = {}, None, {}
         if floor is not None:
             options = floor.view_options()
+            tone_options = floor.tone_options()
             slot_check = ([(ROOT / name).read_text(encoding='utf-8') for name in SLOT_CHECK_SCRIPTS],
                           floor.slot_check_config())
         script = session.create_script(compose_script(scripts, profiles, sidebar_width(), ir_parameters(resources),
-                                                      options, slot_check))
+                                                      options, slot_check, tone_options=tone_options))
         if floor is not None:
             floor.attach(script, detached)
         key = os.environ.get('T3K_PUBLISHABLE_KEY', '').strip()

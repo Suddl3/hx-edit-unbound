@@ -79,11 +79,22 @@ class TheComposition(unittest.TestCase):
         order = ['function createNamViewNativeMac(', 'function installNamView(', 'function installNamImport(',
                  'function installToneMac(', 'installNamImport(createNamImportApiMac());',
                  'namView = installNamView({"3": "Clean"}, 300, {"HD2_X": ["irslot"]}, {}, createNamViewNativeMac());',
-                 'installToneMac(toneNamFromView(namView));', 'releaseStartupHold();', "send({type: 'ready'});"]
+                 'installToneMac(toneNamFromView(namView), {});', 'releaseStartupHold();', "send({type: 'ready'});"]
         places = [script.index(piece) for piece in order]
         self.assertEqual(places, sorted(places))
         # (DYLD_INSERT_LIBRARIES is unset before anything else runs, as before)
         self.assertTrue(script.startswith("new NativeFunction(Module.getGlobalExportByName('unsetenv')"))
+
+    def test_the_tone_side_gets_its_own_previews(self):
+        # (slice 2-2: the names of the previews this editor put in User IR 128, from Floor memory, as the .pyw passes
+        # ownPreviews to tone_view.js)
+        launcher = mac_launcher()
+        scripts = [(SRC / name).read_text(encoding='utf-8') for name in launcher.VIEW_SCRIPTS]
+        script = launcher.compose_script(scripts, {}, 0, {}, {}, tone_options={'ownPreviews': ['Tone a1b2c3']})
+        self.assertIn('installToneMac(toneNamFromView(namView), {"ownPreviews": ["Tone a1b2c3"]});', script)
+        text = (SRC / 'start-hx-edit-nam-macos.py').read_text(encoding='utf-8')
+        self.assertIn('tone_options = floor.tone_options()', text)
+        self.assertIn('tone_options=tone_options', text)
 
     def test_the_windows_adapter_and_window_system_are_not_in_it(self):
         _, script = self.compose()
@@ -167,7 +178,7 @@ class TheViewsMessages(unittest.TestCase):
         # messages may come at once), its watch started once the hooks are in, closed at the end
         self.assertIn('options = floor.view_options()', run)
         self.assertIn('floor.slot_check_config())', run)
-        self.assertIn('options, slot_check))', run)
+        self.assertIn('options, slot_check, tone_options=tone_options))', run)
         self.assertLess(run.index('floor.attach(script, detached)'), run.index('script.load()'))
         self.assertLess(run.index('script.load()'), run.index('floor.start()'))
         self.assertLess(run.index("if not ready.wait(5) or errors:"), run.index('floor.start()'))
@@ -224,15 +235,15 @@ const result = {};
         result = self.run_bridge(r'''
 const controller = new P(0x100), mine = {controller, slot: 128}, other = {controller, slot: 5};
 toneImport = mine; namImportController = controller;
-result.busy = nam.auditionSlotEmpty();
+result.busy = nam.importBusy();
 nam.release(other);
 result.afterOther = [toneImport === mine, namImportController.n];
 nam.release(mine);
 result.afterMine = [toneImport, namImportController.n];
-result.free = nam.auditionSlotEmpty();
+result.free = !nam.importBusy();
 nam.release(mine);
 ''')
-        self.assertFalse(result['busy'])                         # (128 is not offered while a TONE3000 import runs)
+        self.assertTrue(result['busy'])                          # (128 is not offered while a TONE3000 import runs)
         self.assertEqual(result['afterOther'], [True, 0x100])
         self.assertEqual(result['afterMine'], [None, 0])
         self.assertTrue(result['free'])

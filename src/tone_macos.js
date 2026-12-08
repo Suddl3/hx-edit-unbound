@@ -9,7 +9,8 @@ function toneNamFromView(view) {
   return {
     modelSlot: () => view.modelSlot(),
     freeSlots: () => view.freeSlots(),
-    auditionSlotEmpty: () => !toneImport && view.slotEmpty(AUDITION_SLOT),
+    // (a TONE3000 import still running: User IR 128 is not offered for another, as the view refuses it)
+    importBusy: () => !!toneImport,
     importPreview: (file, slot, audition) => view.importPreview(file, slot, audition),
     // The gate's refusal of a TONE3000 import (it never reaches HX Edit), or ''.
     importError: transfer => transfer && typeof transfer.error === 'string' ? transfer.error : '',
@@ -41,6 +42,14 @@ function toneNamFromView(view) {
     // The bound block's model (slice 2-1: NAM Pedal / Lite 16 / 14 blocks play no full capture), as tone_view.js
     // boundModel reads it on Windows: the preset tree as the editor holds it.
     presetTree: () => view.presetTree(),
+    // User IR 128 before a preview and giving it back (slice 2-2), as tone_view.js audition and restoreOwnedPreview
+    // ask the view: what a slot holds, whether the loaded preset uses it, the Clear; and the saved capture's own name.
+    slotName: slot => view.slotName(slot),
+    slotEmpty: slot => view.slotEmpty(slot),
+    slotUse: slot => view.slotUse(slot),
+    previewUse: transfer => view.previewUse(transfer),
+    clearSlot: slot => view.clearSlot(slot),
+    noteCapture: (slot, capture) => view.noteCapture(slot, capture),
     // Remove from Floor (slice 6-5), as tone_view.js floorRemove asks the view.
     slotHolder: slot => view.slotHolder(slot),
     slotUsers: slot => view.slotUsers(slot),
@@ -145,6 +154,79 @@ function toneLibraryRequest(request, state) {
   return typeof request.identity === 'string' && /^[a-f0-9]{64}$/.test(request.identity) ? '' : 'Invalid library capture identity.';
 }
 
+// User IR 128 before a first preview (slice 2-2), as tone_view.js floorPreviewPlan and audition decide it with
+// strictPreview: 128 is the preview slot and nothing else. slot: {busy (a TONE3000 import still running), empty, name
+// (what 128 holds), own (a name this editor gave one of its previews: ownPreviews), allowed (the player said to replace
+// it: request.replace === 128), use (slotUse: 'used' | 'unused' | 'unknown')}. 'use' = upload at once; 'clear' = clear
+// 128 first. Anything else is asked about once (the error's replace: TonePreview's question), and nothing is replaced
+// while a block or snapshot of the loaded preset plays it.
+function toneSlot128Plan(slot) {
+  if (slot.busy) throw new Error('Wait for the current NAM import to finish.');
+  if (slot.empty) return 'use';
+  if (!slot.own && !slot.allowed) {
+    const error = new Error('Slot 128 is in use. Replace it to preview?' + (slot.name ? ` It holds ${slot.name}. HX Edit Unbound has no record of putting it there.` : ''));
+    error.replace = [[128, String(slot.name || '')]];
+    throw error;
+  }
+  if (slot.use === 'used') {
+    throw new Error('Slot 128 is used by this preset (a block or snapshot plays it), so it was not replaced. Nothing was uploaded.');
+  }
+  return 'clear';
+}
+
+// Giving 128 back, the block (slice 2-2; tone_view.js restoreOwnedPreview, slotGone, slotTaken): seen: {ours (128
+// still holds this preview by name), empty (128 empty), same (the bound block is still the one shown), slot (the slot
+// it plays now), preview (128), original (its own slot before the preview)}. 'set': set it back to its own slot as a
+// new edit (no Undo); 'back': already there; 'gone' / 'taken': 128 was emptied or holds something else, so the preview
+// has ended and nothing is touched; 'stay': the preview stays where it is, with the sentence why.
+function toneGiveBack(seen) {
+  if (!seen.ours) {
+    if (seen.empty) return {kind: 'gone', reason: 'already-empty'};
+    return {kind: 'taken', reason: 'ownership-changed',
+      notice: 'Slot 128 holds something else now, so the preview\'s clean-up left it and the block as they are.'};
+  }
+  if (!seen.same) {
+    return {kind: 'stay', reason: 'not-restorable',
+      error: 'Preview remains in User IR 128. Return to the original NAM block and choose End preview.'};
+  }
+  if (!Number.isInteger(seen.original) || seen.original < 1 || seen.original > 127) {
+    return {kind: 'stay', reason: 'no-origin',
+      error: 'The preview target or slot ownership changed. End this preview before trying again.'};
+  }
+  if (seen.slot === seen.preview) return {kind: 'set'};
+  if (seen.slot === seen.original) return {kind: 'back'};
+  return {kind: 'stay', reason: 'block-edited',
+    error: 'The original block was edited independently. Preview remains in User IR 128 for review.'};
+}
+
+// Giving 128 back, the slot (slice 2-2; restoreOwnedPreview's poll after the block is back): cleared only while it
+// still holds our preview and the loaded preset does not use it ('unknown' is asked again until the time is up).
+// Otherwise it is kept, named as ours (ownPreviews), so the next preview replaces it: slotKept's sentence.
+// step: {clearing (the Clear was sent), ours, empty, use (previewUse), expired}.
+const TONE_KEPT_WHY = {used: 'another block or snapshot of this preset uses it.',
+  unknown: 'HX Edit could not say whether this preset uses it.', refused: 'HX Edit did not take the Clear.',
+  late: 'the Clear was not confirmed in time.'};
+function toneSlotKept(reason, why) {
+  return {kind: 'kept', reason, notice: `The block plays its own capture again. Slot 128 still holds the preview: ${why} ` +
+    'It stays marked as ours, so the next preview replaces it; Floor slots can clear it.'};
+}
+function toneReleaseStep(step) {
+  if (step.clearing) {
+    if (step.empty) return {kind: 'done'};
+    return step.expired ? toneSlotKept('clear-not-confirmed', TONE_KEPT_WHY.late) : {kind: 'wait'};
+  }
+  if (!step.ours) {
+    if (step.empty) return {kind: 'done'};
+    return {kind: 'taken', notice: 'The block plays its own capture again. Slot 128 holds something else now, so it was left as it is.'};
+  }
+  if (step.use === 'unknown' && !step.expired) return {kind: 'wait'};
+  if (step.use === 'used') return toneSlotKept('still-referenced', TONE_KEPT_WHY.used);
+  if (step.use !== 'unused') return toneSlotKept('clear-refused', TONE_KEPT_WHY.unknown);
+  return {kind: 'clear'};
+}
+// Save of an audition when 128 could not be cleared after the block moved to the saved slot (keepSaved).
+const TONE_SAVE_KEPT = 'Capture saved, but preview slot 128 is still referenced or could not be checked. It was not cleared.';
+
 // Remove from Floor (slice 6-5), as tone_view.js floorRemove does it on Windows: empties the slots holding this capture
 // (or version) only when each still holds it, read back on this connection, and nothing is known to use it. The PC copy
 // stays. No block is involved. On HX Edit's thread; throws the sentence the page shows. (The Mac's page shows the button
@@ -182,7 +264,7 @@ function toneLibraryHolds(action, state) {
 }
 
 // HX Edit 3.82 arm64. All editor calls and WebKit work run on the AppKit thread.
-function installToneMac(nam) {
+function installToneMac(nam, options = {}) {
   const { at } = macSymbols;
   const method = (offset, result, args = []) => new NativeFunction(at(offset), result, ['pointer', ...args]);
   const library = Process.getModuleByName('pane-host-macos.dylib');
@@ -219,7 +301,6 @@ function installToneMac(nam) {
   const selected = method('__ZNK15XGListBoxWidget15GetSelectedItemEv', 'pointer');
   const clearSelection = method('__ZN15XGListBoxWidget14ClearSelectionEbb', 'void', ['bool', 'bool']);
   const append = method('__ZN15XGListBoxWidget10InsertItemEiPKcP7XGImagejiPvjb', 'void', ['int', 'pointer', 'pointer', 'uint', 'int', 'pointer', 'uint', 'bool']);
-  const undo = method('__ZN20HelixEditorLibrarian14undoEditBufferEv', 'int');
   const modelEvent = method('__ZN27HXModelSelectViewController14OnWidgetNotifyEjP8XGWidgetPvS2_', 'void', ['uint', 'pointer', 'pointer', 'pointer']);
   const catalogLabel = Memory.allocUtf8String('TONE3000');
   const modelList = controller => controller.add(0xa8).readPointer();
@@ -243,6 +324,17 @@ function installToneMac(nam) {
     } catch (_) { return null; }
   }
   const undoIndex = editor => editor.add(0x3fc).readS32();
+
+  // The names this editor gave its own previews in User IR 128 (each carries a random tag: nam_convert
+  // stage_tone_import), kept by the launcher (Floor memory) from one launch to the next: one of them found in 128 is
+  // replaced without asking (slice 2-2; tone_view.js ownPreviews).
+  const ownPreviews = new Set((Array.isArray(options.ownPreviews) ? options.ownPreviews : [])
+    .filter(name => typeof name === 'string' && name.length > 0 && name.length <= 64));
+  function ownPreview(name) {
+    if (typeof name !== 'string' || !name || name.length > 64 || ownPreviews.has(name)) return;
+    ownPreviews.add(name);
+    send({type: 'previewOwned', name});
+  }
 
   let active = null;
   let nextSession = 0;
@@ -485,48 +577,108 @@ function installToneMac(nam) {
     if (!confirmed) throw new Error(`Could not apply the profile. Check User IR ${transfer.slot} on Helix.`);
   }
 
-  async function restore(state) {
-    const trial = state.trial;
-    if (!trial) return;
-    const notice = `Check User IR ${trial.slot}. The audition profile was left on Helix.`;
-    const undone = await main(() => {
-      if (state.undoIssued) return true;
-      if (!sameTarget(state) || !nam.previewName(trial)) return false;
-      const current = undoIndex(state.editor);
-      if (state.undoAfter === undefined) {
-        if (current !== state.index || nam.modelSlot() === trial.slot) return false;
-      } else {
-        if (current !== state.undoAfter || !playing(state)) return false;
-        const steps = state.undoAfter - state.index;
-        if (steps < 0 || steps > 2 || (!steps && state.originalSlot !== trial.slot)) return false;
-        for (let step = 0; step < steps; step++) {
-          if (undo(state.editor) < 0 || undoIndex(state.editor) !== current - step - 1) return false;
-        }
-      }
-      state.undoIssued = true;
-      return true;
-    });
-    if (!undone) throw new Error(notice);
+  // What the preview's clean-up did, for trace.log (tone_view.js cleanupTrace's fields; no names).
+  function cleanupTrace(state, request, stage, observed = null, rejection = null) {
+    send({type: 'toneTrace', reason: 'preview-cleanup', stage, session: state.id, action: request.action,
+      originalSlot: state.originalSlot ?? null, previewSlot: state.trial?.slot ?? null, observedSlot: observed, rejection});
+  }
 
-    // Undo updates the model widget through a later editor notification.
-    const cleared = await until(() => {
-      if (!samePosition(state) || undoIndex(state.editor) !== state.index) throw new Error(notice);
-      const slot = nam.modelSlot();
-      if (slot === trial.slot || (state.undoAfter !== undefined && slot !== state.originalSlot)) return false;
-      state.block = blockOf(state.controller);
+  // The preview has ended (the block plays its own capture again, or 128 went its own way): forget it.
+  function endTrial(state) {
+    nam.stopPreview();
+    if (state.trial) nam.release(state.trial);
+    state.trial = null;
+    state.undoAfter = undefined;
+    state.restored = false;
+  }
+
+  // User IR 128 once the block plays its own capture again (tone_view.js restoreOwnedPreview's poll): cleared only while
+  // it still holds this preview and the loaded preset does not use it; otherwise kept, named as ours. Never throws a
+  // decision: {kind: 'done' | 'taken' | 'kept', reason?, notice?}.
+  async function release128(state, request, trial, timeout) {
+    const deadline = Date.now() + timeout;
+    let clearing = false;
+    for (;;) {
+      const expired = Date.now() >= deadline;
+      const step = await main(() => {
+        const ours = !!nam.previewName(trial), empty = nam.previewSlotEmpty(trial);
+        const next = toneReleaseStep({clearing, ours, empty, use: ours && !clearing ? nam.previewUse(trial) : null, expired});
+        if (next.kind !== 'clear') return next;
+        if (!nam.clearPreview(trial)) return toneSlotKept('clear-refused', TONE_KEPT_WHY.refused);
+        clearing = true;
+        return {kind: 'wait'};
+      });
+      if (step.kind !== 'wait') {
+        cleanupTrace(state, request, step.kind === 'done' ? 'completed' : step.kind === 'taken' ? 'slot-taken' : 'slot-kept',
+          null, step.reason || null);
+        return step;
+      }
+      await sleep(75);
+    }
+  }
+
+  // Giving User IR 128 back (slice 2-2; tone_view.js restoreOwnedPreview): the bound block goes back to its own slot as
+  // a new edit (no HX Edit Undo: the player's edits since stay), then 128 is released (release128). Close, End and the
+  // next tone run it. Returns the note for the page ('' none); throws, the preview kept, when the block cannot be
+  // brought back.
+  async function restore(state, request) {
+    const trial = state.trial;
+    if (!trial) return '';
+    const start = await main(() => {
+      const ours = !!nam.previewName(trial);
+      const same = sameTarget(state);
+      const slot = same ? nam.modelSlot() : null;
+      const step = toneGiveBack({ours, empty: !ours && nam.previewSlotEmpty(trial), same, slot, preview: trial.slot,
+        original: state.originalSlot});
+      cleanupTrace(state, request, 'observed', slot, step.reason || null);
+      if (step.kind === 'set' && !nam.setSlot(state.originalSlot)) {
+        return {kind: 'stay', reason: 'restore-rejected', error: 'The previous block rejected restoration. Preview remains in User IR 128.'};
+      }
+      if (step.kind === 'gone' || step.kind === 'taken') endTrial(state);
+      return step;
+    });
+    if (start.kind === 'gone' || start.kind === 'taken') return start.notice || '';
+    if (start.kind === 'stay') throw new Error(start.error);
+    // (HX Edit updates the Model control through a later editor notification)
+    const back = await until(() => {
+      if (!sameTarget(state)) throw new Error('The target context changed during cleanup. Preview was retained.');
+      if (nam.modelSlot() !== state.originalSlot) return false;
+      state.index = undoIndex(state.editor);   // (the block back is a new edit: the next command starts from here)
       state.restored = true;
-      nam.stopPreview();
-      if (!nam.previewSlotEmpty(trial) && !nam.clearPreview(trial)) throw new Error(notice);
       return true;
     }, 3500);
-    if (!cleared || !await until(() => nam.previewSlotEmpty(trial), 3500)) throw new Error(notice);
-    await main(() => {
-      nam.release(trial);
-      state.trial = null;
-      state.undoAfter = undefined;
-      state.undoIssued = false;
-      state.restored = false;
+    if (!back) throw new Error('The previous block did not confirm its original capture. Preview was retained.');
+    cleanupTrace(state, request, 'restore-accepted', state.originalSlot);
+    const released = await release128(state, request, trial, 6000);
+    await main(() => endTrial(state));
+    return released.notice || '';
+  }
+
+  // Save of an audition (slice 2-2; tone_view.js keepSaved): the saved capture goes on the block in place of the preview
+  // as a new edit (no Undo: undoing the audition first would also take back the player's own edits), then 128 is
+  // released as Close releases it. The block's own slot is the saved one from then on. Returns the note ('' none).
+  async function keepSaved(state, request, trial, saved) {
+    const expected = await main(() => {
+      if (!sameTarget(state) || request.targetVersion !== state.version) {
+        throw new Error(`The target changed. The saved capture remains in User IR ${saved.slot}; no block was changed.`);
+      }
+      const expected = undoIndex(state.editor) + 1;
+      if (!nam.selectProfile(saved)) throw new Error(`Check User IR ${saved.slot} on Helix.`);
+      return expected;
     });
+    const moved = await until(() => {
+      // (HX Edit can update the Model control before recording the edit for Undo)
+      if (!sameTarget(state) || nam.modelSlot() !== saved.slot || undoIndex(state.editor) < expected) return false;
+      state.index = undoIndex(state.editor);
+      state.originalSlot = saved.slot;
+      state.restored = true;
+      return true;
+    }, 3500);
+    if (!moved) throw new Error(`Could not switch the block to User IR ${saved.slot}. Check it on Helix.`);
+    cleanupTrace(state, request, 'saved-on-block', saved.slot);
+    const released = await release128(state, request, trial, 3500);
+    await main(() => endTrial(state));
+    return released.kind === 'kept' ? TONE_SAVE_KEPT : released.notice || '';
   }
 
   function openLibrary() {
@@ -631,9 +783,11 @@ function installToneMac(nam) {
       if (request.action === 'floorRemove') {
         Object.assign(result, await main(() => toneFloorRemove(nam, request)));
       } else if (request.action === 'close') {
-        await restore(state);
+        const notice = await restore(state, request);
+        if (notice) result.notice = notice;
       } else if (request.action === 'end') {
-        await restore(state);
+        const notice = await restore(state, request);
+        if (notice) result.notice = notice;
         result.ended = true;
         state.ends = (state.ends || 0) + 1;
       } else if (request.action === 'bind') {
@@ -643,42 +797,59 @@ function installToneMac(nam) {
       } else if (request.action === 'load' || request.action === 'use') {
         Object.assign(result, await install(state, request));
       } else if (request.action === 'audition') {
-        await restore(state);
-        if (!state.scratch && !await main(() => nam.auditionSlotEmpty())) {
-          throw new Error(`Clear User IR ${AUDITION_SLOT}. It is reserved for TONE3000 auditions.`);
-        }
-        state.scratch = AUDITION_SLOT;
-        const transfer = await upload(state, request.file, state.scratch, true);
-        await apply(state, transfer, true);
-        result.slot = transfer.slot;
-      } else if (request.action === 'save') {
-        const trial = await main(() => {
-          if (!playing(state) || undoIndex(state.editor) !== state.undoAfter ||
-              !Number.isInteger(request.slot) || request.slot < 1 || request.slot > 127 ||
-              request.slot === state.scratch) throw new Error('Choose another free slot while a profile is auditioning.');
-          return state.trial;
+        // The next tone: the playing preview is given back first (no Undo between tones), then User IR 128 is planned
+        // as for a first preview (slice 2-2; tone_view.js audition with strictPreview).
+        const notice = await restore(state, request);
+        const plan = await main(() => {
+          if (!sameTarget(state)) throw new Error('The selected NAM target changed; no preview was uploaded.');
+          const empty = nam.slotEmpty(AUDITION_SLOT);
+          // (128 kept by the give-back, see toneSlotKept: its note says why, and the next preview would need the Clear)
+          if (notice && !empty) throw new Error(notice);
+          const name = empty ? '' : nam.slotName(AUDITION_SLOT) || '';
+          const step = toneSlot128Plan({busy: nam.importBusy(), empty, name, own: !!name && ownPreviews.has(name),
+            allowed: request.replace === AUDITION_SLOT, use: empty ? 'unused' : nam.slotUse(AUDITION_SLOT)});
+          send({type: 'toneTrace', reason: 'preview-slot', stage: step, empty, own: !!name && ownPreviews.has(name),
+            allowed: request.replace === AUDITION_SLOT});
+          if (step === 'clear' && !nam.clearSlot(AUDITION_SLOT)) throw new Error('User IR 128 could not be cleared for the preview.');
+          return step;
         });
-        // The target must remain at the audition's undo index until the copy is confirmed.
-        const before = state.index;
-        let saved;
-        try {
-          state.index = state.undoAfter;
-          saved = await upload(state, trial.file, request.slot, false);
-        } finally {
-          state.index = before;
+        if (plan === 'clear' && !await until(() => nam.slotEmpty(AUDITION_SLOT), 3500)) {
+          throw new Error('User IR 128 could not be cleared for the preview. Nothing was uploaded.');
         }
         await main(() => {
+          if (!sameTarget(state)) throw new Error('The selected NAM target changed; no preview was uploaded.');
+          state.index = undoIndex(state.editor);   // (apply counts the preview's step from here)
+          state.originalSlot = nam.modelSlot();    // (what a give-back returns to, should the upload stop half-way)
+        });
+        const transfer = await upload(state, request.file, AUDITION_SLOT, true);
+        await apply(state, transfer, true);
+        await main(() => ownPreview(nam.previewName(transfer)));   // (Floor memory keeps the name: previewOwned)
+        result.slot = transfer.slot;
+      } else if (request.action === 'save') {
+        // Save of the audition (slice 2-2; tone_view.js run 'save' and keepSaved): the converted capture (not the
+        // preview's tagged copy) to a free slot 1–127, registered and named as the library has it, then on the block.
+        const trial = await main(() => {
+          if (!playing(state)) throw new Error('The audition changed. Reopen TONE3000 on the desired block.');
+          if (!Number.isInteger(request.slot) || request.slot < 1 || request.slot > 127 || request.slot === state.trial.slot) {
+            throw new Error('Select a different free User IR slot.');
+          }
+          state.index = undoIndex(state.editor);   // (upload's check: no edit of the player's while the copy goes up)
+          return state.trial;
+        });
+        const saved = await upload(state, trial.source, request.slot, false);
+        await main(() => {
           if (!nam.registerProfile(saved)) throw new Error(`Check User IR ${saved.slot} on Helix.`);
-          nam.release(saved);
+          nam.noteCapture(saved.slot, request.capture);
           result.savedSlot = saved.slot;
         });
-        await restore(state);
-        await apply(state, saved, false);
+        const notice = await keepSaved(state, request, trial, saved);
+        if (notice) result.notice = notice;
       }
     } catch (error) {
       if (request.action === 'close') result.notice = String(error.message);
       else {
         result.error = String(error.message);
+        if (error.replace) result.replace = error.replace;   // (TonePreview's "Replace it to preview?" question)
         await main(() => { if (playing(state)) result.slot = state.trial.slot; });
       }
     } finally {

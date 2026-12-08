@@ -37,6 +37,11 @@ class MacFloorHost:
                 'rememberedSlots': self.memory.slots(), 'presetUsage': self.memory.presets(),
                 'favoriteSlots': self.memory.favorites()}
 
+    def tone_options(self):
+        """What tone_macos.js reads at launch (slice 2-2): the names of the previews this editor put in User IR 128, so
+        one found there is replaced without asking (the .pyw's ownPreviews)."""
+        return {'ownPreviews': list(self.memory.previews())}
+
     def slot_usage(self):
         """The presets this editor has seen use each IR slot, for the library page's "On the Floor: slot 11 · 3 presets"
         (the .pyw's slot_usage)."""

@@ -49,6 +49,15 @@ class TheHost(unittest.TestCase):
         self.assertEqual(options['payloadMetadata'], self.library.payload_metadata())
         json.dumps(options)                                  # (composed into the script as JSON)
 
+    def test_the_tone_side_gets_the_previews_floor_memory_knows(self):
+        # (slice 2-2: a preview of ours found in User IR 128 is replaced without asking, tone_view.js ownPreviews)
+        self.assertEqual(self.host.tone_options(), {'ownPreviews': []})
+        self.assertTrue(self.host.receive({'type': 'previewOwned', 'name': 'Tone a1b2c3'}))
+        again = MacFloorHost(self.workspace, library=self.library, record=self.lines.append, watch_factory=Mock())
+        self.assertEqual(again.tone_options(), {'ownPreviews': ['Tone a1b2c3']})
+        self.assertNotIn('ownPreviews', self.host.view_options())   # (the tone side's, not the view's)
+        json.dumps(again.tone_options())
+
     def test_the_slot_check_is_the_windows_navigation_config(self):
         config = self.host.slot_check_config()
         self.assertEqual({key: config[key] for key in SLOT_CHECK_CONFIG}, SLOT_CHECK_CONFIG)
