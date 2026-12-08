@@ -607,6 +607,12 @@ const MAC_VIEW_OPERATION_EVIDENCE = {
     ['__ZN8XGWidget6SetValEibb+0x24', 'br x4', 'd61f0080'],
     ['__ZN17HXSliderParamView17setParameterValueERK9L6Variantb+0xd0', 'b __ZN8XGWidget6SetValEibb', '14062c8d'],
   ]},
+  // listDestroyed: HXLibrarianListBox's deleting destructor (D0, the vtable's second destructor) runs the whole
+  // destruction and frees the list without calling D1; nothing calls D0, D1 or D2 directly (the vtable only)
+  listDestroyed: {sure: 'disassembly', at: [
+    ['__ZN18HXLibrarianListBoxD0Ev+0x28', 'bl __ZN15XGListBoxWidgetD2Ev', '97f0aa1c'],
+    ['__ZN18HXLibrarianListBoxD0Ev+0x34', 'b operator delete', '140b8227'],
+  ]},
   // modelCatalog: only its self is used (the catalog); the parameter view looks models up through it on every block
   modelCatalog: {sure: 'disassembly', at: [
     ['__ZN25HXParameterViewController27syncModelParamsToEditBufferEv+0x1184', 'bl __ZNK14HXModelCatalog9findModelERK8L6String12eModelOption', '94060dc3'],
@@ -619,6 +625,8 @@ const MAC_VIEW_VTABLE_EVIDENCE = [
   ['__ZTV16XGTextMenuWidget+0x390', '__ZNK12XGTextWidget7GetTextEv'],         // the menu's getter, address point + 0x380
   ['__ZTV27HXModelSelectViewController+0x48', '__ZN27HXModelSelectViewController9onUIEventERK9L6UIEvent'],
   ['__ZTV17HXSliderParamView+0x238', '__ZN17HXSliderParamView14SetValInternalEijb'],
+  ['__ZTV18HXLibrarianListBox+0x10', '__ZN18HXLibrarianListBoxD1Ev'],  // the list's destructors: D1, then D0
+  ['__ZTV18HXLibrarianListBox+0x18', '__ZN18HXLibrarianListBoxD0Ev'],
 ];
 
 // The arm64 shapes the operations build and read. Pure pointer arithmetic on the pointers it is given (no Frida
@@ -726,7 +734,10 @@ const MAC_VIEW_SITES = {
   libraryDestroyed: {symbols: ['__ZN19L6TabViewControllerD2Ev'], only: 'libraryController', sure: 'disassembly'},
   // (Windows: one factory, the id first; Mac: the list's own factory, the id its second argument: args[0] below)
   createWidget: {symbols: ['__ZN15HXWidgetFactory21CreateXGListBoxWidgetEjj'], sure: 'name'},
-  listDestroyed: {symbols: ['__ZN18HXLibrarianListBoxD1Ev'], sure: 'name'},
+  // D0 (the deleting destructor: how a parent frees the list) runs the destruction itself instead of calling D1, as
+  // modelDetach's does: both. With D1 alone the NAM list's end went unseen and the model's detach at quit read the
+  // freed list in syncSelection (access violation, slice 6-5 Floor check; MAC_VIEW_OPERATION_EVIDENCE.listDestroyed)
+  listDestroyed: {symbols: ['__ZN18HXLibrarianListBoxD1Ev', '__ZN18HXLibrarianListBoxD0Ev'], sure: 'disassembly'},
   widgetNotify: {symbols: ['__ZN8XGWidget24SignalWidgetNotificationEjPv'], sure: 'name'},
   // HXLibrarianViewController::setActiveTab is inlined into its callers (onUIEvent calls the base directly)
   showLibraryTab: {symbols: ['__ZN19L6TabViewController12setActiveTabEi'], only: 'libraryController', sure: 'disassembly'},

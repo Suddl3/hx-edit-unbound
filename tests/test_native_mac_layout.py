@@ -125,7 +125,7 @@ class EveryOffsetNamesItsInstructions(unittest.TestCase):
 
     def test_every_operation_group_cites_instructions(self):
         groups = evidence('MAC_VIEW_OPERATION_EVIDENCE')
-        self.assertEqual(len(groups), 17)
+        self.assertEqual(len(groups), 18)   # (listDestroyed: slice 6-5's quit)
         for name, (sure, rows) in groups.items():
             self.assertIn(sure, {'disassembly', 'hypothesis'}, name)
             self.assertTrue(rows, name)

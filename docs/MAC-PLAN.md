@@ -218,7 +218,8 @@ session: Captures tab, slot read-back, Use on Floor.
   library controller (other tab controllers share it). The IR-transfer request for the IR tab returns to
   `onUIEvent+0x3a0` (UI events 0x12-0x19). The library controller's deleting destructor calls the base's D2 directly
   (D1 is a 4-byte branch), so its destruction is hooked there with the same filter. `HXSliderParamView`'s D0 runs the
-  destruction itself: both D0 and D1 are hooked. The library's tab radio is an `HXCustomTabGroup`
+  destruction itself: both D0 and D1 are hooked; so does `HXLibrarianListBox`'s, the list's (`listDestroyed`: both,
+  since slice 6-5's quit below). The library's tab radio is an `HXCustomTabGroup`
   (`CreateXGRadioWidget` stores that vtable).
 - Same calling shapes as Windows: `this.self` (x0, or x1 for a site about its first argument), `args[i]` the call's
   arguments after its object, readable and writable. Replaced sites use their own arm64 signature (the view's are
@@ -1295,7 +1296,14 @@ loading the SVT capture into slot 11, editing 01B unsaved, then undoing and clea
 - **Experiment, not from this slice:** at quit, `Error: access violation accessing 0x535 at syncSelection` from
   `modelDetach`'s `onEnter` (shared `nam_view.js`). The same error is in slice 5's logs `s5-10` and `s5-11` (at quit,
   2026-12-06), none in slice 6's. *Hypothesis:* the NAM list widget is freed before the model controller detaches
-  during teardown, and `syncSelection` reads it. Harmless so far (HX Edit was quitting); a fix touches a file Windows runs.
+  during teardown, and `syncSelection` reads it. Harmless so far (HX Edit was quitting).
+  **Code (after 6-5):** the stack maps to `syncSelection`'s `clearSelection(namList, …)` with `activeModel` already
+  NULL, so `namList` was stale. `nam_view.js` does clear it in `listDestroyed`, as on Windows, but the Mac hooked only
+  `HXLibrarianListBox`'s D1: its D0 (the deleting destructor, how a parent frees the list) runs the destruction itself
+  and nothing calls D0/D1/D2 except through the vtable, so the hook never fired. Fixed in `native_mac.js` alone (D0
+  hooked too, cited in `MAC_VIEW_OPERATION_EVIDENCE.listDestroyed` and the vtable evidence); `nam_view.js` and
+  Windows unchanged. A Node replay of the view's own code checks the quit order. *Floor:* a traced launch and quit
+  with no access violation is still to be seen.
 - Remove from Floor: not run on the Floor (not reachable from the Mac's page, scope above).
 - Left on the Floor: the 5f-2 capture in slot 10; slot 11 empty. 01B unchanged (each Load undone with HX Edit's Undo;
   Undo greyed at the end). The SVT capture stays in this Mac's library.

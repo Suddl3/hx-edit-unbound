@@ -181,6 +181,40 @@ result.detached = hooks.slice(before).every(hook => hook.detached);
 ''')
         self.assertEqual(out, {'hooked': 2, 'detached': True})
 
+    def test_the_list_freed_by_its_deleting_destructor_is_forgotten_before_the_models_detach(self):
+        # At quit HX Edit frees the NAM list through HXLibrarianListBox's D0 (D1 is not called), then destroys the
+        # Model's slider view. The view's own listDestroyed / syncSelection / modelDetach code, on this adapter: the
+        # detach must not reach the freed list (slice 6-5's access violation in syncSelection).
+        def view_part(start, end):
+            begin = VIEW.index(start)
+            return VIEW[begin:VIEW.index(end, begin) + len(end)]
+        view = '\n'.join([
+            view_part("  function syncSelection() {", "\n  }\n"),
+            view_part("  native.attach('listDestroyed', {", "\n  });\n"),
+            view_part("  native.attach('modelDetach', {", "\n  });\n"),
+        ])
+        replay = r'''
+const NULL = new P(0), list = new P(0x700), model = new P(0x800);
+let namList = list, namPanel = new P(0x710), libraryRoot = new P(0x720), buttons = {copy: new P(0x730)};
+let activeModel = model, slots = [];
+const touched = [];
+const hasActiveModel = () => !activeModel.isNull(), getValue = () => 0, refreshDisplayedModelName = () => {};
+const clearSelection = widget => touched.push(widget.n), selectRow = widget => touched.push(widget.n);
+const refreshButtons = () => { if (!namPanel.isNull()) touched.push('buttons'); };
+const fire = (symbol, self) => {
+  for (const hook of hooks.filter(hook => hook.target.equals(at(symbol)))) hook.handlers.onEnter.call({}, [self]);
+};
+VIEW
+fire('__ZN18HXLibrarianListBoxD0Ev', list);           // the parent deletes the list
+fire('__ZN17HXSliderParamViewD0Ev', model);          // then the Model's slider view
+result.touched = touched;
+result.forgotten = namList.isNull() && namPanel.isNull();
+'''.replace('VIEW', view)
+        self.assertEqual(self.run_adapter(replay), {'touched': [], 'forgotten': True})
+        # The control: with D1 alone (as before) the detach clears the selection of the freed list
+        control = self.run_adapter("MAC_VIEW_SITES.listDestroyed.symbols = ['__ZN18HXLibrarianListBoxD1Ev'];\n" + replay)
+        self.assertEqual(control, {'touched': [0x700, 'buttons'], 'forgotten': False})
+
     def test_operations_are_refused_as_sites_and_unknown_roles_refused(self):
         out = self.run_adapter(r'''
 try { native.attach('radioBind', {onEnter() {}}); result.radio = 'accepted'; } catch (error) { result.radio = error.message; }
