@@ -1078,6 +1078,12 @@ library page in the pane; 6-3 the versions' slot rules. (Numbered 6-1… so they
   some changes the owner's library. TONE3000's new "NAM library" button. The page's wording says "PC" (Windows' text).
 - Left open: Preview / Load / Use from the page need a bound block on the Mac (tone_view.js's target binding); 6-3.
 
+**Floor re-check after merging upstream `main`, 2026-12-08** (`07bbe08`: v0.8.1 and #49, which change `library_card.html`,
+`tone_preview.py` and `nam_library.py`; same Floor, owner's **third-party NAM Lite build from 3.80.0**; the build from
+`bc47888`; launched traced; full-screen computer use). Start-up: `complete`, checked 12, `verified` 10. NAM tab → ALL
+CAPTURES: the page opens over the parameter pane (`library-shown`), X closes it, it opens again (`library-shown`) and
+closes. Quit: no traceback or error in the log; Undo greyed throughout, nothing saved on the Floor. **Pass.**
+
 ### 2. TONE3000 to today's level (2–4 days, 1 session)
 - Port `tone_view.js` (5,400 lines on Windows, 356 on Mac): the tray, previews on any NAM block, borrowing User IR 128
   and giving it back, recovery after a crash mid-preview.
