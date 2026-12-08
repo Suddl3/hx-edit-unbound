@@ -51,11 +51,25 @@ class TheHost(unittest.TestCase):
 
     def test_the_tone_side_gets_the_previews_floor_memory_knows(self):
         # (slice 2-2: a preview of ours found in User IR 128 is replaced without asking, tone_view.js ownPreviews)
-        self.assertEqual(self.host.tone_options(), {'ownPreviews': []})
+        self.assertEqual(self.host.tone_options(), {'ownPreviews': [], 'leftoverPreview': None})
         self.assertTrue(self.host.receive({'type': 'previewOwned', 'name': 'Tone a1b2c3'}))
         again = MacFloorHost(self.workspace, library=self.library, record=self.lines.append, watch_factory=Mock())
-        self.assertEqual(again.tone_options(), {'ownPreviews': ['Tone a1b2c3']})
+        self.assertEqual(again.tone_options()['ownPreviews'], ['Tone a1b2c3'])
         self.assertNotIn('ownPreviews', self.host.view_options())   # (the tone side's, not the view's)
+        json.dumps(again.tone_options())
+
+    def test_the_tone_side_gets_the_leftover_preview_floor_memory_keeps(self):
+        # (slice 2-3: a preview left on a block by a quit or crash, put back at the next launch; tone_view.js
+        # leftoverPreview from the .pyw)
+        record = {'dsp': 0, 'block': 'block3', 'originalSlot': 3, 'name': 'Tone a1b2c3'}
+        self.assertTrue(self.host.receive({'type': 'tonePreviewState', 'state': record}))
+        again = MacFloorHost(self.workspace, library=self.library, record=self.lines.append, watch_factory=Mock())
+        self.assertEqual(again.tone_options()['leftoverPreview'], record)
+        self.assertIn('Tone a1b2c3', again.tone_options()['ownPreviews'])   # (the record's name is ours too)
+        self.assertTrue(again.receive({'type': 'tonePreviewState', 'state': None}))
+        third = MacFloorHost(self.workspace, library=self.library, record=self.lines.append, watch_factory=Mock())
+        self.assertIsNone(third.tone_options()['leftoverPreview'])
+        self.assertNotIn('leftoverPreview', self.host.view_options())   # (the tone side's, not the view's)
         json.dumps(again.tone_options())
 
     def test_the_slot_check_is_the_windows_navigation_config(self):

@@ -217,7 +217,7 @@ class TheWiring(unittest.TestCase):
         self.assertLess(body.index('nam.clearSlot(AUDITION_SLOT)'), body.index('await upload('))
         self.assertIn('allowed: request.replace === AUDITION_SLOT', body)
         self.assertIn('ownPreviews.has(name)', body)
-        self.assertLess(body.index('await apply('), body.index('ownPreview('))
+        self.assertLess(body.index('await apply('), body.index('rememberPreview('))   # (2-3: ownPreview from it)
 
     def test_save_moves_the_block_without_undo(self):
         body = self.operate("} else if (request.action === 'save') {", '    } catch (error) {')

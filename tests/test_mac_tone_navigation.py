@@ -152,7 +152,9 @@ class TheWiring(unittest.TestCase):
         self.assertLess(body.index('send(message)'), body.index('bindLibrary(active)'))
         self.assertLess(body.index('bindLibrary(active)'), body.index('followLayout(active)'))
         poll = self.body('async function followLayout(', '// --- The library session')
-        self.assertIn('if (state.navigation) bindLibrary(state);', poll)
+        self.assertIn('if (state.navigation) {', poll)
+        self.assertIn('bindLibrary(state);', poll)
+        self.assertLess(poll.index('watchPreview(state);'), poll.index('bindLibrary(state);'))   # (slice 2-3)
 
     def test_the_model_is_read_when_the_block_or_slot_changes(self):
         body = self.body('  function bindLibrary(state) {', '  // Every UI save')

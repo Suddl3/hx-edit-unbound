@@ -1550,6 +1550,136 @@ the UI with full-screen computer use; no second client. The owner agreed to audi
 - Left on this Mac: the Peavey 5150 capture stays in the NAM library (the Save's `mark_pending`; the owner agreed).
   Left on the Floor: as before (the 5f-2 capture in slot 10; 11 and 128 empty). 01A and 01B unchanged.
 
+**Slice 2-3, scope (2026-12-08, from the code before coding).** Previews that end by themselves, and recovery after a
+crash or quit mid-preview (differences 6, 7). All Mac-only: `tone_macos.js`, `floor_host_macos.py` (and the
+launcher's tests); `tone_preview.py`, `nam_view.js` and `floor_memory.py` already have what is needed.
+- *Code, what the Mac sees today:*
+  - `handleEdLibNotification` is hooked on the model selector (`HXModelSelectViewController`) only; `tone_macos.js`
+    listens to the bound block's controller only and marks the session invalid. Every open model selector receives the
+    editor's events (`nam_view.js` reads the same hook for preset usage), so listening to all of them gives the
+    preset / device / signal-flow / block add-remove changes (Windows' `contextEvent`), the snapshot recall
+    (`HelixSnapshotWillChange`) and `PresetSavedToDevice`, whichever block is selected. *Hypothesis:* a model selector
+    exists whenever a block is selected (the Floor check's preset load reads it back in the trace).
+  - Block selection: `setupModelList` (the selected block's controller) and `onViewWillDestroy` (its view going); the
+    125 ms layout poll already reads the selected NAM block (`readSelected`). Undo / a Model change: the poll's
+    `nam.modelSlot()` on the bound block.
+  - *Ours or the player's?* Windows tells its own give-back from the player's move by `active.applying` /
+    `restoring`. On the Mac every edit of ours runs inside a command (`state.busy`); the poll only looks while no
+    command runs, so a move off 128 it sees is the player's (Undo, Model change).
+  - *Code (limit):* Windows restores a block that is no longer on screen through the typed edit-buffer binding
+    (`targetBinding.restore`). The Mac has no typed binding yet (`target_binding.js`, phase 3): it writes a block's slot
+    only through the Model control of the block shown (`nam.setSlot`). So on the Mac, another block selected ends the
+    preview as soon as that block is shown again, not at once (below).
+  - Recovery: Windows runs it from the `DispatchMessageW` hook a few times a second; the Mac runs it from its own
+    250 ms loop on the main queue (`main`), from the start, while a record exists. The bridge adds
+    `releaseLeftoverPreview` and `libraryReady` (both in `nam_view.js`'s api).
+  - `tone_preview.py` on a preview that ends by itself: a `toneTarget` with `ends` raised and `preview` false clears
+    the tray's trial; its `text` is the status line. No `toneReply` for the automatic end (Windows sends the trace
+    `automatic-preview-cleanup`).
+- `tone_macos.js`:
+  - *Auto-end requested* (`requestCleanup`, as `invalidate` with a preview playing; the first reason kept): an Undo or
+    Model change that leaves the bound block off 128 for 300 ms (`model-left-preview`, `watchPreviewLeft`); the bound
+    block no longer shown (`selection-changed`); a snapshot recall (`snapshot-changed`, settles 400 ms); a preset,
+    device, signal-flow or block add / remove change (the event's name, settles 1.5 s; `contextVersion` goes up, so the
+    block is detached). `PresetSavedToDevice` with a preview playing sets `deviceSaved` (End / Close then keep 128 with
+    Windows' sentence, nothing restored). While a cleanup is due the page shows Windows' "Restoring the previous block
+    and clearing its preview…" and Preview is off (`bound` false in `toneTarget`).
+  - *Auto-end run* (`toneAutoEndStep`, Node-testable: wait / run), from the layout poll when no command runs, as an
+    internal `autoEnd` command (held for the slot check's export as End is; no `toneReply`, a `toneTrace`
+    `automatic-preview-cleanup` instead):
+    - the bound block shown, same preset: 2-2's give-back (`restore`); with `model-left-preview` the block keeps the
+      slot it plays now when that is 1–127 (`kept-new-capture`), else as 2-2;
+    - detached (the preset changed): `releaseDetached` (`toneDetachedStep`, from `releaseDetachedPreview`): 128 cleared
+      only while ours by name and unused by the new preset (`previewUse`), 4 s; else kept, Windows' sentences;
+    - another block shown, same preset: 128 is cleared at once if the preset no longer uses it (the block left it);
+      otherwise the cleanup waits for the block (Mac sentence: "The preview stays on that block in User IR 128 until
+      you select it again: it then gets its own capture back."), checked again every 2 s and run when the block is
+      shown again (the poll re-attaches the session to the block's new controller: same position and block key, same
+      `contextVersion`).
+    - After it: `ends` + 1, `preview` false, the note as the page's text until the next command; the session then
+      binds the selected block as usual. Retained (a detached 128 still used, a refused write): the preview stays,
+      the note says why, no new preview until End / Close (Windows quarantines; the Mac's quarantine is 2-4).
+  - *End / Close* on a detached preview: `releaseDetached` explicit (6 s), with `adoptable`: the selected NAM block
+    plays 128 → set back to the original slot first, then 128 released. Close with the bound block not shown: the
+    session closes, the preview and its record stay, and recovery gives the block back when it is selected (Mac
+    sentence as above, no "choose End preview").
+  - *Leftover record* (`rememberPreview` / `forgetPreview`, `leftoverRecord` as Windows): `tonePreviewState`
+    {dsp, block, originalSlot, name} once each preview plays (with `previewOwned`); `null` whenever a preview ends
+    (`endTrial`: given back, gone, taken, detached release, Save).
+  - *Recovery* (`recoverLeftover`, from Windows): while a record exists and no preview, command or TONE3000 import
+    runs: nothing until the library is ready and the original slot's name shows; 128 no longer holds the name →
+    forgotten (`preview-gone`); the recorded block selected (dsp, block key) on 128 → `setSlot(originalSlot)`, then
+    `releaseLeftoverPreview` for up to 8 s (`recovered` / `restored-slot-kept`); on another slot 1–127 → only 128
+    released (`block-moved-on`). Traces `leftover-preview` (stages, dsp, block key, slots; no names).
+- `floor_host_macos.py`: `tone_options()` adds `leftoverPreview: FloorMemory.preview()`.
+- Tests first: Node replays of `toneAutoEndStep`, `toneGiveBack` with the kept capture, `toneDetachedStep` (Windows'
+  sentences checked against `tone_view.js`), `toneLeftoverRecord`, `toneRecoveryStep`, the target's texts; the bridge;
+  the wiring (the poll requests and runs the cleanup, `endTrial` forgets, the record sent after `apply`, recovery's
+  loop); `tone_options()`.
+- Not in 2-3 (2-4): quarantine, `toneDeviceChange`, a queued Close, an unplug mid-preview. Phase 3: an immediate end
+  on another block (typed binding).
+- **Floor check** (needs the owner's agreement: auditions in 128, unsaved edits to 01B, undone): on 01B's NAM block
+  (slot 3) a preview, then HX Edit's Undo (ends: block on 3, 128 cleared); a preview, then the Dyn block selected (the
+  page waits), then the NAM block again (given back, 128 cleared); a preview, then a snapshot change (ends on the same
+  block); a preview, then 01A loaded (answer the save prompt with Don't Save: 128 cleared, unused by 01A); only if the
+  owner agrees, Quit HX Edit with a preview playing (Don't Save), relaunch, select 01B's NAM block: back on 3, 128
+  cleared, the record forgotten.
+
+**Slice 2-3, 2026-12-08: done, Floor-checked.**
+- `tone_macos.js`: `toneAutoEndStep`, `toneDetachedStep`, `toneLeftoverRecord`, `toneRecoveryStep`, `toneGiveBack`'s
+  `kept` (model-left-preview) and its Close sentence away from the block, `TONE_AWAY` / `TONE_ENDING` /
+  `TONE_DEVICE_SAVED`. Every model selector's `handleEdLibNotification` raises `contextVersion` on Windows' context
+  events; with a preview playing a snapshot recall, a context change or a save asks for the end (`requestCleanup`,
+  a new version). The layout poll (`watchPreview`) asks for it on a move off 128 (300 ms) or another block shown,
+  re-attaches the session to its block shown again, and runs `autoEnd` (held for the export except while it only
+  checks a block not shown). `restore` releases a detached preview (`releaseDetached`, with `adoptable` on End /
+  Close); a kept preview (`retained`) blocks new edits until End / Close. `rememberPreview` sends `tonePreviewState`
+  once a preview plays; `endTrial` forgets it; `recoverLeftover` runs on HX Edit's thread every 250 ms while a record
+  exists. Traces `navigation-target-invalidated`, `preview-left`, `automatic-preview-cleanup`, `leftover-preview`
+  (no names).
+- Bridge: `libraryReady`, `releaseLeftoverPreview`. `floor_host_macos.py` `tone_options()` adds `leftoverPreview`.
+- Guards: `tests/test_mac_tone_autoend.py` (17: the steps and Windows' sentences, the record, recovery, the target
+  texts, the bridge, the wiring); `test_floor_host_macos.py`, `test_mac_tone_navigation.py`, `test_mac_tone_slot128.py`
+  follow. No file Windows runs changed. Suite 1,516 passed, 53 skipped, 1 failed (the known `test_workbench_floor_send`,
+  no Tk).
+
+**Floor test, slice 2-3, 2026-12-08** (Helix Floor on the owner's **third-party NAM Lite build from 3.80.0**, not stock
+3.80; macOS 27.0.1; HX Edit 3.82 arm64; this slice's build, launched with `launch-traced.sh` (`s23-1.log`, then
+`s23-2.log` after the quit); Claude drove the UI with full-screen computer use; no second client. The owner agreed to
+steps 1–5: auditions in 128, unsaved edits to 01B, a quit mid-preview).
+
+| Test | Steps | Result |
+|---|---|---|
+| Start-up | Launch traced (01B), Floor on USB | **Pass**: hold released after 732 ms; Floor memory `preview` null, 4 preview names |
+| Record | 01B's NAM block (slot 3) → TONE3000 → Gibson GA-9 → Select Tone | **Pass**: plays from 128; `floor-memory.json` `preview` {dsp 0, block4, originalSlot 3, name} |
+| 1. Undo | HX Edit's Edit → Undo Set Parameter | **Pass**: `preview-left` slot 3 → `model-left-preview` → observed 3 → restore-accepted → completed (0.25 s); 128 `<EMPTY>`, the card back to "Ready to audition", Preview on; record `null` |
+| 2. Another block | Preview again; select the Dyn block; then the NAM block | **Pass**: `selection-changed`; the page: "The preview stays on that block in User IR 128 until you select it again…", Save to PC + Floor greyed; 4 waiting checks; on the NAM block: observed 128 → restore-accepted 3 → completed; 128 `<EMPTY>` |
+| 3. Snapshot | Preview again; Snapshots → 2 | **Pass**: `snapshot-changed`; 0.5 s later observed 128 → restore-accepted 3 → completed on the same block. Snapshot 1 recalled again afterwards |
+| 4. Preset change | Preview again; load 01A | **Pass**: no save prompt; `EditBuffer_PresetContentsWillChange` (`sameContext` false); the page "Restoring the previous block…"; 1.75 s later `completed-detached`; the session unbound (01A has no NAM block); 128 cleared |
+| 5. Quit mid-preview | Load 01B, NAM block, preview; HX Edit Unbound → Quit HX Edit | **Pass**: no save prompt; closed, no traceback or access violation; the record stayed in Floor memory |
+| 5. Recovery | Relaunch traced (`s23-2.log`) | **Pass**: `leftover-preview` remembered → restoring (dsp 0, block4, originalSlot 3) → recovered 0.26 s later; the block on "3: TF JTM50 3…", 128 `<EMPTY>`, record `null` |
+| Clean-up | Reload 01B (drops the recovery's unsaved edit); Quit HX Edit | Block on 3, "Nothing to Undo"; closed, no traceback, access violation or `toneError` in either log; nothing saved on the Floor |
+
+- **Code / memory read:** the block key is `blockN` (`block4` for 01B's NAM block), so the record passes
+  `leftoverRecord`; the hypothesis in the scope holds.
+- **Experiment:** a preset load reaches every model selector as `EditBuffer_PresetContentsWillChange` (the
+  hypothesis that a selector is there to hear it holds); HX Edit asked nothing at the preset change or the quit with
+  the unsaved preview edit (no save prompt on this build).
+- **Experiment:** HX Edit relaunched with 01B's NAM block selected, so recovery ran without a click (8 s after the
+  hold's release, once the IR list showed slot 3's name).
+- **Experiment / code (2-1 rule, not 2-3):** a Preview click right after Snapshot 1 was recalled again was refused,
+  "The target changed. Select TONE3000 again on the desired block.": the recall marks the binding stale and the click
+  came before the 125 ms poll rebound it (`navigation-target` bound, version 5, logged just after). The next click
+  played.
+- **Code, fixed after the run:** while the cleanup waited for the block, `automatic-preview-cleanup` was traced on
+  every 2 s check; it is now traced once while it waits (trace only; not run on the Floor again).
+- Stray click: a double-click meant for 01B landed on an empty IR row (the sidebar had gone back to the IR list after
+  the clear); nothing changed (01A still loaded, Undo greyed).
+- Not checked: `PresetSavedToDevice` mid-preview (a save on the Floor itself); a detached 128 still used by the new
+  preset and End's `adoptable`; Close away from the block followed by recovery in the same launch.
+- Left on the Floor: as before (the 5f-2 capture in slot 10; 11 and 128 empty). 01A and 01B unchanged. Floor memory
+  holds 9 preview names, `preview` null.
+
 ### 3. Edit buffer and the Workbench (1–2 weeks, 2–3 sessions)
 - `target_binding.js`: the typed EditBuffer access everything else uses (Focus, Workbench, Levels, versions' knobs).
 - Workbench and Classic+ layouts, Focus Mode and Rig on stage, docked over HX Edit's window as child views; the

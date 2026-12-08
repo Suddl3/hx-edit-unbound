@@ -50,6 +50,10 @@ function toneNamFromView(view) {
     previewUse: transfer => view.previewUse(transfer),
     clearSlot: slot => view.clearSlot(slot),
     noteCapture: (slot, capture) => view.noteCapture(slot, capture),
+    // Recovery of a preview left in 128 by a quit or crash (slice 2-3), as tone_view.js recoverLeftover asks the view:
+    // whether the IR list is read, and 128's release once the preset no longer uses it.
+    libraryReady: () => view.libraryReady(),
+    releaseLeftoverPreview: name => view.releaseLeftoverPreview(name),
     // Remove from Floor (slice 6-5), as tone_view.js floorRemove asks the view.
     slotHolder: slot => view.slotHolder(slot),
     slotUsers: slot => view.slotUsers(slot),
@@ -129,14 +133,20 @@ function toneLibraryLabel(block, name, slot) {
 // What TonePreview is told (tone_view.js publishTarget's toneTarget, in its words): bound turns the page's Preview,
 // Load and Use on. No steering (choices, target, ask: the Workbench's Plays on row, phase 3).
 function toneLibraryTarget(state) {
-  const bound = !!state.bound, preview = !!state.trial;
+  // (slice 2-3: while a preview is ending by itself, or was kept after one could not end, Preview is off and the page
+  // says why; the end's note stays until the next command)
+  const ending = !!state.cleanup || !!state.retained;
+  const bound = !!state.bound && !ending, preview = !!state.trial;
   const slot = bound && Number.isInteger(state.blockSlot) ? state.blockSlot : null;
   return {type: 'toneTarget', session: state.id, version: state.version, bound,
     label: bound ? state.label || '' : '', selected: bound ? state.label || '' : '', canBind: bound,
     choices: [], target: null, ask: false, none: false, held: false,
     blockModel: bound && typeof state.blockModel === 'string' ? state.blockModel : null, blockSlot: slot,
     preview, quarantined: false, ends: state.ends || 0,
-    text: !bound ? 'Select a NAM block to audition.' :
+    text: state.cleanup ? (state.cleanup.waiting ? TONE_AWAY : TONE_ENDING) :
+      state.retained ? state.retained :
+      !preview && state.note ? state.note :
+      !bound ? 'Select a NAM block to audition.' :
       preview ? 'Auditioning in User IR 128. Input and EQ stay with this block.' :
       slot === 128 ? 'This block is still on the preview slot (User IR 128). Pick a capture for it in the NAM tab, then preview.' :
       'Ready to audition on this NAM block.'};
@@ -186,8 +196,10 @@ function toneGiveBack(seen) {
       notice: 'Slot 128 holds something else now, so the preview\'s clean-up left it and the block as they are.'};
   }
   if (!seen.same) {
-    return {kind: 'stay', reason: 'not-restorable',
-      error: 'Preview remains in User IR 128. Return to the original NAM block and choose End preview.'};
+    // (slice 2-3: a Close with the block not shown leaves the preview and its record; recovery gives the block back
+    // once it is selected again, so the Close's note says that rather than "choose End preview")
+    return {kind: 'stay', reason: 'not-restorable', error: seen.closing ? TONE_AWAY :
+      'Preview remains in User IR 128. Return to the original NAM block and choose End preview.'};
   }
   if (!Number.isInteger(seen.original) || seen.original < 1 || seen.original > 127) {
     return {kind: 'stay', reason: 'no-origin',
@@ -195,8 +207,80 @@ function toneGiveBack(seen) {
   }
   if (seen.slot === seen.preview) return {kind: 'set'};
   if (seen.slot === seen.original) return {kind: 'back'};
+  // (slice 2-3; restoreOwnedPreview's keep: the preview ended because the player moved the block off 128 (an Undo, a
+  // Model change: model-left-preview), so the block keeps the capture it plays now)
+  if (seen.left && Number.isInteger(seen.slot) && seen.slot >= 1 && seen.slot <= 127) {
+    return {kind: 'kept', keep: seen.slot, reason: 'kept-new-capture'};
+  }
   return {kind: 'stay', reason: 'block-edited',
     error: 'The original block was edited independently. Preview remains in User IR 128 for review.'};
+}
+
+// --- Previews that end by themselves, and recovery (slice 2-3) ---
+// On the Mac a block's slot is written only through the Model control of the block shown (no typed edit-buffer binding
+// before phase 3), so a preview whose block is no longer shown ends once that block is shown again.
+const TONE_AWAY = 'The preview stays on that block in User IR 128 until you select it again: it then gets its own capture back.';
+const TONE_ENDING = 'Restoring the previous block and clearing its preview…';
+const TONE_DEVICE_SAVED = 'The preset was saved while this preview was playing, so the saved preset uses User IR 128. Nothing was restored or cleared.';
+const TONE_SNAPSHOT_SETTLE = 400, TONE_CONTEXT_SETTLE = 1500;
+// The editor's events after which the bound block is no longer the one the preview was put on (tone_view.js
+// contextEvent, the snapshot recall apart: it keeps the preset's blocks).
+const TONE_CONTEXT_EVENT = /^EditBuffer_(?:TargetDeviceChanged|DevicePresetChanged|PresetChanged|PresetContentsWillChange|HelixSignalFlowWillChange|HelixBlockAdded|HelixBlockRemoved)$/;
+
+// Whether a requested automatic end runs now (from the layout poll). cleanup: {settleUntil, waiting, retryAt} or null;
+// same: the bound block is the one shown; detached: the preset (or device, signal flow) changed since the preview.
+// 'none' | 'wait' | 'run'.
+function toneAutoEndStep(seen) {
+  if (!seen.cleanup || seen.busy) return 'none';
+  if (seen.now < (seen.cleanup.settleUntil || 0)) return 'wait';
+  if (seen.detached || seen.same) return 'run';
+  if (seen.cleanup.waiting && seen.now < (seen.cleanup.retryAt || 0)) return 'wait';
+  return 'run';
+}
+
+// Releasing 128 when its block cannot be addressed (tone_view.js releaseDetachedPreview): after a preset change, or
+// (away, Mac) with another block of the same preset shown. Cleared only while ours by name and unused by the loaded
+// preset; an explicit End / Close with a NAM block selected that plays 128 sets it back to the original slot first
+// (adoptable). step: {ours, empty, clearing, use (previewUse), adopting, adoptable, expired, away}. Kinds: 'done' (no
+// note), 'taken' (notice), 'clear', 'adopt', 'wait', 'away' (the block still plays it: wait until it is shown),
+// 'retained' (notice, reason).
+function toneDetachedStep(step) {
+  if (!step.ours) {
+    if (step.empty) return {kind: 'done'};
+    return {kind: 'taken', reason: 'ownership-changed',
+      notice: 'Slot 128 holds something else now, so the preview\'s clean-up left it and the block as they are.'};
+  }
+  if (step.clearing) {
+    if (step.empty) return {kind: 'done'};
+    return step.expired ? {kind: 'retained', reason: 'clear-not-confirmed',
+      notice: 'Clearing User IR 128 was not confirmed after the preset changed.'} : {kind: 'wait'};
+  }
+  if (step.use === 'unused') return {kind: 'clear'};
+  if (step.away) return {kind: 'away'};
+  if (step.use === 'used' && !step.adopting && step.adoptable) return {kind: 'adopt'};
+  if (!step.expired) return {kind: 'wait'};
+  return step.use === 'used' ? {kind: 'retained', reason: 'still-referenced',
+    notice: 'The preset changed while this preview was playing and still uses User IR 128. Select the NAM block that plays it, then choose End preview.'} :
+    {kind: 'retained', reason: 'clear-refused',
+      notice: 'The preset changed while this preview was playing. User IR 128 could not be checked, so it was kept.'};
+}
+
+// The preview on a block, kept in Floor memory while it plays (tone_view.js leftoverRecord): which block, the slot it
+// had before, the preview's name in 128. null when it is not one.
+function toneLeftoverRecord(value) {
+  return value && [0, 1].includes(value.dsp) && typeof value.block === 'string' && /^block\d{1,2}$/.test(value.block) &&
+    Number.isInteger(value.originalSlot) && value.originalSlot >= 1 && value.originalSlot <= 127 &&
+    typeof value.name === 'string' && value.name.length > 0 && value.name.length <= 64 ?
+    {dsp: value.dsp, block: value.block, originalSlot: value.originalSlot, name: value.name} : null;
+}
+
+// Recovery at the next launch (tone_view.js recoverLeftover), once the IR list shows the original slot and 128 still
+// holds the recorded preview: the recorded block selected and on 128 → 'restore' (back to its own slot, then 128
+// released); on another slot 1–127 → 'moved-on' (it keeps it; only 128 is released); anything else → 'wait'.
+function toneRecoveryStep(record, selected) {
+  if (!selected || selected.dsp !== record.dsp || selected.block !== record.block) return 'wait';
+  if (selected.slot === 128) return 'restore';
+  return Number.isInteger(selected.slot) && selected.slot >= 1 && selected.slot <= 127 ? 'moved-on' : 'wait';
 }
 
 // Giving 128 back, the slot (slice 2-2; restoreOwnedPreview's poll after the block is back): cleared only while it
@@ -336,8 +420,22 @@ function installToneMac(nam, options = {}) {
     send({type: 'previewOwned', name});
   }
 
+  // The preview playing on a block, kept by the launcher (Floor memory) so the next launch can put the block back
+  // (slice 2-3; tone_view.js rememberPreview, forgetPreview, recoverLeftover).
+  let leftover = toneLeftoverRecord(options.leftoverPreview);
+  let leftoverError = '';
+  function forgetPreview(reason) {
+    if (!leftover) return;
+    leftover = null;
+    send({type: 'tonePreviewState', state: null});
+    if (reason) send({type: 'toneTrace', reason: 'leftover-preview', stage: reason});
+  }
+
   let active = null;
-  let nextSession = 0;
+  let nextSession = 0, nextAutomatic = 0;
+  // Goes up with each preset, device, signal-flow or block add / remove change any model selector hears (tone_view.js
+  // contextVersion): a preview put on a block under another value is detached from it.
+  let contextVersion = 0;
   // The model controller of the block selected in HX Edit (setupModelList runs for each selected block): what a library
   // session binds (slice 6-4). NULL once its view goes.
   let selectedController = NULL;
@@ -418,14 +516,79 @@ function installToneMac(nam, options = {}) {
   });
   Interceptor.attach(at('__ZN27HXModelSelectViewController23handleEdLibNotificationERK8L6StringRK9L6Variant'), { // HXModelSelectViewController::handleEdLibNotification
     onEnter(args) {
+      let event;
+      try { event = string(args[1]); } catch (_) { return; }
+      // (every open model selector hears these, whichever block is selected: slice 2-3)
+      if (TONE_CONTEXT_EVENT.test(event)) contextVersion++;
       const state = active;
-      if (!state || !args[0].equals(state.controller)) return;
-      const event = string(args[1]);
+      if (!state) return;
+      if (state.trial) {
+        // A preview playing ends by itself (slice 2-3; tone_view.js invalidate): after a snapshot recall on the same
+        // block, after a preset (device, signal flow) change detached from it. A save of the preset keeps it.
+        if (event === 'EditBuffer_PresetSavedToDevice') state.deviceSaved = true;
+        else if (event === 'EditBuffer_HelixSnapshotWillChange') requestCleanup(state, 'snapshot-changed', TONE_SNAPSHOT_SETTLE);
+        else if (TONE_CONTEXT_EVENT.test(event)) {
+          state.valid = false;
+          requestCleanup(state, event, TONE_CONTEXT_SETTLE);
+        }
+        return;
+      }
+      if (!args[0].equals(state.controller)) return;
       if (/^EditBuffer_(?:TargetDeviceChanged|DevicePresetChanged|PresetChanged|HelixSnapshotWillChange|PresetSavedToDevice)$/.test(event)) {
         state.valid = false;
       }
     },
   });
+
+  // A preview that ends by itself (slice 2-3; tone_view.js invalidate): asked once (the first reason kept), run by the
+  // layout poll once the native change has settled (watchPreview). Preview is off meanwhile (a new version).
+  function requestCleanup(state, by, settle = 0) {
+    if (!state.trial) return;
+    const now = Date.now();
+    if (state.cleanup) {
+      state.cleanup.settleUntil = Math.max(state.cleanup.settleUntil, now + settle);
+      return;
+    }
+    state.cleanup = {by, settleUntil: now + settle, waiting: false, retryAt: 0};
+    state.version += 1;
+    send({type: 'toneTrace', reason: 'navigation-target-invalidated', by, preview: true,
+      sameContext: state.context === contextVersion});
+  }
+
+  // On HX Edit's thread, from the layout poll while no command runs (so a move it sees is the player's, not one of
+  // ours): an Undo or Model change that leaves the bound block off 128 for 300 ms (tone_view.js watchPreviewLeft), or
+  // the bound block no longer shown, asks for the end; a requested end runs when toneAutoEndStep says so.
+  function watchPreview(state) {
+    if (!state.trial || state.busy) { state.leftSince = 0; return; }
+    if (!sameTarget(state) && state.context === contextVersion) {
+      // (the bound block shown again, perhaps under a new controller: the same place and block key, same preset)
+      let seen = null;
+      try { seen = readSelected(); } catch (_) { seen = null; }
+      if (seen && seen.position + '|' + seen.block === state.key) {
+        Object.assign(state, {controller: seen.controller, editor: seen.editor, valid: true});
+      }
+    }
+    const same = sameTarget(state), detached = state.context !== contextVersion;
+    // (a preview kept after its end could not run waits for End / Close, as Windows' quarantine: not asked again here)
+    if (!state.cleanup && !state.retained && state.undoAfter !== undefined) {
+      if (detached) requestCleanup(state, 'context-changed', TONE_CONTEXT_SETTLE);
+      else if (!same) requestCleanup(state, 'selection-changed');
+      else {
+        const slot = nam.modelSlot(), now = Date.now();
+        if (!Number.isInteger(slot) || slot === state.trial.slot) state.leftSince = 0;
+        else if (!state.leftSince) state.leftSince = now;
+        else if (now - state.leftSince >= 300) {
+          state.leftSince = 0;
+          send({type: 'toneTrace', reason: 'preview-left', slot, previewSlot: state.trial.slot});
+          requestCleanup(state, 'model-left-preview');
+        }
+      }
+    }
+    if (toneAutoEndStep({cleanup: state.cleanup, busy: state.busy, now: Date.now(), same, detached}) !== 'run') return;
+    state.busy = true;
+    autoEnd(state, {action: 'autoEnd', id: --nextAutomatic, session: state.id})
+      .catch(error => send({type: 'toneError', message: String(error.message)}));
+  }
 
   async function followLayout(state) {
     while (active === state) {
@@ -438,7 +601,10 @@ function installToneMac(nam, options = {}) {
           state.layout = value;
           send({type: 'toneBounds', session: state.id, bounds: layout});
         }
-        if (state.navigation) bindLibrary(state);
+        if (state.navigation) {
+          watchPreview(state);
+          bindLibrary(state);
+        }
       });
     }
   }
@@ -532,7 +698,10 @@ function installToneMac(nam, options = {}) {
     const transfer = await main(() => {
       requireTarget(state);
       const transfer = nam.importPreview(file, slot, audition);
-      if (audition) state.trial = transfer;
+      if (audition) {
+        state.trial = transfer;
+        state.context = contextVersion;   // (slice 2-3: a preset change from here on detaches the preview)
+      }
       return transfer;
     });
     let loaded;
@@ -580,16 +749,90 @@ function installToneMac(nam, options = {}) {
   // What the preview's clean-up did, for trace.log (tone_view.js cleanupTrace's fields; no names).
   function cleanupTrace(state, request, stage, observed = null, rejection = null) {
     send({type: 'toneTrace', reason: 'preview-cleanup', stage, session: state.id, action: request.action,
-      originalSlot: state.originalSlot ?? null, previewSlot: state.trial?.slot ?? null, observedSlot: observed, rejection});
+      originalSlot: state.originalSlot ?? null, previewSlot: state.trial?.slot ?? null, observedSlot: observed, rejection,
+      source: request.action === 'autoEnd' ? state.cleanup?.by ?? null : request.action});
   }
 
-  // The preview has ended (the block plays its own capture again, or 128 went its own way): forget it.
+  // The preview has ended (the block plays its own capture again, or 128 went its own way): forget it, and its record
+  // in Floor memory (nothing is left for the next launch to recover).
   function endTrial(state) {
     nam.stopPreview();
     if (state.trial) nam.release(state.trial);
     state.trial = null;
     state.undoAfter = undefined;
     state.restored = false;
+    state.deviceSaved = false;
+    forgetPreview();
+  }
+
+  // A preview playing: its record for the next launch (tone_view.js rememberPreview), and its name as ours.
+  function rememberPreview(state, transfer) {
+    const record = toneLeftoverRecord({dsp: dspOf(state.controller), block: state.block,
+      originalSlot: state.originalSlot, name: nam.previewName(transfer)});
+    if (!record) {
+      send({type: 'toneTrace', reason: 'leftover-preview', stage: 'not-recorded', dsp: dspOf(state.controller),
+        blockKey: /^block\d{1,2}$/.test(state.block || ''), originalSlot: state.originalSlot ?? null});
+      ownPreview(nam.previewName(transfer));
+      return;
+    }
+    leftover = record;
+    ownPreview(record.name);
+    send({type: 'tonePreviewState', state: record});
+    watchLeftover();   // (it waits while this preview plays: recovery is for a preview its session no longer holds)
+  }
+
+  // A preview whose block cannot be addressed (slice 2-3; tone_view.js releaseDetachedPreview): after a preset change,
+  // or with another block of the same preset shown (away: the cleanup then waits for the block when it still plays
+  // 128). Returns the note ('' none); throws the kept preview's sentence (error.retained), or error.away.
+  async function releaseDetached(state, request, trial, away) {
+    const explicit = request.action === 'end' || request.action === 'close';
+    const deadline = Date.now() + (away ? 0 : explicit ? 6000 : 4000);
+    let clearing = false, adopting = false;
+    for (;;) {
+      const expired = Date.now() >= deadline;
+      const step = await main(() => {
+        const ours = !!nam.previewName(trial), empty = !ours && nam.previewSlotEmpty(trial);
+        let adoptable = false;
+        if (explicit && ours && !clearing && !adopting) {
+          // (a NAM block selected that plays 128: only blocks reading 128 can be playing our preview)
+          let seen = null;
+          try { seen = readSelected(); } catch (_) { seen = null; }
+          adoptable = !!seen && seen.slot === trial.slot && Number.isInteger(state.originalSlot) &&
+            state.originalSlot >= 1 && state.originalSlot <= 127;
+        }
+        const next = toneDetachedStep({ours, empty, clearing, use: ours && !clearing ? nam.previewUse(trial) : null,
+          adopting, adoptable, expired, away});
+        if (next.kind === 'adopt') {
+          cleanupTrace(state, request, 'restore-selected', trial.slot);
+          adopting = nam.setSlot(state.originalSlot);
+          return adopting ? {kind: 'wait'} : {kind: 'retained', reason: 'restore-rejected',
+            notice: 'The selected block rejected restoration. Preview remains in User IR 128.'};
+        }
+        if (next.kind === 'clear') {
+          if (!nam.clearPreview(trial)) {
+            return {kind: 'retained', reason: 'clear-refused', notice: 'User IR 128 could not be cleared after the preset changed. It was kept.'};
+          }
+          clearing = true;
+          return {kind: 'wait'};
+        }
+        return next;
+      });
+      if (step.kind === 'wait') { await sleep(75); continue; }
+      if (step.kind === 'away') {
+        const error = new Error(TONE_AWAY);
+        error.away = true;
+        throw error;
+      }
+      if (step.kind === 'retained') {
+        cleanupTrace(state, request, 'retained', null, step.reason);
+        const error = new Error(step.notice);
+        error.retained = true;
+        throw error;
+      }
+      cleanupTrace(state, request, step.kind === 'done' ? 'completed-detached' : 'slot-taken', null, step.reason || null);
+      await main(() => endTrial(state));
+      return step.notice || '';
+    }
   }
 
   // User IR 128 once the block plays its own capture again (tone_view.js restoreOwnedPreview's poll): cleared only while
@@ -624,12 +867,25 @@ function installToneMac(nam, options = {}) {
   async function restore(state, request) {
     const trial = state.trial;
     if (!trial) return '';
+    // (slice 2-3: a preset saved on the Floor with the preview in it keeps 128 as it is; a preview whose block is
+    // detached, or not shown on an automatic end, is released without the block: releaseDetached)
+    const where = await main(() => state.deviceSaved ? 'saved' : state.context !== contextVersion ? 'detached' :
+      sameTarget(state) ? 'same' : 'away');
+    if (where === 'saved') {
+      cleanupTrace(state, request, 'retained', null, 'preset-saved');
+      const error = new Error(TONE_DEVICE_SAVED);
+      error.retained = true;
+      throw error;
+    }
+    if (where === 'detached') return releaseDetached(state, request, trial, false);
+    if (where === 'away' && request.action === 'autoEnd') return releaseDetached(state, request, trial, true);
+    const left = request.action === 'autoEnd' && state.cleanup?.by === 'model-left-preview';
     const start = await main(() => {
       const ours = !!nam.previewName(trial);
       const same = sameTarget(state);
       const slot = same ? nam.modelSlot() : null;
       const step = toneGiveBack({ours, empty: !ours && nam.previewSlotEmpty(trial), same, slot, preview: trial.slot,
-        original: state.originalSlot});
+        original: state.originalSlot, left, closing: request.action === 'close'});
       cleanupTrace(state, request, 'observed', slot, step.reason || null);
       if (step.kind === 'set' && !nam.setSlot(state.originalSlot)) {
         return {kind: 'stay', reason: 'restore-rejected', error: 'The previous block rejected restoration. Preview remains in User IR 128.'};
@@ -639,16 +895,18 @@ function installToneMac(nam, options = {}) {
     });
     if (start.kind === 'gone' || start.kind === 'taken') return start.notice || '';
     if (start.kind === 'stay') throw new Error(start.error);
+    // The capture the block ends on: its own, or the one it plays now when the player moved it off 128 ('kept').
+    const keep = start.kind === 'kept' ? start.keep : state.originalSlot;
     // (HX Edit updates the Model control through a later editor notification)
     const back = await until(() => {
       if (!sameTarget(state)) throw new Error('The target context changed during cleanup. Preview was retained.');
-      if (nam.modelSlot() !== state.originalSlot) return false;
+      if (nam.modelSlot() !== keep) return false;
       state.index = undoIndex(state.editor);   // (the block back is a new edit: the next command starts from here)
       state.restored = true;
       return true;
     }, 3500);
     if (!back) throw new Error('The previous block did not confirm its original capture. Preview was retained.');
-    cleanupTrace(state, request, 'restore-accepted', state.originalSlot);
+    cleanupTrace(state, request, start.kind === 'kept' ? 'kept-new-capture' : 'restore-accepted', keep);
     const released = await release128(state, request, trial, 6000);
     await main(() => endTrial(state));
     return released.notice || '';
@@ -679,6 +937,50 @@ function installToneMac(nam, options = {}) {
     const released = await release128(state, request, trial, 3500);
     await main(() => endTrial(state));
     return released.kind === 'kept' ? TONE_SAVE_KEPT : released.notice || '';
+  }
+
+  // A preview that ended by itself, run as an internal command from the layout poll (slice 2-3; tone_view.js autoEnd):
+  // held for the slot check's export as End is, the same give-back (or the detached release), then the page told by
+  // its target (ends + 1, preview false, the note as its text). No toneReply: a trace says how it went. The block
+  // still playing 128 while another one is shown waits for it (away); a kept preview blocks new edits until End.
+  async function autoEnd(state, request) {
+    const outcome = {ended: false, retained: false, waiting: false, error: null};
+    let notice = '', failure = null;
+    try {
+      // (the check for a block not shown edits nothing while that block still plays 128, every 2 s: it does not hold
+      // the slot check's export)
+      const away = await main(() => !state.deviceSaved && state.context === contextVersion && !sameTarget(state));
+      if (!away) await hold(state, TONE_EXPORT_BUSY);
+      notice = await restore(state, request);
+      outcome.ended = true;
+    } catch (error) {
+      failure = error;
+    }
+    await main(() => {
+      if (state.held) { state.held = false; nam.setWorkflowBusy(false); }
+      if (outcome.ended) {
+        Object.assign(state, {cleanup: null, retained: '', note: notice, ends: (state.ends || 0) + 1});
+      } else if (failure?.away && state.cleanup) {
+        Object.assign(state.cleanup, {waiting: true, retryAt: Date.now() + 2000});
+        outcome.waiting = true;
+      } else if (failure?.message === TONE_EXPORT_BUSY && state.cleanup) {
+        state.cleanup.settleUntil = Date.now() + 1000;          // (tried again once the export lets go)
+        outcome.error = failure.message;
+      } else {
+        const message = String(failure?.message || 'The preview could not be ended.');
+        state.cleanup = null;
+        if (state.trial) { state.retained = message; outcome.retained = true; } else state.note = message;
+        outcome.error = message;
+      }
+      state.busy = false;
+      if (state.abandoned && active === state) active = null;
+      // (a block not shown is checked again every 2 s: traced once while it waits, Floor check 2-3)
+      if (!outcome.waiting || !state.waitTraced) {
+        send({type: 'toneTrace', reason: 'automatic-preview-cleanup', ...outcome, notice: !!notice});
+      }
+      state.waitTraced = outcome.waiting;
+      if (active === state) bindLibrary(state);
+    });
   }
 
   function openLibrary() {
@@ -764,8 +1066,13 @@ function installToneMac(nam, options = {}) {
   async function operate(state, request) {
     let result = {};
     try {
+      await main(() => { state.note = ''; });   // (an automatic end's note stays until the next command)
       const refused = toneLibraryCommand(request.action) || toneLibraryRequest(request, state);
       if (refused) throw new Error(refused);
+      // (slice 2-3: no new edit while a preview is ending by itself, or was kept after it could not end)
+      if (['audition', 'save', 'load', 'use'].includes(request.action) && (state.cleanup || state.retained)) {
+        throw new Error(state.retained || TONE_ENDING);
+      }
       if (request.action === 'audition') {
         // (the block it plays on, read now: while our own preview plays, the slot it had before; a refusal leaves the
         // preview as it is. The same block only, not requireTarget's undo position: a preview playing is one step past
@@ -790,6 +1097,8 @@ function installToneMac(nam, options = {}) {
         if (notice) result.notice = notice;
         result.ended = true;
         state.ends = (state.ends || 0) + 1;
+        state.cleanup = null;
+        state.retained = '';
       } else if (request.action === 'bind') {
         if (!state.bound) throw new Error('Select a NAM block in HX Edit.');
         result.target = true;
@@ -823,7 +1132,8 @@ function installToneMac(nam, options = {}) {
         });
         const transfer = await upload(state, request.file, AUDITION_SLOT, true);
         await apply(state, transfer, true);
-        await main(() => ownPreview(nam.previewName(transfer)));   // (Floor memory keeps the name: previewOwned)
+        // (Floor memory keeps the name, previewOwned, and the record for the next launch, tonePreviewState)
+        await main(() => rememberPreview(state, transfer));
         result.slot = transfer.slot;
       } else if (request.action === 'save') {
         // Save of the audition (slice 2-2; tone_view.js run 'save' and keepSaved): the converted capture (not the
@@ -847,7 +1157,13 @@ function installToneMac(nam, options = {}) {
       }
     } catch (error) {
       if (request.action === 'close') result.notice = String(error.message);
-      else {
+      else if (request.action === 'end' && error.retained) {
+        // (kept, as Windows' afterRestore with retained: the note says why; the page stays on the preview)
+        result.notice = String(error.message);
+        result.retained = true;
+        await main(() => { state.cleanup = null; state.retained = String(error.message); });
+        await main(() => { if (playing(state)) result.slot = state.trial.slot; });
+      } else {
         result.error = String(error.message);
         if (error.replace) result.replace = error.replace;   // (TonePreview's "Replace it to preview?" question)
         await main(() => { if (playing(state)) result.slot = state.trial.slot; });
@@ -872,7 +1188,9 @@ function installToneMac(nam, options = {}) {
 
   function listenCommands() {
     recv('toneCommand', ({payload: request}) => {
-      if (!active || active.id !== request.session || active.busy) {
+      if (request.action === 'autoEnd') {     // (internal: the layout poll's, never the page's)
+        send({type: 'toneReply', id: request.id, error: toneLibraryCommand(request.action)});
+      } else if (!active || active.id !== request.session || active.busy) {
         send({type: 'toneReply', id: request.id, error: 'This TONE3000 selection is no longer active.'});
       } else {
         active.busy = true;
@@ -912,6 +1230,61 @@ function installToneMac(nam, options = {}) {
       listenLibraryVisibility();
     });
   }
+  // Recovery of a preview left on a block by a quit, a crash or a Close away from it (slice 2-3; tone_view.js
+  // recoverLeftover, which Windows runs from its message hook): on HX Edit's thread every 250 ms while a record exists
+  // and no preview, command or TONE3000 import runs. Restores only the recorded block, only while it is selected and
+  // reads 128, and only while 128 still holds that very preview (by name); then 128 is released once unused.
+  function recoverLeftover() {
+    const now = Date.now();
+    if (!leftover || active?.trial || active?.busy || toneImport) return;
+    if (!nam.libraryReady()) return;
+    if (leftover.clearUntil) {
+      // (the block is back on its capture: 128 released once the preset stops using it)
+      const outcome = nam.releaseLeftoverPreview(leftover.name);
+      if (outcome === 'cleared' || outcome === 'gone') return forgetPreview('recovered');
+      if (now >= leftover.clearUntil) return forgetPreview('restored-slot-kept');   // (the next preview reuses 128)
+      return;
+    }
+    // (the original slot's name is the sign the IR list is read: until it shows, an empty list says nothing)
+    if (!nam.slotName(leftover.originalSlot)) return;
+    if (nam.slotName(AUDITION_SLOT) !== leftover.name) return forgetPreview('preview-gone');
+    const seen = readSelected();
+    const step = toneRecoveryStep(leftover, seen && {dsp: dspOf(seen.controller), block: seen.block, slot: seen.slot});
+    if (step === 'moved-on') {
+      send({type: 'toneTrace', reason: 'leftover-preview', stage: 'block-moved-on', dsp: leftover.dsp,
+        block: leftover.block, slot: seen.slot});
+      leftover.clearUntil = now + 8000;
+    } else if (step === 'restore') {
+      if (!nam.setSlot(leftover.originalSlot)) return;
+      send({type: 'toneTrace', reason: 'leftover-preview', stage: 'restoring', dsp: leftover.dsp, block: leftover.block,
+        originalSlot: leftover.originalSlot});
+      leftover.clearUntil = now + 8000;
+    }
+  }
+  // (the loop runs only while a record exists: started at launch with one, and by each preview that plays)
+  let watchingLeftover = false;
+  async function watchLeftover() {
+    if (watchingLeftover || !leftover) return;
+    watchingLeftover = true;
+    while (leftover) {
+      await sleep(250);
+      await main(() => {
+        try {
+          recoverLeftover();
+          leftoverError = '';
+        } catch (error) {
+          const message = String(error.message);
+          if (message !== leftoverError) send({type: 'toneTrace', reason: 'leftover-preview', stage: 'skipped', error: message});
+          leftoverError = message;
+        }
+      });
+    }
+    watchingLeftover = false;
+  }
+
+  if (leftover) send({type: 'toneTrace', reason: 'leftover-preview', stage: 'remembered', dsp: leftover.dsp,
+    block: leftover.block, originalSlot: leftover.originalSlot});
+  watchLeftover();
   listenCommands();
   listenBrowser();
   listenAbandon();
