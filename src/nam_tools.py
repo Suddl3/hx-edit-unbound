@@ -36,6 +36,9 @@ COLLECTING = re.compile(r'Collecting ([A-Za-z0-9_.\-]+)')
 
 def home():
     """%LOCALAPPDATA%\\HX Edit NAM (the editor's own per-user folder)."""
+    if os.name != 'nt' and not os.environ.get('LOCALAPPDATA'):
+        import user_data                          # (macOS: Application Support, user_data.py)
+        return user_data.folder()
     base = os.environ.get('LOCALAPPDATA') or str(Path.home() / 'AppData' / 'Local')
     return Path(base) / 'HX Edit NAM'
 

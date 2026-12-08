@@ -137,6 +137,18 @@ class SlotRefsBesideTests(unittest.TestCase):
         self.assertEqual(self.refs(tree, 11), 2)
         self.assertEqual(self.refs(tree, 4), 1)
 
+    def test_a_controller_range_over_the_slot_counts(self):
+        # (slice 7a-2: an IR parameter on a controller plays every slot from @min to @max, either way round)
+        tree = {'dsp0': {'block1': {'@model': 'HD2_AmpNAMLite16', 'Index': 11}},
+                'dsp1': {'block3': {'@model': 'HD2_ImpulseResponse1024Mono', 'Index': 4}},
+                'globalNodes': {'controller': {'dsp1': {'block3': {'Index': {'@controller': 2, '@min': 12, '@max': 9}}},
+                                               'dsp0': {'block1': {'Index': {'@controller': 2, '@min': 11, '@max': 30}}}}}}
+        self.assertEqual(self.refs(tree, 11), 1)                         # block3's sweep; block1 is the one left out
+        self.assertEqual(self.refs(tree, 11, block=None), 3)             # block1's value and sweep too
+        self.assertEqual(self.refs(tree, 13), 0)
+        tree['globalNodes']['controller']['dsp1']['block3']['Index'] = {'@min': 0, '@max': 40}   # not a slot range
+        self.assertEqual(self.refs(tree, 11), 0)
+
 
 class StatusWordsTests(unittest.TestCase):
     """What the status line says after Put on block (tone_preview.version_status)."""
@@ -387,7 +399,7 @@ class NativeSideTests(unittest.TestCase):
         self.assertIn("if (!ended || ended.key !== key) { if (ended) restoreSaved(ended); return; }", save)   # saved elsewhere: nothing
         self.assertIn("roundWork = {kind: 'save'", save)
         start = view.index('  function runRoundWork() {')
-        run = view[start:view.index('\n  }\n  Interceptor.attach', start)]
+        run = view[start:view.index('\n  }\n  ui.onEvent(', start)]
         self.assertIn('exportPending || discoveryLocked || workflowBusy', run)
         self.assertIn("if (plan.keep.some(k => k.why === 'checking') && !late) return;", run)
         self.assertIn('api.clearSlotsChecked(plan.clear.map(item => item.slot))', run)   # HX Edit's own Clear, never the loaded preset's

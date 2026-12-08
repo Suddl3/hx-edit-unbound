@@ -24,29 +24,29 @@ routine does: that comes from the code that uses it and the notes in `what`.
 
 | Address | Name | What it is | Used by | How sure | Checked by |
 |---|---|---|---|---|---|
-| `0x1971e0` | listTextHelper | Text routine the Librarian list painter calls; hooked only for the call returning to 0x401a9f (the NAM list rows). | nam_view.js (hook) | high | called directly; bytes `558bec83e4f88d45` |
-| `0x1a0120` | String::destroy | Destroys an HX Edit string (L6String). | nam_view.js (call), setlists.js (call/guard), tone_view.js (call) | high | called directly; bytes `558bec6aff68909d` |
-| `0x1a1640` | String::fromText | Makes an HX Edit string from a C text: (this, text, copy = 1). | nam_view.js (call), setlists.js (call/guard), tone_view.js (call) | high | called directly; bytes `558bec8a450c538b` |
+| `0x1971e0` | listTextHelper | Text routine the Librarian list painter calls; hooked only for the call returning to 0x401a9f (the NAM list rows). | native_win.js (hook) | high | called directly; bytes `558bec83e4f88d45` |
+| `0x1a0120` | String::destroy | Destroys an HX Edit string (L6String). | native_win.js (call), setlists.js (call/guard), tone_view.js (call) | high | called directly; bytes `558bec6aff68909d` |
+| `0x1a1640` | String::fromText | Makes an HX Edit string from a C text: (this, text, copy = 1). | native_win.js (call), setlists.js (call/guard), tone_view.js (call) | high | called directly; bytes `558bec8a450c538b` |
 | `0x1a1b30` | Variant::destroy | Destroys a Variant (the 16-byte typed value the editor reads and writes). | target_binding.js (call/guard) | high | called directly; bytes `568bf18b0683c0f6` |
 | `0x1a5b20` | showEditorOnConnect | Routine that shows the editor window when a device connects. | window_keep.js (comment) | medium | called directly; bytes `558bec6aff68d7a2` |
 | `0x1a6ac0` | String::construct | Constructs an HX Edit string used as a Variant argument. | target_binding.js (call/guard) | high | called directly; bytes `558bec6aff68c4a4` |
-| `0x1f7460` | HXCustomTab::layout | Lays out a custom tab strip (the library tabs). | nam_view.js (call) | high | called directly; bytes `558bec83ec208d45` |
-| `0x1f77e0` | HXCustomTab::configure | Configures one tab of a custom tab strip (index, value). | nam_view.js (call) | high | called directly; bytes `558bec8a55088b45` |
-| `0x20aef0` | HXIRViewController::clear | Clear the selected IR slots (HX Edit's own Clear). | nam_view.js (call) | high | called directly; bytes `558bec6aff68bd2c` |
-| `0x20afb0` | HXIRViewController::copy | Copy the selected IR. | nam_view.js (call) | high | called directly; bytes `558bec51568bf183` |
-| `0x20b080` | HXIRViewController::export | Export the selected IRs. | nam_view.js (call) | high | called directly; bytes `558bec6aff68432d` |
-| `0x20b4b0` | HXIRViewController::import | Import IRs (opens HX Edit's file dialog). | nam_view.js (call) | high | called directly; bytes `558bec6aff68cd1f` |
-| `0x20b7c0` | HXIRViewController::paste | Paste an IR. | nam_view.js (call) | high | called directly; bytes `558bec6aff68b52d` |
-| `0x20c3f0` | HXIRViewController::inventory | IR list refresh from the device inventory; hooked to observe the slot list. | nam_view.js (hook), native_export_observer.js (ref) | high | called directly; bytes `558bec6aff68752e` |
-| `0x20df60` | HXIRViewController::refreshSelection | Refreshes the IR view for the current selection. | nam_view.js (call) | high | called directly; bytes `578bf98b4f3c85c9` |
-| `0x20e020` | HXIRViewController::onEvent | IR view controller event handler (its vtable slot 8). | nam_import.js (hook) | high | slot +0x20 of `HXIRViewController`; bytes `558bec6aff688730` |
-| `0x2123c0` | irImportFiles | IR import of a list of files; called to import converted captures. | nam_import.js (ref) | high | called directly; bytes `558bec6aff684c33` |
-| `0x214ee0` | HXLibrarianViewController::dtor | Library container destructor (vtable slot 0); hooked to drop our state. | nam_view.js (hook), nav_banner.js (hook/guard) | high | slot +0x0 of `HXLibrarianViewController`; bytes `558bec568bf1c706` |
+| `0x1f7460` | HXCustomTab::layout | Lays out a custom tab strip (the library tabs). | native_win.js (call) | high | called directly; bytes `558bec83ec208d45` |
+| `0x1f77e0` | HXCustomTab::configure | Configures one tab of a custom tab strip (index, value). | native_win.js (call) | high | called directly; bytes `558bec8a55088b45` |
+| `0x20aef0` | HXIRViewController::clear | Clear the selected IR slots (HX Edit's own Clear). | native_win.js (call) | high | called directly; bytes `558bec6aff68bd2c` |
+| `0x20afb0` | HXIRViewController::copy | Copy the selected IR. | native_win.js (call) | high | called directly; bytes `558bec51568bf183` |
+| `0x20b080` | HXIRViewController::export | Export the selected IRs. | native_win.js (call) | high | called directly; bytes `558bec6aff68432d` |
+| `0x20b4b0` | HXIRViewController::import | Import IRs (opens HX Edit's file dialog). | native_win.js (call) | high | called directly; bytes `558bec6aff68cd1f` |
+| `0x20b7c0` | HXIRViewController::paste | Paste an IR. | native_win.js (call) | high | called directly; bytes `558bec6aff68b52d` |
+| `0x20c3f0` | HXIRViewController::inventory | IR list refresh from the device inventory; hooked to observe the slot list. | native_win.js (hook/ref) | high | called directly; bytes `558bec6aff68752e` |
+| `0x20df60` | HXIRViewController::refreshSelection | Refreshes the IR view for the current selection. | native_win.js (call) | high | called directly; bytes `578bf98b4f3c85c9` |
+| `0x20e020` | HXIRViewController::onEvent | IR view controller event handler (its vtable slot 8). | native_win.js (hook) | high | slot +0x20 of `HXIRViewController`; bytes `558bec6aff688730` |
+| `0x2123c0` | irImportFiles | IR import of a list of files; called to import converted captures. | native_win.js (ref) | high | called directly; bytes `558bec6aff684c33` |
+| `0x214ee0` | HXLibrarianViewController::dtor | Library container destructor (vtable slot 0); hooked to drop our state. | native_win.js (hook), nav_banner.js (hook/guard) | high | slot +0x0 of `HXLibrarianViewController`; bytes `558bec568bf1c706` |
 | `0x215130` | HXLibrarianViewController::refresh | Library refresh (first paint); hooked for the navigation banner. | nav_banner.js (ref/guard) | high | called directly; bytes `558bec83ec08568b` |
-| `0x2156a0` | HXLibrarianViewController::showTab | Library tab switch (tab index); hooked by nam_view, nav_banner and setlists. | nam_view.js (hook), nav_banner.js (ref/guard), setlists.js (hook) | high | called directly; bytes `558bec538b5d0856` |
+| `0x2156a0` | HXLibrarianViewController::showTab | Library tab switch (tab index); hooked by nam_view, nav_banner and setlists. | native_win.js (hook), nav_banner.js (ref/guard), setlists.js (hook) | high | called directly; bytes `558bec538b5d0856` |
 | `0x216e00` | HXModelSelectViewController::dtor | Block picker controller destructor (vtable slot 0). | tone_view.js (hook) | high | slot +0x0 of `HXModelSelectViewController`; bytes `558bec6aff68c0f4` |
 | `0x217120` | HXModelSelectViewController::onEvent | Block picker event handler (vtable slot 1): "cva!", "sbl!", "srg!"... | tone_view.js (ref) | high | slot +0x4 of `HXModelSelectViewController`; bytes `558bec6aff686839` |
-| `0x218a00` | pickerNotification | Block picker notification handler (editor notifications); hooked by nam_view, tone_view and focus_view. | focus_view.js (hook), nam_view.js (hook), tone_view.js (hook) | high | called directly; bytes `558bec6aff689e3a` |
+| `0x218a00` | pickerNotification | Block picker notification handler (editor notifications); hooked by nam_view, tone_view and focus_view. | focus_view.js (hook), native_win.js (hook), tone_view.js (hook) | high | called directly; bytes `558bec6aff689e3a` |
 | `0x21a470` | pickerChooseModel | Block picker: "this model for the block" (a click on a model row). | target_binding.js (comment), tone_view.js (ref/guard) | high | called directly; bytes `558bec6aff68bd3c` |
 | `0x21e500` | HXModelSelectViewController::syncToCursor | Block picker: show the selected block's category and model. | tone_view.js (hook) | high | called directly; bytes `558bec6aff687743` |
 | `0x23cb50` | HXParamView::sliderValue | Reads a parameter slider's value as a Variant (vtable slot 120). | target_binding.js (call/guard) | high | slot +0x1e0 of `HXParamView`; bytes `558bec6aff68b671` |
@@ -58,23 +58,23 @@ routine does: that comes from the code that uses it and the notes in `what`.
 | `0x265df0` | SignalFlowModel::openGap | Opens a gap at a drop position during a drag; replaced so REPLACE zones open none. | tone_view.js (replace/call/guard) | high | called directly; bytes `558bec53578bf98b` |
 | `0x265e50` | SignalFlowModel::cellEmpty | True when a cell holds no block. | tone_view.js (call/guard) | high | called directly; bytes `83390075128b410c` |
 | `0x269540` | HXSignalFlowData::resolve | Resolves one path object (SFObj): reads "@model" and sets SFObj+0x24. | tone_view.js (hook) | high | called directly; bytes `558bec6aff68e498` |
-| `0x26aa10` | HXSliderParamView::dtor | Parameter slider row destructor (vtable slot 0). | nam_view.js (hook) | high | slot +0x0 of `HXSliderParamView`; bytes `558bec568bf18b86` |
-| `0x26b690` | HXSliderParamView::onEvent | Parameter slider row event handler (vtable slot 93): every user change goes through it. | nam_view.js (hook/call) | high | slot +0x174 of `HXSliderParamView`; bytes `558bec538b5d0c56` |
-| `0x26b9b0` | HXSliderParamView::refresh | Parameter slider row refresh (vtable slot 68). | nam_view.js (hook) | high | slot +0x110 of `HXSliderParamView`; bytes `558bec6aff68b99a` |
-| `0x26c440` | sliderRowActivate | The row's double-click / Enter: inline edit or popup. | nam_view.js (hook) | high | called directly; bytes `566a018bf1e8a6db` |
-| `0x26e680` | HXSliderParamView::rebuildModelMenu | Rebuilds the row's popup menu (the NAM capture list). | nam_view.js (hook/call) | high | called directly; bytes `558bec6aff68d99c` |
+| `0x26aa10` | HXSliderParamView::dtor | Parameter slider row destructor (vtable slot 0). | native_win.js (hook) | high | slot +0x0 of `HXSliderParamView`; bytes `558bec568bf18b86` |
+| `0x26b690` | HXSliderParamView::onEvent | Parameter slider row event handler (vtable slot 93): every user change goes through it. | native_win.js (hook/call) | high | slot +0x174 of `HXSliderParamView`; bytes `558bec538b5d0c56` |
+| `0x26b9b0` | HXSliderParamView::refresh | Parameter slider row refresh (vtable slot 68). | native_win.js (hook) | high | slot +0x110 of `HXSliderParamView`; bytes `558bec6aff68b99a` |
+| `0x26c440` | sliderRowActivate | The row's double-click / Enter: inline edit or popup. | native_win.js (hook) | high | called directly; bytes `566a018bf1e8a6db` |
+| `0x26e680` | HXSliderParamView::rebuildModelMenu | Rebuilds the row's popup menu (the NAM capture list). | native_win.js (hook/call) | high | called directly; bytes `558bec6aff68d99c` |
 | `0x26f870` | HXSnapshotsViewController::onEvent | Snapshot control handler, incl. rename (comment only). | target_binding.js (comment) | medium | slot +0x4 of `HXSnapshotsViewController`; bytes `558bec6aff688d9e` |
 | `0x291b20` | undoHistoryClear | Editor history clear (comment only). | workbench_layout.js (comment) | medium | called directly; bytes `558bec6aff682dcb` |
 | `0x2929d0` | undoRecordAtPosition | The undo record at the undo position (comment only). | target_binding.js (comment) | medium | called directly; bytes `568bf1578d7e088b` |
 | `0x35e800` | appCommand | Application command entry (menu commands); used to run HX Edit's own commands. | tone_view.js (ref) | high | called directly; bytes `558bec568bf1807e` |
-| `0x363f00` | librarianCtorHelper | Called by the library container constructor; hooked for the call returning to 0x214de1. | nam_view.js (hook) | high | called directly; bytes `558bec83ec14568b` |
-| `0x368cf0` | CDropTarget::DragEnter | OLE drop target DragEnter (vtable slot 3). | nam_import.js (hook) | high | slot +0xc of `CDropTarget`; bytes `558bec8b550c83ec` |
-| `0x368d70` | CDropTarget::DragLeave | OLE drop target DragLeave (vtable slot 5). | nam_import.js (hook) | high | slot +0x14 of `CDropTarget`; bytes `558bec83ec20a140` |
-| `0x368ec0` | CDropTarget::Drop | OLE drop target Drop (vtable slot 6). | nam_import.js (hook) | high | slot +0x18 of `CDropTarget`; bytes `558bec8b550c83ec` |
+| `0x363f00` | librarianCtorHelper | Called by the library container constructor; hooked for the call returning to 0x214de1. | native_win.js (hook) | high | called directly; bytes `558bec83ec14568b` |
+| `0x368cf0` | CDropTarget::DragEnter | OLE drop target DragEnter (vtable slot 3). | native_win.js (hook) | high | slot +0xc of `CDropTarget`; bytes `558bec8b550c83ec` |
+| `0x368d70` | CDropTarget::DragLeave | OLE drop target DragLeave (vtable slot 5). | native_win.js (hook) | high | slot +0x14 of `CDropTarget`; bytes `558bec83ec20a140` |
+| `0x368ec0` | CDropTarget::Drop | OLE drop target Drop (vtable slot 6). | native_win.js (hook) | high | slot +0x18 of `CDropTarget`; bytes `558bec8b550c83ec` |
 | `0x3776a0` | DragItems::add | Adds an item to a drag's item list. | tone_view.js (call/guard) | high | called directly; bytes `558bec538bd95657` |
 | `0x377740` | DragItems::clear | Clears a drag's item list. | tone_view.js (call/guard) | high | called directly; bytes `558bec83ec088bc1` |
 | `0x3777f0` | DragItems::find | Finds an item of a drag by type. | tone_view.js (call/guard) | high | called directly; bytes `558bec8b0185c074` |
-| `0x379fb0` | ItemArray::count | Count of a list's / grid's rows. | nam_view.js (call), tone_view.js (call) | high | called directly; bytes `8b417c8b4008c3cc` |
+| `0x379fb0` | ItemArray::count | Count of a list's / grid's rows. | native_win.js (call), tone_view.js (call) | high | called directly; bytes `8b417c8b4008c3cc` |
 | `0x37a010` | HXCommandGrid::selected | Grid view: its clicked tile. | tone_view.js (call) | high | called directly; bytes `558bec5156578bf9` |
 | `0x37a1d0` | HXCommandGrid::append | Grid view: add a tile (index, label, picture, 0, row, model, flags, redraw). | tone_view.js (call) | high | called directly; bytes `558bec538bd983bb` |
 | `0x37a460` | HXCommandGrid::hitTest | Grid view: the tile under a point. | tone_view.js (call/guard) | high | called directly; bytes `558bec83ec105356` |
@@ -83,64 +83,64 @@ routine does: that comes from the code that uses it and the notes in `what`.
 | `0x37c8a0` | Image::retain | Image reference count +1. | tone_view.js (call) | high | called directly; bytes `ff411cc3cccccccc` |
 | `0x37d2f0` | imageCache | Returns HX Edit's image cache (plain function, no this). | tone_view.js (call) | high | called directly; bytes `558bec6aff68362b` |
 | `0x37d3e0` | ImageCache::named | Image cache: image for a bare file name. | tone_view.js (call) | high | called directly; bytes `558bec6aff68702b` |
-| `0x37f5b0` | XGListBoxWidget::clearRows | List: remove all rows. | nam_view.js (call) | high | called directly; bytes `558bec83ec145356` |
-| `0x37f690` | XGListBoxWidget::clearSelection | List: clear the selection. | nam_view.js (call), tone_view.js (call) | high | called directly; bytes `558bec83ec2c5356` |
+| `0x37f5b0` | XGListBoxWidget::clearRows | List: remove all rows. | native_win.js (call) | high | called directly; bytes `558bec83ec145356` |
+| `0x37f690` | XGListBoxWidget::clearSelection | List: clear the selection. | native_win.js (call), tone_view.js (call) | high | called directly; bytes `558bec83ec2c5356` |
 | `0x37fc20` | XGListBoxWidget::drawItem | List row painter (gfx, RECT*, row, index) (vtable slot 111). | tone_view.js (hook/guard) | high | slot +0x1bc of `XGListBoxWidget`; called directly; bytes `558bec81eccc0100` |
 | `0x3804f0` | XGListBoxWidget::indexOfUserData | List: row index of a user-data pointer (comment only). | tone_view.js (comment) | medium | called directly; bytes `558bec53568b717c` |
-| `0x380610` | XGListBoxWidget::itemAt | List: row record at an index. | nam_import.js (call) | high | called directly; bytes `558bec8b417c8b4d` |
+| `0x380610` | XGListBoxWidget::itemAt | List: row record at an index. | native_win.js (call) | high | called directly; bytes `558bec8b417c8b4d` |
 | `0x380780` | XGListBoxWidget::selectedRow | List: the selected row record. | tone_view.js (call) | high | called directly; bytes `558bec5156578bf9` |
-| `0x3808a0` | XGListBoxWidget::selectedRows | List: fills a buffer with the selected row indexes. | nam_view.js (call) | high | called directly; bytes `558bec51568b717c` |
-| `0x380940` | XGListBoxWidget::addItem | List: add a row (insertAt, text, image, aux, id, userData, flags, redraw). | nam_view.js (call), tone_view.js (hook/call) | high | called directly; bytes `558bec515356578b` |
+| `0x3808a0` | XGListBoxWidget::selectedRows | List: fills a buffer with the selected row indexes. | native_win.js (call) | high | called directly; bytes `558bec51568b717c` |
+| `0x380940` | XGListBoxWidget::addItem | List: add a row (insertAt, text, image, aux, id, userData, flags, redraw). | native_win.js (call), tone_view.js (hook/call) | high | called directly; bytes `558bec515356578b` |
 | `0x380b50` | XGListBoxWidget::hitTest | List: the row under a point. | tone_view.js (call/guard) | high | called directly; bytes `558bec83ec14538b` |
 | `0x3814c0` | XGListBoxWidget::onDoubleClick | List double-click (vtable slot 82), sends "dbl!" (comment only). | tone_view.js (comment) | medium | slot +0x148 of `XGListBoxWidget`; bytes `558bec51837d0c00` |
-| `0x3821d0` | XGListBoxWidget::selectRow | List: select a row (index, select, notify, redraw). | nam_view.js (call), tone_view.js (call) | high | called directly; bytes `558bec51568bf183` |
+| `0x3821d0` | XGListBoxWidget::selectRow | List: select a row (index, select, notify, redraw). | native_win.js (call), tone_view.js (call) | high | called directly; bytes `558bec51568bf183` |
 | `0x386220` | Chooser::itemAt | Chooser (menu button) item array: item at an index. | setlists.js (guard) | high | called directly; bytes `558bec8b417c8b4d` |
 | `0x386590` | Chooser::appendItem | Chooser: append an item (comment only). | setlists.js (comment) | medium | called directly; bytes `558bec6aff683730` |
-| `0x389f30` | XGRadioWidget::button | Radio group: the button with an id. | nam_view.js (call) | high | called directly; bytes `558bec8b417c8b4d` |
+| `0x389f30` | XGRadioWidget::button | Radio group: the button with an id. | native_win.js (call) | high | called directly; bytes `558bec8b417c8b4d` |
 | `0x38ad60` | Window::focusedWidget | A window's focused widget ([window+0x78]). | tone_view.js (call/guard) | high | called directly; bytes `8b4178c3cccccccc` |
 | `0x38ae50` | Window::dragDrop | Window drag-and-drop: drop (sameSource, POINT*, Item*, DropInfo*). | tone_view.js (call/guard) | high | called directly; bytes `558bec83ec1032c0` |
 | `0x38aec0` | Window::dragLeave | Window drag-and-drop: leave. | tone_view.js (call/guard) | high | called directly; bytes `558bec568bf18b96` |
 | `0x38af00` | Window::dragOver | Window drag-and-drop: over (sameSource, POINT*, mods, dd, allowed, DropInfo*). | tone_view.js (call/guard) | high | called directly; bytes `558bec8b451c83ec` |
 | `0x3ac030` | HXPopupMenu::itemAt | Chooser's item: add ecx, 0x150; jmp 0x386220. | setlists.js (guard) | high | called directly; bytes `558bec81c1500100` |
-| `0x3ac110` | HXPopupMenu::append | Popup menu: append an entry (index, label, id, options, disabled); replaced to restyle NAM entries. | nam_view.js (replace/call) | high | called directly; bytes `558bec5657ff7518` |
+| `0x3ac110` | HXPopupMenu::append | Popup menu: append an entry (index, label, id, options, disabled); replaced to restyle NAM entries. | native_win.js (replace/call) | high | called directly; bytes `558bec5657ff7518` |
 | `0x3ac940` | HXPopupMenu::select | Popup menu: select a value (value, event, redraw) (vtable slot 68). | tone_view.js (call/ref) | high | slot +0x110 of `HXPopupMenu`; bytes `558bec56578bf1e8` |
 | `0x3b5cc0` | Widget::glideTo | Animated move of a widget (RECT*, ms, easing, flag): the block glide. | tone_view.js (hook/guard) | high | called directly; bytes `558bec6aff68e445` |
-| `0x3b5e00` | Widget::relayout | Lays a widget out again by its anchors. | nam_view.js (ref), tone_view.js (call) | high | called directly; bytes `558bec83ec208bc1` |
-| `0x3b7940` | Widget::setEnabled | Widget: enabled (enabled, redraw). | nam_view.js (call) | high | called directly; bytes `558bec538b5d0856` |
-| `0x3b7ae0` | Widget::find | Widget: find a descendant by four-character id (id, deep). | nam_view.js (call), nav_banner.js (call/guard), tone_view.js (call) | high | called directly; bytes `558bec518bc15389` |
-| `0x3b7e00` | Widget::origin | Widget: its origin in the window (POINT* out). | focus_view.js (call/guard), nam_view.js (call), nav_banner.js (call/guard), tone_view.js (call) | high | called directly; bytes `558bec83ec08568b` |
-| `0x3b7f30` | Widget::anchor | Widget: read an anchor (side). | nam_view.js (call) | high | called directly; bytes `558bec8b41548b80` |
-| `0x3b8790` | Widget::parent | Widget: its parent. | nam_view.js (call), nav_banner.js (call/guard) | high | called directly; bytes `8b41548b80b40000` |
+| `0x3b5e00` | Widget::relayout | Lays a widget out again by its anchors. | native_win.js (ref), tone_view.js (call) | high | called directly; bytes `558bec83ec208bc1` |
+| `0x3b7940` | Widget::setEnabled | Widget: enabled (enabled, redraw). | native_win.js (call) | high | called directly; bytes `558bec538b5d0856` |
+| `0x3b7ae0` | Widget::find | Widget: find a descendant by four-character id (id, deep). | native_win.js (call), nav_banner.js (call/guard), tone_view.js (call) | high | called directly; bytes `558bec518bc15389` |
+| `0x3b7e00` | Widget::origin | Widget: its origin in the window (POINT* out). | focus_view.js (call/guard), native_win.js (call), nav_banner.js (call/guard), tone_view.js (call) | high | called directly; bytes `558bec83ec08568b` |
+| `0x3b7f30` | Widget::anchor | Widget: read an anchor (side). | native_win.js (call) | high | called directly; bytes `558bec8b41548b80` |
+| `0x3b8790` | Widget::parent | Widget: its parent. | native_win.js (call), nav_banner.js (call/guard) | high | called directly; bytes `8b41548b80b40000` |
 | `0x3b8a60` | Widget::bounds | Widget: pointer to its bounds rectangle (left, top, right, bottom). | tone_view.js (call) | high | called directly; bytes `8b41548b88b40000` |
 | `0x3b8bf0` | Widget::window | Widget: the window it is in. | tone_view.js (call/guard) | high | called directly; bytes `53568bd9578b7b54` |
-| `0x3b8f20` | Widget::value | Widget: its integer value. | nam_view.js (call) | high | called directly; bytes `8b41548b401cc3cc` |
-| `0x3ba100` | Widget::isVisible | Widget: visible (recursive flag). | nam_view.js (call), nav_banner.js (call/guard), tone_view.js (call) | high | called directly; bytes `558bec8b41548b80` |
-| `0x3baa40` | Widget::redraw | Widget: invalidate / redraw. | nam_view.js (call), tone_view.js (call) | high | called directly; bytes `568bf18b46548b88` |
-| `0x3baae0` | Widget::relayoutByParent | Widget layout pass driven by the parent; hooked with 0x3b5e00 to keep our panes placed. | nam_view.js (ref) | high | called directly; bytes `558bec83ec088b51` |
-| `0x3bbef0` | Widget::setAnchor | Widget: set an anchor (side, value, redraw). | nam_view.js (call), nav_banner.js (call/guard) | high | called directly; bytes `558bec8bd18b4254` |
+| `0x3b8f20` | Widget::value | Widget: its integer value. | native_win.js (call) | high | called directly; bytes `8b41548b401cc3cc` |
+| `0x3ba100` | Widget::isVisible | Widget: visible (recursive flag). | native_win.js (call), nav_banner.js (call/guard), tone_view.js (call) | high | called directly; bytes `558bec8b41548b80` |
+| `0x3baa40` | Widget::redraw | Widget: invalidate / redraw. | native_win.js (call), tone_view.js (call) | high | called directly; bytes `568bf18b46548b88` |
+| `0x3baae0` | Widget::relayoutByParent | Widget layout pass driven by the parent; hooked with 0x3b5e00 to keep our panes placed. | native_win.js (ref) | high | called directly; bytes `558bec83ec088b51` |
+| `0x3bbef0` | Widget::setAnchor | Widget: set an anchor (side, value, redraw). | native_win.js (call), nav_banner.js (call/guard) | high | called directly; bytes `558bec8bd18b4254` |
 | `0x3bc160` | Widget::setFocus | Widget: give or take keyboard focus (focus, why). | tone_view.js (call/guard) | high | called directly; bytes `558bec568bf18b46` |
-| `0x3bcb20` | Widget::setValue | Widget: set its integer value (value, notify, redraw). | nam_view.js (call), setlists.js (call/guard) | high | called directly; bytes `558bec807d1000b8` |
+| `0x3bcb20` | Widget::setValue | Widget: set its integer value (value, notify, redraw). | native_win.js (call), setlists.js (call/guard) | high | called directly; bytes `558bec807d1000b8` |
 | `0x3bcb50` | Widget::setValueBase | Base setValue many classes share (comment only). | tone_view.js (comment) | medium | called directly; in a table; bytes `558bec83ec108b55` |
-| `0x3bcff0` | Widget::setVisible | Widget: show or hide (visible, redraw). | nam_view.js (call), nav_banner.js (call/guard) | high | called directly; bytes `558bec83ec10568b` |
-| `0x3bd120` | Widget::notify | Widget event dispatch (event, sender, data): every "xxx!" event passes here. | nam_view.js (hook), nav_banner.js (hook/guard) | high | called directly; bytes `558bec53568b7508` |
+| `0x3bcff0` | Widget::setVisible | Widget: show or hide (visible, redraw). | native_win.js (call), nav_banner.js (call/guard) | high | called directly; bytes `558bec83ec10568b` |
+| `0x3bd120` | Widget::notify | Widget event dispatch (event, sender, data): every "xxx!" event passes here. | native_win.js (hook), nav_banner.js (hook/guard) | high | called directly; bytes `558bec53568b7508` |
 | `0x3c0fb0` | HXModelCatalog::buildAmpCab | Builds the Amp+Cab category when the catalog loads. | tone_view.js (hook/guard) | high | called directly; bytes `558bec6aff68454b` |
-| `0x3c24e0` | HXModelCatalog::findModel | Catalog: model record by symbolic id (id, variant). | nam_view.js (hook), tone_view.js (hook) | high | called directly; bytes `558bec6aff68b54b` |
+| `0x3c24e0` | HXModelCatalog::findModel | Catalog: model record by symbolic id (id, variant). | native_win.js (hook), tone_view.js (hook) | high | called directly; bytes `558bec6aff68b54b` |
 | `0x3c2710` | ModelObj::category | Model record -> its category record (comment only). | tone_view.js (comment) | medium | called directly; bytes `8b413085c074048b` |
 | `0x3c2f70` | CategoryObj::image | Category record -> its picture (lazy, cached). | tone_view.js (call) | high | called directly; bytes `568bf1837e1c0075` |
 | `0x3c2fb0` | ModelObj::image | Model record -> its picture (lazy, cached). | tone_view.js (hook/guard) | high | called directly; bytes `568bf1837e200075` |
 | `0x3c90c0` | HXModelCatalog::loadFavorites | Rebuilds the favorites from the device answer. | nam_view.js (comment), tone_view.js (hook/guard) | high | called directly; bytes `558bec6aff68e252` |
-| `0x3cf540` | App::librarian | lea eax, [ecx+0x104]: the Librarian object inside the app object. | nam_view.js (ref/guard) | high | called directly; bytes `8d8104010000c3cc` |
-| `0x3d9f30` | Librarian::deleteFavorites | Librarian: delete a list of favorites on the device. | nam_view.js (call/ref/guard) | high | called directly; bytes `558bec6aff68dd6d` |
-| `0x3da2b0` | Librarian::clearIrSlots | Librarian: clear a list of IR slots on the device; replaced so the slot check is told. | nam_view.js (replace/call) | high | called directly; bytes `558bec6aff684d6e` |
-| `0x3e2b60` | Librarian::worker | Librarian worker routine; observed for the IR export. | native_export_observer.js (ref) | high | handed on as a callback; bytes `558bec6aff68b279` |
-| `0x3f5f40` | Librarian::submit | Librarian: submit an operation (operation*, callback*, flag). | nam_view.js (call), native_export_observer.js (ref) | high | called directly; bytes `558bec6aff68ec8c` |
+| `0x3cf540` | App::librarian | lea eax, [ecx+0x104]: the Librarian object inside the app object. | native_win.js (ref/guard) | high | called directly; bytes `8d8104010000c3cc` |
+| `0x3d9f30` | Librarian::deleteFavorites | Librarian: delete a list of favorites on the device. | native_win.js (call/ref/guard) | high | called directly; bytes `558bec6aff68dd6d` |
+| `0x3da2b0` | Librarian::clearIrSlots | Librarian: clear a list of IR slots on the device; replaced so the slot check is told. | native_win.js (replace/call) | high | called directly; bytes `558bec6aff684d6e` |
+| `0x3e2b60` | Librarian::worker | Librarian worker routine; observed for the IR export. | native_win.js (ref) | high | handed on as a callback; bytes `558bec6aff68b279` |
+| `0x3f5f40` | Librarian::submit | Librarian: submit an operation (operation*, callback*, flag). | native_win.js (call/ref) | high | called directly; bytes `558bec6aff68ec8c` |
 | `0x3f89c0` | Librarian::loadPreset | Librarian model: load preset (setlist, index) (operation 29). | setlists.js (call/guard) | high | called directly; bytes `558bec6aff687d6d` |
 | `0x3fb7a0` | Librarian::renamePreset | Librarian model: rename a stored preset (setlist, index, String*) (operation 3). | setlists.js (call/guard) | high | called directly; bytes `558bec6aff683c93` |
 | `0x3fc720` | Librarian::getPresetNames | Librarian model: ask preset names (setlist, first, last) (operation 2). | setlists.js (call/guard) | high | called directly; bytes `558bec6aff68ad90` |
 | `0x3fcbc0` | Librarian::getSetlistNames | Librarian model: ask setlist names (first, last) (operation 9). | setlists.js (call/guard) | high | called directly; bytes `558bec6aff687d6d` |
-| `0x401500` | HXLibrarianListBox::dtor | Librarian list destructor (vtable slot 0). | nam_view.js (hook) | high | slot +0x0 of `HXLibrarianListBox`; bytes `558bec568bf18d8e` |
+| `0x401500` | HXLibrarianListBox::dtor | Librarian list destructor (vtable slot 0). | native_win.js (hook) | high | slot +0x0 of `HXLibrarianListBox`; bytes `558bec568bf18d8e` |
 | `0x401580` | HXLibrarianListBox::drawRow | Librarian list row painter (comment only). | tone_view.js (comment) | medium | called directly; bytes `558bec81eca80100` |
-| `0x401ec0` | HXLibrarianListBox::rowColour | Librarian list: a row's text colour (out colour*, index) (vtable slot 112). | nam_view.js (hook/guard) | high | slot +0x1c0 of `HXLibrarianListBox`; bytes `558bec538b5d0c56` |
+| `0x401ec0` | HXLibrarianListBox::rowColour | Librarian list: a row's text colour (out colour*, index) (vtable slot 112). | native_win.js (hook/guard) | high | slot +0x1c0 of `HXLibrarianListBox`; bytes `558bec538b5d0c56` |
 | `0x402e70` | HXModelBrowserListBox::onMouseDown | Picker list mouse-down (vtable slot 80), sends "sbl!". | tone_view.js (hook/guard) | high | slot +0x140 of `HXModelBrowserListBox`; bytes `558bec83ec0c5357` |
 | `0x40a780` | HXSFVItem::drawFrame | Chain block: draws its tile and outline at the picture's bounds; replaced for large pictures. | tone_view.js (replace/call) | high | called directly; bytes `558bec83ec1c538b` |
 | `0x40ac90` | HXSFVItem::pictureRect | Chain block: the rectangle its hover buttons are placed by. | tone_view.js (hook) | high | called directly; bytes `558bec83ec10568b` |
@@ -155,7 +155,7 @@ routine does: that comes from the code that uses it and the notes in `what`.
 | `0x412560` | HXSignalFlowViewController::onEvent | Signal-flow controller event handler (vtable slot 1). | tone_view.js (hook/guard) | high | slot +0x4 of `HXSignalFlowViewController`; bytes `558bec6aff687ca7` |
 | `0x413a90` | HXSignalFlowViewController::dragLeave | Signal-flow controller drag leave (vtable slot 3). | tone_view.js (hook/guard) | high | slot +0xc of `HXSignalFlowViewController`; bytes `558bec6aff68b5a7` |
 | `0x413d70` | HXSignalFlowViewController::dragOver | Signal-flow controller drag over (vtable slot 2). | tone_view.js (hook/guard) | high | slot +0x8 of `HXSignalFlowViewController`; bytes `558bec6aff6855a8` |
-| `0x422b10` | HXWidgetFactory::create | Widget factory: makes the class for an XML widget by its id (vtable slot 17). | nam_view.js (hook) | high | slot +0x44 of `HXWidgetFactory`; bytes `558bec6aff687bc0` |
+| `0x422b10` | HXWidgetFactory::create | Widget factory: makes the class for an XML widget by its id (vtable slot 17). | native_win.js (hook) | high | slot +0x44 of `HXWidgetFactory`; bytes `558bec6aff687bc0` |
 | `0x483e40` | editorAddJoin | Adds a mixer (join) (comment only). | target_binding.js (comment) | medium | called directly; bytes `558bec6aff688842` |
 | `0x484970` | editorAddSplit | Adds a split (comment only). | target_binding.js (comment) | medium | called directly; bytes `558bec6aff684844` |
 | `0x495f90` | HelixEditBufferContext::dspLoad | DSP load of one DSP as a float (device, dsp). | dsp_meter.js (call/guard) | high | called directly; bytes `558bec515356578b` |
@@ -191,13 +191,13 @@ routine does: that comes from the code that uses it and the notes in `what`.
 |---|---|---|---|---|---|
 | `0x1a603e` | showEditorOnConnect.return | Return address of that call: how window_keep tells this show from the others. | window_keep.js (ref) | high | follows a call to `0x60ccc0` |
 | `0x204924` | sidebarRow.return | Return address of the list append that adds a favorites row in the sidebar. | tone_view.js (ref) | high | follows a call to `0x380940` |
-| `0x214de1` | librarianCtor.return | Return address inside the library container constructor after call 0x363f00. | nam_view.js (return-check) | high | follows a call to `0x363f00` |
-| `0x2153b4` | tabSwitch.return | Return address of HX Edit's own call of the tab switch 0x2156a0. | nam_view.js (return-check) | high | follows a call to `0x2156a0` |
+| `0x214de1` | librarianCtor.return | Return address inside the library container constructor after call 0x363f00. | native_win.js (return-check) | high | follows a call to `0x363f00` |
+| `0x2153b4` | tabSwitch.return | Return address of HX Edit's own call of the tab switch 0x2156a0. | native_win.js (return-check) | high | follows a call to `0x2156a0` |
 | `0x21dbf3` | pickerGridLoop.pictureReturn | Return address of that call: how the 0x3c2fb0 hook knows it is a grid tile. | tone_view.js (ref) | high | follows a call to `0x3c2fb0` |
 | `0x21f55b` | syncToCursor.findModelReturn | Return address of that call. | tone_view.js (return-check) | high | follows a call to `0x3c24e0` |
 | `0x25df6a` | newFavoriteRow.return | Return address of the list append that adds a new favorite's row. | tone_view.js (ref) | high | follows a call to `0x380940` |
-| `0x26bfed` | sliderDisplay.return | Return address of the display-text call (0x421010) inside the slider row. | nam_view.js (ref) | high | follows a call to `0x421010` |
-| `0x401a9f` | HXLibrarianListBox::drawRow.textReturn | Return address of its text call (0x1971e0). | nam_view.js (return-check) | high | follows a call to `0x1971e0` |
+| `0x26bfed` | sliderDisplay.return | Return address of the display-text call (0x421010) inside the slider row. | native_win.js (ref) | high | follows a call to `0x421010` |
+| `0x401a9f` | HXLibrarianListBox::drawRow.textReturn | Return address of its text call (0x1971e0). | native_win.js (return-check) | high | follows a call to `0x1971e0` |
 | `0x40c12c` | placeBypassButton.rectReturn | Return address of its pictureRect call. | tone_view.js (ref) | high | follows a call to `0x40ac90` |
 | `0x40c1e5` | placeDeleteButton.rectReturn | Return address of its pictureRect call. | tone_view.js (ref) | high | follows a call to `0x40ac90` |
 | `0x5b4781` | menuCommandHandler.find1Return | Return address of the first search call. | menu_row.js (ref) | high | follows a call to `0x5b4200` |
@@ -207,22 +207,22 @@ routine does: that comes from the code that uses it and the notes in `what`.
 
 | Address | Name | What it is | Used by | How sure | Checked by |
 |---|---|---|---|---|---|
-| `0x8b42ac` | L6Array<L6String>::vtable | Class table of an array of strings. | nam_view.js (ref) | high | class name `?$L6Array@VL6String@@@@` |
-| `0x8bb0dc` | L6Array<int>::vtable | Class table of an array of ints; written into arrays we build. | nam_view.js (class-check/ref) | high | class name `?$L6Array@I@@` |
-| `0x8c35a0` | HXCustomTab::vtable | Class table of a library tab. | nam_view.js (class-check) | high | class name `HXCustomTab` |
-| `0x8d948c` | HXModelSelectViewController::vtable | Class table of the block picker controller. | nam_view.js (class-check), target_binding.js (class-check) | high | class name `HXModelSelectViewController` |
+| `0x8b42ac` | L6Array<L6String>::vtable | Class table of an array of strings. | native_win.js (ref) | high | class name `?$L6Array@VL6String@@@@` |
+| `0x8bb0dc` | L6Array<int>::vtable | Class table of an array of ints; written into arrays we build. | native_win.js (class-check/ref) | high | class name `?$L6Array@I@@` |
+| `0x8c35a0` | HXCustomTab::vtable | Class table of a library tab. | native_win.js (class-check) | high | class name `HXCustomTab` |
+| `0x8d948c` | HXModelSelectViewController::vtable | Class table of the block picker controller. | native_win.js (class-check), target_binding.js (class-check) | high | class name `HXModelSelectViewController` |
 | `0x8e0b24` | HXPresetViewController::vtable | Class table of the Presets list controller. | setlists.js (ref) | high | class name `HXPresetViewController` |
 | `0x8e942c` | HXSliderParamView::vtable | Class table of a parameter slider row. | target_binding.js (class-check) | high | class name `HXSliderParamView` |
-| `0x915358` | XGRadioWidget::vtable | Class table of a radio group. | nam_view.js (class-check) | high | class name `XGRadioWidget` |
+| `0x915358` | XGRadioWidget::vtable | Class table of a radio group. | native_win.js (class-check) | high | class name `XGRadioWidget` |
 | `0x9176e8` | XGTextMenuWidget::vtable | Class table of a text menu button (the Guitar / Bass menu). | tone_view.js (class-check) | high | class name `XGTextMenuWidget` |
-| `0x919304` | HXModelCatalog::FavoriteObj::vtable | Class table of a favorite record. | nam_view.js (class-check), tone_view.js (ref) | high | class name `HXModelCatalog::FavoriteObj` |
+| `0x919304` | HXModelCatalog::FavoriteObj::vtable | Class table of a favorite record. | native_win.js (class-check), tone_view.js (ref) | high | class name `HXModelCatalog::FavoriteObj` |
 | `0x91ebb4` | HXLibrarianListBox::vtable | Class table of the Librarian lists (presets, IRs, NAM). | nam_view.js (comment), tone_view.js (ref) | high | class name `HXLibrarianListBox` |
 | `0x91fcd0` | HXModelBrowserListBox::vtable | Class table of the block picker lists. | tone_view.js (class-check/ref) | high | class name `HXModelBrowserListBox` |
 | `0x924324` | HXSFVItem::vtable | Class table of a chain block widget. | tone_view.js (hook) | high | class name `HXSFVItem` |
 | `0x926bd8` | L6Array<HXSignalFlowData::MoveOperation> table | The move list's table, written into a list built for 0x263fa0. | tone_view.js (ref) | high | class name `?$L6Array@UMoveOperation@HXSignalFlowData@@@@` |
-| `0x92dc4c` | L6Mutex::vtable | Class table of a mutex. | nam_view.js (class-check) | high | class name `L6Mutex` |
+| `0x92dc4c` | L6Mutex::vtable | Class table of a mutex. | native_win.js (class-check) | high | class name `L6Mutex` |
 | `0x962930` | HelixEditBufferContext::vtable | Class table of the device object the DSP meter reads. | dsp_meter.js (ref) | high | class name `HelixEditBufferContext` |
-| `0x963dfc` | HelixEditorLibrarian::vtable | Class table of the editor (read / write / add / move / undo). | focus_view.js (ref), nam_view.js (ref), target_binding.js (class-check), tone_view.js (ref) | high | class name `HelixEditorLibrarian` |
+| `0x963dfc` | HelixEditorLibrarian::vtable | Class table of the editor (read / write / add / move / undo). | focus_view.js (ref), native_win.js (ref), target_binding.js (class-check), tone_view.js (ref) | high | class name `HelixEditorLibrarian` |
 
 ## Places inside routines
 
@@ -244,7 +244,7 @@ routine does: that comes from the code that uses it and the notes in `what`.
 | `0x217d3c` | pickerOnEvent.gridClick | Where the handler reads the clicked grid tile on "srg!" (comment only). | tone_view.js (comment) | low | bytes `8b57603bda0f8575` |
 | `0x21a565` | pickerChooseModel.none | Where the picker removes the block when "None" is chosen (comment only). | target_binding.js (comment) | low | bytes `ff90b00000008d4d` |
 | `0x21aab1` | pickerChooseModel.ret | Its "ret 4" (one stack argument). | tone_view.js (guard) | medium | bytes `c20400` |
-| `0x21b0b5` | pickerClearFavorite | HX Edit's own single-favorite Clear call sequence; byte-checked before deleteFavorites is used. | nam_view.js (ref/guard) | medium | bytes `8b4f088d45cc50e87f441b008bc8` |
+| `0x21b0b5` | pickerClearFavorite | HX Edit's own single-favorite Clear call sequence; byte-checked before deleteFavorites is used. | native_win.js (ref/guard) | medium | bytes `8b4f088d45cc50e87f441b008bc8` |
 | `0x21c56f` | pickerRowPicture | Where the picker computes a row's picture from the model (comment only). | tone_view.js (comment) | low | bytes `e89c611a0085c074` |
 | `0x21db23` | pickerGridLoop | Loop that builds the grid tiles from the model column's rows (comment only). | tone_view.js (comment) | low | bytes `8b4b5856e8e42a16` |
 | `0x21dbda` | pickerGridLoop.tileBytes | Bytes of the tile-building call sequence in that loop. | tone_view.js (guard) | medium | bytes `8b4dec426a010fb6c05056ffb1000100008bcf52e8bd531a00` |

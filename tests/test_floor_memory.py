@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from win_layout import WIN_LAYOUT
 
 from floor_memory import FloorMemory
 
@@ -148,7 +149,7 @@ plain.host({generation:0,ready:true,present:true});assert.equal(plain.needsSnaps
         view = (ROOT / 'nam_view.js').read_text(encoding='utf-8')
         methods = view[view.index('    acceptRememberedSlot(slot) {'):view.index('    invalidateVerifiedSlots(')]
         snapshot = view[view.index('  function discoverySnapshot('):view.index('  function exportDiscoverySlot(')]
-        code = r'''
+        code = WIN_LAYOUT + r'''
 const assert=require('node:assert/strict'),sent=[];
 const send=message=>sent.push(message);
 const rememberedSlots=new Map(),slotNames=new Map();let inventoryDirty=false;
@@ -252,7 +253,9 @@ assert.deepEqual(presetsUsing([29]),[]);
         run = subprocess.run(['node'], input=code, capture_output=True, text=True, encoding='utf-8', timeout=15)
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
         self.assertIn("if (users.length && !confirmClearUsed(selected, users)) return;", view)
-        self.assertIn('0x134) === 6', view)                 # Yes/No, No by default
+        self.assertIn("return ui.confirm('IR slot in use', text);", view)
+        native = (Path(__file__).resolve().parents[1] / 'src' / 'native_win.js').read_text(encoding='utf-8')
+        self.assertIn('0x134) === 6', native)               # Yes/No, No by default (Windows)
 
 
 class LenientPresetSlotsTests(unittest.TestCase):
@@ -274,6 +277,13 @@ assert.deepEqual([...presetIrSlotsLenient(tree,ir).slots].sort((a,b)=>a-b),[9,12
 assert.deepEqual([...presetIrSlotsLenient({global:{},globalNodes:{},dsp0:{},dsp1:{}},ir).slots],[]);
 // (a Workbench Clear's check counts 128 too: a preset playing a preview from it uses it)
 assert.deepEqual([...presetIrSlotsLenient(tree,ir,128).slots].sort((a,b)=>a-b),[9,12,40,128]);
+// An IR parameter on a controller plays every slot from @min to @max (slice 7a-2); a bad range is skipped here.
+tree.globalNodes.controller={dsp1:{block1:{Index:{'@controller':2,'@min':52,'@max':50},Level:{'@min':0,'@max':1}}},
+  dsp0:{block1:{Index:{'@min':0,'@max':3}},block9:{Index:{'@min':60,'@max':61}}},dsp9:{}};
+assert.deepEqual([...presetIrSlotsLenient(tree,ir).slots].sort((a,b)=>a-b),[9,12,40,50,51,52]);
+tree.globalNodes.controller.dsp1.block1.Index={'@min':126,'@max':128};
+assert.deepEqual([...presetIrSlotsLenient(tree,ir).slots].sort((a,b)=>a-b),[9,12,40,126,127]);
+assert.deepEqual([...presetIrSlotsLenient(tree,ir,128).slots].sort((a,b)=>a-b),[9,12,40,126,127,128]);
 '''
         run = subprocess.run(['node'], input=code, capture_output=True, text=True, encoding='utf-8', timeout=15)
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
@@ -378,10 +388,14 @@ assert.deepEqual(favoritesPlaying(list,[18],new Map()),[]);                     
         tone = (ROOT / 'tone_view.js').read_text(encoding='utf-8')
         self.assertIn("namView.flushFavoriteNotes?.();", tone)
         self.assertIn("'3c90c0': '558bec6aff68e252'", tone)
-        self.assertIn('this.context.ecx.readPointer().equals(address(0x8d948c))', view)
-        self.assertIn('owner.add(0x17c).readPointer()', view)
+        native = (ROOT / 'native_win.js').read_text(encoding='utf-8')         # (Windows: addresses and bytes in native_win.js)
+        self.assertIn("if (native.isA(this.self, 'modelSelectController')) {", view)
+        self.assertIn('modelSelectController: 0x8d948c,', native)
+        self.assertIn('L.ownerCatalog(owner)', view)
+        self.assertIn('ownerCatalog: owner => owner.add(0x17c).readPointer(),', native)
         self.assertIn('removeFavoritesOnSlots(selected || []);', view)
-        self.assertIn("read(0x3d9f30, 6) === '558bec6aff68'", view)
+        self.assertIn("favoritesReady = native.guard('favoritesClear')", view)
+        self.assertIn("favoritesClear: [[0x3d9f30, '558bec6aff68'],", native)
         self.assertIn('favoritesNote(selected)', view)
 
 
