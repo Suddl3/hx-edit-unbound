@@ -134,19 +134,22 @@ function toneLibraryLabel(block, name, slot) {
 // Load and Use on. No steering (choices, target, ask: the Workbench's Plays on row, phase 3).
 function toneLibraryTarget(state) {
   // (slice 2-3: while a preview is ending by itself, or was kept after one could not end, Preview is off and the page
-  // says why; the end's note stays until the next command)
-  const ending = !!state.cleanup || !!state.retained;
-  const bound = !!state.bound && !ending, preview = !!state.trial;
+  // says why; the end's note stays until the next command. Slice 2-4: a session held after a connection change or an
+  // unconfirmed upload is quarantined, as Windows' quarantined, and so is a kept preview, as its afterRestore)
+  const quarantined = !!state.quarantine || !!state.retained;
+  const ending = !!state.cleanup || quarantined;
+  const bound = !!state.bound && !ending, preview = !!state.trial || !!state.orphan;
   const slot = bound && Number.isInteger(state.blockSlot) ? state.blockSlot : null;
   return {type: 'toneTarget', session: state.id, version: state.version, bound,
     label: bound ? state.label || '' : '', selected: bound ? state.label || '' : '', canBind: bound,
     choices: [], target: null, ask: false, none: false, held: false,
     blockModel: bound && typeof state.blockModel === 'string' ? state.blockModel : null, blockSlot: slot,
-    preview, quarantined: false, ends: state.ends || 0,
-    text: state.cleanup ? (state.cleanup.waiting ? TONE_AWAY : TONE_ENDING) :
+    preview, quarantined, ends: state.ends || 0,
+    text: state.quarantine ? toneQuarantineText(state) :
+      state.cleanup ? (state.cleanup.waiting ? TONE_AWAY : TONE_ENDING) :
       state.retained ? state.retained :
       !preview && state.note ? state.note :
-      !bound ? 'Select a NAM block to audition.' :
+      !bound ? state.connectionNote || 'Select a NAM block to audition.' :
       preview ? 'Auditioning in User IR 128. Input and EQ stay with this block.' :
       slot === 128 ? 'This block is still on the preview slot (User IR 128). Pick a capture for it in the NAM tab, then preview.' :
       'Ready to audition on this NAM block.'};
@@ -190,6 +193,8 @@ function toneSlot128Plan(slot) {
 // new edit (no Undo); 'back': already there; 'gone' / 'taken': 128 was emptied or holds something else, so the preview
 // has ended and nothing is touched; 'stay': the preview stays where it is, with the sentence why.
 function toneGiveBack(seen) {
+  // (slice 2-4: an IR list not read, the Floor unplugged or still loading, shows 128 empty: that is not "gone")
+  if (!seen.ours && seen.unread) return {kind: 'stay', reason: 'list-unread', error: TONE_UNREAD};
   if (!seen.ours) {
     if (seen.empty) return {kind: 'gone', reason: 'already-empty'};
     return {kind: 'taken', reason: 'ownership-changed',
@@ -245,10 +250,14 @@ function toneAutoEndStep(seen) {
 // note), 'taken' (notice), 'clear', 'adopt', 'wait', 'away' (the block still plays it: wait until it is shown),
 // 'retained' (notice, reason).
 function toneDetachedStep(step) {
+  if (!step.ours && step.unread) {
+    // (slice 2-4: an empty IR list is not "the preview is gone": wait for it to be read, or keep the preview)
+    if (step.away) return {kind: 'away'};
+    return step.expired ? {kind: 'retained', reason: 'list-unread', notice: TONE_UNREAD} : {kind: 'wait'};
+  }
   if (!step.ours) {
     if (step.empty) return {kind: 'done'};
-    return {kind: 'taken', reason: 'ownership-changed',
-      notice: 'Slot 128 holds something else now, so the preview\'s clean-up left it and the block as they are.'};
+    return {kind: 'taken', reason: 'ownership-changed', notice: TONE_TAKEN};
   }
   if (step.clearing) {
     if (step.empty) return {kind: 'done'};
@@ -283,13 +292,72 @@ function toneRecoveryStep(record, selected) {
   return Number.isInteger(selected.slot) && selected.slot >= 1 && selected.slot <= 127 ? 'moved-on' : 'wait';
 }
 
+// --- Unconfirmed uploads and the connection (slice 2-4; tone_view.js connectionChanged, orphanTransfer, quarantined) ---
+const TONE_CONNECTION_REFRESHED = 'Connection refreshed. Select a NAM block to audition.';
+const TONE_DEVICE_UNAVAILABLE = 'Device unavailable. Browsing is still available.';
+// (the Mac's docked pane ends a preview by Close: End preview is the Workbench's, phase 3. Floor check 2-4)
+const TONE_DISCONNECTED = 'The Floor was disconnected while this preview was playing. Reconnect it, then press Close: the block gets its own capture back.';
+const TONE_RECONNECTED = 'The Floor\'s connection changed while this preview was playing. Press Close: the block gets its own capture back.';
+const TONE_QUARANTINED = 'Preview cleanup needs attention. No new block will be changed.';
+const TONE_OFFLINE_CLOSE = 'The Floor is not connected. The preview stays on its block in User IR 128: once the Floor is back, select that block and it gets its own capture back.';
+const TONE_UNREAD = 'HX Edit has not read the Floor\'s IR list, so User IR 128 was not checked. The preview stays on its block: once the Floor is connected, select that block and it gets its own capture back.';
+const TONE_TAKEN = 'Slot 128 holds something else now, so the preview\'s clean-up left it and the block as they are.';
+const TONE_BUSY = 'HX Edit is still finishing the previous preview step. Try again in a moment.';
+
+// A toneDeviceChange (the launcher's IOKit watch: {generation, ready, present}). last: {generation, present} as kept;
+// state: the session or null. 'ignore' (not newer), 'baseline' (generation 0: the watch's start, nothing invalidated),
+// 'changed' {present, quarantine (a preview or an unconfirmed upload is held), note (the page's line otherwise)}.
+function toneConnectionChange(last, change, state) {
+  if (!change || !Number.isInteger(change.generation) || change.generation <= last.generation) return {kind: 'ignore'};
+  const present = change.ready === true && change.present === true;
+  if (change.generation === 0) return {kind: 'baseline', present};
+  const quarantine = !!state && (!!state.trial || !!state.orphan);
+  return {kind: 'changed', present, quarantine,
+    note: quarantine ? '' : present ? TONE_CONNECTION_REFRESHED : TONE_DEVICE_UNAVAILABLE};
+}
+
+// The page's line while the session is held (toneLibraryTarget).
+function toneQuarantineText(state) {
+  if (state.trial && state.trial.byName) return state.offline ? TONE_DISCONNECTED : TONE_RECONNECTED;
+  return TONE_QUARANTINED;
+}
+
+// End / Close of a preview whose connection changed, by name as recovery goes (toneRecoveryStep). seen: {offline,
+// read (the original slot's name shows), holds (128 holds the preview by name), empty (128 empty), record {dsp, block,
+// originalSlot}, selected ({dsp, block, slot} or null)}. 'offline' | 'unread' | 'gone' | 'taken' (notice) | 'restore'
+// (back to its own slot, then 128 released) | 'release' (it plays another capture: 128 only) | 'away' (not selected:
+// recovery gives it back when it is).
+function toneConnectionEndStep(seen) {
+  if (seen.offline) return {kind: 'offline'};
+  if (!seen.read) return {kind: 'unread'};
+  if (!seen.holds) return seen.empty ? {kind: 'gone'} : {kind: 'taken', notice: TONE_TAKEN};
+  const step = toneRecoveryStep(seen.record, seen.selected);
+  return {kind: step === 'restore' ? 'restore' : step === 'moved-on' ? 'release' : 'away'};
+}
+
+// What End / Close say of an upload HX Edit did not confirm (tone_view.js orphanTransfer). seen: {slot, holds (the slot
+// holds the upload by name), empty, ended (a preview was ended with it)}.
+function toneOrphanNotice(seen) {
+  if (seen.slot === AUDITION_SLOT) {
+    return seen.holds ? 'User IR 128 holds the preview HX Edit did not confirm. It is marked as ours, so the next preview replaces it.' :
+      seen.empty ? 'HX Edit did not finish the preview\'s upload: User IR 128 is empty.' :
+      'User IR 128 holds something else now, so it was left as it is.';
+  }
+  if (seen.holds) {
+    return seen.ended ? `Preview ended. The completed library upload remains in User IR ${seen.slot}.` :
+      `No preview is active. The completed library upload remains in User IR ${seen.slot}.`;
+  }
+  return seen.empty ? `HX Edit did not finish the upload to User IR ${seen.slot}: it is empty.` :
+    `User IR ${seen.slot} holds something else now, so it was left as it is.`;
+}
+
 // Giving 128 back, the slot (slice 2-2; restoreOwnedPreview's poll after the block is back): cleared only while it
 // still holds our preview and the loaded preset does not use it ('unknown' is asked again until the time is up).
 // Otherwise it is kept, named as ours (ownPreviews), so the next preview replaces it: slotKept's sentence.
 // step: {clearing (the Clear was sent), ours, empty, use (previewUse), expired}.
 const TONE_KEPT_WHY = {used: 'another block or snapshot of this preset uses it.',
   unknown: 'HX Edit could not say whether this preset uses it.', refused: 'HX Edit did not take the Clear.',
-  late: 'the Clear was not confirmed in time.'};
+  late: 'the Clear was not confirmed in time.', connection: 'the Floor\'s connection changed before it could be checked.'};
 function toneSlotKept(reason, why) {
   return {kind: 'kept', reason, notice: `The block plays its own capture again. Slot 128 still holds the preview: ${why} ` +
     'It stays marked as ours, so the next preview replaces it; Floor slots can clear it.'};
@@ -436,6 +504,9 @@ function installToneMac(nam, options = {}) {
   // Goes up with each preset, device, signal-flow or block add / remove change any model selector hears (tone_view.js
   // contextVersion): a preview put on a block under another value is detached from it.
   let contextVersion = 0;
+  // The Floor's connection as the launcher's IOKit watch last told it (slice 2-4; toneDeviceChange): generation -1
+  // until the watch's start (generation 0, the baseline).
+  let connection = {generation: -1, present: true};
   // The model controller of the block selected in HX Edit (setupModelList runs for each selected block): what a library
   // session binds (slice 6-4). NULL once its view goes.
   let selectedController = NULL;
@@ -525,7 +596,10 @@ function installToneMac(nam, options = {}) {
       if (state.trial) {
         // A preview playing ends by itself (slice 2-3; tone_view.js invalidate): after a snapshot recall on the same
         // block, after a preset (device, signal flow) change detached from it. A save of the preset keeps it.
-        if (event === 'EditBuffer_PresetSavedToDevice') state.deviceSaved = true;
+        // (slice 2-4: the Floor's connection changed, whichever of HX Edit and the launcher's watch says it first: the
+        // session is held, and End / Close give the preview back by name)
+        if (event === 'EditBuffer_TargetDeviceChanged') connectionLost(state, 'device-changed');
+        else if (event === 'EditBuffer_PresetSavedToDevice') state.deviceSaved = true;
         else if (event === 'EditBuffer_HelixSnapshotWillChange') requestCleanup(state, 'snapshot-changed', TONE_SNAPSHOT_SETTLE);
         else if (TONE_CONTEXT_EVENT.test(event)) {
           state.valid = false;
@@ -543,7 +617,7 @@ function installToneMac(nam, options = {}) {
   // A preview that ends by itself (slice 2-3; tone_view.js invalidate): asked once (the first reason kept), run by the
   // layout poll once the native change has settled (watchPreview). Preview is off meanwhile (a new version).
   function requestCleanup(state, by, settle = 0) {
-    if (!state.trial) return;
+    if (!state.trial || state.quarantine) return;   // (slice 2-4: a held session waits for End / Close)
     const now = Date.now();
     if (state.cleanup) {
       state.cleanup.settleUntil = Math.max(state.cleanup.settleUntil, now + settle);
@@ -555,11 +629,48 @@ function installToneMac(nam, options = {}) {
       sameContext: state.context === contextVersion});
   }
 
+  // A preview (or an unconfirmed upload) whose Floor connection changed (slice 2-4; tone_view.js connectionChanged with
+  // a transfer): the session is held, no automatic end, no new edit, until End or Close give the preview back by name
+  // (releaseByName). JS state only: it also runs on Frida's message thread.
+  function connectionLost(state, by) {
+    if (state.trial) state.trial.byName = true;
+    Object.assign(state, {quarantine: true, valid: false, bound: false, key: '', version: state.version + 1});
+    state.cleanup = null;
+    send({type: 'toneTrace', reason: 'preview-quarantine', stage: 'connection', by, preview: !!state.trial,
+      orphan: !!state.orphan});
+  }
+
+  // The launcher's connection watch (slice 2-4; tone_view.js listenConnection and connectionChanged): on Frida's message
+  // thread, so JS state only. A change unbinds the session (the next selection binds again); with a preview or an
+  // unconfirmed upload it is held.
+  function listenConnection() {
+    recv('toneDeviceChange', ({payload}) => {
+      const state = active;
+      const step = toneConnectionChange(connection, payload, state);
+      if (step.kind !== 'ignore') {
+        connection = {generation: payload.generation, present: step.present};
+        if (state) state.offline = !step.present;
+        if (step.kind === 'changed') {
+          contextVersion++;
+          selectedController = NULL;
+          if (state && step.quarantine) connectionLost(state, 'connection-changed');
+          else if (state) {
+            Object.assign(state, {valid: false, bound: false, key: '', version: state.version + 1,
+              connectionNote: step.note});
+          }
+        }
+        send({type: 'toneTrace', reason: 'connection-change', generation: payload.generation, present: step.present,
+          ready: payload.ready === true, session: !!state, preview: !!state?.trial, quarantined: !!state?.quarantine});
+      }
+      listenConnection();
+    });
+  }
+
   // On HX Edit's thread, from the layout poll while no command runs (so a move it sees is the player's, not one of
   // ours): an Undo or Model change that leaves the bound block off 128 for 300 ms (tone_view.js watchPreviewLeft), or
   // the bound block no longer shown, asks for the end; a requested end runs when toneAutoEndStep says so.
   function watchPreview(state) {
-    if (!state.trial || state.busy) { state.leftSince = 0; return; }
+    if (!state.trial || state.busy || state.quarantine) { state.leftSince = 0; return; }
     if (!sameTarget(state) && state.context === contextVersion) {
       // (the bound block shown again, perhaps under a new controller: the same place and block key, same preset)
       let seen = null;
@@ -625,6 +736,7 @@ function installToneMac(nam, options = {}) {
     try { seen = readSelected(); } catch (_) { seen = null; }
     const changed = toneLibraryBind(state, seen);
     if (changed) {
+      if (seen) state.connectionNote = '';   // (slice 2-4: the connection's line stays until a block binds)
       state.controller = seen ? seen.controller : NULL;
       state.editor = seen ? seen.editor : NULL;
       state.blockSlot = null;
@@ -674,7 +786,8 @@ function installToneMac(nam, options = {}) {
     const message = toneLibraryOpen(active, windowNumber().toNumber(), layout, nextSession + 1, library);
     if (message.type === 'toneStart') {
       active = {id: ++nextSession, navigation: true, library, controller: NULL, editor: NULL, panel, owner,
-        layout: JSON.stringify(layout), valid: false, bound: false, version: 0, ends: 0, published: ''};
+        layout: JSON.stringify(layout), valid: false, bound: false, version: 0, ends: 0, published: '',
+        quarantine: false, orphan: null, offline: !connection.present, connectionNote: '', queuedClose: null};
       nam.browserSession(true);
     }
     send(message);
@@ -701,6 +814,7 @@ function installToneMac(nam, options = {}) {
       if (audition) {
         state.trial = transfer;
         state.context = contextVersion;   // (slice 2-3: a preset change from here on detaches the preview)
+        state.dsp = dspOf(state.controller);   // (slice 2-4: the block, for a give-back by name)
       }
       return transfer;
     });
@@ -712,14 +826,30 @@ function installToneMac(nam, options = {}) {
         return sameTarget(state) && nam.previewName(transfer);
       }, 12000);
     } catch (error) {
-      await main(() => nam.release(transfer));
+      await main(() => {
+        nam.release(transfer);
+        if (audition && state.trial === transfer) state.trial = null;   // (never started: nothing to give back)
+      });
       throw error;
     }
     if (loaded) {
-      await main(() => nam.release(transfer));
+      await main(() => {
+        nam.release(transfer);
+        if (audition) state.trialName = loaded;   // (slice 2-4: 128's name, for a give-back by name)
+      });
       return transfer;
     }
-    if (!audition) await main(() => nam.release(transfer));
+    // (slice 2-4; tone_view.js awaitImport: an import HX Edit did not confirm is kept as the orphan and holds the session
+    // until End / Close. The gate's import is let go, as finishTransfer, so the next one is not refused as busy; an
+    // audition's preview was never applied, so the block has nothing to give back)
+    await main(() => {
+      nam.release(transfer);
+      if (audition && state.trial === transfer) state.trial = null;
+      state.orphan = {slot, transfer};
+      state.quarantine = true;
+      state.version += 1;
+      send({type: 'toneTrace', reason: 'preview-quarantine', stage: 'unconfirmed', slot, audition: !!audition});
+    });
     throw new Error(`HX Edit did not confirm the import. Check User IR ${slot} before retrying.`);
   }
 
@@ -755,14 +885,16 @@ function installToneMac(nam, options = {}) {
 
   // The preview has ended (the block plays its own capture again, or 128 went its own way): forget it, and its record
   // in Floor memory (nothing is left for the next launch to recover).
-  function endTrial(state) {
+  function endTrial(state, keepRecord = false) {
     nam.stopPreview();
     if (state.trial) nam.release(state.trial);
     state.trial = null;
+    state.trialName = '';
     state.undoAfter = undefined;
     state.restored = false;
     state.deviceSaved = false;
-    forgetPreview();
+    // (slice 2-4: a preview whose block is not selected after a connection change is left to recovery, record and all)
+    if (!keepRecord) forgetPreview();
   }
 
   // A preview playing: its record for the next launch (tone_view.js rememberPreview), and its name as ours.
@@ -791,7 +923,10 @@ function installToneMac(nam, options = {}) {
     for (;;) {
       const expired = Date.now() >= deadline;
       const step = await main(() => {
+        // (slice 2-4: the connection changed while this ran: kept, End / Close go by name)
+        if (trial.byName) return {kind: 'retained', reason: 'connection-changed', notice: TONE_RECONNECTED};
         const ours = !!nam.previewName(trial), empty = !ours && nam.previewSlotEmpty(trial);
+        const unread = !ours && !nam.slotName(state.originalSlot);
         let adoptable = false;
         if (explicit && ours && !clearing && !adopting) {
           // (a NAM block selected that plays 128: only blocks reading 128 can be playing our preview)
@@ -800,7 +935,7 @@ function installToneMac(nam, options = {}) {
           adoptable = !!seen && seen.slot === trial.slot && Number.isInteger(state.originalSlot) &&
             state.originalSlot >= 1 && state.originalSlot <= 127;
         }
-        const next = toneDetachedStep({ours, empty, clearing, use: ours && !clearing ? nam.previewUse(trial) : null,
+        const next = toneDetachedStep({ours, empty, unread, clearing, use: ours && !clearing ? nam.previewUse(trial) : null,
           adopting, adoptable, expired, away});
         if (next.kind === 'adopt') {
           cleanupTrace(state, request, 'restore-selected', trial.slot);
@@ -844,6 +979,8 @@ function installToneMac(nam, options = {}) {
     for (;;) {
       const expired = Date.now() >= deadline;
       const step = await main(() => {
+        // (slice 2-4: the block is back, but the connection changed before 128 was checked: kept, named as ours)
+        if (trial.byName) return toneSlotKept('connection-changed', TONE_KEPT_WHY.connection);
         const ours = !!nam.previewName(trial), empty = nam.previewSlotEmpty(trial);
         const next = toneReleaseStep({clearing, ours, empty, use: ours && !clearing ? nam.previewUse(trial) : null, expired});
         if (next.kind !== 'clear') return next;
@@ -867,6 +1004,8 @@ function installToneMac(nam, options = {}) {
   async function restore(state, request) {
     const trial = state.trial;
     if (!trial) return '';
+    // (slice 2-4: a preview whose Floor connection changed goes by name, as recovery: its transfer says nothing now)
+    if (trial.byName) return releaseByName(state, request, trial);
     // (slice 2-3: a preset saved on the Floor with the preview in it keeps 128 as it is; a preview whose block is
     // detached, or not shown on an automatic end, is released without the block: releaseDetached)
     const where = await main(() => state.deviceSaved ? 'saved' : state.context !== contextVersion ? 'detached' :
@@ -882,9 +1021,10 @@ function installToneMac(nam, options = {}) {
     const left = request.action === 'autoEnd' && state.cleanup?.by === 'model-left-preview';
     const start = await main(() => {
       const ours = !!nam.previewName(trial);
+      const unread = !ours && !nam.slotName(state.originalSlot);   // (slice 2-4: an empty list is not "gone")
       const same = sameTarget(state);
       const slot = same ? nam.modelSlot() : null;
-      const step = toneGiveBack({ours, empty: !ours && nam.previewSlotEmpty(trial), same, slot, preview: trial.slot,
+      const step = toneGiveBack({ours, unread, empty: !ours && nam.previewSlotEmpty(trial), same, slot, preview: trial.slot,
         original: state.originalSlot, left, closing: request.action === 'close'});
       cleanupTrace(state, request, 'observed', slot, step.reason || null);
       if (step.kind === 'set' && !nam.setSlot(state.originalSlot)) {
@@ -910,6 +1050,87 @@ function installToneMac(nam, options = {}) {
     const released = await release128(state, request, trial, 6000);
     await main(() => endTrial(state));
     return released.notice || '';
+  }
+
+  // A preview whose Floor connection changed (slice 2-4): given back by name, as recovery does it (toneConnectionEndStep),
+  // never through its transfer (with the Floor gone the IR list reads empty; after a replug the IR controller may be a
+  // new one). Returns the note; throws, the preview kept, while the Floor is not connected or its IR list not read. A
+  // block not selected is left to recovery, its record kept (TONE_AWAY).
+  async function releaseByName(state, request, trial) {
+    const closing = request.action === 'close';
+    const record = {dsp: state.dsp, block: state.block, originalSlot: state.originalSlot};
+    const name = state.trialName || '';
+    const trace = (stage, extra = {}) => send({type: 'toneTrace', reason: 'preview-quarantine', stage,
+      action: request.action, originalSlot: record.originalSlot ?? null, ...extra});
+    const deadline = Date.now() + 8000;
+    let step;
+    for (;;) {
+      step = await main(() => {
+        const holds = !!name && nam.slotName(AUDITION_SLOT) === name;
+        let selected = null;
+        try {
+          const seen = readSelected();
+          selected = seen && {dsp: dspOf(seen.controller), block: seen.block, slot: seen.slot};
+        } catch (_) { selected = null; }
+        return toneConnectionEndStep({offline: !connection.present, read: !!nam.slotName(record.originalSlot), holds,
+          empty: !holds && nam.slotEmpty(AUDITION_SLOT), record, selected});
+      });
+      if (step.kind !== 'unread' || Date.now() >= deadline) break;
+      await sleep(250);
+    }
+    trace(step.kind);
+    if (step.kind === 'offline') throw new Error(closing ? TONE_OFFLINE_CLOSE : TONE_DISCONNECTED);
+    if (step.kind === 'unread') throw new Error(TONE_UNREAD);
+    if (step.kind === 'gone' || step.kind === 'taken') {
+      await main(() => endTrial(state));
+      return step.notice || '';
+    }
+    if (step.kind === 'away') {
+      if (!leftover) throw new Error('The preview stays on its block in User IR 128: select that block and pick its capture in the NAM tab.');
+      await main(() => endTrial(state, true));
+      watchLeftover();
+      return TONE_AWAY;
+    }
+    if (step.kind === 'restore') {
+      if (!await main(() => nam.setSlot(record.originalSlot))) {
+        throw new Error('The previous block rejected restoration. Preview remains in User IR 128.');
+      }
+      const back = await until(() => {
+        const seen = readSelected();
+        return !!seen && seen.block === record.block && dspOf(seen.controller) === record.dsp &&
+          seen.slot === record.originalSlot;
+      }, 3500);
+      if (!back) throw new Error('The previous block did not confirm its original capture. Preview was retained.');
+      trace('restore-accepted');
+    }
+    // 128, the block playing its own capture again: released while it holds the preview and the preset does not use it
+    // (recovery's release; 'cleared' once the Clear is sent)
+    const until128 = Date.now() + 6000;
+    let notice = '';
+    for (;;) {
+      const outcome = await main(() => nam.releaseLeftoverPreview(name));
+      if (outcome === 'cleared' || outcome === 'gone') break;
+      if (Date.now() >= until128) {
+        notice = toneSlotKept(outcome === 'used' ? 'still-referenced' : 'clear-refused',
+          outcome === 'used' ? TONE_KEPT_WHY.used : TONE_KEPT_WHY.unknown).notice;
+        break;
+      }
+      await sleep(250);
+    }
+    trace(notice ? 'slot-kept' : 'completed');
+    await main(() => endTrial(state));
+    return notice;
+  }
+
+  // An upload HX Edit did not confirm, at End / Close (slice 2-4; tone_view.js orphanTransfer): its slot read now; 128
+  // holding it by name is marked as ours (the next preview replaces it unasked). On HX Edit's thread; returns the note.
+  function settleOrphan(state, ended) {
+    const {slot, transfer} = state.orphan;
+    state.orphan = null;
+    const found = nam.previewName(transfer);
+    if (found && slot === AUDITION_SLOT) ownPreview(found);
+    send({type: 'toneTrace', reason: 'preview-quarantine', stage: 'orphan-settled', slot, holds: !!found});
+    return toneOrphanNotice({slot, holds: !!found, empty: !found && nam.slotEmpty(slot), ended});
   }
 
   // Save of an audition (slice 2-2; tone_view.js keepSaved): the saved capture goes on the block in place of the preview
@@ -980,6 +1201,7 @@ function installToneMac(nam, options = {}) {
       }
       state.waitTraced = outcome.waiting;
       if (active === state) bindLibrary(state);
+      runQueued(state);   // (slice 2-4: a Close that came meanwhile)
     });
   }
 
@@ -1070,8 +1292,10 @@ function installToneMac(nam, options = {}) {
       const refused = toneLibraryCommand(request.action) || toneLibraryRequest(request, state);
       if (refused) throw new Error(refused);
       // (slice 2-3: no new edit while a preview is ending by itself, or was kept after it could not end)
-      if (['audition', 'save', 'load', 'use'].includes(request.action) && (state.cleanup || state.retained)) {
-        throw new Error(state.retained || TONE_ENDING);
+      // (slice 2-4: nor while the session is held after a connection change or an unconfirmed upload)
+      if (['audition', 'save', 'load', 'use'].includes(request.action) &&
+          (state.quarantine || state.cleanup || state.retained)) {
+        throw new Error(state.quarantine ? toneQuarantineText(state) : state.retained || TONE_ENDING);
       }
       if (request.action === 'audition') {
         // (the block it plays on, read now: while our own preview plays, the slot it had before; a refusal leaves the
@@ -1089,16 +1313,20 @@ function installToneMac(nam, options = {}) {
       if (toneLibraryHolds(request.action, state)) await hold(state, TONE_EXPORT_BUSY);
       if (request.action === 'floorRemove') {
         Object.assign(result, await main(() => toneFloorRemove(nam, request)));
-      } else if (request.action === 'close') {
-        const notice = await restore(state, request);
+      } else if (request.action === 'close' || request.action === 'end') {
+        // (slice 2-4: an unconfirmed upload is read and named after the preview, if any, is given back)
+        const ended = !!state.trial;
+        const notes = [await restore(state, request)];
+        if (state.orphan) notes.push(await main(() => settleOrphan(state, ended)));
+        const notice = notes.filter(Boolean).join(' ');
         if (notice) result.notice = notice;
-      } else if (request.action === 'end') {
-        const notice = await restore(state, request);
-        if (notice) result.notice = notice;
-        result.ended = true;
-        state.ends = (state.ends || 0) + 1;
-        state.cleanup = null;
-        state.retained = '';
+        if (request.action === 'end') {
+          result.ended = true;
+          await main(() => {
+            state.ends = (state.ends || 0) + 1;
+            Object.assign(state, {cleanup: null, retained: '', quarantine: false});
+          });
+        }
       } else if (request.action === 'bind') {
         if (!state.bound) throw new Error('Select a NAM block in HX Edit.');
         result.target = true;
@@ -1182,22 +1410,43 @@ function installToneMac(nam, options = {}) {
         state.busy = false;
         if (state.abandoned && active === state) active = null;
         send({type: 'toneReply', id: request.id, ...result});
+        runQueued(state);   // (slice 2-4: a Close that came while this ran)
       });
     }
   }
 
   function listenCommands() {
     recv('toneCommand', ({payload: request}) => {
+      const current = !!active && active.id === request.session;
       if (request.action === 'autoEnd') {     // (internal: the layout poll's, never the page's)
         send({type: 'toneReply', id: request.id, error: toneLibraryCommand(request.action)});
-      } else if (!active || active.id !== request.session || active.busy) {
-        send({type: 'toneReply', id: request.id, error: 'This TONE3000 selection is no longer active.'});
-      } else {
+      } else if (current && !active.busy) {
         active.busy = true;
         operate(active, request).catch(error => send({type: 'toneError', message: String(error.message)}));
+      } else if (current && request.action === 'close' && !active.queuedClose) {
+        // (slice 2-4; tone_view.js queuedClose: a Close during another step, the automatic end say, runs right after
+        // it. Refusing it would end TonePreview's session while this one stays open)
+        active.queuedClose = request;
+        send({type: 'toneTrace', reason: 'close-queued', session: active.id});
+      } else if (current) {
+        send({type: 'toneReply', id: request.id, error: TONE_BUSY});
+      } else {
+        send({type: 'toneReply', id: request.id, error: 'This TONE3000 selection is no longer active.'});
       }
       listenCommands();
     });
+  }
+  // The queued Close, once the step before it has replied (on HX Edit's thread, from operate and autoEnd).
+  function runQueued(state) {
+    const request = state.queuedClose;
+    if (!request || state.busy) return;
+    state.queuedClose = null;
+    if (active !== state) {
+      send({type: 'toneReply', id: request.id, error: 'This TONE3000 selection is no longer active.'});
+      return;
+    }
+    state.busy = true;
+    operate(state, request).catch(error => send({type: 'toneError', message: String(error.message)}));
   }
   function listenBrowser() {
     recv('toneBrowser', ({payload}) => {
@@ -1285,6 +1534,7 @@ function installToneMac(nam, options = {}) {
   if (leftover) send({type: 'toneTrace', reason: 'leftover-preview', stage: 'remembered', dsp: leftover.dsp,
     block: leftover.block, originalSlot: leftover.originalSlot});
   watchLeftover();
+  listenConnection();
   listenCommands();
   listenBrowser();
   listenAbandon();

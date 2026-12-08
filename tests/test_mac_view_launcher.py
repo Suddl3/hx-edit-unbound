@@ -260,7 +260,7 @@ result.missing = nam.importError(null);
         self.assertIn('const refused = nam.importError(transfer);', upload)
         self.assertIn('if (refused) throw new Error(refused);', upload)
         # (a confirmed import is released at once, so the view's slot check is not held up by it)
-        self.assertIn('if (loaded) {\n      await main(() => nam.release(transfer));', upload)
+        self.assertIn('if (loaded) {\n      await main(() => {\n        nam.release(transfer);', upload)
 
     def test_the_view_does_the_work(self):
         result = self.run_bridge(r'''

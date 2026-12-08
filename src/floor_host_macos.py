@@ -1,7 +1,8 @@
 """The slot check's host on macOS (slice 6-1): what start-hx-edit-nam.pyw's navigation mode gives nam_view.js and the
 slot check, minus what only tone_view.js, the Workbench or Focus Mode read. Floor memory (floor_memory.py) is read at
 launch and kept from the view's messages; NavigationHost prepares the export files, checks what comes back and posts
-hostDeviceChange from IOKit's connection watch (device_watch_macos.py). All device I/O stays in HX Edit."""
+hostDeviceChange (and, since slice 2-4, toneDeviceChange) from IOKit's connection watch (device_watch_macos.py). All
+device I/O stays in HX Edit."""
 from uuid import uuid4
 
 from device_connection_watch import ConnectionWatch
@@ -58,10 +59,11 @@ class MacFloorHost:
         return dict(SLOT_CHECK_CONFIG, request=uuid4().hex)
 
     def attach(self, script, detached):
-        """Before the script loads: its messages may ask the host from the first instant."""
+        """Before the script loads: its messages may ask the host from the first instant. tone_macos.js listens for
+        toneDeviceChange since slice 2-4 (a preview held after the Floor's connection changes)."""
         self.navigation = NavigationHost(script, self.workspace, self.library, detached,
                                          watch_factory=self.watch_factory,
-                                         presence=device_watch_macos.floor_presence, tone_events=False)
+                                         presence=device_watch_macos.floor_presence, tone_events=True)
 
     def start(self):
         """Once the hooks are in: the watch posts the first hostDeviceChange, and the slot check may start."""

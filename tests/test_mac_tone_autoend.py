@@ -214,7 +214,8 @@ class TheWiring(unittest.TestCase):
 
     def test_the_poll_watches_only_while_no_command_runs(self):
         watch = self.body('  function watchPreview(state) {', '  async function followLayout(')
-        self.assertIn('if (!state.trial || state.busy) { state.leftSince = 0; return; }', watch)
+        # (slice 2-4: nor while the session is held after a connection change or an unconfirmed upload)
+        self.assertIn('if (!state.trial || state.busy || state.quarantine) { state.leftSince = 0; return; }', watch)
         self.assertIn('if (!state.cleanup && !state.retained && state.undoAfter !== undefined) {', watch)
         self.assertIn("requestCleanup(state, 'selection-changed')", watch)
         self.assertIn("requestCleanup(state, 'model-left-preview')", watch)
@@ -255,8 +256,8 @@ class TheWiring(unittest.TestCase):
         self.assertIn('explicit ? 6000 : 4000', VIEW)
 
     def test_each_ended_preview_forgets_its_record(self):
-        end = self.body('  function endTrial(state) {', '  // A preview playing: its record')
-        self.assertIn('forgetPreview();', end)
+        end = self.body('  function endTrial(state, keepRecord = false) {', '  // A preview playing: its record')
+        self.assertIn('if (!keepRecord) forgetPreview();', end)   # (slice 2-4: kept only for recovery, releaseByName's away)
         remember = self.body('  function rememberPreview(state, transfer) {', '  // A preview whose block cannot')
         self.assertIn("send({type: 'tonePreviewState', state: record});", remember)
         self.assertIn('ownPreview(record.name);', remember)

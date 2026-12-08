@@ -79,7 +79,7 @@ class TheHost(unittest.TestCase):
         self.assertRegex(config['request'], r'^[0-9a-f]{32}$')
         self.assertNotEqual(config['request'], self.host.slot_check_config()['request'])
 
-    def test_the_host_runs_on_the_mac_watch_without_tone_events(self):
+    def test_the_host_runs_on_the_mac_watch_with_tone_events(self):
         script, detached = Mock(), Event()
         self.host.attach(script, detached)
         factory = self.host.watch_factory
@@ -87,7 +87,8 @@ class TheHost(unittest.TestCase):
         import device_watch_macos
         self.assertIs(factory.call_args.kwargs['presence'], device_watch_macos.floor_presence)
         self.host.navigation.connection_changed({'generation': 1, 'ready': True, 'present': True})
-        self.assertEqual([call.args[0]['type'] for call in script.post.call_args_list], ['hostDeviceChange'])
+        # (slice 2-4: tone_macos.js holds a preview when the Floor's connection changes)
+        self.assertEqual([call.args[0]['type'] for call in script.post.call_args_list], ['toneDeviceChange', 'hostDeviceChange'])
         factory.return_value.start.return_value = True
         self.assertTrue(self.host.start())
 

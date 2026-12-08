@@ -1680,6 +1680,149 @@ steps 1–5: auditions in 128, unsaved edits to 01B, a quit mid-preview).
 - Left on the Floor: as before (the 5f-2 capture in slot 10; 11 and 128 empty). 01A and 01B unchanged. Floor memory
   holds 9 preview names, `preview` null.
 
+**Slice 2-4, scope (2026-12-08, from the code before coding).** Unconfirmed uploads and the connection (difference 8):
+quarantine, `toneDeviceChange` on the Mac, a queued Close, the Floor unplugged mid-preview. All Mac-only:
+`tone_macos.js`, `floor_host_macos.py`; `navigation_host.py`, `tone_preview.py` and `nam_view.js` already have what is
+needed and do not change.
+- *Code, what the Mac does today:*
+  - `floor_host_macos.py` builds `NavigationHost(…, tone_events=False)`, so only `hostDeviceChange` (the slot check's,
+    `library_slot_state.js`) is posted; `NavigationHost` already posts `toneDeviceChange` first when `tone_events` is
+    true, and nothing on the Mac receives it yet (a second `recv` of `hostDeviceChange` would take the slot check's
+    messages: Frida gives each message to one waiting `recv`). The value is `ConnectionWatch`'s
+    `{generation, ready, present}` from IOKit's count (0.5 s poll); generation 0 is posted once at `start()`.
+  - **The unplug (code, found now):** HX Edit's `EditBuffer_TargetDeviceChanged` (and any preset event on the way) is a
+    2-3 context event: with a preview playing it asks for the automatic end, which after 1.5 s runs `releaseDetached`.
+    With the Floor gone the IR list shows no names, so `previewName` is '' and `previewSlotEmpty` true: `toneDetachedStep`
+    says `done`, `endTrial` forgets the record, and the Floor (which keeps running) still plays 128 on that block with
+    nothing left to give it back. `toneGiveBack` has the same hole (`gone`). After a replug the IR controller may be a
+    new one (*hypothesis*), and then `previewName(trial)` is '' and `previewSlotEmpty(trial)` false: `taken`, the same
+    loss. So a preview whose connection changed must be released by name (as recovery does), not through its transfer.
+  - An audition whose import HX Edit does not confirm keeps `state.trial` (never applied: the block was not changed) and
+    the gate's import (`toneImport`), so the next tone is refused "Wait for the current NAM import to finish." for the
+    rest of the session; Save / Load leave no trace of their unconfirmed slot. Windows keeps it as `orphanTransfer` and
+    quarantines the session.
+  - A command arriving while another one (or the internal `autoEnd`) runs is answered "This TONE3000 selection is no
+    longer active."; for a Close TonePreview then sends `toneAbandon`, so the session drops while its preview may still
+    be ending. TonePreview sends one command at a time (`command_lock`), so this is a Close during `autoEnd`, or after
+    TonePreview's own 35 s wait gave up.
+- `floor_host_macos.py`: `attach` builds the host with `tone_events=True`.
+- `tone_macos.js`:
+  - *The connection* (`listenConnection`, `toneConnectionChange`, Node-testable, from `connectionChanged`): on Frida's
+    message thread, JS state only (no native call). A generation not newer than the last is ignored; generation 0 is the
+    start's baseline (presence kept, nothing invalidated: the Mac's selection is already read by then; Windows'
+    listener starts at −1). A newer one: `contextVersion` + 1, `selectedController` NULL, the session unbound (a new
+    version). With a preview (or an unconfirmed upload) the session is **quarantined** (`quarantine: 'connection'`; a
+    requested automatic end is dropped); otherwise the page says Windows' "Connection refreshed. Select a NAM block to
+    audition." / "Device unavailable. Browsing is still available." until a block binds. HX Edit's own
+    `EditBuffer_TargetDeviceChanged` with a preview playing quarantines the same way (whichever arrives first).
+  - *Quarantine* (`toneLibraryTarget`): `quarantined` true, `bound` false, `preview` true while a preview or an
+    unconfirmed upload is held; texts: Floor gone → "The Floor was disconnected while this preview was playing.
+    Reconnect it, then press Close: the block gets its own capture back."; back → "The Floor's connection
+    changed while this preview was playing. Press Close: the block gets its own capture back." ("choose End preview"
+    at first; changed after the Floor check); unconfirmed →
+    Windows' "Preview cleanup needs attention. No new block will be changed." No automatic end, no rebinding, and every
+    new edit (Preview, Save, Load, Use) refused with that text, until End or Close. 2-3's `retained` counts as quarantined
+    in `toneTarget` too (Windows' `afterRestore` with `retained`).
+  - *End / Close of a connection quarantine* (`toneConnectionEndStep`, Node-testable; by name, as `recoverLeftover`):
+    Floor not connected → End refused with the text above, nothing changed; Close closes, the preview and its record stay
+    for recovery ("…once the Floor is back, select that block: it gets its own capture back."). Connected: wait up to 8 s
+    for the IR list (the original slot's name shows); 128 no longer holds the preview by name → ended (empty: no note;
+    something else: Windows' note); the recorded block selected (dsp, block key) on 128 → `setSlot(originalSlot)`,
+    confirmed, then `releaseLeftoverPreview(name)` up to 6 s (kept: `toneSlotKept`'s sentence); on another slot 1–127 →
+    only 128 released; not selected → the session lets go of it and recovery gives the block back when it is selected
+    (`TONE_AWAY`). The list not read in 8 s → kept, "…choose End preview again in a moment."
+  - *The list-read guard* (`toneGiveBack`, `toneDetachedStep`: `unread`): while the original slot's name does not show,
+    "128 empty" means nothing: the step waits (detached) or keeps the preview (give-back), never `gone` / `done`. Any
+    give-back or release running when the connection changes stops and keeps the preview (quarantined).
+  - *Unconfirmed upload* (`toneOrphanNotice`, Node-testable, from `awaitImport`'s `orphanTransfer` and End's notices):
+    the gate's import is released (Windows' `finishTransfer`); an audition's `state.trial` goes (the block was not
+    changed) and the upload becomes `state.orphan` {slot, transfer}; Save / Load keep theirs the same way; the session is
+    quarantined (`quarantine: 'unconfirmed'`); the reply keeps Windows' "HX Edit did not confirm the import. Check User IR
+    N before retrying." End / Close then: a preview still playing (Save's) is given back as usual; then the orphan's slot
+    is read: 128 holding the upload by name → marked as ours (`previewOwned`: the next preview replaces it unasked),
+    "User IR 128 holds the preview HX Edit did not confirm. It is marked as ours, so the next preview replaces it.";
+    128 empty → "HX Edit did not finish the preview's upload: User IR 128 is empty."; another slot holding it → Windows'
+    "No preview is active. The completed library upload remains in User IR N." (with a preview ended: "Preview ended.
+    The completed library upload remains in User IR N."); anything else → "User IR N holds something else now, so it was
+    left as it is." End lifts the quarantine (Windows keeps a 128 orphan quarantined until Close; the Mac's 128 plan
+    already asks before replacing anything not ours, so End is enough).
+  - *Queued Close* (`listenCommands`, from `queuedClose`): a Close for the current session while a command or `autoEnd`
+    runs is kept (one) and run as soon as that one has replied; any other command then gets Windows' "HX Edit is still
+    finishing the previous preview step. Try again in a moment."; "…no longer active." stays for another session's.
+  - Traces `connection-change` (generation, present, ready, preview, quarantined), `preview-quarantine` (stages,
+    slots, reasons; no names), `close-queued`.
+- *Decision kept from 2-2:* a Save whose 128 could not be cleared ends the preview and keeps 128 named as ours
+  (`TONE_SAVE_KEPT`); Windows quarantines it. The block already plays the saved capture and the next preview replaces a
+  128 of ours (or refuses while the preset uses it), so a quarantine would only add an End.
+- Tests first (`tests/test_mac_tone_connection.py`): Node replays of `toneConnectionChange`, `toneConnectionEndStep`,
+  `toneOrphanNotice`, the `unread` guard in `toneGiveBack` / `toneDetachedStep`, the target's quarantine texts
+  (Windows' sentences checked against `tone_view.js`); the wiring (`recv('toneDeviceChange')` touches no native call,
+  `TargetDeviceChanged` quarantines, the poll asks no end while quarantined, the unconfirmed upload releases the gate,
+  the queued Close runs after `operate` / `autoEnd`, the busy sentence); `floor_host_macos.py` posts `toneDeviceChange`.
+- **Floor check** (needs the owner at the Floor and their agreement: auditions in 128, unsaved edits to 01B, undone):
+  a preview on 01B's NAM block, then the owner unplugs USB (the page holds: "…disconnected…", Preview off; End refused
+  while unplugged; `iokit_count()` 0, the log's USB line); replug (count 1; the page: "…connection changed…"); select
+  the NAM block if needed, End: block back on 3, 128 cleared (or kept with the sentence), the record `null`. A preview,
+  unplug, Close while unplugged, replug, select the block: recovery gives it back. A Close pressed while a tone uploads
+  (it runs after the upload). Only if the owner agrees: an unconfirmed upload (unplug during the upload).
+
+**Slice 2-4, 2026-12-08: done, Floor-checked.**
+- `floor_host_macos.py`: `NavigationHost(…, tone_events=True)`, so `toneDeviceChange` reaches `tone_macos.js`
+  (`navigation_host.py` unchanged).
+- `tone_macos.js`: `toneConnectionChange`, `toneQuarantineText`, `toneConnectionEndStep`, `toneOrphanNotice`, the
+  `unread` guard in `toneGiveBack` / `toneDetachedStep`. `listenConnection` (JS state only) and HX Edit's
+  `EditBuffer_TargetDeviceChanged` hold the session (`connectionLost`: `quarantine`, the trial marked `byName`, a
+  requested automatic end dropped); `toneTarget` says `quarantined` (also for 2-3's `retained`); new edits are refused
+  with its text; `restore` gives a `byName` preview back by name (`releaseByName`: offline / unread / gone / taken /
+  restore / release / away, the last leaving the record to recovery: `endTrial(state, true)`); `release128` and
+  `releaseDetached` stop on a connection change. An unconfirmed upload releases the gate's import and becomes
+  `state.orphan` (the audition's never-applied trial goes); End / Close read it (`settleOrphan`: 128 holding it is
+  marked as ours). A Close during another step is queued and run after it (`runQueued`, from `operate` and `autoEnd`);
+  other commands then get Windows' "still finishing" sentence. Traces `connection-change`, `preview-quarantine`,
+  `close-queued` (no names).
+- **Changed after the first Floor run:** the quarantine lines said "choose End preview"; the Mac's docked pane has no
+  End preview (it is the Workbench's, phase 3), so they now say "press Close" (`TONE_DISCONNECTED`, `TONE_RECONNECTED`,
+  `TONE_UNREAD`). Close and End run the same release by name.
+- Guards: `tests/test_mac_tone_connection.py` (17: the steps and sentences against `tone_view.js`, the target, the
+  wiring, the host); `test_floor_host_macos.py`, `test_mac_tone_autoend.py`, `test_mac_tone_slot128.py`,
+  `test_mac_view_launcher.py` follow. No file Windows runs changed (`test_windows_untouched.py` passes unchanged). Suite
+  1,533 passed, 53 skipped, 1 failed (the known `test_workbench_floor_send`, no Tk).
+
+**Floor test, slice 2-4, 2026-12-08** (Helix Floor on the owner's **third-party NAM Lite build from 3.80.0**, not stock
+3.80; macOS 27.0.1; HX Edit 3.82 arm64; this slice's builds, launched with `launch-traced.sh` (`s24-1.log`, then
+`s24-2.log` after the wording fix); Claude drove the UI with full-screen computer use; the owner unplugged and replugged
+USB at the Floor; no second client. The owner agreed to all four steps: auditions in 128, unsaved edits to 01B, the
+unplugs, an unconfirmed upload).
+
+| Test | Steps | Result |
+|---|---|---|
+| Start-up | Launch traced (01B), Floor on USB | **Pass**: hold released after 669 / 671 ms; `connection-change` generation 0 (baseline, present) |
+| Preview | 01B's NAM block (slot 3) → TONE3000 → Gibson GA-9 → Select Tone | **Pass**: plays from 128; record {dsp 0, block4, originalSlot 3} |
+| 1. Unplug / replug | The owner unplugged (log: Floor left USB 23:09:47) and replugged 6 s later | **Pass**: `connection-change` generation 1 `present: false`, then 2 `present: true`, each `quarantined: true`; no automatic end ran, the record stayed; the page "The Floor's connection changed while this preview was playing…", Save to PC + Floor greyed |
+| 1. Close after the replug | The pane's Close (the NAM block selected) | **Pass**: `preview-quarantine` restore → restore-accepted (3) → completed in 0.1 s; block on "3: TF JTM50 3…", 128 `<EMPTY>`, record `null` |
+| 2. Unplug (fixed build) | Preview again; unplugged (23:12:54; `iokit_count()` 0) | **Pass**: quarantined the same second. HX Edit showed "No device connected" and no editor, so the pane went with it: no Close to press while unplugged |
+| 2. Replug, Close away | Replugged (23:13:40; `iokit_count()` 1); the page "…Press Close: the block gets its own capture back."; Dyn block selected; Close | **Pass**: `preview-quarantine` `away`; the pane closed; the record kept |
+| 2. Recovery | The NAM block selected | **Pass**: `leftover-preview` restoring → recovered 0.27 s later; block on 3; `Librarian_HelixIRDeleted` 128; record `null` |
+| 3. Close during an upload | Select Tone, Close 1.5 s later | **Not reached**: the Close came while TONE3000 still downloaded, before any command (no `preview-slot`); nothing edited. The upload itself lasts 0.7 s (`preview-slot` → 128 filled), too short to hit by hand |
+| 4. Unconfirmed upload | — | **Not run**: it needs an unplug inside that same 0.7 s |
+| End | Quit HX Edit | Closed; no traceback, access violation or `toneError` in either log; nothing saved on the Floor |
+
+- **Experiment:** an unplug sends nothing to the model selectors (no `EditBuffer_TargetDeviceChanged`, no
+  `navigation-target-invalidated` in either run): the launcher's IOKit watch (`toneDeviceChange`) is what holds the
+  session. Before this slice nothing on the Mac would have heard the unplug while it lasted.
+- **Experiment:** HX Edit removes its whole editor while the Floor is gone ("No device connected") and rebuilds it on
+  the replug, back on 01B with the NAM block selected and the docked pane shown again; the Floor's edit buffer kept the
+  block on 128 through it.
+- **Code / experiment:** the replug's IR list held the preview by name ("128: Gibson GA-9 Overdrive2 …" in the caption
+  trace), so the release by name found it; whether the IR controller was a new one was not needed.
+- **Code, fixed between runs:** the "choose End preview" wording (above).
+- Not checked on the Floor: a Close queued behind a running command (Node / wiring guards only); an unconfirmed upload
+  and its End; End refused while unplugged (no pane then; End is the Workbench's).
+- Stray click: the first click meant for the TONE3000 row selected the "NAM A2 Lite" row of the block's own model;
+  nothing changed ("Nothing to Undo").
+- Left on the Floor: as before (the 5f-2 capture in slot 10; 11 and 128 empty). 01A and 01B unchanged (the last
+  recovery's "back to slot 3" is the saved slot, not saved). Floor memory: `preview` null.
+
 ### 3. Edit buffer and the Workbench (1–2 weeks, 2–3 sessions)
 - `target_binding.js`: the typed EditBuffer access everything else uses (Focus, Workbench, Levels, versions' knobs).
 - Workbench and Classic+ layouts, Focus Mode and Rig on stage, docked over HX Edit's window as child views; the

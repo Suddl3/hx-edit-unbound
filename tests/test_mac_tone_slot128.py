@@ -243,7 +243,9 @@ class TheWiring(unittest.TestCase):
 
     def test_close_and_end_say_the_give_backs_note(self):
         body = self.body('async function operate(', 'function listenCommands(')
-        self.assertIn("} else if (request.action === 'close') {\n        const notice = await restore(state, request);", body)
+        # (slice 2-4: Close and End share the give-back, then the unconfirmed upload's note)
+        self.assertIn("} else if (request.action === 'close' || request.action === 'end') {", body)
+        self.assertIn('const notes = [await restore(state, request)];', body)
         self.assertIn('result.notice = notice', body)
 
 
