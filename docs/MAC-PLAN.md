@@ -44,12 +44,13 @@ What still needs care:
    title-bar work in `window_frame.py` have no Mac counterpart.
 4. **Evidence per feature.** Each phase ends with a live check on the Floor, logged in `FLOOR-WORKFLOW.md`'s style
    (date, macOS, HX Edit build, firmware build, what ran, what didn't). Offline tests are not a pass.
-5. **Windows files stay as they are** (decision 2026-12-08, from slice 6-2 on). Mac work goes into Mac-only files
-   (`*_macos*`, `*-macos*`, `native_mac.js`). `tests/test_windows_untouched.py` pins every other top-level file in
-   `src/` by SHA-256 (`tests/fixtures/windows-files.sha256`); a change Windows needs too is its own commit, with the list
-   refreshed (`python tests/test_windows_untouched.py --update`). The shared changes made before this (the adapter split
-   and the rest, 21 files against `main`) go to the maintainers as their own groundwork PR, so the Mac PR itself touches
-   only Mac files.
+5. **Shared code stays shared; changing it is a deliberate step** (decision 2026-12-08, from slice 6-2 on). The view,
+   the import gate, the slot check and the pages stay one copy for both platforms. Mac-only work goes into Mac-only
+   files (`*_macos*`, `*-macos*`, `native_mac.js`). A change to a file Windows runs is welcome when it is the right
+   place, but it is its own commit, saying what it changes for Windows. `tests/test_windows_untouched.py` pins those files
+   by SHA-256 (`tests/fixtures/windows-files.sha256`) so none changes unnoticed; refresh with
+   `python tests/test_windows_untouched.py --update`. The shared changes made before this (21 files and `native_win.js`)
+   are on branch `mac-groundwork` as their own PR for the maintainers, so the Mac PR itself touches only Mac files.
 
 ## Phases
 

@@ -1,7 +1,7 @@
-"""The Mac port leaves the Windows build's files alone (decision 2026-12-08). Every top-level file in src/ that is not
-Mac-only is pinned by its SHA-256 in tests/fixtures/windows-files.sha256; Mac work goes into Mac-only files. A change to
-a pinned file is then a deliberate, separate step: make it, say why in the commit (it changes what Windows runs), and
-refresh the list with
+"""Shared code stays shared, and a change to it is deliberate (decision 2026-12-08). Every top-level file in src/ that
+is not Mac-only is pinned by its SHA-256 in tests/fixtures/windows-files.sha256, so no file Windows runs changes
+unnoticed. Mac-only work goes into Mac-only files. A change Windows runs too is welcome where it belongs: make it in its
+own commit, say what it changes for Windows, and refresh the list with
 
     python tests/test_windows_untouched.py --update
 
@@ -54,8 +54,9 @@ class WindowsFilesUntouched(unittest.TestCase):
         changed = sorted(name for name in now.keys() & then.keys() if now[name] != then[name])
         added, removed = sorted(now.keys() - then.keys()), sorted(then.keys() - now.keys())
         self.assertEqual((changed, added, removed), ([], [], []),
-                         'A file the Windows build runs changed. Keep Mac work in Mac-only files; if this change is '
-                         'meant for Windows too, commit it on its own and run: python tests/test_windows_untouched.py --update')
+                         'A file the Windows build runs changed. Mac-only work belongs in Mac-only files; a shared change is '
+                         'fine as its own commit (say what it changes for Windows), then run: '
+                         'python tests/test_windows_untouched.py --update')
 
 
 if __name__ == '__main__':
