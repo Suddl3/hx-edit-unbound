@@ -1302,8 +1302,11 @@ loading the SVT capture into slot 11, editing 01B unsaved, then undoing and clea
   `HXLibrarianListBox`'s D1: its D0 (the deleting destructor, how a parent frees the list) runs the destruction itself
   and nothing calls D0/D1/D2 except through the vtable, so the hook never fired. Fixed in `native_mac.js` alone (D0
   hooked too, cited in `MAC_VIEW_OPERATION_EVIDENCE.listDestroyed` and the vtable evidence); `nam_view.js` and
-  Windows unchanged. A Node replay of the view's own code checks the quit order. *Floor:* a traced launch and quit
-  with no access violation is still to be seen.
+  Windows unchanged. A Node replay of the view's own code checks the quit order.
+  **Experiment (2026-12-08, after merging the fix, `001796b`; same Floor and firmware build):** a traced launch (hold
+  released after 688 ms, `complete`), 01B with its NAM block selected, NAM tab shown (row 3 selected), then Quit HX Edit:
+  closed with no access violation, traceback or error in the log. One quit only; the error came at some quits before
+  (`s5-10`, `s5-11`, `s65-1`), not all, so this is a pass on the case that failed, not proof it cannot recur.
 - Remove from Floor: not run on the Floor (not reachable from the Mac's page, scope above).
 - Left on the Floor: the 5f-2 capture in slot 10; slot 11 empty. 01B unchanged (each Load undone with HX Edit's Undo;
   Undo greyed at the end). The SVT capture stays in this Mac's library.
