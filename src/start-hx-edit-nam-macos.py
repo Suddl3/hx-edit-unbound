@@ -84,11 +84,19 @@ def compose_script(scripts, profiles, sidebar, ir_parameters, options, slot_chec
             "send({type: 'ready'});")
 
 
-def view_message(payload, trace=launch_core.trace, save_setting=None):
+def view_message(payload, trace=launch_core.trace, save_setting=None, say=None):
     """The view's own messages: records and settings. True when handled here."""
     kind = payload.get('type')
     if kind in TRACED:
         trace({key: value for key, value in payload.items() if key not in ('text', 'name', 'path', 'file', 'files')})
+        if kind == 'versionRound' and payload.get('stage') == 'done' and isinstance(payload.get('text'), str) \
+                and payload['text']:
+            # (version slots at save time: what a save or a discard cleared, or kept and why; Windows says it on the
+            # Workbench, the Mac beside HX Edit. Slice 6-3)
+            try:
+                (say or version_notice)(payload['text'])
+            except Exception as error:   # (never raised into Frida's message thread)
+                print(f'Could not show the version round: {error}', file=sys.stderr, flush=True)
         return True
     if kind == 'sidebarWidth':
         if save_setting is None:
@@ -108,8 +116,15 @@ def notice(text):
     Thread(target=dialog, args=(text,), daemon=True).start()
 
 
-def dialog(text, confirm=False):
-    buttons = 'buttons {"Cancel", "Continue"} default button "Continue" cancel button "Cancel"' if confirm else 'as critical'
+def version_notice(text):
+    """What a save or a discard did with a version's slots (nam_view.js versionRoundWords): an informational alert
+    beside HX Edit, off Frida's message thread."""
+    Thread(target=dialog, args=(text,), kwargs={'note': True}, daemon=True).start()
+
+
+def dialog(text, confirm=False, note=False):
+    buttons = ('buttons {"Cancel", "Continue"} default button "Continue" cancel button "Cancel"' if confirm
+               else 'as informational' if note else 'as critical')
     result = subprocess.run(
         ['/usr/bin/osascript', '-e', 'on run argv',
          '-e', f'display alert "{TITLE}" message (item 1 of argv) {buttons}', '-e', 'end run',

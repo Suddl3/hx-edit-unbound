@@ -1084,6 +1084,64 @@ library page in the pane; 6-3 the versions' slot rules. (Numbered 6-1… so they
 CAPTURES: the page opens over the parameter pane (`library-shown`), X closes it, it opens again (`library-shown`) and
 closes. Quit: no traceback or error in the log; Undo greyed throughout, nothing saved on the Floor. **Pass.**
 
+**Slice 6-3, scope (2026-12-08, from the code before coding).** The versions' slot rules: `nam_view.js`'s version
+round (`versionRoundPlan`, `versionRoundWords`, `noteRound`, `roundSaveRead`, `runRoundWork`).
+- **What the round does** (*code*): a round runs from a preset's load or save to the next. *Save*
+  (`EditBuffer_PresetSavedToDevice`, read 600 ms later): slots Put on block of a version filled that the saved preset no
+  longer plays, and slots it played before that now hold another version of a capture it plays now, are cleared with
+  HX Edit's Clear (`clearSlotsChecked`). *Discard* (another preset loaded unsaved): the filled slots neither preset
+  plays. Only when the slot was read back holding that version and no opened preset or favorite uses it; never 128.
+  It ends with `versionRound` `done` and a sentence ("Saved. Slot 34 (Light) was cleared: nothing else uses it.").
+- **Already live on the Mac** (*code*): all of it. It is shared `nam_view.js`; `editorNotification` (5c), `ui.onEvent`
+  (6b), `slotHolder`, `slotUsers` and `clearSlotsChecked` (7a-2's Clear) are on the Mac adapter. The library's
+  `versionSlots` (`nam_library.py`) come with 6-1's `MacFloorHost`. No `versionRound` has ever been traced on this Mac
+  (no save yet).
+- **What the Mac cannot do yet** (*code*): fill a round. `noteVersionFill` is called only by `tone_view.js`'s Put on
+  block of a version (Windows' bound target); the Mac makes no versions (phase 4) and binds no target. So a discard
+  never has work, and a save can clear only through its second rule: a block moved from the slot of a capture's
+  original to a slot holding a version of it (made on Windows), then saved. That needs library entries with versions;
+  this Mac's library has none.
+- **The gap** (*code*): Windows shows the `done` sentence on the Workbench (`.pyw` → `workbench.notice`). The Mac has
+  no Workbench, and `view_message` only traces it (without the text), so a save that clears a slot says nothing.
+- **6-3 does:** the Mac launcher shows a non-empty `done` sentence in an informational alert beside HX Edit (as its
+  other notices), still keeping the text out of `trace.log`. Mac-only (`start-hx-edit-nam-macos.py`); Windows unchanged.
+- **Floor check:** start-up; load another preset and back (a discard with nothing filled: no work, nothing cleared);
+  a save of the loaded preset unchanged, only with the owner's agreement (the round's `done` with nothing cleared,
+  and no alert). The clearing itself is not reachable on this Floor (no versions in the library); the Node replays in
+  `tests/test_version_slots.py` cover the rules.
+
+**Slice 6-3, 2026-12-08: done, Floor-checked.** The version round's sentence is said on the Mac.
+- `start-hx-edit-nam-macos.py`: `view_message` hands a `versionRound` `done` with a non-empty `text` to
+  `version_notice`, an informational alert beside HX Edit (`dialog(..., note=True)`: `as informational`, off Frida's
+  message thread). The trace still leaves the text out; any other stage, an empty or non-text sentence shows nothing; a
+  failing alert is printed, never raised into Frida's thread. Start-up notices stay critical alerts. Windows unchanged
+  (no file Windows runs changed; `tests/test_windows_untouched.py` passes).
+- Guards: `tests/test_mac_version_round.py` (shown and kept out of the trace, nothing else shown, a failing alert, the
+  alert's kind, the view's `done` message carries `text`). Suite 1,434 passed, 53 skipped, 1 failed (the known
+  `test_workbench_floor_send`, no Tk).
+
+**Floor test, slice 6-3, 2026-12-08** (Helix Floor on the owner's **third-party NAM Lite build from 3.80.0**, not stock
+3.80; macOS 27.0.1; HX Edit 3.82 arm64; the build from this slice's working tree, launched with `launch-traced.sh`,
+`HX_UNBOUND_MAC_TRACE=1`; Claude drove the UI with computer use, full-screen for the list and the save; no second
+client).
+
+| Test | Steps | Result |
+|---|---|---|
+| Start-up | Launch traced (01A), Floor on USB | **Pass**: hold released after 803 ms; `complete`, checked 12, `verified` 10 |
+| Discard, nothing filled | Double-click 01B, then 01A | **Pass**: both loaded; no `versionRound` message (no round work), nothing cleared; the slot check re-ran to `verified` 10 each time |
+| Save, unchanged | File → Save Preset on 01A as loaded | **Not possible**: HX Edit greys Save Preset while the preset has no edit (background and in front) |
+| Save, zero-net edit | (owner agreed) the amp block's power off, then on (01A as before); Cmd-S | **Pass**: `EditBuffer_PresetSavedToDevice` → `versionRound` `done`, kind `save`, `cleared` [], `kept` [] 0.66 s later; no alert (empty sentence, no `osascript`); the name left italics |
+| End | Quit HX Edit | Closed; no traceback or error in the log |
+
+- **Experiment:** the save reaches the round on the Mac (`editorNotification` → `roundSaveRead` → `runRoundWork` on the
+  UI thread → `done`). **Code:** the alert path is covered offline only: no save on this Floor can clear or keep a slot
+  (no library entries with versions).
+- **Change on the Floor:** 01A was saved once, with the owner's agreement, its content as before (the amp's power off and
+  on again). HX Edit's undo history held the two toggles until quit. Nothing else saved.
+- **Experiment:** HX Edit greys Save Preset for an unedited preset, so "save unchanged" needs a zero-net edit first.
+- Left on the Floor: the 5f-2 capture in slot 10; slot 11 empty. Left open: the alert with a real sentence (needs a
+  library entry with a version, made on Windows or after phase 4); a bound target on the Mac (Preview / Load / Use).
+
 ### 2. TONE3000 to today's level (2–4 days, 1 session)
 - Port `tone_view.js` (5,400 lines on Windows, 356 on Mac): the tray, previews on any NAM block, borrowing User IR 128
   and giving it back, recovery after a crash mid-preview.
