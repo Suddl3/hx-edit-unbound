@@ -99,7 +99,9 @@ class MacTonePaneTests(unittest.TestCase):
     def test_a_click_while_the_pane_is_open_brings_it_forward(self):
         script = (SRC / 'tone_macos.js').read_text(encoding='utf-8')
         self.assertNotIn('if (active) return;', script)
-        self.assertIn("if (active) return send({type: 'toneFocus', session: active.id, page: ''});", script)
+        # (slice 2-1: startSession -> toneLibraryOpen brings an open pane to the catalog, as tone_view.js openBrowser)
+        self.assertIn("if (active) return {type: 'toneFocus', session: active.id, page: library ? 'library' : 'catalog'};", script)
+        self.assertIn('startSession(panel, owner, false);', script)
         host = (SRC / 'pane_host_macos.m').read_text(encoding='utf-8')
         focus = host[host.index('[type isEqual:@"focus"]'):]
         self.assertIn('[self layout];', focus[:focus.index('} else if')])

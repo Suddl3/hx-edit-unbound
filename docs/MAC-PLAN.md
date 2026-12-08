@@ -1315,6 +1315,144 @@ loading the SVT capture into slot 11, editing 01B unsaved, then undoing and clea
 - Port `tone_view.js` (5,400 lines on Windows, 356 on Mac): the tray, previews on any NAM block, borrowing User IR 128
   and giving it back, recovery after a crash mid-preview.
 
+**Phase 2 split** (2026-12-08, from the code before coding; waiting for the owner's confirmation).
+- **The finding that shapes it** (*code*): Windows has two TONE3000 modes. `tone_view.js` without `profile.navigation`
+  is the old tile mode (a TONE3000 row in the model list, `ensureEntry`; the session is the block the row was picked
+  in; Close undoes). That is what `tone_macos.js`'s TONE3000 pane still is. Today's Windows product runs
+  `--navigation` (`start.ps1`): a session bound to the NAM block selected in HX Edit (`openBrowser`, `autoBindSelected`,
+  `publishTarget`'s `toneTarget`), with `strictPreview` and `lastPermanentSlot: 127` (`floor_reference.py`). The Mac's
+  library session (6-4 / 6-5) is already a navigation session. So phase 2 is mostly: make the TONE3000 pane's session
+  the same kind as the library session, then port the navigation mode's preview rules, endings and recovery into
+  `tone_macos.js`. `tone_preview.py` (TonePreview) already has the whole navigation flow; it is shared and should need
+  no change.
+- **Differences** (Windows `tone_view.js` → Mac `tone_macos.js` today):
+  1. *Session kind.* `openBrowser` starts `toneStart` with `navigation: true`; the target is the selected NAM block,
+     rebound on every selection (`selectedTarget`, `autoBindSelected`, `bindSelectedTarget`), published as `toneTarget`
+     (`publishTarget`: `bound`, `version`, `label`, `blockModel`, `blockSlot`, `preview`, `quarantined`, `ends`,
+     `text`); commands carry `targetVersion`. Mac: the `OnWidgetNotify` replacement starts a tile-mode `toneStart` (no
+     `navigation`) bound once to the block the row was picked in; TonePreview then shows tile mode (Save in any slot,
+     its own replace question, no Load / Use).
+  2. *Which blocks may preview* (`floorPreviewPlan`, `run`): only an existing NAM A2 Lite block on a permanent slot
+     1–127 ("Select an existing compatible NAM block…"); a block on 128 is refused ("…still on the preview slot…");
+     NAM Pedal and NAM Lite 16 / 14 blocks refused by `boundModel()` (the preset tree's `@model`). Mac: any block; an
+     empty cell or another model gets a NAM A2 Lite inserted (`apply`, `chooseModel`); a Pedal / Lite block would get
+     a full capture.
+  3. *User IR 128 before a preview* (`floorPreviewPlan`, `audition`): empty, or a preview of ours by name
+     (`ownPreviews`, from Floor memory, `previewOwned`), is used at once; anything else is asked once ("Slot 128 is in
+     use. Replace it to preview?", reply `replace`), and never replaced while the preset uses it (`slotUse`). Mac:
+     refuses unless 128 is empty ("Clear User IR 128…").
+  4. *Giving 128 back* (`restoreOwnedPreview`, `slotGone`, `slotTaken`, `slotKept`): the block is set back to its own
+     slot as a new edit (`setSlot(origin.slot)`), then 128 is cleared only when still ours and unused by the preset
+     (`previewUse`), else kept and named as ours. The next tone does the same, then uploads (no Undo between tones).
+     Mac: restores by HX Edit's Undo (at most 2 steps) and clears 128.
+  5. *Save of an audition* (`run` save, `keepSaved`): upload to a free slot 1–127, register, put it on the block
+     without Undo, clear 128 as in 4; TonePreview keeps it in the library (`mark_pending`). Mac: upload, Undo the
+     audition, then apply the saved slot.
+  6. *A preview that ends by itself* (`watchPreviewLeft`, `invalidate`, `autoEnd`, `releaseDetachedPreview`): an Undo
+     or Model change off 128, another block, a snapshot or preset change ends it; on the same block it is restored as
+     in 4, after a preset change 128 is cleared when ours and unused. Mac: the session is only marked invalid
+     (`handleEdLibNotification`); Close then reports "Check User IR 128".
+  7. *Crash or closed window mid-preview* (`rememberPreview`, `tonePreviewState`, `recoverLeftover`): Floor memory
+     keeps {dsp, block, originalSlot, name}; the next launch puts that block back and releases 128. Mac: nothing is
+     sent; `floor_host_macos.py` already stores `tonePreviewState` / `previewOwned` but `view_options` passes no
+     `leftoverPreview` / `ownPreviews`.
+  8. *Unconfirmed uploads and the connection* (`pendingTransfer`, `orphanTransfer`, `quarantined`, `connectionChanged`
+     on `toneDeviceChange`, `queuedClose`, `abandonSession`): an upload not confirmed or a device change holds the
+     session (no new edit until End); a Close during another step runs after it. Mac: an unconfirmed audition stays in
+     `state.trial`; `NavigationHost(tone_events=False)`; a Close while a command runs is answered "no longer active".
+  9. *Saving the preset while previewing*: Windows' sentence names Load on Floor / End preview; Mac's still says "Use
+     Save to Helix in TONE3000" (`saveEditBufferTo` replacement). Wording only.
+  10. *Not phase 2* (*code*): the tray and its Stop / Save live in the Workbench and the popped-out window's side panel
+      (`tone_side.html`, `workbench_layout.js`); the Plays on row, `chooseTarget` (`target`), `steerPreview`, `pagePick`
+      and `previewSteps` serve the Workbench: phase 3. Versions, `switchModel` and `rollBack`: phase 4. The docked
+      TONE3000 card on Windows has no End preview either: a preview there ends by Close, the next tone, or by itself.
+- **Slices** (each Floor-checkable on its own; all Mac-only: `tone_macos.js`, the Mac launcher, `floor_host_macos.py`;
+  no file Windows runs is expected to change):
+  - **2-1, the TONE3000 pane as a navigation session** (differences 1, 2, 9).
+  - **2-2, borrowing User IR 128 and giving it back** (3, 4, 5): the 128 rules and question, restore by the block's
+    own slot instead of Undo, Save without Undo.
+  - **2-3, previews that end by themselves, and recovery** (6, 7): auto-end on Undo / block / snapshot / preset change,
+    the leftover record and its recovery at the next launch (a quit mid-preview on the Floor).
+  - **2-4, unconfirmed uploads and the connection** (8): quarantine, `toneDeviceChange` on the Mac, a queued Close.
+    Its Floor check unplugs the Floor mid-preview, so it can take the unplug check open since 6-1 (owner at the Floor).
+
+**Slice 2-1, scope (2026-12-08, from the code before coding).** The TONE3000 pane's session becomes a navigation
+session, as the library session already is.
+- `tone_macos.js`:
+  - The TONE3000 row (kept as the Mac's way in: the Windows banner that opens TONE3000 is not on the Mac) starts
+    `toneStart` with `navigation: true`, docked over PRVW as now, with the library session's state (`bound`,
+    `version`, `ends`, `published`); a session already open is brought forward on its catalog page. The block is bound
+    on the 125 ms layout poll (`bindLibrary`, renamed for both kinds), not fixed at the click; no rebinding while a
+    preview plays or a command runs.
+  - Commands: the library session's list (close, end, bind, audition, load, use, floorRemove) for both kinds, plus
+    save for now (the existing Mac save path, replaced in 2-2). The export hold (6-5) covers both.
+  - Preview rules (`toneLibraryRequest` for audition): a bound NAM A2 Lite block on slot 1–127 only, with Windows'
+    sentences; a block on 128 refused; NAM Pedal / Lite 16 / Lite 14 refused by the bound block's `@model` (the view's
+    `presetTree`). No NAM block is inserted and no model is switched any more (Windows' strict mode).
+  - `toneTarget` as `publishTarget` words it (no steering fields: phase 3), with `blockModel` / `blockSlot`.
+  - The save-preset guard's sentence as on Windows.
+  - Audition, restore by Undo and the 128-empty rule stay as they are until 2-2.
+- Tests first: Node replays of the binding, the target message, the preview rules and sentences, the command list for
+  both kinds; the existing `test_mac_bound_target.py` / `test_mac_library_page.py` follow; `test_windows_untouched.py`.
+- **Floor check** (needs the owner's agreement: it auditions in 128 and edits 01B, unsaved, undone): start-up; 01B's
+  NAM A2 Lite block (slot 3) → Model → TONE3000: the pane opens bound ("Ready to audition on this NAM block"); pick a
+  tone: it plays from 128; a second tone replaces it; Close: block back on 3, 128 empty, Undo greyed. Then 01A (no NAM
+  block): an amp block's model list → NAM category → TONE3000 (the click is taken, nothing is edited): the pane opens
+  unbound and a tone is refused with the sentence; load 01B with the pane open and select its NAM block: it binds.
+  Not checkable here unless the Floor's build has them: NAM Pedal / Lite blocks (Node replays only).
+
+**Slice 2-1, 2026-12-08: done, Floor-checked.**
+- `tone_macos.js`: the TONE3000 row's click is taken (no edit) and starts `startSession(panel, owner, false)`, the
+  library page's path too (`openLibrary`): `toneStart` with `navigation: true`, `library` false / true, docked on
+  `libraryDockPanel()` (the editor's first PRVW), else the clicked view's own PRVW (`owner`: only that view going hides
+  the pane; before, the bound block's view going hid a library pane too). The session binds at its start and on the
+  layout poll (`bindLibrary`); an open pane is brought to the catalog (`toneFocus` `catalog`, as `openBrowser`).
+- `toneTarget` in `publishTarget`'s words, with `blockModel` (the preset tree's `@model`, read through the bridge's new
+  `presetTree` when the block or its slot changes) and `blockSlot`. Trace `navigation-target` (`bound` / `slot` /
+  `unbound`: version, dsp, slot, model; no names).
+- `tonePreviewRefusal`, before the export hold and before anything is undone: NAM Pedal, NAM Lite 16 / 14, a block on
+  128, a block on no permanent slot, in Windows' sentences (while our preview plays, the slot it had before counts).
+  `apply` no longer inserts a NAM block or switches a model (`chooseModel` / `handleUIModelChange` gone).
+- One command list for both kinds (Save added, held for the export like the other edits); Save's slot and the replies'
+  free slots stop at 127; the save-preset guard says Windows' navigation sentence.
+- *Hypothesis (layout):* the model controller's DSP is the int at +0xf0 (Windows reads it at +0x80, just before the
+  block name at +0x84; on arm64 the name is at +0xf8). The Floor check reads it back: `navigation-target` should give
+  01B's NAM block `model: HD2_AmpNAMLite`; a wrong DSP gives `null` (previews still allowed, as on Windows, but the
+  Pedal / Lite refusals would not fire).
+- Guards: `tests/test_mac_tone_navigation.py` (the session start and focus, the preview rules and sentences against
+  `tone_view.js`, the target words, the bridge, the wiring order); `test_mac_bound_target.py`,
+  `test_mac_library_page.py` and `test_native_mac.py` follow (Save allowed, catalog focus). No file Windows runs
+  changed. Suite 1,478 passed, 53 skipped, 1 failed (the known `test_workbench_floor_send`, no Tk).
+
+**Floor test, slice 2-1, 2026-12-08** (Helix Floor on the owner's **third-party NAM Lite build from 3.80.0**, not stock
+3.80; macOS 27.0.1; HX Edit 3.82 arm64; this slice's builds, launched with `launch-traced.sh` (`s21-1.log`, then
+`s21-2.log` after the fix below); Claude drove the UI with full-screen computer use; no second client. The owner agreed
+to auditioning in 128 and unsaved edits to 01B, undone).
+
+| Test | Steps | Result |
+|---|---|---|
+| Start-up | Launch traced (01B), Floor on USB | **Pass**: hold released after 742 / 769 ms; `complete`, checked 12, `verified` 10 |
+| Open bound | 01B's NAM A2 Lite block (slot 3) → Model → TONE3000 | **Pass**: pane docked, "Ready to audition on this NAM block."; `navigation-target` `bound` dsp 0, slot 3, `model: HD2_AmpNAMLite` |
+| First tone | Friedman BE-100 Deluxe → Select Tone | **Pass**: gate `accepted` (`dialogSupplied`, `pathMatches`), plays from 128, "Previewing. Nothing is saved yet." |
+| Second tone (first build) | Gibson GA-9 → Select Tone | **Fail**: "The target changed. Select TONE3000 again…" (below); nothing edited. Close then: block on 3, 128 empty, Nothing to Undo |
+| Second tone (fixed build) | As above, after the fix | **Pass**: replaces the first; 128 holds the Gibson capture |
+| Close | The pane's Close | **Pass**: block back on 3, 128 `<EMPTY>`, Edit shows "Nothing to Undo" |
+| Unbound | 01A, amp A30 Fawn Nrm → NAM subcategory → TONE3000 (no edit) → a tone | **Pass**: "Select a NAM block to audition."; the tone: "Tone selected for browsing. Select a NAM block in HX Edit, then audition this profile.", Preview greyed, no command sent |
+| Rebind | Load 01B with the pane open, select its NAM block | **Pass**: binds ("Ready to audition…", Preview on); the pane stayed docked through the preset load and block change |
+| End | Close, Quit HX Edit | Nothing to Undo; closed, no access violation or traceback in either log; nothing saved on the Floor |
+
+- **Experiment / code, fixed:** the new check before a tone called `requireTarget`, which also compares HX Edit's undo
+  position with the one before the preview; a playing preview is one step past it, so every second tone was refused.
+  The check now asks for the same block only (`sameTarget`); `restore` checks the preview's steps itself. Guard:
+  `test_the_next_tone_is_not_refused_while_a_preview_plays`.
+- **Memory read (trace):** the DSP at +0xf0 is confirmed: 01B's NAM block read `dsp 0`, and the preset tree gave
+  `HD2_AmpNAMLite` for it.
+- Stray click: a double-click meant for 01A landed on an empty IR row (the sidebar was on the IR list); nothing changed
+  (Nothing to Undo, block still on 3).
+- Not checked: NAM Pedal / Lite 16 / 14 blocks (Node replays only); a block on 128; Save of an audition; Load / Use from
+  the TONE3000 card.
+- Left on the Floor: as before (the 5f-2 capture in slot 10; 11 and 128 empty). 01A and 01B unchanged.
+
 ### 3. Edit buffer and the Workbench (1–2 weeks, 2–3 sessions)
 - `target_binding.js`: the typed EditBuffer access everything else uses (Focus, Workbench, Levels, versions' knobs).
 - Workbench and Classic+ layouts, Focus Mode and Rig on stage, docked over HX Edit's window as child views; the
