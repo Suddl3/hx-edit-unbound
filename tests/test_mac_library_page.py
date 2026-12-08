@@ -170,11 +170,12 @@ result.small = toneLibraryOpen(null, 77, {visible: true, w: 900, h: 40}, 4);
             self.assertEqual(result[key]['stage'], 'no-panel')
             self.assertNotEqual(result[key].get('type'), 'toneStart')
 
-    def test_a_library_session_saves_and_removes_nothing_yet(self):
-        # (slice 6-4 lets Preview, Load and Use run: tests/test_mac_bound_target.py)
+    def test_a_library_session_saves_nothing_yet(self):
+        # (slice 6-4 lets Preview, Load and Use run: tests/test_mac_bound_target.py; 6-5 Remove from Floor:
+        # tests/test_mac_floor_remove.py)
         result = self.run_js(r'''
 result.close = toneLibraryCommand('close');
-result.others = ['save', 'install', 'floorRemove', 'target'].map(toneLibraryCommand);
+result.others = ['save', 'install', 'target'].map(toneLibraryCommand);
 ''')
         self.assertEqual(result['close'], '')
         self.assertTrue(all(answer.startswith('Not on this Mac yet') for answer in result['others']), result)

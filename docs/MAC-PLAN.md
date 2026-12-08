@@ -1226,6 +1226,80 @@ computer use; no second client. The owner agreed to adding a capture to this Mac
 - Left: the SVT capture stays in this Mac's library (the owner's agreement covered adding it). On the Floor: the 5f-2
   capture in slot 10; slot 11 empty. 01B unchanged, unsaved edits undone.
 
+**Slice 6-5, scope (2026-12-08, from the code before coding).** Remove from Floor on a library session, and 7b's busy
+case (a library command while the slot check exports).
+- **Remove from Floor, how Windows does it** (*code*): `library_card.html` posts `floorRemove:<id>:<key>` after its own
+  confirm; `tone_preview.py` `floor_remove` takes the slots from the library entry (`irSlots` for the original,
+  `versionSlots[key]` for a version) and sends `floorRemove` {identity, version, slots}; `tone_view.js` `floorRemove`
+  checks each slot (1–127, at most 8, no repeats): read back holding that capture and version (`slotHolder`, `checked`),
+  no preset known to use it (`slotUsers`: known, not the loaded one, no opened preset, no favorite), then HX Edit's own
+  Clear (`clearSlotsChecked`), and replies `cleared`. No block is involved, and it is not held behind the export wait.
+- **Remove from Floor is not reachable from the Mac's page** (*code*): the button lives in the Versions panel, drawn only
+  when `can_optimize` and the capture has a version (`renderOptimize`). The Mac launcher passes no `optimize` (phase 4),
+  and this Mac's library has no versions. Even on Windows, a capture with no versions shows no Remove from Floor for its
+  original. Owner's decision (2026-12-08): port `floorRemove` into `tone_macos.js` now, tested offline; no change to the
+  shared page. It becomes reachable on the Mac with versions (phase 4).
+- **7b, how Windows does it** (*code*, `tone_view.js` `run`): every library-session command except `bind` / `target`
+  first sets `setWorkflowBusy(true)` (no new slot-check export starts), then waits up to 12 s while `inventoryBusy()`
+  (an export pending or discovery locked), else "The current device export has not finished. No new edit was sent.";
+  the hold ends with the reply. Use's / Load's wait for a remembered slot's read-back lets the hold go for that wait and
+  takes it again before anything is written.
+- **The Mac's gap** (*code*, `tone_macos.js`): only Load's upload waits for the export and holds the check off. Use
+  (`setSlot`), Preview (an upload into 128) and the Undo of a preview (`end` / `close`, which also clears 128) run at
+  once, during an export, and the slot check may start a new one in the middle.
+- **6-5 does** (Mac-only, `tone_macos.js`):
+  - `floorRemove` on a library session, as `tone_view.js` does it, on HX Edit's thread; the bridge forwards
+    `slotHolder`, `slotUsers` and `clearSlotsChecked`.
+  - The export hold for every library command that edits: Preview, Load, Use, and End / Close when a preview is to be
+    undone. Wait up to 12 s for `inventoryBusy()` to clear with `setWorkflowBusy(true)` taken, Windows' sentence on
+    expiry; let go at the reply. Install's 10 s read-back wait lets the hold go and takes it again (as Windows). A Close
+    with nothing to undo does not wait (it edits nothing; Windows waits there too).
+- **Floor check:** start-up; Load on Floor of the SVT capture started while the slot check exports (load another
+  preset, then Load at once): the trace shows the wait, then `loadedSlot`; Undo the block's edit; clear slot 11 from the
+  NAM tab (reverb selected) so the Floor is as before. Remove from Floor is not reachable on the Mac's page (above).
+
+**Slice 6-5, 2026-12-08: done, Floor-checked (the hold; Remove from Floor offline only).**
+- `tone_macos.js`: `toneFloorRemove` (tone_view.js `floorRemove`'s checks and sentences, on HX Edit's thread; `original`
+  or a known version key, slots 1–127, at most 8; every slot checked before any is cleared); `floorRemove` joins the
+  library session's commands; the bridge forwards `slotHolder`, `slotUsers`, `clearSlotsChecked`.
+- The export hold: `operate` takes it before a library command that edits (`toneLibraryHolds`: Preview, Load, Use, and
+  End / Close of a preview still to be undone): `setWorkflowBusy(true)` first, then up to 12 s while `inventoryBusy()`,
+  else Windows' sentence; let go before the reply. Install lets it go for the 10 s read-back wait and takes it again
+  before `place` or the upload; Load's upload no longer takes the check itself. Traces: `toneTrace` `export-hold`
+  `waiting` / `held` / `expired` (with ms), only when an export was under way.
+- Guards: `tests/test_mac_floor_remove.py` (Node replays of every check, refusal and sentence against a fake Floor,
+  Windows' wording kept, the bridge, which commands hold, the wiring order in `operate`, `hold` and `install`);
+  `test_mac_bound_target.py` and `test_mac_library_page.py` follow the new command list. No file Windows runs changed
+  (`tests/test_windows_untouched.py` passes). Suite 1,461 passed, 53 skipped, 1 failed (the known
+  `test_workbench_floor_send`, no Tk).
+
+**Floor test, slice 6-5, 2026-12-08** (Helix Floor on the owner's **third-party NAM Lite build from 3.80.0**, not stock
+3.80; macOS 27.0.1; HX Edit 3.82 arm64; the build from this slice's working tree, launched with `launch-traced.sh`,
+`HX_UNBOUND_MAC_TRACE=1`; Claude drove the UI with full-screen computer use; no second client. The owner agreed to
+loading the SVT capture into slot 11, editing 01B unsaved, then undoing and clearing slot 11).
+
+| Test | Steps | Result |
+|---|---|---|
+| Start-up | Launch traced (01B), Floor on USB | **Pass**: hold released after 832 ms; `complete`, checked 12, `verified` 10 |
+| Load during the page's read, 1 | 01B's NAM A2 Lite block (slot 3); ALL CAPTURES; row → Load on Floor ~1.0 s after `library-shown` | **Pass**: `workflow-paused` (the hold stopped the read while it settled, before its export); no wait; "Loaded into User IR 11…"; on release `workflow-ended`, the check resumed and `verified` 11 |
+| Clean-up 1 | Edit → Undo; X; reverb selected; NAM row 11 → Clear → Return | **Pass**: block back on 3, Undo greyed; slot 11 cleared, `verified` 10 |
+| Load during the page's read, 2 | As 1, Load ~2.0 s after `library-shown` | **Pass**: the read had finished 50 ms before (`verified` 10); the hold took the check idle; loaded into 11. Clean-up as 1 |
+| Load during the page's read, 3 | As 1, Load ~1.7 s after `library-shown` | **Pass**: `workflow-paused` again before the export; loaded into 11. Clean-up as 1 (Undo, Clear, Return) |
+| Export wait (`export-hold` `waiting`) | — | **Not observed**: none of the three Loads found `inventoryBusy()` true. The read's export is the last ~0.5 s of a ~2–2.4 s pass; by hand the hold either paused it first or came after |
+| End | Quit HX Edit | Closed. One `access violation` in `syncSelection` at quit (below); nothing saved on the Floor |
+
+- **Experiment:** opening the library page requests a read of the Floor (`library-shown` → `verification-requested`,
+  `verified` 2.0–2.4 s later); a Load that lands in its settling pauses it (`workflow-paused`) and the check resumes at
+  the reply (`workflow-ended`), then verifies the new slot. No Load raced an export. **Code:** the wait itself (an
+  export already pending) is covered by the offline wiring tests only.
+- **Experiment, not from this slice:** at quit, `Error: access violation accessing 0x535 at syncSelection` from
+  `modelDetach`'s `onEnter` (shared `nam_view.js`). The same error is in slice 5's logs `s5-10` and `s5-11` (at quit,
+  2026-12-06), none in slice 6's. *Hypothesis:* the NAM list widget is freed before the model controller detaches
+  during teardown, and `syncSelection` reads it. Harmless so far (HX Edit was quitting); a fix touches a file Windows runs.
+- Remove from Floor: not run on the Floor (not reachable from the Mac's page, scope above).
+- Left on the Floor: the 5f-2 capture in slot 10; slot 11 empty. 01B unchanged (each Load undone with HX Edit's Undo;
+  Undo greyed at the end). The SVT capture stays in this Mac's library.
+
 ### 2. TONE3000 to today's level (2–4 days, 1 session)
 - Port `tone_view.js` (5,400 lines on Windows, 356 on Mac): the tray, previews on any NAM block, borrowing User IR 128
   and giving it back, recovery after a crash mid-preview.

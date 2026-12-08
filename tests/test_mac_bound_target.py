@@ -124,10 +124,10 @@ result.plain = toneLibraryLabel('block3', '', 4);
     # --- commands ---
     def test_what_a_library_session_runs(self):
         result = self.run_js(r'''
-result.allowed = ['close', 'end', 'bind', 'audition', 'load', 'use'].map(toneLibraryCommand);
-result.refused = ['save', 'floorRemove', 'target', 'install'].map(toneLibraryCommand);
+result.allowed = ['close', 'end', 'bind', 'audition', 'load', 'use', 'floorRemove'].map(toneLibraryCommand);
+result.refused = ['save', 'target', 'install'].map(toneLibraryCommand);
 ''')
-        self.assertEqual(result['allowed'], [''] * 6)
+        self.assertEqual(result['allowed'], [''] * 7)
         self.assertTrue(all(answer.startswith('Not on this Mac yet') for answer in result['refused']), result)
 
     def test_a_request_must_match_the_bound_block_and_be_the_original(self):

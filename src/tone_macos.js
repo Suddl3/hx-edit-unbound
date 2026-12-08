@@ -38,6 +38,10 @@ function toneNamFromView(view) {
     inventoryBusy: () => view.inventoryBusy(),
     setWorkflowBusy: value => view.setWorkflowBusy(value),
     profileLabel: slot => view.profileLabel(slot),
+    // Remove from Floor (slice 6-5), as tone_view.js floorRemove asks the view.
+    slotHolder: slot => view.slotHolder(slot),
+    slotUsers: slot => view.slotUsers(slot),
+    clearSlotsChecked: slots => view.clearSlotsChecked(slots),
   };
 }
 
@@ -56,8 +60,9 @@ function toneLibraryOpen(active, window, layout, session) {
 }
 
 // What a library session runs (slice 6-4): Preview (audition, end), Load on Floor and Use on Floor on the bound block,
-// and close. '' = allowed. Saving a TONE3000 audition, Remove from Floor and the Plays on row stay Windows-only.
-const TONE_LIBRARY_ACTIONS = ['close', 'end', 'bind', 'audition', 'load', 'use'];
+// close, and Remove from Floor (slice 6-5). '' = allowed. Saving a TONE3000 audition and the Plays on row stay
+// Windows-only.
+const TONE_LIBRARY_ACTIONS = ['close', 'end', 'bind', 'audition', 'load', 'use', 'floorRemove'];
 function toneLibraryCommand(action) {
   return TONE_LIBRARY_ACTIONS.includes(action) ? '' : 'Not on this Mac yet: the library page cannot do that here.';
 }
@@ -105,6 +110,42 @@ function toneLibraryRequest(request, state) {
   }
   if (request.action === 'audition') return typeof request.file === 'string' && request.file ? '' : 'No capture file to preview.';
   return typeof request.identity === 'string' && /^[a-f0-9]{64}$/.test(request.identity) ? '' : 'Invalid library capture identity.';
+}
+
+// Remove from Floor (slice 6-5), as tone_view.js floorRemove does it on Windows: empties the slots holding this capture
+// (or version) only when each still holds it, read back on this connection, and nothing is known to use it. The PC copy
+// stays. No block is involved. On HX Edit's thread; throws the sentence the page shows. (The Mac's page shows the button
+// only with versions, phase 4: library_card.html draws it in the Versions panel.)
+const TONE_VERSION_KEYS = ['pedal', 'light16', 'light14'];
+function toneFloorRemove(nam, request) {
+  if (typeof request.identity !== 'string' || !/^[a-f0-9]{64}$/.test(request.identity)) throw new Error('Invalid library capture identity.');
+  const version = request.version === 'original' ? undefined : request.version;
+  if (version !== undefined && !TONE_VERSION_KEYS.includes(version)) throw new Error('Unknown capture version.');
+  const slots = request.slots;
+  if (!Array.isArray(slots) || !slots.length || slots.length > 8 || new Set(slots).size !== slots.length ||
+      !slots.every(slot => Number.isInteger(slot) && slot >= 1 && slot <= 127)) throw new Error('Unknown slot. Nothing was cleared.');
+  for (const slot of slots) {
+    const holder = nam.slotHolder(slot);
+    if (!holder || holder.id !== request.identity || (holder.version || undefined) !== version) throw new Error(`Slot ${slot} no longer holds this version. Nothing was cleared.`);
+    if (!holder.checked) throw new Error(`Slot ${slot} is still being checked. Try again in a moment; nothing was cleared.`);
+    const users = nam.slotUsers(slot);
+    if (users.state !== 'known') throw new Error(`Could not tell whether ${users.preset || 'a preset'} uses slot ${slot}. Nothing was cleared.`);
+    if (users.beside) throw new Error(`The loaded preset uses slot ${slot}. Nothing was cleared.`);
+    if (users.presets.length) throw new Error(`Slot ${slot} is used by ${users.presets[0]}${users.presets.length > 1 ? ` and ${users.presets.length - 1} more` : ''}. Nothing was cleared.`);
+    if (users.favorites) throw new Error(`An HX Edit favorite plays slot ${slot}. Clear it in Floor slots to remove both; nothing was cleared.`);
+  }
+  const result = nam.clearSlotsChecked(slots);
+  if (!result.cleared) throw new Error(result.refused === 'used' ? 'The loaded preset uses that slot. Nothing was cleared.' : 'HX Edit could not clear the slot right now. Nothing was cleared.');
+  return {cleared: result.cleared};
+}
+
+// 7b's busy case (slice 6-5): which library commands wait for the slot check's export and hold the check off while they
+// run, as tone_view.js run does with setWorkflowBusy for every library command but bind. Here only the ones that edit:
+// Preview, Load, Use, and End / Close of a preview still to be undone (a Close with nothing to undo edits nothing).
+const TONE_EXPORT_WAIT = 12000;
+const TONE_EXPORT_BUSY = 'The current device export has not finished. No new edit was sent.';
+function toneLibraryHolds(action, state) {
+  return ['audition', 'load', 'use'].includes(action) || ((action === 'end' || action === 'close') && !!state.trial);
 }
 
 // HX Edit 3.82 arm64. All editor calls and WebKit work run on the AppKit thread.
@@ -471,8 +512,11 @@ function installToneMac(nam) {
     const identity = request.identity;
     let slot = await main(() => { requireTarget(state); return nam.verifiedCaptureSlot(identity, true); });
     if (!slot && (await main(() => nam.shownCaptureSlots(identity))).length) {
-      // (asked once, above: each request restarts the slot check's settling)
+      // (asked once, above: each request restarts the slot check's settling. The check reads back only while no
+      // command holds it: let it go for this wait, and hold it again, any read finished, before anything is written)
+      await letGo(state);
       slot = await until(() => { requireTarget(state); return nam.verifiedCaptureSlot(identity, false); }, 10000);
+      await hold(state, 'The Floor’s slots are still being read. Try again in a moment; nothing was changed.');
     }
     if (slot) {
       await place(state, slot);
@@ -482,33 +526,50 @@ function installToneMac(nam) {
       throw new Error('The capture’s slot could not be read back from the Floor. Nothing was changed; try again in a moment, or use Load on Floor.');
     }
     if (typeof request.file !== 'string' || !request.file) throw new Error('No capture file to load.');
-    // The upload waits for the slot check to finish and holds it off meanwhile (tone_view.js run: setWorkflowBusy).
-    const settled = await until(() => {
-      if (nam.inventoryBusy()) return false;
-      nam.setWorkflowBusy(true);
-      return true;
-    }, 12000);
-    if (!settled) throw new Error('The Floor’s slots are still being read. Try again in a moment; nothing was changed.');
-    try {
-      const free = await main(() => nam.freeSlots().find(value => value >= 1 && value <= 127));
-      if (!free) throw new Error('No empty User IR slot 1–127 is available. Slot 128 is kept for previews. Nothing was changed.');
-      const saved = await upload(state, request.file, free, false);
-      await main(() => {
-        if (!nam.registerProfile(saved)) throw new Error(`The capture is in User IR ${free}; HX Edit did not confirm it.`);
-      });
-      await apply(state, saved, false);
-      return {loadedSlot: free};
-    } finally {
-      await main(() => nam.setWorkflowBusy(false));
+    // (the slot check is held off by operate for the whole command: hold)
+    const free = await main(() => nam.freeSlots().find(value => value >= 1 && value <= 127));
+    if (!free) throw new Error('No empty User IR slot 1–127 is available. Slot 128 is kept for previews. Nothing was changed.');
+    const saved = await upload(state, request.file, free, false);
+    await main(() => {
+      if (!nam.registerProfile(saved)) throw new Error(`The capture is in User IR ${free}; HX Edit did not confirm it.`);
+    });
+    await apply(state, saved, false);
+    return {loadedSlot: free};
+  }
+
+  async function hold(state, sentence) {
+    // 7b (tone_view.js run): no new slot-check export starts from here on; one already under way is waited for, at most
+    // 12 s. Let go by letGo (operate, at the reply).
+    const busy = await main(() => {
+      if (!state.held) { nam.setWorkflowBusy(true); state.held = true; }
+      return nam.inventoryBusy();
+    });
+    if (!busy) return;
+    const started = Date.now();
+    send({type: 'toneTrace', reason: 'export-hold', stage: 'waiting'});
+    if (!await until(() => !nam.inventoryBusy(), TONE_EXPORT_WAIT)) {
+      send({type: 'toneTrace', reason: 'export-hold', stage: 'expired', ms: Date.now() - started});
+      throw new Error(sentence);
     }
+    send({type: 'toneTrace', reason: 'export-hold', stage: 'held', ms: Date.now() - started});
+  }
+
+  async function letGo(state) {
+    await main(() => {
+      if (!state.held) return;
+      state.held = false;
+      nam.setWorkflowBusy(false);
+    });
   }
 
   async function operate(state, request) {
     let result = {};
     try {
       const refused = state.library ? toneLibraryCommand(request.action) || toneLibraryRequest(request, state) : '';
-      if (refused) {
-        throw new Error(refused);
+      if (refused) throw new Error(refused);
+      if (state.library && toneLibraryHolds(request.action, state)) await hold(state, TONE_EXPORT_BUSY);
+      if (request.action === 'floorRemove') {
+        Object.assign(result, await main(() => toneFloorRemove(nam, request)));
       } else if (request.action === 'close') {
         await restore(state);
       } else if (request.action === 'end') {
@@ -562,6 +623,7 @@ function installToneMac(nam) {
       }
     } finally {
       await main(() => {
+        if (state.held) { state.held = false; nam.setWorkflowBusy(false); }
         if (request.action === 'close') {
           if (state.trial) nam.release(state.trial);
           nam.stopPreview();
