@@ -247,8 +247,13 @@ def run_editor(editor, workspace, profiles, scan_failed):
         def make_browser(window, bounds, disconnected):
             return MacToneBrowser(script, preview.session, window, bounds, disconnected)
 
+        # The library page (slice 6-2) runs on the Floor host's library and memory, as in the .pyw's navigation mode;
+        # without a host there is no library and TONE3000 runs as before.
         preview = TonePreview(script, workspace, CONVERTER, detached, lambda text, _: dialog(text),
-                              browser_factory=make_browser, client_id=key)
+                              browser_factory=make_browser, client_id=key,
+                              library=floor.library if floor is not None else None,
+                              payload_callback=floor.payloads_changed if floor is not None else None,
+                              slot_usage=floor.slot_usage if floor is not None else None)
 
         def receive(event, _data):
             if event['type'] == 'error':
@@ -267,7 +272,7 @@ def run_editor(editor, workspace, profiles, scan_failed):
                 ready.set()
             elif kind == 'trace':
                 print(f"{datetime.now():%H:%M:%S.%f}"[:-3], payload.get('text'), file=sys.stderr, flush=True)
-            elif kind in {'toneStart', 'toneBounds', 'toneReply'}:
+            elif kind in {'toneStart', 'toneBounds', 'toneReply', 'toneFocus'}:
                 preview.receive(payload)
             elif kind == 'toneBrowserEvent':
                 if preview.browser:

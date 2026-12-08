@@ -107,7 +107,7 @@ class MacTonePaneTests(unittest.TestCase):
     def test_an_abandoned_session_no_longer_blocks_tone3000(self):
         script = (SRC / 'tone_macos.js').read_text(encoding='utf-8')
         self.assertIn("recv('toneAbandon'", script)
-        self.assertIn('listenAbandon();\n}', script)
+        self.assertIn('  listenAbandon();\n  listenLibraryVisibility();\n}', script)   # (6-2: the page's listener after it)
         self.assertIn('if (state.abandoned && active === state) active = null;', script)
 
 

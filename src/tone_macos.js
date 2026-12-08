@@ -25,7 +25,33 @@ function toneNamFromView(view) {
     stopPreview: () => view.stopPreview(),
     registerProfile: transfer => view.registerProfile(transfer),
     selectProfile: transfer => view.selectProfile(transfer),
+    // The library page (slice 6-2): the NAM tab's ALL CAPTURES opens it; the slot check is told while a session and the
+    // page are open, as tone_view.js tells it on Windows.
+    setLibraryOpener: callback => view.setLibraryOpener(callback),
+    libraryDockPanel: () => view.libraryDockPanel(),
+    browserSession: value => view.setBrowserSessionActive?.(value),
+    libraryBrowsing: value => view.setLibraryBrowsing?.(value),
   };
+}
+
+// ALL CAPTURES (slice 6-2): the library page in the TONE3000 pane, docked over HX Edit's parameter pane, as the .pyw's
+// setLibraryOpener opens it on Windows (toneView.openBrowser(window, {library: true, dockPanel})): a navigation session,
+// so TonePreview shows the verified slots. What to send: a pane already open is brought to the library; with no window
+// or no room nothing opens and the trace says why.
+function toneLibraryOpen(active, window, layout, session) {
+  if (active) return {type: 'toneFocus', session: active.id, page: 'library'};
+  if (!window) return {type: 'toneTrace', reason: 'library-pane', stage: 'no-window'};
+  if (!layout || !layout.visible || layout.w < 60 || layout.h < 60) {
+    return {type: 'toneTrace', reason: 'library-pane', stage: 'no-panel', visible: !!layout?.visible,
+      w: layout?.w ?? null, h: layout?.h ?? null};
+  }
+  return {type: 'toneStart', session, window, bounds: layout, navigation: true, library: true};
+}
+
+// A library session has no block bound on the Mac yet (tone_view.js's target binding is Windows-only): the page keeps
+// Preview, Load and Use off (can_audition, can_install), and anything but close is refused here as well. '' = allowed.
+function toneLibraryCommand(action) {
+  return action === 'close' ? '' : 'Not on this Mac yet: the library page shows the captures but cannot put one on the Floor.';
 }
 
 // HX Edit 3.82 arm64. All editor calls and WebKit work run on the AppKit thread.
@@ -316,10 +342,28 @@ function installToneMac(nam) {
     });
   }
 
+  function openLibrary() {
+    // On HX Edit's UI thread: nam_view.js calls it from the ALL CAPTURES click.
+    const panel = nam.libraryDockPanel();
+    const layout = bounds(panel);
+    const message = toneLibraryOpen(active, windowNumber().toNumber(), layout, nextSession + 1);
+    if (message.type === 'toneStart') {
+      active = {id: ++nextSession, library: true, controller: NULL, editor: NULL, panel,
+        layout: JSON.stringify(layout), valid: false};
+      nam.browserSession(true);
+    }
+    send(message);
+    if (message.type === 'toneStart') followLayout(active);
+  }
+  nam.setLibraryOpener(openLibrary);
+
   async function operate(state, request) {
     let result = {};
     try {
-      if (request.action === 'close') {
+      const refused = state.library ? toneLibraryCommand(request.action) : '';
+      if (refused) {
+        throw new Error(refused);
+      } else if (request.action === 'close') {
         await restore(state);
       } else if (request.action === 'audition') {
         await restore(state);
@@ -365,6 +409,7 @@ function installToneMac(nam) {
         if (request.action === 'close') {
           if (state.trial) nam.release(state.trial);
           nam.stopPreview();
+          if (state.library) nam.browserSession(false);
           active = null;
         } else {
           result.freeSlots = nam.freeSlots().filter(slot => slot !== state.scratch);
@@ -399,13 +444,27 @@ function installToneMac(nam) {
     recv('toneAbandon', ({payload}) => {
       main(() => {
         if (!active || active.id !== payload?.session) return;
+        if (active.library) nam.browserSession(false);
         if (active.busy) active.abandoned = true;   // (the command in progress lets it go when it ends)
         else active = null;
       });
       listenAbandon();
     });
   }
+  function listenLibraryVisibility() {
+    // TonePreview says whether the library page is what the player sees: the slot check then reads back a changed
+    // slot while it is open (nam_view.js setLibraryBrowsing), as tone_view.js passes it on Windows.
+    recv('toneLibraryVisibility', ({payload}) => {
+      main(() => {
+        if (active?.library && payload?.session === active.id && typeof payload.visible === 'boolean') {
+          nam.libraryBrowsing(payload.visible);
+        }
+      });
+      listenLibraryVisibility();
+    });
+  }
   listenCommands();
   listenBrowser();
   listenAbandon();
+  listenLibraryVisibility();
 }

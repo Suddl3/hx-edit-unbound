@@ -1023,6 +1023,54 @@ library page in the pane; 6-3 the versions' slot rules. (Numbered 6-1… so they
   verified captures, so the list is empty until the first check finishes (about 10 s on this Floor) or memory answers.
 - Left open: 6-2, 6-3. 7b's busy case comes with Use on Floor.
 
+**Slice 6-2, 2026-12-08: done, Floor-checked.** The NAM library page opens in the pane from the NAM tab.
+- **Finding (code):** the Mac copy had no way in. On Windows the library's "All captures" is the rich sidebar's
+  (`nam_sidebar.js` → `openExpandedLibrary`, in its own WebView2 window); the old `nall` footer under the NAM list is
+  taken out by `nav_resources.library_navigation_xml`. The Mac copy has neither. **Decision:** a Mac-only footer,
+  `prepare_editor_macos.library_footer_xml` (after `patch_library`): an ALL CAPTURES pushbutton `nall` under the NAM
+  list (list and empty message end 26 px higher). `nam_view.js` already turns a `nall` click into `libraryOpener`.
+  Windows unchanged.
+- `nam_view.js`: one read-only method, `libraryDockPanel()`: PRVW in the editor view (nav_banner.js `dockPanel()`'s
+  panel), UI thread only. Not used on Windows.
+- `tone_macos.js`: `toneLibraryOpen` opens a library session (`navigation`, `library`) docked over PRVW, as the .pyw's
+  `setLibraryOpener` does (`toneView.openBrowser(window, {library: true, dockPanel})`); a pane already open is brought to
+  the library; no window or no room opens nothing and traces why. The session tells the slot check
+  (`setBrowserSessionActive`, and `toneLibraryVisibility` → `setLibraryBrowsing`, as tone_view.js does). With no block
+  bound on the Mac yet, the page keeps Preview / Load / Use off and `toneLibraryCommand` refuses everything but close.
+- `pane_host_macos.m`: the tone pane's card view gets `window.chrome.webview` (library_card.html's only host), the
+  whole pane for a library card (tone_browser.cs `DetailHeight`), and keeps `dialog:*` / `dragStart:` to itself
+  (tone_browser.cs `HandleCardAction`).
+- Launcher: TonePreview gets the Floor host's library, `payload_callback` and `slot_usage` (MacFloorHost
+  `payloads_changed`, `slot_usage`); `toneFocus` now reaches it (a second click on an open pane). Without a host there is
+  no library and TONE3000 runs as before. Note: with a library, TONE3000's card now has its "NAM library" button (as on
+  Windows); not checked on the Floor.
+- Build ships `library_card.html` and `floor_packs.js` (the latter found missing at the Floor check, below).
+- Guards: `tests/test_mac_library_page.py` (the footer on the installed HX Edit's `librarian.xml`, once only, refused
+  on an unpatched one; the wiring; every file render_library reads is shipped; the session's open / focus / refusal
+  messages and command rule; the bridge forwards to the view; the Floor host's slot usage); `test_pane_host_macos.py`'s
+  probe drives a library card through `window.chrome.webview` (only the session's action comes out) at the pane's full
+  height, 48 for a plain card. Suite 1,346 passed, 49 skipped.
+
+**Floor test, slice 6-2, 2026-12-08** (Helix Floor on the owner's **third-party NAM Lite build from 3.80.0**, not stock
+3.80; macOS 27.0.1; HX Edit 3.82 arm64; the build from this slice's working tree, launched with `launch-traced.sh`,
+`HX_UNBOUND_MAC_TRACE=1`; Claude drove the UI with full-screen computer use; no second client).
+
+| Test | Steps | Result |
+|---|---|---|
+| Start-up | Launch traced (01A), Floor on USB | **Pass**: `complete`, checked 12, `verified` 10 from memory |
+| Footer | NAM tab | **Pass**: the 10 captures with their numbers; ALL CAPTURES under the list |
+| Open (first build) | ALL CAPTURES | **Fail**: the session started, `render_library` stopped: `floor_packs.js` not in the build. Fixed (DATA_FILES, a test), rebuilt, relaunched |
+| Open | ALL CAPTURES | **Pass**: the library page over the parameter pane (search, filters, Import, TONE3000, Preview, Load on Floor, X); `library-shown` sent to the slot check. It lists no captures: this Mac's library has 0 entries (the Floor's 10 came in through HX Edit's Import, which keeps nothing on the computer), so "No captures kept on this PC" is right |
+| Close / open again | X; ALL CAPTURES; X | **Pass**: closes, opens again (`library-shown` again), closes |
+| End | Quit HX Edit | Closed; no traceback or error in the log; Undo greyed throughout, no preset changed, nothing saved on the Floor |
+
+- **Experiment, 6-1 left open:** the first launch was made with the Floor not on USB (`libraryConnectionGuard` ready,
+  generation 0, `disconnected`); the Floor was plugged in while HX Edit ran: guard ready at **generation 1**, then the check
+  completed with 10 verified. The arrival half of `hostDeviceChange` passes; a removal while running is still not checked.
+- Not checked: the page with captures in this Mac's library (their slots and pictures): none are kept here, and adding
+  some changes the owner's library. TONE3000's new "NAM library" button. The page's wording says "PC" (Windows' text).
+- Left open: Preview / Load / Use from the page need a bound block on the Mac (tone_view.js's target binding); 6-3.
+
 ### 2. TONE3000 to today's level (2–4 days, 1 session)
 - Port `tone_view.js` (5,400 lines on Windows, 356 on Mac): the tray, previews on any NAM block, borrowing User IR 128
   and giving it back, recovery after a crash mid-preview.

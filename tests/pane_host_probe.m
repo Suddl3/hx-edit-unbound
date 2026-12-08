@@ -53,6 +53,18 @@ int main(int argc, char **argv) {
         NSString *folder = @(argv[2]);
 
         Send(tone, @{@"type": @"open", @"session": @1, @"window": @(window.windowNumber), @"bounds": bounds});
+        // The library page in the TONE3000 pane's card (slice 6-2): window.chrome.webview, as on Windows; the whole pane.
+        Send(tone, @{@"type": @"card", @"session": @1, @"has_tone": @NO, @"library": @YES,
+                     @"html": @"<!doctype html><script>window.chrome.webview.postMessage('dialog:open');"
+                               "window.chrome.webview.postMessage('dragStart:{}');"
+                               "window.chrome.webview.postMessage('libraryView:{}');</script>"});
+        BOOL card = Wait(^{ return (BOOL)([events filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:
+            @"session == 1 AND type == 'action'"]].count > 0); }, 20);
+        NSView *toneView = window.contentView.subviews.firstObject;
+        NSView *cardView = toneView.subviews.lastObject;
+        CGFloat libraryHeight = cardView.frame.size.height, paneHeight = toneView.frame.size.height;
+        Send(tone, @{@"type": @"card", @"session": @1, @"has_tone": @NO, @"html": @"<!doctype html>"});
+        CGFloat plainHeight = cardView.frame.size.height;
         Send(pane, @{@"pane": @"page", @"type": @"open", @"session": @7, @"window": @(window.windowNumber),
                      @"bounds": bounds, @"page": @"hxpane://app.test/page.html", @"hosts": @{@"app.test": folder}});
         Send(pane, @{@"pane": @"page", @"type": @"post", @"session": @7, @"message": @{@"hello": @"before load"}});
@@ -73,9 +85,11 @@ int main(int argc, char **argv) {
         Send(pane, @{@"pane": @"page", @"type": @"close", @"session": @7});
         NSDictionary *result = @{@"loaded": @(loaded), @"after": @(after), @"events": events, @"layers": both,
                                  @"afterToneClosed": afterToneClosed, @"afterAllClosed": Layers(content),
-                                 @"pageFrame": frame, @"flipped": @(content.isFlipped)};
+                                 @"pageFrame": frame, @"flipped": @(content.isFlipped), @"card": @(card),
+                                 @"libraryHeight": @(libraryHeight), @"paneHeight": @(paneHeight),
+                                 @"plainHeight": @(plainHeight)};
         NSData *data = [NSJSONSerialization dataWithJSONObject:result options:0 error:nil];
         printf("%s\n", [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding].UTF8String);
-        return loaded && after ? 0 : 2;
+        return loaded && after && card ? 0 : 2;
     }
 }

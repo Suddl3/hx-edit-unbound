@@ -37,6 +37,17 @@ class MacFloorHost:
                 'rememberedSlots': self.memory.slots(), 'presetUsage': self.memory.presets(),
                 'favoriteSlots': self.memory.favorites()}
 
+    def slot_usage(self):
+        """The presets this editor has seen use each IR slot, for the library page's "On the Floor: slot 11 · 3 presets"
+        (the .pyw's slot_usage)."""
+        from workbench import usage_view
+        return usage_view(self.memory.presets())
+
+    def payloads_changed(self, _metadata=None):
+        """TonePreview registered a capture's payload: the slot check gets the library's new metadata."""
+        if self.navigation is not None:
+            self.navigation.metadata_changed()
+
     def slot_check_config(self):
         return dict(SLOT_CHECK_CONFIG, request=uuid4().hex)
 

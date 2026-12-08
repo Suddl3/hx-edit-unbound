@@ -2237,6 +2237,13 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
     },
     openExpandedLibrary(window) { if (libraryOpener && !window.isNull()) libraryOpener(window); },
     setLibraryOpener(callback) { libraryOpener = typeof callback === 'function' ? callback : null; },
+    // HX Edit's parameter pane beside the library (PRVW in the editor view), where the library page docks: what
+    // nav_banner.js dockPanel() gives on Windows, for a platform without the banner (macOS, slice 6-2). UI thread.
+    libraryDockPanel() {
+      if (!libraryReady()) return NULL;
+      const view = sidebar();
+      return view ? canonical(findWidget(view.editor, 0x50525657, 1)) : NULL;
+    },
     libraryReady, discoverySnapshot, exportDiscoverySlot, profileLabel,
     flushInventoryPresentation, needsInventoryPresentation,
     slotEpoch: () => slotLedger?.epoch() || 0,

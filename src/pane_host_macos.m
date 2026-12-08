@@ -193,8 +193,23 @@ static BOOL IsToneURL(NSURL *url) {
 @property NSURL *catalogPage;
 @property NSMutableDictionary *status;
 @property BOOL hasTone;
+@property BOOL library;
 @property BOOL retry;
 @end
+
+// The card's window.chrome.webview (slice 6-2): library_card.html talks only through it, as in tone_browser.cs's card
+// view; tone_card.html takes it first too. Strings to hxToneCard, as the card's own postMessage sent them.
+static NSString *const CardBridge =
+    @"(() => {\n"
+     "  const handler = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.hxToneCard;\n"
+     "  if (!handler) return;\n"
+     "  window.chrome = window.chrome || {};\n"
+     "  window.chrome.webview = {\n"
+     "    postMessage: message => handler.postMessage(String(message)),\n"
+     "    addEventListener: () => {},\n"
+     "    removeEventListener: () => {},\n"
+     "  };\n"
+     "})();\n";
 
 @implementation HXTonePane
 
@@ -208,6 +223,8 @@ static BOOL IsToneURL(NSURL *url) {
     WKWebViewConfiguration *card = [[WKWebViewConfiguration alloc] init];
     card.websiteDataStore = WKWebsiteDataStore.nonPersistentDataStore;
     [card.userContentController addScriptMessageHandler:self name:@"hxToneCard"];
+    [card.userContentController addUserScript:[[WKUserScript alloc] initWithSource:CardBridge
+        injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES]];
     self.card = [[WKWebView alloc] initWithFrame:NSZeroRect configuration:card];
     self.card.navigationDelegate = self;
     [self.view addSubview:self.card];
@@ -221,7 +238,9 @@ static BOOL IsToneURL(NSURL *url) {
 }
 
 - (void)arrange:(NSSize)size {
-    CGFloat cardHeight = MIN(size.height, self.hasTone ? MIN(150, MAX(130, size.height - 100)) : 48);
+    // (the NAM library page covers the TONE3000 catalog while it is open: tone_browser.cs DetailHeight)
+    CGFloat cardHeight = self.library ? size.height
+        : MIN(size.height, self.hasTone ? MIN(150, MAX(130, size.height - 100)) : 48);
     self.card.frame = NSMakeRect(0, 0, size.width, cardHeight);
     self.catalog.frame = NSMakeRect(0, cardHeight, size.width, size.height - cardHeight);
 }
@@ -245,6 +264,7 @@ static BOOL IsToneURL(NSURL *url) {
         [self updateCard];
     } else if ([type isEqual:@"card"]) {
         self.hasTone = [command[@"has_tone"] boolValue];
+        self.library = [command[@"library"] boolValue];
         [self layout];
         [self.card loadHTMLString:command[@"html"] baseURL:nil];
     } else if ([type isEqual:@"source"]) {
@@ -267,6 +287,9 @@ static BOOL IsToneURL(NSURL *url) {
     if (event.webView != self.card || !event.frameInfo.mainFrame ||
         ![event.body isKindOfClass:NSString.class]) return;
     NSString *action = event.body;
+    // The pane's own signals on Windows (tone_browser.cs HandleCardAction): a dialog open in the card, a capture
+    // dragged onto the chain. Neither is the session's; the Mac pane has no drag onto the chain yet.
+    if ([action hasPrefix:@"dialog:"] || [action hasPrefix:@"dragStart:"]) return;
     if ([action isEqual:@"back"] && self.catalogPage) {
         NSURL *page = self.catalogPage;
         self.catalogPage = nil;

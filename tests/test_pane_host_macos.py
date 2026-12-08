@@ -76,7 +76,8 @@ class PaneHostRuns(unittest.TestCase):
 
     def test_messages_from_the_page_are_bounded_named_json(self):
         self.assertEqual(self.actions('long'), [])
-        names = {event.get('name') for event in self.result['events'] if event.get('type') == 'action'}
+        names = {event.get('name') for event in self.result['events']
+                 if event.get('type') == 'action' and event.get('session') == 7}
         self.assertEqual(names, {'got', 'file', 'traversal', 'symlink', 'still'})
 
     def test_nothing_outside_the_folder_is_served(self):
@@ -94,8 +95,16 @@ class PaneHostRuns(unittest.TestCase):
         self.assertEqual(self.result['layers'], [1000, 1000])          # TONE3000 and the page, open together
         self.assertEqual(self.result['afterToneClosed'], [1000])       # closing one kind leaves the other
         self.assertEqual(self.result['afterAllClosed'], [])
-        tone = [event for event in self.result['events'] if event.get('session') == 1]
+        tone = [event for event in self.result['events'] if event.get('session') == 1 and event.get('type') != 'action']
         self.assertEqual(tone, [{'type': 'ready', 'session': 1, 'value': ''}])   # (TONE3000's events as before)
+
+    def test_the_library_page_talks_through_chrome_webview_in_the_whole_pane(self):
+        # (slice 6-2: library_card.html's only host is window.chrome.webview; Windows keeps the pane's own drag and
+        # dialog signals to itself, and gives the library card the pane's whole height)
+        tone = [event['value'] for event in self.result['events'] if event.get('session') == 1 and event.get('type') == 'action']
+        self.assertEqual(tone, ['libraryView:{}'])
+        self.assertEqual(self.result['libraryHeight'], self.result['paneHeight'])
+        self.assertEqual(self.result['plainHeight'], 48)
 
     def test_bounds_are_hx_edits_top_left_coordinates(self):
         frame = self.result['pageFrame']
