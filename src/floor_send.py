@@ -1227,10 +1227,11 @@ def _capture_set_floor(captures, ours):
     return {'state': 'not-on', 'have': len({sha for sha in kept.values() if sha}), 'of': ours['count'], 'older': False}
 
 
-def packs_state(library, memory, settings=None, art=None, launched_at=None):
+def packs_state(library, memory, settings=None, art=None, launched_at=None, live=None):
     """The Art packs tab and the chip in Floor look's other tabs, as data (floor_packs.js has the words): {choice,
     rows: [{id, in_use, pc, floor}], floor: floor_side's, headline: {key, ...}, chip: {key, tone, ...} or None, notes,
-    pending, partial, ready, missing, connection, art}."""
+    pending, partial, ready, missing, connection, art, live}. live: the live look's view() (floor_live.LiveLook) while it
+    runs: its chip (on the Floor / saving / needs Update your Floor) takes the place of "Look changed · Apply now"."""
     settings = _settings() if settings is None else settings
     from nam_catalog import gear_choice
     folder = getattr(library, 'folder', None)
@@ -1390,7 +1391,13 @@ def packs_state(library, memory, settings=None, art=None, launched_at=None):
     from_floor = bool(sent and sent.get('from_floor'))
     if chip and chip['key'] == 'in-step' and from_floor and side['source'] == 'record':
         chip['from_floor'] = True
+    import floor_live
+    live_on = bool(live) and live.get('phase') not in (None, 'off')
+    if chip is not None and chip['key'] not in ('stopped', 'unsupported', 'not-connected', 'behind'):
+        chip = floor_live.chip(live, chip, pending)
     return {'choice': choice, 'rows': rows,
+            # (the live look runs: a look change goes to the Floor by itself, no Apply now; docs/LIVE_LOOK.md)
+            'live': live_on, 'live_state': live if live_on else None,
             'floor': dict({k: side[k] for k in ('source', 'read_at', 'fresh', 'why', 'names', 'store')}, sent_at=(sent or {}).get('written'),
                           from_floor=from_floor, sent_read_at=(sent or {}).get('read_at') if from_floor else None),
             'headline': headline, 'chip': chip, 'notes': notes, 'pending': pending, 'partial': partial,
@@ -1492,13 +1499,15 @@ class FloorActions:
         self.close_after = close_after
         self.art = None                   # {variant, done, total, phase, running, stop, count?, error?}
         self.base = None                  # the last floor_state (state() refreshes it; art_event reuses it)
+        self.live = None                  # the live look (floor_live.LiveLook), set by the launcher while it may run
 
     def state(self, fresh=True):
         """Art packs' state (packs_state, with the download's progress), or the last one with only the download new."""
         art = {k: v for k, v in self.art.items() if k != 'stop'} if self.art else None
         if fresh or self.base is None:
             try:
-                self.base = packs_state(self.library, self.memory_of(), self.settings, art)
+                more = {'live': self.live.view()} if self.live is not None else {}
+                self.base = packs_state(self.library, self.memory_of(), self.settings, art, **more)
             except (OSError, ValueError, SendError) as error:
                 self.base = {'error': str(error), 'rows': [], 'headline': {'key': 'error', 'message': str(error)}, 'chip': None,
                              'ready': False, 'missing': [], 'pending': False, 'art': art}
@@ -1529,6 +1538,10 @@ class FloorActions:
         if kind not in ('send', 'apply', 'check'):
             return False
         bridge = bridge_ready(self.settings)
+        if self.live is not None:
+            # (the bridge takes one client: the live look saves what waits and lets it go; after a send or a check it
+            # reads the Floor again at the next change)
+            self.live.release()
         try:
             window = start_window(kind, self.library, self.memory_of(),
                                   relaunch_command() if self.relaunch is None else self.relaunch, self.settings, bridge=bridge)

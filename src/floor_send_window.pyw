@@ -56,6 +56,24 @@ def took(seconds):
     return f'{whole // 60} h {whole % 60} min' if whole >= 60 else f'{whole} min'
 
 
+def missing_words(last):
+    """The end screen's words when the Floor lacks a capture picture of the look ({"event": "missing", "slots", "rest"}).
+    rest: the rest of the look went on (the usual case): that is a success with one slot left, said as one, not
+    "Needs Update your Floor" as if it failed. Without rest nothing changed on the Floor (a background it doesn't hold)."""
+    slots = last.get('slots') or []
+    which = ('Slot ' + slots[0] if len(slots) == 1 else 'Slots ' + ', '.join(slots)) if slots else None
+    if last.get('rest'):
+        return {'title': 'The look is on your Floor',
+                'line': (which + (' keeps its old picture: its capture picture isn’t' if len(slots) == 1 else
+                                  ' keep their old pictures: their capture pictures aren’t') if which else
+                         'One capture slot keeps its old picture: its picture isn’t') + ' on your Floor yet.',
+                'detail': 'Update your Floor (in Art packs) puts every capture picture there.'}
+    return {'title': 'Needs Update your Floor',
+            'line': (which + (' uses a picture' if len(slots) == 1 else ' use pictures') if which else
+                     'This look uses a picture') + ' your Floor doesn’t hold yet, so nothing changed there.',
+            'detail': 'Update your Floor (in Art packs) puts every picture this look needs there.'}
+
+
 def sent_words(last):
     """The done screen's small line: "Sent and checked in 39 min: 520 pictures and 25 scenes." (scenes as Art packs says;
     the chain icons go without saying). The tool's own words when its line lacks the numbers."""
@@ -342,14 +360,11 @@ class Window:
                 self.detail.config(text='')
                 self.set_buttons(('Open HX Edit Unbound', self.relaunch), ('Close', self.close))
         elif kind == 'missing':
-            slots = last.get('slots') or []
-            self.title.config(text='Needs Update your Floor')
-            self.line.config(text=(('Slot ' if len(slots) == 1 else 'Slots ') + ', '.join(slots) +
-                                   (' shows a picture' if len(slots) == 1 else ' show pictures') if slots else
-                                   'This look uses a picture') + " your Floor doesn't hold yet.")
-            self.detail.config(text='Apply now links pictures the Floor already has. Update your Floor (in Art packs) puts '
-                                    'every capture picture there; ' +
-                                    ('the rest of the look is on your Floor now.' if last.get('rest') else 'nothing else changed.'))
+            words = missing_words(last)
+            self.bar['value'] = 1000 if last.get('rest') else self.bar['value']
+            self.title.config(text=words['title'])
+            self.line.config(text=words['line'])
+            self.detail.config(text=words['detail'])
             self.set_buttons(self.open_or_close())
         elif kind == 'done':
             self.bar['value'] = 1000

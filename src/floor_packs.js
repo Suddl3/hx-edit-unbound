@@ -247,7 +247,7 @@
         // (the Floor's own answer to a look: the picture isn't there. Said once, calmly: one send, never a warning)
         const slots = h.slots || [];
         card = {calm: true, title: (slots.length ? slotWords(slots) + (slots.length === 1 ? '’s picture isn’t' : '’ pictures aren’t') : 'A capture picture isn’t') + ' on your Floor.',
-                line: 'Apply now can only link pictures your Floor holds. One Update your Floor puts ' + (slots.length === 1 ? 'it' : 'them') + ' there; until then the slot keeps its picture.',
+                line: (s.live ? 'The rest of the look is on your Floor. ' : 'Apply now can only link pictures your Floor holds. ') + 'One Update your Floor puts ' + (slots.length === 1 ? 'it' : 'them') + ' there; until then the slot keeps its picture.',
                 quiet: Object.assign({}, send)};
         break;
       }
@@ -452,11 +452,25 @@
       }
       case 'behind': return {tone: 'wait', lead: 'Floor is behind', rest: ' · ' + what(), actions: [{do: 'packs', label: 'Art packs'}]};
       case 'stopped': return {tone: 'wait', lead: 'Send stopped', rest: '', actions: [{do: 'packs', label: 'Resume'}]};
-      case 'needs-send': return {tone: 'wait', lead: '', rest: ((c.slots || []).length ? (c.slots.length === 1 ? 'Slot ' + c.slots[0] + '’s picture' : plural(c.slots.length, 'capture') + '’ pictures') : 'A capture picture') + ' not on the Floor yet', actions: [{do: 'packs', label: 'Art packs', ghost: true}]};
+      // (the live look, docs/LIVE_LOOK.md: a change goes to the Floor by itself, then is saved on it; no Apply now)
+      case 'live': return c.reading
+        ? {tone: 'wait', lead: 'Reading your Floor’s look', rest: ' · your change goes there in a moment'}
+        : c.ram === 'next-open' ? {tone: 'ok', lead: 'Saving on your Floor', rest: ' · it shows when Focus View opens'}
+        : c.ram === 'restart' ? {tone: 'wait', lead: 'Saving on your Floor', rest: ' · restart it to see the new look'}
+        : {tone: 'ok', lead: 'On your Floor', rest: ' · saving'};
+      case 'live-missing': {
+        const sl = c.slots || [];
+        return {tone: 'ok', lead: 'On your Floor', rest: ' · ' + (sl.length === 1 ? 'slot ' + sl[0] + '’s picture needs' : plural(sl.length, 'capture picture') + ' need') + ' Update your Floor',
+                actions: [{do: 'packs', label: 'Art packs', ghost: true}]};
+      }
+      case 'needs-send': if ((c.scenes || []).length) return {tone: 'wait', lead: '', rest: (c.scenes.length === 1 ? 'This background isn’t' : 'These backgrounds aren’t') + ' on your Floor yet · nothing changed there', actions: [{do: 'packs', label: 'Update your Floor', ghost: true}]};
+        return {tone: 'wait', lead: '', rest: ((c.slots || []).length ? (c.slots.length === 1 ? 'Slot ' + c.slots[0] + '’s picture' : plural(c.slots.length, 'capture') + '’ pictures') : 'A capture picture') + ' not on the Floor yet', actions: [{do: 'packs', label: 'Art packs', ghost: true}]};
       case 'not-connected': return {tone: 'off', lead: '', rest: 'Floor not connected'};
       case 'unsupported': return {tone: 'off', lead: '', rest: 'Floor firmware without Art packs'};
       case 'never-read': return {tone: 'off', lead: '', rest: 'Floor not read yet'};
-      default: return s.restart ? {tone: 'ok', lead: 'Restart your Floor', rest: ' to see the new pictures'}
+      default: if (c.ram === 'next-open') return {tone: 'ok', lead: 'Floor up to date', rest: ' · shows when Focus View opens'};
+        if (c.ram === 'restart') return {tone: 'wait', lead: 'Saved on your Floor', rest: ' · restart it to see the new look'};
+        return s.restart ? {tone: 'ok', lead: 'Restart your Floor', rest: ' to see the new pictures'}
                                 : {tone: 'ok', lead: 'Floor up to date', rest: c.source === 'record' ? (c.from_floor ? ' · as last read' : ' · as last sent') : ''};
     }
   }

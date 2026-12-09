@@ -275,6 +275,7 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
         except OSError as error:
             print(f'Chain pictures not changed: {error}')
     pid = device.spawn([str(exe)], cwd=str(exe.parent))
+    live_stop = Event()                 # the live look's watcher (floor_live.LiveLook.watch) ends with the session
     try:
         session = device.attach(pid)
         detached = Event()
@@ -617,8 +618,20 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                             view.show_floor(shown)
                     actions = floor_send.FloorActions(library, say=say, post=post)
                     actions.said = said
+                    # The live look (docs/LIVE_LOOK.md, settings.json "linkBridge"): once HX Edit holds the Floor with
+                    # the link bridge, a look change goes to the Floor at once and is saved on it just after
+                    import floor_live
+                    actions.live = floor_live.LiveLook(library, actions.memory_of, on_change=lambda: floor_refresh(),
+                                                       trace=trace)
+                    Thread(target=actions.live.watch, args=(live_stop,), daemon=True).start()
                     floor_actions[0] = actions
                 return floor_actions[0]
+            def floor_live_change():
+                # A look change saved here goes to the Floor now when the live look can run (else it waits for Apply
+                # now or the close, as before)
+                actions = floor_packs()
+                if actions is not None and actions.live is not None:
+                    Thread(target=actions.live.change, daemon=True).start()
             def floor_refresh():
                 # Art packs' state again (a look change may now be waiting: floor-look.json's hash), off this thread
                 actions = floor_packs()
@@ -728,6 +741,7 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                         if changed:
                             focus.show_look(nam_catalog.load_settings())
                             floor_refresh()
+                            floor_live_change()         # (on the Floor at once, with the live look)
                 elif name == 'lookSave':
                     # "Save for the Floor": the file the Floor's picture tool reads, as Save on the Floor look page.
                     if focus is not None and focus_on[0]:
@@ -941,7 +955,9 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                             nam_catalog.save_setting(key, kept)
                         if changed:
                             workbench.show_look(nam_catalog.load_settings())
-                            floor_refresh()              # (a change of what the Floor shows waits for Apply now)
+                            floor_refresh()
+                            # (on the Floor at once with the live look; else it waits for Apply now or the close)
+                            floor_live_change()
                     return
                 if name == 'floor':
                     # Floor look's Art packs (the Workbench, Classic+ and Rig on stage draw it alike)
@@ -1203,6 +1219,7 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
             pass
         raise
     finally:
+        live_stop.set()
         try:
             if host:
                 host.close()
