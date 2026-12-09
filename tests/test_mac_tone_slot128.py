@@ -236,7 +236,7 @@ class TheWiring(unittest.TestCase):
         self.assertIn('if (error.replace) result.replace = error.replace;', body)
 
     def test_own_previews_come_from_the_launch_options_and_are_told_to_floor_memory(self):
-        self.assertIn('function installToneMac(nam, options = {}) {', TONE)
+        self.assertIn('function installToneMac(nam, options = {}, binding = null) {', TONE)
         self.assertIn('options.ownPreviews', TONE)
         own = self.body('  function ownPreview(', '  let active = null;')
         self.assertIn("send({type: 'previewOwned', name});", own)

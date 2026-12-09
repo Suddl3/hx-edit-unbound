@@ -10,7 +10,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / 'src'
 FIXTURE = ROOT / 'tests' / 'fixtures' / 'hx-edit-3.82-macos-arm64.symbols'
-SCRIPTS = ('tone_macos.js', 'native_mac.js')      # (nam_macos.js retired in slice 5e: nam_view.js runs on the Mac)
+SCRIPTS = ('tone_macos.js', 'native_mac.js', 'target_binding_macos.js')   # (the typed binding: slice 3-1)      # (nam_macos.js retired in slice 5e: nam_view.js runs on the Mac)
 REFERENCE = re.compile(r"'(__Z[A-Za-z0-9_$.]+)(?:\+0x([0-9a-f]+))?'")
 NODE = shutil.which('node')
 
@@ -57,8 +57,10 @@ class MacScriptSymbolTests(unittest.TestCase):
 
     def test_the_launcher_and_the_build_load_the_resolver_first(self):
         launcher = (SRC / 'start-hx-edit-nam-macos.py').read_text(encoding='utf-8')
-        self.assertIn("VIEW_SCRIPTS = ('native_mac.js', 'nam_view.js', 'nam_import.js', 'tone_macos.js')", launcher)
-        self.assertIn('f"{RELEASE_HOLD}{before}{symbols}\\n{view}\\n{imports}\\n{tone}\\n"', launcher)
+        self.assertIn("VIEW_SCRIPTS = ('native_mac.js', 'target_binding.js', 'target_binding_macos.js', 'nam_view.js', "
+                      "'nam_import.js',\n                'tone_macos.js')", launcher)
+        self.assertIn('f"{RELEASE_HOLD}{before}{symbols}\\n{shared_binding}\\n{binding}\\n{view}\\n{imports}\\n{tone}\\n"',
+                      launcher)
         self.assertIn("'native_mac.js'", (SRC / 'build-macos.py').read_text(encoding='utf-8'))
 
     def test_hx_edit_waits_for_the_hooks(self):

@@ -72,14 +72,16 @@ class TheComposition(unittest.TestCase):
 
     def test_the_view_and_the_gate_replace_nam_macos(self):
         launcher, script = self.compose()
-        self.assertEqual(launcher.VIEW_SCRIPTS, ('native_mac.js', 'nam_view.js', 'nam_import.js', 'tone_macos.js'))
+        self.assertEqual(launcher.VIEW_SCRIPTS, ('native_mac.js', 'target_binding.js', 'target_binding_macos.js',
+                                                 'nam_view.js', 'nam_import.js', 'tone_macos.js'))
         self.assertFalse((SRC / 'nam_macos.js').exists())
         self.assertNotIn('installNamMac', script)
         # (the .pyw's order: adapter, view, gate, the gate's api, TONE3000, then the view and the tone side)
         order = ['function createNamViewNativeMac(', 'function installNamView(', 'function installNamImport(',
                  'function installToneMac(', 'installNamImport(createNamImportApiMac());',
                  'namView = installNamView({"3": "Clean"}, 300, {"HD2_X": ["irslot"]}, {}, createNamViewNativeMac());',
-                 'installToneMac(toneNamFromView(namView), {});', 'releaseStartupHold();', "send({type: 'ready'});"]
+                 'targetBinding = installTargetBindingMac(', 'installToneMac(toneNamFromView(namView), {}, targetBinding);',
+                 'releaseStartupHold();', "send({type: 'ready'});"]
         places = [script.index(piece) for piece in order]
         self.assertEqual(places, sorted(places))
         # (DYLD_INSERT_LIBRARIES is unset before anything else runs, as before)
@@ -91,7 +93,7 @@ class TheComposition(unittest.TestCase):
         launcher = mac_launcher()
         scripts = [(SRC / name).read_text(encoding='utf-8') for name in launcher.VIEW_SCRIPTS]
         script = launcher.compose_script(scripts, {}, 0, {}, {}, tone_options={'ownPreviews': ['Tone a1b2c3']})
-        self.assertIn('installToneMac(toneNamFromView(namView), {"ownPreviews": ["Tone a1b2c3"]});', script)
+        self.assertIn('installToneMac(toneNamFromView(namView), {"ownPreviews": ["Tone a1b2c3"]}, targetBinding);', script)
         text = (SRC / 'start-hx-edit-nam-macos.py').read_text(encoding='utf-8')
         self.assertIn('tone_options = floor.tone_options()', text)
         self.assertIn('tone_options=tone_options', text)

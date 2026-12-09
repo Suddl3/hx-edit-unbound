@@ -415,8 +415,17 @@ function toneLibraryHolds(action, state) {
   return ['audition', 'save', 'load', 'use'].includes(action) || ((action === 'end' || action === 'close') && !!state.trial);
 }
 
+// Slice 3-1: what the typed binding (target_binding_macos.js) reads for the block a session binds, beside what the
+// view reads (the Model control's slot, the preset tree's @model). Read-only, for the trace: 'agrees' | 'differs' |
+// 'unread' (no binding, or it read nothing). typed: {slot, model} or null.
+function toneTypedCheck(typed, slot, model) {
+  if (!typed || !Number.isInteger(typed.slot) || typeof typed.model !== 'string') return 'unread';
+  return typed.slot === slot && (model === null || typed.model === model) ? 'agrees' : 'differs';
+}
+
 // HX Edit 3.82 arm64. All editor calls and WebKit work run on the AppKit thread.
-function installToneMac(nam, options = {}) {
+// binding: target_binding_macos.js's (slice 3-1), or null when it did not install.
+function installToneMac(nam, options = {}, binding = null) {
   const { at } = macSymbols;
   const method = (offset, result, args = []) => new NativeFunction(at(offset), result, ['pointer', ...args]);
   const library = Process.getModuleByName('pane-host-macos.dylib');
@@ -731,6 +740,14 @@ function installToneMac(nam, options = {}) {
     if (!Number.isInteger(slot) || slot < 1 || slot > 128) return null;
     return {controller, editor, position: positionOf(controller), block: blockOf(controller), slot};
   }
+  function typedRead(editor, dsp, block) {
+    // (slice 3-1: the binding's own read of the block, for the trace; nothing acts on it yet)
+    if (!binding) return null;
+    try {
+      const seen = binding.peekModel(editor, dsp, block);
+      return seen ? {slot: binding.peekSlot(editor, dsp, block), model: seen.model, index: seen.index} : null;
+    } catch (_) { return null; }
+  }
   function bindLibrary(state) {
     let seen = null;
     try { seen = readSelected(); } catch (_) { seen = null; }
@@ -752,8 +769,10 @@ function installToneMac(nam, options = {}) {
       if (changed || state.blockSlot !== seen.slot) {
         state.blockSlot = seen.slot;
         state.blockModel = modelOf(seen.controller);
+        const typed = typedRead(seen.editor, dspOf(seen.controller), seen.block);
         send({type: 'toneTrace', reason: 'navigation-target', stage: changed ? 'bound' : 'slot', version: state.version,
-          dsp: dspOf(seen.controller), slot: seen.slot, model: state.blockModel});
+          dsp: dspOf(seen.controller), slot: seen.slot, model: state.blockModel, typed,
+          typedCheck: toneTypedCheck(typed, seen.slot, state.blockModel)});
       }
     } else if (changed && !seen) {
       send({type: 'toneTrace', reason: 'navigation-target', stage: 'unbound', version: state.version});

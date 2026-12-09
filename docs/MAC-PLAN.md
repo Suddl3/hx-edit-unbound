@@ -1829,6 +1829,192 @@ unplugs, an unconfirmed upload).
   snapshot values grid; DSP meter via `HelixEditBufferContext::getDspLoad`; setlists; keep the window as it is on
   reconnect (Cocoa, replacing `window_keep.js`).
 
+**Phase 3 split** (2026-12-08, from the code before coding; confirmed by the owner as written, 2026-12-08).
+- **The finding that shapes it** (*code*): almost everything phase 3 shows goes through one object. `focus_view.js`
+  (the Workbench, Classic+, Focus Mode and Rig on stage all run it) calls `targetBinding` 54 times through 24 of its
+  methods, and `tone_view.js` uses it for the immediate end of a preview, the picker's captures and the versions' knobs.
+  On Windows that object calls two entries of HX Edit's editor (`HelixEditorLibrarian`, vtable +0x88 read, +0x7c write)
+  and a few more beside them; on the Mac those entries keep their names
+  (`HelixEditorLibrarian::getEditBufferParam` / `setEditBufferParam`, below), with the same arguments, the same value
+  tags and the same write flags. So the binding is a Mac twin with the same API, and the pages' logic can stay as it
+  is. What does not carry over is the window work: Windows draws the panes in separate WebView2 processes over HX
+  Edit's window; the Mac has one docked WKWebView.
+- **Differences** (Windows → Mac today):
+  1. *The typed binding* (`target_binding.js`, 840 lines): 7 RVAs with byte guards, thiscall, 4-byte pointers; throws
+     unless `Process.arch === 'ia32'`. Read `0x504f50` (editor +0x88), write `0x5178c0` (+0x7c, flags: bit 31 one undo
+     step, bit 30 refresh the views), Variant destroy `0x1a1b30`, string Variant `0x1a6ac0`, slider value `0x23cb50`,
+     and the editor's entries +0xa0..+0xe4 (move, add, remove, copy, paste, can-paste, undo-open / close, undo, redo,
+     can-undo/redo). Mac: nothing; 2-3 / 2-4 write a block's slot only through the Model control of the block shown
+     (`nam.setSlot`). *Code:* every one has a named Mac function (3-1's mapping below for the five the reads and
+     `setIndex` need; for the chain edits by name: `moveEditBufferItem`, `addEditBufferItem`, `removeEditBufferItem`,
+     `copyEditBufferItem`, `pasteEditBufferItem`, `canPasteEditBufferItem`, `undoEditBuffer`, `redoEditBuffer`).
+     *Hypothesis:* undo-open / close are `beginCompoundOperation` / `endCompoundOperation`, and can-undo/redo is
+     `getCurrentUndoRedoOperation`; each needs its disassembly before use. Blocks everything below.
+  2. *The Workbench script* (`focus_view.js`, 1,461 lines): logic over the binding, plus a few x86 reads of its own: the
+     `Process.arch` check and byte guard, a widget's origin (`0x3b7e00`), the model selector's notification hook
+     (`0x218a00`), the editor's undo index and size (+0x294 / +0x290), widget geometry (+0x54, +0x14), the chain probe.
+     Mac: nothing. *Code:* the Mac has these by name or Floor-checked layout already (`handleEdLibNotification`, the
+     editor's undo index +0x3fc from 2-1); the undo size is *hypothesis* (+0x3f8, beside the index). Blocks: running the
+     script on the Mac at all means moving those reads behind the native adapter (Approach 1), which changes a file
+     Windows runs.
+  3. *The pane host*: Windows runs `focus_view.cs` (369 lines) as its own WebView2 process placed over HX Edit's
+     window, driven by `focus_view.py` (1,290) and `workbench.py` (570); the layouts (Workbench, Classic+, Rig on stage)
+     cover HX Edit's screen, Focus Mode docks. Mac: `pane_host_macos.m` docks one WKWebView over a PRVW
+     (`hx_pane`, `hx_tone_browser`); `window_host_macos.m` has the window queries. *Code:* `FocusView` starts its pane
+     with a `process_factory` (default `subprocess.Popen` of the C# exe) and talks to it by messages, so a Mac pane can
+     stand in for the process without changing the Python logic (*hypothesis* until the message set is read through).
+     *Experiment (2-1):* a pane must sit above HX Edit's layers (`zPosition`), else HX Edit's panels draw over it.
+  4. *The snapshot values grid* (`focusGridStep`, `focusValues`): `recallSnapshot`, `setValue` (single / begin / move
+     / end / refresh), `peekTree`, `peekGlobal`, the snapshot rename. Mac: nothing. *Code:* the Mac write tests the
+     same two flag bits (below), so the drag-as-one-undo-step scheme should hold; Floor-checked only once a write runs.
+  5. *Chain edits* (add, insert, remove, move, across the paths, the split and the mixer, model change, undo / redo):
+     the editor's entries of difference 1. Depends on 1–3.
+  6. *The DSP meter* (`dsp_meter.js`, 73 lines): hooks `0x4972b0` to learn the device object and calls `0x495f90`
+     (device, dsp) → load / 100; `dsp_meter.py` (shared) words it. Mac: nothing. *Code:*
+     `HelixEditBufferContext::getDspLoad(int)` and `HelixEditorService::getDspLoad(int, float*)` exist by name.
+     *Hypothesis:* they ask the device as `0x495f90` does (each read is a device request; needs its disassembly).
+  7. *Setlists* (`setlists.js`, 239 lines): the Presets list's controller (constructor `0x240210`, its handler
+     `0x244a60`, fields +0x54 / +0x29c / +0x2b0 / +0x40) and the setlist chooser's items. Mac: nothing. *Code:*
+     `HXPresetViewController`'s constructor, `onUIEvent` and `OnWidgetNotify` exist by name; the arm64 fields are to be
+     derived.
+  8. *The window on reconnect* (`window_keep.js`, 138 lines): stops HX Edit's `ShowWindow(SW_SHOWNORMAL)` at one call
+     site so a maximized window stays maximized, and covers HX Edit's screen at start-up while a pane layout loads.
+     Mac: nothing. *Experiment (2-4):* on a replug HX Edit removes its whole editor and rebuilds it in the same window;
+     whether the Mac window moves, un-zooms or leaves full screen was not watched (*hypothesis:* nothing to stop on the
+     Mac; the start-up cover is still needed once a pane layout is saved).
+  9. *The way in*: `nav_banner.js` (Windows' banner that opens TONE3000 and the library) has no Mac counterpart: the Mac
+     opens them from the TONE3000 row and the library tab (2-1, 6-4). `nam_sidebar.js` is host / model work only, no
+     native call (*code*): it may load on the Mac as it is.
+  10. *Left from phase 2* (*code*): the tray and its Stop / Save (`tone_side.html`, `workbench_layout.js`); the Plays on
+      row (`chooseTarget` / `target`, `steerPreview`, `pagePick`, `previewSteps`); End preview, which is the
+      Workbench's (the Mac's docked pane ends a preview by Close); the immediate end of a preview on a block not shown,
+      which needs difference 1 (today the Mac waits for the block: `TONE_AWAY`); the Mac's End keeps the session bound
+      (Windows' `afterRestore` unbinds it and raises the version).
+  11. *Not on the Mac* (Approach 3): `menu_row.js`, `menu_dark.js`, `window_frame.py`'s title-bar work.
+- **Slices** (in order of dependency; each Floor-checkable on its own):
+  - **3-1, the typed binding: reads, and a block's slot** (difference 1, the part phase 2 needs). Mac-only: a new
+    `target_binding_macos.js` with `installTargetBinding`'s API (`peekSlot`, `peekModel`, `peekValue`, `peekGlobal`,
+    `peekTree`, `setIndex`, `capture` / `read` / `restore` / `release`), the launcher loading it, a read-only check in
+    `tone_macos.js`'s trace. Floor: reads against HX Edit's screen, one `setIndex` on a block not shown.
+  - **3-2, a preview ends at once on a block not shown** (difference 10, its last two items). Mac-only
+    (`tone_macos.js`): the give-back, the release by name and Close away write the block's slot through the binding;
+    `TONE_AWAY`'s wait goes (recovery stays, for a quit).
+  - **3-3, the rest of the binding** (differences 1, 4, 5): `setValue` / `setValues`, `recallSnapshot`,
+    `renameSnapshot`, `writeTree`, the chain edits, undo / redo / can-undo. Mac-only; each write is Floor-checked once
+    by a trace-driven test (the owner's agreement per write), as Windows' were.
+  - **3-4, the Workbench script on the Mac** (difference 2). **Shared change:** `focus_view.js`'s native reads move
+    behind the adapter (`native_win.js` keeps today's RVAs and guards; `native_mac.js` gets the Mac's), its own commit
+    saying what it changes for Windows (nothing in behaviour), asked of the owner first; `mac-groundwork` would need
+    rebuilding. Floor: none on its own (the script runs, nothing shown yet); it lands with 3-5.
+  - **3-5, the pane host for the layouts** (difference 3): a full-window child WKWebView over HX Edit's content view
+    (Workbench, Classic+, Rig on stage) and Focus Mode docked, in `pane_host_macos.m`; `FocusView` / `WorkbenchView`
+    driven from the Mac launcher through a Mac pane in place of the C# process. Mac-only if `process_factory` is
+    enough; otherwise a small shared change to `focus_view.py` / `workbench.py`, asked first. Floor: the Workbench shows
+    01B's chain and values, a knob edit, the snapshot grid, a chain edit, Undo.
+  - **3-6, the Workbench's preview controls** (difference 10's first three items): tray Stop / Save, Plays on, End
+    preview, End's unbinding as on Windows. Mac-only (`tone_macos.js`: the steering fields in `toneTarget`).
+  - **3-7, the DSP meter, setlists and the window on reconnect** (differences 6–8): Mac twins
+    (`dsp_meter_macos.js`, `setlists_macos.js`) and, if the replug moves the window, a Cocoa keeper. Mac-only.
+- **Not phase 3:** versions, `switchModel`, `rollBack`, `setModelCapture`'s use by versions (phase 4); Level presets,
+  training, Send to Floor (phase 4); packaging (phase 5). The chain-probe research mode stays Windows-only.
+
+**Slice 3-1, scope (2026-12-08, from the code before coding).** The typed EditBuffer binding on the Mac: reads, and a
+block's slot. Mac-only.
+- *The mapping* (Windows RVA → Mac, each with its evidence; *disassembly* of HX Edit 3.82 arm64 `92d22d28…`):
+  | Windows | Role | Mac | Evidence |
+  |---|---|---|---|
+  | `0x504f50` (editor +0x88) | read a value (dsp, &group, &key, &out) → <0 refused | `HelixEditorLibrarian::getEditBufferParam(int, L6Variant const&, L6Variant const&, L6Variant&)` | vtable `__ZTV20HelixEditorLibrarian` +0x10 +0x118 holds it; +0x30..+0x38 empty `out` to {9, 0}; +0xd0 locks the editor's mutex (+0x248); +0x1f0 `HelixEditBufferContext::getParam(dsp, group, key)` on the context at +0x228; returns 0, −4 when the value is empty (tag 9 / a null string), −8002 with no context (+0x334, +0x448) |
+  | `0x5178c0` (editor +0x7c) | write a value (dsp, &group, &key, &value, flags) | `HelixEditorLibrarian::setEditBufferParam(int, L6Variant const&, L6Variant const&, L6Variant const&, unsigned int)` | vtable +0x108; the flags in w5: `tbnz w5, #30` (+0x38, refresh) and `tbnz w25, #31` (+0x60, the undo step): the same two bits as Windows' `WRITE_FLAGS` |
+  | `0x1a1b30` | destroy a Variant | `L6Variant::~L6Variant()` (`__ZN9L6VariantD1Ev`) | tags 10..14 own an object at +8, deleted through its vtable +8 (the same `sub 10; cmp 4` as Windows' bytes `83c0f683f804`) |
+  | `0x1a6ac0` | a string Variant from C text | inline on the Mac: tag 10 at +0, at +8 a 16-byte `L6String` {`__ZTV8L6String`+0x10, rep null} assigned with `L6String::operator=(char const*)` | `L6HelixPreset::ReadNativePreset…`+0x88..+0xb4 (`mov w8, #0xa; str w8, [sp,#0x50]`, `operator new(0x10)`, `stp vtable, xzr`, `bl operator=`, `str x24, [sp,#0x58]`). The binding keeps the `L6String` in its own memory and ends it with `~L6String`, never `~L6Variant` (the read only takes `const&`; a copy shares the refcounted rep) |
+  | `0x23cb50` (slider +0x1e0) | the slider's value as a Variant | `HXParamView::getParameterValue() const`, **not called**: it returns through x8, which a `NativeFunction` cannot give (as `GetAbsPosNS`, `native_mac.js`). The slot the Model control shows comes from `nam.modelSlot()` (the view's own read since phase 1) as `config.slot` | +0x14..+0x1c empties the result to {9, 0}; with the value type +0x190 = 0 it writes {4, rounded `GetParamVal`} (Windows: "valueType 0 emits signed integers") |
+  | slider +0xf8 / +0x104 | its parameter's name ("Index"); a global (device) setting | `HXParamView` +0x180 (`getDspID`: `add x0, x0, #0x180`), +0x194 (`isDeviceSetting`: `ldrb w0, [x0, #0x194]`) | disassembly |
+  | controller +0x34 / +0x80 / +0x84 | the editor, the block's dsp, its name | `HXModelSelectViewController` +0x60 / +0xf0 / +0xf8 | `tone_macos.js` since 2-1; +0xf0 *memory read* on the Floor (2-1's log) |
+  | Variant tags | 1 u8, 4 s32, 5 u32, 6/7 64-bit, 8 float, 9 empty, 10 string, 11 bool; value at +8, 16 bytes | the same | `L6Variant::operator int()`'s jump table (tags 0..11: +0x38 `ldrb`, +0x78 `ldr w0`, …); `toString`+0x294 / `compare`+0x230 read tag 8 as `ldr s0, [x0, #8]` (a single float) |
+  | editor +0x294 | the undo index | +0x3fc | `tone_macos.js` since 2-1, Floor-checked |
+- `src/target_binding_macos.js` (new): `installTargetBindingMac(options)`, the same API as `installTargetBinding` for
+  `peekSlot`, `peekModel`, `peekValue`, `peekGlobal`, `peekTree`, `setIndex`, `capture`, `read`, `restore`, `release`
+  (the rest of its methods: 3-3). The same checks and sentences as Windows: places, keys, engines and IR models,
+  slots 1–127, the stored value's own tag kept on a write. `editorReady`: the editor's vtable is
+  `__ZTV20HelixEditorLibrarian`+0x10 and its +0x108 / +0x118 hold the write and read above. `capture(controller,
+  model, config)`: the controller's vtable is the model selector's, the slider's is `HXSliderParamView`'s, not a global
+  setting, named "Index" (*hypothesis* for the Mac's Model control: +0x180 is `HXParamView`'s DSP id; 3-2's Floor run reads
+  it), and the edit buffer's Index equal to `config.slot` (the shown control's, from the caller). Writes only
+  on HX Edit's main thread (`pthread_main_np`, in place of Windows' captured thread); reads anywhere (the editor's own
+  mutex). `restore` uses `targetBindingRestoreAllowed` itself: `target_binding.js` is loaded on the Mac for that pure
+  function (declaring it does nothing; its `installTargetBinding` is never called there). Pure, Node-testable parts:
+  `macBindingDecode` (a Variant's tag and value), `macBindingEncode` (the write's tag and value for a stored tag).
+- The launcher: `VIEW_SCRIPTS` gains `target_binding.js` and `target_binding_macos.js` after `native_mac.js`; the
+  install is optional (a throw sends `targetBinding` `unavailable` and the rest runs, as on Windows); `installToneMac`
+  gets it as a third argument.
+- `tone_macos.js` (read-only): when the session binds a block, `navigation-target` adds what the binding reads for it
+  (`typed`: slot, model) and whether that agrees with the Model control and the preset tree. Nothing else uses it yet
+  (3-2).
+- Tests first: `tests/test_mac_target_binding.py`: Node replays of `macBindingDecode` / `macBindingEncode`,
+  `targetBindingRestoreAllowed` as the Mac's `restore` calls it, the guards' refusals (place, key, engine, slot,
+  thread) under stand-ins; every symbol in the fixture list (`test_native_mac.py` reads the new file too); the
+  launcher's order and the optional install; the trace's fields. `test_windows_untouched.py` unchanged.
+- **Floor check** (needs the owner's agreement for the write): start-up on 01B; the NAM block selected →
+  `navigation-target` `typed` {slot 3, `HD2_AmpNAMLite`}, agreeing. With the Dyn block selected (the NAM block not
+  shown), from a second client (calls only, nothing hooked; HX Edit's main thread through the pane host's dispatch):
+  `peekSlot` / `peekModel` of block4 (3, `HD2_AmpNAMLite`), `peekValue` of its `@enabled`, `peekGlobal`'s current
+  snapshot and its name, against HX Edit's screen. With the owner's agreement: `setIndex` block4 → 10 while the Dyn
+  block is shown; select the NAM block: slot 10 on screen; Undo once: back on 3, "Nothing to Undo". `restore` /
+  `capture` are Node-replayed only (they need a preview: 3-2 checks them on the Floor).
+
+**Slice 3-1, 2026-12-09: done, Floor-checked.**
+- `src/target_binding_macos.js` (new): `installTargetBindingMac(options)` with `peekSlot`, `peekModel`, `peekValue`,
+  `peekGlobal`, `peekTree`, `setIndex`, `capture` / `read` / `restore` / `release`; Windows' checks and sentences; the
+  string Variant built inline (an `L6String` in Frida memory, ended with `~L6String`); writes only on HX Edit's main
+  thread (`pthread_main_np`). Pure parts `macBindingDecode` / `macBindingEncode`; exports `MAC_BINDING_SYMBOLS`,
+  `MAC_BINDING_LAYOUT`, `MAC_BINDING_TAGS`, `MAC_WRITE_FLAGS`.
+- `start-hx-edit-nam-macos.py`: `VIEW_SCRIPTS` loads `target_binding.js` (for `targetBindingRestoreAllowed` only) and
+  `target_binding_macos.js` after `native_mac.js`; the install is optional (a throw traces `target-binding`
+  `unavailable`); `installToneMac` gets it as a third argument. `build-macos.py` ships both files.
+- `tone_macos.js` (read-only through the binding): `toneTypedCheck`; `navigation-target` adds `typed` {slot, model,
+  index} and `typedCheck` (`agrees` / `differs` / `unread`).
+- The fixture list gains `~L6Variant`, `setEditBufferParam`, `getEditBufferParam`.
+- Guards: `tests/test_mac_target_binding.py` (8: decode / encode, reads and string ownership, `setIndex`'s tag, flags and
+  refusals, capture / read / restore / release with Windows' sentences, the API, the launcher, the read-only trace,
+  `toneTypedCheck`); `test_native_mac.py`, `test_mac_view_launcher.py`, `test_mac_startup_hold.py`,
+  `test_mac_tone_slot128.py` follow. No file Windows runs changed (`test_windows_untouched.py` passes unchanged).
+- Process note: the code was written before its tests this slice (the brief asked tests first); the tests were then
+  written against the scope above, not the code's output.
+
+**Floor test, slice 3-1, 2026-12-09** (Helix Floor on the owner's **third-party NAM Lite build from 3.80.0**, not stock
+3.80; macOS 27.0.1; HX Edit 3.82 arm64; this slice's build with a temporary `editorAt` field in the trace, launched with
+`launch-traced.sh` (`s31-1.log`, abandoned, then `s31-2.log`); Claude drove the UI with full-screen computer use; a
+**second Frida client with calls only** (nothing hooked; each call run on HX Edit's main thread through
+`hx_nam_dispatch`), loading `native_mac.js`, `target_binding.js`, `target_binding_macos.js` and a probe tail. The owner
+agreed to the reads and one write: `setIndex` block4 3 → 10, then Undo, nothing saved).
+
+| Test | Steps | Result |
+|---|---|---|
+| Start-up (1) | Launch traced (01B) | **Abandoned**: hold released after 683 ms, then the Floor left and rejoined USB five times in 6 s (launcher's IOKit watch, `connection-change` generations 1–7) and dropped off; HX Edit "Connection Interrupted", its Reconnect did nothing. No binding call had run. The owner replugged the cable (cause: a hardware fault, fixed by the owner after the run) |
+| Start-up (2) | Quit, relaunch traced | **Pass**: hold released after 767 ms; three more drops in the first 10 s, then steady (`iokit` 1); 01B loaded, `target-binding` not `unavailable` |
+| Typed read in the trace | 01B's NAM block selected, TONE3000 pane opened | **Pass**: `navigation-target` bound, dsp 0, slot 3, `HD2_AmpNAMLite`, `typed` {slot 3, `HD2_AmpNAMLite`, index 3}, `typedCheck` `agrees` |
+| Reads, block not shown | Pane closed, Dyn block (Deluxe Comp) shown; second client `peekSlot` / `peekModel` / `peekValue(@enabled)` / `peekGlobal` / `peekModel` of every block | **Pass**: block4 slot 3, `HD2_AmpNAMLite`, enabled true; snapshot 0, names "SNAPSHOT 1"–"SNAPSHOT 4" (the screen: SNAPSHOT 1); dsp 0 blocks 0–6 Deluxe Comp, Minotaur, Teemah, Volume, NAM Lite, Vintage Digital, Dyn Plate: the chain on screen in order; undo index 0 |
+| Write, block not shown | `setIndex(editor, 0, block4, 10)` with Dyn shown | **Pass**: returned true; read back slot 10, undo index 1; Edit menu "Undo Set Parameter"; NAM block selected: Model "10: FNDR BFSR VB Edge WRM2 CAB FREE" (the 5f-2 capture) |
+| Undo | Edit → Undo Set Parameter | **Pass**: Model "3: TF JTM50 3…" on screen, read back slot 3, undo index 0; Edit menu "Nothing to Undo" / "Redo Set Parameter" |
+| End | Quit HX Edit | Closed, no save prompt; no traceback, access violation, crash or `toneError` in either log; nothing saved on the Floor |
+
+- **Experiment:** a typed write from outside the Model control (flags 0x80000000, the undo bit only) makes one undo step
+  that HX Edit names "Set Parameter", and the Model control redraws when the block is selected: the Mac write path is
+  the one Windows' `setIndex` uses.
+- **Experiment:** the stored Index's tag is kept on the write (read back with the same decode, `index` 10 then 3).
+- **Memory read:** the edit buffer holds the block's slot as its Index (3 / 10) and the preset's model names
+  (`HD2_AmpNAMLite`, `HD2_CompressorDeluxeComp`, …) as string Variants; `peekModel`'s decode of tag 10 reads them.
+- **Experiment:** reads from a second client (calls of `getEditBufferParam`, the editor's own mutex) and one write on the
+  main thread did not disturb the view's hooks (the session's trace went on; the caption trace followed both changes).
+- **Hypothesis, not checked:** the Model slider's DSP id at `HXParamView` +0x180 reads "Index" (`capture` is
+  Node-replayed only; 3-2 reads it with a preview).
+- **Experiment:** the Floor's USB drops at launch came before any binding call; the binding ran only after the
+  connection settled. Cause: a hardware fault on the USB connection, found and fixed by the owner after this run (not
+  this slice). No retest needed: every check ran on a steady connection.
+- HX Edit kept the preset name in italics (edited) after the Undo; the quit asked nothing and saved nothing.
+- Left on the Floor: as before (the 5f-2 capture in slot 10; 11 and 128 empty). 01A and 01B unchanged. Floor memory:
+  `preview` null.
+
 ### 4. Audio, training and the Floor tools (3–5 days, 1–2 sessions)
 - Level presets: `sounddevice` on CoreAudio with the Helix's USB channels; MIDI Program Change on CoreMIDI.
 - Lighter versions: the training tools on Apple Silicon (PyTorch, CPU or MPS), Hear on the Mac's output.

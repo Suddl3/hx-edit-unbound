@@ -16,6 +16,7 @@ import tempfile
 from threading import Event, Thread
 from time import monotonic, sleep
 
+from dsp_costs import NAM_ENGINES
 import launch_core
 from prepare_editor_macos import EDITOR_BINARY, prepare_editor, run
 import user_data
@@ -27,7 +28,10 @@ TITLE = 'HX Edit Unbound'
 APP_SUPPORT = user_data.folder()          # ~/Library/Application Support/HX Edit Unbound (user_data.py)
 # The library view (nam_view.js) and the import gate (nam_import.js) are shared with Windows; native_mac.js is this
 # build's adapter for both (docs/MAC-PLAN.md, slice 5e). tone_macos.js reaches the view through toneNamFromView.
-VIEW_SCRIPTS = ('native_mac.js', 'nam_view.js', 'nam_import.js', 'tone_macos.js')
+# (target_binding.js for its pure restore check only; its installTargetBinding is Windows' and never runs here: the
+# Mac's binding is target_binding_macos.js. Slice 3-1)
+VIEW_SCRIPTS = ('native_mac.js', 'target_binding.js', 'target_binding_macos.js', 'nam_view.js', 'nam_import.js',
+                'tone_macos.js')
 IMPORT_INSTALL = 'installNamImport(createNamImportApiMac());'
 # The slot check (the .pyw's navigation scripts): read before the view, connected after it with the Mac observer api and
 # waker (slice 5e-2). Its host (floor_host_macos.py, slice 6-1) answers hostDeviceChange from IOKit's connection watch,
@@ -56,11 +60,12 @@ RELEASE_HOLD = (
 
 
 def compose_script(scripts, profiles, sidebar, ir_parameters, options, slot_check=None, tone_options=None):
-    """The script injected into HX Edit, in the .pyw's order: adapter, view, import gate and its api, TONE3000.
+    """The script injected into HX Edit, in the .pyw's order: adapter, the typed binding, view, import gate and its api,
+    TONE3000.
 
     slot_check: None, or (the SLOT_CHECK_SCRIPTS' texts, the observer's config) to connect the slot check.
     tone_options: what installToneMac reads (slice 2-2: ownPreviews, from Floor memory)."""
-    symbols, view, imports, tone = scripts
+    symbols, shared_binding, binding, view, imports, tone = scripts
     before, after = '', ''
     if slot_check is not None:
         texts, config = slot_check
@@ -71,13 +76,17 @@ def compose_script(scripts, profiles, sidebar, ir_parameters, options, slot_chec
     # one has thrown (the launcher then reports the error and closes HX Edit). The script's files only declare.
     return ("new NativeFunction(Module.getGlobalExportByName('unsetenv'), 'int', ['pointer'])"
             "(Memory.allocUtf8String('DYLD_INSERT_LIBRARIES'));\n"
-            f"{RELEASE_HOLD}{before}{symbols}\n{view}\n{imports}\n{tone}\n"
-            "let namView;\n"
+            f"{RELEASE_HOLD}{before}{symbols}\n{shared_binding}\n{binding}\n{view}\n{imports}\n{tone}\n"
+            "let namView, targetBinding = null;\n"
             "try {\n"
             f"{IMPORT_INSTALL}\n"
             f"namView = installNamView({json.dumps(profiles)}, {int(sidebar)}, {json.dumps(ir_parameters)}, "
             f"{json.dumps(options)}, createNamViewNativeMac());\n"
-            f"installToneMac(toneNamFromView(namView), {json.dumps(tone_options or {})});\n"
+            # The typed binding is optional, as on Windows: a throw leaves it out and the rest runs (slice 3-1).
+            "try { targetBinding = installTargetBindingMac("
+            f"{json.dumps({'supportedEngines': list(NAM_ENGINES)})}); }} catch (error) {{ "
+            "send({type: 'toneTrace', reason: 'target-binding', stage: 'unavailable', error: String(error.message)}); }\n"
+            f"installToneMac(toneNamFromView(namView), {json.dumps(tone_options or {})}, targetBinding);\n"
             f"{after}"
             "} finally {\n"
             "releaseStartupHold();\n"
