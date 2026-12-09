@@ -832,6 +832,34 @@ result.other = attempt(() => b.removeBlock(otherEditor, 0, 'block3'));
             self.assertIn(name, MAC)
         self.assertIn("'_Znwm'", MAC)                                    # (the add's item: HX Edit's own operator new)
 
+    def test_an_amp_with_its_cab_as_hx_edits_picker_asks(self):
+        # Slice 3-3c (upstream #60): withCab adds 0x200 to the model write's and the add's flags, as
+        # HXModelSelectViewController::handleUIModelChange does for an Amp+Cab side with the current cabs
+        # (docs/MAC-PLAN.md, 3-3c's scope); refused for the split, nothing written.
+        out = self.run_js(self.SETUP + """
+result.model = attempt(() => b.setModel(editor, 1, 'block0', 'HD2_AmpBritPlexiBrt', true));
+result.modelPlain = attempt(() => b.setModel(editor, 1, 'block0', 'HD2_AmpBritPlexiBrt', false));
+result.split = attempt(() => b.setModel(editor, 0, 'split', 'HD2_AppDSPFlowSplitAB', true));
+result.add = attempt(() => b.addModel(editor, 1, 0, 0, 'HD2_AmpBritPlexiBrt', true));
+result.addPlain = attempt(() => b.addModel(editor, 1, 0, 1, 'HD2_AmpBritPlexiBrt'));
+""")
+        r, w, chain = out['result'], out['writes'], out['chainLog']
+        self.assertEqual((r['model'], r['modelPlain'], r['add'], r['addPlain']), ({'value': True},) * 4)
+        self.assertEqual([(x['dsp'], x['group'], x['key'], x['value'], x['flags']) for x in w],
+                         [(1, 'block0', '@model', 'HD2_AmpBritPlexiBrt', 0x80000200),
+                          (1, 'block0', '@model', 'HD2_AmpBritPlexiBrt', 0x80000000)])
+        self.assertEqual(r['split'], {'error': 'NAM target binding: unsupported block or model'})
+        self.assertEqual([(c['op'], c['dsp'], c['item'], c['cell'], c['flags']) for c in chain],
+                         [('add', 1, 'HD2_AmpBritPlexiBrt', 0, 0x80000200), ('add', 1, 'HD2_AmpBritPlexiBrt', 1, 0x80000000)])
+        self.check_strings(out['counts'])
+        self.assertIn('const AMP_CAB_FLAG = 0x200;', WIN)
+
+    def test_the_model_methods_take_windows_arguments(self):
+        for name in ('setModel', 'addModel'):
+            win = re.search(r'function %s\(([^)]*)\)' % name, WIN).group(1)
+            mac = re.search(r'function %s\(([^)]*)\)' % name, MAC).group(1)
+            self.assertEqual(mac, win)
+
 
 if __name__ == '__main__':
     unittest.main()

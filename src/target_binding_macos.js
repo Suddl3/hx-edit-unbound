@@ -55,7 +55,7 @@ const MAC_BINDING_TAGS = Object.freeze({small: 1, int: 4, uint: 5, int64: 6, uin
 // (setEditBufferParam's flags, as Windows' WRITE_FLAGS: bit 31 an undo step, bit 30 a refresh, the low nibble a drag's
 // begin 1 / end 2 / move 3)
 const MAC_WRITE_FLAGS = Object.freeze({single: 0x80000000, begin: 0x80000001, move: 0x80000003, end: 0x80000002,
-  refresh: 0x40000000});
+  refresh: 0x40000000, ampCab: 0x200});
 
 // The kind a tree value is written in (target_binding.js writeTree): an 'enum' always as HX Edit writes it (tag 1);
 // otherwise the kind already stored there (4, 5, 8, 10, 11), or the kind's own.
@@ -525,14 +525,20 @@ function installTargetBindingMac(options = {}, symbols = macSymbols) {
   }
   const symbolPattern = /^[A-Za-z0-9_]{3,64}$/;
   const SPLIT_MODELS = ['HD2_AppDSPFlowSplitY', 'HD2_AppDSPFlowSplitAB', 'HD2_AppDSPFlowSplitXOver', 'HD2_AppDSPFlowSplitDyn'];
-  function setModel(editor, dsp, blockName, symbol) {
+  // An Amp+Cab row is the amp's own symbol with one more flag, as HX Edit's picker sends it
+  // (HXModelSelectViewController::handleUIModelChange: 0x200 for a side with the current cabs, 0x100 the legacy ones, on
+  // the same two writes; loadModel / addBlock read flags & 0xf00; docs/MAC-PLAN.md 3-3c). withCab asks for the current
+  // cabs, as Windows' does.
+  const modelFlags = withCab => (MAC_WRITE_FLAGS.single | (withCab ? MAC_WRITE_FLAGS.ampCab : 0)) >>> 0;
+  function setModel(editor, dsp, blockName, symbol, withCab = false) {
     // What HX Edit's block picker does for a model row: "@model" written, one undo step; HX Edit fills the defaults.
     const split = blockName === 'split' && SPLIT_MODELS.includes(symbol);
-    if (!editorReady(editor) || ![0, 1].includes(dsp) || !(split || /^block\d{1,2}$/.test(blockName)) || !symbolPattern.test(symbol)) {
+    if (!editorReady(editor) || ![0, 1].includes(dsp) || !(split || /^block\d{1,2}$/.test(blockName)) || !symbolPattern.test(symbol) ||
+        (withCab && split)) {
       fail('unsupported block or model');
     }
     onMain();
-    const result = writeOne(editor, dsp, blockName, '@model', T.string, symbol, MAC_WRITE_FLAGS.single);
+    const result = writeOne(editor, dsp, blockName, '@model', T.string, symbol, modelFlags(withCab));
     if (result < 0) fail(`model change was rejected (${result})`);
     return true;
   }
@@ -554,12 +560,12 @@ function installTargetBindingMac(options = {}, symbols = macSymbols) {
     if (result < 0) fail(`model change was rejected (${result})`);
     return true;
   }
-  function addModel(editor, dsp, row, col, symbol) {
-    // A block on an empty cell, as the block picker adds one: one undo step.
+  function addModel(editor, dsp, row, col, symbol, withCab = false) {
+    // A block on an empty cell, as the block picker adds one: one undo step (an amp with its cab: withCab, as setModel).
     if (!editorReady(editor) || ![0, 1].includes(dsp) || ![0, 1].includes(row) || !Number.isInteger(col) ||
         col < 0 || col > 15 || !symbolPattern.test(symbol)) fail('unsupported cell or model');
     onMain();
-    const result = addItem(editor, dsp, symbol, cellOf(row, col), MAC_WRITE_FLAGS.single);
+    const result = addItem(editor, dsp, symbol, cellOf(row, col), modelFlags(withCab));
     if (result < 0) fail(`adding the block was rejected (${result})`);
     return true;
   }

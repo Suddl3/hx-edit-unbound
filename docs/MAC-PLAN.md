@@ -2304,6 +2304,72 @@ second Frida client with calls only, on the main thread; full-screen computer us
 - Left on the Floor: as before (the 5f-2 capture in slot 10; 11 and 128 empty). 01A and 01B unchanged (every edit
   undone; nothing saved). No preview was made (Floor memory not read this run).
 
+**Slice 3-3c, scope (2026-12-09, from the disassembly and the code before coding).** Amp+Cab on the Mac binding.
+Mac-only (`target_binding_macos.js`, its tests). Upstream #60 (v0.8.2, merged at 842d44a) gave Windows' `setModel` /
+`addModel` a fifth argument `withCab`: flag 0x200 OR'd into 0x80000000, refused for the split (`AMP_CAB_FLAG`). The
+Mac twins took four arguments, so an Amp+Cab pick from the Workbench would add or change to the amp alone.
+- *Disassembly* (HX Edit 3.82 arm64 `92d22d28…`):
+  - HX Edit's own picker, `HXModelSelectViewController::handleUIModelChange` (+0x5fc..+0x624): for a model of the
+    Amp+Cab category (`CategoryObj::getID` 0xa) the kind is `SubcategoryObj::isIRAmpCab` ? 0x200 : 0x100 (the current /
+    the legacy cabs; a dual-cab model the same test; another category's subcategory 5: 0x300), else 0; then `orr w5, w23, #0x80000000` →
+    the editor's vtable +0x108 (`setEditBufferParam`, +0x788) and `orr w4, w23, #0x80000000` → +0x158
+    (`addEditBufferItem`, +0x89c). The same two writes and flags as Windows' comment (sides 11 / 12, 0x200 the current
+    cabs).
+  - `setEditBufferParam` passes its flags whole (`mov x4, x25`, +0x87c) to `HelixEditBufferContext::loadModel(int,
+    L6String const&, L6Variant const&, unsigned, bool)`, which reads `flags & 0xf00` (+0x1ca0: `and w8, w28, #0xf00;
+    cmp #0x200 / #0x100`). `addEditBufferItem` passes them (`mov x6, x20`, +0x5c8) to `HelixEditBufferContext::addBlock(…,
+    unsigned, bool)`, the same `and w8, w27, #0xf00; cmp #0x300 / #0x200 / #0x100` (+0x4c4). Both replace the caller's
+    kind only for an item that carries its own (`slot1model` / `stereo`, a pasted block): a plain symbol keeps it.
+  - The undo record keeps the low 30 bits of the flags (`bfxil w9, w25, #0, #30`), so a Redo adds the cab again
+    (*hypothesis* from the code; not Floor-checked).
+- *The Mac, this slice:* `setModel(editor, dsp, blockName, symbol, withCab = false)` and `addModel(editor, dsp, row, col,
+  symbol, withCab = false)` as Windows': flags `(0x80000000 | (withCab ? 0x200 : 0)) >>> 0`, `withCab` with the split
+  refused ("unsupported block or model"). `MAC_WRITE_FLAGS` gains `ampCab` 0x200. Nothing else changes (`addCapture`,
+  `insertBlock`, `setModelCapture` take no cab on Windows either).
+- Tests first (`TheChainEdits`): `setModel` / `addModel` with `withCab` send 0x80000200, without it 0x80000000; the
+  split with `withCab` refused, nothing written; the Mac's parameter lists equal Windows' (`length` and names).
+- **Floor check** (the owner's agreement; 01B, DSP 1 only, since DSP 0 refuses model changes and adds with −8611;
+  nothing saved; each undone): from a second client (calls only, main thread), the Edit menu read each time: `addModel`
+  of an amp with `withCab` on DSP 1 lane A place 0 → amp and cab on screen, one Undo step; Undo → DSP 1 empty. Then
+  `addModel` of a plain block there, `setModel` of it to the amp with `withCab` → amp and cab, one step; two Undos →
+  empty.
+
+**Slice 3-3c, 2026-12-09: done, Floor-checked.**
+- `target_binding_macos.js`: `setModel(…, withCab = false)` and `addModel(…, withCab = false)` with Windows' parameter
+  lists; flags `0x80000000 | 0x200` for an amp with its cab; `withCab` with the split refused. `MAC_WRITE_FLAGS.ampCab`.
+- Guards: `TheChainEdits` gains `test_an_amp_with_its_cab_as_hx_edits_picker_asks` and
+  `test_the_model_methods_take_windows_arguments` (written first, seen failing: 0x80000000 sent, four parameters). No
+  file Windows runs changed (`test_windows_untouched.py` passes unchanged). Suite 1,577 passed, 53 skipped, 1 failed
+  (the known `test_workbench_floor_send`, no Tk).
+
+**Floor test, slice 3-3c, 2026-12-09** (Helix Floor on the owner's **third-party NAM Lite build from 3.80.0**, not
+stock 3.80; macOS 27.0.1; HX Edit 3.82 arm64; this slice's build with the temporary `editorAt` field, launched with
+`launch-traced.sh` (`s33c-1.log`, abandoned; `s33c-2.log`, abandoned; `s33c-3.log`); a **second Frida client with calls
+only** (nothing hooked; each call on HX Edit's main thread through `hx_nam_dispatch`); Claude drove the UI with
+full-screen computer use. The owner agreed to the edits on 01B's DSP 1; each undone; nothing saved).
+
+| Test | Steps | Result |
+|---|---|---|
+| Start-up (1) | Launch traced (01B); NAM block → TONE3000 once; pane closed | **Abandoned before any write**: `typedCheck` `agrees` at 20:08; the session then sat idle ~40 min; at 20:51 HX Edit showed "Connection Interrupted" (Reconnect) with the Floor still on USB (`ioreg`), no USB change in the launcher's watch, no `connection-change`. Reads still worked (01B as expected, undo index 0). Quit (no prompt) |
+| Start-up (2) | Relaunch traced | **Abandoned**: hold released after 805 ms, but HX Edit "No device connected" for 25 s with HELIX on USB. Quit; the owner replugged the Floor's USB |
+| Start-up (3) | Relaunch traced | **Pass**: hold released after 842 ms, `connection-change` generation 0, slot check complete (12); `navigation-target` bound, slot 3, `typedCheck` `agrees` |
+| `addModel` with its cab | DSP 1, lane A place 0, `HD2_AmpBritPlexiBrt`, `withCab` | **Pass**: one step (undo index 0 → 1); the block's `@type` 3; on screen one Amp+Cab block "Brit Plexi Brt" with cab "4x12 Greenback 25" (Guitar); menu "Undo Add Item" |
+| Undo | `undo` | **Pass**: DSP 1 empty, an empty place on screen; "Nothing to Undo" / "Redo Add Item" |
+| `setModel` with its cab | `addModel` Deluxe Comp there (index 1), then `setModel` block0 → `HD2_AmpBritPlexiBrt`, `withCab` | **Pass**: one step (index 1 → 2); `@type` 3; on screen Amp+Cab "Brit Plexi Brt" / "4x12 Greenback 25"; menu "Undo Change Model" |
+| Undo × 2 | `undo`, `undo` | **Pass**: Deluxe Comp, then DSP 1 empty; "Nothing to Undo"; the NAM block still "3: TF JTM50 3…" |
+| End | Quit HX Edit | Closed, no prompt; no traceback, access violation, crash or `toneError` in the log |
+
+- **Experiment:** flag 0x200 on the model write and on the add gives HX Edit's Amp+Cab block (one block, `@type` 3)
+  with the current Guitar cab, as its picker's Amp+Cab row does (the scope's *disassembly*, now seen). The cab came
+  from HX Edit's defaults for that amp.
+- **Experiment:** each is one undo step with HX Edit's own names ("Add Item", "Change Model").
+- **Hypothesis, not checked:** a Redo of such a step adds the cab again (the record keeps the flags' low 30 bits).
+- **Experiment:** the lost connection in the first launch came while HX Edit sat idle with nothing written and no USB
+  change seen by macOS; a fresh launch could not find the Floor until the owner replugged it. Not this slice's code
+  (no write had run); cause not known (3-1 saw a USB fault the owner fixed; this one cleared with a replug).
+- Left on the Floor: as before (the 5f-2 capture in slot 10; 11 and 128 empty). 01A and 01B unchanged (every edit
+  undone; nothing saved). No preview was made.
+
 ### 4. Audio, training and the Floor tools (3–5 days, 1–2 sessions)
 - Level presets: `sounddevice` on CoreAudio with the Helix's USB channels; MIDI Program Change on CoreMIDI.
 - Lighter versions: the training tools on Apple Silicon (PyTorch, CPU or MPS), Hear on the Mac's output.
