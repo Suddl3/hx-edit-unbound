@@ -436,6 +436,10 @@ class PacksStateTests(unittest.TestCase):
         self.assertEqual(floor_send.load_seen(self.folder)['manifest'], changed)
         self.assertEqual((state['headline']['key'], state['headline']['slots']), ('pictures-behind', ['30']))
         self.assertEqual(self.mine(state)['needs_send'], ['30'])
+        # (session A, 2026-12-07: the rest of the look is on the Floor, so nothing waits for the close. The chip said
+        # "Look changed · goes to the Floor when you close", and the launcher's close ran the same look again over USB)
+        self.assertFalse(state['pending'])
+        self.assertEqual(state['chip']['key'], 'behind')
 
     def test_an_unsent_picture_of_ones_own_does_not_make_the_set_read_as_incomplete(self):
         """Capture-set review E3: the usual missing picture is one's own upload. The Floor's manifest names the whole set
@@ -686,13 +690,27 @@ class SeenTests(unittest.TestCase):
             self.assertIs(floor_send.load_seen(folder)['firmware']['artPacks'], False)
 
     def test_reading_needs_no_developer_file(self):
-        missing = [floor_send.LIVE_MISSING, 'Line 6 HX Edit 3.82']
-        with mock.patch.object(floor_send, 'readiness', return_value=(False, missing)):
-            self.assertTrue(floor_send.can_read({}))
+        """A reading needs the Floor tools and the USB packages only; tools too old to find the firmware's addresses
+        (a send then says "run setup.ps1 again") still read."""
+        with tempfile.TemporaryDirectory() as folder:
+            tools = Path(folder) / 'hx-unbound-floor'
+            (tools / 'helix-floor' / 'floor' / 'auto').mkdir(parents=True)
+            (tools / 'helix-floor' / 'floor' / 'auto' / 'floor_look.py').write_text('')
+            (tools / 'helix-floor' / 'floor' / 'store_input.py').write_text(
+                f'FORMAT = 1\nCONTRACT = {floor_send.TOOLS_CONTRACT}\n    out["nam_set"] = None\n', encoding='utf-8')
+            settings = {'floorTools': str(tools)}
+            with mock.patch.object(floor_send, 'hx_edit_res', return_value=Path(folder)), \
+                    mock.patch.object(floor_send, 'live_json', return_value=None), \
+                    mock.patch.dict(sys.modules, {'usb': mock.MagicMock(), 'libusb_package': mock.MagicMock()}):
+                self.assertTrue(floor_send.can_read(settings))
+                ready, missing = floor_send.readiness(settings)
+                self.assertTrue(any('run setup.ps1 again' in m for m in missing), missing)
+                (tools / 'helix-floor' / 'floor' / 'auto' / 'floor_addresses.py').write_text('')
+                self.assertTrue(floor_send.can_read(settings))
+                ready, missing = floor_send.readiness(settings)
+                self.assertFalse(any('Floor tools' in m or '.live.json' in m for m in missing), missing)
         with mock.patch.object(floor_send, 'readiness', return_value=(False, ['the USB packages (pyusb, libusb-package: run setup.ps1 again)'])):
             self.assertFalse(floor_send.can_read({}))
-        window = (ROOT / 'floor_send_window.pyw').read_text(encoding='utf-8')
-        self.assertIn('if not self.check and not floor_send.live_json(settings):', window)
 
     def test_read_floor_keeps_the_last_reading_when_it_cannot_read_or_is_slow(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -798,7 +816,7 @@ class SeenTests(unittest.TestCase):
         self.assertIn('if closing and floor_send.HANDED_OVER:\n            return', apply)
         window = (ROOT / 'floor_send_window.pyw').read_text(encoding='utf-8')
         for piece in ("'--check'", 'floor_send.status_command(', 'floor_send.keep_reading(', 'floor_send.note_send(',
-                      'floor_send.missing_slots(last)', 'floor_send.note_missing(store', "kind == 'missing'", 'Needs Update your Floor'):
+                      'floor_send.missing_slots(last)', 'floor_send.note_missing(store', "kind == 'missing'", 'missing_words('):
             self.assertIn(piece, window)
 
 
@@ -1495,18 +1513,41 @@ const chip = P.FloorChip((d, more) => asked.push(more ? [d, more] : [d]), {openP
         found = self.draw(dict(state, restart=False))
         self.assertNotIn('Restart your Floor', found['text'] + found['chip'])
 
-    def test_the_live_json_in_plain_words(self):
+    def test_the_missing_pictures_dialog_says_what_happened_and_the_one_thing_to_do(self):
+        from importlib.machinery import SourceFileLoader
+        window = SourceFileLoader('floor_send_window_words', str(ROOT / 'floor_send_window.pyw')).load_module()
+        self.assertEqual(window.missing_words(['9'], True), (
+            'Look applied, except one capture picture',
+            "Your Floor doesn't have the new picture for slot 9 yet, so it keeps the one it had.",
+            'Everything else in the look is on your Floor now. To add the missing pictures, use Update your Floor in Art packs.'))
+        self.assertEqual(window.missing_words(['9', '19', '30'], True)[:2], (
+            'Look applied, except 3 capture pictures',
+            "Your Floor doesn't have the new pictures for slots 9, 19 and 30 yet, so they keep the ones they had."))
+        self.assertEqual(window.missing_words(['9', '19'], False), (
+            'Look not applied', "Your Floor doesn't have the pictures for slots 9 and 19 yet.",
+            'Nothing on your Floor changed. Use Update your Floor in Art packs, then apply the look again.'))
+        self.assertEqual(window.missing_words([], False)[1], "Your Floor doesn't have every picture this look uses yet.")
+        for slots in ([], ['9'], ['9', '19']):
+            for rest in (True, False):
+                words = ' '.join(window.missing_words(slots, rest))
+                self.assertNotIn('Needs', words)
+                self.assertEqual(words.count('Update your Floor'), 1, words)
+
+    def test_no_one_is_asked_for_a_live_json(self):
+        """Nick, 2026-12-07, at the file picker: "Why would we expect the user to do this?" The Floor tools find the
+        firmware's addresses on the Floor (hx-unbound-floor auto/floor_addresses.py), so neither the sheet nor the send
+        window mentions the file, and a send is never held back for it."""
         state = self.state('in-step', {'key': 'in-step', 'tone': 'ok'},
-                           connection={'tools': True, 'live': False, 'hx_edit': True, 'usb': True, 'can_read': True, 'last': None})
+                           connection={'tools': True, 'hx_edit': True, 'usb': True, 'can_read': True, 'last': None})
         text = self.draw(state, "find(packs.el, 'Floor connection…').onclick();")['text']
-        self.assertIn('Firmware’s .live.json Not found. It’s the small “.live.json” file the firmware builder gave you with '
-                      'your firmware (its “Developer file (.live.json)”).', text)
-        self.assertEqual(text.count('Developer file'), 1)
-        self.assertNotIn('developer file', text)
-        self.assertIn('the small ".live.json" file the firmware builder gave you with your firmware', floor_send.LIVE_MISSING)
+        self.assertNotIn('.live.json', text)
+        self.assertNotIn('Developer file', text)
+        self.assertFalse(hasattr(floor_send, 'LIVE_MISSING'))
         window = (ROOT / 'floor_send_window.pyw').read_text(encoding='utf-8')
-        self.assertIn("text='Choose the .live.json file that came with your firmware'", window)
-        self.assertNotIn("developer file')", window)
+        for gone in ('.live.json', 'filedialog', 'need-live', 'floorLiveJson'):
+            self.assertNotIn(gone, window)
+        packs = (ROOT / 'floor_packs.js').read_text(encoding='utf-8')
+        self.assertNotIn('.live.json', packs)
 
     def test_update_your_floor_is_asked_first_on_the_page(self):
         state = self.state('gear-behind', self.BEHIND, headline={'now': 'named', 'floor': '3d'})
@@ -1572,7 +1613,7 @@ const chip = P.FloorChip((d, more) => asked.push(more ? [d, more] : [d]), {openP
         text = words({'artPacks': None, 'names': None, 'version': None}, via=None)
         self.assertIn('Floor firmware Can’t tell: the Floor tools here are older than Art packs.', text)
         self.assertNotIn('Not checked', text)
-        self.assertIn('Only sending needs it, not reading;', words(None, live=False))
+        self.assertNotIn('.live.json', words(None, live=False))
 
     def test_a_floor_whose_store_could_not_be_read(self):
         state = self.state('unknown', dict(self.BEHIND, why='unknown'), floor={'source': 'unknown', 'store': None, 'read_at': time.time(), 'fresh': True})
