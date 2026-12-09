@@ -163,7 +163,7 @@ class ChainTests(unittest.TestCase):
         # (HX Edit's answer and an undo made on this preset, both: test_undo_after_load)
         self.assertIn("$('redo').disabled = !can.redo;", page)
         script = (ROOT / 'focus_view.js').read_text(encoding='utf-8')
-        self.assertIn('state.undoAt = editor.add(0x294).readS32();', script)
+        self.assertIn('state.undoAt = native.undoIndex(editor);', script)          # (editor +0x294 on Windows: native_win.js)
 
     def pending(self, chain, change):
         return run_js(['workbench_layout.js'], f'workbenchPending({json.dumps(chain)}, {json.dumps(change)}, "HD2_AmpNAMLite")')

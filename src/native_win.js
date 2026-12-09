@@ -901,6 +901,144 @@ function createNamImportApiWin() {
   };
 }
 
+// --- Focus Mode and the Workbench (focus_view.js): what its script reads of HX Edit for Windows, by role. Moved from
+// focus_view.js unchanged (docs/MAC-PLAN.md, phase 3 slice 3-4: the same addresses, guard, offsets, hook and order);
+// native_mac.js createFocusViewNativeMac gives the Mac's. focus_view.js names no address or offset.
+// (The notification handler 0x218a00 is hooked by nam_view and tone_view before this script installs, so its
+// first bytes are already Frida's jump: it is guarded there, and by the launcher's check of the whole exe.)
+// (a function, as everything in this file: a replay may load it more than once)
+function focusViewGuardsWin() {
+  return Object.freeze({
+    '3b7e00': '558bec83ec08568b7508578bf9c70600',   // a widget's origin in the window (as nav_banner uses it)
+  });
+}
+
+// Research only (options.chainProbe, a copy with res/chain-probe.flag): the edit buffer's chain entries HX Edit itself
+// calls go to the trace with their arguments and outcome, so a change made on HX Edit's own screen (its menu's
+// "Restore Split", say) can be done the same way here. Reads only; changes nothing; a few hundred lines at most.
+function focusChainProbe(base) {
+  let budget = 900;
+  // A Variant as the edit buffer passes them (target_binding decode): type at +0, the value at +8; a string is a
+  // String object there (its representation at +4: length at +4, characters at +16). Else a bare String object.
+  const chars = object => {
+    const rep = object.add(4).readPointer(); if (rep.isNull()) return null;
+    const length = rep.add(4).readU32(); if (length < 1 || length > 128) return null;
+    const s = rep.add(16).readPointer().readUtf8String(length); return /^[\x20-\x7e]{1,128}$/.test(s) ? s : null;
+  };
+  const text = p => {
+    try {
+      const type = p.readU32();
+      if (type === 10) return chars(p.add(8).readPointer());
+      if (type === 4) return p.add(8).readS32();
+      if (type === 5) return p.add(8).readU32();
+      if (type === 8) return Math.round(p.add(8).readFloat() * 1e4) / 1e4;
+      if (type === 11) return p.add(8).readU8() !== 0;
+      return chars(p);
+    } catch (_) { return null; }
+  };
+  const cell = p => { try { return {type: p.readU32(), value: p.add(8).readU32()}; } catch (_) { return null; } };
+  const entries = {
+    remove: [0x514bc0, a => ({dsp: a[0].toInt32(), item: text(a[1]), flags: a[2].toUInt32()})],
+    add: [0x4ff300, a => ({dsp: a[0].toInt32(), item: text(a[1]), at: cell(a[2]), flags: a[3].toUInt32()})],
+    move: [0x5123c0, a => ({dsp: a[0].toInt32(), item: text(a[1]), at: cell(a[2]), flags: a[3].toUInt32()})],
+    paste: [0x513620, a => ({store: a[0].toInt32(), dsp: a[1].toInt32(), at: cell(a[2]), flags: a[3].toUInt32()})],
+    write: [0x5178c0, a => ({dsp: a[0].toInt32(), group: text(a[1]), key: text(a[2]), value: text(a[3]) ?? cell(a[3]), flags: a[4].toUInt32()})],
+  };
+  for (const [name, [rva, read]] of Object.entries(entries)) {
+    Interceptor.attach(base.add(rva), {
+      onEnter(args) {
+        this.seen = null;
+        if (budget <= 0) return;
+        try {
+          const seen = read(args);
+          // (a value write is kept only for the routing — the path's shape, its ends, positions, the cursor — and for
+          // what the Bypass and controllers / Snapshot values tabs show: the controller, footswitch and snapshot sections)
+          // (any write to the preset's own tree, dsp -1, is kept too)
+          if (name === 'write' && seen.dsp !== -1 && !(typeof seen.key === 'string' && /^@(topology|input|output|position|path|cursor)/.test(seen.key)) &&
+              !(typeof seen.group === 'string' && /^(controller|footswitch|snapshot[0-7])$/.test(seen.group)) &&
+              !(typeof seen.key === 'string' && /@(controller|min|max|cc|snapshot_disable|fs_)/.test(seen.key))) return;
+          this.seen = seen;
+        } catch (_) { /* unreadable: not reported */ }
+      },
+      onLeave(result) {
+        if (!this.seen || budget-- <= 0) return;
+        send({type: 'toneTrace', reason: 'chain-probe', call: name, ...this.seen, result: result.toInt32()});
+      },
+    });
+  }
+  // The edit buffer's other entries a controller assignment may go through (not readers: +0x84/+0x88 run all the
+  // time): each call with its first arguments as numbers and text, 25 per entry at most.
+  const table = base.add(0x963dfc), plain = [0x8c, 0x90, 0x94, 0x98, 0x9c, 0xcc, 0xd0, 0xdc, 0xe0, 0xe4, 0xe8, 0xec, 0xf0, 0xf4, 0xf8, 0xfc,
+    0x100, 0x104, 0x108, 0x10c, 0x110, 0x114, 0x118, 0x11c, 0x120, 0x124, 0x128, 0x12c, 0x130, 0x134, 0x138];
+  const hooked = new Set(Object.values(entries).map(([rva]) => rva));
+  for (const slot of plain) {
+    const target = table.add(slot).readPointer(), rva = target.sub(base).toInt32();
+    if (hooked.has(rva) || rva < 0x400000 || rva > 0x600000) continue;
+    hooked.add(rva);
+    let left = 60;
+    try { Interceptor.attach(target, {
+      onEnter(args) {
+        if (left <= 0 || budget <= 0) { this.skip = true; return; }
+        this.skip = false;
+        const seen = [];
+        for (let i = 0; i < 5; i++) { try { const t = text(args[i]); seen.push(t !== null ? t : args[i].toInt32()); } catch (_) { seen.push(null); } }
+        this.seen = seen;
+      },
+      onLeave(result) {
+        if (this.skip || left-- <= 0 || budget-- <= 0) return;
+        send({type: 'toneTrace', reason: 'chain-probe', call: '+0x' + slot.toString(16), rva: '0x' + rva.toString(16), args: this.seen, result: result.toInt32()});
+      },
+    }); } catch (error) { send({type: 'toneTrace', reason: 'chain-probe', stage: 'not-hooked', slot: '+0x' + slot.toString(16), error: String(error.message)}); }
+  }
+  send({type: 'toneTrace', reason: 'chain-probe', stage: 'on'});
+}
+
+function createFocusViewNativeWin() {
+  if (Process.arch !== 'ia32' || Process.pointerSize !== 4) throw new Error('Focus Mode requires HX Edit x86');
+  const base = Process.mainModule.base;
+  for (const [rva, hex] of Object.entries(focusViewGuardsWin())) {
+    const bytes = new Uint8Array(base.add(parseInt(rva, 16)).readByteArray(hex.length / 2));
+    const actual = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+    if (actual !== hex) throw new Error(`Focus Mode native byte guard failed at ${rva}`);
+  }
+  const widgetOrigin = new NativeFunction(base.add(0x3b7e00), 'pointer', ['pointer', 'pointer'], 'thiscall');
+  const point = Memory.alloc(8);
+  const geometryOf = widget => widget.add(0x54).readPointer();   // a widget's data: its id, rectangle and parent
+  function eventName(value) {
+    const data = value.add(4).readPointer();
+    return data.isNull() ? '' : data.add(0x10).readPointer().readUtf8String();
+  }
+  return {
+    platform: 'windows',
+    // HX Edit's undo position: the index of the last step in its ring of undo records (editor +0x294), the ring's
+    // length (+0x290, 33)
+    undoIndex: editor => editor.add(0x294).readS32(),
+    undoSize: editor => editor.add(0x290).readS32(),
+    // A widget's id (its view's four letters; null when it has no data), its parent, its box in the window
+    widgetId(widget) {
+      const geometry = geometryOf(widget);
+      return geometry.isNull() ? null : geometry.readU32();
+    },
+    widgetParent: widget => geometryOf(widget).add(0x14).readPointer(),
+    widgetBox(widget) {
+      const geometry = geometryOf(widget);
+      widgetOrigin(widget, point);
+      return {x: point.readS32(), y: point.add(4).readS32(),
+              w: geometry.add(12).readS32() - geometry.add(4).readS32(), h: geometry.add(16).readS32() - geometry.add(8).readS32()};
+    },
+    // The editor's notifications as the model selector gets them: onEnter(name) with name() reading the notification's
+    // name (it throws when it cannot), onLeave(). Returns the hook (detach()).
+    onNotification(callbacks) {
+      return Interceptor.attach(base.add(0x218a00), {
+        onEnter(args) { callbacks.onEnter(() => eventName(args[0])); },
+        onLeave() { callbacks.onLeave(); },
+      });
+    },
+    // Research only (options.chainProbe): Windows' chain probe
+    chainProbe: () => focusChainProbe(base),
+  };
+}
+
 // The Windows names tone_view.js (Windows only until phase 2) reads from the script's top level: before slice 5d
 // nam_import.js declared them there; the Windows launcher declares them now.
 function createToneViewNativesWin() {

@@ -1,0 +1,182 @@
+"""Slice 3-4 (docs/MAC-PLAN.md): the Workbench script (focus_view.js) reads HX Edit only through its platform's adapter.
+native_win.js createFocusViewNativeWin holds Windows' reads as focus_view.js had them (the same addresses, guard,
+offsets and hook); the macOS build hands in its own. These tests keep the split honest:
+- installFocusView names no address, offset, Process, Interceptor, NativeFunction or memory read, and installs under a
+  stand-in adapter with none of Frida's globals defined;
+- the Windows adapter reads what focus_view.js read before the move (commit 9b3843d), on fake x86 memory."""
+
+import json
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+SRC = ROOT / 'src'
+FOCUS = (SRC / 'focus_view.js').read_text(encoding='utf-8')
+WIN = (SRC / 'native_win.js').read_text(encoding='utf-8')
+INSTALL = FOCUS[FOCUS.index('function installFocusView('):]
+NODE = shutil.which('node')
+
+# Fake memory: a sparse byte map; pointers are numbers. pointerSize 4 (x86) or 8 (arm64).
+MEMORY = r'''
+const bytes = new Map();
+let pointerSize = 4, next = 0x50000;
+class P {
+  constructor(n) { this.n = Number(n); }
+  add(k) { return new P(this.n + Number(k)); }
+  sub(k) { return new P(this.n - (k instanceof P ? k.n : Number(k))); }
+  isNull() { return this.n === 0; }
+  equals(o) { return !!o && o.n === this.n; }
+  toString() { return '0x' + this.n.toString(16); }
+  toInt32() { return this.n | 0; }
+  readU8() { return bytes.get(this.n) || 0; }
+  readU32() { let v = 0; for (let i = 3; i >= 0; i--) v = v * 256 + (bytes.get(this.n + i) || 0); return v; }
+  readS32() { return this.readU32() | 0; }
+  writeU32(v) { v >>>= 0; for (let i = 0; i < 4; i++) { bytes.set(this.n + i, v & 255); v >>>= 8; } return this; }
+  writeS32(v) { return this.writeU32(v >>> 0); }
+  readPointer() { const low = this.readU32(); return new P(pointerSize === 8 ? low + this.add(4).readU32() * 2 ** 32 : low); }
+  writePointer(p) { this.writeU32(p.n % 2 ** 32); if (pointerSize === 8) this.add(4).writeU32(Math.floor(p.n / 2 ** 32)); return this; }
+  readByteArray(length) { return new Uint8Array(Array.from({length}, (_, i) => bytes.get(this.n + i) || 0)).buffer; }
+  writeUtf8String(s) { [...Buffer.from(s + '\0')].forEach((b, i) => bytes.set(this.n + i, b)); return this; }
+  readUtf8String() { const out = []; for (let i = 0; bytes.get(this.n + i); i++) out.push(bytes.get(this.n + i)); return Buffer.from(out).toString(); }
+}
+const alloc = size => { const p = new P(next); next += Math.max(16, size + 15) & ~15; return p; };
+globalThis.ptr = n => new P(n); globalThis.NULL = new P(0);
+globalThis.Memory = {alloc};
+const calls = [], hooks = [];
+globalThis.NativeFunction = function (address, result, args, abi) {
+  const at = address.n;
+  return (...a) => { calls.push({at, abi: abi || null, args: a.map(x => x instanceof P ? x.n : x)}); return (impl[at] || (() => 0))(...a); };
+};
+const impl = {};
+globalThis.Interceptor = {attach(target, handlers) { const hook = {at: target.n, handlers, detached: false, detach() { this.detached = true; }}; hooks.push(hook); return hook; }};
+'''
+
+
+def node(prelude, body):
+    run = subprocess.run([NODE], input=MEMORY + prelude + '\n' + body, capture_output=True, text=True, timeout=30)
+    if run.returncode:
+        raise AssertionError(run.stderr)
+    return json.loads(run.stdout.strip().splitlines()[-1])
+
+
+class TheScriptNamesNoAddress(unittest.TestCase):
+    def code(self):
+        # the code alone: comments and strings left out
+        return re.sub(r"//[^\n]*|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`", '', INSTALL)
+
+    def test_install_takes_the_adapter_windows_by_default(self):
+        self.assertIn('function installFocusView(options, parts, native = createFocusViewNativeWin()) {', FOCUS)
+
+    def test_no_address_offset_or_frida_call_in_install(self):
+        code = self.code()
+        for word in ('Process.', 'Interceptor.', 'NativeFunction', 'Memory.', 'base.', '.readPointer', '.readS32',
+                     '.readU32', '.readUtf8String', '.readByteArray'):
+            self.assertNotIn(word, code, word)
+        self.assertIsNone(re.search(r'\.add\(0x', code))
+        # the four-letter view ids stay (sfvc, edvw, main): they are what HX Edit names its views, not addresses
+        self.assertEqual(sorted(set(re.findall(r'\b0x[0-9a-f]{5,}\b', code))), ['0x65647677', '0x6d61696e', '0x73667663'])
+
+    def test_the_windows_research_probe_and_guard_left_the_script(self):
+        for name in ('function focusChainProbe(', 'focusViewGuards'):
+            self.assertNotIn(name, FOCUS)
+            self.assertIn(name, WIN)
+        self.assertIn('function focusViewGuardsWin() {', WIN)
+        self.assertIsNone(re.search(r'^(?:const|let|var) ', WIN, re.M))         # (functions only: replays load it twice)
+
+    def test_every_read_goes_through_the_adapter(self):
+        for use in ('native.undoIndex(editor)', 'native.undoSize(editor)', 'native.widgetBox(', 'native.widgetId(',
+                    'native.widgetParent(', 'native.onNotification({', 'native.chainProbe()'):
+            self.assertIn(use, INSTALL, use)
+
+    @unittest.skipUnless(NODE, 'Node is required')
+    def test_it_installs_under_a_stand_in_with_no_frida_globals(self):
+        script = r'''
+const vm = require('node:vm');
+const seen = [];
+const native = {
+  platform: 'test',
+  undoIndex: () => 3, undoSize: () => 33, widgetId: () => null, widgetParent: () => null, widgetBox: () => null,
+  onNotification(callbacks) { seen.push('hook'); this.callbacks = callbacks; return {detach() { seen.push('detach'); }}; },
+  chainProbe() { seen.push('probe'); },
+};
+const context = vm.createContext({send: m => seen.push(m.stage || m.type), recv: () => {}, setInterval: () => 1,
+  clearInterval: () => {}, setTimeout: () => 1, clearTimeout: () => {}, Date, JSON, Math, Object, Array, Number, String,
+  Set, Map, Error, RegExp, NULL: {isNull: () => true}, native});
+vm.runInContext(SOURCE + '\nthis.view = installFocusView({chainProbe: true}, {targetBinding: {}, namView: {}, toneView: {}}, native);', context);
+native.callbacks.onEnter(() => 'EditBuffer_ParamChanged');
+context.view.dispose();
+console.log(JSON.stringify({seen, frida: ['Process', 'Interceptor', 'NativeFunction', 'Memory'].filter(n => n in context)}));
+'''.replace('SOURCE', json.dumps(FOCUS))
+        run = subprocess.run([NODE], input=script, capture_output=True, text=True, timeout=30)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        out = json.loads(run.stdout.strip().splitlines()[-1])
+        self.assertEqual(out['frida'], [])
+        self.assertEqual(out['seen'][:2], ['probe', 'hook'])
+        self.assertIn('detach', out['seen'])
+
+
+@unittest.skipUnless(NODE, 'Node is required')
+class TheWindowsReadsAreTheOnesTheScriptMade(unittest.TestCase):
+    PRELUDE = WIN + r'''
+const base = new P(0x400000);
+globalThis.Process = {arch: 'ia32', pointerSize: 4, mainModule: {base}};
+const guard = focusViewGuardsWin()['3b7e00'];
+for (let i = 0; i < guard.length / 2; i++) bytes.set(base.n + 0x3b7e00 + i, parseInt(guard.slice(2 * i, 2 * i + 2), 16));
+'''
+
+    def test_the_platform_and_its_byte_guard(self):
+        out = node(self.PRELUDE, r'''
+const attempt = f => { try { f(); return 'ok'; } catch (e) { return e.message; } };
+const result = {ok: attempt(() => createFocusViewNativeWin())};
+Process.arch = 'x64'; result.arch = attempt(() => createFocusViewNativeWin()); Process.arch = 'ia32';
+Process.pointerSize = 8; result.size = attempt(() => createFocusViewNativeWin()); Process.pointerSize = 4;
+bytes.set(base.n + 0x3b7e00, 0xcc); result.guard = attempt(() => createFocusViewNativeWin());
+console.log(JSON.stringify(result));''')
+        self.assertEqual(out, {'ok': 'ok', 'arch': 'Focus Mode requires HX Edit x86', 'size': 'Focus Mode requires HX Edit x86',
+                               'guard': 'Focus Mode native byte guard failed at 3b7e00'})
+        nav = (SRC / 'nav_banner.js').read_text(encoding='utf-8')
+        self.assertIn("'3b7e00': '558bec83ec08568b7508578bf9c70600'", nav)
+        self.assertIn("'3b7e00': '558bec83ec08568b7508578bf9c70600'", WIN)
+
+    def test_undo_widgets_and_the_notification_at_the_old_offsets(self):
+        out = node(self.PRELUDE, r'''
+const n = createFocusViewNativeWin();
+const editor = alloc(0x300); editor.add(0x294).writeU32(5); editor.add(0x290).writeU32(33);
+const parent = alloc(0x60), widget = alloc(0x60), data = alloc(0x20), bare = alloc(0x60);
+widget.add(0x54).writePointer(data); data.writeU32(0x73667663); data.add(0x14).writePointer(parent);
+data.add(4).writeU32(10); data.add(8).writeU32(20); data.add(12).writeU32(110); data.add(16).writeU32(70);
+impl[0x7b7e00] = (w, point) => { point.writeU32(300); point.add(4).writeU32(45); return point; };
+const result = {platform: n.platform, undo: n.undoIndex(editor), size: n.undoSize(editor), id: n.widgetId(widget),
+  bare: n.widgetId(bare), parent: n.widgetParent(widget).n === parent.n, box: n.widgetBox(widget)};
+result.origin = calls.filter(c => c.at === 0x7b7e00).map(c => [c.abi, c.args[0] === widget.n]);
+const name = alloc(0x20), rep = alloc(0x20), text = alloc(0x40);
+name.add(4).writePointer(rep); rep.add(0x10).writePointer(text); text.writeUtf8String('EditBuffer_PresetChanged');
+const got = [];
+const hook = n.onNotification({onEnter(read) { got.push(read()); }, onLeave() { got.push('leave'); }});
+const h = hooks.find(x => x === hook);
+h.handlers.onEnter.call({}, [name]); h.handlers.onLeave.call({}, new P(0));
+result.hook = ['0x' + h.at.toString(16), got];
+console.log(JSON.stringify(result));''')
+        self.assertEqual(out['platform'], 'windows')
+        self.assertEqual((out['undo'], out['size']), (5, 33))
+        self.assertEqual((out['id'], out['bare'], out['parent']), (0x73667663, None, True))
+        self.assertEqual(out['box'], {'x': 300, 'y': 45, 'w': 100, 'h': 50})
+        self.assertEqual(out['origin'], [['thiscall', True]])
+        self.assertEqual(out['hook'], ['0x618a00', ['EditBuffer_PresetChanged', 'leave']])
+
+    def test_the_chain_probe_hooks_the_same_entries(self):
+        out = node(self.PRELUDE, r'''
+const table = base.add(0x963dfc);
+for (let slot = 0; slot < 0x140; slot += 4) table.add(slot).writePointer(base.add(0x700000));   // outside the probe's range
+const n = createFocusViewNativeWin();
+globalThis.send = () => {};
+n.chainProbe();
+console.log(JSON.stringify(hooks.map(h => '0x' + (h.at - base.n).toString(16))));''')
+        self.assertEqual(out, ['0x514bc0', '0x4ff300', '0x5123c0', '0x513620', '0x5178c0'])
+
+
+if __name__ == '__main__':
+    unittest.main()
