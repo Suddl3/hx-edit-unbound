@@ -589,7 +589,9 @@ function installTargetBindingMac(options = {}, symbols = macSymbols) {
   function insertBlock(editor, dsp, moves, row, col, symbol, slot = null) {
     // A block put BETWEEN two blocks of a path as ONE undo step: the blocks after the place moved (moves, in order,
     // flags 0), the new block added on the place, and for a capture its slot. null, nothing changed, when the moves
-    // and the place do not add up against the edit buffer; else the new block's name ('' when not found at once).
+    // and the place do not add up against the edit buffer; else the new block's name ('' when not found at once). A
+    // refused add or move (-8611: no room): the blocks already moved go back, in the reverse order, inside the step
+    // (closed with a refusal, HX Edit keeps no step and puts nothing back: endCompoundOperation, docs/MAC-PLAN.md).
     const capture = slot !== null;
     if (!editorReady(editor) || ![0, 1].includes(dsp) || ![0, 1].includes(row) || !Number.isInteger(col) || col < 0 || col > 15 ||
         !Array.isArray(moves) || moves.length > 16 || !symbolPattern.test(symbol) ||
@@ -598,6 +600,7 @@ function installTargetBindingMac(options = {}, symbols = macSymbols) {
     }
     onMain();
     const at = new Map(blockCells(editor, dsp).map(b => [b.name, {path: b.path, position: b.position}]));
+    const origin = new Map(at);
     const taken = (path, position, except) => [...at].some(([name, c]) => name !== except && c.path === path && c.position === position);
     for (const move of moves) {
       if (!move || !/^block\d{1,2}$/.test(move.name) || !at.has(move.name) || ![0, 1].includes(move.row) ||
@@ -609,11 +612,14 @@ function installTargetBindingMac(options = {}, symbols = macSymbols) {
     entries.add(editor);
     const before = [...at.keys()];
     let made = null, result = 0;
+    const moved = [];
+    const moveTo = (blockName, path, position) => named(editor, name => move(editor, dsp, name, cell(cellOf(path, position)), 0))(blockName);
     open(editor, MAC_WRITE_FLAGS.single);
     try {
       for (const step of moves) {
-        result = named(editor, name => move(editor, dsp, name, cell(cellOf(step.row, step.col)), 0))(step.name);
+        result = moveTo(step.name, step.row, step.col);
         if (result < 0) break;
+        moved.push(step.name);
       }
       if (result >= 0) {
         result = addItem(editor, dsp, symbol, cellOf(row, col), 0);
@@ -621,6 +627,9 @@ function installTargetBindingMac(options = {}, symbols = macSymbols) {
           made = blockCells(editor, dsp).find(b => !before.includes(b.name) && b.path === row && b.position === col) || null;
           if (made && capture) setIndex(editor, dsp, made.name, slot, 0);
         }
+      }
+      if (result < 0) {
+        for (const name of moved.reverse()) moveTo(name, origin.get(name).path, origin.get(name).position);
       }
     } finally {
       close(editor, result);

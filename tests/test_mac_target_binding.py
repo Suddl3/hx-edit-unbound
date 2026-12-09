@@ -723,6 +723,27 @@ result.rejected = attempt(() => b.insertBlock(editor, 0, [{name: 'block0', row: 
         self.assertEqual(chain[-1]['op'], 'move')                         # (no add after a refused move)
         self.check_strings(out['counts'])
 
+    def test_a_refused_add_puts_the_moved_blocks_back(self):
+        # (HX Edit keeps no step for a refusal and puts nothing back: the binding moves the blocks back itself, in the
+        # reverse order, inside the step, so the chain is as it was)
+        out = self.run_js(self.SETUP + """
+const moves = [{name: 'block6', row: 0, col: 7}, {name: 'block5', row: 0, col: 6}];
+addResult = -8611;
+result.refused = attempt(() => b.insertBlock(editor, 0, moves, 0, 5, 'HD2_AmpNAMLite', 10));
+result.cells = [5, 6].map(k => [b.peekValue(editor, 0, 'block' + k, '@path'), b.peekValue(editor, 0, 'block' + k, '@position')]);
+addResult = 0; moveResult = -4;
+result.moveRefused = attempt(() => b.insertBlock(editor, 0, moves, 0, 5, 'HD2_EQParametric'));
+""")
+        r, log, chain = out['result'], out['undoLog'], out['chainLog']
+        self.assertEqual(r['refused'], {'error': 'NAM target binding: the insert was rejected (-8611)'})
+        self.assertEqual(r['cells'], [[0, 5], [0, 6]])
+        self.assertEqual([(c['op'], c['item'], c['cell'], c['flags']) for c in chain[:5]],
+                         [('move', 'block6', 7, 0), ('move', 'block5', 6, 0), ('add', 'HD2_AmpNAMLite', 5, 0),
+                          ('move', 'block5', 5, 0), ('move', 'block6', 6, 0)])
+        self.assertEqual(log[:2], [['begin', 0x80000000], ['end', -8611]])
+        self.assertEqual(r['moveRefused'], {'error': 'NAM target binding: the insert was rejected (-4)'})
+        self.check_strings(out['counts'])
+
     def test_a_block_across_the_paths(self):
         out = self.run_js(self.SETUP + """
 result.across = attempt(() => b.moveAcross(editor, 0, 'block3', 1, 0, 2));

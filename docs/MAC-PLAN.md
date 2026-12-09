@@ -2269,9 +2269,38 @@ structural edit on 01B; each was undone and checked; nothing saved).
   of 01B, with a NAM block); DSP 1 took the same models.
 - **Experiment:** `moveAcross`'s paste took the block from its own path (gone from DSP 0 after the one step); whether
   the paste's 0x100 did it or the binding's removal after it was not told apart (the step was one either way).
-- **Code, *hypothesis* not checked:** a refused add inside `insertBlock` (−8611, say) closes the step with the refusal,
-  and `endCompoundOperation` keeps the step only for a result ≥ 0 (3-3a's disassembly), so the moves before it would stay
-  done with no Undo for them. Windows' `insertBlock` is the same logic. Not tried on the Floor.
+- **Disassembly:** a refused add inside `insertBlock` (−8611, say) closes the step with the refusal;
+  `endCompoundOperation` then skips `completeUndoableAction` and does nothing else (+0x40: `tbnz w20, #31` straight to
+  `return 0`), and `L6EdLib_UndoMgr` has no way to cancel a step (begin / complete / undo / redo / clear only). So the
+  moves before the add stayed done with no Undo for them. Windows' `insertBlock` is the same logic (*hypothesis* for its
+  `0x5044b0`: no Windows binary on this Mac); `test_insert_between.py`'s fake HX Edit put the chain back on a refusal,
+  which hid it. Fixed after this run (below).
+- Seen in passing, not fixed (less likely than −8611 on an insert): `setValues` with a write refused part-way keeps the
+  writes before it with no step; `moveAcross` with its removal refused after the paste would leave the block on both
+  paths.
+
+**Slice 3-3b follow-up, 2026-12-09: a refused insert puts the moved blocks back** (owner's agreement for the shared
+change). `insertBlock` in `target_binding.js` (Windows) and `target_binding_macos.js`: when the add or a move inside the
+step is refused, the blocks already moved go back to their places, in the reverse order, with flags 0, before the step is
+closed, so a refusal changes nothing (as the function's comment promised). Only the move entry it already calls; no new
+RVA or guard. Tests first: `test_insert_between.py`'s fake HX Edit no longer puts the chain back on a refusal (as HX Edit),
+and a capture dropped between blocks on a full DSP leaves the chain as it was with no step
+(`test_a_refused_add_puts_the_moved_blocks_back`); the Mac twin in `TheChainEdits`. Windows' caller (`tone_view.js`
+`insertCapture`) already says "HX Edit did not take the capture there."; unchanged.
+
+**Floor test, slice 3-3b follow-up, 2026-12-09** (Helix Floor on the owner's **third-party NAM Lite build from 3.80.0**,
+not stock 3.80; macOS 27.0.1; HX Edit 3.82 arm64; the fixed build with the temporary `editorAt` field, `s33b-2.log`; a
+second Frida client with calls only, on the main thread; full-screen computer use; the owner agreed; nothing saved).
+
+| Test | Steps | Result |
+|---|---|---|
+| Start-up | Launch traced (01B), NAM block → TONE3000 once | **Pass**: `typedCheck` `agrees`; editor address read |
+| Refused insert | DSP 0: `insertBlock` of a Parametric EQ at place 4 (between Volume and the NAM block), moves block6 → 7, block5 → 6, block4 → 5 | **Pass**: "the insert was rejected (−8611)"; the edit buffer's cells as before (NAM block at 4, slot 3; Vintage Digital 5; Dyn Plate 6); the chain on screen unchanged; Edit menu "Nothing to Undo" / "Nothing to Redo", undo index 0 |
+| End | Quit | Closed, no prompt; no traceback, access violation, crash or `toneError` |
+
+- **Experiment:** HX Edit refused the add on DSP 0 after the three moves were sent, and the chain ended where it began
+  with no undo step: the moves back ran. (That each move was made and then undone was not seen separately: no trace of
+  the moves; the Node replays check the order.)
 - Left on the Floor: as before (the 5f-2 capture in slot 10; 11 and 128 empty). 01A and 01B unchanged (every edit
   undone; nothing saved). No preview was made (Floor memory not read this run).
 
