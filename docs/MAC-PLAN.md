@@ -2015,6 +2015,89 @@ agreed to the reads and one write: `setIndex` block4 3 → 10, then Undo, nothin
 - Left on the Floor: as before (the 5f-2 capture in slot 10; 11 and 128 empty). 01A and 01B unchanged. Floor memory:
   `preview` null.
 
+**Slice 3-2, scope (2026-12-09, from the code before coding).** A preview ends at once on a block not shown. Mac-only
+(`tone_macos.js`; no file Windows runs changes: `nam_view.js` already gives `nativeModel()`, the Model slider Windows'
+`captureTarget` binds).
+- *Today* (*code*): `restore` with the bound block not shown (`where === 'away'`) goes through `toneGiveBack` with
+  `same` false → `stay` (Close: `TONE_AWAY`; End: "Return to the original NAM block…"); an automatic end goes to
+  `releaseDetached(…, away)` → `away` → waits every 2 s until the block is shown; `releaseByName`'s `away` leaves it to
+  recovery. The block's slot is written only through the shown Model control (`nam.setSlot`).
+- *Windows* (*code*, `tone_view.js` `captureTarget` / `restoreOwnedPreview`): the block is captured as a typed target
+  when it binds; the give-back reads it (`targetBinding.read`) and, unless its own Model control is on screen on 128,
+  writes it back with `targetBinding.restore(target, originalSlot, {context, expectedSlot: 128})`; the poll confirms by
+  `read`, and when the block comes back on screen with its control still on 128 sets the control too (`refreshed`).
+- *The Mac, this slice:*
+  - `apply` (an audition), on HX Edit's main thread before `playPreview`: `binding.capture(state.controller,
+    nam.nativeModel(), {context: contextVersion, slot})` → `state.target`; a throw (no binding, the slider's name not
+    "Index", …) leaves `state.target` null and today's behaviour stands (`TONE_AWAY`, the wait). Traced `typed-target`
+    {stage `captured` | `unavailable`, reason} (no names). `endTrial` releases it.
+  - `restore`, block not shown and `state.target` valid in this context: `toneGiveBack` with the block addressed by its
+    typed read (`same` true, `slot` from `binding.read`); `set` → `binding.restore` (main thread; refused unless the
+    block still reads 128, its engine and value type unchanged) → confirmed by `binding.read` (3.5 s) → `release128`.
+    `kept` / `back` / `gone` / `taken` / `stay` as today. If the block comes on screen during the confirm with its
+    Model control on 128, `nam.setSlot(keep)` once (Windows' `refreshed`). Close, End, the next tone and the automatic
+    end all take this path, so `TONE_AWAY`'s wait goes while a target exists.
+  - `releaseByName`'s `away` (a connection change: the typed target's context has gone, as on Windows): the record's
+    block read with `peekModel` (a supported NAM engine) and `peekSlot` = 128 while 128 holds the preview by name →
+    `setIndex(record.originalSlot)` and confirmed by `peekSlot`, then 128 released as today; otherwise left to
+    recovery as today. Pure step: `toneConnectionEndStep` gains `typed` (the record block's slot, or null) → kind
+    `typed` when not selected and `typed === 128`.
+  - Recovery at the next launch stays selection-based (a quit: no session, no target).
+- *Hypothesis to check on the Floor:* `capture`'s slider name check: `HXParamView` +0x180 reads "Index" for the NAM
+  block's Model control (3-1 did not run `capture`). If it reads something else, `typed-target` says `unavailable`
+  and the slice stops there for a decision.
+- Tests first (`tests/test_mac_tone_typed_end.py`): Node replays of `toneConnectionEndStep`'s `typed`; the wiring
+  (`apply` captures before `playPreview` on the main thread, `endTrial` releases, `restore`'s away branch uses
+  `binding.read` / `binding.restore` and falls back to today's without a target, the automatic end's away no longer
+  waits with a target, the `refreshed` step, `releaseByName` uses `peekSlot` / `setIndex`); `toneNamFromView` passes
+  `nativeModel`. `test_windows_untouched.py` unchanged.
+- **Floor check** (the owner's agreement: auditions in 128, unsaved edits to 01B, undone): a preview on 01B's NAM block
+  → `typed-target` `captured`; select the Dyn block, Close → block4 back on 3 at once (the trace `restore-accepted`,
+  128 `<EMPTY>`, record `null`), checked by selecting the NAM block. (The next tone needs a NAM block bound, and 01B has
+  one, so it is Node-replayed only.) A preview, Dyn selected, unplug / replug (if the owner agrees),
+  Close → typed by name. HX Edit's Undo list afterwards: say what it shows.
+
+**Slice 3-2, 2026-12-09: done, Floor-checked.**
+- `tone_macos.js`: `toneGiveBackRoute` (saved / detached / same / typed / away); `toneConnectionEndStep` gains
+  `typed` (the recorded block's edit-buffer slot: 128 → `typed`, 1–127 → `release`). `captureTarget` in `apply` (an
+  audition, main thread, before `playPreview`), traced `typed-target` `captured` / `unavailable`; `endTrial` releases
+  it. `restoreTyped`: `binding.read` → `toneGiveBack` (`same` true) → `binding.restore` → confirmed by `binding.read`
+  (with Windows' `refreshed` step) → `release128`. `autoEnd` holds the export and no longer waits while a typed target
+  is valid. `releaseByName` reads the record block with `peekSlot` (Floor present, 128 holding the preview by name) and
+  writes `setIndex(originalSlot)`, confirmed by `peekSlot`. The bridge passes `nativeModel`. `TONE_AWAY` and the wait
+  stay for a preview without a target.
+- Guards: `tests/test_mac_tone_typed_end.py` (9); `test_mac_tone_autoend.py` (the route's string) and
+  `test_mac_target_binding.py` (the calls the tone script may make: 3-1's reads plus capture / read / restore / release /
+  setIndex) follow. No file Windows runs changed (`test_windows_untouched.py` passes unchanged). Suite 1,550 passed,
+  53 skipped, 1 failed (the known `test_workbench_floor_send`, no Tk).
+
+**Floor test, slice 3-2, 2026-12-09** (Helix Floor on the owner's **third-party NAM Lite build from 3.80.0**, not stock
+3.80; macOS 27.0.1; HX Edit 3.82 arm64; this slice's build, launched with `launch-traced.sh` (`s32-1.log`); USB
+hardware fixed by the owner before the run; Claude drove the UI with full-screen computer use; the owner unplugged and
+replugged USB at the Floor; no second client. The owner agreed to auditions in 128, unsaved edits to 01B and the
+unplug).
+
+| Test | Steps | Result |
+|---|---|---|
+| Start-up | Launch traced (01B), Floor on USB | **Pass**: hold released after 887 ms; `connection-change` generation 0; no drops |
+| Capture | 01B's NAM block → TONE3000 → Friedman BE-100 Deluxe → Select Tone | **Pass**: `typed-target` `captured` dsp 0, originalSlot 3; the preview plays from 128 |
+| 1. Block not shown | Dyn block selected (then the pane's Close) | **Pass**: the selection change's automatic end ran at once (`selection-changed`): `observed` 128 → `restore-accepted` 3 → `completed` in 0.14 s, `ended`, not waiting. The NAM block selected: "3: TF JTM50 3…"; 128 `<EMPTY>` |
+| 2. Preview, unplug / replug | A second preview (captured again); the owner unplugged (16:26:39) and replugged 6 s later | **Pass**: `connection-change` 1 / 2 with the preview `quarantined`; the page "The Floor's connection changed…Press Close…" |
+| 2. Close away, by name | Dyn selected (no automatic end while quarantined), Close | **Pass**: `preview-quarantine` `typed` → `restore-accepted` (typed) → `completed` within 40 ms; the NAM block selected: slot 3; 128 `<EMPTY>` |
+| End | Quit HX Edit | Closed, no save prompt; no traceback, access violation, crash or `toneError`; Floor memory `preview` null |
+
+- **Experiment:** `capture` accepts the Mac's NAM Model slider: `HXParamView` +0x180 reads "Index" (3-1's
+  *hypothesis*, now checked), and the edit buffer's Index agreed with the control (3).
+- **Experiment:** a preview whose block is deselected ends at the selection change itself (the automatic end's
+  `selection-changed`), not at a later Close: a Close with the block not shown and a valid target is not reached by
+  hand; the same `restoreTyped` runs for both (Node / wiring guards for the Close).
+- **Experiment:** after a reconnect the record block read 128 through the edit buffer (`peekSlot`) with the editor
+  pointer from before the unplug: HX Edit's `HelixEditorLibrarian` outlives its editor UI's rebuild.
+- HX Edit's Edit menu after each give-back: "Undo Set Parameter" (the preview's two steps, as in 2-2); not undone, since
+  undoing would put the block back on 128 (now empty).
+- Left on the Floor: as before (the 5f-2 capture in slot 10; 11 and 128 empty). 01A and 01B unchanged (the block's
+  slot back to 3 is its saved slot; nothing saved). Floor memory: `preview` null.
+
 ### 4. Audio, training and the Floor tools (3–5 days, 1–2 sessions)
 - Level presets: `sounddevice` on CoreAudio with the Helix's USB channels; MIDI Program Change on CoreMIDI.
 - Lighter versions: the training tools on Apple Silicon (PyTorch, CPU or MPS), Hear on the Mac's output.

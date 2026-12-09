@@ -241,7 +241,7 @@ class TheWiring(unittest.TestCase):
 
     def test_restore_releases_a_detached_preview_without_its_block(self):
         body = self.body('  async function restore(', '  async function keepSaved(')
-        self.assertIn("state.context !== contextVersion ? 'detached'", body)
+        self.assertIn("detached: state.context !== contextVersion", body)   # (slice 3-2: toneGiveBackRoute)
         self.assertIn("if (where === 'detached') return releaseDetached(state, request, trial, false);", body)
         self.assertIn("if (where === 'away' && request.action === 'autoEnd') return releaseDetached(state, request, trial, true);", body)
         self.assertLess(body.index('releaseDetached('), body.index('toneGiveBack('))

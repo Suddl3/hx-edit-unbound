@@ -299,10 +299,11 @@ class TheWiring(unittest.TestCase):
         # (Windows' own installTargetBinding never runs on the Mac: it throws off x86)
         self.assertNotIn('installTargetBinding(', LAUNCHER.replace('installTargetBindingMac(', ''))
 
-    def test_tone_macos_only_reads_through_it_in_this_slice(self):
+    def test_tone_macos_uses_only_the_give_back_calls(self):
+        # (3-1: reads only; 3-2 adds the give-back's capture / read / restore / release and the by-name setIndex)
         self.assertIn('function installToneMac(nam, options = {}, binding = null) {', TONE)
         uses = set(re.findall(r'binding\.([A-Za-z]+)\(', TONE))
-        self.assertEqual(uses, {'peekModel', 'peekSlot'})
+        self.assertEqual(uses, {'peekModel', 'peekSlot', 'capture', 'read', 'restore', 'release', 'setIndex'})
         self.assertIn('typedCheck: toneTypedCheck(typed, seen.slot, state.blockModel)', TONE)
 
     @unittest.skipUnless(NODE, 'node is not installed')

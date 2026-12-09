@@ -36,6 +36,8 @@ function toneNamFromView(view) {
     verifiedCaptureSlot: (identity, ask) => view.verifiedCaptureSlot(identity, undefined, undefined, ask),
     shownCaptureSlots: identity => view.shownCaptureSlots(identity),
     setSlot: slot => view.setSlot(slot),
+    // (slice 3-2: the Model slider shown, for the typed target, as tone_view.js captureTarget)
+    nativeModel: () => view.nativeModel(),
     inventoryBusy: () => view.inventoryBusy(),
     setWorkflowBusy: value => view.setWorkflowBusy(value),
     profileLabel: slot => view.profileLabel(slot),
@@ -222,8 +224,9 @@ function toneGiveBack(seen) {
 }
 
 // --- Previews that end by themselves, and recovery (slice 2-3) ---
-// On the Mac a block's slot is written only through the Model control of the block shown (no typed edit-buffer binding
-// before phase 3), so a preview whose block is no longer shown ends once that block is shown again.
+// Slice 2-3 wrote a block's slot only through the Model control of the block shown, so a preview whose block is no
+// longer shown ended once that block was shown again. Since slice 3-2 a typed target (target_binding_macos.js) ends it
+// at once; TONE_AWAY and the wait stay for a preview without one (the binding missing or its capture refused).
 const TONE_AWAY = 'The preview stays on that block in User IR 128 until you select it again: it then gets its own capture back.';
 const TONE_ENDING = 'Restoring the previous block and clearing its preview…';
 const TONE_DEVICE_SAVED = 'The preset was saved while this preview was playing, so the saved preset uses User IR 128. Nothing was restored or cleared.';
@@ -326,13 +329,30 @@ function toneQuarantineText(state) {
 // read (the original slot's name shows), holds (128 holds the preview by name), empty (128 empty), record {dsp, block,
 // originalSlot}, selected ({dsp, block, slot} or null)}. 'offline' | 'unread' | 'gone' | 'taken' (notice) | 'restore'
 // (back to its own slot, then 128 released) | 'release' (it plays another capture: 128 only) | 'away' (not selected:
-// recovery gives it back when it is).
+// recovery gives it back when it is) | 'typed' (slice 3-2: not selected, typed (its edit-buffer slot) 128: written back).
 function toneConnectionEndStep(seen) {
   if (seen.offline) return {kind: 'offline'};
   if (!seen.read) return {kind: 'unread'};
   if (!seen.holds) return seen.empty ? {kind: 'gone'} : {kind: 'taken', notice: TONE_TAKEN};
   const step = toneRecoveryStep(seen.record, seen.selected);
-  return {kind: step === 'restore' ? 'restore' : step === 'moved-on' ? 'release' : 'away'};
+  if (step === 'restore') return {kind: 'restore'};
+  if (step === 'moved-on') return {kind: 'release'};
+  // (slice 3-2: the recorded block not selected, read through the edit buffer: on 128 it is written back with setIndex;
+  // on its own slot 1–127 only 128 is released; unread, it waits for recovery)
+  const selectedRecord = seen.selected && seen.selected.dsp === seen.record.dsp && seen.selected.block === seen.record.block;
+  if (!selectedRecord && seen.typed === 128) return {kind: 'typed'};
+  if (!selectedRecord && Number.isInteger(seen.typed) && seen.typed >= 1 && seen.typed <= 127) return {kind: 'release'};
+  return {kind: 'away'};
+}
+
+// Where a give-back goes (slice 3-2; tone_view.js restoreOwnedPreview): 'saved' (the preset was saved with the preview:
+// nothing touched), 'detached' (the preset changed: releaseDetached), 'same' (the block shown: its Model control),
+// 'typed' (not shown, its typed target valid: the edit buffer), 'away' (not shown, no target: slice 2-3's wait).
+function toneGiveBackRoute(seen) {
+  if (seen.deviceSaved) return 'saved';
+  if (seen.detached) return 'detached';
+  if (seen.same) return 'same';
+  return seen.target ? 'typed' : 'away';
 }
 
 // What End / Close say of an upload HX Edit did not confirm (tone_view.js orphanTransfer). seen: {slot, holds (the slot
@@ -877,7 +897,10 @@ function installToneMac(nam, options = {}, binding = null) {
     const original = await main(() => {
       requireTarget(state);
       const slot = nam.modelSlot();
-      if (audition) state.originalSlot = slot;
+      if (audition) {
+        state.originalSlot = slot;
+        captureTarget(state, slot);   // (slice 3-2: the block, addressable when it is no longer shown)
+      }
       return slot;
     });
     if (!Number.isInteger(original)) throw new Error(`Select an existing compatible NAM block using a permanent slot (1–127). The capture is in User IR ${transfer.slot}.`);
@@ -893,6 +916,25 @@ function installToneMac(nam, options = {}, binding = null) {
       return true;
     }, 3500);
     if (!confirmed) throw new Error(`Could not apply the profile. Check User IR ${transfer.slot} on Helix.`);
+  }
+
+  // The previewed block as a typed target (slice 3-2; tone_view.js captureTarget): on HX Edit's main thread, before the
+  // preview plays, while its Model control is the one shown. null when the binding is missing or refuses it (the
+  // give-back then waits for the block, as in slice 2-3).
+  function captureTarget(state, slot) {
+    if (state.target && binding) binding.release(state.target);
+    state.target = null;
+    if (!binding || !Number.isInteger(slot) || slot < 1 || slot > 127) {
+      send({type: 'toneTrace', reason: 'typed-target', stage: 'unavailable', why: binding ? 'slot' : 'no-binding'});
+      return;
+    }
+    try {
+      state.target = binding.capture(state.controller, nam.nativeModel(), {context: contextVersion, slot});
+      send({type: 'toneTrace', reason: 'typed-target', stage: 'captured', dsp: state.target.dsp, originalSlot: slot});
+    } catch (error) {
+      state.target = null;
+      send({type: 'toneTrace', reason: 'typed-target', stage: 'unavailable', why: String(error.message)});
+    }
   }
 
   // What the preview's clean-up did, for trace.log (tone_view.js cleanupTrace's fields; no names).
@@ -912,6 +954,8 @@ function installToneMac(nam, options = {}, binding = null) {
     state.undoAfter = undefined;
     state.restored = false;
     state.deviceSaved = false;
+    if (state.target && binding) binding.release(state.target);   // (slice 3-2)
+    state.target = null;
     // (slice 2-4: a preview whose block is not selected after a connection change is left to recovery, record and all)
     if (!keepRecord) forgetPreview();
   }
@@ -1027,8 +1071,8 @@ function installToneMac(nam, options = {}, binding = null) {
     if (trial.byName) return releaseByName(state, request, trial);
     // (slice 2-3: a preset saved on the Floor with the preview in it keeps 128 as it is; a preview whose block is
     // detached, or not shown on an automatic end, is released without the block: releaseDetached)
-    const where = await main(() => state.deviceSaved ? 'saved' : state.context !== contextVersion ? 'detached' :
-      sameTarget(state) ? 'same' : 'away');
+    const where = await main(() => toneGiveBackRoute({deviceSaved: state.deviceSaved,
+      detached: state.context !== contextVersion, same: sameTarget(state), target: typedTarget(state)}));
     if (where === 'saved') {
       cleanupTrace(state, request, 'retained', null, 'preset-saved');
       const error = new Error(TONE_DEVICE_SAVED);
@@ -1036,6 +1080,7 @@ function installToneMac(nam, options = {}, binding = null) {
       throw error;
     }
     if (where === 'detached') return releaseDetached(state, request, trial, false);
+    if (where === 'typed') return restoreTyped(state, request, trial);
     if (where === 'away' && request.action === 'autoEnd') return releaseDetached(state, request, trial, true);
     const left = request.action === 'autoEnd' && state.cleanup?.by === 'model-left-preview';
     const start = await main(() => {
@@ -1071,6 +1116,64 @@ function installToneMac(nam, options = {}, binding = null) {
     return released.notice || '';
   }
 
+  // The typed target still valid in this context (slice 3-2): its bound block is read through the edit buffer.
+  function typedTarget(state) {
+    return !!(binding && state.target && state.target.valid === true && state.target.context === contextVersion);
+  }
+
+  // Giving 128 back on a block not shown (slice 3-2; tone_view.js restoreOwnedPreview with its typed target): the block
+  // read and written through the edit buffer (binding.restore: refused unless it still reads 128 with its engine and
+  // value type), confirmed by its typed read, then 128 released as for the block shown. Returns the note; throws, the
+  // preview kept, as restore does.
+  async function restoreTyped(state, request, trial) {
+    const left = request.action === 'autoEnd' && state.cleanup?.by === 'model-left-preview';
+    const start = await main(() => {
+      const ours = !!nam.previewName(trial);
+      const unread = !ours && !nam.slotName(state.originalSlot);
+      let slot = null;
+      try { slot = binding.read(state.target, {context: contextVersion}).slot; } catch (error) {
+        return {kind: 'stay', reason: 'native-read-failed', error: 'The target context changed during cleanup. Preview was retained.'};
+      }
+      const step = toneGiveBack({ours, unread, empty: !ours && nam.previewSlotEmpty(trial), same: true, slot,
+        preview: trial.slot, original: state.originalSlot, left, closing: request.action === 'close'});
+      cleanupTrace(state, request, 'observed', slot, step.reason || null);
+      if (step.kind === 'set') {
+        let accepted = false;
+        try {
+          accepted = binding.restore(state.target, state.originalSlot, {context: contextVersion, expectedSlot: 128});
+        } catch (_) { accepted = false; }
+        if (!accepted) {
+          return {kind: 'stay', reason: 'restore-rejected', error: 'The previous block rejected restoration. Preview remains in User IR 128.'};
+        }
+      }
+      if (step.kind === 'gone' || step.kind === 'taken') endTrial(state);
+      return step;
+    });
+    if (start.kind === 'gone' || start.kind === 'taken') return start.notice || '';
+    if (start.kind === 'stay') throw new Error(start.error);
+    const keep = start.kind === 'kept' ? start.keep : state.originalSlot;
+    let refreshed = false;
+    const back = await until(() => {
+      if (!typedTarget(state) || state.context !== contextVersion) {
+        throw new Error('The target context changed during cleanup. Preview was retained.');
+      }
+      if (binding.read(state.target, {context: contextVersion}).slot !== keep) return false;
+      // (Windows' refreshed: the block came back on screen and its Model control still shows the preview)
+      if (sameTarget(state) && nam.modelSlot() === trial.slot) {
+        if (!refreshed) { refreshed = true; nam.setSlot(keep); }
+        return false;
+      }
+      state.index = undoIndex(state.editor);   // (the block back is a new edit: the next command starts from here)
+      state.restored = true;
+      return true;
+    }, 3500);
+    if (!back) throw new Error('The previous block did not confirm its original capture. Preview was retained.');
+    cleanupTrace(state, request, start.kind === 'kept' ? 'kept-new-capture' : 'restore-accepted', keep);
+    const released = await release128(state, request, trial, 6000);
+    await main(() => endTrial(state));
+    return released.notice || '';
+  }
+
   // A preview whose Floor connection changed (slice 2-4): given back by name, as recovery does it (toneConnectionEndStep),
   // never through its transfer (with the Floor gone the IR list reads empty; after a replug the IR controller may be a
   // new one). Returns the note; throws, the preview kept, while the Floor is not connected or its IR list not read. A
@@ -1091,8 +1194,12 @@ function installToneMac(nam, options = {}, binding = null) {
           const seen = readSelected();
           selected = seen && {dsp: dspOf(seen.controller), block: seen.block, slot: seen.slot};
         } catch (_) { selected = null; }
+        // (slice 3-2: the recorded block read through the edit buffer, whichever block is shown; peekSlot is null
+        // unless it is a supported NAM engine)
+        const typed = binding && holds && connection.present && !state.editor.isNull() ?
+          binding.peekSlot(state.editor, record.dsp, record.block) : null;
         return toneConnectionEndStep({offline: !connection.present, read: !!nam.slotName(record.originalSlot), holds,
-          empty: !holds && nam.slotEmpty(AUDITION_SLOT), record, selected});
+          empty: !holds && nam.slotEmpty(AUDITION_SLOT), record, selected, typed});
       });
       if (step.kind !== 'unread' || Date.now() >= deadline) break;
       await sleep(250);
@@ -1109,6 +1216,15 @@ function installToneMac(nam, options = {}, binding = null) {
       await main(() => endTrial(state, true));
       watchLeftover();
       return TONE_AWAY;
+    }
+    if (step.kind === 'typed') {
+      let written = false;
+      try { written = await main(() => binding.setIndex(state.editor, record.dsp, record.block, record.originalSlot)); }
+      catch (_) { written = false; }
+      if (!written) throw new Error('The previous block rejected restoration. Preview remains in User IR 128.');
+      const back = await until(() => binding.peekSlot(state.editor, record.dsp, record.block) === record.originalSlot, 3500);
+      if (!back) throw new Error('The previous block did not confirm its original capture. Preview was retained.');
+      trace('restore-accepted', {typed: true});
     }
     if (step.kind === 'restore') {
       if (!await main(() => nam.setSlot(record.originalSlot))) {
@@ -1189,7 +1305,8 @@ function installToneMac(nam, options = {}, binding = null) {
     try {
       // (the check for a block not shown edits nothing while that block still plays 128, every 2 s: it does not hold
       // the slot check's export)
-      const away = await main(() => !state.deviceSaved && state.context === contextVersion && !sameTarget(state));
+      const away = await main(() => !state.deviceSaved && state.context === contextVersion && !sameTarget(state) &&
+        !typedTarget(state));   // (slice 3-2: a typed target is written at once, so it holds the export as End does)
       if (!away) await hold(state, TONE_EXPORT_BUSY);
       notice = await restore(state, request);
       outcome.ended = true;
