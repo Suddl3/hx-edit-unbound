@@ -94,7 +94,8 @@ class MacTonePaneTests(unittest.TestCase):
     # IR 128, and TONE3000 clicks were ignored while that session lived.
     def test_the_pane_stays_above_hx_edits_panel_layers(self):
         host = (SRC / 'pane_host_macos.m').read_text(encoding='utf-8')
-        self.assertIn('self.view.layer.zPosition = 1000;', host)
+        # (slice 3-6: 1001 while placed over a layout pane, tests/test_pane_host_macos.py)
+        self.assertIn('self.view.layer.zPosition = [self.bounds[@"over"] boolValue] ? 1001 : 1000;', host)
         layout = host[host.index('- (void)layout {'):]
         self.assertIn('[self raise];', layout[:layout.index('}')])
 

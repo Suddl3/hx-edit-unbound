@@ -60,7 +60,8 @@ int main(int argc, char **argv) {
         void *library = dlopen(argv[1], RTLD_NOW);
         PaneCall pane = library ? (PaneCall)dlsym(library, "hx_pane") : NULL;
         PaneCall menu = library ? (PaneCall)dlsym(library, "hx_unbound_menu") : NULL;
-        if (!pane || !menu) { printf("{\"error\": \"dlopen\"}\n"); return 1; }
+        PaneCall tone = library ? (PaneCall)dlsym(library, "hx_tone_browser") : NULL;
+        if (!pane || !menu || !tone) { printf("{\"error\": \"dlopen\"}\n"); return 1; }
         [NSApplication sharedApplication];
         NSApp.activationPolicy = NSApplicationActivationPolicyProhibited;
         NSApp.mainMenu = [[NSMenu alloc] initWithTitle:@"Main"];
@@ -120,6 +121,21 @@ int main(int argc, char **argv) {
         [NSApp.mainMenu addItemWithTitle:@"Help" action:nil keyEquivalent:@""];
         BOOL rebuilt = Wait(^{ return (BOOL)([NSApp.mainMenu itemWithTitle:@"Unbound"] != nil); }, 5);
 
+        // Slice 3-6: TONE3000 over the Workbench's lower panel ("over": above the layout panes), back over HX Edit's own
+        // panel (as the layout panes); a layout pane shown again comes to the top (Windows' set_raise(True)).
+        Send(tone, @{@"type": @"open", @"session": @21, @"window": @(window.windowNumber),
+                     @"bounds": @{@"visible": @YES, @"x": @10, @"y": @300, @"w": @500, @"h": @300, @"over": @YES}});
+        NSView *tonePane = content.subviews.lastObject;
+        NSNumber *toneOver = @(tonePane.layer.zPosition);
+        Send(tone, @{@"type": @"bounds", @"session": @21, @"visible": @YES, @"x": @10, @"y": @300, @"w": @500, @"h": @300});
+        NSNumber *toneDocked = @(tonePane.layer.zPosition);
+        BOOL toneAboveBefore = [content.subviews indexOfObject:tonePane] > [content.subviews indexOfObject:workbench];
+        Send(pane, @{@"pane": @"workbench", @"type": @"bounds", @"session": @11, @"visible": @NO});
+        Send(pane, place);
+        BOOL workbenchOnTop = content.subviews.lastObject == workbench;
+        Send(tone, @{@"type": @"close", @"session": @21});
+        NSArray *scales = [Matching(@"session == 11 AND type == 'action'") valueForKey:@"scale"];
+
         Send(pane, @{@"pane": @"focus", @"type": @"close", @"session": @12});
         NSArray *afterFocusClosed = [content.subviews valueForKeyPath:@"layer.zPosition"];
         Send(pane, @{@"pane": @"workbench", @"type": @"close", @"session": @11});
@@ -132,6 +148,9 @@ int main(int argc, char **argv) {
                                  @"flipped": @(content.isFlipped), @"menuFirst": first, @"menuSecond": second,
                                  @"menuAt": @(topAt), @"chosen": Matching(@"type == 'menu'"), @"rebuilt": @(rebuilt),
                                  @"afterFocusClosed": afterFocusClosed,
+                                 @"toneOver": toneOver, @"toneDocked": toneDocked, @"toneAboveBefore": @(toneAboveBefore),
+                                 @"workbenchOnTop": @(workbenchOnTop), @"scales": scales,
+                                 @"backing": @(window.backingScaleFactor),
                                  @"afterAllClosed": [content.subviews valueForKeyPath:@"layer.zPosition"]};
         NSData *data = [NSJSONSerialization dataWithJSONObject:result options:0 error:nil];
         printf("%s\n", [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding].UTF8String);

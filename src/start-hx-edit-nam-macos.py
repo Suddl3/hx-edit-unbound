@@ -310,6 +310,9 @@ def run_editor(editor, workspace, profiles, scan_failed):
                               library=floor.library if floor is not None else None,
                               payload_callback=floor.payloads_changed if floor is not None else None,
                               slot_usage=floor.slot_usage if floor is not None else None)
+        if layouts is not None:
+            # (slice 3-6: TONE3000 over the Workbench's lower panel, its tray and the Plays on row)
+            layouts.attach_preview(preview)
 
         def receive(event, _data):
             if event['type'] == 'error':

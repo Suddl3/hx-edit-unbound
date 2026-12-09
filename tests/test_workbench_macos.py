@@ -119,6 +119,19 @@ class TheStandIn(unittest.TestCase):
         self.assertEqual(process.poll(), 0)
         self.assertEqual(self.commands('close')[-1]['session'], process.session)
 
+    def test_the_panes_scale_is_kept_from_its_actions(self):
+        # (slice 3-6: the page measures its frame in device pixels; the pane host says the window's scale with each
+        # action, so the launcher can place a tool in HX Edit's points)
+        process = self.panes.factory(COMMAND)
+        self.assertEqual(process.scale, 1)
+        self.panes.receive({'session': process.session, 'type': 'action', 'name': 'tool', 'value': {}, 'scale': 2})
+        self.assertEqual(process.scale, 2)
+        self.panes.receive({'session': process.session, 'type': 'action', 'name': 'tool', 'value': {}, 'scale': 'x'})
+        self.panes.receive({'session': process.session, 'type': 'action', 'name': 'tool', 'value': {}, 'scale': 9})
+        self.assertEqual(process.scale, 2)                     # (only 1-4 taken)
+        process.stdin.write('C {"close":true}\n')
+        self.assertEqual([json.loads(line)['type'] for line in process.stdout], ['action'] * 3)
+
     def test_wait_and_kill_close_it(self):
         process = self.panes.factory(COMMAND)
         self.assertEqual(process.wait(timeout=0.01), 0)
@@ -311,6 +324,128 @@ class TheLayouts(unittest.TestCase):
                          [{'type': 'workbench', 'event': 'undo-ring', 'size': 33, 'at': 0}])
 
 
+class FakePreview:
+    """TonePreview as MacLayouts uses it (the shared driver's own checks are its tests')."""
+    def __init__(self):
+        self.bounds_override = None
+        self.on_browser_closed = self.on_presentation = self.workbench_sink = None
+        self.placed, self.actions, self.closed = [], [], []
+
+    def place_over(self, bounds):
+        self.bounds_override = dict(bounds) if isinstance(bounds, dict) else None
+        self.placed.append(bounds)
+
+    def tone_action(self, action):
+        self.actions.append(action)
+        return True
+
+    def close_window(self, reason='workbench'):
+        self.closed.append(reason)
+        return True
+
+
+class TheTool(unittest.TestCase):
+    """Slice 3-6: TONE3000 over the Workbench's lower panel, its tray, and the frame it sits in (the Windows launcher's
+    workbench_action 'tool', 'tray', 'toolClose', 'toolPlace', 'toolDock', workbench_panel, workbench_show)."""
+
+    def setUp(self):
+        self.posted, self.traced = [], []
+        self.workbench, self.focus = FakeView(), FakeView()
+        self.workbench.bounds = {'visible': True, 'x': 0, 'y': 0, 'w': 1512, 'h': 700}
+        self.workbench.process = type('Process', (), {'scale': 2})()
+        self.layouts = workbench_macos.MacLayouts(lambda kind, payload: self.posted.append((kind, payload)),
+                                                  self.workbench, self.focus, trace=self.traced.append,
+                                                  load_settings=dict, save_setting=lambda *_: None)
+        self.preview = FakePreview()
+        self.layouts.attach_preview(self.preview)
+        self.layouts.menu('workbench')
+
+    def opened(self):
+        return [p for k, p in self.posted if k == 'toneOpen']
+
+    def calls(self, view, name):
+        return [call[1:] for call in view.calls if call[0] == name]
+
+    def test_the_tray_and_the_sessions_words_go_to_the_page(self):
+        self.preview.workbench_sink('tone', {'tray': []})
+        self.assertEqual(self.calls(self.workbench, 'show_session'), [('tone', {'tray': []})])
+
+    def test_tone3000_opens_over_the_lower_panel_in_points(self):
+        self.layouts.workbench_action('tool', {'name': 'tone', 'x': 20, 'y': 800, 'w': 2000, 'h': 500})
+        place = {'visible': True, 'x': 10, 'y': 400, 'w': 1000, 'h': 250, 'over': True}
+        self.assertEqual(self.preview.placed, [place])
+        self.assertEqual(self.opened(), [{'page': 'catalog', 'bounds': place}])
+        self.assertIsNone(self.preview.on_presentation)        # (no pop out on the Mac)
+        self.preview.on_browser_closed()                        # (closed from itself: the page closes its frame)
+        self.assertEqual(self.calls(self.workbench, 'tool_closed'), [()])
+        self.assertEqual(self.calls(self.workbench, 'notice'), [])
+        self.assertTrue(any(t.get('event') == 'tool' and t.get('name') == 'tone' for t in self.traced))
+
+    def test_the_place_stays_inside_the_workbench(self):
+        self.layouts.workbench_action('tool', {'name': 'tone', 'x': 20, 'y': 800, 'w': 9000, 'h': 9000})
+        self.assertEqual(self.preview.placed[-1], {'visible': True, 'x': 10, 'y': 400, 'w': 1502, 'h': 300, 'over': True})
+
+    def test_no_room_opens_it_over_hx_edits_own_panel_as_windows_does(self):
+        self.layouts.workbench_action('tool', {'name': 'tone', 'x': 0, 'y': 0, 'w': 100, 'h': 50})
+        self.assertEqual(self.preview.placed, [])
+        self.assertEqual(self.opened(), [{'page': 'catalog'}])
+        self.assertEqual(self.calls(self.workbench, 'set_on')[-1], (False,))   # (back to Classic)
+
+    def test_the_other_tools_are_not_on_this_mac_yet(self):
+        for name in ('level', 'library', 'look'):
+            self.layouts.workbench_action('tool', {'name': name, 'x': 0, 'y': 400, 'w': 1000, 'h': 500})
+        self.assertEqual(self.calls(self.workbench, 'notice'), [(workbench_macos.NOT_HERE,)] * 3)
+        self.assertEqual(self.opened(), [])
+
+    def test_the_trays_requests_as_windows_checks_them(self):
+        for value in ({'do': 'end', 'trial': 4}, {'do': 'preview'}, {'do': 'retry'}, {'do': 'source'},
+                      {'do': 'replace', 'slot': 128}, {'do': 'replace', 'slot': 129}, {'do': 'replace', 'slot': True},
+                      {'do': 'profile', 'id': 77}, {'do': 'profile', 'id': 0},
+                      {'do': 'target', 'dsp': 1, 'id': 'block3'}, {'do': 'target', 'dsp': 2, 'id': 'block3'},
+                      {'do': 'target', 'dsp': 0, 'id': 'input'}, {'do': 'keep', 'trial': 4},
+                      {'do': 'save', 'trial': 4, 'slot': 11}, {'do': 'save', 'trial': 4, 'slot': 128},
+                      {'do': 'save', 'trial': True, 'slot': 11}, 'nonsense'):
+            self.layouts.workbench_action('tray', value)
+        self.assertEqual(self.preview.actions, ['end', 'auditionSelected', 'retry', 'source', 'replace:128',
+                                                'model:77', 'target:1:block3', 'keep:4', 'save:4:11'])
+
+    def test_the_frames_close_closes_its_window(self):
+        self.layouts.workbench_action('toolClose', {})            # (nothing over the Workbench: nothing to close)
+        self.assertEqual(self.preview.closed, [])
+        self.layouts.workbench_action('tool', {'name': 'tone', 'x': 0, 'y': 800, 'w': 2000, 'h': 500})
+        self.layouts.workbench_action('toolClose', {'why': 'tone-not-open'})
+        self.assertEqual(self.preview.closed, ['workbench'])
+        self.assertTrue(any(t.get('event') == 'tool-not-open' for t in self.traced))
+
+    def test_the_tool_follows_its_frame_and_steps_aside_for_a_menu(self):
+        self.layouts.workbench_action('toolPlace', {'x': 0, 'y': 800, 'w': 2000, 'h': 500})   # (nothing placed yet)
+        self.assertEqual(self.preview.placed, [])
+        self.layouts.workbench_action('tool', {'name': 'tone', 'x': 0, 'y': 800, 'w': 2000, 'h': 500})
+        self.layouts.workbench_action('toolPlace', {'x': 0, 'y': 600, 'w': 2000, 'h': 700})
+        self.layouts.workbench_action('toolPlace', {'x': 0, 'y': 600, 'w': 2000, 'h': 700, 'hide': True})
+        self.layouts.workbench_action('toolDock', {'x': 0, 'y': 600, 'w': 2000, 'h': 700})
+        self.assertEqual(self.preview.placed[1:], [
+            {'visible': True, 'x': 0, 'y': 300, 'w': 1000, 'h': 350, 'over': True},
+            {'visible': False, 'x': 0, 'y': 300, 'w': 1000, 'h': 350, 'over': True},
+            {'visible': True, 'x': 0, 'y': 300, 'w': 1000, 'h': 350, 'over': True}])
+        self.layouts.workbench_action('toolFront', {})               # (no pop out on the Mac: quiet)
+        self.assertEqual(self.calls(self.workbench, 'notice'), [])
+
+    def test_classic_puts_the_tool_back_over_hx_edits_panel(self):
+        self.layouts.workbench_action('tool', {'name': 'tone', 'x': 0, 'y': 800, 'w': 2000, 'h': 500})
+        self.layouts.menu('classic')
+        self.assertIsNone(self.preview.placed[-1])
+        self.assertIsNone(self.preview.bounds_override)
+
+    def test_without_tone3000_the_tray_is_left_quietly(self):
+        layouts = workbench_macos.MacLayouts(lambda *_: None, self.workbench, None, trace=self.traced.append,
+                                             load_settings=dict, save_setting=lambda *_: None)
+        layouts.menu('workbench')
+        layouts.workbench_action('tray', {'do': 'end'})
+        layouts.workbench_action('toolClose', {})
+        self.assertEqual(self.preview.actions, [])
+
+
 class TheBuild(unittest.TestCase):
     def test_the_mac_build_ships_the_pages_and_their_folders(self):
         import importlib.util
@@ -322,6 +457,9 @@ class TheBuild(unittest.TestCase):
             self.assertIn(name, build.DATA_FILES)
         self.assertIn('focus_backgrounds', build.DATA_FOLDERS)
         self.assertIn('helix_model_icons/icons.json', build.DATA_FILES)
+        # (slice 3-6: TonePreview reads the tray's side page when it sits in the Workbench; Floor run s36-1 failed
+        # each session at its start without it)
+        self.assertIn('tone_side.html', build.DATA_FILES)
         modules = build.local_imports(build.ENTRY_MODULES)
         for name in ('workbench_macos.py', 'workbench.py', 'focus_view.py', 'dsp_costs.py'):
             self.assertIn(name, modules)

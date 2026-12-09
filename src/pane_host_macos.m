@@ -146,9 +146,11 @@ static NSString *JSONText(id value) {
 // HX Edit draws its panels as layers it adds straight to its content view's layer, after ours: a panel it builds
 // later (the NAM block's, once Select Tone inserts the block) covered the TONE3000 pane, which went on running unseen
 // with the audition on User IR 128 (Floor test 2026-12-06). Sibling layers stack by zPosition before their order.
+// A pane placed over a layout pane ("over" in its bounds: TONE3000 over the Workbench's lower panel, slice 3-6) goes
+// above them (Windows: the Workbench stops raising itself, set_raise(False)).
 - (void)raise {
     self.view.wantsLayer = YES;
-    self.view.layer.zPosition = 1000;
+    self.view.layer.zPosition = [self.bounds[@"over"] boolValue] ? 1001 : 1000;
 }
 
 - (void)layout {
@@ -454,6 +456,9 @@ static NSString *ContentType(NSString *extension) {
     BOOL shown = !self.view.hidden;
     if (shown == self.shown) return;
     self.shown = shown;
+    // (slice 3-6: a layout pane that shows comes to the top of the panes at its level, as the Workbench raises itself
+    // on Windows, set_raise(True): a TONE3000 pane docked over HX Edit's own panel goes under it)
+    if (shown) [self.host addSubview:self.view positioned:NSWindowAbove relativeTo:nil];
     if (!shown) {
         NSWindow *window = self.view.window;
         NSResponder *responder = window.firstResponder;
@@ -522,7 +527,10 @@ static NSString *ContentType(NSString *extension) {
     if (!data.length || data.length > PageMessageLimit) return;
     NSDictionary *message = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
     if (![message isKindOfClass:NSDictionary.class] || ![message[@"name"] isKindOfClass:NSString.class]) return;
-    [self emitEvent:@{@"type": @"action", @"name": message[@"name"], @"value": message[@"value"] ?: NSNull.null}];
+    // (scale: the window's backing scale, so the launcher can turn the page's device pixels into HX Edit's points:
+    // workbench.html measures a tool's frame with devicePixelRatio. Slice 3-6)
+    [self emitEvent:@{@"type": @"action", @"name": message[@"name"], @"value": message[@"value"] ?: NSNull.null,
+                      @"scale": @(self.view.window.backingScaleFactor ?: 1)}];
 }
 
 // The page's files: hxpane://<host>/<path> -> <folder>/<path>, never outside the folder.

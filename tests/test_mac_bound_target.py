@@ -123,12 +123,13 @@ result.plain = toneLibraryLabel('block3', '', 4);
 
     # --- commands ---
     def test_what_a_library_session_runs(self):
-        # (slice 2-1: one command list for the library page and the TONE3000 catalog, Save of an audition included)
+        # (slice 2-1: one command list for the library page and the TONE3000 catalog, Save of an audition included;
+        # slice 3-6: the Plays on row's target)
         result = self.run_js(r'''
-result.allowed = ['close', 'end', 'bind', 'audition', 'save', 'load', 'use', 'floorRemove'].map(toneLibraryCommand);
-result.refused = ['target', 'install'].map(toneLibraryCommand);
+result.allowed = ['close', 'end', 'bind', 'audition', 'save', 'load', 'use', 'floorRemove', 'target'].map(toneLibraryCommand);
+result.refused = ['install'].map(toneLibraryCommand);
 ''')
-        self.assertEqual(result['allowed'], [''] * 8)
+        self.assertEqual(result['allowed'], [''] * 9)
         self.assertTrue(all(answer.startswith('Not on this Mac yet') for answer in result['refused']), result)
 
     def test_a_request_must_match_the_bound_block_and_be_the_original(self):

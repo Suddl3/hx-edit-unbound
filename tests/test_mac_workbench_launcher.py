@@ -151,6 +151,14 @@ class TheLauncherWiring(unittest.TestCase):
         self.assertIn('focus_options=focus_options', text)
         self.assertIn('layouts.receive(payload)', text)
 
+    def test_tone3000_is_handed_to_the_layouts_once_it_exists(self):
+        # (slice 3-6: the Workbench's TONE3000 tool and tray run on the launcher's TonePreview)
+        text = (SRC / 'start-hx-edit-nam-macos.py').read_text(encoding='utf-8')
+        made = text.index('preview = TonePreview(')
+        handed = text.index('layouts.attach_preview(preview)')
+        self.assertLess(made, handed)
+        self.assertLess(handed, text.index('script.load()'))
+
 
 if __name__ == '__main__':
     unittest.main()

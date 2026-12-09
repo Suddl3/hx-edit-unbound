@@ -81,21 +81,24 @@ function toneCursorBlock(controller, editorOf, dspOf, blockOf) {
 // Edit. ALL CAPTURES opens it on the library page (slice 6-2), the TONE3000 row in the model list on the catalog
 // (slice 2-1). What to send: a pane already open is brought to that page; with no window or no room nothing opens and
 // the trace says why.
-function toneLibraryOpen(active, window, layout, session, library = true) {
+// place (slice 3-6): where the Workbench wants it (its lower panel), in place of HX Edit's panel (the .pyw's
+// sidebar_action('catalog', 'workbench|…'): no HX Edit pane needed).
+function toneLibraryOpen(active, window, layout, session, library = true, place = null) {
   if (active) return {type: 'toneFocus', session: active.id, page: library ? 'library' : 'catalog'};
   const reason = library ? 'library-pane' : 'tone-pane';
   if (!window) return {type: 'toneTrace', reason, stage: 'no-window'};
-  if (!layout || !layout.visible || layout.w < 60 || layout.h < 60) {
-    return {type: 'toneTrace', reason, stage: 'no-panel', visible: !!layout?.visible,
-      w: layout?.w ?? null, h: layout?.h ?? null};
+  const room = place || layout;
+  if (!room || !room.visible || room.w < 60 || room.h < 60) {
+    return {type: 'toneTrace', reason, stage: 'no-panel', visible: !!room?.visible,
+      w: room?.w ?? null, h: room?.h ?? null};
   }
-  return {type: 'toneStart', session, window, bounds: layout, navigation: true, library};
+  return {type: 'toneStart', session, window, bounds: room, navigation: true, library};
 }
 
 // What a session runs, from the library page or the TONE3000 catalog (one kind since slice 2-1, as on Windows):
 // Preview (audition, end), Load on Floor and Use on Floor on the bound block (slice 6-4), Save of an audition, close,
-// and Remove from Floor (slice 6-5). '' = allowed. The Plays on row (target) stays with the Workbench (phase 3).
-const TONE_LIBRARY_ACTIONS = ['close', 'end', 'bind', 'audition', 'save', 'load', 'use', 'floorRemove'];
+// Remove from Floor (slice 6-5), and the Plays on row's choice (target, slice 3-6). '' = allowed.
+const TONE_LIBRARY_ACTIONS = ['close', 'end', 'bind', 'audition', 'save', 'load', 'use', 'floorRemove', 'target'];
 function toneLibraryCommand(action) {
   return TONE_LIBRARY_ACTIONS.includes(action) ? '' : 'Not on this Mac yet: the pane cannot do that here.';
 }
@@ -146,7 +149,19 @@ function toneLibraryLabel(block, name, slot) {
 }
 
 // What TonePreview is told (tone_view.js publishTarget's toneTarget, in its words): bound turns the page's Preview,
-// Load and Use on. No steering (choices, target, ask: the Workbench's Plays on row, phase 3).
+// Load and Use on. The steering (slice 3-6, createToneSteer): the preset's NAM blocks, the one a preview goes to, and
+// whether the player is asked (two or more, none picked) or there is none; the Workbench's tray shows them.
+function toneSteerNamed(b) {
+  return {dsp: b.dsp, id: b.id, name: b.name, slot: b.slot, own: b.own ?? null, lane: b.lane, enabled: b.enabled !== false,
+    pedal: b.pedal === true};
+}
+function toneSteerText(steer) {
+  if (!steer) return '';
+  return steer.pedalOnly ? 'This preset has only NAM Pedal or NAM Lite 16 / 14 blocks: they play versions only. Add a NAM A2 Lite block to hear a tone here.' :
+    steer.none ? 'This preset has no NAM block: add one to hear a tone here.' :
+    steer.target ? `Pick a tone to hear it on ${steer.target.name}, Path ${steer.target.dsp + 1}.` :
+    steer.ask ? 'Which block should play it? Choose one of the preset’s NAM blocks.' : '';
+}
 function toneLibraryTarget(state) {
   // (slice 2-3: while a preview is ending by itself, or was kept after one could not end, Preview is off and the page
   // says why; the end's note stays until the next command. Slice 2-4: a session held after a connection change or an
@@ -157,14 +172,16 @@ function toneLibraryTarget(state) {
   const slot = bound && Number.isInteger(state.blockSlot) ? state.blockSlot : null;
   return {type: 'toneTarget', session: state.id, version: state.version, bound,
     label: bound ? state.label || '' : '', selected: bound ? state.label || '' : '', canBind: bound,
-    choices: [], target: null, ask: false, none: false, held: false,
+    choices: state.steer ? (state.steer.nams || []).map(toneSteerNamed) : [],
+    target: state.steer && state.steer.target ? toneSteerNamed(state.steer.target) : null,
+    ask: !!state.steer?.ask && !bound, none: !!state.steer?.none, held: !!state.steer?.held,
     blockModel: bound && typeof state.blockModel === 'string' ? state.blockModel : null, blockSlot: slot,
     preview, quarantined, ends: state.ends || 0,
     text: state.quarantine ? toneQuarantineText(state) :
       state.cleanup ? (state.cleanup.waiting ? TONE_AWAY : TONE_ENDING) :
       state.retained ? state.retained :
       !preview && state.note ? state.note :
-      !bound ? state.connectionNote || 'Select a NAM block to audition.' :
+      !bound ? state.connectionNote || toneSteerText(state.steer) || 'Select a NAM block to audition.' :
       preview ? 'Auditioning in User IR 128. Input and EQ stay with this block.' :
       slot === 128 ? 'This block is still on the preview slot (User IR 128). Pick a capture for it in the NAM tab, then preview.' :
       'Ready to audition on this NAM block.'};
@@ -456,6 +473,198 @@ function toneTypedCheck(typed, slot, model) {
   return typed.slot === slot && (model === null || typed.model === model) ? 'agrees' : 'differs';
 }
 
+// ---- Which block a TONE3000 preview plays on while the Workbench covers HX Edit (slice 3-6) -------------------------
+// tone_view.js steerPreview, pagePick and chooseTarget, line for line, on the Mac's session state. HX Edit has a
+// parameter view for its selected block only, and a preview binds, auditions and gives back through it, so the block
+// that plays is still HX Edit's selected block. What the Workbench changes is WHICH block that is: the session's
+// target, put there with a click on HX Edit's own chain (a selection: no undo step), while the Workbench keeps showing
+// its own block. focus_view.js calls steer() with its reading on HX Edit's main thread.
+//   target: the player's choice (the tray's chooser), else the Workbench's block when it is a NAM block, else the
+//   preset's only NAM block; none with two or more and none picked (the tray asks).
+// The choice lasts the session or until another preset loads (presetChanged). While a preview plays the target does
+// not move. HX Edit's selection moved by itself (the Floor's knob, an add) is followed, not fought ("aside").
+// host: session() (the session's state, null when none), busy() (a preview step or a command runs), held() (a preview
+// or an unconfirmed upload is on a block), ending() (one is being given back), selected() ({dsp, id} of HX Edit's
+// selected block or null), name(slot), send(message), publish(), unbind(state), now().
+const TONE_PRESET_EVENT = /^EditBuffer_(?:TargetDeviceChanged|DevicePresetChanged|PresetChanged|PresetContentsWillChange)$/;
+function createToneSteer(host) {
+  let previewHold = null;            // {page, target}: HX Edit has the target selected, the Workbench shows page
+  let steerClick = null;             // {dsp, id, at, tries}: the last click asked for, on HX Edit's chain
+  let steerSeen, steerPicked = null, steerAside = false, steerSession = 0;
+  const steerNames = new Map();
+  let steerNamesAt = 0;
+  const steerBlockNames = new Map(), steerBlockSlots = new Map();
+  const sameBlock = (a, b) => !!a && !!b && a.dsp === b.dsp && a.id === b.id;
+  const plainBlock = b => b ? {dsp: b.dsp, id: b.id} : null;
+  const trace = fields => host.send({type: 'toneTrace', reason: 'preview-target', ...fields});
+  function steerName(slot) {
+    if (!Number.isInteger(slot)) return 'NAM';
+    if (host.now() - steerNamesAt > 4000) { steerNames.clear(); steerNamesAt = host.now(); }
+    if (!steerNames.has(slot)) {
+      let name = '';
+      try { name = host.name(slot) || ''; } catch (_) { name = ''; }
+      steerNames.set(slot, name || 'NAM');
+    }
+    return steerNames.get(slot);
+  }
+  // A block's name: its capture's, kept per block while it plays a preview from slot 128 (which has no name of its own)
+  function blockName(b) {
+    const key = b.dsp + ':' + b.id;
+    if (b.slot === AUDITION_SLOT && steerBlockNames.has(key)) return steerBlockNames.get(key);
+    const name = steerName(b.slot);
+    if (b.slot !== AUDITION_SLOT && name !== 'NAM') steerBlockNames.set(key, name);
+    return name;
+  }
+  // (and its own slot: the Workbench names and pictures the block by it while it plays 128)
+  function ownSlot(b) {
+    const key = b.dsp + ':' + b.id;
+    if (Number.isInteger(b.slot) && b.slot !== AUDITION_SLOT) steerBlockSlots.set(key, b.slot);
+    return b.slot === AUDITION_SLOT ? steerBlockSlots.get(key) ?? null : b.slot;
+  }
+  function steer(reading) {
+    // reading: {nams: [{dsp, id, slot}] (the preset's NAM blocks), cursor: {dsp, id} or null (the Workbench's own)}.
+    // Returns {page, click}: the block the Workbench shows, and one to click on HX Edit's chain now (or null).
+    const state = host.session();
+    const at = reading && reading.cursor;
+    const cursor = at && [0, 1].includes(at.dsp) && typeof at.id === 'string' ? {dsp: at.dsp, id: at.id} : null;
+    if (state && state.id !== steerSession) {      // (a new session: what it first sees is where it starts)
+      steerSession = state.id; steerSeen = cursor; steerAside = false; steerPicked = null; steerClick = null;
+    }
+    const moved = steerSeen !== undefined && (cursor ? !sameBlock(cursor, steerSeen) : !!steerSeen);
+    const ours = (steerClick && sameBlock(cursor, steerClick)) ||
+                 (steerPicked && sameBlock(cursor, steerPicked) && host.now() - steerPicked.at < 3000);
+    steerSeen = cursor;
+    if (moved && !ours && state) {
+      trace({stage: 'moved-outside', cursor, held: previewHold});
+      previewHold = null; steerAside = true; steerClick = null;
+    }
+    if (!state) {
+      steerClick = null; steerPicked = null; steerAside = false;
+      if (previewHold && !sameBlock(cursor, previewHold.target)) previewHold = null;   // (moved since: nothing to put back)
+      if (!previewHold) return {page: cursor, click: null};
+      // The session is over: HX Edit gets the Workbench's block back (after any give-back of a closing preview).
+      if (host.ending && host.ending()) return {page: previewHold.page, click: null};
+      const back = previewHold.page;
+      previewHold = null;
+      trace({stage: 'hold-back', block: back});
+      return {page: back, click: back};
+    }
+    const nams = (reading.nams || []).filter(b => b && [0, 1].includes(b.dsp) && /^block\d{1,2}$/.test(b.id))
+      .map(b => ({dsp: b.dsp, id: b.id, slot: Number.isInteger(b.slot) ? b.slot : null, lane: b.path === 1 ? 1 : 0,
+                  position: Number.isInteger(b.position) ? b.position : null, name: blockName(b), own: ownSlot(b), enabled: b.enabled !== false,
+                  pedal: b.pedal === true, light: b.light === true}));
+    // (a NAM Pedal block plays pedal versions only, a NAM Lite 16 / 14 block lighter versions only: shown, never a target)
+    const playable = nams.filter(b => !b.pedal);
+    const page = previewHold ? previewHold.page : cursor;
+    if (state.choice && !playable.some(b => sameBlock(b, state.choice))) state.choice = null;
+    const own = playable.find(b => sameBlock(b, page));
+    const target = steerAside ? own || null :
+      (state.choice && playable.find(b => sameBlock(b, state.choice))) || own || (playable.length === 1 ? playable[0] : null);
+    state.steer = {nams, target: target || null, ask: !steerAside && !target && playable.length > 1, none: !playable.length,
+                   pedalOnly: !playable.length && nams.length > 0, aside: steerAside};
+    let click = null;
+    if (target && !sameBlock(target, cursor) && !host.busy() && !steerAside) {
+      const again = steerClick && sameBlock(steerClick, target);
+      if (!again || (host.now() - steerClick.at > 1500 && steerClick.tries < 3)) {
+        steerClick = {dsp: target.dsp, id: target.id, at: host.now(), tries: again ? steerClick.tries + 1 : 1};
+        click = plainBlock(target);
+        previewHold = sameBlock(page, target) ? null : {page: plainBlock(page), target: plainBlock(target)};
+        trace({stage: 'select', dsp: target.dsp, block: target.id, page: plainBlock(page), tries: steerClick.tries,
+               chosen: !!state.choice});
+      }
+    } else if (target && sameBlock(target, cursor)) {
+      steerClick = null;
+      if (sameBlock(page, target)) previewHold = null;
+    }
+    state.steer.held = !!previewHold;
+    host.publish();
+    return {page, click};
+  }
+  function pagePick(pick) {
+    // A block picked in the Workbench while a session is open. True when the Workbench only shows it and HX Edit keeps
+    // the target selected; false when HX Edit selects it as before.
+    const state = host.session();
+    if (!state || !pick) return false;
+    steerAside = false;
+    const steered = state.steer, target = steered && steered.target;
+    const asBefore = () => { steerPicked = {dsp: pick.dsp, id: pick.id, at: host.now()}; previewHold = null; return false; };
+    if (!target || sameBlock(pick, target)) return asBefore();
+    const nam = steered.nams.find(b => sameBlock(b, pick) && !b.pedal);
+    if (nam && !host.busy()) {
+      // a NAM block picked: the preview plays on it from now on (a selected NAM block wins)
+      state.choice = plainBlock(nam);
+      steerClick = null;
+      trace({stage: 'picked-nam', dsp: nam.dsp, block: nam.id});
+      return asBefore();
+    }
+    // another block, or a NAM block while a preview plays: the Workbench shows it, the target stays selected in HX Edit
+    previewHold = {page: plainBlock(pick), target: plainBlock(target)};
+    trace({stage: 'page-only', page: previewHold.page, target: previewHold.target, playing: host.busy()});
+    return true;
+  }
+  function choose(request) {
+    // The tray's "Which block?" (the command target: {dsp, block}). Throws Windows' sentences.
+    const state = host.session();
+    if (!state) throw new Error('This TONE3000 selection is no longer active.');
+    if (host.held()) throw new Error('Stop the preview first, then choose the block it plays on.');
+    const nam = (state.steer?.nams || []).find(b => b.dsp === request.dsp && b.id === request.block);
+    if (!nam) throw new Error('That block is not one of this preset’s NAM blocks now.');
+    if (nam.pedal) throw new Error(nam.light ? 'That is a NAM Lite 16 / 14 block: it plays lighter versions only.' :
+      'That is a NAM Pedal block: it plays pedal versions only.');
+    state.choice = plainBlock(nam);
+    steerClick = null; steerAside = false;
+    // (bound to another block, nothing playing: unbound until HX Edit has the chosen one selected and it is bound)
+    if (state.bound && !sameBlock(host.selected(), nam)) host.unbind(state);
+    state.steer = {...state.steer, target: nam, ask: false};
+    trace({stage: 'chosen', dsp: nam.dsp, block: nam.id});
+    host.publish();
+  }
+  function aim() {
+    const state = host.session();
+    return state && state.steer && state.steer.target ? plainBlock(state.steer.target) : null;
+  }
+  function presetChanged() {
+    // Another preset: the block chosen was this preset's, and the Workbench follows HX Edit.
+    const state = host.session();
+    if (!previewHold && !(state && state.choice)) return;
+    if (state) state.choice = null;
+    previewHold = null; steerClick = null; steerAside = false; steerSeen = undefined;
+  }
+  return {steer, pagePick, choose, aim, presetChanged};
+}
+
+// A session aimed at another block does not bind the block HX Edit has selected (tone_view.js autoBindSelected's aim):
+// the Workbench's click puts the aimed one there. seen: {dsp, id, key} or null; state: the session. True = bind as before.
+function toneSteerAllows(aim, seen, state) {
+  if (!aim || !seen) return true;
+  if (aim.dsp === seen.dsp && aim.id === seen.id) return true;
+  return !!(state && state.bound && state.valid && seen.key !== undefined && seen.key === state.key);
+}
+
+// The preview's own undo steps (slice 3-6; tone_view.js restoreOwnedPreview's finish and audition's taint), for the
+// Workbench's Undo (one step over a preview's two) and its unsaved mark. A preview that ended with its block back on
+// its own capture: from (HX Edit's undo index before the first preview of the session's run), to (after the give-back);
+// tainted when anything else was changed in between. previewEnded: the last End / Close / automatic end nothing else
+// touched. chain: where the next preview should start (undoAfter + 1); one starting elsewhere taints the run.
+function tonePreviewBack(back) {
+  if (back.keep !== back.original || !Number.isInteger(back.from)) return {steps: null, ended: null, chain: null};
+  const steps = Number.isInteger(back.after) && back.after !== back.from ?
+    {from: back.from, to: back.after, tainted: !!back.tainted, context: back.context, at: back.now} : null;
+  const chained = Number.isInteger(back.undoAfter);
+  const ended = chained && ['end', 'close', 'autoEnd'].includes(back.action) && !back.tainted ?
+    {from: back.from, to: back.undoAfter + 1, at: back.now} : null;
+  return {steps, ended, chain: chained ? back.undoAfter + 1 : null};
+}
+function tonePreviewStepsAdd(list, steps) {
+  return list.filter(s => s.context === steps.context && !(s.from === steps.from && s.to === steps.to))
+    .concat([steps]).slice(-16);
+}
+// A preview starting at undo index before: tainted when the run's last one did not end there (chain), or, for the
+// run's first, never.
+function tonePreviewTaint(from, chain, before) {
+  return before !== (chain ?? from);
+}
+
 // HX Edit 3.82 arm64. All editor calls and WebKit work run on the AppKit thread.
 // binding: target_binding_macos.js's (slice 3-1), or null when it did not install.
 function installToneMac(nam, options = {}, binding = null) {
@@ -552,6 +761,34 @@ function installToneMac(nam, options = {}, binding = null) {
   // The model controller of the block selected in HX Edit (setupModelList runs for each selected block): what a library
   // session binds (slice 6-4). NULL once its view goes.
   let selectedController = NULL;
+  // The preview's own undo steps and the last preview nothing else touched (slice 3-6; focus_view.js previewSteps,
+  // previewEnded): the Workbench's Undo steps over a preview's two as one, and its unsaved mark does not count them.
+  let previewStepsList = [], previewEnd = null;
+  // (slice 3-6; tone_view.js afterRestore: an End leaves the session unbound with a new version, so a command meant for
+  // the block before is refused; the next poll binds the selected block again)
+  function unbindSession(state) {
+    Object.assign(state, {bound: false, valid: false, key: '', version: state.version + 1});
+  }
+  const heldPreview = state => !!state && !!(state.trial || state.orphan || state.quarantine || state.cleanup || state.retained);
+  // Which block a preview plays on while the Workbench covers HX Edit (slice 3-6, createToneSteer)
+  const steer = createToneSteer({
+    session: () => (active && !active.abandoned ? active : null),
+    held: () => heldPreview(active),
+    busy: () => {
+      if (heldPreview(active) || (active && active.busy)) return true;
+      try { return !!nam.importBusy(); } catch (_) { return false; }
+    },
+    ending: () => !!active && !!(active.trial || active.cleanup),
+    selected: () => {
+      try { return selectedController.isNull() ? null : {dsp: dspOf(selectedController), id: blockOf(selectedController)}; }
+      catch (_) { return null; }
+    },
+    name: slot => nam.profileLabel(slot) || nam.slotName(slot),
+    send: message => send(message),
+    publish: () => { if (active) publishTarget(active); },
+    unbind: unbindSession,
+    now: () => Date.now(),
+  });
   const samePosition = state => state.valid && positionOf(state.controller) === state.position;
   const sameTarget = state => samePosition(state) && blockOf(state.controller) === state.block;
 
@@ -633,6 +870,7 @@ function installToneMac(nam, options = {}, binding = null) {
       try { event = string(args[1]); } catch (_) { return; }
       // (every open model selector hears these, whichever block is selected: slice 2-3)
       if (TONE_CONTEXT_EVENT.test(event)) contextVersion++;
+      if (TONE_PRESET_EVENT.test(event)) steer.presetChanged();   // (slice 3-6: the choice was this preset's)
       const state = active;
       if (!state) return;
       if (state.trial) {
@@ -784,6 +1022,9 @@ function installToneMac(nam, options = {}, binding = null) {
   function bindLibrary(state) {
     let seen = null;
     try { seen = readSelected(); } catch (_) { seen = null; }
+    // (slice 3-6: a session aimed at another block waits for HX Edit to select that one, as autoBindSelected)
+    if (seen && !toneSteerAllows(steer.aim(), {dsp: dspOf(seen.controller), id: seen.block,
+      key: seen.position + '|' + seen.block}, state)) seen = null;
     const changed = toneLibraryBind(state, seen);
     if (changed) {
       if (seen) state.connectionNote = '';   // (slice 2-4: the connection's line stays until a block binds)
@@ -810,6 +1051,9 @@ function installToneMac(nam, options = {}, binding = null) {
     } else if (changed && !seen) {
       send({type: 'toneTrace', reason: 'navigation-target', stage: 'unbound', version: state.version});
     }
+    publishTarget(state);
+  }
+  function publishTarget(state) {
     const message = toneLibraryTarget(state), text = JSON.stringify(message);
     if (text !== state.published) {
       state.published = text;
@@ -832,13 +1076,15 @@ function installToneMac(nam, options = {}, binding = null) {
     catch (_) { return false; }
   }
 
-  function startSession(panel, owner, library) {
-    // On HX Edit's UI thread. One session at a time, for the library page and the TONE3000 catalog alike.
+  function startSession(panel, owner, library, place = null) {
+    // On HX Edit's UI thread. One session at a time, for the library page and the TONE3000 catalog alike. place: the
+    // Workbench's lower panel (slice 3-6); the pane then follows the panel only once TonePreview lets it (Classic: its
+    // first poll reports the panel, so the pane goes back over HX Edit's own).
     const layout = bounds(panel);
-    const message = toneLibraryOpen(active, windowNumber().toNumber(), layout, nextSession + 1, library);
+    const message = toneLibraryOpen(active, windowNumber().toNumber(), layout, nextSession + 1, library, place);
     if (message.type === 'toneStart') {
       active = {id: ++nextSession, navigation: true, library, controller: NULL, editor: NULL, panel, owner,
-        layout: JSON.stringify(layout), valid: false, bound: false, version: 0, ends: 0, published: '',
+        layout: place ? '' : JSON.stringify(layout), valid: false, bound: false, version: 0, ends: 0, published: '',
         quarantine: false, orphan: null, offline: !connection.present, connectionNote: '', queuedClose: null};
       nam.browserSession(true);
     }
@@ -1073,6 +1319,24 @@ function installToneMac(nam, options = {}, binding = null) {
     }
   }
 
+  // The block back on a capture after a preview (slice 3-6; tone_view.js restoreOwnedPreview's finish): the preview's
+  // steps kept for the Workbench, while undoAfter (the index the preview played at) is still known.
+  function previewBack(state, request, keep) {
+    const back = tonePreviewBack({from: state.previewFrom, tainted: state.previewTainted, undoAfter: state.undoAfter,
+      keep, original: state.originalSlot, after: state.index, action: request.action, context: contextVersion,
+      now: Date.now()});
+    if (back.steps) {
+      previewStepsList = tonePreviewStepsAdd(previewStepsList, back.steps);
+      send({type: 'toneTrace', reason: 'preview-steps', from: back.steps.from, to: back.steps.to,
+        tainted: back.steps.tainted, kept: previewStepsList.length});
+    }
+    if (back.chain !== null) state.previewChain = back.chain;
+    if (back.ended) previewEnd = back.ended;
+  }
+  function endRun(state) {
+    Object.assign(state, {previewFrom: undefined, previewChain: undefined, previewTainted: false});
+  }
+
   // Giving User IR 128 back (slice 2-2; tone_view.js restoreOwnedPreview): the bound block goes back to its own slot as
   // a new edit (no HX Edit Undo: the player's edits since stay), then 128 is released (release128). Close, End and the
   // next tone run it. Returns the note for the page ('' none); throws, the preview kept, when the block cannot be
@@ -1124,6 +1388,7 @@ function installToneMac(nam, options = {}, binding = null) {
     }, 3500);
     if (!back) throw new Error('The previous block did not confirm its original capture. Preview was retained.');
     cleanupTrace(state, request, start.kind === 'kept' ? 'kept-new-capture' : 'restore-accepted', keep);
+    previewBack(state, request, keep);
     const released = await release128(state, request, trial, 6000);
     await main(() => endTrial(state));
     return released.notice || '';
@@ -1182,6 +1447,7 @@ function installToneMac(nam, options = {}, binding = null) {
     }, 3500);
     if (!back) throw new Error('The previous block did not confirm its original capture. Preview was retained.');
     cleanupTrace(state, request, start.kind === 'kept' ? 'kept-new-capture' : 'restore-accepted', keep);
+    previewBack(state, request, keep);
     const released = await release128(state, request, trial, 6000);
     await main(() => endTrial(state));
     return released.notice || '';
@@ -1303,6 +1569,7 @@ function installToneMac(nam, options = {}, binding = null) {
     }, 3500);
     if (!moved) throw new Error(`Could not switch the block to User IR ${saved.slot}. Check it on Helix.`);
     cleanupTrace(state, request, 'saved-on-block', saved.slot);
+    state.previewTainted = true;   // (slice 3-6: the block keeps a new capture, a real change)
     const released = await release128(state, request, trial, 3500);
     await main(() => endTrial(state));
     return released.kind === 'kept' ? TONE_SAVE_KEPT : released.notice || '';
@@ -1330,6 +1597,7 @@ function installToneMac(nam, options = {}, binding = null) {
       if (state.held) { state.held = false; nam.setWorkflowBusy(false); }
       if (outcome.ended) {
         Object.assign(state, {cleanup: null, retained: '', note: notice, ends: (state.ends || 0) + 1});
+        endRun(state);   // (slice 3-6: as afterRestore, the next preview starts a new run)
       } else if (failure?.away && state.cleanup) {
         Object.assign(state.cleanup, {waiting: true, retryAt: Date.now() + 2000});
         outcome.waiting = true;
@@ -1474,8 +1742,16 @@ function installToneMac(nam, options = {}, binding = null) {
           await main(() => {
             state.ends = (state.ends || 0) + 1;
             Object.assign(state, {cleanup: null, retained: '', quarantine: false});
+            // (slice 3-6, as tone_view.js afterRestore: unbound with a new version, the next poll binds the selected
+            // block again; the preview run's undo bookkeeping starts again)
+            unbindSession(state);
+            endRun(state);
           });
         }
+      } else if (request.action === 'target') {
+        // The Plays on row's choice (slice 3-6; tone_view.js chooseTarget): Windows' refusals, the block chosen
+        await main(() => steer.choose(request));
+        result.target = true;
       } else if (request.action === 'bind') {
         if (!state.bound) throw new Error('Select a NAM block in HX Edit.');
         result.target = true;
@@ -1506,6 +1782,9 @@ function installToneMac(nam, options = {}, binding = null) {
           if (!sameTarget(state)) throw new Error('The selected NAM target changed; no preview was uploaded.');
           state.index = undoIndex(state.editor);   // (apply counts the preview's step from here)
           state.originalSlot = nam.modelSlot();    // (what a give-back returns to, should the upload stop half-way)
+          // (slice 3-6: the preview run's first undo index, and whether this one starts where the last one ended)
+          if (state.previewFrom === undefined) state.previewFrom = state.index;
+          else if (tonePreviewTaint(state.previewFrom, state.previewChain, state.index)) state.previewTainted = true;
         });
         const transfer = await upload(state, request.file, AUDITION_SLOT, true);
         await apply(state, transfer, true);
@@ -1682,15 +1961,51 @@ function installToneMac(nam, options = {}, binding = null) {
 
   if (leftover) send({type: 'toneTrace', reason: 'leftover-preview', stage: 'remembered', dsp: leftover.dsp,
     block: leftover.block, originalSlot: leftover.originalSlot});
+  // The Workbench's TONE3000 (slice 3-6; the .pyw's sidebar_action('catalog', 'workbench|…')): a session at the place
+  // the launcher gives (the Workbench's lower panel, bounds), docked on HX Edit's first PRVW for what follows; without
+  // a place over that PRVW; an open session comes to its catalog.
+  function listenOpen() {
+    recv('toneOpen', ({payload}) => {
+      const given = payload && payload.bounds;
+      const place = given && typeof given === 'object' && ['x', 'y', 'w', 'h'].every(key => Number.isFinite(given[key])) ?
+        {visible: given.visible === true, x: given.x, y: given.y, w: given.w, h: given.h, over: given.over === true} : null;
+      main(() => {
+        let panel = NULL;
+        try { panel = nam.libraryDockPanel(); } catch (_) { panel = NULL; }
+        startSession(panel, NULL, false, place);
+      }).catch(error => send({type: 'toneTrace', reason: 'tone-pane', stage: 'open-failed', error: String(error.message)}));
+      listenOpen();
+    });
+  }
+
   watchLeftover();
+  listenOpen();
   listenConnection();
   listenCommands();
   listenBrowser();
   listenAbandon();
   listenLibraryVisibility();
-  // What focus_view.js reads of the tone side (slice 3-5): the selected block. The preview's steering (steerPreview,
-  // pagePick, previewing, previewEnded, previewSteps) is 3-6; focus_view.js asks for each only when it is there.
+  // What focus_view.js reads of the tone side: the selected block (slice 3-5), and the preview's steering and steps
+  // (slice 3-6; tone_view.js's toneView parts).
   return {
     cursorBlock: () => toneCursorBlock(selectedController, editorOf, dspOf, blockOf),
+    // Which block a TONE3000 preview plays on, while a pane covers HX Edit
+    steerPreview: reading => {
+      try { return steer.steer(reading); } catch (error) {
+        send({type: 'toneTrace', reason: 'preview-target', stage: 'failed', error: String(error.message)});
+        return null;
+      }
+    },
+    pagePick: pick => { try { return steer.pagePick(pick); } catch (_) { return false; } },
+    // A preview on a block now (or an upload not confirmed): the Workbench's Save waits until it has ended
+    previewing: () => !!active && !!(active.trial || active.orphan),
+    previewEnded: () => previewEnd,
+    // the ended previews' own undo steps, while they are still the ones in HX Edit's history (focus_view)
+    previewSteps: () => previewStepsList.filter(s => s.context === contextVersion).map(s => ({...s})),
+    // (the ones given, by their positions; none given: all)
+    forgetPreviewSteps: gone => {
+      previewStepsList = Array.isArray(gone) ?
+        previewStepsList.filter(s => !gone.some(g => g.from === s.from && g.to === s.to)) : [];
+    },
   };
 }

@@ -183,6 +183,18 @@ class LayoutPanesRun(unittest.TestCase):
     def test_a_choice_in_the_menu_is_an_event(self):
         self.assertEqual(self.result['chosen'], [{'type': 'menu', 'name': 'focus'}])
 
+    def test_tone3000_over_the_workbench_is_above_it_and_back_over_hx_edits_panel_is_not(self):
+        # (slice 3-6: the TONE3000 pane placed over the Workbench's lower panel; Windows' set_raise(False) / (True))
+        self.assertEqual(self.result['toneOver'], 1001)
+        self.assertEqual(self.result['toneDocked'], 1000)
+        self.assertTrue(self.result['toneAboveBefore'])
+        self.assertTrue(self.result['workbenchOnTop'])         # (a layout pane shown again comes to the top)
+
+    def test_each_action_says_the_windows_scale(self):
+        # (slice 3-6: the page measures its frame in device pixels; the launcher places a tool in points)
+        self.assertTrue(self.result['scales'])
+        self.assertEqual(set(self.result['scales']), {self.result['backing']})
+
 
 class PaneHostSource(unittest.TestCase):
     def test_tone3000_keeps_its_entry_points_and_the_launcher_loads_the_shared_host(self):

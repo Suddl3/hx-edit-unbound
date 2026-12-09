@@ -41,6 +41,9 @@ class MacPaneProcess:
         self._lines = Queue()
         self._lock = Lock()
         self.closed = False
+        # The window's backing scale as the pane host last said it with an action (slice 3-6): the page measures a
+        # tool's frame in device pixels (workbench.html frameRect), HX Edit's places are points.
+        self.scale = 1
 
     def _command(self, kind, **fields):
         self.panes.post({'pane': self.kind, 'type': kind, 'session': self.session, **fields})
@@ -88,6 +91,9 @@ class MacPaneProcess:
         if kind in ('ready', 'shown'):
             line = {'type': kind}
         elif kind == 'action' and isinstance(event.get('name'), str):
+            scale = event.get('scale')
+            if isinstance(scale, (int, float)) and not isinstance(scale, bool) and 1 <= scale <= 4:
+                self.scale = scale
             line = {'type': 'action', 'name': event['name'], 'value': event.get('value')}
         elif kind == 'error':
             line = {'type': 'error', 'text': str(event.get('value') or 'The pane failed.')}
@@ -172,12 +178,47 @@ CHECKS = {'set': 'checked_set', 'snapshot': 'checked_snapshot', 'preset': 'check
           'endpoint': 'checked_endpoint', 'snapValue': 'checked_snap_value', 'splitType': 'checked_split_type',
           'ir': 'checked_ir', 'rename': 'checked_rename'}
 # Asked on the page, not on the Mac yet (each says so): Save (HX Edit's own), the file dialogs and exports, a preset
-# load by Program Change, the tools, the Floor look's files, the Floor slots' Clear and pins, setlists, the library.
+# load by Program Change, the tools but TONE3000 (slice 3-6), the Floor look's files, the Floor slots' Clear and pins,
+# setlists, the library.
 NOT_ON_MAC = {'save', 'choose', 'export', 'load', 'tool', 'look', 'lookSave', 'clear', 'pin', 'setlist',
-              'library', 'levels', 'tray', 'menuBar'}
+              'library', 'levels', 'menuBar'}
 # The page's own bookkeeping of what the Mac does not have: left quietly. ("floor": the page asks for Art packs' state
-# by itself when it loads; Floor run 3-5 showed it as a notice nobody asked for)
-QUIET = {'unsavedNote', 'prefs', 'toolClose', 'toolPlace', 'toolDock', 'toolFront', 'chosen', 'floor'}
+# by itself when it loads; Floor run 3-5 showed it as a notice nobody asked for. "toolFront": the banner's "Back to
+# TONE3000" for a popped-out window; the Mac's TONE3000 pane does not pop out)
+QUIET = {'unsavedNote', 'prefs', 'toolFront', 'chosen', 'floor'}
+# The tools that open over the Workbench's lower panel on the Mac (slice 3-6): TONE3000 only.
+TOOLS = {'tone'}
+# The tray's TONE3000 block choice (the Windows launcher's check)
+BLOCK_ID = re.compile(r'block\d{1,2}')
+
+
+def _whole(value, low, high):
+    return isinstance(value, int) and not isinstance(value, bool) and low <= value <= high
+
+
+def tray_action(value):
+    """The Workbench tray's request as TonePreview.tone_action takes it (the Windows launcher's 'tray' checks), or None.
+    TonePreview checks its shape again."""
+    if not isinstance(value, dict):
+        return None
+    do, trial, slot = value.get('do'), value.get('trial'), value.get('slot')
+    if do == 'end':
+        return 'end'
+    if do in ('preview', 'retry', 'source'):
+        return {'preview': 'auditionSelected', 'retry': 'retry', 'source': 'source'}[do]
+    if do == 'replace' and _whole(slot, 1, 128):
+        return f'replace:{slot}'
+    if do == 'profile' and _whole(value.get('id'), 1, 10 ** 12 - 1):
+        return f"model:{value['id']}"
+    if (do == 'target' and value.get('dsp') in (0, 1) and not isinstance(value.get('dsp'), bool)
+            and isinstance(value.get('id'), str) and BLOCK_ID.fullmatch(value['id'])):
+        return f"target:{value['dsp']}:{value['id']}"
+    if _whole(trial, -2 ** 63, 2 ** 63):
+        if do == 'keep':
+            return f'keep:{trial}'
+        if do == 'save' and _whole(slot, 1, 127):
+            return f'save:{trial}:{slot}'
+    return None
 
 
 class MacLayouts:
@@ -190,6 +231,15 @@ class MacLayouts:
         self.workbench_on = self.focus_on = False
         self.panes = None
         self._ring = None
+        # TONE3000 (tone_preview.TonePreview), handed in by the launcher once it exists (attach_preview): its window
+        # over the Workbench's lower panel, the tray (slice 3-6)
+        self.preview = None
+
+    def attach_preview(self, preview):
+        """The launcher's TonePreview: what its session shows while it sits in the Workbench goes to the page (the
+        Windows launcher's workbench_sink = show_session)."""
+        self.preview = preview
+        preview.workbench_sink = self.workbench.show_session
 
     # -- what is shown ---------------------------------------------------------------------------------------------
     def options(self):
@@ -203,6 +253,9 @@ class MacLayouts:
 
     def _workbench_show(self):
         shown = self.workbench_on and not self.focus_on
+        preview = self.preview
+        if not shown and preview is not None and preview.bounds_override is not None:
+            preview.place_over(None)             # (a tool over the Workbench goes back over HX Edit's own panel)
         if shown:                                # (the looks may have been changed in Focus Mode meanwhile)
             self.workbench.show_look(self.load_settings())
         self.workbench.set_on(shown)
@@ -274,6 +327,75 @@ class MacLayouts:
             return False
         return True
 
+    # -- TONE3000 over the Workbench (slice 3-6; the Windows launcher's workbench_panel, tool, tray, toolClose, ...) --
+    def workbench_panel(self, value):
+        """The Workbench's lower panel as the page measured it (its device pixels), in HX Edit's window points: where
+        TONE3000 goes instead of HX Edit's own panel ("over": above the layout panes). None when it is not a sensible
+        rectangle."""
+        pane = self.workbench.bounds if isinstance(getattr(self.workbench, 'bounds', None), dict) else None
+        if not pane or not isinstance(value, dict):
+            return None
+        found = [value.get(key) for key in ('x', 'y', 'w', 'h')]
+        if any(isinstance(n, bool) or not isinstance(n, (int, float)) for n in found):
+            return None
+        scale = getattr(getattr(self.workbench, 'process', None), 'scale', 1)
+        if isinstance(scale, bool) or not isinstance(scale, (int, float)) or not 1 <= scale <= 4:
+            scale = 1
+        x, y, w, h = (int(round(n / scale)) for n in found)
+        w, h = min(w, int(pane['w']) - x), min(h, int(pane['h']) - y)
+        if x < 0 or y < 0 or w < 200 or h < 120:
+            return None
+        return {'visible': True, 'x': int(pane['x']) + x, 'y': int(pane['y']) + y, 'w': w, 'h': h, 'over': True}
+
+    def _tool_closed(self):
+        self.workbench.tool_closed()             # (the page closes the frame it sat in)
+
+    def _tool(self, value, shown):
+        place = self.workbench_panel(value)
+        self.trace({'type': 'workbench', 'event': 'tool', 'name': value['name'], 'place': place,
+                    'pane': getattr(self.workbench, 'bounds', None)})
+        preview = self.preview
+        if preview is None or place is None:
+            self._workbench_mode(False)          # (as Windows: the tool opens on HX Edit's own screen)
+            self.post('toneOpen', {'page': 'catalog'})
+            return
+        preview.on_browser_closed = self._tool_closed
+        preview.on_presentation = None           # (no pop out on the Mac)
+        preview.place_over(place)
+        # (placed over the Workbench's frame: the script needs no HX Edit panel for it, toneOpen's bounds)
+        self.post('toneOpen', {'page': 'catalog', 'bounds': place})
+
+    def _placed(self):
+        return self.preview is not None and self.preview.bounds_override is not None
+
+    def _tool_request(self, name, value, shown):
+        """The tool's own requests; True when the name was one of them."""
+        if name == 'tool' and isinstance(value, dict) and value.get('name') in TOOLS:
+            if shown:
+                self._tool(value, shown)
+        elif name == 'tray':
+            action = tray_action(value)
+            if action and self.preview is not None:
+                self.preview.tone_action(action)
+        elif name == 'toolClose':
+            # The Workbench closed the frame TONE3000 sat in (Close, Back to the chain, Esc, another tool): its pane
+            # closes as its own Close does. (why: the view gave up waiting for it)
+            if isinstance(value, dict) and value.get('why') == 'tone-not-open':
+                self.trace({'type': 'workbench', 'event': 'tool-not-open', 'name': 'tone'})
+            if self._placed():
+                self.preview.close_window('workbench')
+        elif name in ('toolPlace', 'toolDock'):
+            # The Workbench resized, or its frame back (toolDock: the Mac's pane never pops out): the tool follows.
+            # hide: one of the page's top-bar menus is open over it.
+            place = self.workbench_panel(value)
+            if place is not None and name == 'toolPlace' and value.get('hide') is True:
+                place = dict(place, visible=False)
+            if place is not None and self._placed():
+                self.preview.place_over(place)
+        else:
+            return False
+        return True
+
     def workbench_action(self, name, value):
         shown = self.workbench_on and not self.focus_on
         if name == 'menu':
@@ -303,6 +425,8 @@ class MacLayouts:
         elif name == 'notice':
             self.workbench.notice(value if isinstance(value, str) else '')
         elif name in QUIET:
+            pass
+        elif self._tool_request(name, value, shown):
             pass
         elif self._request(self.workbench, shown, name, value):
             pass

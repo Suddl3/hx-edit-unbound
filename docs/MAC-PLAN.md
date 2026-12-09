@@ -2558,6 +2558,99 @@ agreed; every edit undone; nothing saved).
 - Left on the Floor: as before (the 5f-2 capture in slot 10; 11 and 128 empty). 01A and 01B unchanged (every edit
   undone; nothing saved). No preview was made.
 
+**Slice 3-6, scope (2026-12-09, from the code before coding).** The Workbench's preview controls (difference 10's
+first three items): TONE3000 over the Workbench's lower panel with its tray (Stop, Load on Floor, Keep on this PC),
+the Plays on row, End preview, and End's unbinding as on Windows. **Mac-only** (no file Windows runs changes).
+- *Is a shared change needed?* (*code*, no): what the Windows launcher does for the tool is all in the shared drivers:
+  `TonePreview.place_over` (the window over the Workbench's lower panel, `bounds_override`), `tone_action` (the
+  tray's `end`, `keep:`, `save:`, `target:`, `model:`, `replace:`, `auditionSelected`, `retry`, `source`, checked
+  there), `close_window`, `workbench_sink` (the tray's `tone` data, `toolOpen`, `toolFailed`, `toneEnded`,
+  `notice` → `WorkbenchView.show_session`), `on_browser_closed` (→ `WorkbenchView.tool_closed`); and in
+  `browse()`, the Plays on choice (`target:` → the session's `target` command, the preview moved by `end` first).
+  `focus_view.js` already asks `toneView` for `steerPreview`, `pagePick`, `previewing`, `previewEnded`,
+  `previewSteps`, `forgetPreviewSteps` when they are there. `workbench.html` sends `tool` / `toolPlace` /
+  `toolDock` with its frame in device pixels (`frameRect`: × `devicePixelRatio`); the Mac divides by the pane's own
+  scale (below), so the page stays as it is.
+- *The pieces* (Windows → Mac):
+  - `start-hx-edit-nam.pyw` `workbench_action`'s `tool` (TONE3000 only; Level, the library and Floor look stay "Not on
+    this Mac yet"), `tray`, `toolClose`, `toolPlace`, `toolDock`, `toolFront`, `workbench_panel`, and
+    `workbench_show`'s `place_over(None)` → `workbench_macos.MacLayouts` (`preview` handed in by the launcher once
+    `TonePreview` exists; `workbench_sink` = `show_session`). No pop out on the Mac (`toolFront` / presentation:
+    quiet); no Levels session, so no `preview_free`. Without a place (or before TonePreview), `tool` 'tone' goes back
+    to Classic and opens TONE3000 over HX Edit's own panel, as Windows does.
+  - Windows' `sidebar_action('catalog', 'workbench|…')` (the script opens a session with no HX Edit panel needed) →
+    a `toneOpen` message to `tone_macos.js` with the place: a session already open comes to its catalog
+    (`toneFocus`), else one starts at the place (`toneLibraryOpen`'s new `place`), docked on HX Edit's PRVW as before
+    for what follows (its first poll reports the PRVW, so Classic puts the pane back there).
+  - `tone_view.js` `steerPreview` / `pagePick` / `chooseTarget` / `publishTarget`'s steering fields and sentences /
+    `autoBindSelected`'s aim → `tone_macos.js`: `createToneSteer(host)` (pure, Node-replayed: Windows' rules
+    line for line on the Mac's session state), `toneLibraryTarget` with `choices`, `target`, `ask`, `none`, `held`
+    and the unbound sentences, `toneSteerAllows` (a session aimed at another block does not bind the selected one),
+    the command `target`. HX Edit's selected block is the model controller's {+0xf0, +0xf8}, as `cursorBlock`.
+  - `previewSteps` / `previewEnded` / `forgetPreviewSteps` (`restoreOwnedPreview`'s finish, `audition`'s taint) →
+    `tonePreviewBack` (pure): the first preview's undo index, the give-back's index, tainted when the next preview
+    does not start where the last one ended or a Save kept a capture; kept per context (`contextVersion`), at most 16.
+    `previewing`: a preview or an unconfirmed upload.
+  - `afterRestore` for End (not Close): unbound, a new version; the next poll binds the selected block again as a new
+    target (Windows' `autoBindSelected`). A kept (retained) End stays as today (*difference kept*: Windows also unbinds
+    it; on the Mac a kept preview's Close needs the binding).
+  - The pane host: an `action` from a layout pane carries the window's `backingScaleFactor` (`scale`;
+    `MacPaneProcess` keeps the latest), so the page's device pixels become HX Edit's points. The TONE3000 pane goes
+    above the layout panes while placed over one (`over` in its bounds: zPosition 1001; otherwise 1000), and a layout
+    pane that shows comes to the top of the panes at 1000 (Windows' `set_raise(True)`: a TONE3000 pane docked over
+    HX Edit's PRVW goes under a Workbench shown later).
+- Tests first: `tests/test_mac_tone_steer.py` (Node: the steering rules against Windows' — a single NAM block is the
+  target, two ask, a Pedal / Lite block never a target, a block picked in the Workbench, the hold and its give-back,
+  moved outside, `chooseTarget`'s refusals in Windows' words and its unbinding; the target message's fields and
+  sentences; `toneSteerAllows`; `tonePreviewBack`; the command list with `target`; the wiring: `toneView`'s parts,
+  End's unbinding, `toneOpen`); `tests/test_workbench_macos.py` (the routes on a stand-in TonePreview: `tool` 'tone'
+  placed in points from the scale, `tray`'s checks as Windows', `toolClose`, `toolPlace` with `hide`, Classic puts the
+  tool back, the sink and `tool_closed`, the other tools still not here); the probe (the action's `scale`, the tone
+  pane's zPosition, a shown layout pane on top); the launcher (`layouts.preview`, the sink). `test_windows_untouched.py`
+  unchanged.
+- **Floor check** (the owner's agreement; 01B; nothing saved; every edit undone): Unbound → Workbench; TONE3000 from
+  the rail: the pane over the Workbench's lower panel, the tray beside the chain (Plays on: the NAM block, the only
+  one); audition a capture: plays from User IR 128; Load on Floor not pressed; Stop: block back on 3, 128 empty;
+  audition again, End preview from the tray's Stop… (the same `end`); the session unbound then bound again (trace
+  `navigation-target`, a new version); the Workbench's Undo as the Edit menu shows (the preview's steps stepped over
+  as one); Close (the frame's Close): the pane goes, the Workbench stays; Classic.
+
+**Slice 3-6, Floor run (2026-12-09, 22:03–22:12; the owner's agreement).** The owner's Floor runs the third-party NAM
+Lite build from 3.80.0, not stock 3.80. 01B; nothing saved; every edit undone. Two launches (`s36-1.log`,
+`s36-2.log`).
+
+| Test | Steps | Result |
+|---|---|---|
+| Start-up (s36-1) | Launch traced, Floor on USB | **Pass**: hold released after 778 ms; `complete`, checked 12 |
+| Workbench, first try | Unbound → Workbench | *Abandoned start*: the trace says `focus-view` `on`, but the page did not load while HX Edit's window sat on another Space behind a full-screen app (the window cannot be brought into a full-screen Space). The owner moved to a regular desktop; the Workbench then read the preset (19 blocks, the NAM block selected) |
+| TONE3000 from the rail (s36-1) | The rail's TONE3000 | **Fail** (build): the pane opened over the lower panel and the session bound (dsp 0, slot 3, typed read agrees), but `TonePreview.browse` raised `FileNotFoundError` on `tone_side.html` (not in the app), and the session restarted in a loop (433 `tool` events, 360 tracebacks) until the pane's Back to the chain. Nothing edited: "Nothing to Undo". Quit |
+| Fix | `tone_side.html` added to `build-macos.py`'s `DATA_FILES` (test first: `test_workbench_macos.py`); rebuilt | — |
+| Start-up (s36-2) | Launch traced | **Pass**: hold released after 846 ms; `complete`, checked 12 |
+| TONE3000 from the rail | The rail's TONE3000 | **Pass**: one `tool` event, place `{x 68, y 110, w 1496, h 836, over}` in a 1920×946 pane (device pixels ÷ the scale); the site in the Workbench's lower panel, the tray beside it: Plays on, the NAM block ("plays here", IR slot 3, Path 1), "Ready to audition on this NAM block."; `navigation-target` bound version 1, dsp 0, slot 3, typed `HD2_AmpNAMLite` agrees; no traceback |
+| Audition | Friedman BE-100 Deluxe → Select Tone | **Pass**: `preview-slot` `use` (128 empty); the tray: "Playing on IR slot 3, Path 1. Nothing is saved yet." with Stop, Load on Floor – slot 11, Keep on this PC; Edit menu "Undo Set Parameter" |
+| Stop | The tray's Stop | **Pass**: `preview-cleanup` observed 128 → `restore-accepted` (block on 3); `preview-steps` from 0 to 2, not tainted; the session unbound and bound again as **version 3** (End's unbinding: version 2, then the rebind). The tray: "Heard this session: Friedman … amp-cab · heard, not kept" |
+| Stop: 128 | (the same Stop) | **Fail**: `slot-kept`, `clear-refused`: `previewUse` answered 'unknown' for the whole wait (about 6 s), so 128 still holds the preview. The tray said so in Windows' words ("HX Edit could not say whether this preset uses it. It stays marked as ours, so the next preview replaces it") |
+| Undo | The Workbench's Undo, once | **Pass**: `undo-preview-steps` count 2 (the preview's two steps stepped over as one); ring at 0; Edit menu "Nothing to Undo" / "Redo Set Parameter"; the block on IR slot 3 |
+| Close, Classic, quit | Back to the chain; Unbound → Classic; Quit HX Edit | **Pass**: the pane went and the Workbench stayed; Classic; Edit menu still "Nothing to Undo"; HX Edit closed, no traceback, access violation or `toneError` in s36-2 |
+
+- **Code:** `tone_preview.py` reads `tone_side.html` beside itself (`SIDE`) whenever a session starts with a browser
+  (for the tray's popped-out side page); the Mac's build never shipped it because no Mac session had a browser in the
+  Workbench before. Fixed in the build list.
+- **Code / experiment:** the 128 clear-up was never kept in any earlier Mac run (s21-1 to s35-2: every Close cleared
+  128); s36-2 is the first preview ended while the Workbench was shown. `previewUse` is `presetSlotUse`
+  (`nam_view.js`), which reads the preset with try-locks only (`readCurrentPreset`, timeout 0) and answers 'unknown'
+  on `preset-changing` or a lock it cannot take.
+- *Hypothesis:* the Workbench's own reads of the preset after the give-back (its `read-values` bursts and the undo
+  ring's re-read, `focus_view.js`) hold the edit buffer or engine at each moment the release step tries, or keep
+  `presetRevision` moving, so every try in the 6 s fails. Not yet checked: the trace does not say which `reason`
+  `readCurrentPreset` gave. Next: trace that reason (TEMP-TRACE), and if it is contention, retry the release once the
+  Workbench's reads settle (or let the release ask the Workbench to pause its reads), on another Floor run.
+- Not run this time (the 128 failure stopped the run at one preview): the second audition ended from End preview, and
+  the steering with two NAM blocks (01B has one).
+- Left on the Floor: User IR 128 holds the Friedman preview (marked as ours in Floor memory; the next preview replaces
+  it, the Floor slots' Clear can clear it). The 5f-2 capture in slot 10; 11 empty. 01B unchanged on the Floor (nothing
+  saved); 01A untouched.
+
 ### 4. Audio, training and the Floor tools (3–5 days, 1–2 sessions)
 - Level presets: `sounddevice` on CoreAudio with the Helix's USB channels; MIDI Program Change on CoreMIDI.
 - Lighter versions: the training tools on Apple Silicon (PyTorch, CPU or MPS), Hear on the Mac's output.

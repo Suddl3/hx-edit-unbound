@@ -59,7 +59,7 @@ result.target = toneLibraryCommand('target');
 ''')
         self.assertEqual(result['save'], '')
         self.assertTrue(result['holds'])
-        self.assertTrue(result['target'].startswith('Not on this Mac yet'))   # (the Plays on row: phase 3)
+        self.assertEqual(result['target'], '')   # (the Plays on row: slice 3-6, tests/test_mac_tone_steer.py)
 
     # --- which blocks a preview plays on ---
     def test_a_nam_a2_lite_block_on_a_permanent_slot_previews(self):

@@ -175,7 +175,7 @@ result.small = toneLibraryOpen(null, 77, {visible: true, w: 900, h: 40}, 4);
         # tests/test_mac_floor_remove.py)
         result = self.run_js(r'''
 result.close = toneLibraryCommand('close');
-result.others = ['install', 'target'].map(toneLibraryCommand);   // (save runs since slice 2-1: test_mac_tone_navigation.py)
+result.others = ['install'].map(toneLibraryCommand);   // (save since slice 2-1, target since 3-6: test_mac_tone_steer.py)
 ''')
         self.assertEqual(result['close'], '')
         self.assertTrue(all(answer.startswith('Not on this Mac yet') for answer in result['others']), result)

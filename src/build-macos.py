@@ -40,7 +40,9 @@ DATA_FILES = ('real_names.csv', 'native_mac.js', 'target_binding.js', 'target_bi
               # the Workbench and Focus Mode (slice 3-5): their script, the pane bridge, the pages and their scripts, and
               # the model renders' index (the 3D renders themselves stay out: 35 MB; HX Edit's own icons are used)
               'focus_view.js', 'pane_macos.js', 'workbench.html', 'focus_view.html', 'pane_controls.js',
-              'workbench_layout.js', 'helix_model_icons/icons.json')
+              'workbench_layout.js', 'helix_model_icons/icons.json',
+              # TONE3000 over the Workbench (slice 3-6): TonePreview sends its side page (tone_side.html) to the pane
+              'tone_side.html')
 DATA_FOLDERS = ('nam_capture_icons', 'nam_category_icons', 'focus_backgrounds')
 
 
