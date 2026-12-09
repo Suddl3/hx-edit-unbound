@@ -278,7 +278,11 @@ def open_stream(hx_ctl, hxu, link, name, local, remote, svc, timeout):
     the Floor refuses must show up as a refusal, not be re-tried."""
     print('-- opening %s: host 0x%04x -> port 0x%04x, service %d' % (name, local, remote, svc))
     ch = hx_ctl.Channel.__new__(hx_ctl.Channel)
+    # (everything Channel.__init__ sets, as it would: its reads rely on them. bridge, since hx-unbound-floor #56's stall
+    # nudge: True for a stream through the proxy's pipe, as the tools' own bridge Channel; older tools never read it.
+    # tests/test_link_bridge_step1_channel.py checks this list against the Floor tools' __init__)
     ch.link, ch.svc, ch.verbose, ch.timeout, ch.seq, ch.log = link, svc, True, timeout, 0, []
+    ch.bridge = isinstance(link, PipeLink)
     ch.st = hxu.Stream(link, local, remote, heartbeat=True)
     ch.st.connect(timeout)
     hx_ctl._STREAMS.append(ch.st)
