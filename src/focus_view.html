@@ -792,7 +792,8 @@ let picking = null, pickedKind = '';                         // 'model' | 'captu
 function openPicker(kind) {
   const block = current(); if (!block) return;
   picking = kind;
-  pickedKind = kind === 'capture' || isNam(block) ? 'NAM' : model(block).category;
+  const ampCab = block.cab ? (catalog.lists || []).find(group => group.cab) : null;   // (an amp with its cab: Amp+Cab)
+  pickedKind = kind === 'capture' || isNam(block) ? 'NAM' : ampCab ? ampCab.name : model(block).category;
   $('pickerSearch').value = '';
   $('pickerSearch').hidden = kind === 'capture';
   $('pickerKinds').hidden = kind === 'capture';
@@ -844,12 +845,14 @@ function fillPicker() {
     const h = document.createElement('h3'); h.textContent = kind.name;
     return [h, ...mine.map(captureRow)];
   });
-  const modelRow = (symbol, note) => { const m = catalog.models[symbol];
-    return row(m.name, m.pictures, note, symbol === block.model, () => { ask('model', {dsp: block.dsp, id: block.id, symbol}); closePicker(); }); };
+  // (cab: a row of Amp+Cab, the amp with its cab: focus_view.amp_cab_list)
+  const modelRow = (symbol, note, cab) => { const m = catalog.models[symbol];
+    return row(m.name, m.pictures, note, symbol === block.model && !!cab === !!block.cab,
+               () => { if (cab) ask('model', {dsp: block.dsp, id: block.id, symbol, cab: true}); else ask('model', {dsp: block.dsp, id: block.id, symbol}); closePicker(); }); };
   if (query) {                                                // a search looks through every model and capture
     const found = [];
     for (const group of lists) for (const folder of group.folders) for (const symbol of folder.models) {
-      if (catalog.models[symbol].name.toLowerCase().includes(query)) found.push(modelRow(symbol, group.name + (folder.name ? ', ' + folder.name : '')));
+      if (catalog.models[symbol].name.toLowerCase().includes(query)) found.push(modelRow(symbol, group.name + (folder.name ? ', ' + folder.name : ''), group.cab));
     }
     found.push(...captureRows());
     rows.append(...found.slice(0, 80));
@@ -862,7 +865,7 @@ function fillPicker() {
     const group = lists.find(g => g.name === pickedKind) || lists[0];
     for (const folder of group ? group.folders : []) {
       if (group.folders.length > 1) { const h = document.createElement('h3'); h.textContent = folder.name; rows.append(h); }
-      rows.append(...folder.models.map(symbol => modelRow(symbol, '')));
+      rows.append(...folder.models.map(symbol => modelRow(symbol, '', group.cab)));
     }
   }
 }

@@ -508,18 +508,23 @@ function installTargetBinding(options = {}) {
   // gets a block through vtbl+0xa8 = 0x4ff300(dsp, &Variant(symbol), &Variant{5, (row<<16)|col},
   // flags). One undo step each, and HX Edit fills the defaults itself: far quicker than pasting a
   // favorite. Symbols only of HX Edit's models.
+  // An Amp+Cab row is the amp's own symbol with one more flag: HX Edit's picker adds 0x100 for a side of Amp+Cab with
+  // the legacy cabs and 0x200 for one with the current cabs (sides 11 / 12, 0x3c76c0; 0x21a6c8-0x21a6dc), on the same
+  // two writes. withCab asks for the current cabs, as its Guitar and Bass sides do.
+  const AMP_CAB_FLAG = 0x200;
   const symbolPattern = /^[A-Za-z0-9_]{3,64}$/;
   // (the split's own type is its model too, as HX Edit's panel offers it: Split Y, A/B, Crossover, Dynamic)
   const SPLIT_MODELS = ['HD2_AppDSPFlowSplitY', 'HD2_AppDSPFlowSplitAB', 'HD2_AppDSPFlowSplitXOver', 'HD2_AppDSPFlowSplitDyn'];
-  function setModel(editor, dsp, blockName, symbol) {
+  function setModel(editor, dsp, blockName, symbol, withCab = false) {
     const split = blockName === 'split' && SPLIT_MODELS.includes(symbol);
-    if (!editorReady(editor) || ![0, 1].includes(dsp) || !(split || /^block\d{1,2}$/.test(blockName)) || !symbolPattern.test(symbol)) {
+    if (!editorReady(editor) || ![0, 1].includes(dsp) || !(split || /^block\d{1,2}$/.test(blockName)) || !symbolPattern.test(symbol) ||
+        (withCab && split)) {
       fail('unsupported block or model');
     }
     let block = null, key = null, value = null;
     try {
       block = string(blockName); key = string('@model'); value = string(symbol);
-      const result = writeValue(editor, dsp, block, key, value, 0x80000000);
+      const result = writeValue(editor, dsp, block, key, value, (0x80000000 | (withCab ? AMP_CAB_FLAG : 0)) >>> 0);
       if (result < 0) fail(`model change was rejected (${result})`);
     } finally {
       if (value) destroyVariant(value);
@@ -557,7 +562,7 @@ function installTargetBinding(options = {}) {
     }
     return true;
   }
-  function addModel(editor, dsp, row, col, symbol) {
+  function addModel(editor, dsp, row, col, symbol, withCab = false) {
     if (!editorReady(editor) || ![0, 1].includes(dsp) || ![0, 1].includes(row) || !Number.isInteger(col) ||
         col < 0 || col > 15 || !symbolPattern.test(symbol)) fail('unsupported cell or model');
     const entry = editor.readPointer().add(0xa8).readPointer();
@@ -568,7 +573,7 @@ function installTargetBinding(options = {}) {
     try {
       value = string(symbol);
       cell.writeU32(5); cell.add(8).writeU32(((row << 16) | col) >>> 0);
-      const result = add(editor, dsp, value, cell, 0x80000000);
+      const result = add(editor, dsp, value, cell, (0x80000000 | (withCab ? AMP_CAB_FLAG : 0)) >>> 0);
       if (result < 0) fail(`adding the block was rejected (${result})`);
     } finally {
       if (value) destroyVariant(value);

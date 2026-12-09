@@ -22,9 +22,12 @@ const FOCUS_ENDS = Object.freeze(['inputA', 'inputB', 'split', 'join', 'outputA'
 const FOCUS_BLOCKS = 16;
 // HX Edit's IR blocks: their IR is a slot of the IR store, read as a NAM block's capture slot is (Index)
 const FOCUS_IR_MODEL = /^HD2_ImpulseResponse\d{3,4}[A-Za-z]*$/;
+// A block's @type when it is an amp with its cab (HX Edit's Amp+Cab category; nam_catalog.BLOCK_TYPES)
+const FOCUS_AMP_CAB_TYPE = 3;
 
 // The preset as the pane draws it, from a reader peek(dsp, place, key). Pure: tests run it on a fake reader.
-//   blocks: [{dsp, id, model, position, path, enabled, slot}] (slot: a NAM block's capture slot)
+//   blocks: [{dsp, id, model, position, path, enabled, slot, cab}] (slot: a NAM block's capture slot; cab: an amp with its
+//   cab in one block, HX Edit's Amp+Cab: @type 3)
 //   selected: {dsp, id} or null; values: the selected block's {parameter: value}
 function focusSnapshot(peek, cursor, parameters, namEngines) {
   const blocks = [];
@@ -38,6 +41,7 @@ function focusSnapshot(peek, cursor, parameters, namEngines) {
       block.position = Number.isInteger(position) ? position : null;
       block.path = path === 1 ? 1 : 0;
       block.enabled = peek(dsp, id, '@enabled') !== false;
+      if (peek(dsp, id, '@type') === FOCUS_AMP_CAB_TYPE) block.cab = true;
       // Where an input takes its signal and an output sends it (HX Edit's input_type / output_type lists), and the
       // split's and the mixer's own settings: the Workbench draws the routing from them.
       const route = id.startsWith('input') ? peek(dsp, id, '@input') : id.startsWith('output') ? peek(dsp, id, '@output') : undefined;
@@ -648,25 +652,29 @@ function installFocusView(options, parts) {
     try { fresh = targetBinding.peekModel(editor, block.dsp, block.id); } catch (_) { fresh = null; }
     const model = fresh && typeof fresh.model === 'string' ? fresh.model : block.model;
     const isNam = namEngines.includes(model);
+    // (an Amp+Cab row: the amp with its cab, command.cab; the same amp alone or with its cab is still a change)
+    let hasCab = !!block.cab;
+    try { hasCab = targetBinding.peekValue(editor, block.dsp, block.id, '@type') === FOCUS_AMP_CAB_TYPE; } catch (_) { /* as read */ }
+    const sameKind = command.action === 'capture' || !!command.cab === hasCab;
     // (a capture: the NAM block its version plays in when the page names one, command.engine, focus_view.checked_capture;
     // else the block's own NAM engine, or NAM A2 Lite for another block)
     const engine = command.action === 'capture' && namEngines.includes(command.engine) ? command.engine : null;
     const next = command.action === 'capture' ? (engine || (isNam ? model : namEngines[0])) : command.symbol;
-    if (next === model && (command.action !== 'capture' || (fresh && fresh.index === command.slot))) {
+    if (next === model && sameKind && (command.action !== 'capture' || (fresh && fresh.index === command.slot))) {
       send({type: 'toneTrace', reason: 'focus-view', stage: 'swap-same', action: command.action, to: next});
       return;
     }
     // (HX Edit's undo position before and after: one step for each swap)
     const undoIndex = () => { try { return editor.add(0x294).readS32(); } catch (_) { return null; } };
     const before = undoIndex();
-    if (next !== model) {
+    if (next !== model || !sameKind) {
       const full = focusRoom(typeof dspLoadsNow === 'undefined' ? null : dspLoadsNow[block.dsp], costsNow(), focusCostKey(block.model, block.slot, onFloor),
                              command.action === 'capture' ? focusCostKey(next, command.slot, onFloor) : next, block.dsp);
       if (full) { send({type: 'dspNotice', text: full}); send({type: 'toneTrace', reason: 'focus-view', stage: 'swap-no-room'}); return; }
       // A capture on a block of another engine: the engine and its slot as ONE undo step (target_binding
       // setModelCapture), as a capture added is. Two steps apart, one Undo left the block on IR slot 1.
       if (command.action === 'capture') targetBinding.setModelCapture(editor, block.dsp, block.id, next, command.slot);
-      else targetBinding.setModel(editor, block.dsp, block.id, next);
+      else targetBinding.setModel(editor, block.dsp, block.id, next, !!command.cab);
     } else if (command.action === 'capture') {
       // the same engine: the slot alone (one undo step)
       targetBinding.setIndex(editor, block.dsp, block.id, command.slot);
@@ -756,7 +764,7 @@ function installFocusView(options, parts) {
           finish(editor, command.dsp, made, 'Index', command.slot);
           send({type: 'toneTrace', reason: 'focus-view', stage: 'add-capture-one-step', slot: command.slot, undo: [before, added, undoIndex()]});
         } else addFollow = {dsp: command.dsp, lane: command.lane, place: command.place, slot: command.slot, model: next, until: Date.now() + ADD_FOLLOW_MS};
-      } else targetBinding.addModel(editor, command.dsp, command.lane, command.place, next);
+      } else targetBinding.addModel(editor, command.dsp, command.lane, command.place, next, !!command.cab);
     } else if (command.action === 'moveSplit') {
       // The split or the mixer to another gap of lane A (target_binding moveSplit: HX Edit's own move, one undo step).
       const node = (known || []).find(item => item.dsp === command.dsp && item.id === command.id);
@@ -1393,14 +1401,17 @@ function installFocusView(options, parts) {
         writes.push({action: 'preset', number: value.number});
         queued = false; ask();
       } else if (on && [0, 1].includes(value.dsp) && typeof value.id === 'string' && chainBlock.test(value.id) && writes.length < 32 &&
-                 ((value.action === 'model' && typeof value.symbol === 'string' && modelSymbol.test(value.symbol) && !namEngines.includes(value.symbol)) ||
+                 ((value.action === 'model' && typeof value.symbol === 'string' && modelSymbol.test(value.symbol) && !namEngines.includes(value.symbol) &&
+                   [undefined, true].includes(value.cab)) ||
                   (value.action === 'capture' && Number.isInteger(value.slot) && value.slot >= 1 && value.slot <= 127 &&
                    (value.engine === undefined || namEngines.includes(value.engine))))) {
         writes.push({action: value.action, dsp: value.dsp, id: value.id, symbol: value.symbol, slot: value.slot, engine: value.engine});
+        if (value.action === 'model' && value.cab === true) writes[writes.length - 1].cab = true;   // (an Amp+Cab row)
         queued = false; ask();
       } else if (on && [0, 1].includes(value.dsp) && writes.length < 32 && (
                  (value.action === 'add' && [0, 1].includes(value.lane) && Number.isInteger(value.place) && value.place >= 0 && value.place <= 7 &&
-                  ((typeof value.symbol === 'string' && modelSymbol.test(value.symbol) && !namEngines.includes(value.symbol) && value.slot === undefined) ||
+                  ((typeof value.symbol === 'string' && modelSymbol.test(value.symbol) && !namEngines.includes(value.symbol) && value.slot === undefined &&
+                    [undefined, true].includes(value.cab)) ||
                    ((value.symbol === undefined || (typeof value.symbol === 'string' && FOCUS_IR_MODEL.test(value.symbol))) && Number.isInteger(value.slot) && value.slot >= 1 && value.slot <= 127 &&
                     (value.engine === undefined || (value.symbol === undefined && namEngines.includes(value.engine)))))) ||
                  (value.action === 'remove' && typeof value.id === 'string' && chainBlock.test(value.id)) ||
@@ -1408,6 +1419,7 @@ function installFocusView(options, parts) {
                   Number.isInteger(value.place) && value.place >= 0 && value.place <= 7 && (value.to === undefined || [0, 1].includes(value.to))))) {
         writes.push({action: value.action, dsp: value.dsp, id: value.id, lane: value.lane, place: value.place, symbol: value.symbol, slot: value.slot,
                      engine: value.action === 'add' ? value.engine : undefined, to: value.action === 'move' ? value.to : undefined});
+        if (value.action === 'add' && value.cab === true) writes[writes.length - 1].cab = true;     // (an Amp+Cab row)
         queued = false; ask();
       } else if (on && value.action === 'moveSplit' && [0, 1].includes(value.dsp) && ['split', 'join'].includes(value.id) &&
                  Number.isInteger(value.place) && value.place >= 0 && value.place <= 8 && writes.length < 32) {
