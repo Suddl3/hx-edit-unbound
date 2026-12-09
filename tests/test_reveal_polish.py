@@ -140,7 +140,7 @@ class NewBlockTests(unittest.TestCase):
 
     def test_a5_after_a_choice_the_place_stays_until_the_new_block_is_picked(self):
         page = text('workbench.html')
-        pick = between(page, 'function pickModel(block, symbol) {', '// After a model or a capture is clicked')
+        pick = between(page, 'function pickModel(block, symbol, cab) {', '// After a model or a capture is clicked')
         # (no closePicker before the add: that showed the block picked before until HX Edit's reading picked the new one)
         self.assertNotIn('closePicker()', pick)
         self.assertEqual(pick.count('startAdding('), 2)
@@ -277,7 +277,7 @@ class PickerCardTests(unittest.TestCase):
         self.assertEqual(page.count('card(block, true)'), 1)
         self.assertIn('card(block, true)', between(page, 'function drawPicker(block) {', '\n}'))
         # what a click on a model does is not changed here (B10)
-        self.assertIn("ask('model', {dsp: block.dsp, id: block.id, symbol});", page)
+        self.assertIn("ask('model', {dsp: block.dsp, id: block.id, symbol, ...withCab});", page)
 
 
 class OneCategoryListTests(unittest.TestCase):
@@ -331,7 +331,7 @@ class ClickRuleTests(unittest.TestCase):
         self.assertEqual(page.count("pickRule(block, item, '"), 1)              # (its double-click: a second click, PR #9 P2)
         rule = between(page, 'function pickRule(block, item, how) {', '\n}')
         # a "+": a click adds at once
-        self.assertIn("    item.symbol ? pickModel(block, item.symbol) : pickCapture(block, item.capture);\n    return;\n  }", rule)
+        self.assertIn("    item.symbol ? pickModel(block, item.symbol, item.cab) : pickCapture(block, item.capture);\n    return;\n  }", rule)
         self.assertIn("if (f.full) { toast(", rule)                                        # (one that does not fit: its reason)
         # a click lines up (no ask), a double-click replaces
         click = between(rule, "if (how === 'click') {", '  }\n')
@@ -341,7 +341,7 @@ class ClickRuleTests(unittest.TestCase):
         # Replace is the same one edit as before (pickModel / pickCapture: one ask, the room check, the repeat guard)
         swap = between(page, 'function replaceWith(block, item, f) {', '\n}')
         self.assertIn('if (f.full || f.inUse) return;', swap)
-        self.assertIn('item.symbol ? pickModel(block, item.symbol) : pickCapture(block, item.capture);', swap)
+        self.assertIn('item.symbol ? pickModel(block, item.symbol, item.cab) : pickCapture(block, item.capture);', swap)
         self.assertIn('replaced = {dsp: block.dsp, id: block.id, was: title(block),', swap)
         # Enter replaces with what is lined up
         self.assertIn("if (e.key === 'Enter' && visible && lined && !naming && !e.target.closest('input, textarea, select')) { e.preventDefault(); replaceLined(); return; }", page)
