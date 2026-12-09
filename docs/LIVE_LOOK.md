@@ -65,13 +65,32 @@ A small request through the bridge took about 1.6 ms on December 9. Writes are p
 The latest change replaces the one waiting. Its spans are computed against the eMMC as it was last saved, so a single save always holds every change since. A save starts `SAVE_QUIET` (1.5 s) after the last change, and no later than `SAVE_LATEST` (6 s) after the first, so a long run of changes still gets saved. A change back to what is already saved cancels the save.
 
 The save is `floor_emmc.write_many`: **two peek windows for the whole save**. Today each eMMC write takes three: the stub, the data, then the result.
-- Every span's data goes into the buffer (`BUF`, `0x29F20000`, below Look A), followed by one stub per span and the result words.
-- One window shows all of it, checked against what was sent, **before any stub runs**. If a span didn't arrive intact, nothing is written.
-- The stubs then run one after another, and one window reads every result.
+- Everything goes into the buffer (`BUF`, `0x29F20000`, below Look A) in one bulk send:
+  - every span's data;
+  - the bytes the state says the card holds now (`saved_as`): the picture store header's first sector, which says which store it is, and every sector about to be written;
+  - room to read those into;
+  - the check routine (`SAME`, 14 Thumb instructions that compare two buffers word by word);
+  - a **chain** of links (`CHAIN`, 14 Thumb instructions and 6 literals each);
+  - the result words.
+- One window shows all of it, checked against what was sent, **before anything is called**. If anything didn't arrive intact, nothing runs and nothing is written. On a restarted Floor the bulk send is dropped, so this is also what catches a missed restart. Nothing is ever called before this window. Calling a read stub first, before anything is verified, could jump into whatever a restarted Floor holds there.
+- Then the chain runs, link by link:
+  - each expected span is read back from the card;
+  - the check compares them with what the state says;
+  - each span is written.
+- **A link runs only when the one before it gave 0.** A link first loads the previous link's result word. Unless that word is 0, it returns at once and leaves its own result PENDING. So:
+  - a card someone wrote since the state was read gets nothing written: `NotWritten`, why `changed`. Without this check, the save would put the state's old copies of those whole sectors back;
+  - a span that fails stops every span after it: `WriteFailed`, which says which spans were written. The manifest is the last span, so it is never written after a header write that failed.
+- `LIVE_GAP` later, one window reads every result.
 
-The bounds are `write()`'s own: sectors from `WRITE_LO` up, the buffer below Look A. Today's `fm.write` reads the manifest back from the eMMC. Here that read is left out: the check before any stub runs and the result words cover it.
+The bounds are `write()`'s own: sectors from `WRITE_LO` up, the buffer below Look A. Today's `fm.write` reads the manifest back from the eMMC. Here that read is left out: the check before anything runs and the result words cover it. The chain is tested twice:
+- as real ARM Thumb code under the unicorn emulator (`tests/test_floor_emmc_chain.py`: the gate, the literals, the check, and a failed span stopping the rest);
+- through the simulated Floor, which runs the chain from the bytes the tool sends.
 
-So a save is about 4 s in the background: 2 windows, `LIVE_GAP` apart. Its event is `saved`. The editor then marks the look applied (`floor-look.json`), as a finished Apply now did.
+So a save is about 4 s in the background: 2 windows, `LIVE_GAP` apart. Its event is `saved`, naming the look it saved. The editor then marks that look applied (`floor-look.json`), as a finished Apply now did.
+
+**When a save fails:**
+- **The buffer didn't arrive intact, or the card changed (why `stale`).** Nothing was written. The worker reads the state again and applies the same look once more. That retry is from what it read at the change, not from the file again. If that save is stale too, the error is `stale-again` and there are no more tries until the next change: the editor shows today's chip with Apply now.
+- **A write error, a link that didn't run, or a read for the check that failed (why `save-failed`).** The error lists the spans that were `written` and `not_written`. The worker reads the state again only when the next change is asked, and doesn't try again by itself. So a card that keeps failing costs nothing more than that one save. The look stays pending, and the editor shows today's chip with Apply now.
 
 When a RAM copy was **next-open** at the change, the save reads that copy again once (1 window). Focus View may have opened on the Floor between the change and the save, reading the eMMC from before the save. If it did, the change goes to RAM then too (`_catch_up`, event field `late`). Without this step, a Focus View opened in those few seconds would keep the old look until a restart.
 
@@ -83,7 +102,7 @@ Today's `look` writes the eMMC first and RAM last, so that a cut link never leav
 |---|---|---|---|
 | The link is cut (HX Edit closes, the USB cable comes out) **after the RAM write and before the save** | The Floor shows the new look. The eMMC and the manifest still have the old one, and they agree with each other. | The editor marks a look applied only on `saved`, so the look is still pending. The close's look over USB (`apply_floor_look(closing=True)`) or the next live session puts it on the eMMC. That look finds RAM already in step: 0 RAM writes, then the save. Tested in `test_cut_between_the_ram_write_and_the_save` and `test_cut_then_todays_look_over_usb_repairs_it`. | The eMMC is never half-written by this step: it's either the old look or the new one. RAM only holds what the Floor shows until its next restart. |
 | The Floor **restarts** after the RAM write and before the save | The Floor comes back with the eMMC's look, which is the old one. | The bridge's pipe goes when HX Edit loses the Floor, so the worker ends (`gone`) with the change unsaved. When HX Edit reconnects, a new worker reads the state again, and the look, still pending, goes to RAM and is saved. Tested in `test_floor_restarts_before_the_save`. | For a few seconds after the restart, the Floor shows the look from before the change. Then it is put right by itself. |
-| A cut **during the save** | Some of the save's sectors are written and some aren't. The stubs run one after another, and the manifest is the last span. | The same as a cut before the save: the look stays pending and the next look writes the spans that still differ. As today, the manifest can be one look behind until then. | This is today's guarantee, unchanged: the manifest is written last. |
+| A cut **during the save** | Some of the save's sectors are written and some aren't. The links run one after another, each only after the one before it worked, and the manifest is the last span. | The same as a cut before the save: the look stays pending. The next save checks the card against a fresh state read and writes the spans that still differ. As today, the manifest can be one look behind until then. | This is today's guarantee, kept: the manifest is written last, and never after a span that failed. |
 | A cut **during the RAM write** | Some of that change's RAM bytes are written and some aren't. | The next look diffs against a fresh state read (a new session reads it again) and writes what still differs. | These are a few bytes of RAM, and they never reach the eMMC. |
 
 The rule that makes all of this safe: **the editor's "applied" mark follows the save, not the RAM write.** Every path that applies a pending look (the live look, the close over USB, the start over USB) writes both copies and diffs each one against what is really there.
@@ -98,14 +117,15 @@ The cache is only good while nothing else changes the Floor's look. Here is ever
 | A firmware flash | Yes: it is a restart | As above. |
 | Another PC sends a look | No: the Floor has one USB port, and this PC's HX Edit holds it | Only between sessions. Every session starts with a fresh state read. |
 | This PC sends or checks (Update your Floor, Check the Floor again, Apply now through the window) | Yes | `FloorActions.hand_over` first releases the worker (it saves what waits, then ends). The watcher won't start a new one while a send window runs. The next worker reads the state fresh, and after a send it finds RAM **restart**. |
-| A restart the pipe didn't show (missed) | Unlikely | The fast transfer is gone after a restart. So the next save's check finds the buffer not as sent and writes **nothing**. The worker reports `stale`, reads the state again, and applies the look again (`test_stale_state_after_a_restart_is_read_again`). A RAM write before that point goes into a buffer Focus View reloads from the eMMC anyway. |
+| A restart the pipe didn't show (missed) | Unlikely | The fast transfer is gone after a restart. So the next save's check finds the buffer not as sent and writes **nothing**. The worker reports `stale`, reads the state again, and applies the look again, once (`test_stale_state_after_a_restart_is_read_again`). A RAM write before that point goes into a buffer Focus View reloads from the eMMC anyway. |
+| Anything else that wrote the look's sectors since the read | Shouldn't happen: the cases above cover every writer we know | The save reads the store header's first sector and every sector it is about to write, in its own chain, and compares them with the state before it writes. A difference writes **nothing** and is `stale`, as above (`test_the_save_checks_the_card_before_it_writes`). This costs no extra window. |
 
 **The cheapest check.** None of today's small requests can show whether the cached RAM is still right:
 - The `0x4f` identify reply has the manifest, but it holds no boot marker and isn't rewritten for a background change.
 - `0x17` and the other stock commands say nothing about this RAM.
 - A memory peek (`0x50`, then `0x52`) always sends every row (`fm_peek` sets "every row"), so it is always 768,000 bytes.
 
-So the PC side relies on the pipe watch and the save's own check above, both of which cost nothing extra. The one small firmware read below would make the check cheap and direct.
+So the PC side relies on the pipe watch and the save's own checks above, all of which cost nothing extra. The one small firmware read below would make the check cheap and direct.
 
 ### Proposal for a separate firmware PR: a small memory read (Dragon's review)
 
@@ -119,7 +139,7 @@ Add one editor command to `m4/unbound_info.s`, beside `0x4f`. The number must be
 What it gives the live look:
 1. **A staleness check that costs about 1 ms.** After the state read, the worker writes an 8-byte random marker into its own scratch RAM (at `floor_emmc.STUB + 0xC0`, unused). Before a change it reads the marker back, 8 bytes in one request. A restart puts the boot's test pattern there, so a different marker means stale. It also reads back the 2 to 32 bytes of the look region it is about to write, which catches anything else that changed them.
 2. **A state read of about 30 ms instead of about 10 s.** Five requests: the look's header bytes 1792 to 2072+n and set B (up to 1 KB each), the scene table (1 KB) and the icon slot table (256 B). The eMMC still needs `read_many`'s window, but only before the first save.
-3. **A save with no windows.** `write_many` can check the buffer and read the results with a few small reads instead of two 768,000-byte windows.
+3. **A save with no windows.** `write_many` can check the buffer and read the results with a few small reads instead of two 768,000-byte windows. The chain and its check stay as they are.
 
 The PC side is ready for it without depending on it. `read_state` and `write_many` are the only readers, and the worker works without the command, as built.
 
@@ -128,7 +148,11 @@ The PC side is ready for it without depending on it. `read_state` and `write_man
 The bridge's reply lock makes each of HX Edit's replies wait behind the reply the bridge client is getting. Here is what the live look puts on the link:
 - **A change:** 4 to 8 small requests, each followed by an equal pause (`--pace`, 0.5 through the bridge). HX Edit's replies wait at most one small reply, a few milliseconds. The December 9 busy stress run held p99 at 16 ms under far heavier small traffic.
 - **The state read:** three 768,000-byte windows, once per session, `LIVE_GAP` (2 s) apart, starting 10 s after the bridge comes up. Each window can hold one of HX Edit's replies for up to about 2 s. On December 9 its once-a-second `0x17` waited up to 1.5 s behind a window. Spreading the windows out means it waits behind one at a time, then gets several seconds clear.
-- **The save:** two windows, `LIVE_GAP` apart, at most once per burst of changes and at least 1.5 s after the last one. A third window when a RAM copy was **next-open**.
+- **The save:** two windows, `LIVE_GAP` apart (`write_many` pauses before its results window), at most once per burst of changes and at least 1.5 s after the last one. A third window, `LIVE_GAP` later, when a RAM copy was **next-open**. A stale save adds one state read (three windows) and one more save, once per change. A failed save adds nothing.
+- **A worker that fails:**
+  - Each start reads the state (three windows). So after a worker ends with a failure, the editor waits `BACKOFF` (10 s, then 60 s) before starting another. A failure here means a crash, exit 4 from its first read, a lost bridge, or an end with nothing said while the pipe is still there.
+  - After `GIVE_UP` (3) failures in a row it starts none for the rest of the session, and the chip is today's, with Apply now.
+  - A `live` or `saved` answer resets the count. So does a send window, which may have fixed what failed. A worker that ends because the link went (`gone`) is not a failure.
 
 So the only waits HX Edit can notice are behind the background reads, about 2 s each, five or six times a session (3 to read, 2 per save). Today it is eight windows back to back for every look. The firmware read in section 5 would remove them entirely.
 
@@ -144,7 +168,7 @@ So the only waits HX Edit can notice are behind the background reads, about 2 s 
 | The Floor still holds an older picture store (sent, not restarted) | Saved to the eMMC only, because the RAM holds another store's indexes. | **Saving on your Floor · restart it to see the new look**. |
 | While the state is being read (the first 10 to 20 s of a session) | The change waits in the worker and goes as soon as the read is done. | **Reading your Floor's look · your change goes there in a moment**. |
 | No bridge: the setting is off, the firmware has no bridge port, HX Edit isn't open, or a first look on a record rebuilt from the Floor | Today's flow. | Today's chip: **Look changed · Apply now**, and the close applies it. |
-| The worker failed (`no-bridge-port`, `bridge-busy`, an error) | Today's flow. | Today's chip with Apply now. The failure is in `trace.log` (`liveLook`). |
+| The worker failed (`no-bridge-port`, `bridge-busy`, an error), a save failed (`save-failed`, `stale-again`), or workers kept failing (`gave-up`) | Today's flow. The look stays pending. A new change tries the live look again, unless it gave up for the session. | Today's chip with Apply now. The failure is in `trace.log` (`liveLook`, with `written` / `not_written` for a save). |
 | No developer file | The live look doesn't start (`floor_live.wanted` needs `readiness`). | Today's chip. Art packs already names the missing `.live.json`. |
 
 ## 8. The UI
@@ -167,12 +191,23 @@ So the only waits HX Edit can notice are behind the background reads, about 2 s 
 **Floor tools** (hx-unbound-floor, branch `claude/live-look` on `claude/link-pipe-pace`):
 - `floor_look.py live` is the worker. `--once` reads, applies one change, saves and ends.
   - The functions: `read_state`, `live_plan`, `_bulk_runs`, `live_write`, `live_save`, `_catch_up`, `Live` and `live()`.
-  - It takes `{"do": "look" | "save" | "forget" | "quit"}` on stdin.
-  - Its events: `state`, `live`, `saved`, `error` (why `stale` and others), `gone`.
-- `floor_emmc.write_many`.
+  - It takes `{"do": "look" | "save" | "forget" | "quit"}` on stdin. A look carries `look` (the editor's hash for it) and `input` (that change's own store file, `floor-live-<hash>.json`). The worker reads the file when it gets to the ask, so a later change can't be read in place of this one.
+  - Its events: `state`; `live` and `saved`, each naming the `look`; `error`, whose whys include `stale`, `stale-again` and `save-failed`, the last with `written` and `not_written`; and `gone`.
+- `floor_emmc.write_many`: the chain (`CHAIN`, `link`, `SAME`), `NotWritten` and `WriteFailed`. `floor_look.saved_as` is what the save checks.
 - `store_input.CONTRACT` is 4.
 - `floor_look.py look` is unchanged for the no-bridge path.
-- Tests: `tests/test_floor_live_look.py`, 20 tests on the USB stand-in (which counts windows and requests) and on the simulated Floor behind the pipe. They cover the cut between RAM and eMMC, a restart before the save, and a stale state after a restart nothing reported.
+- Tests:
+  - `tests/test_floor_live_look.py`, 28 tests on the USB stand-in (which counts windows and requests) and on the simulated Floor behind the pipe. They cover:
+    - the cut between RAM and eMMC;
+    - a restart before the save;
+    - a stale state after a restart nothing reported;
+    - a card written since the read;
+    - a failed span stopping the rest;
+    - the one stale retry;
+    - no retry after a failed write;
+    - the pause between the save's windows;
+    - looks named in `live` and `saved`.
+  - `tests/test_floor_emmc_chain.py`, 7 tests: the chain as Thumb code under unicorn. They are skipped without unicorn.
 
 **Editor** (this repository, branch `claude/live-look` on `claude/link-bridge-editor`):
 - `src/floor_live.py` (`LiveLook`, `wanted`, `chip`).
@@ -183,7 +218,8 @@ So the only waits HX Edit can notice are behind the background reads, about 2 s 
 - `floor_packs.js` has the chip words.
 - `floor_send_window.pyw` has `missing_words`.
 - `start-hx-edit-nam.pyw`: the watcher thread, `floor_live_change()` after both Change look handlers, and `live_stop` at the session's end.
-- Tests: `tests/test_floor_live.py`, 14 tests.
+- `LiveLook` names each look by its hash and gives it its own store file. It marks applied exactly the look a `saved` names. It asks the worker again for a look equal to the applied one while another is on the Floor or waiting to be saved. It holds back, then stops, a worker that keeps failing (`BACKOFF`, `GIVE_UP`).
+- Tests: `tests/test_floor_live.py`, 18 tests.
 
 **Only designed, not built:**
 - The firmware's small read (section 5).
@@ -195,5 +231,6 @@ So the only waits HX Edit can notice are behind the background reads, about 2 s 
 Each of these needs Nick's yes in that session: `firmware-tests\LIVE-LOOK-CHECKLIST.md`.
 - The real request time with HX Edit busy.
 - That the pipe really goes when the Floor restarts (the proxy's `WinUsb_Free`).
-- That a `write_many` save holds HX Edit no longer than a window.
+- That a `write_many` save holds HX Edit no longer than a window, with `LIVE_GAP` clear between its two.
+- That the chain runs on the Floor as it does under unicorn. The first live save is its first run on real hardware.
 - That Focus View shows a RAM change at its next paint, as `look`'s RAM step already does.

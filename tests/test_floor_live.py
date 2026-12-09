@@ -27,6 +27,7 @@ class FakeWorker:
     def __init__(self, command, **kw):
         self.command, self.kw = command, kw
         self.asked = []
+        self.asks = []
         self.lines = []
         self.cond = threading.Condition()
         self.code = None
@@ -35,7 +36,8 @@ class FakeWorker:
         class In:
             def write(self, text):
                 for line in text.splitlines():
-                    me.asked.append(json.loads(line)['do'])
+                    me.asks.append(json.loads(line))
+                    me.asked.append(me.asks[-1]['do'])
 
             def flush(self):
                 pass
@@ -119,6 +121,13 @@ class LiveTests(unittest.TestCase):
     def applied(self):
         return (floor_send._read(self.folder / floor_send.LOOK_FILE) or {})
 
+    def look(self, k=-1):
+        """The hash the editor named the k-th look it asked by (the worker says it back)."""
+        return [a for a in self.workers[-1].asks if a['do'] == 'look'][k]['look']
+
+    def hash_of(self, store):
+        return floor_send.look_hash(store, floor_send._read(self.folder / floor_send.SENT_FILE))
+
     def test_off_unless_the_bridge_and_the_tools_can_do_it(self):
         self.assertTrue(floor_live.wanted(self.library, {'linkBridge': True}))
         with mock.patch.object(floor_send, 'bridge_ready', return_value=False):
@@ -153,10 +162,12 @@ class LiveTests(unittest.TestCase):
         self.assertTrue(live.change())
         self.assertEqual(self.workers[0].asked, ['look'])
         self.assertTrue(live.view()['saving'])
-        self.answer(live, event='live', ram='live', writes=1, bytes=1, requests=4, ms=12, saving=True, missing_captures=[])
+        self.answer(live, event='live', look=self.look(), ram='live', writes=1, bytes=1, requests=4, ms=12, saving=True,
+                    missing_captures=[])
         self.assertEqual(self.applied(), {}, 'not applied before it is saved: a cut leaves it pending for the close')
         self.assertEqual(floor_live.chip(live.view(), {'key': 'look'}, True), {'key': 'live', 'tone': 'ok', 'saving': True, 'ram': 'live'})
-        self.answer(live, event='saved', emmc=['header'], manifest=None, late=[], ram='live', icons_ram='live')
+        self.answer(live, event='saved', look=self.look(), emmc=['header'], manifest=None, late=[], ram='live',
+                    icons_ram='live')
         self.assertEqual(self.applied()['look'], floor_send.look_hash(self.store, floor_send._read(self.folder / floor_send.SENT_FILE)))
         self.assertFalse(live.view()['saving'])
         self.assertFalse(live.change() and len(self.workers[0].asked) > 1, 'the same look again: nothing to send')
@@ -167,11 +178,11 @@ class LiveTests(unittest.TestCase):
         live.start()
         self.answer(live, event='state', ram='live', icons_ram='live')
         live.change()
-        self.answer(live, event='live', ram='live', saving=True, missing_captures=['own.png'])
+        self.answer(live, event='live', look=self.look(), ram='live', saving=True, missing_captures=['own.png'])
         self.assertEqual(live.view()['missing'], ['5'])
         chip = floor_live.chip(live.view(), {'key': 'look'}, True)
         self.assertEqual((chip['key'], chip['tone'], chip['slots']), ('live-missing', 'ok', ['5']))
-        self.answer(live, event='saved', emmc=['header'], ram='live', icons_ram='live')
+        self.answer(live, event='saved', look=self.look(), emmc=['header'], ram='live', icons_ram='live')
         told = self.applied()
         self.assertEqual(told['missing']['slots'], ['5'], 'said once, not tried again until the look changes')
 
@@ -180,7 +191,8 @@ class LiveTests(unittest.TestCase):
         live.start()
         self.answer(live, event='state', ram='live', icons_ram='live')
         live.change()
-        self.answer(live, event='error', code=3, missing=['neon'], missing_scenes=['neon'], missing_captures=[])
+        self.answer(live, event='error', code=3, look=self.look(), missing=['neon'], missing_scenes=['neon'],
+                    missing_captures=[])
         chip = floor_live.chip(live.view(), {'key': 'look'}, True)
         self.assertEqual((chip['key'], chip['scenes']), ('needs-send', ['neon']))
 
@@ -194,13 +206,23 @@ class LiveTests(unittest.TestCase):
         self.assertEqual(live.view()['phase'], 'error')
         look = {'key': 'look', 'tone': 'wait', 'first': False}
         self.assertEqual(floor_live.chip(live.view(), look, True)['key'], 'look', "today's chip: Apply now")
+        for why in ('stale-again', 'save-failed'):
+            self.answer(live, event='state', ram='live', icons_ram='live')
+            live.change()
+            self.answer(live, event='live', look=self.look(), ram='live', saving=True, missing_captures=[])
+            self.answer(live, event='error', code=1, why=why, look=self.look(), unsaved=True, written=['icon header'],
+                        not_written=['header', 'manifest'])
+            view = live.view()
+            self.assertEqual((view['phase'], view['why'], view['saving']), ('error', why, False))
+            self.assertEqual(floor_live.chip(view, look, True)['key'], 'look', "today's chip: Apply now")
+            self.assertEqual(self.applied(), {}, 'pending')
 
     def test_the_worker_ending_leaves_an_unsaved_change_pending(self):
         live = self.live()
         live.start()
         self.answer(live, event='state', ram='live', icons_ram='live')
         live.change()
-        self.answer(live, event='live', ram='live', saving=True, missing_captures=[])
+        self.answer(live, event='live', look=self.look(), ram='live', saving=True, missing_captures=[])
         self.workers[0].say(event='gone', unsaved=True)
         self.assertTrue(self.changes.acquire(timeout=5))
         self.workers[0].end()
@@ -257,6 +279,110 @@ class LiveTests(unittest.TestCase):
         with mock.patch.object(floor_send, 'start_window', side_effect=lambda *a, **k: order.append('window')):
             actions.hand_over('send')
         self.assertEqual(order, ['release', 'window'])
+
+    # ---- the review's findings (2026-12-09) ---------------------------------------------------------------------------
+
+    def test_each_look_is_named_and_a_save_marks_exactly_that_one(self):
+        """Two quick changes: each its own store file, read by the worker when it gets to it, and named; the save of the
+        first marks the first applied even though the second was asked meanwhile."""
+        live = self.live()
+        live.start()
+        self.answer(live, event='state', ram='live', icons_ram='live')
+        a = self.store = {'backgrounds': {'assign': {'default': 'dusk'}}}
+        live.change()
+        b = self.store = {'backgrounds': {'assign': {'default': 'neon'}}}
+        live.change()
+        asks = [x for x in self.workers[0].asks if x['do'] == 'look']
+        self.assertEqual([x['look'] for x in asks], [self.hash_of(a), self.hash_of(b)])
+        self.assertEqual([json.loads(Path(x['input']).read_text(encoding='utf-8'))['backgrounds'] for x in asks],
+                         [a['backgrounds'], b['backgrounds']], "each change's own file")
+        self.answer(live, event='live', look=self.hash_of(a), ram='live', saving=True, missing_captures=[])
+        self.assertFalse(Path(asks[0]['input']).exists(), 'answered: its file goes')
+        self.answer(live, event='saved', look=self.hash_of(a), emmc=['header'], ram='live', icons_ram='live')
+        self.assertEqual(self.applied()['look'], self.hash_of(a))
+        self.answer(live, event='live', look=self.hash_of(b), ram='live', saving=True, missing_captures=[])
+        self.answer(live, event='saved', look=self.hash_of(b), emmc=['header'], ram='live', icons_ram='live')
+        self.assertEqual(self.applied()['look'], self.hash_of(b))
+        self.assertEqual(list(self.folder.glob('floor-live-*.json')), [])
+
+    def test_back_to_the_saved_look_while_another_waits_goes_to_the_floor(self):
+        """A saved; B clicked (on the Floor, its save not done); back to A: A goes to the Floor now (the worker puts RAM
+        back and drops B's save), not when a poll notices it."""
+        live = self.live()
+        live.start()
+        self.answer(live, event='state', ram='live', icons_ram='live')
+        a = self.store = {'backgrounds': {'assign': {'default': 'dusk'}}}
+        live.change()
+        self.answer(live, event='live', look=self.look(), ram='live', saving=True, missing_captures=[])
+        self.answer(live, event='saved', look=self.look(), emmc=['header'], ram='live', icons_ram='live')
+        self.assertEqual(self.applied()['look'], self.hash_of(a))
+        self.store = {'backgrounds': {'assign': {'default': 'neon'}}}
+        live.change()
+        self.answer(live, event='live', look=self.look(), ram='live', saving=True, missing_captures=[])
+        self.store = a
+        self.assertTrue(live.change())
+        self.assertEqual(self.look(), self.hash_of(a), 'asked, though A is the applied one')
+        self.answer(live, event='live', look=self.hash_of(a), ram='live', saving=False, missing_captures=[])
+        self.assertTrue(live.change())
+        self.assertEqual(len([x for x in self.workers[0].asks if x['do'] == 'look']), 3, 'A again with nothing in flight: no ask')
+
+    def _watch(self, live, steps, settle=4.0):
+        """live.watch with a clock that moves `every` (2 s) a step, for `steps` steps; each worker it starts fails at once
+        (self.fail: its exit code). -> the clock times the workers started at."""
+        clock = [0.0]
+        started = []
+        real = self.popen
+
+        def popen(command, **kw):
+            worker = real(command, **kw)
+            started.append(clock[0])
+            if self.fail is None:
+                worker.say(event='gone', unsaved=False)
+            worker.end(self.fail or 0)
+            return worker
+        live.popen = popen
+        live.clock = lambda: clock[0]
+
+        class Stop:
+            def __init__(self):
+                self.n = 0
+
+            def wait(self, seconds):
+                # (the reader thread takes the ended worker before the watcher looks again)
+                for _ in range(200):
+                    if live.process is None or live.process.poll() is None:
+                        break
+                    threading.Event().wait(0.005)
+                clock[0] += seconds
+                self.n += 1
+                return self.n > steps
+        with mock.patch.object(floor_send, 'window_running', return_value=False):
+            live.watch(Stop(), settle=settle, every=2.0)
+        return started
+
+    def test_a_worker_that_keeps_failing_is_started_less_and_then_not_at_all(self):
+        for code in (1, 4, 0):          # (0: ended with nothing said, the pipe still there)
+            self.workers.clear()
+            self.fail = code
+            live = self.live()
+            started = self._watch(live, 60)
+            self.assertEqual(len(started), floor_live.GIVE_UP, (code, started))
+            gaps = [b - a for a, b in zip(started, started[1:])]
+            self.assertGreaterEqual(gaps[0], floor_live.BACKOFF[0])
+            self.assertGreaterEqual(gaps[1], floor_live.BACKOFF[1])
+            view = live.view()
+            self.assertEqual((view['phase'], view['why']), ('error', 'gave-up'))
+            self.assertFalse(live.change(), "a change goes today's way")
+            self.assertEqual(len(self.workers), floor_live.GIVE_UP)
+            look = {'key': 'look', 'tone': 'wait', 'first': False}
+            self.assertEqual(floor_live.chip(view, look, True)['key'], 'look', "today's chip: Apply now")
+
+    def test_a_worker_that_ends_as_the_link_goes_is_not_held_back(self):
+        self.fail = None
+        live = self.live()
+        started = self._watch(live, 12)
+        self.assertGreaterEqual(len(started), 2)
+        self.assertFalse(live.gave_up)
 
 
 class WindowWordsTests(unittest.TestCase):

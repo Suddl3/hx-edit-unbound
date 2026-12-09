@@ -26,6 +26,9 @@ import floor_send
 
 LIVE_CONTRACT = 4                   # hx-unbound-floor store_input CONTRACT with floor_look.py live
 QUIT_WAIT = 15.0                    # s release() waits for the worker to save what waits and end
+BACKOFF = (10.0, 60.0)              # s before starting a worker again after one ended with a failure (the first, the second)
+GIVE_UP = 3                         # ... and after this many in a row, none again this session (today's Apply now)
+KEEP = 8                            # the looks answered that a later "saved" may still name
 
 
 def tools_live(settings=None):
@@ -49,16 +52,21 @@ class LiveLook:
     """The worker and what it said. library / memory_of: as floor_send.FloorActions'. on_change(): called (on the
     reader's thread) after every answer, so the panes draw the chip again. popen: subprocess.Popen (tests: a fake)."""
 
-    def __init__(self, library, memory_of, settings=None, on_change=None, popen=None, trace=None):
+    def __init__(self, library, memory_of, settings=None, on_change=None, popen=None, trace=None, clock=time.monotonic):
         self.library, self.memory_of, self.settings = library, memory_of, settings
         self.on_change = on_change or (lambda: None)
         self.popen = popen or subprocess.Popen
         self.trace = trace or (lambda entry: None)
+        self.clock = clock
         self.process = None
         self.lock = threading.Lock()
-        self.sent = []                  # the stores of the looks asked, oldest first (each "live" answer takes one)
-        self.current = None             # the store of the look the last "live" answer was for (a "saved" one marks it)
-        self.last_live = None
+        self.sent = []                  # the looks asked and not answered yet, oldest first: (hash, store, its file)
+        self.answered = {}              # hash -> (store, the "live" answer) of the last few answered (a "saved" names one)
+        self.on_floor = None            # the hash of the look the Floor shows now (the last "live" answer's)
+        self.failures = 0               # workers in a row that ended with a failure (BACKOFF, GIVE_UP)
+        self.hold_until = None          # no worker starts before this (clock), after a failure
+        self.gave_up = False            # none again this session
+        self.last_kind = None           # the worker's last event ("gone": it ended because the link went)
         self.state = {'phase': 'off', 'ram': None, 'icons_ram': None, 'saving': False, 'missing': [], 'scenes': [],
                       'why': None, 'text': ''}
 
@@ -78,9 +86,12 @@ class LiveLook:
 
     # ---- the worker
     def start(self):
-        """Start the worker when it can run and isn't running. True when one runs now."""
+        """Start the worker when it can run and isn't running. True when one runs now. Not after GIVE_UP failures this
+        session, nor before the wait after the last failure is over."""
         if self.running():
             return True
+        if self.gave_up or (self.hold_until is not None and self.clock() < self.hold_until):
+            return False
         settings = self._settings()
         if not wanted(self.library, settings):
             self._set(phase='off')
@@ -96,18 +107,19 @@ class LiveLook:
         except OSError as error:
             self._set(phase='error', why='error', text=str(error))
             return False
-        self.sent, self.current = [], None
+        self._drop(self.sent)
+        self.sent, self.answered, self.on_floor, self.last_kind = [], {}, None, None
         self._set(phase='reading', why=None, text='')
         threading.Thread(target=self._read, args=(self.process,), daemon=True).start()
         self.trace({'type': 'liveLook', 'event': 'started'})
         return True
 
-    def _ask(self, what):
+    def _ask(self, what, **more):
         process = self.process
         if process is None or process.poll() is not None or process.stdin is None:
             return False
         try:
-            process.stdin.write(json.dumps({'do': what}) + '\n')
+            process.stdin.write(json.dumps(dict({'do': what}, **more)) + '\n')
             process.stdin.flush()
         except (OSError, ValueError):
             return False
@@ -120,20 +132,48 @@ class LiveLook:
             return False
         settings = self._settings()
         try:
-            _, store = floor_send.write_store(self.library, self.memory_of(), settings, with_models=False)
+            store_path, store = floor_send.write_store(self.library, self.memory_of(), settings, with_models=False)
+            look = floor_send.look_hash(store, floor_send._read(floor_send.paths(self.folder())[1]))
+            applied = self._applied()
+            with self.lock:
+                idle = not self.sent and not self.state['saving'] and self.on_floor in (None, applied)
+            if look == applied and idle:
+                return True             # (already the Floor's, and nothing else on its way there: nothing to send)
+            # (this change's own file: the worker reads it when it gets to the ask, by when the next change may have
+            # written floor-send.json again)
+            path = Path(store_path).with_name(f'floor-live-{look}.json')
+            floor_send.floor_store.write(path, store)
         except (floor_send.SendError, OSError, ValueError) as error:
             self.trace({'type': 'liveLook', 'event': 'store-failed', 'error': str(error)})
             return False
-        if floor_send.look_hash(store, floor_send._read(floor_send.paths(self.folder())[1])) == self._applied():
-            return True                 # (already the Floor's: nothing to send)
         with self.lock:
-            self.sent.append(store)
-        if not self._ask('look'):
+            self.sent.append((look, store, path))
+        if not self._ask('look', look=look, input=str(path)):
             with self.lock:
                 self.sent.pop()
+            self._drop([(look, store, path)])
             return False
         self._set(saving=True)
         return True
+
+    def _drop(self, entries):
+        for _, _, path in entries:
+            try:
+                Path(path).unlink()
+            except OSError:
+                pass
+
+    def _take(self, look):
+        """The asked look `look` (None: the oldest) out of sent, with every one asked before it (answered or not, they
+        are past). -> its (store, file), or (None, None)."""
+        with self.lock:
+            at = next((k for k, entry in enumerate(self.sent) if entry[0] == look), None) if look is not None else \
+                (0 if self.sent else None)
+            if at is None:
+                return None, None
+            gone, self.sent = self.sent[:at + 1], self.sent[at + 1:]
+        self._drop(gone)
+        return gone[-1][1], gone[-1][0]
 
     def _applied(self):
         _, _, look_path = floor_send.paths(self.folder())
@@ -151,16 +191,19 @@ class LiveLook:
         said = told.get('missing')
         return told.get('look') != current and not (isinstance(said, dict) and said.get('hash') == current)
 
-    def watch(self, stop, settle=10.0, every=2.0, poll=5.0, clock=time.monotonic):
+    def watch(self, stop, settle=10.0, every=2.0, poll=5.0, clock=None):
         """The launcher's thread while HX Edit runs: start the worker once the bridge has been up `settle` seconds (HX
         Edit's own connect is done by then), never while a send window has the bridge; every `poll` seconds with the
         worker ready, a look that is pending goes (a capture put in a slot, a look from before). stop: a threading.Event."""
+        clock = clock or self.clock
         seen, polled = None, None
         while not stop.wait(every):
             try:
                 now = clock()
                 if floor_send.window_running() or floor_send.HANDED_OVER:
                     seen = None
+                    if not self.gave_up:            # (a send window may have fixed what failed: start afresh after)
+                        self.failures, self.hold_until = 0, None
                     continue
                 if self.running():
                     view = self.view()
@@ -175,9 +218,11 @@ class LiveLook:
                         self._set(phase='off')
                         self.on_change()
                     continue
+                if self.gave_up or (self.hold_until is not None and now < self.hold_until):
+                    continue
                 seen = now if seen is None else seen
                 if now - seen >= settle:
-                    polled = None
+                    polled, seen = None, None
                     self.start()
                     self.on_change()
             except Exception as error:          # (the live look only: never the launcher)
@@ -222,65 +267,101 @@ class LiveLook:
                 continue
             if isinstance(event, dict):
                 self.answer(event)
-        process.wait()
+        code = process.wait()
         if self.process is process:
             self.process = None
             with self.lock:
                 unsaved = self.state['saving']
+                sent, self.sent = self.sent, []
+            self._drop(sent)
             # (a change not saved stays pending: floor-look.json was not marked, so the close's look or the next live
             # look saves it)
             self._set(phase='off' if self.state['phase'] != 'error' else 'error', saving=False)
-            self.trace({'type': 'liveLook', 'event': 'ended', 'unsaved': unsaved})
+            if code or self.last_kind != 'gone':
+                # (ended by itself, not because the link went: a crash, the Floor's look unreadable (4), the bridge
+                # lost, or an end with nothing said while the pipe is still there. Each start
+                # reads the Floor again (three windows HX Edit's replies wait behind), so not again at once, and after
+                # GIVE_UP in a row not this session: today's chip with Apply now)
+                self.failures += 1
+                if self.failures >= GIVE_UP:
+                    self.gave_up = True
+                    self._set(phase='error', why='gave-up', text='')
+                else:
+                    self.hold_until = self.clock() + BACKOFF[min(self.failures, len(BACKOFF)) - 1]
+            self.trace({'type': 'liveLook', 'event': 'ended', 'unsaved': unsaved, 'code': code,
+                        'failures': self.failures})
             self.on_change()
 
     def answer(self, event):
         """One line of the worker's (floor_look.py live --json)."""
         kind = event.get('event')
         folder = self.folder()
+        self.last_kind = kind
         if kind == 'state':
             self._set(phase='ready', ram=event.get('ram'), icons_ram=event.get('icons_ram'), why=None)
         elif kind == 'live':
-            with self.lock:
-                self.current = self.sent.pop(0) if self.sent else self.current
-            self.last_live = event
+            store, look = self._take(event.get('look'))
+            if store is None and event.get('look') in self.answered:
+                # (the same look again: the worker's one retry after a stale save)
+                look = event['look']
+                store = self.answered[look][0]
+            if store is not None:
+                with self.lock:
+                    self.answered[look] = (store, event)
+                    for old in list(self.answered)[:-KEEP]:
+                        del self.answered[old]
+                    self.on_floor = look
             missing = floor_send.missing_slots({'event': 'look', 'missing_captures': event.get('missing_captures')},
-                                               self.current) or []
+                                               store) or []
+            self.failures, self.hold_until = 0, None
             self._set(phase='ready', ram=event.get('ram'), icons_ram=event.get('icons_ram'), saving=bool(event.get('saving')),
                       missing=missing, scenes=[], text=event.get('message') or '')
             if not event.get('saving'):
-                self._done(folder)
+                self._done(folder, look)
         elif kind == 'saved':
             self._set(saving=False, ram=event.get('ram'), icons_ram=event.get('icons_ram'))
-            self._done(folder)
+            self.failures, self.hold_until = 0, None
+            self._done(folder, event.get('look'))
             if isinstance(event.get('manifest'), dict):
                 floor_send.note_look({'event': 'look', 'manifest': event['manifest']}, folder)
         elif kind == 'error':
             why = event.get('why')
             if event.get('code') == 3:
                 # (a background the Floor doesn't hold: nothing changed on the Floor; one Update your Floor brings it)
-                with self.lock:
-                    store = self.sent.pop(0) if self.sent else self.current
+                store, _ = self._take(event.get('look'))
                 if store is not None:
                     floor_send.note_missing(store, folder, event)
-                self._set(saving=False, scenes=list(event.get('missing_scenes') or []),
+                applied = self._applied()
+                with self.lock:
+                    # (still saving: a later look asked, or the one on the Floor now waits for its save)
+                    saving = bool(self.sent) or (self.on_floor is not None and self.on_floor != applied)
+                self._set(saving=saving, scenes=list(event.get('missing_scenes') or []),
                           missing=floor_send.missing_slots(event, store) or [], text=event.get('message') or '')
             elif why == 'stale':
-                self._set(phase='reading')      # (the worker reads the Floor again and goes on by itself)
+                self._set(phase='reading')      # (the worker reads the Floor again and tries the look once more)
             else:
-                self._set(phase='error', why=why or 'error', text=event.get('message') or '')
+                # (stale again, a save that failed (part of it may be written: the worker says which), a store it
+                # couldn't read: the look stays pending, today's chip with Apply now; the worker tries again only when
+                # the next change is asked)
+                if event.get('look') is not None:
+                    self._take(event.get('look'))
+                self._set(phase='error', why=why or 'error', saving=False, text=event.get('message') or '')
         elif kind == 'gone':
             self._set(phase='off')
         self.trace({'type': 'liveLook', 'event': kind, 'why': event.get('why'), 'ram': event.get('ram'),
-                    'requests': event.get('requests'), 'ms': event.get('ms')})
+                    'requests': event.get('requests'), 'ms': event.get('ms'), 'look': event.get('look'),
+                    'written': event.get('written'), 'not_written': event.get('not_written')})
         self.on_change()
 
-    def _done(self, folder):
-        """The look the last answer was for is on the Floor and saved (or needed no save): applied, as Apply now marks it;
-        with capture pictures the Floor lacks, said once, as Apply now says it."""
-        store = self.current
+    def _done(self, folder, look):
+        """The look `look` (the hash the answer names) is on the Floor and saved (or needed no save): applied, as Apply
+        now marks it; with capture pictures the Floor lacks, said once, as Apply now says it. Only that look: a later
+        one asked meanwhile is not marked by an earlier one's save."""
+        with self.lock:
+            store, live = self.answered.get(look, (None, None))
         if store is None:
             return
-        caps = (self.last_live or {}).get('missing_captures')
+        caps = (live or {}).get('missing_captures')
         if caps:
             floor_send.note_missing(store, folder, {'event': 'look', 'missing_captures': caps})
         else:
