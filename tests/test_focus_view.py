@@ -886,7 +886,8 @@ class ScriptTests(unittest.TestCase):
         self.assertIsNone(run_js(['focus_view.js'], 'focusPaneBounds({x:318,y:45,w:300,h:100}, {x:308,y:0,w:300,h:200}, {x:0,y:0,w:500,h:240})'))
 
     def test_the_script_checks_the_same_native_bytes_as_the_hooks_it_shares(self):
-        guards = run_js(['focus_view.js', 'nav_banner.js'], '[focusViewGuards, navigationBannerGuards]')
+        # (the guard moved with the reads to native_win.js createFocusViewNativeWin, slice 3-4)
+        guards = run_js(['native_win.js', 'nav_banner.js'], '[focusViewGuardsWin(), navigationBannerGuards]')
         self.assertEqual(guards[0]['3b7e00'], guards[1]['3b7e00'])
         # 0x218a00 is already hooked when this script installs (its bytes are Frida's jump): never guarded here.
         self.assertEqual(list(guards[0]), ['3b7e00'])

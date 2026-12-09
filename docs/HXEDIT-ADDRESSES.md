@@ -46,7 +46,7 @@ routine does: that comes from the code that uses it and the notes in `what`.
 | `0x2156a0` | HXLibrarianViewController::showTab | Library tab switch (tab index); hooked by nam_view, nav_banner and setlists. | native_win.js (hook), nav_banner.js (ref/guard), setlists.js (hook) | high | called directly; bytes `558bec538b5d0856` |
 | `0x216e00` | HXModelSelectViewController::dtor | Block picker controller destructor (vtable slot 0). | tone_view.js (hook) | high | slot +0x0 of `HXModelSelectViewController`; bytes `558bec6aff68c0f4` |
 | `0x217120` | HXModelSelectViewController::onEvent | Block picker event handler (vtable slot 1): "cva!", "sbl!", "srg!"... | tone_view.js (ref) | high | slot +0x4 of `HXModelSelectViewController`; bytes `558bec6aff686839` |
-| `0x218a00` | pickerNotification | Block picker notification handler (editor notifications); hooked by nam_view, tone_view and focus_view. | focus_view.js (hook), native_win.js (hook), tone_view.js (hook) | high | called directly; bytes `558bec6aff689e3a` |
+| `0x218a00` | pickerNotification | Block picker notification handler (editor notifications); hooked by nam_view, tone_view and focus_view. | native_win.js (hook), tone_view.js (hook) | high | called directly; bytes `558bec6aff689e3a` |
 | `0x21a470` | pickerChooseModel | Block picker: "this model for the block" (a click on a model row). | target_binding.js (comment), tone_view.js (ref/guard) | high | called directly; bytes `558bec6aff68bd3c` |
 | `0x21e500` | HXModelSelectViewController::syncToCursor | Block picker: show the selected block's category and model. | tone_view.js (hook) | high | called directly; bytes `558bec6aff687743` |
 | `0x23cb50` | HXParamView::sliderValue | Reads a parameter slider's value as a Variant (vtable slot 120). | target_binding.js (call/guard) | high | slot +0x1e0 of `HXParamView`; bytes `558bec6aff68b671` |
@@ -108,7 +108,7 @@ routine does: that comes from the code that uses it and the notes in `what`.
 | `0x3b5e00` | Widget::relayout | Lays a widget out again by its anchors. | native_win.js (ref), tone_view.js (call) | high | called directly; bytes `558bec83ec208bc1` |
 | `0x3b7940` | Widget::setEnabled | Widget: enabled (enabled, redraw). | native_win.js (call) | high | called directly; bytes `558bec538b5d0856` |
 | `0x3b7ae0` | Widget::find | Widget: find a descendant by four-character id (id, deep). | native_win.js (call), nav_banner.js (call/guard), tone_view.js (call) | high | called directly; bytes `558bec518bc15389` |
-| `0x3b7e00` | Widget::origin | Widget: its origin in the window (POINT* out). | focus_view.js (call/guard), native_win.js (call), nav_banner.js (call/guard), tone_view.js (call) | high | called directly; bytes `558bec83ec08568b` |
+| `0x3b7e00` | Widget::origin | Widget: its origin in the window (POINT* out). | native_win.js (call/guard), nav_banner.js (call/guard), tone_view.js (call) | high | called directly; bytes `558bec83ec08568b` |
 | `0x3b7f30` | Widget::anchor | Widget: read an anchor (side). | native_win.js (call) | high | called directly; bytes `558bec8b41548b80` |
 | `0x3b8790` | Widget::parent | Widget: its parent. | native_win.js (call), nav_banner.js (call/guard) | high | called directly; bytes `8b41548b80b40000` |
 | `0x3b8a60` | Widget::bounds | Widget: pointer to its bounds rectangle (left, top, right, bottom). | tone_view.js (call) | high | called directly; bytes `8b41548b88b40000` |
@@ -164,7 +164,7 @@ routine does: that comes from the code that uses it and the notes in `what`.
 | `0x4c8800` | splitMove | The split's own move code (comment only). | target_binding.js (comment) | medium | called directly; bytes `558bec6aff687eb5` |
 | `0x4d5cf0` | joinRemove | Remove of a join (comment only). | target_binding.js (comment) | medium | called directly; bytes `558bec6aff6872c8` |
 | `0x4d66b0` | splitRemove | Remove of a split (comment only). | target_binding.js (comment) | medium | called directly; bytes `558bec6aff68bac9` |
-| `0x4ff300` | HelixEditorLibrarian::addBlock | Editor: add a block (dsp, &symbol, &cell, flags) (vtable +0xa8). | focus_view.js (ref), target_binding.js (call/ref) | high | slot +0xa8 of `HelixEditorLibrarian`; bytes `558bec6aff68dd0b` |
+| `0x4ff300` | HelixEditorLibrarian::addBlock | Editor: add a block (dsp, &symbol, &cell, flags) (vtable +0xa8). | native_win.js (ref), target_binding.js (call/ref) | high | slot +0xa8 of `HelixEditorLibrarian`; bytes `558bec6aff68dd0b` |
 | `0x4ffa80` | HelixEditorLibrarian::undoOpen | Editor: open an undo group (vtable +0xd4). | target_binding.js (call) | high | slot +0xd4 of `HelixEditorLibrarian`; bytes `558bec6aff68ddd0` |
 | `0x500320` | HelixEditorLibrarian::canPaste | Editor: can the store be pasted here (vtable +0xc8). | target_binding.js (call), tone_view.js (call/guard) | high | slot +0xc8 of `HelixEditorLibrarian`; bytes `558bec6aff682d22` |
 | `0x5034b0` | HelixEditorLibrarian::copyBlock | Editor: copy a block to a store (vtable +0xb8). | target_binding.js (call) | high | slot +0xb8 of `HelixEditorLibrarian`; bytes `558bec6aff68750c` |
@@ -172,12 +172,12 @@ routine does: that comes from the code that uses it and the notes in `what`.
 | `0x5044b0` | HelixEditorLibrarian::undoClose | Editor: close an undo group (vtable +0xd8). | target_binding.js (call) | high | slot +0xd8 of `HelixEditorLibrarian`; bytes `558bec6aff68ddd0` |
 | `0x504630` | HelixEditorLibrarian::canUndoRedo | Editor: is there a step to undo (0) / redo (1) (vtable +0xe4). | target_binding.js (call) | high | slot +0xe4 of `HelixEditorLibrarian`; bytes `558bec81c1700200` |
 | `0x504f50` | HelixEditorLibrarian::readValue | Editor: read a value (dsp, group, key, out Variant) (vtable +0x88). | target_binding.js (call/class-check/guard), tone_view.js (ref) | high | slot +0x88 of `HelixEditorLibrarian`; bytes `558bec6aff684c14` |
-| `0x5123c0` | HelixEditorLibrarian::moveBlock | Editor: move a block (vtable +0xa0). | focus_view.js (ref), target_binding.js (call) | high | slot +0xa0 of `HelixEditorLibrarian`; bytes `558bec6aff684828` |
-| `0x513620` | HelixEditorLibrarian::paste | Editor: paste a store at a cell (vtable +0xc4). | focus_view.js (ref), target_binding.js (call), tone_view.js (hook/guard) | high | slot +0xc4 of `HelixEditorLibrarian`; bytes `558bec6aff688d29` |
+| `0x5123c0` | HelixEditorLibrarian::moveBlock | Editor: move a block (vtable +0xa0). | native_win.js (ref), target_binding.js (call) | high | slot +0xa0 of `HelixEditorLibrarian`; bytes `558bec6aff684828` |
+| `0x513620` | HelixEditorLibrarian::paste | Editor: paste a store at a cell (vtable +0xc4). | native_win.js (ref), target_binding.js (call), tone_view.js (hook/guard) | high | slot +0xc4 of `HelixEditorLibrarian`; bytes `558bec6aff688d29` |
 | `0x514bb0` | HelixEditorLibrarian::redo | Editor: redo (vtable +0xe0). | target_binding.js (call) | high | slot +0xe0 of `HelixEditorLibrarian`; bytes `5181c170020000e8` |
-| `0x514bc0` | HelixEditorLibrarian::removeBlock | Editor: remove a block (vtable +0xb0). | focus_view.js (ref), target_binding.js (call) | high | slot +0xb0 of `HelixEditorLibrarian`; bytes `558bec6aff68852b` |
+| `0x514bc0` | HelixEditorLibrarian::removeBlock | Editor: remove a block (vtable +0xb0). | native_win.js (ref), target_binding.js (call) | high | slot +0xb0 of `HelixEditorLibrarian`; bytes `558bec6aff68852b` |
 | `0x5159b0` | HelixEditorLibrarian::savePreset | Editor: store the edit buffer at a preset address (vtable +0x118). | tone_view.js (ref) | high | slot +0x118 of `HelixEditorLibrarian`; bytes `558bec6aff68e52c` |
-| `0x5178c0` | HelixEditorLibrarian::writeValue | Editor: write a value (dsp, group, key, Variant, flags) (vtable +0x7c). | focus_view.js (ref), target_binding.js (call/class-check/guard), tone_view.js (ref) | high | slot +0x7c of `HelixEditorLibrarian`; bytes `558bec6aff686630` |
+| `0x5178c0` | HelixEditorLibrarian::writeValue | Editor: write a value (dsp, group, key, Variant, flags) (vtable +0x7c). | focus_view.js (comment), native_win.js (ref), target_binding.js (call/class-check/guard), tone_view.js (ref) | high | slot +0x7c of `HelixEditorLibrarian`; bytes `558bec6aff686630` |
 | `0x51aaf0` | HelixEditorLibrarian::undo | Editor: undo (vtable +0xdc). | target_binding.js (call/class-check), tone_view.js (class-check) | high | slot +0xdc of `HelixEditorLibrarian`; bytes `5181c170020000e8` |
 | `0x54fac0` | blockTypeFromCategory | Derives a block's "@type" from the model definition's category (comment in nam_catalog.py). | nam_catalog.py (comment) | medium | called directly; bytes `558bec8b450883f8` |
 | `0x5b4200` | menuFindCommand | Searches a native menu for a command id (menu, id). | menu_row.js (hook/guard) | high | called directly; bytes `558bec83ec305356` |
@@ -222,7 +222,7 @@ routine does: that comes from the code that uses it and the notes in `what`.
 | `0x926bd8` | L6Array<HXSignalFlowData::MoveOperation> table | The move list's table, written into a list built for 0x263fa0. | tone_view.js (ref) | high | class name `?$L6Array@UMoveOperation@HXSignalFlowData@@@@` |
 | `0x92dc4c` | L6Mutex::vtable | Class table of a mutex. | native_win.js (class-check) | high | class name `L6Mutex` |
 | `0x962930` | HelixEditBufferContext::vtable | Class table of the device object the DSP meter reads. | dsp_meter.js (ref) | high | class name `HelixEditBufferContext` |
-| `0x963dfc` | HelixEditorLibrarian::vtable | Class table of the editor (read / write / add / move / undo). | focus_view.js (ref), native_win.js (ref), target_binding.js (class-check), tone_view.js (ref) | high | class name `HelixEditorLibrarian` |
+| `0x963dfc` | HelixEditorLibrarian::vtable | Class table of the editor (read / write / add / move / undo). | native_win.js (ref), target_binding.js (class-check), tone_view.js (ref) | high | class name `HelixEditorLibrarian` |
 
 ## Places inside routines
 
@@ -312,7 +312,7 @@ routine does: that comes from the code that uses it and the notes in `what`.
 - `0x210006`: Device id (8 blocks per path, 6 below firmware 0x2990000).
 - `0x21000b`: Device id (one setlist).
 - `0x210100`: Device-type value the DSP meter refuses.
-- `0x400000`: Lower bound of a pointer-range test in focus_view.js.
+- `0x400000`: Lower bound of a pointer-range test in native_win.js (the Workbench's chain probe).
 - `0x600000`: Upper bound of that range test.
 - `0x800000`: Sign bit of a 24-bit sample in nam_ab_render.py.
 - `0x9181d0`: A loaded address (image base included) in a focus_view.js comment: the place meant is 0x5181d0, inside writeValue.
