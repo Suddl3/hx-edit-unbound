@@ -1,5 +1,11 @@
 # What's new
 
+## Not released yet
+
+- **Amp+Cab in the block picker**: the Workbench's and Focus Mode's lists of models now have Amp+Cab before Amp, as HX Edit's own list does. Its Guitar and Bass rows put the amp on the chain with its cab in one block (the current cabs), and an amp already on the chain can be changed to the same amp with its cab, or back. Before, only Amp, Preamp and Cab were there: HX Edit makes Amp+Cab itself when it starts, so a list read from its files never had it.
+- **Known**:
+  - Covered by tests only; not yet tried in HX Edit with a Floor. The Guitar+Legacy and Bass+Legacy rows of HX Edit's own Amp+Cab are not offered.
+
 ## December 7: v0.8.1
 
 - **An unsaved preset keeps its dot after a restart**: if HX Edit closes while the loaded preset has unsaved changes, the Workbench shows the unsaved dot again when it opens on the same preset with the same chain, and asks before you load another preset (#44).
