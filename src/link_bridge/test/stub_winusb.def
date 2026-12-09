@@ -1,0 +1,12 @@
+LIBRARY stub_winusb
+EXPORTS
+    WinUsb_Initialize
+    WinUsb_GetDescriptor
+    WinUsb_ReadPipe
+    WinUsb_WritePipe
+    WinUsb_AbortPipe
+    WinUsb_GetOverlappedResult
+    WinUsb_SetPipePolicy
+    WinUsb_GetPipePolicy
+    WinUsb_ControlTransfer
+    WinUsb_Free
