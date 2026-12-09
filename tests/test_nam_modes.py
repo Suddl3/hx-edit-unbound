@@ -130,8 +130,12 @@ class ChooserWiringTests(unittest.TestCase):
             self.assertEqual(saved, {'namPedal': False, 'namLayers': False})
 
     def load(self):
+        import importlib.machinery
         import importlib.util
-        spec = importlib.util.spec_from_file_location('launcher', Path(__file__).parents[1] / 'src' / 'start-hx-edit-nam.pyw')
+        path = Path(__file__).parents[1] / 'src' / 'start-hx-edit-nam.pyw'
+        # Python only knows ".pyw" as source on Windows: name the loader so the test runs on any OS.
+        spec = importlib.util.spec_from_file_location('launcher', path,
+                                                      loader=importlib.machinery.SourceFileLoader('launcher', str(path)))
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
         return mod

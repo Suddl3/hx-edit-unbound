@@ -1,6 +1,7 @@
 """Build HX Edit Unbound for Apple Silicon and package it for release."""
 
 import argparse
+import ast
 from pathlib import Path
 import lzma
 import platform
@@ -27,11 +28,32 @@ FIRMWARE_FILES = (
     'tools/sharc/nam_lite.py', 'tools/sharc/nam_pack.py', 'tools/sharc/sasm.py',
     'tools/sharc/ssim.py', 'tools/sharc/recips_table.json',
 )
-APP_FILES = ('start-hx-edit-nam-macos.py', 'prepare_editor_macos.py', 'nam_catalog.py', 'real_names.csv',
-             'nam_inventory_macos.py', 'nam_inventory.py', 'nam_convert.py', 'nam_library.py', 'nam_macos.js',
-             'tone3000.py', 'tone_browser.py',
-             'tone_browser_macos.py', 'tone_card.html', 'tone_macos.js', 'tone_preview.py',
-             'capture_icons.py')   # nam_library imports it; it reads nam_capture_icons/
+# The launcher's entry points; every local module they import (at any depth) is bundled with them, so a module the
+# shared code starts importing never leaves the app failing with "No module named ...".
+ENTRY_MODULES = ('start-hx-edit-nam-macos.py', 'prepare_editor_macos.py', 'tone_browser_macos.py',
+                 'nam_inventory_macos.py')
+DATA_FILES = ('real_names.csv', 'native_mac.js', 'nam_macos.js', 'tone_card.html', 'tone_macos.js')
+DATA_FOLDERS = ('nam_capture_icons', 'nam_category_icons')
+
+
+def local_imports(entries, root=ROOT):
+    """The .py files of `root` that `entries` import, directly or through each other, entries included."""
+    local = {path.stem for path in root.glob('*.py')}
+    found, pending = set(), [Path(name).stem for name in entries]
+    while pending:
+        name = pending.pop()
+        if name in found:
+            continue
+        found.add(name)
+        for node in ast.walk(ast.parse((root / f'{name}.py').read_text(encoding='utf-8'))):
+            if isinstance(node, ast.Import):
+                modules = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+                modules = [node.module]
+            else:
+                continue
+            pending += [module.split('.')[0] for module in modules if module.split('.')[0] in local]
+    return sorted(f'{name}.py' for name in found)
 
 
 def add_runtime(resources):
@@ -98,9 +120,10 @@ def package(source, checkout, release_version):
                 source, resources / 'HX Edit.app', work, cwd=ROOT)
         add_gadget(resources / 'gadget.dylib', work)
         add_converter(resources / 'helix-lt-nam', checkout)
-        for name in APP_FILES:
+        for name in (*local_imports(ENTRY_MODULES), *DATA_FILES):
             shutil.copyfile(ROOT / name, resources / name)
-        shutil.copytree(ROOT / 'nam_capture_icons', resources / 'nam_capture_icons')
+        for name in DATA_FOLDERS:
+            shutil.copytree(ROOT / name, resources / name)
         browser = resources / 'tone-browser-macos.dylib'
         run('/usr/bin/clang', '-arch', 'arm64', '-mmacosx-version-min=11.0', '-fobjc-arc',
             '-framework', 'Cocoa', '-framework', 'WebKit', '-dynamiclib',

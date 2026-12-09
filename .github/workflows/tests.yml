@@ -2,6 +2,7 @@ name: tests
 
 # The editor's own test suite on every PR and on main. Windows, like the editor: some tests compile the C# helpers
 # with the .NET Framework compiler or run PowerShell; many run page and HX Edit-side JavaScript through Node.
+# macOS too, for the Mac build (docs/MAC-PLAN.md): Windows-only tests skip themselves there.
 # Tests that need HX Edit's own files (src/build/HX Edit, not in the repo) or a Helix skip themselves.
 on:
   push:
@@ -10,7 +11,11 @@ on:
 
 jobs:
   test:
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

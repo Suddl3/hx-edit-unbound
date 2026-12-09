@@ -75,7 +75,16 @@ static BOOL IsToneURL(NSURL *url) {
     [self.view removeFromSuperview];
 }
 
+// HX Edit draws its panels as layers it adds straight to its content view's layer, after ours: a panel it builds
+// later (the NAM block's, once Select Tone inserts the block) covered this pane, which went on running unseen with
+// the audition on User IR 128 (Floor test 2026-12-06). Sibling layers stack by zPosition before their order.
+- (void)raise {
+    self.view.wantsLayer = YES;
+    self.view.layer.zPosition = 1000;
+}
+
 - (void)layout {
+    [self raise];
     CGFloat x = [self.bounds[@"x"] doubleValue], y = [self.bounds[@"y"] doubleValue];
     CGFloat w = [self.bounds[@"w"] doubleValue], h = [self.bounds[@"h"] doubleValue];
     self.view.hidden = ![self.bounds[@"visible"] boolValue] || w < 60 || h < 60;
@@ -122,6 +131,9 @@ static BOOL IsToneURL(NSURL *url) {
         self.status[@"text"] = command[@"text"];
         self.retry = YES;
         [self updateCard];
+    } else if ([type isEqual:@"focus"]) {
+        // TONE3000 clicked while this pane is open: bring it back over HX Edit's panels.
+        [self layout];
     } else if ([type isEqual:@"bounds"]) {
         self.bounds = command;
         [self layout];
