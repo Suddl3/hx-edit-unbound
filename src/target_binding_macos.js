@@ -4,7 +4,7 @@
 // addressed (Mac phase 3, slice 3-1; docs/MAC-PLAN.md has the mapping and its evidence). It addresses a DSP / block /
 // parameter of the edit buffer, independently of the parameter widget shown. This slice: the reads (peekSlot,
 // peekModel, peekValue, peekGlobal, peekTree), a block's slot (setIndex) and the preview binding (capture, read,
-// restore, release). The other writes are slice 3-3.
+// restore, release). Slice 3-3a: values, snapshots, the tree, undo / redo. Slice 3-3b: the chain edits.
 //
 // What differs from Windows, and why:
 // - The editor's read and write are HelixEditorLibrarian::getEditBufferParam / setEditBufferParam (vtable +0x118 /
@@ -13,6 +13,9 @@
 //   its L6String kept in this script's memory and ended with ~L6String, never ~L6Variant (HX Edit only reads it).
 // - The slider's own value (HXParamView::getParameterValue) returns through x8, which a NativeFunction cannot give:
 //   capture takes the slot the Model control shows from its caller (config.slot, the view's nam.modelSlot()).
+// - The add (addEditBufferItem) replaces its item: it deletes the item's string object through the object's own
+//   virtual destructor and puts the new item's name there. So the add's item is made as HX Edit makes one (its
+//   L6String from operator new) and ended with ~L6Variant afterwards; every other string stays in this script's memory.
 // - Writes run only on HX Edit's main thread (pthread_main_np), where AppKit and HX Edit's views live; reads anywhere
 //   (getEditBufferParam takes the editor's own mutex).
 const MAC_BINDING_SYMBOLS = Object.freeze({
@@ -31,11 +34,19 @@ const MAC_BINDING_SYMBOLS = Object.freeze({
   undo: '__ZN20HelixEditorLibrarian14undoEditBufferEv',
   redo: '__ZN20HelixEditorLibrarian14redoEditBufferEv',
   operation: '__ZN20HelixEditorLibrarian27getCurrentUndoRedoOperationEb',
+  // (slice 3-3b: the chain edits, vtable +0x148..+0x198)
+  move: '__ZN20HelixEditorLibrarian18moveEditBufferItemEiRK9L6VariantS2_j',
+  add: '__ZN20HelixEditorLibrarian17addEditBufferItemEiR9L6VariantRKS0_j',
+  remove: '__ZN20HelixEditorLibrarian20removeEditBufferItemEiRK9L6Variantj',
+  copy: '__ZN20HelixEditorLibrarian18copyEditBufferItemEjiRK9L6Variant',
+  paste: '__ZN20HelixEditorLibrarian19pasteEditBufferItemEjiRK9L6Variantj',
+  canPaste: '__ZN20HelixEditorLibrarian22canPasteEditBufferItemEjiRK9L6Variantj',
 });
 const MAC_BINDING_LAYOUT = Object.freeze({
   variant: {size: 0x10, value: 8},
   string: {size: 0x10, rep: 8, length: 4, text: 0x10},
-  editor: {write: 0x108, read: 0x118, begin: 0x1b0, end: 0x1b8, undo: 0x1c0, redo: 0x1c8, operation: 0x1d0},
+  editor: {write: 0x108, read: 0x118, move: 0x148, add: 0x158, remove: 0x168, copy: 0x178, paste: 0x190, canPaste: 0x198,
+    begin: 0x1b0, end: 0x1b8, undo: 0x1c0, redo: 0x1c8, operation: 0x1d0},
   controller: {editor: 0x60, dsp: 0xf0, block: 0xf8},
   slider: {name: 0x180, global: 0x194},
 });
@@ -456,8 +467,279 @@ function installTargetBindingMac(options = {}, symbols = macSymbols) {
   }
   function canUndo(editor) { return undoOperation(editor, false); }
   function canRedo(editor) { return undoOperation(editor, true); }
+  // --- Slice 3-3b: the chain edits (target_binding.js's), through the editor's move / add / remove / copy / paste /
+  // can-paste (vtable +0x148..+0x198, docs/MAC-PLAN.md has the mapping). A cell is {5, (lane << 16) | place}, as HX
+  // Edit's own chain drop builds it; "split" / "join" read only the place. Flags 0x80000000: one undo step; 0 inside a
+  // step opened with beginCompoundOperation and closed with the outcome. ---
+  const entries = {
+    move: editor => new NativeFunction(editorEntry(editor, 'move', 'move-block'), 'int', ['pointer', 'int', 'pointer', 'pointer', 'uint']),
+    add: editor => new NativeFunction(editorEntry(editor, 'add', 'add-block'), 'int', ['pointer', 'int', 'pointer', 'pointer', 'uint']),
+    remove: editor => new NativeFunction(editorEntry(editor, 'remove', 'remove-block'), 'int', ['pointer', 'int', 'pointer', 'uint']),
+    copy: editor => new NativeFunction(editorEntry(editor, 'copy', 'copy-block'), 'int', ['pointer', 'uint', 'int', 'pointer']),
+    paste: editor => new NativeFunction(editorEntry(editor, 'paste', 'paste'), 'int', ['pointer', 'uint', 'int', 'pointer', 'uint']),
+    canPaste: editor => new NativeFunction(editorEntry(editor, 'canPaste', 'can-paste'), 'int', ['pointer', 'uint', 'int', 'pointer', 'uint']),
+    open: editor => new NativeFunction(editorEntry(editor, 'begin', 'undo-open'), 'int', ['pointer', 'uint']),
+    close: editor => new NativeFunction(editorEntry(editor, 'end', 'undo-close'), 'int', ['pointer', 'int']),
+  };
+  let operatorNew = null;
+  function heldString(text) {
+    // The add's item: a string Variant whose L6String is HX Edit's to delete (operator new, as HX Edit's OnDrop makes
+    // one). Ended with ~L6Variant, which deletes whatever the add left in it (the new item's name, or "").
+    operatorNew = operatorNew || new NativeFunction(Module.getGlobalExportByName('_Znwm'), 'pointer', ['size_t']);
+    const object = operatorNew(L.string.size);
+    object.writePointer(stringTable);
+    object.add(L.string.rep).writePointer(NULL);
+    assignString(object, Memory.allocUtf8String(text));
+    const variant = emptyVariant();
+    variant.writeU32(T.string);
+    variant.add(L.variant.value).writePointer(object);
+    return variant;
+  }
+  function cell(value) {
+    const variant = emptyVariant();
+    variant.writeU32(T.uint);
+    variant.add(L.variant.value).writeU32(value >>> 0);
+    return variant;
+  }
+  const cellOf = (row, col) => ((row << 16) | col) >>> 0;
+  function addItem(editor, dsp, symbol, place, flags) {
+    const add = entries.add(editor);
+    const item = heldString(symbol);
+    try { return add(editor, dsp, item, cell(place), flags >>> 0); }
+    finally { destroyVariant(item); }
+  }
+  function named(editor, run) {
+    // run(variant) with a string Variant of this script's (const for HX Edit), ended afterwards
+    return made => { let name = null; try { name = string(made); return run(name.variant); } finally { endString(name); } };
+  }
+  function blockCells(editor, dsp) {
+    // The blocks of a path as the edit buffer has them now: [{name, path, position}].
+    const found = [];
+    for (let k = 0; k < 32; k++) {
+      const name = 'block' + k;
+      if (!peekModel(editor, dsp, name)) continue;
+      const lane = peekValue(editor, dsp, name, '@path'), place = peekValue(editor, dsp, name, '@position');
+      if (Number.isInteger(lane) && Number.isInteger(place)) found.push({name, path: lane, position: place});
+    }
+    return found;
+  }
+  const symbolPattern = /^[A-Za-z0-9_]{3,64}$/;
+  const SPLIT_MODELS = ['HD2_AppDSPFlowSplitY', 'HD2_AppDSPFlowSplitAB', 'HD2_AppDSPFlowSplitXOver', 'HD2_AppDSPFlowSplitDyn'];
+  function setModel(editor, dsp, blockName, symbol) {
+    // What HX Edit's block picker does for a model row: "@model" written, one undo step; HX Edit fills the defaults.
+    const split = blockName === 'split' && SPLIT_MODELS.includes(symbol);
+    if (!editorReady(editor) || ![0, 1].includes(dsp) || !(split || /^block\d{1,2}$/.test(blockName)) || !symbolPattern.test(symbol)) {
+      fail('unsupported block or model');
+    }
+    onMain();
+    const result = writeOne(editor, dsp, blockName, '@model', T.string, symbol, MAC_WRITE_FLAGS.single);
+    if (result < 0) fail(`model change was rejected (${result})`);
+    return true;
+  }
+  function setModelCapture(editor, dsp, blockName, symbol, slot) {
+    // A block to another NAM engine with its capture as ONE undo step: the model, then the slot, flags 0 inside it.
+    if (!editorReady(editor) || ![0, 1].includes(dsp) || !/^block\d{1,2}$/.test(blockName) || !engines.has(symbol) ||
+        !Number.isInteger(slot) || slot < 1 || slot > 127) fail('unsupported block, engine or slot');
+    onMain();
+    const open = entries.open(editor), close = entries.close(editor);
+    let result = -1;
+    open(editor, MAC_WRITE_FLAGS.single);
+    try {
+      result = writeOne(editor, dsp, blockName, '@model', T.string, symbol, 0);
+      // (a slot refused after the model: the step is closed with the model's outcome, so one Undo puts the old back)
+      if (result >= 0) setIndex(editor, dsp, blockName, slot, 0);
+    } finally {
+      close(editor, result);
+    }
+    if (result < 0) fail(`model change was rejected (${result})`);
+    return true;
+  }
+  function addModel(editor, dsp, row, col, symbol) {
+    // A block on an empty cell, as the block picker adds one: one undo step.
+    if (!editorReady(editor) || ![0, 1].includes(dsp) || ![0, 1].includes(row) || !Number.isInteger(col) ||
+        col < 0 || col > 15 || !symbolPattern.test(symbol)) fail('unsupported cell or model');
+    onMain();
+    const result = addItem(editor, dsp, symbol, cellOf(row, col), MAC_WRITE_FLAGS.single);
+    if (result < 0) fail(`adding the block was rejected (${result})`);
+    return true;
+  }
+  function addCapture(editor, dsp, row, col, symbol, slot) {
+    // A NAM (or IR) block with its slot on an empty cell as ONE undo step. Returns the new block's name, or null when
+    // it could not be found at once (the block is added; the caller sets the slot later).
+    if (!editorReady(editor) || ![0, 1].includes(dsp) || ![0, 1].includes(row) || !Number.isInteger(col) || col < 0 || col > 15 ||
+        !(engines.has(symbol) || IR_MODEL.test(symbol)) || !Number.isInteger(slot) || slot < 1 || slot > 127) fail('unsupported cell, engine or slot');
+    onMain();
+    const open = entries.open(editor), close = entries.close(editor);
+    entries.add(editor);
+    let made = null, result = -1;
+    const before = blockCells(editor, dsp).map(b => b.name);
+    open(editor, MAC_WRITE_FLAGS.single);
+    try {
+      result = addItem(editor, dsp, symbol, cellOf(row, col), 0);
+      if (result >= 0) {
+        made = blockCells(editor, dsp).find(b => !before.includes(b.name) && b.path === row && b.position === col) || null;
+        if (made) setIndex(editor, dsp, made.name, slot, 0);
+      }
+    } finally {
+      close(editor, result);
+    }
+    if (result < 0) fail(`adding the block was rejected (${result})`);
+    return made ? made.name : null;
+  }
+  function insertBlock(editor, dsp, moves, row, col, symbol, slot = null) {
+    // A block put BETWEEN two blocks of a path as ONE undo step: the blocks after the place moved (moves, in order,
+    // flags 0), the new block added on the place, and for a capture its slot. null, nothing changed, when the moves
+    // and the place do not add up against the edit buffer; else the new block's name ('' when not found at once).
+    const capture = slot !== null;
+    if (!editorReady(editor) || ![0, 1].includes(dsp) || ![0, 1].includes(row) || !Number.isInteger(col) || col < 0 || col > 15 ||
+        !Array.isArray(moves) || moves.length > 16 || !symbolPattern.test(symbol) ||
+        (capture && (!(engines.has(symbol) || IR_MODEL.test(symbol)) || !Number.isInteger(slot) || slot < 1 || slot > 127))) {
+      fail('unsupported insert');
+    }
+    onMain();
+    const at = new Map(blockCells(editor, dsp).map(b => [b.name, {path: b.path, position: b.position}]));
+    const taken = (path, position, except) => [...at].some(([name, c]) => name !== except && c.path === path && c.position === position);
+    for (const move of moves) {
+      if (!move || !/^block\d{1,2}$/.test(move.name) || !at.has(move.name) || ![0, 1].includes(move.row) ||
+          !Number.isInteger(move.col) || move.col < 0 || move.col > 15 || taken(move.row, move.col, move.name)) return null;
+      at.set(move.name, {path: move.row, position: move.col});
+    }
+    if (taken(row, col)) return null;
+    const move = entries.move(editor), open = entries.open(editor), close = entries.close(editor);
+    entries.add(editor);
+    const before = [...at.keys()];
+    let made = null, result = 0;
+    open(editor, MAC_WRITE_FLAGS.single);
+    try {
+      for (const step of moves) {
+        result = named(editor, name => move(editor, dsp, name, cell(cellOf(step.row, step.col)), 0))(step.name);
+        if (result < 0) break;
+      }
+      if (result >= 0) {
+        result = addItem(editor, dsp, symbol, cellOf(row, col), 0);
+        if (result >= 0) {
+          made = blockCells(editor, dsp).find(b => !before.includes(b.name) && b.path === row && b.position === col) || null;
+          if (made && capture) setIndex(editor, dsp, made.name, slot, 0);
+        }
+      }
+    } finally {
+      close(editor, result);
+    }
+    if (result < 0) fail(`the insert was rejected (${result})`);
+    return made ? made.name : '';
+  }
+  function removeBlock(editor, dsp, blockName) {
+    // A block of the chain removed as the block picker's "None" removes it: one undo step.
+    if (!editorReady(editor) || ![0, 1].includes(dsp) || !/^block\d{1,2}$/.test(blockName)) fail('unsupported block');
+    onMain();
+    const remove = entries.remove(editor);
+    const result = named(editor, name => remove(editor, dsp, name, MAC_WRITE_FLAGS.single))(blockName);
+    if (result < 0) fail(`removing the block was rejected (${result})`);
+    return true;
+  }
+  function moveBlock(editor, dsp, blockName, row, col) {
+    // A block moved as the chain's drag moves it: one undo step.
+    if (!editorReady(editor) || ![0, 1].includes(dsp) || !/^block\d{1,2}$/.test(blockName) || ![0, 1].includes(row) ||
+        !Number.isInteger(col) || col < 0 || col > 7) fail('unsupported block or place');
+    onMain();
+    const move = entries.move(editor);
+    const result = named(editor, name => move(editor, dsp, name, cell(cellOf(row, col)), MAC_WRITE_FLAGS.single))(blockName);
+    if (result < 0) fail(`moving the block was rejected (${result})`);
+    return true;
+  }
+  function removeNode(editor, dsp, which) {
+    // Lane B's own input or output in place of the split or the mixer (HX Edit's "Create Input" / "Create Output"):
+    // remove on "split" / "join" (removeSplit / removeJoin), one undo step.
+    if (!editorReady(editor) || ![0, 1].includes(dsp) || !['split', 'join'].includes(which)) fail('unsupported routing item');
+    onMain();
+    const remove = entries.remove(editor);
+    const result = named(editor, name => remove(editor, dsp, name, MAC_WRITE_FLAGS.single))(which);
+    if (result < 0) fail(`HX Edit refused to change lane B's routing (${result})`);
+    return true;
+  }
+  function restoreNode(editor, dsp, which) {
+    // The split or the mixer back (HX Edit's "Restore Split" / "Restore Merge"): an add of "split" at place 0 or
+    // "join" at place 8 of lane A (addSplit / addJoin), one undo step.
+    if (!editorReady(editor) || ![0, 1].includes(dsp) || !['split', 'join'].includes(which)) fail('unsupported routing item');
+    onMain();
+    const result = addItem(editor, dsp, which, which === 'split' ? 0 : 8, MAC_WRITE_FLAGS.single);
+    if (result < 0) fail(`HX Edit refused to put the ${which === 'join' ? 'mixer' : 'split'} back (${result})`);
+    return true;
+  }
+  function selectNode(editor, dsp, which) {
+    // The split or the mixer selected in HX Edit: "@cursor_dsp" (its own kind) then "@cursor_group" of "global",
+    // flags 0 (no undo step). Nothing of the preset changes.
+    if (!editorReady(editor) || ![0, 1].includes(dsp) || !['split', 'join'].includes(which)) fail('unsupported split or mixer');
+    onMain();
+    const current = parameter({editor, dsp: -1, blockName: 'global'}, '@cursor_dsp');
+    if (![T.int, T.uint].includes(current.type)) fail('unexpected cursor value');
+    let result = writeOne(editor, -1, 'global', '@cursor_dsp', current.type, dsp, 0);
+    if (result < 0) fail(`selecting the path was rejected (${result})`);
+    result = writeOne(editor, -1, 'global', '@cursor_group', T.string, which, 0);
+    if (result < 0) fail(`selecting the ${which === 'join' ? 'mixer' : 'split'} was rejected (${result})`);
+    return true;
+  }
+  function moveSplit(editor, dsp, which, gap) {
+    // The split or the mixer to another gap of lane A (0 = before place 1, 8 = after place 8): the move entry on
+    // "split" / "join" (moveSplit / moveJoin read the cell's place), one undo step.
+    if (!editorReady(editor) || ![0, 1].includes(dsp) || !['split', 'join'].includes(which) || !Number.isInteger(gap) ||
+        gap < 0 || gap > 8) fail('unsupported split, mixer or gap');
+    onMain();
+    const move = entries.move(editor);
+    const result = named(editor, name => move(editor, dsp, name, cell(gap), MAC_WRITE_FLAGS.single))(which);
+    if (result < 0) fail(`moving the ${which === 'join' ? 'mixer' : 'split'} was rejected (${result})`);
+    return true;
+  }
+  function moveAcross(editor, fromDsp, blockName, toDsp, row, col) {
+    // A block to an empty place of the other path as HX Edit's drag between the paths does it: copied to the drag's
+    // store (2), pasted on the other path with 0x100 (the block taken from its own path), removed from its own only if
+    // still there; the paste and the removal one undo step. Lane B of a path with only lane A: pasted on lane A's
+    // first free place (its own place first) and {down, dsp, from, lane, place} returned for the caller to move down.
+    if (!editorReady(editor) || ![0, 1].includes(fromDsp) || ![0, 1].includes(toDsp) || fromDsp === toDsp ||
+        !/^block\d{1,2}$/.test(blockName) || ![0, 1].includes(row) || !Number.isInteger(col) || col < 0 || col > 7) fail('unsupported block or place');
+    onMain();
+    const copy = entries.copy(editor), canPaste = entries.canPaste(editor), paste = entries.paste(editor);
+    const remove = entries.remove(editor), open = entries.open(editor), close = entries.close(editor);
+    let name = null;
+    try {
+      name = string(blockName);
+      const target = cell(cellOf(row, col));
+      let result = copy(editor, 2, fromDsp, name.variant);
+      if (result < 0) fail(`copying the block was rejected (${result})`);
+      let via = null;
+      result = canPaste(editor, 2, toDsp, target, 0);
+      if (result < 0 && row === 1) {
+        const taken = blockCells(editor, toDsp).map(b => b.path + ':' + b.position);
+        for (const place of [col, 0, 1, 2, 3, 4, 5, 6, 7]) {
+          if (taken.includes('0:' + place)) continue;
+          target.add(L.variant.value).writeU32(place >>> 0);
+          if (canPaste(editor, 2, toDsp, target, 0) >= 0) { via = place; result = 0; break; }
+        }
+      }
+      if (result < 0) fail(`the other path refused the block (${result})`);
+      const model = peekModel(editor, fromDsp, blockName), before = via === null ? [] : blockCells(editor, toDsp).map(b => b.name);
+      open(editor, MAC_WRITE_FLAGS.single);
+      try {
+        result = paste(editor, 2, toDsp, target, 0x100);
+        const left = result >= 0 ? peekModel(editor, fromDsp, blockName) : null;
+        if (left && model && left.model === model.model) result = remove(editor, fromDsp, name.variant, 0);
+      } finally {
+        close(editor, result);
+      }
+      if (result < 0) fail(`moving the block to the other path was rejected (${result})`);
+      if (via !== null) {
+        const made = blockCells(editor, toDsp).find(b => !before.includes(b.name) && b.path === 0 && b.position === via);
+        if (!made) fail('the block reached the other path but could not be found there');
+        return {down: made.name, dsp: toDsp, from: via, lane: 1, place: col};
+      }
+    } finally {
+      endString(name);
+    }
+    return true;
+  }
   return {capture, read, restore, release, peekSlot, peekModel, peekValue, peekGlobal, peekTree, writeTree, recallSnapshot,
-    renameSnapshot, setValue, setValues, setIndex, undo, redo, canRedo, canUndo};
+    renameSnapshot, setValue, setValues, setIndex, setModel, setModelCapture, addModel, addCapture, insertBlock, undo, redo,
+    canRedo, canUndo, removeBlock, moveBlock, moveAcross, moveSplit, selectNode, removeNode, restoreNode};
 }
 
 if (typeof module !== 'undefined' && module.exports) {

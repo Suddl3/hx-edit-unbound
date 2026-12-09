@@ -2170,6 +2170,111 @@ undone; nothing saved).
 - Left on the Floor: as before. 01B unchanged (every write undone; HX Edit's Redo list still held the last step at the
   quit; nothing saved).
 
+**Slice 3-3b, scope (2026-12-09, from the disassembly and the code before coding).** The chain edits: `setModel`,
+`setModelCapture`, `addModel`, `addCapture`, `insertBlock`, `removeBlock`, `moveBlock`, `moveAcross`, `moveSplit`,
+`selectNode`, `removeNode`, `restoreNode`. Mac-only (`target_binding_macos.js`, its tests, the symbol fixture).
+- *The mapping* (Windows → Mac; *disassembly* of HX Edit 3.82 arm64 `92d22d28…`, the vtable `__ZTV20HelixEditorLibrarian`
+  +0x10 read by name; arm64 arguments in x0.., `this` first, no thiscall):
+  | Windows | Role | Mac | Evidence |
+  |---|---|---|---|
+  | +0xa0 `0x5123c0` | move (dsp, &name, &cell, flags) | +0x148 `moveEditBufferItem(int, L6Variant const&, L6Variant const&, unsigned)` | the cell through `operator int`: a block → `HelixEditBufferContext::moveBlock(dsp, name, cell >> 16, cell & 0xffff, …)`; "split" → `moveSplit(dsp, cell & 0xffff)`, "join" → `moveJoin(dsp, cell & 0xffff)` (Windows' gap); `tbz w4, #31`: the undo record only with bit 31 |
+  | +0xa8 `0x4ff300` | add (dsp, &symbol, &cell, flags) | +0x158 `addEditBufferItem(int, L6Variant&, L6Variant const&, unsigned)` | "join" → `addJoin(dsp, cell & 0xffff)`, "split" → `addSplit`, else `addBlock(dsp, symbol, cell >> 16, cell & 0xffff, &name, flags)`. **The item is not const:** after the add it is emptied (its object deleted through the object's vtable +8, the deleting destructor) and given a new string Variant: the new item's name on success (+0x60c..+0x65c), "" on a refusal (+0x78c..+0x828) |
+  | +0xb0 `0x514bc0` | remove (dsp, &name, flags) | +0x168 `removeEditBufferItem(int, L6Variant const&, unsigned)` | "split" → `removeSplit`, "join" → `removeJoin`, else `removeBlock(dsp, name)`; `completeUndoableAction` only for a result ≥ 0 with bit 31 |
+  | +0xb8 `0x5034b0` | copy (store, dsp, &name) | +0x178 `copyEditBufferItem(unsigned, int, L6Variant const&)` | → `copyObject(store, dsp, name)` under the editor's mutex |
+  | +0xc4 `0x513620` | paste (store, dsp, &cell, flags) | +0x190 `pasteEditBufferItem(unsigned, int, L6Variant const&, unsigned)` | → `pasteObject(store, dsp, cell, low nibble = 0, low nibble = 1, &name, false, bit 8)`: bit 8 is Windows' 0x100 (the block taken from its own path) |
+  | +0xc8 `0x500320` | can paste | +0x198 `canPasteEditBufferItem(unsigned, int, L6Variant const&, unsigned)` | the same `pasteObject` with its dry-run argument 1 (+0x78: `mov w7, #1`) |
+  | +0xd4 / +0xd8 | one undo step | +0x1b0 / +0x1b8 (3-3a) | Floor-checked in 3-3a |
+  | `@model`, `@cursor_dsp` / `@cursor_group` writes | setModel, setModelCapture, selectNode | `setEditBufferParam` (3-1) | Floor-checked in 3-1 / 3-3a |
+- *HX Edit's own callers* (*disassembly*, `HXSignalFlowViewController::OnDrop`): the move at +0x5a8 with the name in a
+  string Variant whose `L6String` is `operator new`'d (`bl __Znwm`, vtable, `operator=`) and the cell
+  `{5, (row << 16) | col}` (`orr w8, w20, w19, lsl #16; mov w9, #5`); the add at +0xb64 with the symbol the same way, the
+  cell `{5, …}` and flags 0x80000000 (`mov w4, #-0x80000000`); the paste at +0x10d0 / +0x110c from store 2 (`mov w1, #2`),
+  inside `beginCompoundOperation` / `endCompoundOperation`. The same shapes and flags as Windows' (BOUND-TARGET.md).
+- *What differs, and why:* the add's item must be HX Edit's to delete. 3-1's string Variant keeps its `L6String` in
+  Frida's memory and ends it with `~L6String`; given to the add, HX Edit would `delete` that memory. So the add's item
+  (`addModel`, `addCapture`, `insertBlock`, `restoreNode`) is made as HX Edit's `OnDrop` makes it: the `L6String` from
+  `operator new` (libc++'s `_Znwm`, the one HX Edit imports: `U __Znwm`, no operator new of its own), and the Variant is
+  ended afterwards with `~L6Variant`, which deletes whatever the add left in it. Every other argument stays 3-1's
+  (const: the entries copy it; their records share the refcounted text). *Hypothesis:* the add's written-back name is
+  the new block's name ("block7"); the Floor reads it (the binding finds the block as Windows does, from the edit
+  buffer's cells, and does not rely on it).
+- `target_binding_macos.js` gains the twelve methods with Windows' checks, cells, flags, undo steps and sentences; each
+  entry called through the editor's vtable after checking it holds the named function (`editorEntry`); every one a write
+  on the main thread only. `MAC_BINDING_SYMBOLS` / `MAC_BINDING_LAYOUT` gain move, add, remove, copy, paste, can-paste;
+  the fixture gains the six names. The API is then Windows' whole.
+- Tests first (`tests/test_mac_target_binding.py`, `TheChainEdits`): under stand-ins of the six entries over a model of
+  the chain (blocks with `@path` / `@position`): each method's cells, flags, store and undo steps (begin / end with the
+  outcome), its refusals with Windows' sentences, nothing written for a refusal; the add's item made with `operator new`
+  and ended with `~L6Variant` after HX Edit replaced it (no Frida memory ever deleted by HX Edit); `insertBlock`'s null
+  when the moves do not add up; `moveAcross`'s lane-B fallback and its `{down, …}`; the API equal to Windows'.
+- **Floor check** (the owner's agreement per structural edit; 01B; nothing saved; each undone and checked on screen),
+  from a second client (calls only, on HX Edit's main thread through `hx_nam_dispatch`), the Edit menu read each time.
+  Too many writes for one pass, so two parts in one session:
+  - *Part 1, single entries:* `setModel` of the Dyn block (block0) to another compressor → on screen, Undo;
+    `addModel` on an empty cell of path 0 → a block there (and the add's written-back name read), Undo; `moveBlock` of
+    the Volume block one place on → Undo; `removeBlock` of the Volume block → Undo; `selectNode` (only if 01B has a
+    split / mixer: read first; nothing changes in the preset); `moveSplit` / `removeNode` / `restoreNode` only on a
+    preset with lane B, so on 01B read only (`peekValue` of "split" / "join") unless the owner offers one.
+  - *Part 2, one undo step each:* `setModelCapture` of the NAM block (block4) to `HD2_AmpNAMLite` slot 10 → one Undo
+    puts slot 3 back; `addCapture` of a NAM block with slot 10 on an empty cell → one Undo removes it; `insertBlock` of
+    a Gain-style model between two blocks with its moves → one Undo; `moveAcross` of the Volume block to path 1 (DSP 1)
+    → one Undo puts it back on path 0.
+  - Each refusal HX Edit gives is logged as it is (Windows' `-4` cases).
+
+
+**Slice 3-3b, 2026-12-09: done, Floor-checked.**
+- `target_binding_macos.js`: `setModel`, `setModelCapture`, `addModel`, `addCapture`, `insertBlock`, `removeBlock`,
+  `moveBlock`, `moveAcross`, `moveSplit`, `selectNode`, `removeNode`, `restoreNode`, with Windows' checks, cells, flags,
+  undo steps and sentences; each entry checked by name through the editor's vtable; every one on the main thread. The
+  add's item made with `operator new` (`_Znwm`) and ended with `~L6Variant` (`heldString`); `blockCells` as Windows'.
+  `MAC_BINDING_SYMBOLS` / `MAC_BINDING_LAYOUT` gain move, add, remove, copy, paste, can-paste; the fixture the six
+  names. The API is now Windows' whole.
+- Guards: `tests/test_mac_target_binding.py` `TheChainEdits` (6: models and a model with its capture, adds and the
+  item HX Edit replaces, remove / move / split and mixer, the insert, across the paths, named entries and the main
+  thread, the whole API), written first and seen failing; the harness models the add's write-back and counts any of the
+  script's own memory HX Edit would delete (none). 3-3a's "minus the chain edits" check became the whole-API one. No file
+  Windows runs changed (`test_windows_untouched.py` passes unchanged). Suite 1,562 passed, 53 skipped, 1 failed (the
+  known `test_workbench_floor_send`, no Tk).
+
+**Floor test, slice 3-3b, 2026-12-09** (Helix Floor on the owner's **third-party NAM Lite build from 3.80.0**, not stock
+3.80; macOS 27.0.1; HX Edit 3.82 arm64; this slice's build with temporary `editorAt` and add write-back traces, launched
+with `launch-traced.sh` (`s33b-1.log`); a **second Frida client with calls only** (nothing hooked; each call on HX Edit's
+main thread through `hx_nam_dispatch`); Claude drove the UI with full-screen computer use. The owner agreed to every
+structural edit on 01B; each was undone and checked; nothing saved).
+
+| Test | Steps | Result |
+|---|---|---|
+| Start-up | Launch traced (01B), Floor on USB; NAM block → TONE3000 pane once | **Pass**: `navigation-target` bound, slot 3, `typedCheck` `agrees`; the editor's address read; pane closed |
+| Chain read | `chain` (both paths' cells, split / join, cursor) | DSP 0 lane A: Deluxe Comp, Minotaur, Teemah, Volume, NAM Lite (slot 3), Vintage Digital (`…V2`), Dyn Plate (`VIC_DynPlate`) at places 0–6; DSP 1 empty; both DSPs: split `HD2_AppDSPFlowSplitY` at 0, join at 8 (no lane B on either); undo index 0 |
+| `setModel` on DSP 0 | block0 → Red Squeeze, then Kinky Comp | **Refused by HX Edit**: −8611 both ("Operation failed due to DSP overload", its error table): nothing changed, no step. The binding's sentence carries the code (`focus_view.js` already words −8611 as no room) |
+| `addModel` | DSP 1, lane A place 0, Deluxe Comp | **Pass**: one step (index 1), on screen on path 2 |
+| `setModel` | that block → Red Squeeze | **Pass**: read back, menu "Undo Change Model"; `undo` → Deluxe Comp; `undo` → DSP 1 empty, "Nothing to Undo" / "Redo Add Item" |
+| `moveBlock` | Volume (block3) 3 → 7 | **Pass**: read back at 7, on screen last on the path, "Undo Move Item"; `undo` → place 3 |
+| `removeBlock` | Volume | **Pass**: gone from the edit buffer and the screen (a gap at 3), "Undo Remove Item"; `undo` → back at 3 |
+| `selectNode` | DSP 0, "join" | **Not shown on 01B**: both writes accepted (≥ 0), the cursor still read `[0, "block0"]` and the screen kept Deluxe Comp. HX Edit's own selection of the path's output writes the cursor (`[0, "outputA"]`), so the key is right; with no lane B HX Edit shows no split or mixer. Not judged; needs a preset with lane B |
+| `moveSplit` / `removeNode` / `restoreNode` | — | Not run: 01B has no lane B (read only, as the scope said); Node-replayed |
+| `setModelCapture` | NAM block (block4) → `HD2_AmpNAMLite` slot 10 | **Pass**: one step ("Undo Move Item", the compound op); the Model control "10: FNDR BFSR VB Edge WRM2 CAB FREE"; one `undo` → slot 3, "Nothing to Undo" |
+| `addCapture` | DSP 1, place 0, NAM Lite slot 10 | **Pass**: returned "block0"; on screen on path 2 with "10: FNDR …"; one step; `undo` → DSP 1 empty |
+| `insertBlock` | DSP 1 with Deluxe Comp (0) and Parametric EQ (1) added first; insert NAM Lite slot 10 at 1, the EQ moved to 2 | **Pass**: returned "block2"; Dyn, Amp, EQ on screen; one step ("Undo Move Item"); one `undo` → Deluxe Comp, EQ at 0 / 1; two more → DSP 1 empty |
+| `moveAcross` | Volume DSP 0 → DSP 1, lane A place 0 | **Pass**: one step; on path 2 at once, gone from path 1; one `undo` → back at DSP 0 place 3, DSP 1 empty, "Nothing to Undo" |
+| End | NAM block selected: "3: TF JTM50 3…"; quit | Closed, no save prompt; no traceback, access violation, crash or `toneError` in the log |
+
+- **Experiment:** the add writes the new item's name back into its item, a string Variant (`{10, "block0"}`, `"block1"`,
+  `"block2"`), the name the binding found from the cells each time (the scope's *hypothesis*). The `operator new`'d item
+  given to HX Edit and ended with `~L6Variant` ran five times (four adds and the insert's) without a fault.
+- **Experiment:** the chain entries' undo names: "Change Model", "Add Item", "Move Item", "Remove Item"; a
+  `beginCompoundOperation` step reads "Move Item" whatever it holds (3-3a). Each Undo also puts HX Edit's selection back
+  (after `setModelCapture`'s undo the Deluxe Comp was shown again).
+- **Experiment:** HX Edit refuses a model change on a DSP it counts as full with −8611 before anything changes (DSP 0
+  of 01B, with a NAM block); DSP 1 took the same models.
+- **Experiment:** `moveAcross`'s paste took the block from its own path (gone from DSP 0 after the one step); whether
+  the paste's 0x100 did it or the binding's removal after it was not told apart (the step was one either way).
+- **Code, *hypothesis* not checked:** a refused add inside `insertBlock` (−8611, say) closes the step with the refusal,
+  and `endCompoundOperation` keeps the step only for a result ≥ 0 (3-3a's disassembly), so the moves before it would stay
+  done with no Undo for them. Windows' `insertBlock` is the same logic. Not tried on the Floor.
+- Left on the Floor: as before (the 5f-2 capture in slot 10; 11 and 128 empty). 01A and 01B unchanged (every edit
+  undone; nothing saved). No preview was made (Floor memory not read this run).
+
 ### 4. Audio, training and the Floor tools (3–5 days, 1–2 sessions)
 - Level presets: `sounddevice` on CoreAudio with the Helix's USB channels; MIDI Program Change on CoreMIDI.
 - Lighter versions: the training tools on Apple Silicon (PyTorch, CPU or MPS), Hear on the Mac's output.

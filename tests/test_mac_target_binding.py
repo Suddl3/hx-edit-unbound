@@ -49,7 +49,8 @@ const entry = (name, fn) => { const p = alloc(16); addresses.set(name, p); impl.
 globalThis.NativeFunction = function (address) { const fn = impl.get(address.a); if (!fn) throw new Error('no native at ' + address.a); return (...a) => fn(...a); };
 let MAIN = 1;
 globalThis.Module = {getGlobalExportByName: name => addresses.get(name)};
-const counts = {stringsMade: 0, stringsEnded: 0, variantsDestroyed: 0, ownStringVariantDestroyed: 0};
+const counts = {stringsMade: 0, stringsEnded: 0, variantsDestroyed: 0, ownStringVariantDestroyed: 0, heapMade: 0, heapEnded: 0,
+  foreignDeleted: 0};
 const writes = [];
 let buffer = {}, readResult = null, writeResult = 0;
 const own = new Set();
@@ -64,9 +65,17 @@ function makeString(text) {
   rep.add(4).writeU32(text.length); rep.add(16).writePointer(data);
   return object;
 }
-entry('assignString', (object, text) => { counts.stringsMade++; const made = makeString(text.readCString()); object.add(8).writePointer(made.add(8).readPointer()); own.add(object.a); return object; });
+entry('assignString', (object, text) => { if (!heap.has(object.a)) counts.stringsMade++; const made = makeString(text.readCString()); object.add(8).writePointer(made.add(8).readPointer()); own.add(object.a); return object; });
 entry('destroyString', object => { counts.stringsEnded++; object.add(8).writePointer(NULL); });
-entry('destroyVariant', variant => { counts.variantsDestroyed++; if (variant.readU32() === 10 && own.has(variant.add(8).readPointer().a)) counts.ownStringVariantDestroyed++; variant.writeU32(9); variant.add(8).writePointer(NULL); });
+// (slice 3-3b: objects from operator new are HX Edit's heap; ~L6Variant deletes such an object. One in this script's
+// memory deleted by HX Edit is counted as foreignDeleted: that would be a crash.)
+const heap = new Set();
+entry('_Znwm', size => { const p = alloc(Number(size)); heap.add(p.a); counts.heapMade++; return p; });
+function deleteHeld(variant) {
+  const tag = variant.readU32(), object = variant.add(8).readPointer();
+  if (tag >= 10 && tag <= 14 && !object.isNull()) { if (heap.has(object.a)) { heap.delete(object.a); counts.heapEnded++; } else counts.foreignDeleted++; }
+}
+entry('destroyVariant', variant => { counts.variantsDestroyed++; const object = variant.add(8).readPointer().a; if (variant.readU32() === 10 && heap.has(object)) deleteHeld(variant); else if (variant.readU32() === 10 && own.has(object)) counts.ownStringVariantDestroyed++; variant.writeU32(9); variant.add(8).writePointer(NULL); });
 entry('pthread_main_np', () => MAIN);
 entry('read', (editor, dsp, group, key, out) => {
   out.writeU32(9); out.add(8).writePointer(NULL);
@@ -99,6 +108,64 @@ entry('end', (editor, outcome) => { undoLog.push(['end', outcome]); return 0; })
 entry('undo', editor => { undoLog.push(['undo']); return undoResult; });
 entry('redo', editor => { undoLog.push(['redo']); return undoResult; });
 entry('operation', (editor, redo) => redo ? redoOps : undoOps);
+// The chain edits (slice 3-3b): move, add, remove, copy, paste, can-paste over the blocks' @path / @position in the
+// buffer. The add replaces its item as HX Edit's does: the held object deleted, then a new string (the new name, or "").
+const chainLog = [];
+let addResult = 0, moveResult = 0, removeResult = 0, copyResult = 0, pasteResult = 0, pasteTakes = true;
+let canPaste = (store, dsp, cell, flags) => 0, copied = null;
+const cellOf = v => ({tag: v.readU32(), value: v.add(8).readU32()});
+function blocksOf(dsp) { return Object.keys(buffer).filter(k => k.startsWith(dsp + '|block') && k.endsWith('|@model')).map(k => k.split('|')[1]); }
+function freeName(dsp) { for (let n = 0; ; n++) if (!buffer[`${dsp}|block${n}|@model`]) return 'block' + n; }
+function place(dsp, name, path, position) { buffer[`${dsp}|${name}|@path`] = [4, path]; buffer[`${dsp}|${name}|@position`] = [4, position]; }
+function drop(dsp, name) { for (const k of Object.keys(buffer)) if (k.startsWith(`${dsp}|${name}|`)) delete buffer[k]; }
+function heldString(text) { const object = makeString(text); heap.add(object.a); counts.heapMade++; return object; }
+entry('add', (editor, dsp, item, cell, flags) => {
+  const symbol = stringOf(item), at = cellOf(cell);
+  chainLog.push({op: 'add', dsp, item: symbol, cellTag: at.tag, cell: at.value, flags: flags >>> 0});
+  let made = '';
+  if (addResult >= 0 && !['split', 'join'].includes(symbol)) {
+    made = freeName(dsp);
+    buffer[`${dsp}|${made}|@model`] = [10, symbol];
+    if (/NAM|ImpulseResponse/.test(symbol)) buffer[`${dsp}|${made}|Index`] = [5, 1];
+    place(dsp, made, at.value >>> 16, at.value & 0xffff);
+  } else if (addResult >= 0) made = symbol;
+  deleteHeld(item);
+  item.writeU32(10); item.add(8).writePointer(heldString(made));
+  return addResult;
+});
+entry('move', (editor, dsp, item, cell, flags) => {
+  const name = stringOf(item), at = cellOf(cell);
+  chainLog.push({op: 'move', dsp, item: name, cellTag: at.tag, cell: at.value, flags: flags >>> 0});
+  if (moveResult >= 0 && /^block/.test(name)) place(dsp, name, at.value >>> 16, at.value & 0xffff);
+  return moveResult;
+});
+entry('remove', (editor, dsp, item, flags) => {
+  const name = stringOf(item);
+  chainLog.push({op: 'remove', dsp, item: name, flags: flags >>> 0});
+  if (removeResult >= 0 && /^block/.test(name)) drop(dsp, name);
+  return removeResult;
+});
+entry('copy', (editor, store, dsp, item) => {
+  chainLog.push({op: 'copy', store, dsp, item: stringOf(item)});
+  copied = {dsp, name: stringOf(item)};
+  return copyResult;
+});
+entry('canPaste', (editor, store, dsp, cell, flags) => {
+  const at = cellOf(cell);
+  chainLog.push({op: 'canPaste', store, dsp, cellTag: at.tag, cell: at.value, flags: flags >>> 0});
+  return canPaste(store, dsp, at.value, flags);
+});
+entry('paste', (editor, store, dsp, cell, flags) => {
+  const at = cellOf(cell);
+  chainLog.push({op: 'paste', store, dsp, cellTag: at.tag, cell: at.value, flags: flags >>> 0});
+  if (pasteResult >= 0 && copied) {
+    const made = freeName(dsp);
+    buffer[`${dsp}|${made}|@model`] = buffer[`${copied.dsp}|${copied.name}|@model`];
+    place(dsp, made, at.value >>> 16, at.value & 0xffff);
+    if (pasteTakes && (flags & 0x100)) drop(copied.dsp, copied.name);
+  }
+  return pasteResult;
+});
 // The editor's vtable: +0x108 the write, +0x118 the read, +0x1b0..+0x1d0 the undo entries (as
 // __ZTV20HelixEditorLibrarian+0x10 has them).
 const editorTable = alloc(0x200);
@@ -106,6 +173,9 @@ editorTable.add(0x108).writePointer(addresses.get('write')); editorTable.add(0x1
 editorTable.add(0x1b0).writePointer(addresses.get('begin')); editorTable.add(0x1b8).writePointer(addresses.get('end'));
 editorTable.add(0x1c0).writePointer(addresses.get('undo')); editorTable.add(0x1c8).writePointer(addresses.get('redo'));
 editorTable.add(0x1d0).writePointer(addresses.get('operation'));
+for (const [slot, name] of [[0x148, 'move'], [0x158, 'add'], [0x168, 'remove'], [0x178, 'copy'], [0x190, 'paste'], [0x198, 'canPaste']]) {
+  editorTable.add(slot).writePointer(addresses.get(name));
+}
 const selectorTable = alloc(16), sliderTable = alloc(16), stringTable = alloc(16);
 addresses.set('stringTable', stringTable);
 const S = {
@@ -120,6 +190,12 @@ const S = {
   '__ZN20HelixEditorLibrarian14undoEditBufferEv': addresses.get('undo'),
   '__ZN20HelixEditorLibrarian14redoEditBufferEv': addresses.get('redo'),
   '__ZN20HelixEditorLibrarian27getCurrentUndoRedoOperationEb': addresses.get('operation'),
+  '__ZN20HelixEditorLibrarian18moveEditBufferItemEiRK9L6VariantS2_j': addresses.get('move'),
+  '__ZN20HelixEditorLibrarian17addEditBufferItemEiR9L6VariantRKS0_j': addresses.get('add'),
+  '__ZN20HelixEditorLibrarian20removeEditBufferItemEiRK9L6Variantj': addresses.get('remove'),
+  '__ZN20HelixEditorLibrarian18copyEditBufferItemEjiRK9L6Variant': addresses.get('copy'),
+  '__ZN20HelixEditorLibrarian19pasteEditBufferItemEjiRK9L6Variantj': addresses.get('paste'),
+  '__ZN20HelixEditorLibrarian22canPasteEditBufferItemEjiRK9L6Variantj': addresses.get('canPaste'),
 };
 const symbols = {at: name => { if (!S[name]) throw new Error('unknown symbol ' + name); return S[name]; }};
 const editor = alloc(0x400); editor.writePointer(editorTable);
@@ -137,7 +213,7 @@ function attempt(fn) { try { return {value: fn()}; } catch (error) { return {err
 @unittest.skipUnless(NODE, 'node is not installed')
 class TheBinding(unittest.TestCase):
     def run_js(self, body):
-        script = HARNESS + body + '\nconsole.log(JSON.stringify({result, counts, writes, undoLog}));'
+        script = HARNESS + body + '\nconsole.log(JSON.stringify({result, counts, writes, undoLog, chainLog}));'
         env = {'WIN': str(SRC / 'target_binding.js'), 'MAC': str(SRC / 'target_binding_macos.js'), 'PATH': '/usr/bin:/bin'}
         output = subprocess.run([NODE, '-e', script], capture_output=True, text=True, timeout=30, env=env)
         self.assertEqual(output.returncode, 0, output.stderr)
@@ -466,14 +542,274 @@ result.offMain = attempt(() => b.undo(editor));
         self.assertEqual(r['offMain'], {'error': "NAM target binding: not on HX Edit's main thread"})
         self.assertEqual(log, [['undo'], ['redo'], ['undo']])
 
-    def test_the_api_is_windows_minus_the_chain_edits(self):
+
+
+@unittest.skipUnless(NODE, 'node is not installed')
+class TheChainEdits(unittest.TestCase):
+    """Slice 3-3b: the chain edits, as target_binding.js has them, through the editor's move / add / remove / copy /
+    paste / can-paste entries (vtable +0x148..+0x198). The add's item is HX Edit's to replace: made with operator new and
+    ended with ~L6Variant (docs/MAC-PLAN.md, 3-3b's scope)."""
+    run_js = TheBinding.run_js
+    # 01B: DSP 0 lane A Deluxe Comp, Minotaur, Teemah, Volume, NAM Lite (slot 3), Vintage Digital, Dyn Plate; DSP 1 empty.
+    SETUP = r"""
+const b = mac.installTargetBindingMac({supportedEngines: ['HD2_AmpNAMLite', 'HD2_AmpNAMPedal']}, symbols);
+buffer = {'-1|global|@cursor_dsp': [4, 0]};
+['HD2_CompressorDeluxeComp', 'HD2_DistMinotaur', 'HD2_DistTeemah', 'HD2_VolPanVol', 'HD2_AmpNAMLite',
+ 'HD2_DelayVintageDigital', 'HD2_ReverbDynPlate'].forEach((m, i) => { buffer[`0|block${i}|@model`] = [10, m]; place(0, 'block' + i, 0, i); });
+buffer['0|block4|Index'] = [5, 3];
+"""
+
+    def check_strings(self, counts):
+        # Nothing of this script's memory is ever deleted by HX Edit; every operator new'd item ended once.
+        self.assertEqual(counts['foreignDeleted'], 0)
+        self.assertEqual(counts['heapMade'], counts['heapEnded'])
+        self.assertEqual(counts['ownStringVariantDestroyed'], 0)
+        self.assertEqual(counts['stringsMade'], counts['stringsEnded'])
+
+    def test_a_model_and_a_model_with_its_capture(self):
+        out = self.run_js(self.SETUP + """
+result.model = attempt(() => b.setModel(editor, 0, 'block0', 'HD2_CompressorRedSqueeze'));
+result.split = attempt(() => b.setModel(editor, 0, 'split', 'HD2_AppDSPFlowSplitAB'));
+result.splitOther = attempt(() => b.setModel(editor, 0, 'split', 'HD2_CompressorRedSqueeze'));
+result.symbol = attempt(() => b.setModel(editor, 0, 'block0', 'x;y'));
+result.capture = attempt(() => b.setModelCapture(editor, 0, 'block4', 'HD2_AmpNAMPedal', 10));
+result.slot = b.peekSlot(editor, 0, 'block4');
+result.engine = attempt(() => b.setModelCapture(editor, 0, 'block4', 'HD2_DistKlone', 10));
+result.slot128 = attempt(() => b.setModelCapture(editor, 0, 'block4', 'HD2_AmpNAMLite', 128));
+writeResult = -4;
+result.rejected = attempt(() => b.setModelCapture(editor, 0, 'block4', 'HD2_AmpNAMLite', 3));
+result.modelRejected = attempt(() => b.setModel(editor, 0, 'block0', 'HD2_CompressorDeluxeComp'));
+""")
+        r, w, log = out['result'], out['writes'], out['undoLog']
+        self.assertEqual((r['model'], r['split']), ({'value': True}, {'value': True}))
+        self.assertEqual([(x['group'], x['key'], x['tag'], x['value'], x['flags']) for x in w[:2]],
+                         [('block0', '@model', 10, 'HD2_CompressorRedSqueeze', 0x80000000),
+                          ('split', '@model', 10, 'HD2_AppDSPFlowSplitAB', 0x80000000)])
+        self.assertEqual(r['splitOther'], {'error': 'NAM target binding: unsupported block or model'})
+        self.assertEqual(r['symbol'], {'error': 'NAM target binding: unsupported block or model'})
+        # setModelCapture: the model then the slot, flags 0, inside one undo step closed with the outcome
+        self.assertEqual(r['capture'], {'value': True})
+        self.assertEqual([(x['key'], x['tag'], x['value'], x['flags']) for x in w[2:4]],
+                         [('@model', 10, 'HD2_AmpNAMPedal', 0), ('Index', 5, 10, 0)])
+        self.assertEqual(r['slot'], 10)
+        self.assertEqual(log[:2], [['begin', 0x80000000], ['end', 0]])
+        self.assertEqual(r['engine'], {'error': 'NAM target binding: unsupported block, engine or slot'})
+        self.assertEqual(r['slot128'], {'error': 'NAM target binding: unsupported block, engine or slot'})
+        self.assertEqual(r['rejected'], {'error': 'NAM target binding: model change was rejected (-4)'})
+        self.assertEqual(log[2:], [['begin', 0x80000000], ['end', -4]])     # (no slot written after a refused model)
+        self.assertEqual([x['key'] for x in w[4:]], ['@model', '@model'])
+        self.assertEqual(r['modelRejected'], {'error': 'NAM target binding: model change was rejected (-4)'})
+        self.check_strings(out['counts'])
+        for sentence in ('unsupported block or model', 'unsupported block, engine or slot', 'model change was rejected ('):
+            self.assertIn(sentence, WIN)
+
+    def test_an_add_gives_hx_edit_an_item_it_may_replace(self):
+        out = self.run_js(self.SETUP + """
+result.add = attempt(() => b.addModel(editor, 0, 0, 7, 'HD2_EQParametric'));
+result.addB = attempt(() => b.addModel(editor, 1, 1, 3, 'HD2_EQParametric'));
+result.capture = attempt(() => b.addCapture(editor, 0, 0, 8, 'HD2_AmpNAMLite', 10));
+result.captureSlot = b.peekSlot(editor, 0, result.capture.value);
+result.split = attempt(() => b.restoreNode(editor, 0, 'split'));
+result.join = attempt(() => b.restoreNode(editor, 0, 'join'));
+result.refusals = [attempt(() => b.addModel(editor, 0, 0, 16, 'HD2_EQParametric')), attempt(() => b.addModel(editor, 0, 2, 1, 'HD2_EQParametric')),
+  attempt(() => b.addCapture(editor, 0, 0, 9, 'HD2_DistKlone', 10)), attempt(() => b.restoreNode(editor, 0, 'inputB'))];
+addResult = -4;
+result.addRejected = attempt(() => b.addModel(editor, 0, 0, 9, 'HD2_EQParametric'));
+result.captureRejected = attempt(() => b.addCapture(editor, 0, 0, 9, 'HD2_AmpNAMLite', 10));
+result.joinRejected = attempt(() => b.restoreNode(editor, 0, 'join'));
+""")
+        r, w, log, chain = out['result'], out['writes'], out['undoLog'], out['chainLog']
+        self.assertEqual((r['add'], r['addB']), ({'value': True}, {'value': True}))
+        self.assertEqual(chain[0], {'op': 'add', 'dsp': 0, 'item': 'HD2_EQParametric', 'cellTag': 5, 'cell': 7,
+                                    'flags': 0x80000000})
+        self.assertEqual((chain[1]['dsp'], chain[1]['cell']), (1, 0x10003))
+        # addCapture: the add (flags 0) and the new block's slot, one undo step; the new block's name returned
+        self.assertEqual(r['capture'], {'value': 'block8'})
+        self.assertEqual((chain[2]['item'], chain[2]['cell'], chain[2]['flags']), ('HD2_AmpNAMLite', 8, 0))
+        self.assertEqual(w[0], {'dsp': 0, 'group': 'block8', 'key': 'Index', 'tag': 5, 'value': 10, 'flags': 0})
+        self.assertEqual(r['captureSlot'], 10)
+        self.assertEqual(log[:2], [['begin', 0x80000000], ['end', 0]])
+        # restoreNode: "split" at place 0 and "join" at place 8 of lane A, one undo step each
+        self.assertEqual([(c['item'], c['cell'], c['flags']) for c in chain[3:5]],
+                         [('split', 0, 0x80000000), ('join', 8, 0x80000000)])
+        self.assertEqual([x['error'] for x in r['refusals']],
+                         ['NAM target binding: unsupported cell or model'] * 2 +
+                         ['NAM target binding: unsupported cell, engine or slot', 'NAM target binding: unsupported routing item'])
+        self.assertEqual(len(chain), 8)                                   # (nothing given to HX Edit for a refusal)
+        self.assertEqual(r['addRejected'], {'error': 'NAM target binding: adding the block was rejected (-4)'})
+        self.assertEqual(r['captureRejected'], {'error': 'NAM target binding: adding the block was rejected (-4)'})
+        self.assertEqual(log[2:], [['begin', 0x80000000], ['end', -4]])
+        self.assertEqual(r['joinRejected'], {'error': 'NAM target binding: HX Edit refused to put the mixer back (-4)'})
+        self.assertEqual(len(w), 1)
+        # every add's item came from operator new (8) and HX Edit put its own string in its place (8); each ended once
+        self.assertEqual(out['counts']['heapMade'], 16)
+        self.check_strings(out['counts'])
+        for sentence in ('unsupported cell or model', 'unsupported cell, engine or slot', 'adding the block was rejected (',
+                         'unsupported routing item', "HX Edit refused to put the ${which === 'join' ? 'mixer' : 'split'} back ("):
+            self.assertIn(sentence, WIN)
+
+    def test_remove_move_and_the_split_and_mixer(self):
+        out = self.run_js(self.SETUP + """
+result.move = attempt(() => b.moveBlock(editor, 0, 'block3', 1, 7));
+result.moved = [b.peekValue(editor, 0, 'block3', '@path'), b.peekValue(editor, 0, 'block3', '@position')];
+result.remove = attempt(() => b.removeBlock(editor, 0, 'block3'));
+result.removed = b.peekModel(editor, 0, 'block3');
+result.removeNode = attempt(() => b.removeNode(editor, 0, 'join'));
+result.moveSplit = attempt(() => b.moveSplit(editor, 0, 'split', 8));
+result.select = attempt(() => b.selectNode(editor, 1, 'join'));
+result.refusals = [attempt(() => b.moveBlock(editor, 0, 'block2', 0, 8)), attempt(() => b.moveBlock(editor, 0, 'split', 0, 1)),
+  attempt(() => b.removeBlock(editor, 0, 'join')), attempt(() => b.removeNode(editor, 0, 'outputB')),
+  attempt(() => b.moveSplit(editor, 0, 'split', 9)), attempt(() => b.selectNode(editor, 0, 'block1'))];
+removeResult = -4; moveResult = -4;
+result.rejected = [attempt(() => b.removeBlock(editor, 0, 'block2')), attempt(() => b.moveBlock(editor, 0, 'block2', 0, 7)),
+  attempt(() => b.removeNode(editor, 0, 'split')), attempt(() => b.moveSplit(editor, 0, 'join', 4))];
+buffer['-1|global|@cursor_dsp'] = [8, 0];
+result.oddCursor = attempt(() => b.selectNode(editor, 0, 'split'));
+""")
+        r, w, chain = out['result'], out['writes'], out['chainLog']
+        self.assertEqual(chain[0], {'op': 'move', 'dsp': 0, 'item': 'block3', 'cellTag': 5, 'cell': 0x10007, 'flags': 0x80000000})
+        self.assertEqual(r['moved'], [1, 7])
+        self.assertEqual(chain[1], {'op': 'remove', 'dsp': 0, 'item': 'block3', 'flags': 0x80000000})
+        self.assertIsNone(r['removed'])
+        self.assertEqual(chain[2], {'op': 'remove', 'dsp': 0, 'item': 'join', 'flags': 0x80000000})
+        self.assertEqual(chain[3], {'op': 'move', 'dsp': 0, 'item': 'split', 'cellTag': 5, 'cell': 8, 'flags': 0x80000000})
+        # selectNode: @cursor_dsp (its own kind) then @cursor_group, flags 0: no undo step
+        self.assertEqual(r['select'], {'value': True})
+        self.assertEqual([(x['dsp'], x['group'], x['key'], x['tag'], x['value'], x['flags']) for x in w],
+                         [(-1, 'global', '@cursor_dsp', 4, 1, 0), (-1, 'global', '@cursor_group', 10, 'join', 0)])
+        self.assertEqual([x['error'] for x in r['refusals']], [
+            'NAM target binding: unsupported block or place', 'NAM target binding: unsupported block or place',
+            'NAM target binding: unsupported block', 'NAM target binding: unsupported routing item',
+            'NAM target binding: unsupported split, mixer or gap', 'NAM target binding: unsupported split or mixer'])
+        self.assertEqual([x['error'] for x in r['rejected']], [
+            'NAM target binding: removing the block was rejected (-4)', 'NAM target binding: moving the block was rejected (-4)',
+            "NAM target binding: HX Edit refused to change lane B's routing (-4)",
+            'NAM target binding: moving the mixer was rejected (-4)'])
+        self.assertEqual(r['oddCursor'], {'error': 'NAM target binding: unexpected cursor value'})
+        self.assertEqual(len(chain), 8)
+        self.check_strings(out['counts'])
+        for error in [x['error'] for x in r['refusals']] + [r['oddCursor']['error']]:
+            self.assertIn(error.split(': ', 1)[1], WIN)
+
+    def test_insert_moves_the_blocks_after_then_adds_in_one_step(self):
+        out = self.run_js(self.SETUP + """
+const moves = [{name: 'block6', row: 0, col: 7}, {name: 'block5', row: 0, col: 6}];
+result.insert = attempt(() => b.insertBlock(editor, 0, moves, 0, 5, 'HD2_AmpNAMLite', 10));
+result.slot = b.peekSlot(editor, 0, result.insert.value);
+result.plain = attempt(() => b.insertBlock(editor, 0, [], 1, 0, 'HD2_EQParametric'));
+const before = chainLog.length;
+result.taken = attempt(() => b.insertBlock(editor, 0, [{name: 'block1', row: 0, col: 2}], 0, 1, 'HD2_EQParametric'));
+result.place = attempt(() => b.insertBlock(editor, 0, [], 0, 0, 'HD2_EQParametric'));
+result.unknown = attempt(() => b.insertBlock(editor, 0, [{name: 'block20', row: 0, col: 9}], 0, 9, 'HD2_EQParametric'));
+result.untouched = chainLog.length === before;
+result.refusal = attempt(() => b.insertBlock(editor, 0, [], 0, 9, 'HD2_DistKlone', 10));
+moveResult = -4;
+result.rejected = attempt(() => b.insertBlock(editor, 0, [{name: 'block0', row: 0, col: 12}], 0, 13, 'HD2_EQParametric'));
+""")
+        r, w, log, chain = out['result'], out['writes'], out['undoLog'], out['chainLog']
+        self.assertEqual(r['insert'], {'value': 'block7'})
+        self.assertEqual([(c['op'], c['item'], c['cell'], c['flags']) for c in chain[:3]],
+                         [('move', 'block6', 7, 0), ('move', 'block5', 6, 0), ('add', 'HD2_AmpNAMLite', 5, 0)])
+        self.assertEqual(w[0], {'dsp': 0, 'group': 'block7', 'key': 'Index', 'tag': 5, 'value': 10, 'flags': 0})
+        self.assertEqual(r['slot'], 10)
+        self.assertEqual(r['plain'], {'value': 'block8'})
+        self.assertEqual(len(w), 1)                                       # (no slot for a plain model)
+        self.assertEqual((r['taken'], r['place'], r['unknown']), ({'value': None},) * 3)
+        self.assertIs(r['untouched'], True)
+        self.assertEqual(r['refusal'], {'error': 'NAM target binding: unsupported insert'})
+        self.assertEqual(r['rejected'], {'error': 'NAM target binding: the insert was rejected (-4)'})
+        self.assertEqual(log, [['begin', 0x80000000], ['end', 0], ['begin', 0x80000000], ['end', 0],
+                               ['begin', 0x80000000], ['end', -4]])
+        self.assertEqual(chain[-1]['op'], 'move')                         # (no add after a refused move)
+        self.check_strings(out['counts'])
+
+    def test_a_block_across_the_paths(self):
+        out = self.run_js(self.SETUP + """
+result.across = attempt(() => b.moveAcross(editor, 0, 'block3', 1, 0, 2));
+result.there = b.peekModel(editor, 1, 'block0');
+result.gone = b.peekModel(editor, 0, 'block3');
+const first = chainLog.length;
+// lane B of a path with only lane A: the paste refused there, so on lane A's first free place, moved down later
+canPaste = (store, dsp, cell) => (cell >>> 16) === 1 ? -4 : 0;
+result.laneB = attempt(() => b.moveAcross(editor, 0, 'block2', 1, 1, 0));
+const second = chainLog.length;
+// a paste that leaves the block on its own path: removed there, inside the step
+pasteTakes = false; canPaste = () => 0;
+result.left = attempt(() => b.moveAcross(editor, 0, 'block1', 1, 0, 5));
+result.leftGone = b.peekModel(editor, 0, 'block1');
+const third = chainLog.length;
+canPaste = () => -4;
+result.refused = attempt(() => b.moveAcross(editor, 0, 'block0', 1, 0, 6));
+result.refusals = [attempt(() => b.moveAcross(editor, 0, 'block0', 0, 0, 1)), attempt(() => b.moveAcross(editor, 0, 'join', 1, 0, 1)),
+  attempt(() => b.moveAcross(editor, 0, 'block0', 1, 0, 8))];
+result.split = [first, second, third];
+""")
+        r, log, chain = out['result'], out['undoLog'], out['chainLog']
+        first, second, third = r['split']
+        self.assertEqual(r['across'], {'value': True})
+        self.assertEqual([(c['op'], c.get('store'), c['dsp'], c.get('item'), c.get('cell'), c.get('flags')) for c in chain[:first]],
+                         [('copy', 2, 0, 'block3', None, None), ('canPaste', 2, 1, None, 2, 0), ('paste', 2, 1, None, 2, 0x100)])
+        self.assertEqual(r['there']['model'], 'HD2_VolPanVol')
+        self.assertIsNone(r['gone'])
+        self.assertEqual(r['laneB'], {'value': {'down': 'block1', 'dsp': 1, 'from': 0, 'lane': 1, 'place': 0}})
+        self.assertEqual([(c['op'], c.get('cell')) for c in chain[first:second]],
+                         [('copy', None), ('canPaste', 0x10000), ('canPaste', 0), ('paste', 0)])
+        self.assertEqual(r['left'], {'value': True})
+        self.assertEqual([(c['op'], c['dsp'], c.get('item'), c.get('flags')) for c in chain[second:third]][-1],
+                         ('remove', 0, 'block1', 0))
+        self.assertIsNone(r['leftGone'])
+        self.assertEqual(log, [['begin', 0x80000000], ['end', 0]] * 3)
+        self.assertEqual(r['refused'], {'error': 'NAM target binding: the other path refused the block (-4)'})
+        self.assertEqual([x['error'] for x in r['refusals']], ['NAM target binding: unsupported block or place'] * 3)
+        self.check_strings(out['counts'])
+
+    def test_every_entry_is_the_named_one_and_every_edit_on_the_main_thread(self):
+        out = self.run_js(self.SETUP + """
+const calls = {
+  setModel: () => b.setModel(editor, 0, 'block0', 'HD2_CompressorRedSqueeze'),
+  setModelCapture: () => b.setModelCapture(editor, 0, 'block4', 'HD2_AmpNAMLite', 10),
+  addModel: () => b.addModel(editor, 0, 0, 9, 'HD2_EQParametric'),
+  addCapture: () => b.addCapture(editor, 0, 0, 9, 'HD2_AmpNAMLite', 10),
+  insertBlock: () => b.insertBlock(editor, 0, [], 0, 9, 'HD2_EQParametric'),
+  removeBlock: () => b.removeBlock(editor, 0, 'block3'), moveBlock: () => b.moveBlock(editor, 0, 'block3', 0, 7),
+  moveAcross: () => b.moveAcross(editor, 0, 'block3', 1, 0, 1), moveSplit: () => b.moveSplit(editor, 0, 'split', 3),
+  selectNode: () => b.selectNode(editor, 0, 'split'), removeNode: () => b.removeNode(editor, 0, 'split'),
+  restoreNode: () => b.restoreNode(editor, 0, 'split')};
+MAIN = 0;
+result.offMain = Object.fromEntries(Object.entries(calls).map(([k, f]) => [k, attempt(f)]));
+result.offMainTouched = chainLog.length + writes.length + undoLog.length;
+MAIN = 1;
+const swap = (slot, other) => { const was = editorTable.add(slot).readPointer(); editorTable.add(slot).writePointer(addresses.get(other)); return was; };
+const swapped = {};
+for (const [slot, name, call] of [[0x148, 'move', 'moveBlock'], [0x158, 'add', 'addModel'], [0x168, 'remove', 'removeBlock'],
+                                  [0x178, 'copy', 'moveAcross'], [0x190, 'paste', 'moveAcross'], [0x198, 'canPaste', 'moveAcross']]) {
+  const was = swap(slot, 'undo'); swapped[name] = attempt(calls[call]); editorTable.add(slot).writePointer(was);
+}
+result.swapped = swapped;
+result.other = attempt(() => b.removeBlock(otherEditor, 0, 'block3'));
+""")
+        r = out['result']
+        self.assertEqual({k: v.get('error') for k, v in r['offMain'].items()},
+                         {k: "NAM target binding: not on HX Edit's main thread" for k in r['offMain']})
+        self.assertEqual(r['offMainTouched'], 0)
+        self.assertEqual({k: v['error'] for k, v in r['swapped'].items()}, {
+            'move': 'NAM target binding: unexpected editor move-block entry',
+            'add': 'NAM target binding: unexpected editor add-block entry',
+            'remove': 'NAM target binding: unexpected editor remove-block entry',
+            'copy': 'NAM target binding: unexpected editor copy-block entry',
+            'paste': 'NAM target binding: unexpected editor paste entry',
+            'canPaste': 'NAM target binding: unexpected editor can-paste entry'})
+        self.assertEqual(r['other'], {'error': 'NAM target binding: unsupported block'})
+
+    def test_the_api_is_windows_whole(self):
         win = re.search(r'return \{ (capture[^}]*)\};', WIN).group(1)
         windows = {name.strip() for name in win.replace('\n', ' ').split(',') if name.strip()}
         mac = re.search(r'return \{(capture[^}]*)\};', MAC).group(1)
-        mac_api = {name.strip() for name in mac.replace('\n', ' ').split(',') if name.strip()}
-        chain = {'setModel', 'setModelCapture', 'addModel', 'addCapture', 'insertBlock', 'removeBlock', 'moveBlock',
-                 'moveAcross', 'moveSplit', 'selectNode', 'removeNode', 'restoreNode'}
-        self.assertEqual(mac_api, windows - chain)
+        self.assertEqual({name.strip() for name in mac.replace('\n', ' ').split(',') if name.strip()}, windows)
+        for name in ('moveEditBufferItem', 'addEditBufferItem', 'removeEditBufferItem', 'copyEditBufferItem',
+                     'pasteEditBufferItem', 'canPasteEditBufferItem'):
+            self.assertIn(name, MAC)
+        self.assertIn("'_Znwm'", MAC)                                    # (the add's item: HX Edit's own operator new)
 
 
 if __name__ == '__main__':
