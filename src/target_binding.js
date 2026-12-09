@@ -583,7 +583,9 @@ function installTargetBinding(options = {}) {
   // or an IR instead: seconds, and for a capture two more steps after it (a plain IR, then the NAM block, then the slot).
   // Nothing is changed and null is returned when the moves and the place do not add up against the edit buffer as it
   // is (a block not found, a place taken): the caller then leaves the drop to HX Edit. Else the new block's name ('' when
-  // it could not be found at once).
+  // it could not be found at once). When HX Edit refuses the add or a move (-8611: no room on that DSP), the blocks
+  // already moved are moved back, in the reverse order, inside the step: closed with a refusal, HX Edit keeps no step
+  // and puts nothing back itself (no Undo would reach those moves; Mac disassembly, docs/MAC-PLAN.md 3-3b).
   function insertBlock(editor, dsp, moves, row, col, symbol, slot = null) {
     const capture = slot !== null;
     if (!editorReady(editor) || ![0, 1].includes(dsp) || ![0, 1].includes(row) || !Number.isInteger(col) || col < 0 || col > 15 ||
@@ -592,6 +594,7 @@ function installTargetBinding(options = {}) {
       fail('unsupported insert');
     }
     const at = new Map(blockCells(editor, dsp).map(b => [b.name, {path: b.path, position: b.position}]));
+    const origin = new Map(at);
     const taken = (path, position, except) => [...at].some(([name, c]) => name !== except && c.path === path && c.position === position);
     for (const move of moves) {
       if (!move || !/^block\d{1,2}$/.test(move.name) || !at.has(move.name) || ![0, 1].includes(move.row) ||
@@ -605,19 +608,24 @@ function installTargetBinding(options = {}) {
     const close = new NativeFunction(editorEntry(editor, 0xd8, 0x5044b0, 'undo-close'), 'int', ['pointer', 'int'], 'thiscall');
     const before = [...at.keys()];
     let made = null, result = 0;
+    const moved = [];
+    const moveTo = (blockName, path, position) => {
+      let name = null;
+      const cell = emptyVariant();
+      try {
+        name = string(blockName);
+        cell.writeU32(5); cell.add(8).writeU32(((path << 16) | position) >>> 0);
+        return move(editor, dsp, name, cell, 0);
+      } finally {
+        if (name) destroyVariant(name);
+      }
+    };
     open(editor, 0x80000000);
     try {
       for (const step of moves) {
-        let name = null;
-        const cell = emptyVariant();
-        try {
-          name = string(step.name);
-          cell.writeU32(5); cell.add(8).writeU32(((step.row << 16) | step.col) >>> 0);
-          result = move(editor, dsp, name, cell, 0);
-        } finally {
-          if (name) destroyVariant(name);
-        }
+        result = moveTo(step.name, step.row, step.col);
         if (result < 0) break;
+        moved.push(step.name);
       }
       if (result >= 0) {
         let value = null;
@@ -633,6 +641,9 @@ function installTargetBinding(options = {}) {
           made = blockCells(editor, dsp).find(b => !before.includes(b.name) && b.path === row && b.position === col) || null;
           if (made && capture) setIndex(editor, dsp, made.name, slot, 0);
         }
+      }
+      if (result < 0) {
+        for (const name of moved.reverse()) moveTo(name, origin.get(name).path, origin.get(name).position);
       }
     } finally {
       close(editor, result);
