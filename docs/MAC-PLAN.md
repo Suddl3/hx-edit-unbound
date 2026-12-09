@@ -2098,6 +2098,78 @@ unplug).
 - Left on the Floor: as before (the 5f-2 capture in slot 10; 11 and 128 empty). 01A and 01B unchanged (the block's
   slot back to 3 is its saved slot; nothing saved). Floor memory: `preview` null.
 
+**Slice 3-3, split (2026-12-09, from the code).** The Workbench (`focus_view.js`) calls 24 of the binding's methods;
+half of them are chain edits, each with its own native entry and checks. 3-3 goes in two Floor-checkable parts:
+**3-3a** values, snapshots, the controller / footswitch tree, undo / redo / can-undo (one native write already
+Floor-checked, plus the editor's undo entries); **3-3b** the chain edits (`setModel`, `setModelCapture`, `addModel`,
+`addCapture`, `insertBlock`, `removeBlock`, `moveBlock`, `moveAcross`, `moveSplit`, `selectNode`, `removeNode`,
+`restoreNode`). Both Mac-only.
+
+**Slice 3-3a, scope (2026-12-09, from the code before coding).**
+- *The mapping* (Windows → Mac; *disassembly* of HX Edit 3.82 arm64 `92d22d28…`; the vtable `__ZTV20HelixEditorLibrarian`
+  +0x10 read by name, its order Windows' one for one, one slot later from +0x88):
+  | Windows | Role | Mac | Evidence |
+  |---|---|---|---|
+  | editor +0x7c, flags | every value write | `setEditBufferParam` (+0x108, 3-1) | the flags' low nibble: 1 / 2 / 3 → the drag's begin / end / move (`and w8, w25, #0xf; cmp #3 / #2 / #1` at +0x1c..+0x2c), bit 31 the undo step, bit 30 refresh: Windows' `WRITE_FLAGS` |
+  | +0xd4 / +0xd8 | open / close one undo step (`setValues`) | +0x1b0 `beginCompoundOperation(unsigned)` / +0x1b8 `endCompoundOperation(int)` | begin: bit 31 → `L6EdLib_UndoMgr::beginUndoableAction(10, …)`; end: `aggregateBlockMoves`, then `completeUndoableAction` only for a result ≥ 0 (`tbnz w20, #31`) |
+  | +0xdc / +0xe0 | Undo / Redo | +0x1c0 `undoEditBuffer()` / +0x1c8 `redoEditBuffer()` | tail calls of `L6EdLib_UndoMgr::doUndo` / `doRedo` on the editor +0x3d0; an int, −4 seen as a refusal |
+  | +0xe4 (0 / 1), a pointer | can Undo / Redo | +0x1d0 `getCurrentUndoRedoOperation(bool)` → **an int** | `getCurrentUndoOperation` / `getCurrentRedoOperation`: the record at the undo position, its "operation" as an int (`operator int`). *Hypothesis:* 0 = none (an empty record's int); checked on the Floor against the Edit menu |
+- `target_binding_macos.js` gains Windows' `writeTree`, `recallSnapshot`, `renameSnapshot`, `setValue`, `setValues`,
+  `undo`, `redo`, `canUndo`, `canRedo`, with Windows' checks, kinds, flags and sentences (`storedType`, `fixedKeys`,
+  32 keys at most, the name's 10 printable characters, read back); the entries called through the editor's vtable
+  after checking each holds the named function (Windows' `editorEntry`); writes on the main thread only (as 3-1).
+  Pure parts for Node: `macTreeType(kind, stored)` and `macStoredType(stored, value)`.
+- Nothing calls them yet on the Mac (the Workbench is 3-4 / 3-5): Floor-checked from a second client (calls only, on
+  the main thread through `hx_nam_dispatch`, as 3-1), each write with the owner's agreement and undone.
+- Tests first (`tests/test_mac_target_binding.py` grows): the new symbols in the fixture; Node replays of the pure
+  parts; under stand-ins: each method's refusals, the Variant it writes (tag, value, flags), `setValues` inside one
+  begin / end with flags 0 then a refresh pass, `endCompoundOperation` given the result, `renameSnapshot`'s read-back,
+  `canUndo` / `canRedo` from the int; the API now Windows' minus the chain edits.
+- **Floor check** (the owner's agreement per write; 01B; nothing saved; each undone): from a second client, with the
+  Edit menu checked each time: `canUndo` / `canRedo` at "Nothing to Undo"; `setValue` of the Dyn block's Threshold
+  (single) → on screen, `canUndo` true; `undo` → back, `canRedo` true; `redo` → again; `undo`. A drag-style
+  `setValue` begin / move / end → one Undo step. `setValues` of two Dyn knobs → one step, both on screen. `recallSnapshot`
+  1 then 0 (no undo step on Windows; say what the Mac's menu shows). `renameSnapshot` 0 → a test name, read back and
+  on screen, then Undo. `writeTree` only read (`peekTree`), unless the owner wants a controller write tried.
+
+**Slice 3-3a, 2026-12-09: done, Floor-checked.**
+- `target_binding_macos.js`: `writeTree`, `recallSnapshot`, `renameSnapshot`, `setValue`, `setValues`, `undo`, `redo`,
+  `canUndo`, `canRedo`, with Windows' checks, kinds, flags and sentences; `editorEntry` checks each vtable slot holds
+  its named function; every write on the main thread. `MAC_WRITE_FLAGS` gains begin / move / end; pure
+  `macTreeType`, `macStoredType`. The fixture list gains the five undo entries.
+- Guards: `tests/test_mac_target_binding.py` grows by `TheRestOfTheValues` (6: values and drag flags, `setValues`' one
+  step and refresh, snapshots, the tree's kinds, undo / redo / can-undo through named entries, the API = Windows' minus
+  the chain edits). No file Windows runs changed. Suite 1,556 passed, 53 skipped, 1 failed (the known Tk one).
+
+**Floor test, slice 3-3a, 2026-12-09** (Helix Floor on the owner's **third-party NAM Lite build from 3.80.0**, not
+stock 3.80; macOS 27.0.1; HX Edit 3.82 arm64; this slice's build with the temporary `editorAt` field, launched with
+`launch-traced.sh` (`s33a-1.log`); a **second Frida client with calls only** (each on HX Edit's main thread through
+`hx_nam_dispatch`); Claude drove the UI with full-screen computer use. The owner agreed to every write on 01B; each was
+undone; nothing saved).
+
+| Test | Steps (Dyn block shown) | Result |
+|---|---|---|
+| can-undo at rest | `canUndo` / `canRedo` | **Pass**: false / false; the Edit menu "Nothing to Undo" / "Nothing to Redo" |
+| `setValue` single | Threshold −37.1 → −20 | **Pass**: read −20, undo index 0 → 1, `canUndo` true, menu "Undo Set Parameter"; the slider stayed at −37.1 (Windows' note: a slider-style write leaves HX Edit's views) |
+| `setValue` refresh | −20 with `refresh` | **Pass**: the slider −20.0 dB; undo index still 1 (not kept for undo) |
+| `undo` / `redo` / `undo` | through the binding | **Pass**: −37.1 on screen, `canUndo` false / `canRedo` true, menu "Nothing to Undo" / "Redo Set Parameter"; redo −20.0; undo −37.1 |
+| Drag | begin −37.1, move −30, move −25, end −22, refresh | **Pass**: undo index 0 through begin and the moves, 1 at end; −22.0 on screen; one `undo` → −37.1 |
+| `setValues` | Threshold −25, Mix 0.30 | **Pass**: one step (index 0 → 1); −25.0 dB and 30 % on screen; menu "Undo Move Item"; one `undo` → −37.1 dB, 59 % |
+| `recallSnapshot` | 1, then 0 | **Pass**: the snapshot button "SNAPSHOT 2", then back; each recall one undo step ("Undo Set Parameter"); both undone → Snapshot 1, index 0 |
+| `renameSnapshot` | 0 → "TEST 33A" | **Pass**: read back; the snapshot button "TEST 33A"; one step; `undo` → "SNAPSHOT 1" on screen |
+| Tree | `peekTree` of the Dyn block's controller and footswitch keys | Nothing assigned on 01B (undefined); `writeTree` not written (Node only) |
+| End | Quit HX Edit | Closed; no traceback, access violation, crash or `toneError` |
+
+- **Experiment:** `getCurrentUndoRedoOperation(bool)`'s int is 0 when HX Edit's menu says "Nothing to …" and nonzero
+  when it offers the step (the scope's *hypothesis*, checked at every step above).
+- **Experiment:** the flags behave as on Windows: bit 31 one undo step; bit 30 alone redraws HX Edit's views and keeps
+  no step; the low nibble's begin / move / end keep a drag as one step.
+- **Experiment:** HX Edit labels a `beginCompoundOperation` step "Move Item" in its Edit menu (its compound op, 10);
+  Undo takes the whole step back.
+- **Experiment:** on the Mac a snapshot recall is an undo step ("Set Parameter"); whether Windows' is was not read.
+- Left on the Floor: as before. 01B unchanged (every write undone; HX Edit's Redo list still held the last step at the
+  quit; nothing saved).
+
 ### 4. Audio, training and the Floor tools (3–5 days, 1–2 sessions)
 - Level presets: `sounddevice` on CoreAudio with the Helix's USB channels; MIDI Program Change on CoreMIDI.
 - Lighter versions: the training tools on Apple Silicon (PyTorch, CPU or MPS), Hear on the Mac's output.

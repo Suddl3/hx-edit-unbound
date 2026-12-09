@@ -86,14 +86,26 @@ entry('read', (editor, dsp, group, key, out) => {
 });
 entry('write', (editor, dsp, group, key, value, flags) => {
   const tag = value.readU32(), at = value.add(8);
-  const raw = tag === 8 ? at.readFloat() : tag === 4 ? at.readS32() : tag === 11 ? at.readU8() : at.readU32();
+  const raw = tag === 10 ? stringOf(value) : tag === 8 ? at.readFloat() : tag === 4 ? at.readS32() : tag === 11 ? at.readU8() : at.readU32();
   writes.push({dsp, group: stringOf(group), key: stringOf(key), tag, value: raw, flags});
   if (writeResult >= 0) buffer[`${dsp}|${stringOf(group)}|${stringOf(key)}`] = [tag, raw];
   return writeResult;
 });
-// The editor's vtable: +0x108 the write, +0x118 the read (as __ZTV20HelixEditorLibrarian+0x10 has them).
+// The editor's undo (slice 3-3a): the begin / end of one step, Undo / Redo, the record's operation at the position.
+const undoLog = [];
+let undoOps = 0, redoOps = 0, undoResult = 0;
+entry('begin', (editor, flags) => { undoLog.push(['begin', flags >>> 0]); return 0; });
+entry('end', (editor, outcome) => { undoLog.push(['end', outcome]); return 0; });
+entry('undo', editor => { undoLog.push(['undo']); return undoResult; });
+entry('redo', editor => { undoLog.push(['redo']); return undoResult; });
+entry('operation', (editor, redo) => redo ? redoOps : undoOps);
+// The editor's vtable: +0x108 the write, +0x118 the read, +0x1b0..+0x1d0 the undo entries (as
+// __ZTV20HelixEditorLibrarian+0x10 has them).
 const editorTable = alloc(0x200);
 editorTable.add(0x108).writePointer(addresses.get('write')); editorTable.add(0x118).writePointer(addresses.get('read'));
+editorTable.add(0x1b0).writePointer(addresses.get('begin')); editorTable.add(0x1b8).writePointer(addresses.get('end'));
+editorTable.add(0x1c0).writePointer(addresses.get('undo')); editorTable.add(0x1c8).writePointer(addresses.get('redo'));
+editorTable.add(0x1d0).writePointer(addresses.get('operation'));
 const selectorTable = alloc(16), sliderTable = alloc(16), stringTable = alloc(16);
 addresses.set('stringTable', stringTable);
 const S = {
@@ -103,6 +115,11 @@ const S = {
   '__ZN9L6VariantD1Ev': addresses.get('destroyVariant'), '__ZTV8L6String+0x10': stringTable,
   '__ZN8L6StringaSEPKc': addresses.get('assignString'), '__ZN8L6StringD1Ev': addresses.get('destroyString'),
   '__ZTV27HXModelSelectViewController+0x10': selectorTable, '__ZTV17HXSliderParamView+0x10': sliderTable,
+  '__ZN20HelixEditorLibrarian22beginCompoundOperationEj': addresses.get('begin'),
+  '__ZN20HelixEditorLibrarian20endCompoundOperationEi': addresses.get('end'),
+  '__ZN20HelixEditorLibrarian14undoEditBufferEv': addresses.get('undo'),
+  '__ZN20HelixEditorLibrarian14redoEditBufferEv': addresses.get('redo'),
+  '__ZN20HelixEditorLibrarian27getCurrentUndoRedoOperationEb': addresses.get('operation'),
 };
 const symbols = {at: name => { if (!S[name]) throw new Error('unknown symbol ' + name); return S[name]; }};
 const editor = alloc(0x400); editor.writePointer(editorTable);
@@ -120,7 +137,7 @@ function attempt(fn) { try { return {value: fn()}; } catch (error) { return {err
 @unittest.skipUnless(NODE, 'node is not installed')
 class TheBinding(unittest.TestCase):
     def run_js(self, body):
-        script = HARNESS + body + '\nconsole.log(JSON.stringify({result, counts, writes}));'
+        script = HARNESS + body + '\nconsole.log(JSON.stringify({result, counts, writes, undoLog}));'
         env = {'WIN': str(SRC / 'target_binding.js'), 'MAC': str(SRC / 'target_binding_macos.js'), 'PATH': '/usr/bin:/bin'}
         output = subprocess.run([NODE, '-e', script], capture_output=True, text=True, timeout=30, env=env)
         self.assertEqual(output.returncode, 0, output.stderr)
@@ -282,8 +299,9 @@ result.otherModel = attempt(() => b.capture(c, m, {context: 7, slot: 3}));
         names = re.search(r"return \{([^}]*)\};\n\}\n\nif \(typeof module", MAC).group(1)
         windows = re.search(r"return \{ capture, read, restore, release, ([^}]*)\};\n\}", WIN).group(1)
         mac = {name.strip() for name in names.split(',')}
-        self.assertEqual(mac, {'capture', 'read', 'restore', 'release', 'peekSlot', 'peekModel', 'peekValue',
-                               'peekGlobal', 'peekTree', 'setIndex'})
+        # (3-1's reads and setIndex; 3-3a's values, snapshots, tree and undo: TheRestOfTheValues checks the whole set)
+        self.assertTrue({'capture', 'read', 'restore', 'release', 'peekSlot', 'peekModel', 'peekValue', 'peekGlobal',
+                         'peekTree', 'setIndex'} <= mac)
         self.assertTrue(mac <= {'capture', 'read', 'restore', 'release'} | {n.strip() for n in windows.split(',')})
 
 
@@ -321,6 +339,141 @@ console.log(JSON.stringify([
         output = subprocess.run([NODE, '-e', script], capture_output=True, text=True, timeout=30)
         self.assertEqual(output.returncode, 0, output.stderr)
         self.assertEqual(json.loads(output.stdout), ['agrees', 'agrees', 'differs', 'differs', 'unread', 'unread'])
+
+
+
+@unittest.skipUnless(NODE, 'node is not installed')
+class TheRestOfTheValues(unittest.TestCase):
+    """Slice 3-3a: values, snapshots, the controller / footswitch tree, undo / redo, as target_binding.js has them."""
+    run_js = TheBinding.run_js
+    SETUP = r"""
+const b = mac.installTargetBindingMac({supportedEngines: ['HD2_AmpNAMLite']}, symbols);
+buffer = {'0|block0|Threshold': [8, -37.1], '0|block0|Ratio': [4, 4], '0|block0|@enabled': [11, 1],
+  '0|block0|@model': [10, 'HD2_CompressorDeluxeComp'], '-1|global|@current_snapshot': [5, 0],
+  '-1|snapshot0|@name': [10, 'SNAPSHOT 1'], '-1|controller|dsp0.block0.Threshold.@min': [8, 0],
+  '-1|footswitch|dsp0.block0.@fs_index': [1, 2]};
+"""
+
+    def test_set_value_keeps_the_stored_type_and_windows_flags(self):
+        out = self.run_js(self.SETUP + """
+result.single = attempt(() => b.setValue(editor, 0, 'block0', 'Threshold', -20, 'single'));
+result.drag = ['begin', 'move', 'move', 'end'].map((phase, i) => attempt(() => b.setValue(editor, 0, 'block0', 'Threshold', -20 - i, phase)));
+result.refresh = attempt(() => b.setValue(editor, 0, 'block0', 'Threshold', -23, 'refresh'));
+result.ratio = attempt(() => b.setValue(editor, 0, 'block0', 'Ratio', 2.4, 'single'));
+result.bool = attempt(() => b.setValue(editor, 0, 'block0', '@enabled', false, 'single'));
+result.misfit = attempt(() => b.setValue(editor, 0, 'block0', '@enabled', 3, 'single'));
+result.model = attempt(() => b.setValue(editor, 0, 'block0', '@model', 1, 'single'));
+result.phase = attempt(() => b.setValue(editor, 0, 'block0', 'Threshold', 1, 'later'));
+result.place = attempt(() => b.setValue(editor, 2, 'block0', 'Threshold', 1, 'single'));
+MAIN = 0;
+result.offMain = attempt(() => b.setValue(editor, 0, 'block0', 'Threshold', 1, 'single'));
+""")
+        r, w = out['result'], out['writes']
+        self.assertEqual(r['single'], {'value': True})
+        self.assertEqual([x['flags'] for x in w[:6]], [0x80000000, 0x80000001, 0x80000003, 0x80000003, 0x80000002, 0x40000000])
+        self.assertEqual({x['tag'] for x in w[:6]}, {8})
+        self.assertEqual((w[6]['tag'], w[6]['value']), (4, 2))
+        self.assertEqual((w[7]['tag'], w[7]['value']), (11, 0))
+        for key, reason in (('misfit', 'value does not fit the stored type'), ('model', 'unsupported value write'),
+                            ('phase', 'unsupported value write'), ('place', 'unsupported value write'),
+                            ('offMain', "not on HX Edit's main thread")):
+            self.assertEqual(r[key], {'error': 'NAM target binding: ' + reason}, key)
+        self.assertEqual(len(w), 8)
+        self.assertIn("fail('value does not fit the stored type')", WIN)
+
+    def test_set_values_is_one_undo_step_then_a_refresh(self):
+        out = self.run_js(self.SETUP + """
+result.keys = attempt(() => b.setValues(editor, 0, 'block0', {Threshold: -30, Ratio: 3}));
+result.index = attempt(() => b.setValues(editor, 0, 'block0', {Index: 3}));
+result.none = attempt(() => b.setValues(editor, 0, 'block0', {}));
+writeResult = -7;
+result.refused = attempt(() => b.setValues(editor, 0, 'block0', {Threshold: -31}));
+""")
+        r, w, log = out['result'], out['writes'], out['undoLog']
+        self.assertEqual(r['keys'], {'value': ['Threshold', 'Ratio']})
+        self.assertEqual([(x['key'], x['flags']) for x in w[:4]],
+                         [('Threshold', 0), ('Ratio', 0), ('Threshold', 0x40000000), ('Ratio', 0x40000000)])
+        self.assertEqual(log[:2], [['begin', 0x80000000], ['end', 0]])
+        self.assertEqual(r['index'], {'error': 'NAM target binding: unsupported values write'})
+        self.assertEqual(r['none'], {'value': []})
+        self.assertEqual(log[2:], [['begin', 0x80000000], ['end', -7]])        # (closed with the refusal: no step kept)
+        self.assertEqual(r['refused'], {'error': 'NAM target binding: writing the knobs was rejected (-7)'})
+
+    def test_snapshots_recall_and_rename(self):
+        out = self.run_js(self.SETUP + """
+result.recall = attempt(() => b.recallSnapshot(editor, 2));
+result.recallBad = attempt(() => b.recallSnapshot(editor, 8));
+result.rename = attempt(() => b.renameSnapshot(editor, 0, 'TEST 3-3'));
+result.renamed = b.peekGlobal(editor, 'snapshot0', '@name');
+result.same = attempt(() => b.renameSnapshot(editor, 0, 'TEST 3-3'));
+result.long = attempt(() => b.renameSnapshot(editor, 0, 'ELEVEN CHAR'));
+buffer['-1|global|@current_snapshot'] = [8, 0];
+result.oddKind = attempt(() => b.recallSnapshot(editor, 1));
+""")
+        r, w = out['result'], out['writes']
+        self.assertEqual(r['recall'], {'value': True})
+        self.assertEqual(w[0], {'dsp': -1, 'group': 'global', 'key': '@current_snapshot', 'tag': 5, 'value': 2,
+                                'flags': 0x80000000})
+        self.assertEqual(r['recallBad'], {'error': 'NAM target binding: unsupported snapshot'})
+        self.assertEqual(r['rename'], {'value': True})
+        self.assertEqual([(x['group'], x['tag'], x['value'], x['flags']) for x in w[1:3]],
+                         [('snapshot0', 10, 'TEST 3-3', 0x80000000), ('snapshot0', 10, 'TEST 3-3', 0x40000000)])
+        self.assertEqual(r['renamed'], 'TEST 3-3')
+        self.assertEqual(r['same'], {'value': True})
+        self.assertEqual(len(w), 3)                                       # (the same name: nothing written)
+        self.assertEqual(r['long'], {'error': 'NAM target binding: unsupported snapshot name'})
+        self.assertEqual(r['oddKind'], {'error': 'NAM target binding: unexpected snapshot value'})
+        self.assertEqual(out['counts']['ownStringVariantDestroyed'], 0)
+        self.assertEqual(out['counts']['stringsMade'], out['counts']['stringsEnded'])
+
+    def test_the_tree_keeps_windows_kinds(self):
+        out = self.run_js(self.SETUP + """
+result.enumWrite = attempt(() => b.writeTree(editor, 'footswitch', 'dsp0.block0.@fs_index', 3, 'enum'));
+result.floatWrite = attempt(() => b.writeTree(editor, 'controller', 'dsp0.block0.Threshold.@min', 0.25, 'float'));
+result.textWrite = attempt(() => b.writeTree(editor, 'footswitch', 'dsp0.block0.@fs_customlabel', 'DRIVE', 'text'));
+result.group = attempt(() => b.writeTree(editor, 'snapshot0', '@name', 'X', 'text'));
+result.kinds = [['enum', 8], ['float', 4], ['float', null], ['bool', 11], ['text', 10], ['text', null]].map(([k, s]) => mac.macTreeType(k, s));
+""")
+        r, w = out['result'], out['writes']
+        self.assertEqual([(x['group'], x['tag'], x['value'], x['flags']) for x in w],
+                         [('footswitch', 1, 3, 0), ('controller', 8, 0.25, 0), ('footswitch', 10, 'DRIVE', 0)])
+        self.assertEqual(r['group'], {'error': 'NAM target binding: unsupported tree value'})
+        self.assertEqual(r['kinds'], [1, 4, 8, 11, 10, 10])
+
+    def test_undo_and_redo_through_the_named_entries(self):
+        out = self.run_js(self.SETUP + """
+result.nothing = [b.canUndo(editor), b.canRedo(editor)];
+undoOps = 10;
+result.some = [b.canUndo(editor), b.canRedo(editor)];
+result.undo = attempt(() => b.undo(editor));
+result.redo = attempt(() => b.redo(editor));
+undoResult = -4;
+result.refused = attempt(() => b.undo(editor));
+result.other = [b.canUndo(otherEditor), attempt(() => b.undo(otherEditor))];
+editorTable.add(0x1c0).writePointer(addresses.get('redo'));
+result.swapped = attempt(() => b.undo(editor));
+editorTable.add(0x1c0).writePointer(addresses.get('undo'));
+MAIN = 0;
+result.offMain = attempt(() => b.undo(editor));
+""")
+        r, log = out['result'], out['undoLog']
+        self.assertEqual(r['nothing'], [False, False])
+        self.assertEqual(r['some'], [True, False])
+        self.assertEqual((r['undo'], r['redo']), ({'value': True}, {'value': True}))
+        self.assertEqual(r['refused'], {'error': 'NAM target binding: undo was refused (-4)'})
+        self.assertEqual(r['other'], [None, {'error': 'NAM target binding: no editor'}])
+        self.assertEqual(r['swapped'], {'error': 'NAM target binding: unexpected editor undo entry'})
+        self.assertEqual(r['offMain'], {'error': "NAM target binding: not on HX Edit's main thread"})
+        self.assertEqual(log, [['undo'], ['redo'], ['undo']])
+
+    def test_the_api_is_windows_minus_the_chain_edits(self):
+        win = re.search(r'return \{ (capture[^}]*)\};', WIN).group(1)
+        windows = {name.strip() for name in win.replace('\n', ' ').split(',') if name.strip()}
+        mac = re.search(r'return \{(capture[^}]*)\};', MAC).group(1)
+        mac_api = {name.strip() for name in mac.replace('\n', ' ').split(',') if name.strip()}
+        chain = {'setModel', 'setModelCapture', 'addModel', 'addCapture', 'insertBlock', 'removeBlock', 'moveBlock',
+                 'moveAcross', 'moveSplit', 'selectNode', 'removeNode', 'restoreNode'}
+        self.assertEqual(mac_api, windows - chain)
 
 
 if __name__ == '__main__':

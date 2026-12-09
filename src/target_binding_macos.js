@@ -25,17 +25,42 @@ const MAC_BINDING_SYMBOLS = Object.freeze({
   destroyString: '__ZN8L6StringD1Ev',
   selectorTable: '__ZTV27HXModelSelectViewController+0x10',
   sliderTable: '__ZTV17HXSliderParamView+0x10',
+  // (slice 3-3a: the editor's undo entries, vtable +0x1b0..+0x1d0)
+  begin: '__ZN20HelixEditorLibrarian22beginCompoundOperationEj',
+  end: '__ZN20HelixEditorLibrarian20endCompoundOperationEi',
+  undo: '__ZN20HelixEditorLibrarian14undoEditBufferEv',
+  redo: '__ZN20HelixEditorLibrarian14redoEditBufferEv',
+  operation: '__ZN20HelixEditorLibrarian27getCurrentUndoRedoOperationEb',
 });
 const MAC_BINDING_LAYOUT = Object.freeze({
   variant: {size: 0x10, value: 8},
   string: {size: 0x10, rep: 8, length: 4, text: 0x10},
-  editor: {write: 0x108, read: 0x118},
+  editor: {write: 0x108, read: 0x118, begin: 0x1b0, end: 0x1b8, undo: 0x1c0, redo: 0x1c8, operation: 0x1d0},
   controller: {editor: 0x60, dsp: 0xf0, block: 0xf8},
   slider: {name: 0x180, global: 0x194},
 });
 const MAC_BINDING_TAGS = Object.freeze({small: 1, int: 4, uint: 5, int64: 6, uint64: 7, float: 8, empty: 9, string: 10,
   bool: 11});
-const MAC_WRITE_FLAGS = Object.freeze({single: 0x80000000, refresh: 0x40000000});
+// (setEditBufferParam's flags, as Windows' WRITE_FLAGS: bit 31 an undo step, bit 30 a refresh, the low nibble a drag's
+// begin 1 / end 2 / move 3)
+const MAC_WRITE_FLAGS = Object.freeze({single: 0x80000000, begin: 0x80000001, move: 0x80000003, end: 0x80000002,
+  refresh: 0x40000000});
+
+// The kind a tree value is written in (target_binding.js writeTree): an 'enum' always as HX Edit writes it (tag 1);
+// otherwise the kind already stored there (4, 5, 8, 10, 11), or the kind's own.
+function macTreeType(kind, stored) {
+  const T = MAC_BINDING_TAGS;
+  if (kind === 'enum') return T.small;
+  if ([T.int, T.uint, T.float, T.string, T.bool].includes(stored)) return stored;
+  return {float: T.float, bool: T.bool, text: T.string}[kind];
+}
+
+// The stored value's own kind when the value fits it (a switch for a switch, a number for a number), else null.
+function macStoredType(stored, value) {
+  const T = MAC_BINDING_TAGS;
+  if (stored === T.bool) return typeof value === 'boolean' ? stored : null;
+  return [T.int, T.uint, T.float].includes(stored) && Number.isFinite(value) ? stored : null;
+}
 
 // A Variant's tag and value (target_binding.js decode): {type, value}; throws on a tag it does not read.
 // value: a pointer to the Variant; text(object): an L6String object's text.
@@ -282,10 +307,160 @@ function installTargetBindingMac(options = {}, symbols = macSymbols) {
     if (result < 0) fail(`write was rejected (${result})`);
     return true;
   }
-  return {capture, read, restore, release, peekSlot, peekModel, peekValue, peekGlobal, peekTree, setIndex};
+  // --- Slice 3-3a: values, snapshots, the controller / footswitch tree, undo / redo (target_binding.js's) ---
+  // An editor entry called through its vtable, after checking the slot holds the named function (Windows' editorEntry).
+  function editorEntry(editor, name, what) {
+    const entry = editor.readPointer().add(L.editor[name]).readPointer();
+    if (!entry.equals(at(S[name]))) fail(`unexpected editor ${what} entry`);
+    return entry;
+  }
+  // One write of a Variant built by fill(variant) (a number or switch) or of a string (text): the Variant's own memory
+  // is this script's; a string's L6String is ended with endString, never ~L6Variant.
+  function writeOne(editor, dsp, group, key, type, value, flags) {
+    let groupName = null, keyName = null, text = null;
+    try {
+      groupName = string(group); keyName = string(key);
+      let variant;
+      if (type === T.string) { text = string(value); variant = text.variant; }
+      else {
+        variant = emptyVariant();
+        variant.writeU32(type);
+        const at = variant.add(L.variant.value);
+        if (type === T.float) at.writeFloat(value);
+        else if (type === T.bool) at.writeU8(value ? 1 : 0);
+        else if (type === T.int) at.writeS32(Math.round(value));
+        else at.writeU32(Math.max(0, Math.round(value)));
+      }
+      return writeValue(editor, dsp, groupName.variant, keyName.variant, variant, flags >>> 0);
+    } finally {
+      endString(text);
+      endString(keyName);
+      endString(groupName);
+    }
+  }
+  function recallSnapshot(editor, index) {
+    // "@current_snapshot" of "global", one write with the single-change flag, in the kind HX Edit keeps it (1, 4, 5,
+    // 6 / 7: its low half). Nothing is saved.
+    if (!editorReady(editor) || !Number.isInteger(index) || index < 0 || index > 7) fail('unsupported snapshot');
+    onMain();
+    const current = parameter({editor, dsp: -1, blockName: 'global'}, '@current_snapshot');
+    if (![T.small, T.int, T.uint, T.int64, T.uint64].includes(current.type)) fail('unexpected snapshot value');
+    const result = writeOne(editor, -1, 'global', '@current_snapshot', current.type, index, MAC_WRITE_FLAGS.single);
+    if (result < 0) fail(`snapshot recall was rejected (${result})`);
+    return true;
+  }
+  const writePattern = /^(?:controller|footswitch)$/;
+  function writeTree(editor, group, key, value, kind) {
+    // The Bypass / Controller Assign tab's values: dsp -1, flags 0, the kind HX Edit already has there (macTreeType).
+    if (!editorReady(editor) || !writePattern.test(group) || !pathPattern.test(key) ||
+        !['enum', 'float', 'bool', 'text'].includes(kind)) fail('unsupported tree value');
+    onMain();
+    let stored = null;
+    if (kind !== 'enum') {
+      try { stored = parameter({editor, dsp: -1, blockName: group}, key).type; } catch (_) { stored = null; }
+    }
+    const type = macTreeType(kind, stored);
+    if (type === T.string && (typeof value !== 'string' || value.length > 32)) fail('unsupported text');
+    if (type === T.float && !Number.isFinite(value)) fail('unsupported number');
+    if ([T.small, T.int, T.uint].includes(type) && !Number.isInteger(value)) fail('unsupported whole number');
+    const result = writeOne(editor, -1, group, key, type, type === T.small ? value & 0xff : value, 0);
+    if (result < 0) fail(`HX Edit refused to change ${key} (${result})`);
+    return true;
+  }
+  const fixedKeys = new Set(['@model', '@position', '@path', '@type', '@stereo']);
+  function storedType(editor, dsp, blockName, key, value) {
+    const type = macStoredType(parameter({editor, dsp, blockName}, key).type, value);
+    if (type === null) fail('value does not fit the stored type');
+    return type;
+  }
+  function setValue(editor, dsp, blockName, key, value, phase) {
+    // A block's value as HX Edit's own parameter view writes it; a drag is begin / move… / end (one undo step);
+    // 'refresh' only redraws HX Edit's views (not kept for undo). Never a model, a place or a name.
+    if (!editorReady(editor) || ![0, 1].includes(dsp) || !placePattern.test(blockName) || !keyPattern.test(key) ||
+        fixedKeys.has(key) || !Object.hasOwn(MAC_WRITE_FLAGS, phase)) fail('unsupported value write');
+    onMain();
+    const type = storedType(editor, dsp, blockName, key, value);
+    const result = writeOne(editor, dsp, blockName, key, type, value, MAC_WRITE_FLAGS[phase]);
+    if (result < 0) fail(`write was rejected (${result})`);
+    return true;
+  }
+  function setValues(editor, dsp, blockName, values) {
+    // Several knobs of one block as ONE undo step (beginCompoundOperation / endCompoundOperation with the outcome,
+    // the writes inside with flags 0), then each once more with the refresh flag. Nothing written when one does not
+    // fit its stored type. Never a model, a place, a name or the slot (Index). Returns the keys written.
+    if (!editorReady(editor) || ![0, 1].includes(dsp) || !/^block\d{1,2}$/.test(blockName) || !values ||
+        typeof values !== 'object') fail('unsupported values write');
+    const keys = Object.keys(values);
+    if (keys.length > 32 || keys.some(key => !keyPattern.test(key) || fixedKeys.has(key) || key === 'Index')) {
+      fail('unsupported values write');
+    }
+    if (!keys.length) return [];
+    onMain();
+    const types = Object.fromEntries(keys.map(key => [key, storedType(editor, dsp, blockName, key, values[key])]));
+    const open = new NativeFunction(editorEntry(editor, 'begin', 'undo-open'), 'int', ['pointer', 'uint']);
+    const close = new NativeFunction(editorEntry(editor, 'end', 'undo-close'), 'int', ['pointer', 'int']);
+    let result = 0;
+    open(editor, MAC_WRITE_FLAGS.single);
+    try {
+      for (const key of keys) {
+        result = writeOne(editor, dsp, blockName, key, types[key], values[key], 0);
+        if (result < 0) break;
+      }
+    } finally {
+      close(editor, result);
+    }
+    if (result < 0) fail(`writing the knobs was rejected (${result})`);
+    for (const key of keys) writeOne(editor, dsp, blockName, key, types[key], values[key], MAC_WRITE_FLAGS.refresh);
+    return keys;
+  }
+  function renameSnapshot(editor, index, name) {
+    // "snapshot<n>" "@name": one undo step, then a refresh, then read back. The Floor's limit: 10 printable characters.
+    if (!editorReady(editor) || !Number.isInteger(index) || index < 0 || index > 7 || typeof name !== 'string' ||
+        !/^[\x20-\x7e]{1,10}$/.test(name)) fail('unsupported snapshot name');
+    onMain();
+    const group = 'snapshot' + index;
+    const before = parameter({editor, dsp: -1, blockName: group}, '@name');
+    if (before.type !== T.string) fail('unexpected snapshot name');
+    if (before.value === name) return true;
+    for (const flags of [MAC_WRITE_FLAGS.single, MAC_WRITE_FLAGS.refresh]) {
+      const result = writeOne(editor, -1, group, '@name', T.string, name, flags);
+      if (result < 0) fail(`HX Edit refused the snapshot's name (${result})`);
+    }
+    const after = parameter({editor, dsp: -1, blockName: group}, '@name');
+    if (after.type !== T.string || after.value !== name) fail('the snapshot kept its old name');
+    return true;
+  }
+  function undo(editor) {
+    // HX Edit's own Undo (undoEditBuffer → L6EdLib_UndoMgr::doUndo): <0 refused.
+    if (!editorReady(editor)) fail('no editor');
+    onMain();
+    const result = new NativeFunction(editorEntry(editor, 'undo', 'undo'), 'int', ['pointer'])(editor);
+    if (result < 0) fail(`undo was refused (${result})`);
+    return true;
+  }
+  function redo(editor) {
+    if (!editorReady(editor)) fail('no editor');
+    onMain();
+    const result = new NativeFunction(editorEntry(editor, 'redo', 'redo'), 'int', ['pointer'])(editor);
+    if (result < 0) fail(`redo was refused (${result})`);
+    return true;
+  }
+  function undoOperation(editor, redoSide) {
+    // getCurrentUndoRedoOperation(bool): the record at the undo position, its "operation" as an int (Windows: a
+    // record pointer). 0: nothing (hypothesis, Floor-checked against the Edit menu). null without an editor.
+    if (!editorReady(editor)) return null;
+    try {
+      const entry = new NativeFunction(editorEntry(editor, 'operation', 'can-undo-redo'), 'int', ['pointer', 'bool']);
+      return entry(editor, redoSide ? 1 : 0) !== 0;
+    } catch (_) { return null; }
+  }
+  function canUndo(editor) { return undoOperation(editor, false); }
+  function canRedo(editor) { return undoOperation(editor, true); }
+  return {capture, read, restore, release, peekSlot, peekModel, peekValue, peekGlobal, peekTree, writeTree, recallSnapshot,
+    renameSnapshot, setValue, setValues, setIndex, undo, redo, canRedo, canUndo};
 }
 
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {MAC_BINDING_SYMBOLS, MAC_BINDING_LAYOUT, MAC_BINDING_TAGS, MAC_WRITE_FLAGS, macBindingDecode,
-    macBindingEncode, installTargetBindingMac};
+    macBindingEncode, macTreeType, macStoredType, installTargetBindingMac};
 }
