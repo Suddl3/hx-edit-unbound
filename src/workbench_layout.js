@@ -297,7 +297,7 @@ function workbenchSecondClick(last, key, now) {
 
 function workbenchSwapRepeat(asked, block, choice, now) {
   return !!asked && !!block && !!choice && asked.dsp === block.dsp && asked.id === block.id && now - asked.at < WORKBENCH_SWAP_REPEAT_MS &&
-    (choice.symbol ? asked.symbol === choice.symbol : asked.slot === choice.slot);
+    (choice.symbol ? asked.symbol === choice.symbol && !!asked.cab === !!choice.cab : asked.slot === choice.slot);
 }
 
 function workbenchRedo(track, at, preset, redoing) {

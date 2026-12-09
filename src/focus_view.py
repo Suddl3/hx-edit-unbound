@@ -527,6 +527,11 @@ def catalog(resources, settings=None):
                 shelves.append({'name': str(folder.get('name') or '') if folder is not category else '', 'models': symbols})
         if shelves:
             lists.append({'name': name, 'tint': _tint(category.get('color')), 'folders': shelves})
+    # Amp+Cab is not in the catalog file: HX Edit makes it as it loads the catalog, a copy of Amp put before it
+    # (0x3c6c50: id 10, "Amp+Cab", "A+C"), and its rows are the amps, added with their cabs (amp_cab_list).
+    amp = next((group for group in lists if group['name'] == 'Amp'), None)
+    if amp:
+        lists.insert(lists.index(amp), amp_cab_list(amp))
     capture_pictures = [_url(host, '{icon}.png').replace('%7Bicon%7D', '{icon}')
                         for host in ('capturesfull', 'captures') if host in folders]
     try:
@@ -539,6 +544,17 @@ def catalog(resources, settings=None):
     return {'models': models, 'controls': {display: _control(controls, display) for display in sorted(used) if display},
             'scenes': known_scenes, 'captures': {'pictures': capture_pictures}, 'nam': list(NAM_ENGINES), 'lists': lists,
             'pictures': gallery, 'nam_kinds': [{'name': name, 'gears': list(gears)} for name, gears in NAM_KINDS]}
+
+
+AMP_CAB = 'Amp+Cab'
+
+
+def amp_cab_list(amp):
+    """HX Edit's Amp+Cab category from the picker's Amp list: the same amps, in the same folders (Guitar, Bass), marked
+    cab: a pick there asks for the amp with its cab (target_binding AMP_CAB_FLAG, the current cabs: its Guitar and Bass
+    sides; the Guitar+Legacy and Bass+Legacy sides HX Edit also shows are not offered)."""
+    return {'name': AMP_CAB, 'tint': list(amp['tint']), 'cab': True,
+            'folders': [{'name': folder['name'], 'models': list(folder['models'])} for folder in amp['folders']]}
 
 
 def model_loads(resources):
@@ -822,12 +838,25 @@ class FocusView:
         of the chain (not an input, an output, the split or the join), and only a model HX Edit's picker offers."""
         block = self._block(value)
         symbol = value.get('symbol') if isinstance(value, dict) else None
-        if not block or not str(block.get('id', '')).startswith('block') or not isinstance(symbol, str):
+        cab = self._cab(value)
+        if not block or not str(block.get('id', '')).startswith('block') or not isinstance(symbol, str) or cab is None:
             return None
-        offered = {s for group in self.catalog()['lists'] for folder in group['folders'] for s in folder['models']}
-        if symbol not in offered or symbol == block.get('model'):
+        if symbol not in self._offered(cab) or (symbol == block.get('model') and cab == bool(block.get('cab'))):
             return None
-        return {'action': 'model', 'dsp': block['dsp'], 'id': block['id'], 'symbol': symbol}
+        command = {'action': 'model', 'dsp': block['dsp'], 'id': block['id'], 'symbol': symbol}
+        return {**command, 'cab': True} if cab else command
+
+    @staticmethod
+    def _cab(value):
+        """Whether a request asks for an amp with its cab (an Amp+Cab row: cab true), False when it does not say, None
+        when what it says is not that."""
+        cab = value.get('cab', False) if isinstance(value, dict) else False
+        return cab if isinstance(cab, bool) else None
+
+    def _offered(self, cab=False):
+        """The models HX Edit's picker offers (cab: the amps of its Amp+Cab category)."""
+        return {s for group in self.catalog()['lists'] if not cab or group.get('cab')
+                for folder in group['folders'] for s in folder['models']}
 
     # The NAM block each version of a capture plays in (nam_library.VERSIONS; workbench_layout WORKBENCH_VERSION_ENGINES)
     VERSION_ENGINES = {'original': 'HD2_AmpNAMLite', 'pedal': 'HD2_AmpNAMPedal', 'light16': 'HD2_AmpNAMLite16',
@@ -886,10 +915,13 @@ class FocusView:
         if not where or not self._empty(*where):
             return None
         command = {'action': 'add', 'dsp': where[0], 'lane': where[1], 'place': where[2]}
-        symbol, slot = value.get('symbol'), value.get('slot')
+        symbol, slot, cab = value.get('symbol'), value.get('slot'), self._cab(value)
+        if cab is None or (cab and (not isinstance(symbol, str) or slot is not None)):
+            return None
         if isinstance(symbol, str) and slot is None:
-            offered = {s for group in self.catalog()['lists'] for folder in group['folders'] for s in folder['models']}
-            return {**command, 'symbol': symbol} if symbol in offered else None
+            if symbol not in self._offered(cab):
+                return None
+            return {**command, 'symbol': symbol, 'cab': True} if cab else {**command, 'symbol': symbol}
         whole = not isinstance(slot, bool) and isinstance(slot, int) and 1 <= slot <= 127
         if symbol is None and whole:
             # (a capture: its original on NAM A2 Lite, or its default version on that version's block: _capture_engine)
