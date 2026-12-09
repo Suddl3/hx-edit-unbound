@@ -1,10 +1,11 @@
 # What's new
 
-## Not released yet
+## December 9: v0.8.2
 
 - **Amp+Cab in the block picker**: the Workbench's and Focus Mode's lists of models now have Amp+Cab before Amp, as HX Edit's own list does. Its Guitar and Bass rows put the amp on the chain with its cab in one block (the current cabs), and an amp already on the chain can be changed to the same amp with its cab, or back. Before, only Amp, Preamp and Cab were there: HX Edit makes Amp+Cab itself when it starts, so a list read from its files never had it.
 - **Known**:
-  - Covered by tests only; not yet tried in HX Edit with a Floor. The Guitar+Legacy and Bass+Legacy rows of HX Edit's own Amp+Cab are not offered.
+  - Seen working in HX Edit with a Floor, in the Workbench and in Focus Mode: an amp added from Amp+Cab comes with its cab, and switches to the amp alone and back. The Guitar+Legacy and Bass+Legacy rows of HX Edit's own Amp+Cab are not offered.
+  - The block panel still names an amp with its cab "Amp", and the Amp list doesn't mark it in use.
 
 ## December 7: v0.8.1
 
