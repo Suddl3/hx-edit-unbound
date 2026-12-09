@@ -112,6 +112,78 @@ class PaneHostRuns(unittest.TestCase):
         self.assertEqual(frame['y'], 0 if self.result['flipped'] else 700 - 400)
 
 
+LAYOUT_PAGE = r'''<!doctype html><meta charset="utf-8"><title>layouts</title><script>
+'use strict';
+const host = window.chrome.webview;
+host.addEventListener('message', event => host.postMessage(JSON.stringify({name: 'got', value: event.data})));
+</script>'''
+
+
+@unittest.skipUnless(sys.platform == 'darwin' and CLANG.exists(), 'macOS compiler')
+class LayoutPanesRun(unittest.TestCase):
+    """Slice 3-5: the Workbench and Focus Mode as page panes of their own kinds, as focus_view.cs's window behaves."""
+    @classmethod
+    def setUpClass(cls):
+        cls.work = tempfile.TemporaryDirectory()
+        work = Path(cls.work.name)
+        dylib, probe = work / 'pane-host-macos.dylib', work / 'layouts'
+        common = [str(CLANG), '-arch', 'arm64', '-mmacosx-version-min=11.0', '-fobjc-arc', '-Wall', '-Werror']
+        subprocess.run([*common, '-framework', 'Cocoa', '-framework', 'WebKit', '-framework', 'QuartzCore', '-dynamiclib',
+                        str(SRC / 'pane_host_macos.m'), str(SRC / 'window_host_macos.m'), '-o', str(dylib)],
+                       check=True, capture_output=True)
+        subprocess.run([*common, '-framework', 'Cocoa', '-framework', 'WebKit', str(ROOT / 'tests' / 'pane_layouts_probe.m'),
+                        '-o', str(probe)], check=True, capture_output=True)
+        app = work / 'app'
+        app.mkdir()
+        (app / 'page.html').write_text(LAYOUT_PAGE, encoding='utf-8')
+        run = subprocess.run([str(probe), str(dylib), str(app)], capture_output=True, text=True, timeout=60)
+        if not run.stdout.strip():
+            raise AssertionError(f'probe printed nothing (exit {run.returncode}): {run.stderr[-2000:]}')
+        cls.result = json.loads(run.stdout.strip().splitlines()[-1])
+        cls.exit = run.returncode
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.work.cleanup()
+
+    def test_the_workbench_focus_mode_and_a_page_are_open_together_above_hx_edit(self):
+        self.assertEqual(self.exit, 0, self.result)
+        self.assertEqual(self.result['layers'], [1000, 1000, 1000])
+        self.assertEqual(self.result['afterFocusClosed'], [1000, 1000])
+        self.assertEqual(self.result['afterAllClosed'], [])
+
+    def test_the_page_hears_each_change_of_shown_and_the_hooks_the_first(self):
+        # (focus_view.cs Arrange: {"type":"shown","shown":…} to the page on each change; {"type":"shown"} out once)
+        self.assertEqual(self.result['got'], [{'type': 'shown', 'shown': True}, {'type': 'shown', 'shown': False},
+                                              {'type': 'shown', 'shown': True}])
+        self.assertEqual([event['type'] for event in self.result['shownEvents']], ['shown'])
+        self.assertEqual(self.result['focusShown'], [])       # (never shown)
+
+    def test_a_hidden_pane_gives_the_keyboard_back(self):
+        self.assertTrue(self.result['focused'])
+        self.assertTrue(self.result['keyboardBack'])
+
+    def test_the_pane_is_dark_and_where_it_was_asked(self):
+        self.assertEqual(self.result['colour'], [0, 0, 0])
+        frame = self.result['frame']
+        self.assertEqual((frame['x'], frame['w'], frame['h']), (0, 880, 600))
+        self.assertEqual(frame['y'], 24 if self.result['flipped'] else 700 - 24 - 600)
+
+    def test_the_unbound_menu_is_made_once_and_its_check_follows(self):
+        items = [{'title': 'Workbench', 'on': False}, {'title': 'Focus Mode', 'on': False}, {'title': 'Classic', 'on': True}]
+        self.assertEqual(self.result['menuFirst'], {'tops': 1, 'items': items})
+        self.assertEqual(self.result['menuSecond']['tops'], 1)
+        self.assertEqual([item['on'] for item in self.result['menuSecond']['items']], [True, False, False])
+        self.assertEqual(self.result['menuAt'], 1)            # (before Help, after the app's own menus)
+
+    def test_the_menu_comes_back_when_hx_edit_builds_its_menu_bar_again(self):
+        # (Floor run 3-5, s35-1: made during the start-up hold, before HX Edit had a menu bar, it never showed)
+        self.assertTrue(self.result['rebuilt'])
+
+    def test_a_choice_in_the_menu_is_an_event(self):
+        self.assertEqual(self.result['chosen'], [{'type': 'menu', 'name': 'focus'}])
+
+
 class PaneHostSource(unittest.TestCase):
     def test_tone3000_keeps_its_entry_points_and_the_launcher_loads_the_shared_host(self):
         for export in ('void hx_nam_dispatch(', 'NSInteger hx_tone_window(', 'void hx_tone_browser(',

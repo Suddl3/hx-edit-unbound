@@ -1,0 +1,68 @@
+// The layouts' panes on the Mac (slice 3-5): the bridge between the launcher and pane_host_macos.m, in place of the
+// FocusView.exe process Windows starts for the Workbench and Focus Mode (focus_view.cs). The launcher's stand-in for
+// that process (workbench_macos.MacPaneProcess) posts each command as 'paneCommand'; it runs here on HX Edit's main
+// thread (hx_nam_dispatch), an "open" with HX Edit's window (hx_pane_window). The panes' events come back as
+// 'paneEvent'. The Unbound menu in HX Edit's menu bar (hx_unbound_menu) is made here; a choice in it comes back as
+// 'unboundMenu', and the launcher moves its check with 'unboundMenu' {checked}.
+// Mac-only. Functions only: the script's other files share its top level.
+
+// focus_view.js's view of the library view on the Mac: everything nam_view.js gives, without the status strip's
+// colour write (statusStrip searches HX Edit's widget memory for Windows' colours and writes where it finds one; not
+// looked at on the Mac). The methods still run on the view itself (its prototype).
+function focusNamViewMac(view) {
+  return Object.create(view, {statusStrip: {value: undefined}});
+}
+
+function installPaneHostMac() {
+  const library = Process.getModuleByName('pane-host-macos.dylib');
+  const dispatch = new NativeFunction(library.getExportByName('hx_nam_dispatch'), 'void', ['pointer']);
+  const paneWindow = new NativeFunction(library.getExportByName('hx_pane_window'), 'long', []);
+  const pane = new NativeFunction(library.getExportByName('hx_pane'), 'void', ['pointer', 'pointer']);
+  const menu = new NativeFunction(library.getExportByName('hx_unbound_menu'), 'void', ['pointer', 'pointer']);
+  const read = json => { try { return JSON.parse(json.readUtf8String()); } catch (_) { return null; } };
+  // (kept alive by the closures below: a collected callback would leave the host calling freed code)
+  const paneEvents = new NativeCallback(json => {
+    const event = read(json);
+    if (event) send({type: 'paneEvent', event});
+  }, 'void', ['pointer']);
+  const menuEvents = new NativeCallback(json => {
+    const event = read(json);
+    if (event && event.type === 'menu' && typeof event.name === 'string') send({type: 'unboundMenu', name: event.name});
+  }, 'void', ['pointer']);
+  const queue = [];
+  const drain = new NativeCallback(() => {
+    const run = queue.shift();
+    if (run) run();
+  }, 'void', []);
+  function onMain(run) {
+    queue.push(run);
+    dispatch(drain);
+  }
+  function paneCommand(command) {
+    if (!command || typeof command !== 'object') return;
+    onMain(() => {
+      const full = command.type === 'open' ? {...command, window: paneWindow().toNumber()} : command;
+      pane(Memory.allocUtf8String(JSON.stringify(full)), paneEvents);
+    });
+  }
+  function menuCommand(command) {
+    onMain(() => menu(Memory.allocUtf8String(JSON.stringify(command)), menuEvents));
+  }
+  function listenPanes() {
+    recv('paneCommand', message => {
+      paneCommand(message.payload);
+      listenPanes();
+    });
+  }
+  function listenMenu() {
+    recv('unboundMenu', message => {
+      const checked = message.payload && message.payload.checked;
+      if (typeof checked === 'string') menuCommand({checked});
+      listenMenu();
+    });
+  }
+  menuCommand({items: [['workbench', 'Workbench'], ['focus', 'Focus Mode'], ['classic', 'Classic']], checked: 'classic'});
+  listenPanes();
+  listenMenu();
+  return {paneCommand, menuCommand};
+}

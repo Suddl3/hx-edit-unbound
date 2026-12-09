@@ -58,8 +58,8 @@ class MacScriptSymbolTests(unittest.TestCase):
     def test_the_launcher_and_the_build_load_the_resolver_first(self):
         launcher = (SRC / 'start-hx-edit-nam-macos.py').read_text(encoding='utf-8')
         self.assertIn("VIEW_SCRIPTS = ('native_mac.js', 'target_binding.js', 'target_binding_macos.js', 'nam_view.js', "
-                      "'nam_import.js',\n                'tone_macos.js')", launcher)
-        self.assertIn('f"{RELEASE_HOLD}{before}{symbols}\\n{shared_binding}\\n{binding}\\n{view}\\n{imports}\\n{tone}\\n"',
+                      "'nam_import.js',\n                'tone_macos.js', 'focus_view.js', 'pane_macos.js')", launcher)
+        self.assertIn('f"{RELEASE_HOLD}{before}{symbols}\\n{shared_binding}\\n{binding}\\n{view}\\n{imports}\\n{tone}\\n{focus}\\n{panes}\\n"',
                       launcher)
         self.assertIn("'native_mac.js'", (SRC / 'build-macos.py').read_text(encoding='utf-8'))
 
@@ -111,7 +111,7 @@ class MacTonePaneTests(unittest.TestCase):
     def test_an_abandoned_session_no_longer_blocks_tone3000(self):
         script = (SRC / 'tone_macos.js').read_text(encoding='utf-8')
         self.assertIn("recv('toneAbandon'", script)
-        self.assertIn('  listenAbandon();\n  listenLibraryVisibility();\n}', script)   # (6-2: the page's listener after it)
+        self.assertIn('  listenAbandon();\n  listenLibraryVisibility();\n', script)   # (6-2: the page's listener after it)
         self.assertIn('if (state.abandoned && active === state) active = null;', script)
 
 

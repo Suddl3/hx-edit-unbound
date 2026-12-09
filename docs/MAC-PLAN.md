@@ -2435,6 +2435,129 @@ the owner first; its own commit.
   (`test_workbench.py`, `test_undo_after_load.py`, `test_focus_view.py`'s guard, `test_swap_one_undo.py`'s harness);
   `test_native_mac_layout.py` checks the new evidence. `test_windows_untouched.py --update` in this commit.
 
+**Slice 3-5, scope (2026-12-09, from the code before coding).** The pane host for the layouts: the Workbench (with its
+Classic+ and Rig on stage layouts, which are `workbench.html`'s own) and Focus Mode in WKWebViews over HX Edit's
+window, driven by the shared `FocusView` / `WorkbenchView`. **Mac-only** (no file Windows runs changes).
+- *Is `process_factory` enough?* (*code*, yes): `FocusView._start` calls `process_factory(pane_command(exe, window,
+  profile, folders, page), stdin=…, stdout=…, …)` and then only writes `"P <json>"` / `"C <json>"` lines to
+  `process.stdin`, reads JSON lines from `process.stdout`, and calls `poll()`, `wait(timeout)`, `kill()`. `exe` given
+  (any path) means `prepare_focus` (csc.exe) never runs. The command carries everything the Mac pane needs: the page
+  (`https://app.focus.example/workbench.html`) and `host=folder` for each picture folder. So a Mac stand-in for the
+  process can be handed in as `process_factory`, and `focus_view.py` / `workbench.py` stay as they are.
+- *The one difference in what the page is sent* (*code*): the catalog's picture URLs are
+  `https://<host>.focus.example/…` (`focus_view._url`, WebView2's virtual hosts); a WKWebView cannot serve `https`
+  itself, and the Mac pane serves `hxpane://<host>/…` (`pane_host_macos.m`, slice 4). The stand-in rewrites
+  `https://<name>.focus.example/` to `hxpane://<name>.focus.example/` in the page address and in every `P` line. The
+  pages build no such address themselves (*code*: none in `workbench.html`, `focus_view.html` or their scripts).
+- *What `focus_view.cs` does that the Mac pane must do too* (*code*, its 369 lines): the pane starts hidden and is
+  shown only with `visible` and a place over 60 × 60; each change of shown is posted to the page as
+  `{"type":"shown","shown":…}` and the first showing is told to the launcher (`{"type":"shown"}`); a hidden pane gives
+  the keyboard back to HX Edit; a dark background. Kept in the pane itself on Windows (not forwarded): `save` (Ctrl+S
+  into HX Edit), `choose` (file dialogs), `export` (HX Edit's File menu); on the Mac these come up as actions and the
+  launcher says "Not on this Mac yet" (below). `raise` has no Mac meaning: the pane is above HX Edit's layers by
+  `zPosition` (2-1), always.
+- *The view ids and the coordinates* (*code*): `main.xml` / `editor.xml` in the Mac app's Resources carry the same ids
+  (`main`, `edvw`, `sfvc`); `createFocusViewNativeMac`'s `widgetBox` sums the data blocks' origins as `tone_macos.js`
+  `bounds()` does for the TONE3000 pane over PRVW, which is Floor-checked to land in place (2-1): HX Edit's units are
+  the content view's points, top-left, as `HXPane layout` takes them. *Hypothesis* until seen: the Workbench covers the
+  window from its top to the edit panel's bottom, HX Edit's status strip below it.
+- *The change:*
+  - `pane_host_macos.m`: kinds `workbench` and `focus` are page panes (one of each at a time, beside `tone` and
+    `page`); a page pane posts `shown` to the page on each change and emits `{"type":"shown"}` the first time, gives
+    the keyboard back to HX Edit's content view when hidden, and has a black background. An "Unbound" menu in HX
+    Edit's menu bar (`hx_unbound_menu`): Workbench, Focus Mode, Classic, a check on the one shown; a choice is an event
+    to the hooks. (The way in: Windows has its menu row and banner, which are not on the Mac, phase 3 split 9 / 11.)
+  - `pane_macos.js` (new): `installPaneHostMac()`: `paneCommand` messages run `hx_pane` on HX Edit's main thread
+    (`hx_nam_dispatch`), an `open` with `hx_pane_window()`; the pane's events come back as `paneEvent`; the menu's as
+    `unboundMenu`.
+  - `tone_macos.js`: `installToneMac` returns the `toneView` part `focus_view.js` needs: `cursorBlock()` → `{editor,
+    dsp, block}` of the block HX Edit has selected (the model controller `setupModelList` last ran for: +0x60, +0xf0,
+    +0xf8, as today), null with none. The preview's steering (`steerPreview`, `pagePick`, `previewing`,
+    `previewEnded`, `previewSteps`) is 3-6; `focus_view.js` tests for each before calling it.
+  - `start-hx-edit-nam-macos.py`: the script gains `focus_view.js` and `pane_macos.js`; `installFocusView(options,
+    {targetBinding, namView: …, toneView, setlists: null}, createFocusViewNativeMac())` is optional (a throw traces
+    `focus-view` `unavailable`) and needs the typed binding. `namView` is handed over without `statusStrip` (the status
+    strip's colour write searches HX Edit's widget memory for Windows' colours; not looked at on the Mac). The launcher
+    builds `WorkbenchView` / `FocusView` on the Mac copy's Resources with the Mac stand-in.
+  - `workbench_macos.py` (new): `MacPaneProcess` (the stand-in: `P` → `post`, `C` → `bounds` / `close`, the URL rewrite,
+    events by session to its `stdout`), `MacLayouts` (what the Windows launcher's pane code does, for what the Mac has):
+    the menu's choices and the page's `menu` (classic, focus) turn the panes on and off and post `focusMode`; the
+    page's requests checked by the view's own checks (`checked_set`, `checked_add`, …) and posted as `focusCommand`;
+    `undo` / `redo`; `layout` and `scenePin` kept in settings.json; `costs`; `failed` / `exit`. The undo ring's size
+    from the first reading goes to the trace (`workbench` `undo-ring`).
+  - The build ships `focus_view.js`, `pane_macos.js`, `workbench.html`, `focus_view.html`, `pane_controls.js`,
+    `workbench_layout.js`, `focus_backgrounds/`, `helix_model_icons/icons.json` (the 3D renders stay out: 35 MB).
+- *Not in 3-5:* Save (HX Edit's own File > Save, by the user), a preset load by Program Change (`load`, phase 4's
+  MIDI), the file dialogs and exports, the tools over the Workbench (TONE3000, Level) and the preview controls (3-6),
+  setlists, the DSP meter and the window on reconnect (3-7), Floor look / Art packs, the library, pins and prefs kept.
+  Each says "Not on this Mac yet" on the page. The Workbench is not remembered across launches (HX Edit starts in
+  Classic): remembering it needs the start-up cover (3-7).
+- Tests first: the stand-in (open from `pane_command`, `P` / `C` / close, the rewrite, events by session, `stdout` ends
+  on close and on an error); `WorkbenchView` end to end on the stand-in (on, bounds → open; ready → the catalog with
+  `hxpane` addresses); `MacLayouts`' routes (a checked `set` posted, an unchecked one not, `undo`, `save` refused with
+  the notice, classic turns it off and posts `focusMode`); the probe: `workbench` and `focus` panes open beside `tone`
+  and `page`, `shown` to the page and once to the hooks, the menu's items and their event; the composed script installs
+  under stand-ins with `installFocusView` and `createFocusViewNativeMac`; `cursorBlock` from the controller.
+- **Floor check** (the owner's agreement; 01B; nothing saved; every edit undone and checked on screen and in the Edit
+  menu): Unbound → Workbench: the Workbench covers HX Edit's screen and shows 01B's chain and its values (the trace's
+  undo ring size 33); a knob edit on a block (one step, Undo); the snapshot grid shows the snapshots; a chain edit on
+  DSP 1 (an add on the empty path, one step, Undo); Undo from the Workbench's own button; Classic → HX Edit's screen
+  as before.
+
+**Slice 3-5, 2026-12-09: done, Floor-checked.** Mac-only (no file Windows runs changed; `test_windows_untouched.py`
+passes unchanged).
+- `pane_host_macos.m`: kinds `workbench` / `focus` as page panes (black, `shown` to the page on each change and once to
+  the hooks, the keyboard given back when hidden); `hx_unbound_menu`, the Unbound menu before Help, looked at every
+  second and put back where it is missing (it is made during the start-up hold, before HX Edit has a menu bar: the
+  Floor run's first launch showed no menu), taken out of a bar HX Edit replaced before it is put in the new one.
+- `pane_macos.js` (new): `installPaneHostMac()`, `focusNamViewMac(view)`. `tone_macos.js`: `toneCursorBlock`;
+  `installToneMac` returns `{cursorBlock}`. `workbench_macos.py` (new): `MacPaneProcess`, `MacPanes`, `MacLayouts`,
+  `mac_layouts`. The launcher loads `focus_view.js` and `pane_macos.js`, installs `installFocusView` with
+  `createFocusViewNativeMac()` (optional, needs the typed binding). The build ships the pages, `pane_macos.js`,
+  `focus_backgrounds/` and `helix_model_icons/icons.json`.
+- Guards (written first, seen failing): `tests/test_workbench_macos.py` (the stand-in, the shared `WorkbenchView` on it,
+  `MacLayouts`' routes, the build), `tests/test_mac_workbench_launcher.py` (the composition and its install under
+  stand-ins, `toneCursorBlock`, the bridge), `tests/pane_layouts_probe.m` with `LayoutPanesRun` in
+  `test_pane_host_macos.py` (three page kinds open together at zPosition 1000, `shown`, the keyboard, the colour, the
+  menu made once, its check, its choice, the menu put back in a rebuilt bar: this last one first crashed the probe
+  with "Item to be inserted into menu already is in another menu", which would have been HX Edit). Older Mac tests
+  that pinned the script list and `installToneMac`'s last lines follow them. Suite 1,632 passed, 53 skipped, 1 failed
+  (the known `test_workbench_floor_send`, no Tk).
+
+**Floor test, slice 3-5, 2026-12-09** (Helix Floor on the owner's **third-party NAM Lite build from 3.80.0**, not stock
+3.80; macOS 27.0.1; HX Edit 3.82 arm64; this slice's build with the temporary `editorAt` field (not used: every check
+was made through the Workbench itself, no second Frida client), launched with `launch-traced.sh` (`s35-1.log`,
+abandoned; `s35-2.log`); computer use in the background (the WKWebView took background clicks and drags); the owner
+agreed; every edit undone; nothing saved).
+
+| Test | Steps | Result |
+|---|---|---|
+| Start-up (1) | Launch traced (01B; HX Edit selected the NAM block itself) | **Abandoned**: hold released after 817 ms, no `focus-view` / `pane-host` `unavailable`, but no Unbound menu in the bar. Quit (no prompt). Fixed (below), rebuilt |
+| Start-up (2) | Relaunch traced | **Pass**: hold released, slot check complete (12); Unbound menu: Workbench, Focus Mode, Classic |
+| The Workbench | Unbound → Workbench | **Pass**: a black pane at once from the window's top to the edit panel's bottom, HX Edit's status strip below; ~1 s later the page (`ready`): Setlist 3 001 Manual Preset, Snapshot 1, 120 bpm; Path 1 / DSP 1: Deluxe Comp, Minotaur, Teemah!, Volume, the NAM block (shown as "IR slot 3", NAM A2 Lite, selected), Vintage Digital, Dynamic Plate; Path 2 empty; the NAM block's Input, Bass, Mid, Treble, Presence, Ch Vol 5.0, Polarity Normal, as HX Edit's panel; 19 blocks read in 91 ms; trace `undo-ring` size **33** |
+| Knob edit | Drag the Input knob up | **Pass**: Input 5.0 → 6.3; `write` Drive begin / move / end; undo index 0 → 1; the unsaved dot; menu "Undo Set Parameter" |
+| Undo (Workbench) | The Workbench's Undo | **Pass**: Input 5.0, no dot; index 1 → 0 (`undo-shown` 79 ms); "Nothing to Undo" / "Redo Set Parameter" |
+| Snapshot grid | Snapshot values tab | **Pass**: Snapshot 1–8, the block on in each, every control "5.0 in every snapshot" with "Let snapshots change it" |
+| Chain edit | Path 2 (DSP 1) first "+", Kinky Boost | **Pass**: picker "Path 2 · lane A · place 1", "Room on DSP 2"; Kinky Boost on Path 2; `chain-add` dsp 1 place 0; index 0 → 1; menu "Undo Add Item" |
+| Undo (Workbench) | The Workbench's Undo | **Pass**: Path 2 empty; index 1 → 0; "Nothing to Undo" / "Redo Add Item" |
+| Classic | Unbound → Classic | **Pass**: HX Edit's own screen as before (01B, NAM block selected, path 2 empty, Redo lit); `focus-view` `off` |
+| End | Quit HX Edit | Closed, no prompt; no traceback, access violation, crash or `toneError` in the log |
+
+- **Memory read:** the undo ring's size at editor +0x3f8 is 33 (the 3-4 disassembly's value).
+- **Experiment:** the shared drivers run unchanged on the Mac stand-in; the view ids `sfvc` / `edvw` / `main` are
+  found; the pane's place in points is right (the scope's *hypothesis*, now seen: from the window's top to the edit
+  panel's bottom, HX Edit's status strip below); the pane is above HX Edit's layers.
+- **Experiment:** a knob drag is one undo step and a chain add one step, with HX Edit's own names; the Workbench's
+  Undo undoes each, as HX Edit's Edit menu shows.
+- **Experiment (fixed in this slice):** the Unbound menu asked for during the start-up hold never showed (HX Edit had
+  no menu bar yet); the menu now puts itself back. The page asks for Art packs' state by itself when it loads, which
+  came up as "Not on this Mac yet" (`not-on-mac` `floor`); it is now left quietly.
+- **Seen, not judged:** the NAM block is named "IR slot 3" / "Not in the NAM library" (the capture in slot 3 is not one
+  of this Mac's library entries); the Workbench numbers 01B "001" (as Windows' Workbench, *hypothesis*); just after
+  the add, the new block's Snapshot values said "Reading what HX Edit keeps for this block…" for the moment it was shown.
+- Left on the Floor: as before (the 5f-2 capture in slot 10; 11 and 128 empty). 01A and 01B unchanged (every edit
+  undone; nothing saved). No preview was made.
+
 ### 4. Audio, training and the Floor tools (3–5 days, 1–2 sessions)
 - Level presets: `sounddevice` on CoreAudio with the Helix's USB channels; MIDI Program Change on CoreMIDI.
 - Lighter versions: the training tools on Apple Silicon (PyTorch, CPU or MPS), Hear on the Mac's output.

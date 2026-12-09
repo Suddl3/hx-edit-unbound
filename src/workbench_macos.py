@@ -1,0 +1,374 @@
+"""The Workbench and Focus Mode on the Mac (slice 3-5, docs/MAC-PLAN.md).
+
+The shared drivers (focus_view.FocusView, workbench.WorkbenchView) run as they are on Windows. Where Windows starts
+FocusView.exe (focus_view.cs, a WebView2 window over HX Edit's), the Mac's pane is a WKWebView inside HX Edit's own
+process (pane_host_macos.m), reached through the script (pane_macos.js): MacPaneProcess stands in for the process,
+handed to the drivers as their process_factory. MacLayouts is the Mac launcher's share of what the Windows launcher
+does for the panes: which one is shown, what the pages ask of HX Edit, the layout kept. Mac-only."""
+
+import json
+from pathlib import Path
+from queue import Queue
+import re
+from threading import Lock, Timer
+
+import focus_view
+import workbench
+
+# (the drivers' exe: given, so focus_view.prepare_focus never builds FocusView.exe; never run)
+PANE_EXE = Path('mac-pane')
+# The pages the panes show, by the kind of pane pane_host_macos.m gives each (one of each at a time).
+PAGES = {'workbench.html': 'workbench', 'focus_view.html': 'focus'}
+PAGE_ADDRESS = re.compile(r'^https://app\.focus\.example/(workbench\.html|focus_view\.html)$')
+# WebView2's virtual hosts (focus_view.HOSTS) are https; the Mac pane serves the same names on its own scheme.
+HTTPS_HOST = re.compile(r'https://([a-z]+)\.focus\.example/')
+NOT_HERE = 'Not on this Mac yet.'
+
+
+def mac_address(text):
+    """The text with every https://<name>.focus.example/ as the Mac pane serves it: hxpane://<name>.focus.example/."""
+    return HTTPS_HOST.sub(r'hxpane://\1.focus.example/', text)
+
+
+class MacPaneProcess:
+    """One pane as FocusView sees its process: lines in ("P <json>" for the page, "C <json>" for the pane), JSON lines
+    out ({type: ready | shown | action | error}), poll / wait / kill. Each line in is a command to pane_host_macos.m
+    under this pane's session; the pane's events for that session come back as lines out."""
+
+    def __init__(self, panes, kind, session):
+        self.panes, self.kind, self.session = panes, kind, session
+        self.stdin = self.stdout = self
+        self._lines = Queue()
+        self._lock = Lock()
+        self.closed = False
+
+    def _command(self, kind, **fields):
+        self.panes.post({'pane': self.kind, 'type': kind, 'session': self.session, **fields})
+
+    # -- in (FocusView._write) ------------------------------------------------------------------------------------
+    def write(self, line):
+        if self.closed:
+            raise OSError('The pane has closed.')
+        line = line.rstrip('\n')
+        if len(line) < 3 or line[1] != ' ':
+            return
+        kind, body = line[0], line[2:]
+        if kind == 'P':
+            try:
+                message = json.loads(mac_address(body))
+            except ValueError:
+                return
+            self._command('post', message=message)
+        elif kind == 'C':
+            try:
+                value = json.loads(body)
+            except ValueError:
+                return
+            if not isinstance(value, dict):
+                return
+            if value.get('close') is True:
+                self.close()
+                return
+            place = {}
+            if all(isinstance(value.get(key), (int, float)) and not isinstance(value.get(key), bool) for key in 'xywh'):
+                place = {key: int(value[key]) for key in 'xywh'}
+            # ("raise" has no Mac meaning: the pane is above HX Edit's layers by zPosition, always)
+            self._command('bounds', visible=value.get('visible') is True, **place)
+
+    def flush(self):
+        pass
+
+    # -- out (FocusView._read) -------------------------------------------------------------------------------------
+    def __iter__(self):
+        return iter(self._lines.get, None)
+
+    def event(self, event):
+        """An event of this pane's session from pane_host_macos.m."""
+        kind = event.get('type')
+        if kind in ('ready', 'shown'):
+            line = {'type': kind}
+        elif kind == 'action' and isinstance(event.get('name'), str):
+            line = {'type': 'action', 'name': event['name'], 'value': event.get('value')}
+        elif kind == 'error':
+            line = {'type': 'error', 'text': str(event.get('value') or 'The pane failed.')}
+        else:
+            return
+        self._lines.put(json.dumps(line) + '\n')
+        if kind == 'error':                  # (as focus_view.cs: an error, then the pane is gone)
+            self.close()
+
+    # -- the process -----------------------------------------------------------------------------------------------
+    def close(self):
+        with self._lock:
+            if self.closed:
+                return
+            self.closed = True
+        self._command('close')
+        self.panes.forget(self.session)
+        self._lines.put(None)
+
+    def poll(self):
+        return 0 if self.closed else None
+
+    def wait(self, timeout=None):
+        self.close()
+        return 0
+
+    def kill(self):
+        self.close()
+
+
+class MacPanes:
+    """The process_factory for the drivers, and the router of the panes' events to their stand-ins.
+    post(command): one command for pane_host_macos.m (the launcher posts it to the script as 'paneCommand')."""
+
+    def __init__(self, post):
+        self.post = post
+        self._open = {}
+        self._next = 0
+        self._lock = Lock()
+
+    def factory(self, command, **_options):
+        """FocusView's process_factory: the command is focus_view.pane_command's (exe, parent, profile, page,
+        host=folder...); only the page and the folders matter here."""
+        command = [str(part) for part in command]
+        found = PAGE_ADDRESS.match(command[3]) if len(command) > 3 else None
+        if not found:
+            raise OSError('Not a page of the Mac panes.')
+        hosts = {}
+        for part in command[4:]:
+            name, _, folder = part.partition('=')
+            if name and folder:
+                hosts[name] = folder
+        with self._lock:
+            self._next += 1
+            process = MacPaneProcess(self, PAGES[found.group(1)], self._next)
+            self._open[process.session] = process
+        self.post({'pane': process.kind, 'type': 'open', 'session': process.session,
+                   'page': mac_address(command[3]), 'hosts': hosts, 'bounds': {'visible': False}})
+        return process
+
+    def receive(self, event):
+        """An event from pane_host_macos.m ({session, type, ...}). True when one of the open panes had it."""
+        if not isinstance(event, dict):
+            return False
+        with self._lock:
+            process = self._open.get(event.get('session'))
+        if process is None:
+            return False
+        process.event(event)
+        return True
+
+    def forget(self, session):
+        with self._lock:
+            self._open.pop(session, None)
+
+
+# What the pages ask of HX Edit, each checked by the driver's own check before it is posted (the Windows launcher's
+# pane_request).
+CHECKS = {'set': 'checked_set', 'snapshot': 'checked_snapshot', 'preset': 'checked_preset', 'model': 'checked_model',
+          'capture': 'checked_capture', 'add': 'checked_add', 'remove': 'checked_remove', 'move': 'checked_move',
+          'moveSplit': 'checked_split', 'route': 'checked_route', 'assign': 'checked_assign',
+          'endpoint': 'checked_endpoint', 'snapValue': 'checked_snap_value', 'splitType': 'checked_split_type',
+          'ir': 'checked_ir', 'rename': 'checked_rename'}
+# Asked on the page, not on the Mac yet (each says so): Save (HX Edit's own), the file dialogs and exports, a preset
+# load by Program Change, the tools, the Floor look's files, the Floor slots' Clear and pins, setlists, the library.
+NOT_ON_MAC = {'save', 'choose', 'export', 'load', 'tool', 'look', 'lookSave', 'clear', 'pin', 'setlist',
+              'library', 'levels', 'tray', 'menuBar'}
+# The page's own bookkeeping of what the Mac does not have: left quietly. ("floor": the page asks for Art packs' state
+# by itself when it loads; Floor run 3-5 showed it as a notice nobody asked for)
+QUIET = {'unsavedNote', 'prefs', 'toolClose', 'toolPlace', 'toolDock', 'toolFront', 'chosen', 'floor'}
+
+
+class MacLayouts:
+    """Which pane is shown (the Unbound menu, the pages' own menu) and what the pages ask, for the Mac.
+    post(kind, payload): a message to the script."""
+
+    def __init__(self, post, workbench_view, focus=None, *, trace, load_settings, save_setting, timer=Timer):
+        self.post, self.workbench, self.focus = post, workbench_view, focus
+        self.trace, self.load_settings, self.save_setting, self.timer = trace, load_settings, save_setting, timer
+        self.workbench_on = self.focus_on = False
+        self.panes = None
+        self._ring = None
+
+    # -- what is shown ---------------------------------------------------------------------------------------------
+    def options(self):
+        """The page's Unbound menu state: what this Mac build has (no Level tool, no menu row of HX Edit's)."""
+        settings = self.load_settings()
+        return {'level': False, 'menuRow': False, 'menuBar': True, 'layout': workbench.layout_of(settings),
+                'firmwareNotice': None, 'realNames': False, 'scenePin': workbench.scene_pin_of(settings)}
+
+    def _checked(self):
+        self.post('unboundMenu', {'checked': 'focus' if self.focus_on else 'workbench' if self.workbench_on else 'classic'})
+
+    def _workbench_show(self):
+        shown = self.workbench_on and not self.focus_on
+        if shown:                                # (the looks may have been changed in Focus Mode meanwhile)
+            self.workbench.show_look(self.load_settings())
+        self.workbench.set_on(shown)
+        self.post('focusMode', {'pane': 'workbench', 'on': shown})
+
+    def _workbench_mode(self, on):
+        self.workbench_on = on
+        self._workbench_show()
+        self._checked()
+
+    def _focus_mode(self, on):
+        on = on and self.focus is not None
+        self.focus_on = on
+        if not on:
+            self._workbench_show()               # (S3: the Workbench is back before Focus Mode goes)
+        if self.focus is not None:
+            if on:
+                self.focus.show_look(self.load_settings())
+            self.focus.set_on(on)
+        self.post('focusMode', {'on': on})
+        if on and not self.focus.page_ready:
+            done = [False]
+
+            def ready_then():                    # (once: the page's ready, or 4 s, whichever comes first)
+                if self.focus_on and not done[0]:
+                    done[0] = True
+                    self._workbench_show()
+            self.focus.on_ready = ready_then
+            later = self.timer(4.0, ready_then)
+            later.daemon = True
+            later.start()
+        elif on:
+            self._workbench_show()               # (out of Focus Mode's way)
+        self._checked()
+
+    def menu(self, name):
+        """A choice in the Unbound menu: "workbench", "focus" or "classic"."""
+        if name == 'workbench':
+            if self.focus_on:
+                self._focus_mode(False)
+            self._workbench_mode(True)
+        elif name == 'focus':
+            self._focus_mode(True)
+        elif name == 'classic':
+            if self.focus_on:
+                self._focus_mode(False)
+            self._workbench_mode(False)
+
+    # -- what the pages ask --------------------------------------------------------------------------------------
+    def _not_here(self, view, shown, name):
+        if shown:
+            view.notice(NOT_HERE)
+        self.trace({'type': 'workbench', 'event': 'not-on-mac', 'name': str(name)[:32]})
+
+    def _request(self, view, shown, name, value):
+        if name == 'select':
+            if shown and isinstance(value, dict) and value.get('dsp') in (0, 1) and isinstance(value.get('id'), str):
+                self.post('focusCommand', {'action': 'select', 'dsp': value['dsp'], 'id': value['id'][:16]})
+        elif name in CHECKS:
+            command = getattr(view, CHECKS[name])(value) if shown else None
+            if command:
+                self.post('focusCommand', command)
+        elif name in ('undo', 'redo'):
+            if shown:
+                self.post('focusCommand', {'action': name})
+        elif name == 'load':
+            self._not_here(view, shown, name)
+        else:
+            return False
+        return True
+
+    def workbench_action(self, name, value):
+        shown = self.workbench_on and not self.focus_on
+        if name == 'menu':
+            choice = workbench.WorkbenchView.checked_menu(value)
+            if choice == 'classic':
+                self._workbench_mode(False)
+            elif choice == 'focus':
+                self._focus_mode(True)
+            elif choice:
+                self._not_here(self.workbench, shown, choice)
+        elif name == 'failed':
+            self.trace({'type': 'workbench', 'event': 'failed', 'error': str(value)[:200]})
+            self._workbench_mode(False)
+        elif name == 'costs':
+            # (from the driver's own record, not from the request: the page's own requests come this way too)
+            self.post('focusCommand', {'action': 'costs', 'costs': dict(self.workbench.costs.costs)})
+        elif name == 'layout':
+            choice = workbench.checked_layout(value)
+            if choice:
+                self.save_setting(workbench.LAYOUT, choice)
+                self.workbench.show_options(self.options())
+        elif name == 'scenePin':
+            choice = workbench.checked_scene_pin(value)
+            if choice is not None:
+                self.save_setting(workbench.SCENE_PIN, choice)
+                self.workbench.show_options(self.options())
+        elif name == 'notice':
+            self.workbench.notice(value if isinstance(value, str) else '')
+        elif name in QUIET:
+            pass
+        elif self._request(self.workbench, shown, name, value):
+            pass
+        elif name in NOT_ON_MAC:
+            self._not_here(self.workbench, shown, name)
+
+    def focus_action(self, name, value):
+        if name == 'exit':
+            self._focus_mode(False)
+        elif name == 'failed':
+            self.trace({'type': 'focusView', 'event': 'failed', 'error': str(value)[:200]})
+            self._focus_mode(False)
+        elif self._request(self.focus, self.focus_on, name, value):
+            pass
+        elif name in NOT_ON_MAC:
+            self._not_here(self.focus, self.focus_on, name)
+
+    # -- the script's messages -----------------------------------------------------------------------------------
+    def receive(self, payload):
+        """A message from the script. True when it was the panes'."""
+        kind = payload.get('type')
+        if kind == 'paneEvent':
+            if self.panes is not None:
+                self.panes.receive(payload.get('event'))
+            return True
+        if kind == 'unboundMenu':
+            self.menu(payload.get('name'))
+            return True
+        if kind == 'focusState':
+            state = payload.get('state') if isinstance(payload.get('state'), dict) else {}
+            size = state.get('undoSize')
+            if isinstance(size, int) and not isinstance(size, bool) and size != self._ring:
+                # (HX Edit's undo ring as focus_view.js reads it, editor +0x3f8: 33 by the disassembly, MAC_FOCUS_EVIDENCE)
+                self._ring = size
+                self.trace({'type': 'workbench', 'event': 'undo-ring', 'size': size, 'at': state.get('undoAt')})
+        handled = False
+        for view in (self.workbench, self.focus):
+            if view is not None and view.receive(payload):
+                handled = True
+        return handled
+
+    def close(self):
+        for view in (self.workbench, self.focus):
+            if view is not None:
+                view.close()
+
+
+def mac_layouts(resources, post, trace, *, load_settings=None, save_setting=None):
+    """The Workbench and Focus Mode for the Mac copy of HX Edit (its Resources), their panes through the script.
+    post(kind, payload): a message to the script."""
+    if load_settings is None or save_setting is None:
+        import nam_catalog
+        load_settings = load_settings or nam_catalog.load_settings
+        save_setting = save_setting or nam_catalog.save_setting
+    panes = MacPanes(lambda command: post('paneCommand', command))
+    settings = load_settings()
+    focus = focus_view.FocusView(resources, settings=settings, trace=trace, process_factory=panes.factory, exe=PANE_EXE)
+    bench = workbench.WorkbenchView(resources, settings=settings, trace=trace, process_factory=panes.factory, exe=PANE_EXE)
+    layouts = MacLayouts(post, bench, focus, trace=trace, load_settings=load_settings, save_setting=save_setting)
+    layouts.panes = panes
+    focus.on_action = layouts.focus_action
+    bench.on_action = layouts.workbench_action
+    bench.show_options(layouts.options())
+    return layouts
+
+
+def frida_options(layouts):
+    """What focus_view.js reads for each model, as the Windows launcher gives it (FocusView.frida_options)."""
+    return layouts.focus.frida_options()

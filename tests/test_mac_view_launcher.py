@@ -73,14 +73,15 @@ class TheComposition(unittest.TestCase):
     def test_the_view_and_the_gate_replace_nam_macos(self):
         launcher, script = self.compose()
         self.assertEqual(launcher.VIEW_SCRIPTS, ('native_mac.js', 'target_binding.js', 'target_binding_macos.js',
-                                                 'nam_view.js', 'nam_import.js', 'tone_macos.js'))
+                                                 'nam_view.js', 'nam_import.js', 'tone_macos.js', 'focus_view.js',
+                                                 'pane_macos.js'))
         self.assertFalse((SRC / 'nam_macos.js').exists())
         self.assertNotIn('installNamMac', script)
         # (the .pyw's order: adapter, view, gate, the gate's api, TONE3000, then the view and the tone side)
         order = ['function createNamViewNativeMac(', 'function installNamView(', 'function installNamImport(',
                  'function installToneMac(', 'installNamImport(createNamImportApiMac());',
                  'namView = installNamView({"3": "Clean"}, 300, {"HD2_X": ["irslot"]}, {}, createNamViewNativeMac());',
-                 'targetBinding = installTargetBindingMac(', 'installToneMac(toneNamFromView(namView), {}, targetBinding);',
+                 'targetBinding = installTargetBindingMac(', 'toneView = installToneMac(toneNamFromView(namView), {}, targetBinding);',
                  'releaseStartupHold();', "send({type: 'ready'});"]
         places = [script.index(piece) for piece in order]
         self.assertEqual(places, sorted(places))
@@ -93,7 +94,7 @@ class TheComposition(unittest.TestCase):
         launcher = mac_launcher()
         scripts = [(SRC / name).read_text(encoding='utf-8') for name in launcher.VIEW_SCRIPTS]
         script = launcher.compose_script(scripts, {}, 0, {}, {}, tone_options={'ownPreviews': ['Tone a1b2c3']})
-        self.assertIn('installToneMac(toneNamFromView(namView), {"ownPreviews": ["Tone a1b2c3"]}, targetBinding);', script)
+        self.assertIn('toneView = installToneMac(toneNamFromView(namView), {"ownPreviews": ["Tone a1b2c3"]}, targetBinding);', script)
         text = (SRC / 'start-hx-edit-nam-macos.py').read_text(encoding='utf-8')
         self.assertIn('tone_options = floor.tone_options()', text)
         self.assertIn('tone_options=tone_options', text)
@@ -180,7 +181,7 @@ class TheViewsMessages(unittest.TestCase):
         # messages may come at once), its watch started once the hooks are in, closed at the end
         self.assertIn('options = floor.view_options()', run)
         self.assertIn('floor.slot_check_config())', run)
-        self.assertIn('options, slot_check, tone_options=tone_options))', run)
+        self.assertIn('options, slot_check, tone_options=tone_options,', run)
         self.assertLess(run.index('floor.attach(script, detached)'), run.index('script.load()'))
         self.assertLess(run.index('script.load()'), run.index('floor.start()'))
         self.assertLess(run.index("if not ready.wait(5) or errors:"), run.index('floor.start()'))

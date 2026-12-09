@@ -30,8 +30,10 @@ APP_SUPPORT = user_data.folder()          # ~/Library/Application Support/HX Edi
 # build's adapter for both (docs/MAC-PLAN.md, slice 5e). tone_macos.js reaches the view through toneNamFromView.
 # (target_binding.js for its pure restore check only; its installTargetBinding is Windows' and never runs here: the
 # Mac's binding is target_binding_macos.js. Slice 3-1)
+# The Workbench script (focus_view.js, shared) with the Mac adapter (native_mac.js createFocusViewNativeMac) and the
+# bridge to the layouts' panes (pane_macos.js), slice 3-5.
 VIEW_SCRIPTS = ('native_mac.js', 'target_binding.js', 'target_binding_macos.js', 'nam_view.js', 'nam_import.js',
-                'tone_macos.js')
+                'tone_macos.js', 'focus_view.js', 'pane_macos.js')
 IMPORT_INSTALL = 'installNamImport(createNamImportApiMac());'
 # The slot check (the .pyw's navigation scripts): read before the view, connected after it with the Mac observer api and
 # waker (slice 5e-2). Its host (floor_host_macos.py, slice 6-1) answers hostDeviceChange from IOKit's connection watch,
@@ -59,13 +61,15 @@ RELEASE_HOLD = (
     "}\n")
 
 
-def compose_script(scripts, profiles, sidebar, ir_parameters, options, slot_check=None, tone_options=None):
+def compose_script(scripts, profiles, sidebar, ir_parameters, options, slot_check=None, tone_options=None,
+                   focus_options=None):
     """The script injected into HX Edit, in the .pyw's order: adapter, the typed binding, view, import gate and its api,
     TONE3000.
 
     slot_check: None, or (the SLOT_CHECK_SCRIPTS' texts, the observer's config) to connect the slot check.
-    tone_options: what installToneMac reads (slice 2-2: ownPreviews, from Floor memory)."""
-    symbols, shared_binding, binding, view, imports, tone = scripts
+    tone_options: what installToneMac reads (slice 2-2: ownPreviews, from Floor memory).
+    focus_options: what installFocusView reads (focus_view.FocusView.frida_options), or None to leave it out."""
+    symbols, shared_binding, binding, view, imports, tone, focus, panes = scripts
     before, after = '', ''
     if slot_check is not None:
         texts, config = slot_check
@@ -76,17 +80,27 @@ def compose_script(scripts, profiles, sidebar, ir_parameters, options, slot_chec
     # one has thrown (the launcher then reports the error and closes HX Edit). The script's files only declare.
     return ("new NativeFunction(Module.getGlobalExportByName('unsetenv'), 'int', ['pointer'])"
             "(Memory.allocUtf8String('DYLD_INSERT_LIBRARIES'));\n"
-            f"{RELEASE_HOLD}{before}{symbols}\n{shared_binding}\n{binding}\n{view}\n{imports}\n{tone}\n"
-            "let namView, targetBinding = null;\n"
+            f"{RELEASE_HOLD}{before}{symbols}\n{shared_binding}\n{binding}\n{view}\n{imports}\n{tone}\n{focus}\n{panes}\n"
+            "let namView, targetBinding = null, toneView = null;\n"
             "try {\n"
             f"{IMPORT_INSTALL}\n"
             f"namView = installNamView({json.dumps(profiles)}, {int(sidebar)}, {json.dumps(ir_parameters)}, "
             f"{json.dumps(options)}, createNamViewNativeMac());\n"
+            # The layouts' panes and the Unbound menu (slice 3-5): optional, a throw leaves HX Edit as it was.
+            "try { installPaneHostMac(); } catch (error) { "
+            "send({type: 'toneTrace', reason: 'pane-host', stage: 'unavailable', error: String(error.message)}); }\n"
             # The typed binding is optional, as on Windows: a throw leaves it out and the rest runs (slice 3-1).
             "try { targetBinding = installTargetBindingMac("
             f"{json.dumps({'supportedEngines': list(NAM_ENGINES)})}); }} catch (error) {{ "
             "send({type: 'toneTrace', reason: 'target-binding', stage: 'unavailable', error: String(error.message)}); }\n"
-            f"installToneMac(toneNamFromView(namView), {json.dumps(tone_options or {})}, targetBinding);\n"
+            f"toneView = installToneMac(toneNamFromView(namView), {json.dumps(tone_options or {})}, targetBinding);\n"
+            # The Workbench script (slice 3-5), as the .pyw installs it: optional, and only with the typed binding.
+            + (f"if (targetBinding) try {{ installFocusView({json.dumps(focus_options)}, "
+               "{targetBinding, namView: focusNamViewMac(namView), toneView, setlists: null}, createFocusViewNativeMac()); }"
+               " catch (error) { send({type: 'toneTrace', reason: 'focus-view', stage: 'unavailable', "
+               "error: String(error.message)}); }\n"
+               "else send({type: 'toneTrace', reason: 'focus-view', stage: 'unavailable', error: 'no typed binding'});\n"
+               if focus_options is not None else '') +
             f"{after}"
             "} finally {\n"
             "releaseStartupHold();\n"
@@ -224,7 +238,7 @@ def run_editor(editor, workspace, profiles, scan_failed):
     process = subprocess.Popen([str(editor)], cwd=editor.parent,
                                env={**os.environ, 'DYLD_INSERT_LIBRARIES': f'{gadget}:{browser}',
                                     'HX_UNBOUND_HOLD_MS': str(HOLD_MS)})
-    device = floor = None
+    device = floor = layouts = None
     try:
         device = manager.add_remote_device(endpoint, token=token)
         deadline = monotonic() + 10
@@ -253,6 +267,20 @@ def run_editor(editor, workspace, profiles, scan_failed):
             if echo:
                 print(f"{datetime.now():%H:%M:%S.%f}"[:-3], json.dumps(line), file=sys.stderr, flush=True)
         floor = floor_host(workspace, record)
+        # The Workbench and Focus Mode (slice 3-5): the shared drivers on this copy's Resources, their panes in HX
+        # Edit's window through the script. Without them HX Edit runs as before and the trace says why.
+        posting = {}
+
+        def post(kind, payload):
+            if posting.get('script') is not None and not detached.is_set() and process.poll() is None:
+                posting['script'].post({'type': kind, 'payload': payload})
+        layouts = focus_options = None
+        try:
+            import workbench_macos
+            layouts = workbench_macos.mac_layouts(resources, post, record)
+            focus_options = workbench_macos.frida_options(layouts)
+        except Exception as error:
+            record({'type': 'focusView', 'event': 'unavailable', 'error': str(error)[:300]})
         options, slot_check, tone_options = {}, None, {}
         if floor is not None:
             options = floor.view_options()
@@ -260,7 +288,9 @@ def run_editor(editor, workspace, profiles, scan_failed):
             slot_check = ([(ROOT / name).read_text(encoding='utf-8') for name in SLOT_CHECK_SCRIPTS],
                           floor.slot_check_config())
         script = session.create_script(compose_script(scripts, profiles, sidebar_width(), ir_parameters(resources),
-                                                      options, slot_check, tone_options=tone_options))
+                                                      options, slot_check, tone_options=tone_options,
+                                                      focus_options=focus_options))
+        posting['script'] = script
         if floor is not None:
             floor.attach(script, detached)
         key = os.environ.get('T3K_PUBLISHABLE_KEY', '').strip()
@@ -291,6 +321,8 @@ def run_editor(editor, workspace, profiles, scan_failed):
             payload = event.get('payload', {})
             kind = payload.get('type')
             if floor is not None and floor.receive(payload) and kind not in TRACED:
+                return
+            if layouts is not None and layouts.receive(payload):
                 return
             if view_message(payload, record):
                 return
@@ -343,6 +375,8 @@ def run_editor(editor, workspace, profiles, scan_failed):
                 process.wait()
         if floor is not None:
             floor.close()
+        if layouts is not None:
+            layouts.close()
         if device is not None:
             manager.remove_remote_device(endpoint)
 

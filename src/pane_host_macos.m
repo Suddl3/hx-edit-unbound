@@ -2,10 +2,13 @@
 // (DYLD_INSERT_LIBRARIES). The Windows build runs each pane as its own WebView2 process placed over HX Edit's window
 // (focus_view.cs, tone_browser.cs); here one library hosts every kind:
 //   tone  TONE3000's catalog and the import card (what tone_browser_macos.m was);
-//   page  one local page (the library page, the Workbench) served from local folders, with the same contract as
-//         focus_view.cs: only that page, no other address, new window, download or external program; messages from
-//         the page are JSON {name, value} up to 4096 bytes; messages to it wait until it has loaded.
+//   page  one local page (the library page) served from local folders, with the same contract as focus_view.cs:
+//         only that page, no other address, new window, download or external program; messages from the page are
+//         JSON {name, value} up to 4096 bytes; messages to it wait until it has loaded.
+//   workbench, focus  the layouts' pages (slice 3-5: the Workbench with Classic+ and Rig on stage, Focus Mode), page
+//         panes as focus_view.cs's window: dark, told when shown, the keyboard given back when hidden.
 // One pane of each kind at a time: opening a kind again closes its last pane, never another kind's.
+// The Unbound menu (hx_unbound_menu) in HX Edit's menu bar is the way to the layouts.
 // Commands and events are JSON. Every call runs on the main thread (hx_nam_dispatch).
 #import <Cocoa/Cocoa.h>
 #import <WebKit/WebKit.h>
@@ -388,6 +391,9 @@ static NSString *ContentType(NSString *extension) {
 @property NSDictionary<NSString *, NSString *> *folders;
 @property NSMutableArray<NSString *> *waiting;
 @property BOOL loaded;
+@property BOOL layoutPane;       // (the Workbench, Focus Mode: told when shown, as focus_view.cs)
+@property BOOL shown;
+@property BOOL toldShown;
 @end
 
 @implementation HXPagePane
@@ -419,6 +425,13 @@ static NSString *ContentType(NSString *extension) {
     self.web = [[WKWebView alloc] initWithFrame:NSZeroRect configuration:configuration];
     self.web.navigationDelegate = self;
     self.web.allowsMagnification = NO;
+    self.layoutPane = [self.kind isEqual:@"workbench"] || [self.kind isEqual:@"focus"];
+    if (self.layoutPane) {
+        // (focus_view.cs: a black pane and page background, so nothing of HX Edit shows while the page draws)
+        self.view.wantsLayer = YES;
+        self.view.layer.backgroundColor = NSColor.blackColor.CGColor;
+        [self.web setValue:@NO forKey:@"drawsBackground"];
+    }
     [self.view addSubview:self.web];
     [self.web loadRequest:[NSURLRequest requestWithURL:page]];
     return YES;
@@ -431,6 +444,27 @@ static NSString *ContentType(NSString *extension) {
 
 - (void)arrange:(NSSize)size {
     self.web.frame = NSMakeRect(0, 0, size.width, size.height);
+}
+
+// A layout pane as focus_view.cs Arrange: each change of shown is posted to the page ({"type":"shown","shown":…}), the
+// first showing is told to the hooks ({"type":"shown"}), and a pane that hides gives the keyboard back to HX Edit.
+- (void)layout {
+    [super layout];
+    if (!self.layoutPane) return;
+    BOOL shown = !self.view.hidden;
+    if (shown == self.shown) return;
+    self.shown = shown;
+    if (!shown) {
+        NSWindow *window = self.view.window;
+        NSResponder *responder = window.firstResponder;
+        if ([responder isKindOfClass:NSView.class] && [(NSView *)responder isDescendantOf:self.view])
+            [window makeFirstResponder:self.host];
+    }
+    [self receive:@{@"type": @"post", @"message": @{@"type": @"shown", @"shown": @(shown)}}];
+    if (shown && !self.toldShown) {
+        self.toldShown = YES;
+        [self emitEvent:@{@"type": @"shown"}];
+    }
 }
 
 - (void)deliver:(NSString *)json {
@@ -526,7 +560,7 @@ static NSMutableDictionary<NSString *, HXPane *> *panes;
 
 static HXPane *NewPane(NSString *kind) {
     if ([kind isEqual:@"tone"]) return [[HXTonePane alloc] init];
-    if ([kind isEqual:@"page"]) return [[HXPagePane alloc] init];
+    if ([kind isEqual:@"page"] || [kind isEqual:@"workbench"] || [kind isEqual:@"focus"]) return [[HXPagePane alloc] init];
     return nil;
 }
 
@@ -573,3 +607,76 @@ void hx_pane(const char *json, PaneMessage message) { PaneCommand(json, message,
 
 // TONE3000's commands as tone_macos.js sends them (no "pane": a tone pane).
 void hx_tone_browser(const char *json, PaneMessage message) { PaneCommand(json, message, @"tone"); }
+
+// ---------------------------------------------------------------------------------------------------------------
+// The Unbound menu (slice 3-5): the way to the layouts on the Mac, where Windows has its menu row and banner. A menu of
+// its own in HX Edit's menu bar, before Help: {"items": [[name, title], ...]} makes it (once; again if HX Edit has
+// rebuilt its menu bar), {"checked": name} puts the check on that one. A choice is {"type": "menu", "name": name} to
+// the hooks. HX Edit's own menus are never touched.
+
+@interface HXUnboundMenu : NSObject
+@property (assign) PaneMessage message;
+@property NSMenu *menu;
+@property NSMenuItem *top;
+@property NSTimer *keeper;
+@end
+
+@implementation HXUnboundMenu
+
+- (void)choose:(NSMenuItem *)item {
+    NSString *json = JSONText(@{@"type": @"menu", @"name": item.representedObject ?: @""});
+    if (json && self.message) self.message(json.UTF8String);
+}
+
+- (void)place {
+    NSMenu *bar = NSApp.mainMenu;
+    if (!bar || !self.top || [bar indexOfItem:self.top] >= 0) return;
+    [self.top.menu removeItem:self.top];       // (still in a bar HX Edit has replaced: an item has one menu)
+    NSInteger at = bar.numberOfItems;
+    for (NSInteger index = 0; index < bar.numberOfItems; index++) {
+        NSMenuItem *item = [bar itemAtIndex:index];
+        if ((NSApp.helpMenu && item.submenu == NSApp.helpMenu) || [item.title isEqual:@"Help"]) { at = index; break; }
+    }
+    [bar insertItem:self.top atIndex:at];
+}
+
+- (void)make:(NSArray *)items {
+    if (self.menu) return;
+    NSMenu *menu = [[NSMenu alloc] initWithTitle:@"Unbound"];
+    for (NSArray *pair in items) {
+        if (![pair isKindOfClass:NSArray.class] || pair.count != 2 || ![pair[0] isKindOfClass:NSString.class] ||
+            ![pair[1] isKindOfClass:NSString.class]) continue;
+        NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:pair[1] action:@selector(choose:) keyEquivalent:@""];
+        item.target = self;
+        item.representedObject = pair[0];
+        [menu addItem:item];
+    }
+    self.menu = menu;
+    self.top = [[NSMenuItem alloc] initWithTitle:@"Unbound" action:nil keyEquivalent:@""];
+    self.top.submenu = menu;
+    // The hooks make it during the start-up hold, before HX Edit has a menu bar (Floor run 3-5, s35-1: no menu), and
+    // HX Edit may build its bar again: looked at every second, and put back where it is missing.
+    __weak HXUnboundMenu *weakSelf = self;
+    self.keeper = [NSTimer scheduledTimerWithTimeInterval:1.0 repeats:YES block:^(NSTimer *timer) { [weakSelf place]; }];
+}
+
+@end
+
+static HXUnboundMenu *unboundMenu;
+
+void hx_unbound_menu(const char *json, PaneMessage message) {
+    @autoreleasepool {
+        if (!json) return;
+        NSData *data = [NSData dataWithBytes:json length:strlen(json)];
+        NSDictionary *command = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+        if (![command isKindOfClass:NSDictionary.class]) return;
+        if (!unboundMenu) unboundMenu = [[HXUnboundMenu alloc] init];
+        if (message) unboundMenu.message = message;
+        if ([command[@"items"] isKindOfClass:NSArray.class]) [unboundMenu make:command[@"items"]];
+        [unboundMenu place];
+        NSString *checked = command[@"checked"];
+        if (![checked isKindOfClass:NSString.class]) return;
+        for (NSMenuItem *item in unboundMenu.menu.itemArray)
+            item.state = [item.representedObject isEqual:checked] ? NSControlStateValueOn : NSControlStateValueOff;
+    }
+}

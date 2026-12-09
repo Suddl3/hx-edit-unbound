@@ -63,6 +63,19 @@ function toneNamFromView(view) {
   };
 }
 
+// focus_view.js's toneView.cursorBlock on the Mac (slice 3-5; tone_view.js cursorBlock on Windows): the block HX Edit
+// has selected, as {editor, dsp, block}, from the model controller setupModelList last ran for; null with none (or
+// one that cannot be read now). Windows' cursorBlock gives {editor, dsp: -1, block: ''} with no cursor yet; the Mac has
+// no editor before a block has been shown, so the Workbench waits for one.
+function toneCursorBlock(controller, editorOf, dspOf, blockOf) {
+  if (!controller || controller.isNull()) return null;
+  try {
+    return {editor: editorOf(controller), dsp: dspOf(controller), block: blockOf(controller)};
+  } catch (_) {
+    return null;
+  }
+}
+
 // The pane's session, docked over HX Edit's parameter pane, as the .pyw's navigation mode opens it on Windows
 // (toneView.openBrowser(window, {library, dockPanel})): a navigation session bound to the NAM block selected in HX
 // Edit. ALL CAPTURES opens it on the library page (slice 6-2), the TONE3000 row in the model list on the catalog
@@ -1675,4 +1688,9 @@ function installToneMac(nam, options = {}, binding = null) {
   listenBrowser();
   listenAbandon();
   listenLibraryVisibility();
+  // What focus_view.js reads of the tone side (slice 3-5): the selected block. The preview's steering (steerPreview,
+  // pagePick, previewing, previewEnded, previewSteps) is 3-6; focus_view.js asks for each only when it is there.
+  return {
+    cursorBlock: () => toneCursorBlock(selectedController, editorOf, dspOf, blockOf),
+  };
 }

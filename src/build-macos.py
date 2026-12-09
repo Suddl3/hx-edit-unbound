@@ -31,13 +31,17 @@ FIRMWARE_FILES = (
 # The launcher's entry points; every local module they import (at any depth) is bundled with them, so a module the
 # shared code starts importing never leaves the app failing with "No module named ...".
 ENTRY_MODULES = ('start-hx-edit-nam-macos.py', 'prepare_editor_macos.py', 'tone_browser_macos.py',
-                 'nam_inventory_macos.py')
+                 'nam_inventory_macos.py', 'workbench_macos.py')
 # (the launcher's VIEW_SCRIPTS, and what they read beside them)
 DATA_FILES = ('real_names.csv', 'native_mac.js', 'target_binding.js', 'target_binding_macos.js', 'nam_view.js',
               'nam_import.js', 'tone_card.html', 'tone_macos.js',
               'library_slot_state.js', 'automatic_slot_discovery.js', 'native_export_observer.js',
-              'library_card.html', 'floor_packs.js')
-DATA_FOLDERS = ('nam_capture_icons', 'nam_category_icons')
+              'library_card.html', 'floor_packs.js',
+              # the Workbench and Focus Mode (slice 3-5): their script, the pane bridge, the pages and their scripts, and
+              # the model renders' index (the 3D renders themselves stay out: 35 MB; HX Edit's own icons are used)
+              'focus_view.js', 'pane_macos.js', 'workbench.html', 'focus_view.html', 'pane_controls.js',
+              'workbench_layout.js', 'helix_model_icons/icons.json')
+DATA_FOLDERS = ('nam_capture_icons', 'nam_category_icons', 'focus_backgrounds')
 
 
 def local_imports(entries, root=ROOT):
@@ -125,6 +129,7 @@ def package(source, checkout, release_version):
         add_gadget(resources / 'gadget.dylib', work)
         add_converter(resources / 'helix-lt-nam', checkout)
         for name in (*local_imports(ENTRY_MODULES), *DATA_FILES):
+            (resources / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / name, resources / name)
         for name in DATA_FOLDERS:
             shutil.copytree(ROOT / name, resources / name)
