@@ -1,9 +1,11 @@
 """Slice 3-4 (docs/MAC-PLAN.md): the Workbench script (focus_view.js) reads HX Edit only through its platform's adapter.
 native_win.js createFocusViewNativeWin holds Windows' reads as focus_view.js had them (the same addresses, guard,
-offsets and hook); the macOS build hands in its own. These tests keep the split honest:
+offsets and hook), native_mac.js createFocusViewNativeMac the Mac's. These tests keep the split honest:
 - installFocusView names no address, offset, Process, Interceptor, NativeFunction or memory read, and installs under a
   stand-in adapter with none of Frida's globals defined;
-- the Windows adapter reads what focus_view.js read before the move (commit 9b3843d), on fake x86 memory."""
+- the Windows adapter reads what focus_view.js read before the move (commit 9b3843d), on fake x86 memory;
+- the Mac adapter reads the Mac's offsets (the undo index +0x3fc, the ring's size +0x3f8, the widget's data +0x68) and
+  hooks the model selector's handleEdLibNotification by name, on fake arm64 memory."""
 
 import json
 from pathlib import Path
@@ -16,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / 'src'
 FOCUS = (SRC / 'focus_view.js').read_text(encoding='utf-8')
 WIN = (SRC / 'native_win.js').read_text(encoding='utf-8')
+MAC = (SRC / 'native_mac.js').read_text(encoding='utf-8')
 INSTALL = FOCUS[FOCUS.index('function installFocusView('):]
 NODE = shutil.which('node')
 
@@ -176,6 +179,62 @@ globalThis.send = () => {};
 n.chainProbe();
 console.log(JSON.stringify(hooks.map(h => '0x' + (h.at - base.n).toString(16))));''')
         self.assertEqual(out, ['0x514bc0', '0x4ff300', '0x5123c0', '0x513620', '0x5178c0'])
+
+
+@unittest.skipUnless(NODE, 'Node is required')
+class TheMacReadsItsOwnOffsets(unittest.TestCase):
+    NOTIFY = '__ZN27HXModelSelectViewController23handleEdLibNotificationERK8L6StringRK9L6Variant'
+    PRELUDE = MAC.replace('const macSymbols = createMacSymbols();', '') + r'''
+pointerSize = 8;
+globalThis.Process = {arch: 'arm64', pointerSize: 8};
+const at = {};
+const symbols = {at: name => (at[name] = at[name] || alloc(16))};
+'''
+
+    def test_the_platform(self):
+        out = node(self.PRELUDE, r'''
+const attempt = f => { try { f(); return 'ok'; } catch (e) { return e.message; } };
+const result = {ok: attempt(() => createFocusViewNativeMac(symbols))};
+Process.arch = 'ia32'; Process.pointerSize = 4; result.arch = attempt(() => createFocusViewNativeMac(symbols));
+Process.arch = 'arm64'; Process.pointerSize = 8;
+result.probe = attempt(() => createFocusViewNativeMac(symbols).chainProbe());
+console.log(JSON.stringify(result));''')
+        self.assertEqual(out, {'ok': 'ok', 'arch': 'Focus Mode requires HX Edit arm64',
+                               'probe': 'The chain probe is Windows only'})
+
+    def test_undo_widgets_and_the_notification(self):
+        out = node(self.PRELUDE, r'''
+const n = createFocusViewNativeMac(symbols);
+const editor = alloc(0x430); editor.add(0x3fc).writeU32(7); editor.add(0x3f8).writeU32(33);
+// a widget inside its parent: data +0x68 {id +0, rect +4..+0x10, parent +0x18, proxy +0x100}
+const parent = alloc(0x80), pdata = alloc(0x110), widget = alloc(0x80), data = alloc(0x110), bare = alloc(0x80);
+parent.add(0x68).writePointer(pdata); pdata.add(4).writeU32(200); pdata.add(8).writeU32(30);
+widget.add(0x68).writePointer(data); data.writeU32(0x65647677); data.add(0x18).writePointer(parent);
+data.add(4).writeU32(10); data.add(8).writeU32(20); data.add(12).writeU32(110); data.add(16).writeU32(70);
+const result = {platform: n.platform, undo: n.undoIndex(editor), size: n.undoSize(editor), id: n.widgetId(widget),
+  bare: n.widgetId(bare), parent: n.widgetParent(widget).n === parent.n, box: n.widgetBox(widget)};
+// handleEdLibNotification(this, L6String const& name, L6Variant const& data): the name's rep at +8, its text at +0x10
+const name = alloc(0x20), rep = alloc(0x20), text = alloc(0x40);
+name.add(8).writePointer(rep); rep.add(0x10).writePointer(text); text.writeUtf8String('EditBuffer_ParamChanged');
+const got = [];
+const hook = n.onNotification({onEnter(read) { got.push(read()); }, onLeave() { got.push('leave'); }});
+hook.handlers.onEnter.call({}, [alloc(8), name, alloc(16)]); hook.handlers.onLeave.call({}, new P(0));
+result.hook = [hook.at === at['NOTIFY'].n, got];
+console.log(JSON.stringify(result));'''.replace('NOTIFY', self.NOTIFY))
+        self.assertEqual(out['platform'], 'macos')
+        self.assertEqual((out['undo'], out['size']), (7, 33))
+        self.assertEqual((out['id'], out['bare'], out['parent']), (0x65647677, None, True))
+        self.assertEqual(out['box'], {'x': 210, 'y': 50, 'w': 100, 'h': 50})     # (its origin summed up the parents)
+        self.assertEqual(out['hook'], [True, ['EditBuffer_ParamChanged', 'leave']])
+
+    def test_the_undo_offsets_cite_their_instructions(self):
+        self.assertIn('const MAC_FOCUS_EVIDENCE = {', MAC)
+        block = MAC[MAC.index('const MAC_FOCUS_EVIDENCE = {'):MAC.index('\n};\n', MAC.index('const MAC_FOCUS_EVIDENCE = {'))]
+        for row in ("['__ZN20HelixEditorLibrarianC2Ev+0x1a8', 'add x27, x20, #0x3d0', '910f429b']",
+                    "['__ZN20HelixEditorLibrarianC2Ev+0x1b0', 'mov w1, #0x20', '52800401']",
+                    "'add w8, w25, #0x1', '11000728']", "'str w8, [x21, #0x10]', 'b90012a8']",
+                    "['__ZN15L6EdLib_UndoMgr23getCurrentUndoOperationEv+0x20', 'ldr w1, [x19, #0x2c]', 'b9402e61']"):
+            self.assertIn(row, block)
 
 
 if __name__ == '__main__':

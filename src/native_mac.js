@@ -1204,6 +1204,50 @@ function createNamViewNativeMac(symbols = macSymbols) {
 
 // --- The NAM import gate's view of HX Edit for Mac (nam_import.js installNamImport), what createNamImportApiWin is on
 // Windows. Each fact from the Mac code (symbol+offset, instruction, word):
+// --- Focus Mode and the Workbench (focus_view.js) on HX Edit 3.82 for Mac: its reads by role, the Mac twin of
+// native_win.js createFocusViewNativeWin (docs/MAC-PLAN.md, phase 3 slice 3-4).
+// The undo manager (L6EdLib_UndoMgr) sits at the editor's +0x3d0, built with 32: it keeps 32 + 1 (the ring's length)
+// at its +0x28 and the index of the last step at its +0x2c, so the editor's +0x3f8 and +0x3fc (the index: Floor-read
+// since 2-1; Windows' +0x290 / +0x294).
+const MAC_FOCUS_EVIDENCE = {
+  undoRing: {sure: 'disassembly', at: [
+    ['__ZN20HelixEditorLibrarianC2Ev+0x1a8', 'add x27, x20, #0x3d0', '910f429b'],
+    ['__ZN20HelixEditorLibrarianC2Ev+0x1b0', 'mov w1, #0x20', '52800401'],
+    ['__ZN15L6EdLib_UndoMgrC2EjP13IUndoDelegateP25L6EdLibNotificationCenter+0x48', 'str w8, [x21, #0x18]!', 'b8018ea8'],
+    ['__ZN15L6EdLib_UndoMgrC2EjP13IUndoDelegateP25L6EdLibNotificationCenter+0x54', 'add w8, w25, #0x1', '11000728'],
+    ['__ZN15L6EdLib_UndoMgrC2EjP13IUndoDelegateP25L6EdLibNotificationCenter+0x58', 'str w8, [x21, #0x10]', 'b90012a8'],
+    ['__ZN15L6EdLib_UndoMgr23getCurrentUndoOperationEv+0x20', 'ldr w1, [x19, #0x2c]', 'b9402e61'],
+  ]},
+};
+const MAC_FOCUS_LAYOUT = Object.freeze({undoIndex: 0x3fc, undoSize: 0x3f8});
+
+function createFocusViewNativeMac(symbols = macSymbols) {
+  if (Process.arch !== 'arm64' || Process.pointerSize !== 8) throw new Error('Focus Mode requires HX Edit arm64');
+  const abi = createNamViewAbiMac(), layout = createNamViewLayoutMac();
+  // (the model selector's handler, as the library view's editorNotification site: MAC_VIEW_OPERATION_EVIDENCE)
+  const notification = symbols.at('__ZN27HXModelSelectViewController23handleEdLibNotificationERK8L6StringRK9L6Variant');
+  return {
+    platform: 'macos',
+    undoIndex: editor => editor.add(MAC_FOCUS_LAYOUT.undoIndex).readS32(),
+    undoSize: editor => editor.add(MAC_FOCUS_LAYOUT.undoSize).readS32(),
+    // A widget's id (null when it has no data), its parent, its box in the window (the origin as GetAbsPos sums it)
+    widgetId: widget => (layout.widgetHasData(widget) ? layout.widgetId(widget) : null),
+    widgetParent: widget => layout.widgetParent(widget),
+    widgetBox(widget) {
+      const origin = abi.widgetOrigin(widget), size = layout.widgetBox(widget);
+      return {x: origin.x, y: origin.y, w: size.w, h: size.h};
+    },
+    // handleEdLibNotification(this, L6String const& name, L6Variant const& data): the name in x1
+    onNotification(callbacks) {
+      return Interceptor.attach(notification, {
+        onEnter(args) { callbacks.onEnter(() => layout.notificationName(args[1])); },
+        onLeave() { callbacks.onLeave(); },
+      });
+    },
+    chainProbe() { throw new Error('The chain probe is Windows only'); },
+  };
+}
+
 const MAC_IMPORT_EVIDENCE = {
   // HXIRViewController::importIRs(const L6Array<L6String>&, int first): the batch in x1 (kept in x20), its bounds at
   // +0x1c / +0x20, its data at +0x10, 16-byte L6Strings (data + index << 4).

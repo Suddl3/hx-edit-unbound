@@ -96,7 +96,7 @@ class EveryOffsetNamesItsInstructions(unittest.TestCase):
     def test_every_cited_function_is_a_symbol_of_hx_edit_382(self):
         table = symbols()
         for name, (_, rows) in {**evidence(), **evidence('MAC_VIEW_OPERATION_EVIDENCE'), **evidence('MAC_VIEW_UI_EVIDENCE'),
-                             **evidence('MAC_IMPORT_EVIDENCE')}.items():
+                             **evidence('MAC_IMPORT_EVIDENCE'), **evidence('MAC_FOCUS_EVIDENCE')}.items():
             for symbol, _, _, _ in rows:
                 self.assertIn(symbol, table, name)
         for entry, target in vtable_evidence():
@@ -141,12 +141,12 @@ class EveryOffsetNamesItsInstructions(unittest.TestCase):
         table = symbols()
         checked = 0
         for name, (_, rows) in {**evidence(), **evidence('MAC_VIEW_OPERATION_EVIDENCE'), **evidence('MAC_VIEW_UI_EVIDENCE'),
-                             **evidence('MAC_IMPORT_EVIDENCE')}.items():
+                             **evidence('MAC_IMPORT_EVIDENCE'), **evidence('MAC_FOCUS_EVIDENCE')}.items():
             for symbol, offset, instruction, word in rows:
                 at = arm64 + table[symbol] + int(offset or '0', 16)
                 self.assertEqual(data[at:at + 4][::-1].hex(), word, f'{name}: {symbol}+0x{offset} {instruction}')
                 checked += 1
-        self.assertGreaterEqual(checked, 212 + 32)
+        self.assertGreaterEqual(checked, 212 + 32 + 6)       # (+6: the Workbench's undo ring, slice 3-4)
 
     @unittest.skipUnless(HX_EDIT.exists(), 'HX Edit 3.82 for Mac is not installed')
     def test_the_vtable_entries_are_in_the_installed_hx_edit(self):

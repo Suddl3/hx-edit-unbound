@@ -2370,6 +2370,71 @@ full-screen computer use. The owner agreed to the edits on 01B's DSP 1; each und
 - Left on the Floor: as before (the 5f-2 capture in slot 10; 11 and 128 empty). 01A and 01B unchanged (every edit
   undone; nothing saved). No preview was made.
 
+**Slice 3-4, scope (2026-12-09, from the code and the disassembly before coding).** The Workbench script
+(`focus_view.js`) with its native reads behind the platform adapter. **A shared change** (files Windows runs), asked of
+the owner first; its own commit.
+- *What the seam commit already moved* (*code*, `mac-groundwork` 56c19cb): nothing of `focus_view.js` (it is not in that
+  commit). `native_win.js` already has the roles `nam_view.js` uses, among them `fn.widgetOrigin` (0x3b7e00), the
+  `editorNotification` site (0x218a00) and `layout.notificationName`; `native_mac.js` the same roles by symbol
+  (`handleEdLibNotification`, `widgetOrigin` read from the data block, `widgetId` / `widgetParent` / `widgetBox`).
+- *Its native reads today* (*code*; Windows → Mac):
+  | Read | Windows (stays, moved unchanged) | Mac | Evidence (Mac) |
+  |---|---|---|---|
+  | the platform check | `Process.arch === 'ia32'`, pointer size 4, "Focus Mode requires HX Edit x86" | `arm64`, 8 | — |
+  | its byte guard | `focusViewGuards` {`3b7e00`} (as `nav_banner.js`'s) | none: nothing patched; symbols resolved by name | — |
+  | a widget's origin | `0x3b7e00` (thiscall, POINT out) | `native_mac.js` `widgetOrigin` (data +0x68, +4 / +8 up the parents +0x18, the proxy +0x100) | *disassembly* (phase 1) |
+  | a widget's id, rectangle, parent | data +0x54: id +0, rect +4..+0x10, parent +0x14 | data +0x68: id +0, rect +4..+0x10, parent +0x18 | *disassembly* (`GetID`, `GetRect`, `GetParent`, phase 1) |
+  | the notifications | `Interceptor.attach(0x218a00)`, the name at arg0 +4 → +0x10 | `HXModelSelectViewController::handleEdLibNotification` (x1: the name, an `L6String`, rep +8 → +0x10) | *code* (`nam_view.js` / `tone_macos.js` hook it), *experiment* (2-3) |
+  | the undo index | editor +0x294 | +0x3fc | *experiment* (2-1, 3-3a) |
+  | the undo ring's size | editor +0x290 (33) | **+0x3f8** | *disassembly*: `HelixEditorLibrarian::HelixEditorLibrarian()`+0x1a8 builds the undo manager at +0x3d0 with 32 (`mov w1, #0x20`); `L6EdLib_UndoMgr`'s constructor stores 32 + 1 at its +0x28 (`add w8, w25, #1; str w8, [x21, #0x10]`, x21 = this +0x18) and `getCurrentUndoOperation` reads the index at its +0x2c: +0x3d0 + 0x28 = +0x3f8, beside the index (the scope's *hypothesis*, now from the code; the value 33 is read on the Floor in 3-5) |
+  | the chain probe (research, `res/chain-probe.flag`) | `focusChainProbe(base)`: RVAs and the editor's vtable 0x963dfc | none: Windows-only (phase 3 split) | — |
+- *The change:*
+  - `native_win.js` gains `createFocusViewNativeWin()`: the platform check, the guard table (`focusViewGuardsWin()`) and its check (the same
+    sentences), `widgetBox(widget)` / `widgetId(widget)` (null without data) / `widgetParent(widget)`, `undoIndex(editor)`,
+    `undoSize(editor)`, `onNotification({onEnter(name), onLeave})` (the hook on 0x218a00 with today's decoding),
+    `chainProbe()` (`focusChainProbe` moved as it is). Every address and offset moved unchanged.
+  - `focus_view.js`: `installFocusView(options, parts, native = createFocusViewNativeWin())`; every read above through
+    `native`; no address, offset, `Process` or `Interceptor` left in it. `focusPaneBounds`, the pure parts and the
+    logic unchanged.
+  - `native_mac.js` (Mac-only) gains `createFocusViewNativeMac(symbols)` with the Mac column; `chainProbe` throws
+    ("Windows only"), so the probe flag traces `chain-probe` `failed` as a failure does today.
+  - The address map (`docs/hxedit-addresses.json`, `HXEDIT-ADDRESSES.md`): 0x218a00, 0x3b7e00 and the probe's
+    entries name `native_win.js` instead of `focus_view.js`.
+  - *What changes for Windows:* nothing in behaviour. The same addresses, guard, decoding, hook and order (the adapter is
+    made where the reads were: at install, before the hook). The Windows launcher is unchanged: `native_win.js` is in
+    the same script as `focus_view.js` (`view` + `before`), so the default argument finds it.
+  - Not in 3-4: the Mac launcher loading `focus_view.js` (3-5, with its pane, where it is Floor-checked); `sfvc` /
+    `edvw` / `main` as the Mac's view ids and the pane's coordinates (points) are 3-5's.
+- Tests first: Node replays of `installFocusView` under a stand-in adapter (its reads go only through it; a stand-in
+  with the Mac's offsets gives the Mac's undo index / size); `createFocusViewNativeWin` replayed on fake memory with
+  today's offsets and guard; `createFocusViewNativeMac` the same with the Mac's and the symbols in the fixture;
+  `focus_view.js` names no address (`0x…` outside comments), no `Process.` / `Interceptor.` / `NativeFunction`; the
+  existing tests that pinned the moved lines follow them to `native_win.js`. Then `test_windows_untouched.py --update`
+  in that commit, and the same commit cherry-picked onto `mac-groundwork` (which has no pin list).
+- **Floor check:** none on its own (nothing on the Mac runs it yet); it lands with 3-5.
+
+**Slice 3-4, 2026-12-09: done (no Floor check: it lands with 3-5).** A shared change, agreed by the owner.
+- `native_win.js`: `createFocusViewNativeWin()` with `undoIndex` / `undoSize`, `widgetId` / `widgetParent` /
+  `widgetBox`, `onNotification`, `chainProbe`; `focusViewGuardsWin()` (a function, not a `const`: the file holds only
+  functions, and replays load it twice); `focusChainProbe` moved as it was. Every address, offset and sentence as
+  `focus_view.js` had them.
+- `focus_view.js`: `installFocusView(options, parts, native = createFocusViewNativeWin())`; every native read through
+  `native`. No address, offset, `Process`, `Interceptor`, `NativeFunction` or memory read is left in it.
+- `native_mac.js` (Mac-only): `createFocusViewNativeMac(symbols)`; `MAC_FOCUS_EVIDENCE` (the undo ring, 6 instructions,
+  checked against the pinned HX Edit), `MAC_FOCUS_LAYOUT` {undoIndex 0x3fc, undoSize 0x3f8}. The fixture gains the two
+  `L6EdLib_UndoMgr` symbols it cites.
+- The address map: eight entries name `native_win.js` instead of `focus_view.js` (0x218a00, 0x3b7e00, the probe's
+  entries and the editor's table); `HXEDIT-ADDRESSES.md` rendered again.
+- *What changes for Windows:* nothing in behaviour. The same guard is checked first, then the probe, then the same
+  hook on 0x218a00 with the same decoding; the reads are the same offsets. The Windows launcher is unchanged.
+- Guards: `tests/test_focus_view_native.py` (11, written first and seen failing): the script names no address and
+  installs under a stand-in with no Frida globals; the Windows adapter on fake x86 memory reads the old offsets,
+  hooks the old address and checks the old guard with the old sentences; the probe hooks the same five entries; the
+  Mac adapter on fake arm64 memory reads +0x3fc / +0x3f8 and the data block +0x68, hooks `handleEdLibNotification` and
+  reads the name from x1; its evidence rows. Existing tests that pinned the moved lines follow them
+  (`test_workbench.py`, `test_undo_after_load.py`, `test_focus_view.py`'s guard, `test_swap_one_undo.py`'s harness);
+  `test_native_mac_layout.py` checks the new evidence. `test_windows_untouched.py --update` in this commit.
+
 ### 4. Audio, training and the Floor tools (3–5 days, 1–2 sessions)
 - Level presets: `sounddevice` on CoreAudio with the Helix's USB channels; MIDI Program Change on CoreMIDI.
 - Lighter versions: the training tools on Apple Silicon (PyTorch, CPU or MPS), Hear on the Mac's output.
