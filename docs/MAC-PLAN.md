@@ -2733,6 +2733,44 @@ The build with `macAttach` and run 3's TEMP-TRACEs (removed before the commit).
   reach HX Edit while the Workbench pane covers the chain (run 4). Left on the Floor: as before run 2 (slot 10 the
   5f-2 capture; 11 and 128 empty). 01A and 01B unchanged.
 
+**Slice 3-6, the chain clicks under the panes: scope (2026-12-10, from the code before coding).** All Mac-only:
+`window_host_macos.m`, `pane_host_macos.m` (one library), their probe and tests. No shared file changes.
+- *Code:* `namView.clickChainPoint` (nam_view.js, shared) → `ui.postClick` → `hx_ui_post_click`: a move, a press and a
+  release posted to HX Edit's window. AppKit's window hit-tests each one; our panes (`HXPane.view`, in HX Edit's
+  content view at zPosition 1000 / 1001) are on top over the chain while the Workbench is shown, so they take it.
+  Windows posts to HX Edit's own window handle, which no pane of ours is part of.
+- The fix: the host notes the clicks it posts (window and timestamp: the timestamp comes back to within nanoseconds, while AppKit
+  keeps only the low 16 bits of an `eventNumber`, experiment); while `sendEvent:` passes a noted one on, every pane's view answers no hit test (`HXPaneView hitTest:` → nil), so AppKit finds HX Edit's XGView
+  under it, as on Windows. HX Edit's own `sendEvent:` still sees the click, and the hooks still see it first (and may
+  still swallow it). A click of the user's own is unmarked: the panes take it as before.
+- Tests first: the window probe puts a pane view (`HXPaneView`) over the point: a posted click reaches the XGView, not
+  the pane; an unmarked click at the same point reaches the pane; the hooks' view of the posted click is unchanged.
+- Floor check (01B, nothing saved): with the Minotaur selected, Workbench → TONE3000: the steering selects the NAM
+  block in HX Edit (`preview-target` `select`, the cursor moves, `navigation-target` bound); a block picked in the
+  Workbench's chain strip (another session-less moment) is selected in HX Edit (`select-shown`). Then Classic, quit.
+
+**Slice 3-6, Floor run 6: the chain clicks under the panes (2026-12-10, 20:58–21:02; the owner's agreement).** The
+owner's Floor runs the third-party NAM Lite build from 3.80.0, not stock 3.80. 01B; nothing edited or saved; no
+audition. `s36-9.log`.
+
+| Test | Steps | Result |
+|---|---|---|
+| Start-up | Launch traced | **Pass**: hold released after 723 ms; `complete`, checked 12 |
+| Capture | — | *Abandoned start*: macOS gave no picture of the window (four tries) until the owner had it on screen |
+| Minotaur | HX Edit's chain (Classic): the Minotaur | Selected (HX Edit's own click; nothing of ours) |
+| Workbench pick | Unbound → Workbench; the chain strip: Deluxe Comp | **Pass**: `focus-view` `select` block0 → `select-shown` after 197 ms (the posted click reached HX Edit under the Workbench pane; s35-2 had none) |
+| Steering | The rail's TONE3000 (Deluxe Comp selected, one NAM block in the preset) | **Pass**: `preview-target` `select` block4, `tries` 1; `navigation-target` bound 357 ms later, dsp 0, slot 3, `HD2_AmpNAMLite`, typed agrees; the tray "Ready to audition on this NAM block." (run 4: three tries, never selected) |
+| Give-back | Back to the chain | **Pass**: `hold-back` block0 → `preview-select` block0: HX Edit had Deluxe Comp selected again (Classic shows it) |
+| Quit | Classic; Quit | **Pass**: "Nothing to Undo"; closed, no traceback, access violation or `toneError` |
+
+- **Experiment** (the probe and a scratch program): AppKit keeps only the low 16 bits of a posted event's
+  `eventNumber`; the timestamp comes back, but not always bit for bit (some posts matched exactly and some not, in the
+  same run). The host knows its clicks by window and timestamp within a microsecond.
+- **Code:** the probe's window is never shown, so AppKit delivers no press into it; the probe checks the window's hit
+  test as HX Edit's own `sendEvent:` passes the press on: HX Edit's XGView for a posted click under an `HXPaneView`,
+  the pane for an unposted one.
+- Left on the Floor: unchanged (slot 10 the 5f-2 capture; 11 and 128 empty). 01A and 01B unchanged.
+
 ### 4. Audio, training and the Floor tools (3–5 days, 1–2 sessions)
 - Level presets: `sounddevice` on CoreAudio with the Helix's USB channels; MIDI Program Change on CoreMIDI.
 - Lighter versions: the training tools on Apple Silicon (PyTorch, CPU or MPS), Hear on the Mac's output.

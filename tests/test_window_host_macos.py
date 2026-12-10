@@ -83,6 +83,22 @@ class WindowHostRuns(unittest.TestCase):
         phases = [e['phase'] for e in self.result['click']]
         self.assertEqual(phases, [0, 1] * 3)
 
+    def test_a_posted_click_reaches_hx_edits_view(self):
+        self.assertEqual(self.result['clickHits'], ['XGView', 'XGView'])
+
+    def test_a_posted_click_reaches_hx_edits_view_under_a_pane(self):
+        # (slice 3-6: the Workbench's chain clicks and the TONE3000 steering, posted over the chain while a pane of ours
+        # covers it; Floor run 4 of docs/MAC-PLAN.md slice 3-6)
+        self.assertTrue(self.result['paneClass'])
+        self.assertEqual(self.result['underPane'], ['XGView', 'XGView'])
+        # the hooks see it as before (first, at the same point) and HX Edit's own sendEvent: still gets it
+        self.assertEqual([(e['type'], e['clicks'], e['x'], e['y']) for e in self.result['underPaneSeen'] if e['phase'] == 0],
+                         [(5, 0, 40, 30), (1, 1, 40, 30), (2, 1, 40, 30)])
+        self.assertEqual(self.result['underPaneReached'], [1, 2])
+
+    def test_the_users_own_click_over_a_pane_reaches_the_pane(self):
+        self.assertEqual(self.result['userOverPane'], ['HXPaneView', 'HXPaneView'])
+
     def test_a_swallowed_event_never_reaches_the_app(self):
         self.assertEqual(self.result['clickReached'], [1, 2])          # (the app's own sendEvent:, past the host)
         self.assertEqual(self.entered('swallowed'), [(5, 0, 7, 150), (1, 1, 7, 150), (2, 1, 7, 150)])

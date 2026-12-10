@@ -96,6 +96,15 @@ static NSString *JSONText(id value) {
 // What every pane does: sit in HX Edit's content view at the bounds the hooks give (HX Edit's top-left coordinates),
 // above HX Edit's own panels, and report to the hooks under its session.
 
+// A pane's own view: no hit test finds it while the window host passes on a click it posted for HX Edit
+// (window_host_macos.m hx_ui_through_panes); the user's own clicks reach the pane as before.
+int hx_ui_through_panes(void);
+@interface HXPaneView : NSView
+@end
+@implementation HXPaneView
+- (NSView *)hitTest:(NSPoint)point { return hx_ui_through_panes() ? nil : [super hitTest:point]; }
+@end
+
 @interface HXPane : NSObject
 @property (weak) NSView *host;
 @property NSView *view;
@@ -125,7 +134,7 @@ static NSString *JSONText(id value) {
 - (BOOL)open:(NSWindow *)window command:(NSDictionary *)command {
     self.host = window.contentView;
     if (!self.host) return NO;
-    self.view = [[NSView alloc] initWithFrame:NSZeroRect];
+    self.view = [[HXPaneView alloc] initWithFrame:NSZeroRect];
     self.view.hidden = YES;
     [self.host addSubview:self.view positioned:NSWindowAbove relativeTo:nil];
     if (![self build:command]) { [self.view removeFromSuperview]; return NO; }

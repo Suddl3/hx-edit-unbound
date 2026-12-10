@@ -17,6 +17,7 @@
 #import <QuartzCore/QuartzCore.h>
 #include <objc/runtime.h>
 #include <stdint.h>
+#include <math.h>
 
 // One event as the hooks read it (native_mac.js reads these offsets).
 typedef struct {
@@ -36,6 +37,35 @@ enum {
     HXUI_CLOSE = 0x104,       // NSWindowWillCloseNotification (WM_DESTROY)
 };
 static const short WAKE_SUBTYPE = 0x4858;   // 'HX': HX Edit posts no application-defined events of its own
+// The clicks hx_ui_post_click posts, known by their window and timestamp (both come back, the timestamp to within
+// nanoseconds; AppKit keeps only the low 16 bits of an eventNumber, so that cannot mark them). The last few, until their release has passed.
+static NSMutableArray<NSArray *> *postedClicks;
+static void NotePosted(NSInteger window, NSTimeInterval at) {
+    @synchronized ([NSEvent class]) {
+        if (!postedClicks) postedClicks = [NSMutableArray array];
+        [postedClicks addObject:@[@(window), @(at)]];
+        while (postedClicks.count > 16) [postedClicks removeObjectAtIndex:0];
+    }
+}
+// While a click we posted is passed on to HX Edit, our panes answer no hit test (pane_host_macos.m HXPaneView), so
+// AppKit gives it to HX Edit's view under them (slice 3-6: the Workbench's chain clicks and TONE3000's steering, posted
+// over the chain while the Workbench pane covers it; Windows posts to HX Edit's own window, which no pane is part of).
+static int throughPanes;
+int hx_ui_through_panes(void) { return throughPanes > 0; }
+static BOOL Posted(NSEvent *source) {
+    NSEventType type = source.type;
+    if (type != NSEventTypeMouseMoved && type != NSEventTypeLeftMouseDown && type != NSEventTypeLeftMouseUp) return NO;
+    @synchronized ([NSEvent class]) {
+        for (NSUInteger i = 0; i < postedClicks.count; i++) {
+            NSArray *entry = postedClicks[i];
+            // (the timestamp comes back within a few nanoseconds, not always bit for bit: AppKit converts it)
+            if ([entry[0] integerValue] != source.windowNumber || fabs([entry[1] doubleValue] - source.timestamp) > 1e-6) continue;
+            if (type == NSEventTypeLeftMouseUp) [postedClicks removeObjectAtIndex:i];   // (the click is over)
+            return YES;
+        }
+    }
+    return NO;
+}
 
 // phase 0: before HX Edit sees the event; return 1 to swallow it. phase 1: after (always, swallowed or not).
 typedef int (*HXUIHandler)(int phase, const HXUIEvent *event);
@@ -90,14 +120,21 @@ static BOOL Describe(NSEvent *source, HXUIEvent *event) {
     return YES;
 }
 
+static void PassOn(id app, SEL selector, NSEvent *source) {
+    BOOL posted = Posted(source);
+    if (posted) throughPanes++;
+    ((void (*)(id, SEL, NSEvent *))originalSendEvent)(app, selector, source);
+    if (posted) throughPanes--;
+}
+
 static void SendEvent(id app, SEL selector, NSEvent *source) {
     HXUIEvent event;
     if (!handler || !Describe(source, &event)) {
-        ((void (*)(id, SEL, NSEvent *))originalSendEvent)(app, selector, source);
+        PassOn(app, selector, source);
         return;
     }
     int swallow = Deliver(0, &event);
-    if (!swallow && event.type != HXUI_WAKE) ((void (*)(id, SEL, NSEvent *))originalSendEvent)(app, selector, source);
+    if (!swallow && event.type != HXUI_WAKE) PassOn(app, selector, source);
     Deliver(1, &event);
 }
 
@@ -178,7 +215,7 @@ void *hx_ui_active_window(void) {
 }
 
 // A plain left click at an XG point of the window, posted to the queue as the user's own would arrive (a move, a press
-// and a release). The point is where -[XGView XGPointFromEvent:] gives back exactly x, y. Any thread (postEvent is
+// and a release), noted as ours (NotePosted): it reaches HX Edit's view even under a pane of ours. The point is where -[XGView XGPointFromEvent:] gives back exactly x, y. Any thread (postEvent is
 // documented for subthreads).
 int hx_ui_post_click(void *pointer, int32_t x, int32_t y) {
     NSWindow *window = Window(pointer);
@@ -188,6 +225,7 @@ int hx_ui_post_click(void *pointer, int32_t x, int32_t y) {
     NSPoint at = [view convertPoint:local toView:nil];
     NSInteger number = window.windowNumber;
     NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
+    NotePosted(number, now);
     NSEventType types[] = {NSEventTypeMouseMoved, NSEventTypeLeftMouseDown, NSEventTypeLeftMouseUp};
     for (int k = 0; k < 3; k++) {
         NSEvent *event = [NSEvent mouseEventWithType:types[k] location:at modifierFlags:0 timestamp:now

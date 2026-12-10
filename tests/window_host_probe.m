@@ -7,11 +7,13 @@
 #import <CoreText/CoreText.h>
 #import <QuartzCore/QuartzCore.h>
 #include <dlfcn.h>
+#include <objc/runtime.h>
 
 typedef struct { int32_t type, clickCount, keyCode, buttons, x, y; void *window; } HXUIEvent;
 typedef int (*Handler)(int, const HXUIEvent *);
 
-static NSMutableArray *seen, *reached;   // what the handler saw; what HX Edit's side (the app's own sendEvent:) got
+static NSMutableArray *seen, *reached, *hits;   // hits: which view a press or release reached (XGView or a pane)
+//   // what the handler saw; what HX Edit's side (the app's own sendEvent:) got
 static int swallowType = -1;
 static void *ourWindow;
 
@@ -20,6 +22,23 @@ static void *ourWindow;
 @implementation XGView
 @end
 
+// A pane over HX Edit's view: the library's own pane view class (HXPaneView).
+static NSView *Cover(NSRect frame) {
+    Class pane = NSClassFromString(@"HXPaneView");
+    return pane ? [[pane alloc] initWithFrame:frame] : nil;
+}
+
+// A click of the user's own (not posted by the host): a press and a release at an XG point of the window.
+static void UserClick(NSWindow *window, int32_t x, int32_t y) {
+    NSView *view = window.contentView;
+    NSPoint at = [view convertPoint:NSMakePoint(x + 1.5, view.frame.size.height - y - 2.5) toView:nil];
+    NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
+    for (int k = 0; k < 2; k++)
+        [NSApp postEvent:[NSEvent mouseEventWithType:k ? NSEventTypeLeftMouseUp : NSEventTypeLeftMouseDown location:at
+                                       modifierFlags:0 timestamp:now windowNumber:window.windowNumber context:nil
+                                         eventNumber:0 clickCount:1 pressure:k ? 0.0 : 1.0] atStart:NO];
+}
+
 @interface ProbeApp : NSApplication
 @end
 @implementation ProbeApp
@@ -27,6 +46,13 @@ static void *ourWindow;
     if (event.type == NSEventTypeLeftMouseDown || event.type == NSEventTypeLeftMouseUp ||
         event.type == NSEventTypeApplicationDefined)
         [reached addObject:@(event.type)];
+    // what the window's hit test finds at the press or release, as the window is about to deliver it (the probe's
+    // window is never shown, so AppKit delivers no press into it: the hit test is what decides who would get it)
+    if ((event.type == NSEventTypeLeftMouseDown || event.type == NSEventTypeLeftMouseUp) && event.window.contentView) {
+        NSView *content = event.window.contentView;
+        NSView *hit = [content hitTest:[content.superview convertPoint:event.locationInWindow fromView:nil]];
+        [hits addObject:hit ? NSStringFromClass(hit.class) : @"none"];
+    }
     [super sendEvent:event];
 }
 @end
@@ -63,7 +89,7 @@ int main(int argc, char **argv) {
         void *(*active)(void) = dlsym(library, "hx_ui_active_window");
         if (!setHandler || !windowInfo || !postClick || !wake || !pixel || !cursor || !textWidth || !alert || !repaint || !active)
             return 1;
-        seen = [NSMutableArray array]; reached = [NSMutableArray array];
+        seen = [NSMutableArray array]; reached = [NSMutableArray array]; hits = [NSMutableArray array];
         NSMutableDictionary *result = [NSMutableDictionary dictionary];
         BOOL early = getenv("HX_PROBE_EARLY") && !strcmp(getenv("HX_PROBE_EARLY"), "1");
         __block int installedEarly = -1;
@@ -101,8 +127,26 @@ int main(int argc, char **argv) {
 
         result[@"posted"] = @(postClick(ourWindow, 40, 30));
         Pump(0.3);
-        result[@"click"] = [seen copy]; result[@"clickReached"] = [reached copy];
-        [seen removeAllObjects]; [reached removeAllObjects];
+        result[@"click"] = [seen copy]; result[@"clickReached"] = [reached copy]; result[@"clickHits"] = [hits copy];
+        [seen removeAllObjects]; [reached removeAllObjects]; [hits removeAllObjects];
+
+        // A pane of ours over the point (slice 3-6): a posted click still reaches HX Edit's view under it; the user's
+        // own click at the same point reaches the pane.
+        NSView *cover = Cover(view.bounds);
+        result[@"paneClass"] = @(cover != nil);
+        if (cover) {
+            [view addSubview:cover];
+            postClick(ourWindow, 40, 30);
+            Pump(0.3);
+            result[@"underPane"] = [hits copy]; result[@"underPaneSeen"] = [seen copy];
+            result[@"underPaneReached"] = [reached copy];
+            [seen removeAllObjects]; [reached removeAllObjects]; [hits removeAllObjects];
+            UserClick(window, 40, 30);
+            Pump(0.3);
+            result[@"userOverPane"] = [hits copy];
+            [seen removeAllObjects]; [reached removeAllObjects]; [hits removeAllObjects];
+            [cover removeFromSuperview];
+        }
 
         swallowType = 1;                                           // the press swallowed: the view never sees it
         postClick(ourWindow, 7, 150);
