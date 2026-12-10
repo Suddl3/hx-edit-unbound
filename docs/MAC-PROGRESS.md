@@ -26,7 +26,7 @@ and what waits for the owner. Re-read both after every context compaction.
 - 4-1, 4-1b (firmware asked at launch; copy follows the Floor): Floor checks passed.
 - 4-2 (Program Change on CoreMIDI), `0f96c4a`: Floor check s42-1 passed.
 - 4-3 (training tools and Hear): shared `534137d` (cherry-picked `2dd1e78` onto mac-groundwork), Mac `6cc0925`.
-  Download checked (61.7 s, 1.4 GB). Light training run: see MAC-PLAN.md, slice 4-3 check.
+  Download checked (61.7 s, 1.4 GB). Light training (16 layers, 3000 steps, CPU): 8184.5 s, ESR 0.01153 → 0.0108.
 
 - 4-4 Level presets, the editor side (way (a)): shared `10f90a7` (cherry-picked `8f79b26` onto mac-groundwork),
   Mac commit after it. Floor check skipped (see below).
@@ -67,8 +67,8 @@ and what waits for the owner. Re-read both after every context compaction.
   measurer records): Record my guitar; a scan of one preset's snapshots (input on USB 7/8, output USB-only, nothing
   out of the amp); Apply and Undo (Apply saves other presets: only if the owner agrees). Also check the microphone
   prompt names "HX Edit Unbound" when started from the app (and the terminal when launched traced).
-- **Rebuild** the app after training ends (`python3 src/build-macos.py "/Applications/Line6/HX Edit.app"`): 4-5a's
-  Info.plist key is not in the built app yet (the training run uses the built bundle's runtime).
+- Rebuilt the app (`python3 src/build-macos.py "/Applications/Line6/HX Edit.app"`): training has ended, so it is
+  safe now. Done 2026-12-11 01:30: built, signature verified, Info.plist has the microphone string.
 - **Skipped Floor check s44-1** (4-4; skipped because it needs HX Edit driven on screen, which needs computer-use
   permission prompts the owner cannot answer overnight): launch traced, select a block, then from Level send
   `levelState` on one preset, `levelPrepare` and `levelRestore`; check the input routing goes to USB and comes back,

@@ -3472,6 +3472,14 @@ tools and Hear on Apple Silicon.
     `venv_python()` is `~/Library/Application Support/HX Edit Unbound/train-venv/bin/python`; `base_python()` is the
     app's `runtime/bin/python3.13`, which has `venv` and `ensurepip`; `python_state()` is `missing`. 45 GB free.
 
+- **Check, the Light training (2026-12-10 23:11 to 2026-12-11 01:27; no Floor, nothing played).** *Experiment*: the
+  download through `ToolsJob` from the built app's runtime took 61.7 s (train-venv 1.4 GB). Then one Light version (16
+  layers, 3000 steps) of the library's amp capture, on CPU (no device choice; about 3.5 cores), with the shipped
+  `nam_refine.py` in the train-venv: **8184.5 s (2 h 16 min), about 2.7 s per step**. Held-out ESR: 0.01153 for the
+  capture's own Lite before training, best 0.01084, **0.0108 after**. The output `.nam` is 34,952 bytes, written to
+  the session's scratch folder, not added to the library. The app was rebuilt once during the run (23:39). The run
+  had already loaded its files and went on unharmed; still, a rebuild should wait until training ends.
+
 **Slice 4-4, scope and record (2026-12-10/11, overnight; way (a), as the owner chose).** Level presets, the editor
 side.
 - *How Windows does it* (*code*, `tone_view.js` 3877–4345 before this slice): `levelAction` serves the `level*`
