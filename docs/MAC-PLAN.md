@@ -3411,6 +3411,67 @@ log `src/build/mac-trace/s42-1`)
 - Nothing edited, saved or played. The Floor is back on preset 001, as before. Floor content unchanged.
 - **Slice 4-2's Floor check passed.**
 
+**Slice 4-3, scope (2026-12-10, from the code before coding; the shared change agreed by the owner).** The training
+tools and Hear on Apple Silicon.
+- *How Windows does it* (*code*, `nam_tools.py`): `ToolsJob` clones helix-lt-nam at `FIT_COMMIT` into
+  `fit_folder(converter)` (`<converter>/../../../helix-lt-nam-fit`, beside the install), then makes
+  `%LOCALAPPDATA%\HX Edit NAM\train-venv` with `base_python()` (a file named `python.exe`, else `py`) and installs
+  `requirements-train.txt` (pinned on Windows with Python 3.11, torch from PyTorch's CPU index). A marker keeps the
+  file's hash. `nam_light.python_candidates` tries `venv_python()` (`Scripts\python.exe`) first. Hear
+  (`nam_ab.RenderJob`) renders in that Python with `nam_ab_render.py`; `nam_ab.Player` plays with `afplay` on macOS
+  already, and refuses when Windows' default output is the Floor (`default_output`, winmm; `None` off Windows).
+- *What breaks on the Mac* (*code*): `venv_python()` is never `bin/python`; `base_python()` falls to `py`, which the
+  Mac does not have; `torch==2.15.0+cpu` has no macOS wheel. And a finding the plan did not have: the Mac's converter
+  is inside the signed app (`Resources/helix-lt-nam/tools/nam2ir.py`), so `fit_folder` is
+  `Resources/helix-lt-nam-fit`. A clone there would write into the app bundle and break its seal.
+- *Code* (helix-lt-nam at `FIT_COMMIT`, fetched into the build checkout): `nam_refine.py` and `nam_pedal.py` choose
+  no device (no `torch.device`, `.cuda`, `.to(...)`); they train on CPU, with `torch.set_num_threads(min(8, cpus))`.
+  `nam_pedal.py` looks for NAM's reamp file in `%LOCALAPPDATA%` / `~/HX Edit NAM`, else beside itself; the repository
+  ships it there (`tools/nam_v3_input.wav`, 27 MB). `tools/` at that commit is 46 files, 28 MB.
+- *Experiment* (`pip install --dry-run --only-binary=:all: --platform macosx_14_0_arm64 --python-version 3.13`,
+  metadata only, nothing installed): every one of the 92 Windows pins has a macOS arm64 cp313 wheel, with
+  `torch==2.15.0` from PyPI (`torch-2.15.0-cp313-cp313-macosx_14_0_arm64.whl`). Resolved with dependencies, Python
+  3.13 needs five more: `setuptools==84.2.1` (torch on 3.12+), `audioop-lts==0.2.2`, `standard-aifc==3.13.0`,
+  `standard-chunk==3.13.0`, `standard-sunau==3.13.0` (the modules 3.13 removed, for librosa / audioread). No pin
+  resolves to another version.
+- **4-3 does**:
+  - **Shared** (`nam_tools.py`, `nam_ab.py`; one commit, `--update`, cherry-picked onto `mac-groundwork`). What it
+    changes for Windows: nothing it runs. `venv_python()` is `bin/python` off Windows. `base_python()` off Windows is
+    the launcher's own base Python (`sys._base_executable`), else `python3`. `REQUIREMENTS` is
+    `requirements-train-macos.txt` on macOS, looked for beside the module first (the Mac app keeps it in
+    `Resources`), then at the repository root. `nam_ab.default_output()` asks `audio_macos.default_output()` on
+    macOS, and the Player's refusal names the Mac's Sound settings there.
+  - **Mac-only**: `requirements-train-macos.txt` (the Windows pins, torch from PyPI, the five above, no extra
+    index). `audio_macos.py`: the default output device's name through CoreAudio
+    (`kAudioHardwarePropertyDefaultOutputDevice`, then `kAudioObjectPropertyName`). `build-macos.py` ships
+    helix-lt-nam's `tools/` at `nam_tools.FIT_COMMIT` as `Resources/helix-lt-nam-fit/tools` (the same tree a Windows
+    clone checks out), so `scripts_ready` is true and nothing is written into the app. It also ships the
+    requirements file. The Mac launcher passes `optimize` (as the `.pyw`: with a Floor host, unless
+    `HX_EDIT_NO_OPTIMIZE=1`) and `level_di` (the shipped `nam_v3_input.wav`, for Hear's test guitar).
+- *Not in 4-3*: MPS (an experiment only, after CPU works; it would be a helix-lt-nam change). Putting a version on a
+  block (4-6).
+- Tests: `test_training_tools.py` (the venv's Python and base Python per platform, the requirements file per
+  platform and beside the module), `test_optimize_ab.py` (the Mac's output check and refusal), a new
+  `test_mac_training.py` (the Mac requirements are the Windows pins plus exactly the five, no `+cpu`, no extra index;
+  `audio_macos` with a stand-in; the build ships the fit tree and the requirements; the launcher's `optimize` and
+  `level_di`).
+- *Check* (no Floor; each asked first): the download (about 1.4 GB into Application Support), one Light or Pedal
+  version of a library capture trained on CPU (time logged), and Hear on the Mac's own speakers.
+- **Done, before the check** (2026-12-10):
+  - Shared commit `534137d` on `mac-support`, cherry-picked onto `mac-groundwork` as `2dd1e78`. The manifest
+    (`windows-files.sha256`) is left out there: `mac-groundwork` has no `test_windows_untouched.py`. On
+    `mac-groundwork`, `test_training_tools.py` + `test_optimize_ab.py`: 43 passed, 1 skipped, in four runs. A fifth,
+    cold run (11.8 s instead of 1.6 s) failed `test_cancel_cleans_up` once (*observation*: that test waits 10 s for
+    the job; it passes alone, before and after the commit). Logged as a flaky test, not a regression.
+  - Full suite: 1804 passed, 53 skipped (the usual deselect).
+  - *Experiment* (read-only CoreAudio, `audio_macos.default_output()`): this Mac's default output reads as
+    `"MacBook Pro Speakers"`.
+  - *Experiment* (the built app's own runtime, nothing installed): `nam_tools.REQUIREMENTS` is
+    `Resources/requirements-train-macos.txt`; `scripts_ready` is true with `helix-lt-nam-fit/tools` in `Resources`
+    (27 MB, the signature still verifies with `codesign --verify --deep`); `fitter_path` finds `nam_pedal.py` there;
+    `venv_python()` is `~/Library/Application Support/HX Edit Unbound/train-venv/bin/python`; `base_python()` is the
+    app's `runtime/bin/python3.13`, which has `venv` and `ensurepip`; `python_state()` is `missing`. 45 GB free.
+
 ### 5. Packaging (2–3 days)
 - `HX Edit Unbound.app` built from the owner's own HX Edit (never distributed), ad-hoc signed; `setup.sh` / `start.sh`
   with the same checks as `setup.ps1`; Gatekeeper and quarantine steps in the setup doc; README's firmware table gains

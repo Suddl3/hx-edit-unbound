@@ -248,6 +248,16 @@ def floor_host(workspace, record):
         return None
 
 
+def training_options(library, converter):
+    """TonePreview's Versions and Hear (slice 4-3), as the .pyw gives them: on with the Floor host's library unless
+    HX_EDIT_NO_OPTIMIZE=1; the training tools come on first use (nam_tools). level_di: NAM's reamp file in the shipped
+    helper scripts (Hear's test guitar when no take of the player's own is kept)."""
+    import nam_tools
+    reamp = nam_tools.fit_folder(converter) / 'tools' / 'nam_v3_input.wav'
+    optimize = bool(library and os.environ.get('HX_EDIT_NO_OPTIMIZE') != '1')
+    return {'optimize': optimize, 'level_di': reamp if optimize and reamp.is_file() else None}
+
+
 def run_editor(editor, workspace, profiles, scan_failed, *, firmware=None):
     """firmware: the Floor's profile for this launch (floor_firmware_macos.detect, slice 4-1), or None (an HX Stomp /
     HX Effects launch, or a test): TonePreview then keeps its defaults."""
@@ -351,7 +361,8 @@ def run_editor(editor, workspace, profiles, scan_failed, *, firmware=None):
                               browser_factory=make_browser, client_id=key,
                               library=floor.library if floor is not None else None,
                               payload_callback=floor.payloads_changed if floor is not None else None,
-                              slot_usage=floor.slot_usage if floor is not None else None, **blocks)
+                              slot_usage=floor.slot_usage if floor is not None else None, **blocks,
+                              **training_options(floor is not None, CONVERTER))
         if layouts is not None:
             # (slice 3-6: TONE3000 over the Workbench's lower panel, its tray and the Plays on row)
             layouts.attach_preview(preview)

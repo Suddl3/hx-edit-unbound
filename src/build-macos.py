@@ -12,6 +12,7 @@ import subprocess
 import tempfile
 from urllib.request import urlopen
 
+import nam_tools
 from prepare_editor_macos import digest, run
 
 
@@ -47,6 +48,8 @@ DATA_FILES = ('real_names.csv', 'native_mac.js', 'target_binding.js', 'target_bi
               'dsp_meter.js', 'dsp_meter_macos.js',
               # the Workbench's setlists (slice 3-7b): Windows' pure reading, then the Mac's
               'setlists.js', 'setlists_macos.js')
+# From the repository's root, into Resources beside nam_tools.py (slice 4-3: the training tools' pins for the Mac)
+ROOT_FILES = ('requirements-train-macos.txt',)
 DATA_FOLDERS = ('nam_capture_icons', 'nam_category_icons', 'focus_backgrounds')
 
 
@@ -119,6 +122,27 @@ def add_converter(destination, checkout):
         f'https://github.com/andreidevs/helix-lt-nam/tree/{FIRMWARE_REV}\n', encoding='ascii')
 
 
+def add_fit_tools(destination, checkout, commit=nam_tools.FIT_COMMIT):
+    """helix-lt-nam's tools/ at the training tools' pin (nam_tools.FIT_COMMIT), as helix-lt-nam-fit beside the
+    converter: the tree nam_tools.ToolsJob would clone there on Windows (slice 4-3). Shipped in the app, so nothing is
+    ever written into it. checkout: a helix-lt-nam git checkout that has the commit; None: the build's own, fetched."""
+    if checkout is None:
+        checkout = BUILD / 'helix-lt-nam'
+        if not (checkout / '.git').exists():
+            run('git', 'init', '--quiet', checkout)
+    available = subprocess.run(['git', '-C', checkout, 'cat-file', '-e', f'{commit}^{{commit}}'],
+                               stderr=subprocess.DEVNULL).returncode == 0
+    if not available:
+        if checkout != BUILD / 'helix-lt-nam':
+            raise ValueError(f'{checkout} does not have helix-lt-nam {commit} (the training tools\' pin).')
+        run('git', '-C', checkout, 'fetch', '--quiet', '--depth=1', nam_tools.FIT_REPO, commit)
+    destination.mkdir(parents=True, exist_ok=True)
+    tree = subprocess.check_output(['git', '-C', checkout, 'archive', '--format=tar', commit, 'tools'])
+    subprocess.run(['tar', '-x', '-C', destination], input=tree, check=True)
+    (destination / 'UPSTREAM.txt').write_text(f'https://github.com/andreidevs/helix-lt-nam/tree/{commit}\n',
+                                              encoding='ascii')
+
+
 def package(source, checkout, release_version):
     BUILD.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='macos-', dir=BUILD) as folder:
@@ -134,6 +158,9 @@ def package(source, checkout, release_version):
                 source, resources / 'HX Edit.app', work, cwd=ROOT)
         add_gadget(resources / 'gadget.dylib', work)
         add_converter(resources / 'helix-lt-nam', checkout)
+        add_fit_tools(resources / 'helix-lt-nam-fit', checkout)
+        for name in ROOT_FILES:
+            shutil.copyfile(ROOT.parent / name, resources / name)
         for name in (*local_imports(ENTRY_MODULES), *DATA_FILES):
             (resources / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / name, resources / name)
