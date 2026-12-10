@@ -46,6 +46,8 @@ globalThis.Process = { arch: 'arm64', platform: 'darwin', mainModule: editor, ge
   findModuleByName: () => editor, getCurrentThreadId: () => 1, enumerateModules: () => [editor] };
 globalThis.send = message => log.push(message);
 globalThis.recv = () => ({ wait() {} });
+// (the DSP meter's polling, slice 3-7a: Frida's timers; here none runs, so the run ends)
+globalThis.setInterval = () => 0; globalThis.clearInterval = () => {};
 """
 
 
@@ -74,7 +76,7 @@ class TheComposition(unittest.TestCase):
         launcher, script = self.compose()
         self.assertEqual(launcher.VIEW_SCRIPTS, ('native_mac.js', 'target_binding.js', 'target_binding_macos.js',
                                                  'nam_view.js', 'nam_import.js', 'tone_macos.js', 'focus_view.js',
-                                                 'pane_macos.js'))
+                                                 'pane_macos.js', 'dsp_meter.js', 'dsp_meter_macos.js'))
         self.assertFalse((SRC / 'nam_macos.js').exists())
         self.assertNotIn('installNamMac', script)
         # (the .pyw's order: adapter, view, gate, the gate's api, TONE3000, then the view and the tone side)

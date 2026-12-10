@@ -2816,7 +2816,135 @@ third-party NAM Lite build from 3.80.0, not stock 3.80. 01B; nothing saved; ever
 - *Observation:* HX Edit's own preset dot (edited) came and went in the Workbench's title during the run, with the
   Edit menu at "Nothing to Undo" at the end. Not looked at further; nothing was saved.
 - Slice 3-6's Floor list is now complete. Left on the Floor: slot 10 the 5f-2 capture; 11 and 128 empty. 01A and
-  01B unchanged (nothing saved).
+  01B unchanged (nothing saved). **Slice 3-6 closed** (the owner, 2026-12-10).
+
+**Slice 3-7, scope (2026-12-10, from the code before coding).** The DSP meter, setlists and the window on reconnect
+(differences 6–8). **Mac-only**: no file Windows runs changes (each part below says why). Three parts, each built,
+Floor-checked and committed on its own, in this order: 3-7a, 3-7b, 3-7c.
+- **3-7a, the DSP meter.**
+  - *What Windows does* (*code*): `dsp_meter.js` hooks the device's property reader (`0x4972b0`) only to learn the
+    device object, then every 2 s calls `0x495f90` (device, dsp) → the Floor's own load (editor request 6/0x17) ÷ 100,
+    and only while the device is live (`+0x38` = `+0x500`, not `0x210100`, `+0x4f8` set): otherwise HX Edit answers
+    its own offline estimate, which the meter never shows. Each DSP becomes `dspMeterView` {load, used = load − 15,
+    budget 75, level}; the script keeps them in the global `dspLoadsNow` and sends `dspLoad` when they change. Users of
+    it: `focus_view.js` (`focusRoom`: room before an add, a model change, a capture, a move: four call sites, through
+    `typeof dspLoadsNow`), `tone_view.js` (the room check before an audition), `focus_view.py` (`dspLoad` → the panes'
+    own meters, "Room on DSP n"), `workbench.py` (`dsp-seen`, the costs learned from the meter: `dsp_costs.py`), and
+    `dsp_meter.py` (the Classic meter beside the TONE3000 button, a NamLibrary.exe child window).
+  - *On the Mac today* (*code / trace*): nothing sends `dspLoad`, so `dspLoadsNow` is undefined, `focusRoom` always
+    answers "fits or cannot be known" (HX Edit's own −8611 refusal still stops an add), the Workbench shows "Room on
+    DSP 2 —", and `dsp-seen` has `null` loads (s36-10: `[[null, 13], [null, 7]]`).
+  - *The Mac's entries* (*disassembly* still to do, before coding): `HelixEditBufferContext::getDspLoad(int)`
+    (0x1002d3e54) and `HelixEditorService::getDspLoad(int, float*)` (0x100473a84). *Hypothesis:* the second is the
+    twin of `0x495f90` (asks the device, an out float, an error code when it cannot); the first reads the edit
+    buffer's estimate. To settle from the disassembly: which one asks the device, what it answers offline or with
+    another device, which thread it may run on, and where the Mac finds the service object (the editor's +0x228
+    context is known from 3-1; the service is to be found). Windows' rule holds: the meter shows the Floor's own
+    figures or nothing.
+  - *The piece:* `src/dsp_meter_macos.js` (new): `installDspMeterMac(options)` with the Windows script's pure parts
+    reused as they are (`dspMeterView`, `DSP_BASE`, `DSP_BUDGET`: the file is loaded after `dsp_meter.js`'s pure part,
+    or the three are copied with a test pinning them equal), the global `dspLoadsNow`, `dspLoad` on a change, 2 s
+    polling on Frida's thread as on Windows (the disassembly below), `dspMeter` `read-failed` after 3 failures, `dispose`. No
+    hook on a function the view already hooks (`macAttach` if a hook is needed at all). The launcher loads it
+    (optional: a throw traces `dspMeter` `unavailable`); `dspLoad` already reaches `FocusView` / `WorkbenchView`
+    through `MacLayouts.receive` (*code*, to confirm by test). The Classic meter beside the TONE3000 button
+    (`dsp_meter.py`'s helper window) is **not** in 3-7a: on the Mac it would be a pane of its own, the Mac's Classic
+    has no banner row (difference 9); asked of the owner before any work on it.
+  - *Tests first:* the Mac script under Node stand-ins (a device answer → `dspLoad` with Windows' views; offline /
+    another device → `[null, null]`; a throw ×3 → `read-failed`; no send when unchanged); `dspLoadsNow` seen by
+    `focusRoom` in the composed script; the launcher composes it; `dspLoad` → the Workbench's `dsp` queue.
+  - *Floor check* (01B, nothing edited): the Workbench's "Room on DSP" figures beside the Floor's own meter (DSP 0
+    full, about 75 / 75; DSP 1 the 15 base); `dsp-seen` with loads; the Floor switched off: the figures go (`null`),
+    back on: they return.
+  - *Disassembly* (2026-12-10, HX Edit 3.82 arm64 `92d22d28…`; settles the hypothesis above):
+    - `HelixEditorService::getDspLoad(int dsp, float *out)` is the twin of `0x495f90`. It returns −3 when the
+      service is native (+0x24 `isNative`: service +0x30 = 0x210100) and −0x200f when it is offline (+0x3c
+      `isServiceOnline(true)`, which keeps the service's mutex +0x10 held only when it answers online; the call unlocks
+      it after the request). Otherwise it sends the device request 6/0x17 (+0x64 `mov w1, #0x6`, +0x68 `mov w2,
+      #0x17`, +0x6c `HelixCmdDispatcher::DispatchCommand`, synchronous), reads the answer's array at `dsp` as an
+      unsigned number and writes `number / 100` (+0x160 `ucvtf`, +0x164 100.0f, +0x16c `fdiv`), or −1 when the number
+      is 0 (+0x174), into `*out` (+0x2bc). Other errors map to negative codes, `*out` 0.
+    - `HelixEditBufferContext::getDspLoad(int dsp)` (what the "dspLoad0" / "dspLoad1" parameters read, from
+      `getParam`) asks the service only when the edit buffer's preset is for the connected device: the preset's
+      target device (context +0x60 → `L6EdLibPresetV5::getTargetDeviceId`, preset +0xc) equals the context's device
+      (+0x790), and that device is not 0x210100 (+0x34 / +0x38). That is Windows' live rule (`+0x38` = `+0x500`, not
+      0x210100). The service is context +0x780 (+0x70). If the device answers 0 or less, it falls back to
+      `L6HelixPreset::CalculateDSPLoad` (HX Edit's own estimate), which it also answers offline. If the service is
+      offline or the request fails, it answers 0.
+    - So the context's answer mixes the Floor's figure with HX Edit's estimate. The meter calls the service itself,
+      only when the live rule holds, and shows only an answer ≥ 0 with a positive figure. The editor's context is
+      editor +0x228 (native_mac.js `presetHeader`, 7a). The editor comes from the model controller (+0x60), as
+      `cursorBlock`'s does: a new `toneView.editor()` in `tone_macos.js`.
+    - The thread: Windows polls from Frida's JS thread (`setInterval`), not HX Edit's UI thread. The request is
+      synchronous, so on the main thread it would hold up HX Edit's UI for each round trip. The Mac does what Windows
+      does: Frida's thread, with the service's own mutex taken by the call itself. (The context's own path also holds
+      the context's mutex +0x40 around it; Windows' meter does not take the device's lock either.)
+  - **Floor run 1 (2026-12-10, 21:34–21:40; the owner's agreement).** The owner's Floor runs the third-party NAM Lite
+    build from 3.80.0, not stock 3.80. 01B; nothing edited or saved. `s37a-1.log`, the build with
+    `dsp_meter_macos.js` (no TEMP-TRACE).
+
+    | Test | Steps | Result |
+    |---|---|---|
+    | Start-up | Launch traced, Floor on USB (`ioreg` 3) | **Pass**: hold released after 1010 ms; `complete`, checked 12; no `dspMeter` `unavailable` |
+    | Figures | Unbound → Workbench | **Pass** (against the trace): `dsp-seen` DSP 1 `69.1` from 21:34:39 (run 7 had `null`), DSP 2 `null`; the Workbench: Path 1 "DSP 1 · 92%" with a red bar, the block panel "DSP 1 in all 92% in use". The Floor's own meter reading was asked for and not given, so the figure is checked against the trace, not against the Floor's screen |
+    | Off and on, first asks | The owner asked to switch the Floor off and on | *Abandoned twice*: the USB watcher (running throughout) recorded no disconnect, the Floor's USB session stayed the same, the figure did not change. The Floor did not go off |
+    | Off | The Floor switched off (21:38:48) | **Pass**: `connection-change` present false; `dsp-seen` DSP 1 `null` at 21:38:49 (the next poll) |
+    | On | Switched on (21:39:03) | **Pass**: present again; DSP 1 `69.1` at 21:39:11 once HX Edit had read the preset again |
+    | A second drop | — | 21:39:21 the Floor left USB for 2 s (21:39:23 back), unasked; DSP 1 `null` at once. HX Edit then stayed at "No device connected" (editor gone, `preset-names` `no-library`, the figures `null`) with the Floor on USB (`ioreg` 3). Stopped by the rules: nothing written, quit at 21:39:59, closed by itself, no traceback, access violation or `toneError` |
+
+    - **Experiment:** the meter follows the connection both ways. Off: no figure within one poll. On: the Floor's
+      figure again once the edit buffer is the device's preset (8 s after USB came back, at the poll after HX Edit's
+      own preset read). With the Floor gone the meter shows nothing, never HX Edit's estimate.
+    - **Code / experiment:** an empty DSP (01B's Path 2) has no figure: HX Edit's service turns a 0 answer into −1
+      (+0x174), so `dspMeterView` gives `null`; the trace never had a figure for DSP 2. The plan's "DSP 1 the 15 base"
+      was wrong. *Hypothesis:* Windows shows nothing there too (its comment says 0x495f90 answers −1 "when it cannot";
+      its 0 case is not read).
+    - *Hypothesis:* the 2 s drop after the power-on is the Floor's USB link, as in runs 4 and 5 of slice 3-6 (an
+      unasked drop, then "No device connected" with the Floor on USB). The meter reads nothing while no live service is
+      there; nothing in the trace points at it. To keep watching.
+    - Still to do: the Floor's own DSP 1 reading beside the Workbench's 69.1 / 92%.
+- **3-7b, setlists.**
+  - *What Windows does* (*code*): `setlists.js` finds the Presets list's controller (`0x240210`, its handler
+    `0x244a60`, or the library container +0x58 on a tab switch), reads the setlist chooser's names (+0x40 → +0x150 →
+    +0x7c items, each a NUL-ended name), the setlist the list shows (+0x54), asks the names when the chooser is empty
+    (the model's operation 9, at most 3 times), `look` (+0x54 = index, operation 2 "get preset names", the chooser
+    shown it), `load` (operation 29, the list's double-click) and `renamePreset` (operation 3, only right after the
+    page's Save). `focus_view.js` takes it as `parts.setlists` and checks for each method; `focus_view.py`
+    `checked_look` / `checked_preset` route the page's `setlist` and a preset of another setlist (`presetIn`).
+  - *On the Mac today:* `setlists: null`; `setlist` and `look` are in `NOT_ON_MAC` ("Not on this Mac yet"). The
+    loaded preset's setlist and number are already read (`native_mac.js`, slice 7a: the context's +0x7c8 / +0x7cc).
+  - *The Mac's entries* (*disassembly* still to do): `HXPresetViewController` (its constructor 0x1006d7618 /
+    0x1006d658c, `OnWidgetNotify` 0x1006d7794, `onUIEvent` 0x1006da350, `HandleEdLibNotification`), the chooser
+    widget and its items, the field for the shown setlist, and the Librarian calls behind "get setlist names"
+    (`L6HelixLibrarianWorker::requestSetlistNames(unsigned, unsigned)` 0x100653f14, by name), "get preset names",
+    "load preset" and "rename preset" (by the operations' numbers 2, 29, 3 as on Windows, found from the controller's
+    own calls). *Alternative to weigh in the disassembly:* `HelixLibrarianService::getSetlistName` /
+    `getSetlistCount` / `getPresetName` read the cache by name, so the names may be read without the chooser's
+    memory.
+  - *The piece:* `src/setlists_macos.js` (new): `installSetlistsMac()` with `setlists.js`'s API (`names`, `shown`,
+    `look`, `load`, `explain`, `askNames`, `canRename`, `ready`; `renamePreset` left out while Save is not on the Mac,
+    so `canRename` is false), its pure parts (`setlistRead`, `setlistText`) reused. The launcher passes it as
+    `setlists`; `setlist` leaves `NOT_ON_MAC` and is checked by `checked_look` as on Windows; `look` (Floor look) stays.
+  - *Tests first:* the pure reads against Windows' (`setlistRead` on the Mac's item layout); the controller found by
+    its own constructor only; each call on the main thread; the routes (`setlist` checked and posted, an unlisted one
+    not); the composed script with `setlists`.
+  - *Floor check* (nothing saved; the owner chooses the setlists): the Workbench's setlist names as HX Edit's chooser
+    has them; another setlist looked at (nothing loaded, HX Edit's list shows it); a preset of it loaded and then 01B
+    loaded back (both unchanged, "Nothing to Undo").
+- **3-7c, the window on reconnect and the start-up cover.**
+  - *What Windows does* (*code*): `window_keep.js` stops one `ShowWindow(SW_SHOWNORMAL)` call (0x1a6039) on a
+    reconnect so a maximized window stays maximized, and at start-up covers HX Edit's screen with a dark window until
+    the saved pane layout's page is up (`startCover`, 10 s at most).
+  - *On the Mac today:* not known whether a replug moves, un-zooms or takes the window out of full screen
+    (*hypothesis* from 2-4: nothing to stop). The Workbench is not remembered across launches (3-5): it needs the cover.
+  - *First an experiment* (Floor, the owner replugs; nothing edited): the window's frame, zoom and full-screen state
+    before and after a replug, from `window_host_macos.m`'s queries in the trace. Only if it changes: a Cocoa keeper in
+    `window_host_macos.m` (what Windows stops, done the Mac way), scoped then.
+  - *The cover:* the layout kept in settings.json is shown at start-up (`MacLayouts`), with a plain view of the panes'
+    gray over HX Edit's content view (`pane_host_macos.m`, zPosition above HX Edit's layers) until the page says it is
+    up, 10 s at most, as Windows. Scoped in full after the experiment.
+- *Not in 3-7:* the Classic DSP meter beside the TONE3000 button (asked first), renaming a stored preset (needs Save
+  on the Mac), the library, Levels and Floor look (phase 4).
 
 ### 4. Audio, training and the Floor tools (3–5 days, 1–2 sessions)
 - Level presets: `sounddevice` on CoreAudio with the Helix's USB channels; MIDI Program Change on CoreMIDI.

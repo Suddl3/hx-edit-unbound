@@ -27,7 +27,7 @@ class TheComposition(unittest.TestCase):
 
     def test_the_workbench_script_and_the_pane_bridge_are_loaded(self):
         launcher, script = self.compose()
-        self.assertEqual(launcher.VIEW_SCRIPTS[-2:], ('focus_view.js', 'pane_macos.js'))
+        self.assertEqual(launcher.VIEW_SCRIPTS[-4:-2], ('focus_view.js', 'pane_macos.js'))   # (then the DSP meter, 3-7a)
         self.assertNotIn('native_win.js', launcher.VIEW_SCRIPTS)
         order = ['function installFocusView(', 'function installPaneHostMac(', 'installPaneHostMac();',
                  'targetBinding = installTargetBindingMac(', 'toneView = installToneMac(toneNamFromView(namView), {}, targetBinding);',
@@ -75,6 +75,7 @@ class TheComposition(unittest.TestCase):
         unavailable = [entry for entry in log if isinstance(entry, dict) and entry.get('reason') == 'focus-view'
                        and entry.get('stage') == 'unavailable']
         self.assertEqual(unavailable, [])
+        self.assertFalse([entry for entry in log if isinstance(entry, dict) and entry.get('type') == 'dspMeter'])
         self.assertFalse([entry for entry in log if isinstance(entry, dict) and entry.get('type') == 'error'])
 
 

@@ -76,6 +76,17 @@ function toneCursorBlock(controller, editorOf, dspOf, blockOf) {
   }
 }
 
+// The editor HX Edit's views use (the model controller's +0x60, as cursorBlock's), with or without a block selected,
+// for the DSP meter (slice 3-7a, dsp_meter_macos.js); null with no controller yet or one that cannot be read now.
+function toneEditor(controller, editorOf) {
+  if (!controller || controller.isNull()) return null;
+  try {
+    return editorOf(controller);
+  } catch (_) {
+    return null;
+  }
+}
+
 // The pane's session, docked over HX Edit's parameter pane, as the .pyw's navigation mode opens it on Windows
 // (toneView.openBrowser(window, {library, dockPanel})): a navigation session bound to the NAM block selected in HX
 // Edit. ALL CAPTURES opens it on the library page (slice 6-2), the TONE3000 row in the model list on the catalog
@@ -1989,6 +2000,7 @@ function installToneMac(nam, options = {}, binding = null) {
   // (slice 3-6; tone_view.js's toneView parts).
   return {
     cursorBlock: () => toneCursorBlock(selectedController, editorOf, dspOf, blockOf),
+    editor: () => toneEditor(selectedController, editorOf),
     // Which block a TONE3000 preview plays on, while a pane covers HX Edit
     steerPreview: reading => {
       try { return steer.steer(reading); } catch (error) {
