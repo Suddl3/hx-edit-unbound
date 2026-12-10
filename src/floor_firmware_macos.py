@@ -79,6 +79,28 @@ def preview_options(firmware, resources, model_loads=None):
     return options
 
 
+# Where a profile came from (FloorFirmware.source) when the copy's catalog may follow it (slice 4-1b): the Floor's own
+# answer, its last answer, a profile set by hand. Not an assumed one: an LT that never answers 0x4f keeps the catalog
+# the firmware question gives it.
+KNOWN = ('floor', 'remembered', 'environment', 'settings')
+
+
+def catalog_profile(firmware):
+    """The profile the copy's NAM blocks follow (slice 4-1b, as the .pyw's prepare_copy(floor=...)), or None: then
+    the copy is made as before."""
+    return firmware if firmware is not None and firmware.source in KNOWN else None
+
+
+def copy_matches(firmware, resources, model_loads=None):
+    """Whether a copy's NAM blocks (its Resources' HelixModelDefs.bin) are exactly the ones the profile declares, at
+    its loads. False when they cannot be read."""
+    if model_loads is None:
+        from nam_catalog import model_loads
+    have = {symbol: load for symbol, load in model_loads(resources).items() if symbol.startswith('HD2_AmpNAM')}
+    want = firmware.declared
+    return bool(have) and have.keys() == want.keys() and all(abs(have[k] - want[k]) < 1e-3 for k in want)
+
+
 def trace_line(firmware, seconds):
     """trace.log's line for the question: where the profile came from, its blocks, how long the launch waited."""
     return {'type': 'floorFirmware', 'source': firmware.source, 'firmware': firmware.describe(),

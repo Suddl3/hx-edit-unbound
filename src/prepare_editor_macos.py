@@ -105,8 +105,23 @@ def editor_source(source, work):
     raise ValueError('Choose HX Edit 3.82 for macOS as an app, PKG or DMG.')
 
 
-def prepare_editor(source, destination, work, *, model_names=None, hx_nam=None):
-    from nam_catalog import nam_layers, nam_pedal, patch_catalog, patch_hx_catalog, patch_library, rename_stock_models
+def patch_floor_catalog(resources, floor):
+    """The NAM blocks for this launch: the Floor's own, at its costs, recorded in the copy (as the .pyw's
+    prepare_copy(floor=...), slice 4-1b); with no profile, the firmware question's (namLayers / namPedal), as before."""
+    from nam_catalog import nam_layers, nam_pedal, patch_catalog
+    if floor is None:
+        patch_catalog(resources, nam_layers(), nam_pedal())
+        return
+    import floor_firmware
+    patch_catalog(resources, False, floor.pedal, nam_load=floor.nam_load, pedal_load=floor.pedal_load,
+                  lite16_load=floor.lite16_load if floor.lite16 else None,
+                  lite14_load=floor.lite14_load if floor.lite14 else None)
+    floor_firmware.record(resources, floor)
+
+
+def prepare_editor(source, destination, work, *, model_names=None, hx_nam=None, floor=None):
+    """floor: the Floor's profile the copy's NAM blocks follow (floor_firmware_macos.catalog_profile), or None."""
+    from nam_catalog import patch_hx_catalog, patch_library, rename_stock_models
 
     with editor_source(source, work) as original:
         exe = original / EDITOR_BINARY
@@ -126,7 +141,7 @@ def prepare_editor(source, destination, work, *, model_names=None, hx_nam=None):
     plist['CFBundleDisplayName'] = 'HX Edit Unbound'
     info.write_bytes(plistlib.dumps(plist))
     resources = contents / 'Resources'
-    patch_catalog(resources, nam_layers(), nam_pedal())
+    patch_floor_catalog(resources, floor)
     if hx_nam:
         patch_hx_catalog(resources, hx_nam)
     if model_names:

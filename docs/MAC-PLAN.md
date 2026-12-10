@@ -3296,6 +3296,55 @@ stock 3.80; macOS 27.0.1, HX Edit 3.82 arm64 `92d22d28…`; the build from `pyth
 - Nothing edited, saved or played. Floor content unchanged.
 - **Slice 4-1's Floor check passed.**
 
+**Slice 4-1b, scope (2026-12-10, from the code before coding; the owner asked for it now, before 4-2).** The copy's NAM
+blocks follow the Floor. Mac-only (`prepare_editor_macos.py`, `floor_firmware_macos.py`, the launcher).
+- *How Windows does it* (*code*, `nam_catalog.prepare_copy(floor=...)`): a Floor launch asks first, then makes the copy
+  from the installed HX Edit with `patch_catalog(res, False, floor.pedal, nam_load=..., pedal_load=...,
+  lite16_load=..., lite14_load=...)` and records it (`floor-firmware.json`), whatever the profile's source.
+- *On the Mac* (*code*): `patch_catalog` cannot run twice on one copy (it checks model 380 is still Line 6's own), so
+  the bundled copy cannot be re-patched. *Experiment:* `prepare_editor` from the installed HX Edit (hash check,
+  signature check, `ditto`, patches, ad-hoc signing) took **1.27 s** on this Mac.
+- **4-1b does**: the Floor is asked before the copy is made, through `editor_libusb` (the source app's libusb, else
+  the bundled copy's, else the installed HX Edit's). `catalog_profile` keeps the profile only when it is known:
+  `floor`, `remembered`, or set by hand (`environment`, `settings`). The bundled copy is used while its NAM blocks
+  are exactly the profile's at its loads (`copy_matches`). Otherwise `working_editor` makes the copy from the
+  installed HX Edit through `prepare_editor(floor=...)` → `patch_floor_catalog`, Windows' call, recorded in the copy.
+  With no known profile (`assumed`, or `--hx-nam`) nothing changes: the catalog follows the firmware question as
+  before. **Difference from Windows, on purpose:** Windows' Floor launch uses even an assumed profile. The Mac
+  launcher also serves an LT, which never answers 0x4f, and an assumed profile would take away its layer blocks.
+- Tests: `test_mac_floor_firmware.py` (which sources the catalog follows; the match rule; the patched catalog on the
+  installed HX Edit's own three files: Pedal floor, Lite floor, none); `test_mac_launcher.py` (asked before the copy,
+  the bundle kept when it matches, a copy made when it does not, the libusb chosen).
+- *Floor check*: one traced launch, read-only. Expected: `floorFirmware` `floor` (as s41-1), the copy made from the
+  installed HX Edit (the bundle has NAM A2 Lite at 36 only), its catalog NAM A2 Lite 32.5 and NAM Pedal 7.5 (read
+  from the workspace copy while it runs), and HX Edit's DSP sum for preset 001 lower by 3.5 than s41-1's 69.1
+  (its one NAM A2 Lite block at 32.5 instead of 36). Nothing added or edited: the model list is not opened.
+
+**Floor check, slice 4-1b** (run 2026-12-10; Helix Floor on the owner's third-party NAM Lite build from 3.80.0, not
+stock 3.80; macOS 27.0.1, HX Edit 3.82 arm64 `92d22d28…`; launched with `launch-traced.sh`, `--lt-nam`; log
+`src/build/mac-trace/s41b-1.log`)
+
+| Run | Steps | Result |
+|---|---|---|
+| s41b-1 | Floor on USB (`ioreg` 3), traced launch, the running copy's catalog read, the screen, Quit by the menu | **Pass** |
+
+- **Observation:** asked before the copy (`floor`, NAM A2 Lite 32.5% + NAM Pedal 7.5%), then the copy made from the
+  installed HX Edit in the launch's workspace (the log's "replacing existing signature" line for
+  `…/hx-edit-nam-…/HX Edit.app`), not the bundled one. HX Edit was released by the hooks after 926 ms (s41-1: 872).
+- **Memory read** (the running copy's Resources, found from HX Edit's process path): `floor-firmware.json`
+  `{nam_cost: 3250, pedal: true, pedal_cost: 750, lite16: false, lite14: false}`; `HelixModelDefs.bin` NAM blocks
+  `{HD2_AmpNAMLite: 32.5, HD2_AmpNAMPedal: 7.5}`. Windows' Floor launch makes the same catalog.
+- **Observation, the expectation was wrong:** the Workbench's DSP reading for preset 001 stayed 69.1 (as s41-1).
+  *Code* (`dsp_meter_macos.js`, 3-7a): that number is the Floor's own answer (device request 6/0x17), not HX Edit's
+  sum of the catalog's loads, so the catalog cannot move it. The catalog's loads matter where HX Edit and the Workbench
+  add them up themselves (which blocks fit). The reading was the right check to drop, not a failure.
+- **Observation:** HX Edit connected ("Helix Floor", preset 001, the Workbench under its cover), the slot check
+  verified (`automaticSlotStatus` complete, 12 checked), no traceback or `toneError`. Quit by the menu at 22:47:01.
+- *Not checked on screen* (left on purpose: opening a model list risks adding a block): NAM Pedal in HX Edit's
+  Amp > NAM list. The catalog read above is the evidence. 4-6 will show it when it puts a Pedal version on a block.
+- Nothing edited, saved or played. Floor content unchanged. Settings: `floorFirmwareSeen` as s41-1.
+- **Slice 4-1b's Floor check passed.**
+
 ### 5. Packaging (2–3 days)
 - `HX Edit Unbound.app` built from the owner's own HX Edit (never distributed), ad-hoc signed; `setup.sh` / `start.sh`
   with the same checks as `setup.ps1`; Gatekeeper and quarantine steps in the setup doc; README's firmware table gains

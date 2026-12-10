@@ -25,6 +25,7 @@ import user_data
 ROOT = Path(__file__).resolve().parent
 CONVERTER = ROOT / 'helix-lt-nam' / 'tools' / 'nam2ir.py'
 TITLE = 'HX Edit Unbound'
+INSTALLED = Path('/Applications/Line6/HX Edit.app')   # Line 6's own install, where a copy is made from
 APP_SUPPORT = user_data.folder()          # ~/Library/Application Support/HX Edit Unbound (user_data.py)
 # The library view (nam_view.js) and the import gate (nam_import.js) are shared with Windows; native_mac.js is this
 # build's adapter for both (docs/MAC-PLAN.md, slice 5e). tone_macos.js reaches the view through toneNamFromView.
@@ -186,14 +187,31 @@ def single_instance():
         yield
 
 
-def working_editor(source, workspace, hx_nam=None):
+def editor_libusb(source):
+    """The libusb HX Edit ships, for asking the Floor before the copy is made (slice 4-1b): the source app's when one
+    is given, else the bundled copy's, else the installed HX Edit's."""
+    apps = [Path(source)] if source is not None and Path(source).suffix == '.app' else []
+    if (ROOT / 'HX Edit.app' / EDITOR_BINARY).is_file():
+        apps.append(ROOT / 'HX Edit.app')
+    apps.append(INSTALLED)
+    return apps[0] / 'Contents' / 'MacOS' / 'libusb-1.0.0.dylib'
+
+
+def working_editor(source, workspace, hx_nam=None, *, floor=None):
+    """floor: the Floor's profile the copy's NAM blocks follow (floor_firmware_macos.catalog_profile, slice 4-1b), or
+    None. The bundled copy is used while its NAM blocks match it; otherwise a copy is made from the installed HX Edit
+    with the Floor's blocks and costs, as the .pyw's prepare_copy(floor=...) does."""
     from nam_catalog import model_names, patch_hx_catalog, rename_stock_models
 
     names = model_names(APP_SUPPORT / 'custom-names.csv')
     bundled = ROOT / 'HX Edit.app'
     destination = workspace / 'HX Edit.app'
+    fitting = True
+    if floor is not None and source is None and (bundled / EDITOR_BINARY).is_file():
+        from floor_firmware_macos import copy_matches
+        fitting = copy_matches(floor, bundled / 'Contents' / 'Resources')
     if source is None:
-        if (bundled / EDITOR_BINARY).is_file():
+        if fitting and (bundled / EDITOR_BINARY).is_file():
             if not names and not hx_nam:
                 return bundled / EDITOR_BINARY
             run('/usr/bin/ditto', bundled, destination)
@@ -204,7 +222,7 @@ def working_editor(source, workspace, hx_nam=None):
                 rename_stock_models(resources, names)
             run('/usr/bin/codesign', '--force', '--sign', '-', destination)
             return destination / EDITOR_BINARY
-        installed = Path('/Applications/Line6/HX Edit.app')
+        installed = INSTALLED
         installer = Path.home() / 'Downloads' / 'HXEdit.dmg'
         if installed.is_dir():
             source = installed
@@ -214,7 +232,8 @@ def working_editor(source, workspace, hx_nam=None):
             raise FileNotFoundError('Install Line 6 HX Edit 3.82 in /Applications/Line6 or put the official '
                                     'HXEdit.dmg in Downloads. To use another path, pass --hx-edit-source.')
     with tempfile.TemporaryDirectory(prefix='source-', dir=workspace) as work:
-        return prepare_editor(source.expanduser().resolve(), destination, Path(work), model_names=names, hx_nam=hx_nam)
+        return prepare_editor(source.expanduser().resolve(), destination, Path(work), model_names=names, hx_nam=hx_nam,
+                              floor=floor)
 
 
 def floor_host(workspace, record):
@@ -429,16 +448,18 @@ def main():
         # As on Windows: which NAM firmware the unit runs (Cancel: the last answer), asked once the launch is ours.
         firmware = 'plain' if args.hx_nam else last_firmware() if args.lt_nam else launch_core.ask_firmware()
         workspace = Path(work)
-        editor = working_editor(args.hx_edit_source, workspace, args.hx_nam)
         # Which NAM blocks the Floor has (editor command 0x4f, slice 4-1), asked as the .pyw asks it: before HX Edit
-        # takes the USB link, through HX Edit's own libusb in the copy. Never stops a launch.
+        # takes the USB link and before its copy is made (4-1b), through the libusb HX Edit ships. Never stops a launch.
         floor = None
         if not args.hx_nam:
-            from floor_firmware_macos import detect, trace_line
+            from floor_firmware_macos import catalog_profile, detect, trace_line
             started = monotonic()
-            floor = detect(CONVERTER.parent, editor.with_name('libusb-1.0.0.dylib'))
+            floor = detect(CONVERTER.parent, editor_libusb(args.hx_edit_source))
             launch_core.trace(trace_line(floor, monotonic() - started))
             print(f'Floor firmware: {floor.describe()} ({floor.source})', file=sys.stderr, flush=True)
+        # (the copy's NAM blocks follow the Floor's known profile, as on Windows' Floor launch; slice 4-1b)
+        editor = working_editor(args.hx_edit_source, workspace, args.hx_nam,
+                                floor=catalog_profile(floor) if floor is not None else None)
         try:
             profiles = scan_profiles(CONVERTER.parent, editor.with_name('libusb-1.0.0.dylib'), args.hx_nam)
             scan_failed = False

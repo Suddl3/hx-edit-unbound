@@ -158,5 +158,69 @@ class Words(unittest.TestCase):
         self.assertEqual(mac.trace_line(FloorFirmware(source='assumed'), 0)['source'], 'assumed')
 
 
+
+class TheCopysCatalog(unittest.TestCase):
+    """Slice 4-1b: the copy's NAM blocks follow the Floor's profile when it is known (answered, remembered or set by
+    hand), as the .pyw's prepare_copy(floor=...) does; an assumed profile leaves the catalog to the firmware question
+    (an LT that never answers 0x4f keeps its layer blocks)."""
+
+    def test_which_profiles_the_catalog_follows(self):
+        for source, follows in (('floor', True), ('remembered', True), ('environment', True), ('settings', True),
+                                ('assumed', False), ('default', False)):
+            firmware = FloorFirmware(nam_cost=3250, source=source)
+            self.assertIs(mac.catalog_profile(firmware), firmware if follows else None, source)
+        self.assertIsNone(mac.catalog_profile(None))
+
+    def test_a_copy_matches_when_its_nam_blocks_are_the_floors(self):
+        pedal = FloorFirmware(nam_cost=3250, pedal=True, source='floor')
+        same = {floor_firmware.NAM_SYMBOL: 32.5, floor_firmware.PEDAL_SYMBOL: 7.5, 'HD2_AmpLine6Clarity': 9.0}
+        self.assertTrue(mac.copy_matches(pedal, Path('/r'), model_loads=lambda _: same))
+        for loads in ({floor_firmware.NAM_SYMBOL: 36.0},                                    # the plain build's copy
+                      {floor_firmware.NAM_SYMBOL: 36.0, floor_firmware.PEDAL_SYMBOL: 7.5},   # another NAM cost
+                      {floor_firmware.NAM_SYMBOL: 32.5, floor_firmware.PEDAL_SYMBOL: 7.5,
+                       'HD2_AmpNAMLite20': 33.0},                                            # an LT layer block too
+                      {}):                                                                   # unreadable
+            self.assertFalse(mac.copy_matches(pedal, Path('/r'), model_loads=lambda _: loads), loads)
+
+
+INSTALLED = Path('/Applications/Line6/HX Edit.app/Contents/Resources')
+
+
+@unittest.skipUnless((INSTALLED / 'HelixModelDefs.bin').is_file(), 'requires the installed HX Edit 3.82 for macOS')
+class ThePatchedCatalog(unittest.TestCase):
+    """prepare_editor_macos.patch_floor_catalog on a copy of the installed HX Edit's three catalog files."""
+
+    def patched(self, floor):
+        import shutil
+        import tempfile
+        import nam_catalog
+        from prepare_editor_macos import patch_floor_catalog
+        with tempfile.TemporaryDirectory() as folder:
+            resources = Path(folder)
+            for name in ('Helix.sym', 'HelixModelDefs.bin', 'HX_ModelCatalog.bin'):
+                shutil.copyfile(INSTALLED / name, resources / name)
+            patch_floor_catalog(resources, floor)
+            loads = {k: v for k, v in nam_catalog.model_loads(resources).items() if k.startswith('HD2_AmpNAM')}
+            return loads, floor_firmware.recorded(resources), mac.copy_matches(floor, resources) if floor else None
+
+    def test_the_floors_blocks_and_costs_as_on_windows(self):
+        floor = FloorFirmware(nam_cost=3250, pedal=True, pedal_cost=750, source='floor')
+        loads, recorded, matches = self.patched(floor)
+        self.assertEqual(loads, {'HD2_AmpNAMLite': 32.5, 'HD2_AmpNAMPedal': 7.5})
+        self.assertEqual((recorded.nam_cost, recorded.pedal, recorded.source), (3250, True, 'build'))
+        self.assertTrue(matches)
+
+    def test_lite_blocks_come_with_their_own_loads(self):
+        floor = FloorFirmware(nam_cost=3250, lite16=True, lite16_cost=2800, lite14=True, lite14_cost=2575,
+                              source='floor')
+        loads, _, matches = self.patched(floor)
+        self.assertEqual(loads, {'HD2_AmpNAMLite': 32.5, 'HD2_AmpNAMLite16': 28.0, 'HD2_AmpNAMLite14': 25.75})
+        self.assertTrue(matches)
+
+    def test_without_a_profile_it_is_the_firmware_questions_catalog(self):
+        loads, _, _ = self.patched(None)
+        self.assertEqual(loads, {'HD2_AmpNAMLite': 36.0})                  # (conftest: no saved settings)
+
+
 if __name__ == '__main__':
     unittest.main()

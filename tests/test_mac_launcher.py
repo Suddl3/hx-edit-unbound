@@ -111,6 +111,7 @@ class MacLauncherStartup(unittest.TestCase):
         launcher = mac_launcher()
         order = []
         from floor_firmware import FloorFirmware
+        from floor_firmware_macos import catalog_profile
         floor = floor or FloorFirmware(source='assumed')
 
         def detect(tools, libusb):
@@ -125,13 +126,14 @@ class MacLauncherStartup(unittest.TestCase):
             def __exit__(self, *_):
                 order.append('unlock')
         launcher.single_instance = Lock
-        launcher.working_editor = lambda *_: Path('/x/HX Edit')
+        launcher.working_editor = MagicMock(side_effect=lambda *a, **k: order.append('editor') or Path('/x/HX Edit'))
+        launcher.editor_libusb = lambda source: Path('/x/libusb-1.0.0.dylib')
         launcher.run_editor = MagicMock(side_effect=lambda *_, **__: order.append('run'))
         launcher.dialog = MagicMock()
         scan = scan or (lambda *_: {3: 'a'})
         with patch.object(sys, 'argv', ['launcher', *argv]), \
                 patch.dict(sys.modules, {'nam_inventory_macos': SimpleNamespace(scan_profiles=lambda *a: order.append('scan') or scan(*a)),
-                                         'floor_firmware_macos': SimpleNamespace(detect=detect, trace_line=lambda f, s: {
+                                         'floor_firmware_macos': SimpleNamespace(detect=detect, catalog_profile=catalog_profile, trace_line=lambda f, s: {
                                              'type': 'floorFirmware', 'source': f.source})}), \
                 patch('launch_core.ask_firmware', side_effect=lambda: order.append('ask') or firmware) as ask:
             launcher.main()
@@ -140,7 +142,7 @@ class MacLauncherStartup(unittest.TestCase):
 
     def test_the_firmware_is_asked_once_the_launch_is_ours_and_traced(self):
         _, order, ask, startup = self.start([])
-        self.assertEqual(order, ['lock', 'ask', 'floor', 'scan', 'run', 'unlock'])
+        self.assertEqual(order, ['lock', 'ask', 'floor', 'editor', 'scan', 'run', 'unlock'])
         self.assertEqual((startup[-1]['platform'], startup[-1]['firmwareAnswer'], startup[-1]['profiles'],
                           startup[-1]['scanFailed']), ('macos', 'layers', 1, False))
 
@@ -154,14 +156,22 @@ class MacLauncherStartup(unittest.TestCase):
         self.assertEqual((startup[-1]['firmware'], startup[-1]['firmwareSource']),
                          ('NAM A2 Lite 32.5% + NAM Pedal 7.5%', 'floor'))
         self.assertIs(launcher.run_editor.call_args.kwargs['firmware'], answer)
+        # (slice 4-1b: asked before the copy is made, and the copy follows the Floor's answer)
+        self.assertLess(order.index('floor'), order.index('editor'))
+        self.assertIs(launcher.working_editor.call_args.kwargs['floor'], answer)
         lines = [json.loads(line) for line in launch_core.trace_file().read_text(encoding='utf-8').splitlines()]
         self.assertIn({'type': 'floorFirmware', 'source': 'floor'},
                       [{k: v for k, v in line.items() if k != 'time'} for line in lines])
+
+    def test_an_assumed_profile_leaves_the_copy_as_it_was(self):
+        launcher, _, _, _ = self.start([])
+        self.assertIsNone(launcher.working_editor.call_args.kwargs['floor'])
 
     def test_hx_nam_asks_no_floor(self):
         # (an HX Stomp / HX Effects with NAM is not an HX Unbound Floor: nothing to ask, as the .pyw's --hx-nam)
         launcher, order, _, startup = self.start(['--hx-nam', 'stomp'])
         self.assertNotIn('floor', order)
+        self.assertIsNone(launcher.working_editor.call_args.kwargs['floor'])
         self.assertIsNone(launcher.run_editor.call_args.kwargs['firmware'])
         self.assertIsNone(startup[-1]['firmwareSource'])
 
@@ -177,6 +187,68 @@ class MacLauncherStartup(unittest.TestCase):
         self.assertIn('run', order)
         self.assertTrue(startup[-1]['scanFailed'])
         self.assertTrue(any(line.get('event') == 'notice' for line in startup))
+
+
+
+@unittest.skipIf(os.name == 'nt', 'fcntl')
+class TheWorkingEditor(unittest.TestCase):
+    """Slice 4-1b: the bundled copy is used while its NAM blocks match the Floor's profile; otherwise the copy is made
+    from the installed HX Edit with the Floor's blocks and costs (prepare_editor(floor=...), about a second)."""
+
+    def setUp(self):
+        import tempfile
+        self.folder = tempfile.TemporaryDirectory()
+        self.root = Path(self.folder.name).resolve()
+        bundled = self.root / 'HX Edit.app' / 'Contents' / 'MacOS'
+        bundled.mkdir(parents=True)
+        (bundled / 'HX Edit').write_bytes(b'')
+        (self.root / 'installed.app').mkdir()
+        self.launcher = mac_launcher()
+        self.launcher.ROOT = self.root
+        self.launcher.INSTALLED = self.root / 'installed.app'
+        self.launcher.prepare_editor = MagicMock(return_value=Path('/made/HX Edit'))
+        self.workspace = self.root / 'work'
+        self.workspace.mkdir()
+
+    def tearDown(self):
+        self.folder.cleanup()
+
+    def editor(self, floor, matches):
+        with patch('floor_firmware_macos.copy_matches', return_value=matches) as checked, \
+                patch('nam_catalog.model_names', return_value={}):
+            got = self.launcher.working_editor(None, self.workspace, None, floor=floor)
+        return got, checked
+
+    def test_no_profile_keeps_the_bundled_copy(self):
+        got, checked = self.editor(None, False)
+        self.assertEqual(got, self.root / 'HX Edit.app' / 'Contents' / 'MacOS' / 'HX Edit')
+        checked.assert_not_called()
+        self.launcher.prepare_editor.assert_not_called()
+
+    def test_a_matching_bundle_is_used_as_it_is(self):
+        from floor_firmware import FloorFirmware
+        got, checked = self.editor(FloorFirmware(source='floor'), True)
+        self.assertEqual(got, self.root / 'HX Edit.app' / 'Contents' / 'MacOS' / 'HX Edit')
+        checked.assert_called_once_with(FloorFirmware(source='floor'), self.root / 'HX Edit.app' / 'Contents' / 'Resources')
+        self.launcher.prepare_editor.assert_not_called()
+
+    def test_a_different_floor_gets_a_copy_made_for_it(self):
+        from floor_firmware import FloorFirmware
+        floor = FloorFirmware(nam_cost=3250, pedal=True, source='floor')
+        got, _ = self.editor(floor, False)
+        self.assertEqual(got, Path('/made/HX Edit'))
+        args, kwargs = self.launcher.prepare_editor.call_args
+        self.assertEqual((args[0], args[1], kwargs['floor']), (self.root / 'installed.app', self.workspace / 'HX Edit.app', floor))
+
+    def test_the_libusb_is_the_bundled_copys_else_the_installed_ones(self):
+        self.assertEqual(self.launcher.editor_libusb(None),
+                         self.root / 'HX Edit.app' / 'Contents' / 'MacOS' / 'libusb-1.0.0.dylib')
+        import shutil
+        shutil.rmtree(self.root / 'HX Edit.app')
+        self.assertEqual(self.launcher.editor_libusb(None),
+                         self.root / 'installed.app' / 'Contents' / 'MacOS' / 'libusb-1.0.0.dylib')
+        self.assertEqual(self.launcher.editor_libusb(Path('/Some/HX Edit.app')),
+                         Path('/Some/HX Edit.app/Contents/MacOS/libusb-1.0.0.dylib'))
 
 
 class AppLog(unittest.TestCase):
