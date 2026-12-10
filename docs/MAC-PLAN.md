@@ -2771,6 +2771,53 @@ audition. `s36-9.log`.
   the pane for an unposted one.
 - Left on the Floor: unchanged (slot 10 the 5f-2 capture; 11 and 128 empty). 01A and 01B unchanged.
 
+**Slice 3-6, Floor run 7: the two checks left (plan, 2026-12-10, the owner's agreement).** No code change; the build
+at 06048bf. 01B; nothing saved; every edit undone, checked on screen and in the Edit menu.
+- *End preview from the panel:* Workbench → TONE3000, audition a capture on the NAM block; Back to the chain with it
+  playing: the bar over the chain (Back to TONE3000, Load on Floor, Stop; `workbench.html` `previewBanner`); its Stop
+  (`tray` `end`, as the tray's): the block back on IR slot 3, 128 cleared (`completed`), bound again as a new version.
+  The Workbench's Undo once: the preview's steps as one; "Nothing to Undo".
+- *Two NAM blocks:* in Classic, a second NAM Lite block added on Path 2 (DSP 1; DSP 0 is full), the test's only
+  preset edit. Workbench → TONE3000 with a non-NAM block selected: the tray asks which block ("Which block should play
+  it?"), no `navigation-target` bound until one is picked; pick the Path 2 block: bound there (dsp 1); audition: plays
+  on it; Plays on → the Path 1 block while playing: the preview moves (`end`, then the same tone, no download), the
+  Path 2 block back on its own IR; Stop. Then the Workbench's Undo for the preview steps, and the added block removed
+  by HX Edit's Undo; the Edit menu "Nothing to Undo", 01B's chain as before on screen. Classic, quit.
+
+**Slice 3-6, Floor run 7: results (2026-12-10, 21:10–21:17; the owner's agreement).** The owner's Floor runs the
+third-party NAM Lite build from 3.80.0, not stock 3.80. 01B; nothing saved; every edit undone. One launch,
+`s36-10.log`, the build at 06048bf (no TEMP-TRACE).
+
+| Test | Steps | Result |
+|---|---|---|
+| Start-up | Launch traced, Floor on USB (`ioreg` 3) | **Pass**: hold released after 833 ms; `complete`, checked 12 |
+| Steering, one NAM block | Unbound → Workbench (Deluxe Comp selected); the rail's TONE3000 | **Pass**: `preview-target` `select` block4, `tries` 1; `navigation-target` bound version 1, dsp 0, slot 3, typed agrees |
+| Audition | Friedman BE-100 → Select Tone | **Pass**: `preview-slot` `use` (128 empty); playing on IR slot 3, Path 1 |
+| End preview from the panel | Back to the chain with it playing | *Not reachable on the Mac* (code, below): the pane closed and the preview ended as Close ends it: `preview-cleanup` `close` observed 128 → `restore-accepted` 3 → `completed` 0.4 s later (128 cleared); `preview-steps` 0 → 2; `hold-back` block0, Deluxe Comp selected again. No banner (nothing left playing) |
+| Undo | The Workbench's Undo once | **Pass**: ring 2 → 0 in one press; Edit menu "Nothing to Undo" / "Redo Set Parameter" |
+| Second NAM block | Classic: an empty spot on Path 2, Amp → NAM → NAM A2 Lite | *Abandoned starts, then pass*: in the background the sub-list (Guitar / Bass / NAM, a pop-up menu) did not open; Copy Block refused by the driving tool (the clipboard); the Workbench's own picker has no NAM Lite model and its "NAM captures" list is empty on the Mac ("No capture on the Floor yet": the library is phase 4). Each left "Nothing to Undo". With the owner's agreement, full-screen control for this step: the block added on Path 2 (IR slot 1); Edit menu "Undo Add Item" |
+| Two blocks: the ask | Deluxe Comp selected; Workbench → TONE3000 | **Pass**: the tray "Which block should play it? Click one." with both blocks (IR slot 3 Path 1, IR slot 1 Path 2); nothing bound until a pick |
+| Pick Path 2 | Plays on: the Path 2 block | **Pass**: `preview-target` `chosen` dsp 1 block0, `select` `tries` 1; `navigation-target` bound dsp 1, slot 1, typed agrees |
+| Audition on Path 2 | Friedman → Select Tone | **Pass**: `preview-slot` `use`; `typed-target` captured dsp 1, original slot 1; "Playing on IR slot 1, Path 2" |
+| Move while playing | Plays on: the Path 1 block | **Pass**: `end` on Path 2 (restore-accepted 1, 128 cleared, `completed`); chosen dsp 0 block4, selected at once; bound version 3, slot 3; the same tone on 128 again 0.9 s later with no download; "Playing on IR slot 3, Path 1" |
+| Stop | The tray's Stop | **Pass**: restore-accepted 3 → `completed` (128 cleared); `preview-steps` 3 → 5, not tainted, 2 kept; bound again as version 5 (End's unbinding) |
+| Undo all | Back to the chain; the Workbench's Undo once | **Pass**: `undo-preview-steps` count 4 (both previews), `more`: the change before them (the added block) undone in the same press, ring 5 → 0; Path 2 empty on screen; Edit menu "Nothing to Undo" / "Redo Add Item" |
+| On screen, quit | Classic; the Path 1 NAM block; Quit | **Pass**: Path 2 empty; the block on "3: TF JTM50 3 …"; IR list 128 `<EMPTY>`; "Nothing to Undo"; closed, no traceback, access violation or `toneError`; the Floor stayed on USB throughout |
+
+- **Code:** the bar with its own Stop (`previewBanner`) shows only while a preview plays and TONE3000 is not over the
+  chain but still open: popped out, or its view closed with the window open (`previewNow` needs `toolShown` 'tone').
+  On Windows and on the Mac, Back to the chain, Close and Esc send `toolClose`, which closes the window
+  (`close_window('workbench')`), so the preview ends there. The Mac has no pop out (`on_presentation` None), so the
+  banner never shows on the Mac. End preview on the Mac is the tray's Stop (runs 1, 5 and here), and Back to the
+  chain ends a preview by Close. Same as Windows when not popped out; no change.
+- **Code:** one Undo after the previews took back the added block too. `focus_view.js` (the Undo's preview steps)
+  steps over a preview's own steps together with the change before them, when nothing else changed during it
+  (Windows' rule, live 2026-11-25). As designed; the Edit menu agreed.
+- *Observation:* HX Edit's own preset dot (edited) came and went in the Workbench's title during the run, with the
+  Edit menu at "Nothing to Undo" at the end. Not looked at further; nothing was saved.
+- Slice 3-6's Floor list is now complete. Left on the Floor: slot 10 the 5f-2 capture; 11 and 128 empty. 01A and
+  01B unchanged (nothing saved).
+
 ### 4. Audio, training and the Floor tools (3–5 days, 1–2 sessions)
 - Level presets: `sounddevice` on CoreAudio with the Helix's USB channels; MIDI Program Change on CoreMIDI.
 - Lighter versions: the training tools on Apple Silicon (PyTorch, CPU or MPS), Hear on the Mac's output.
