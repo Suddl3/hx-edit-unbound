@@ -94,7 +94,50 @@ Without the developer file there is no fast transfer. Changes still go live byte
 
 ## 3. The save: after the change, quick changes together
 
-The latest change replaces the one waiting. Its spans are computed against the eMMC as it was last saved, so a single save always holds every change since. A save starts `SAVE_QUIET` (1.5 s) after the last change, and no later than `SAVE_LATEST` (6 s) after the first, so a long run of changes still gets saved. A change back to what is already saved cancels the save.
+The latest change replaces the one waiting. Its spans are computed against the eMMC as it was last saved, so a single save always holds every change since. A save starts `SAVE_QUIET` (**5 s**, was 1.5) after the last change, and no later than `SAVE_LATEST` (**30 s**, was 6) after the first unsaved one, so a long run of changes still gets saved. A change back to what is already saved cancels the save.
+
+### A change during a save (after the second run, December 10)
+
+**What the second run showed** (12:43-12:45): every change asked during a save waited for all of it. The save runs as five steps; from the proxy log, the 12:43:57 save:
+
+| Step | Time | Writes the card? |
+|---|---|---|
+| Stream open, and the purge | about 0.25 s | no |
+| Buffer upload | 0.13 s | no |
+| Window 1, which checks the buffer | 1.74 s | no |
+| The chain's calls | 0.07 s | **yes**, inside the calls: each runs its READ or WRITE in the command task and has set its result word when it returns |
+| The gap (`LIVE_GAP`) | 2.0 s | no |
+| Window 2, which reads the results | 1.73 s | no |
+
+A save started 1.5 s after a change and took about 5.5 s. So at a normal browsing pace nearly every change landed in one, and it showed 5 to 7 s late. Each save also took over the stream before the next change could reuse it, so no change was under 280 ms.
+
+**Now the save hands over to changes between its steps** (`floor_look.Live._between`, `_commit`, `_gap`; `floor_emmc.write_many`'s `between` and `commit`).
+- **The save keeps the worker's stream.** It takes the stream kept after a change, or opens one, and keeps it for `LIVE_HOLD` afterwards. Each look asked meanwhile goes out at once on that stream: its RAM writes and the paint, about 40 ms on the Floor, with no open and no purge. These change only Focus View's and the chain icons' RAM copies (`0x29900000`, `0x29902000`, `0x29A00000`) and call the stock paint request. None of that touches `BUF`, the chain or its result words, so it is sound between any two steps. Asks other than a look (`save`, `quit`, `forget`) wait for the save to end, and so does anything asked after them.
+- **Before the chain** (after the upload, or after window 1): a change since the save began **puts the save off**. Nothing has been called, so nothing is written: the buffer is simply left. The newest look waits for its own quiet time, and the oldest unsaved change still sets `SAVE_LATEST`. A change back to the saved look leaves nothing to save at all.
+- **After the chain** (in the gap, or right after window 2): the card is written; the save finishes and says `saved` for its look. Changes in the gap go out at once; waiting out the gap isn't needed for them, because the chain finished inside its calls and they don't touch what window 2 reads. The gap stays for HX Edit's sake. When the save ends, the newest look is planned again against the eMMC **as just saved** (`_replan`), so the next save writes only what it adds, or nothing if it equals what was saved. A change back to the look before the save gets a save that writes it back.
+- **Past `SAVE_LATEST`**, a change no longer puts a save off. The older look is saved and the newer one next, so non-stop clicking can't keep the card behind forever.
+
+**What a change costs now, in the worst case:**
+- **During a window:** a window is one request (about 1.7 s on the Floor). A change waits for the rest of it and then goes at once: **under about 1.8 s**. A change asked during the upload puts the save off before window 1, so it doesn't wait for it.
+- **Anywhere else:** about 40 ms of requests on the stream already open, plus up to 20 ms until the save next looks (it polls in the gap).
+- **With no stream open:** the first change of a run pays the open, about 250 to 330 ms as before.
+- With the 5 s quiet time, a save starts only after 5 s without a change, so a change lands in a window far less often.
+
+**What the longer quiet time costs if HX Edit dies before the save:**
+- Up to `SAVE_LATEST` (30 s) of looks can be on the Floor's screen but not on its card.
+- Nothing is lost on the PC: the library holds the look.
+- When HX Edit closes, the pipe goes, and the worker says `gone` with `unsaved: true`. The launcher's close then applies the pending look over USB, as Apply now does.
+- If the launcher dies too (the PC crashes or loses power), the chip says Apply now at the next start. Until then, a Floor restarted in between shows the last saved look.
+- A save is forced at once by `quit`, which the editor's close sends, a send window's hand-over and `save`. The editor's `QUIT_WAIT` (15 s) covers one save.
+
+Tested on the stand-in Floor (`tests/test_floor_live_look.py`), with B asked while A's save is in each step:
+- **Upload and window 1:** B goes first, nothing is written, and one save writes B.
+- **The chain and the gap:** B goes before window 2, A is saved, then only what B adds is saved.
+- **Window 2:** B goes right after it.
+- **Back to the saved look**, before and after the chain.
+- **Past `SAVE_LATEST`.**
+- **A quit asked meanwhile, and a failing look meanwhile.**
+- **Through `live()` itself.**
 
 The save is `floor_emmc.write_many`: **two peek windows for the whole save**. Today each eMMC write takes three: the stub, the data, then the result.
 - Everything goes into the buffer (`BUF`, `0x29F20000`, below Look A) in one bulk send:
@@ -184,7 +227,7 @@ The PC side is ready for it without depending on it. `read_state` and `write_man
 The bridge's reply lock makes each of HX Edit's replies wait behind the reply the bridge client is getting. Here is what the live look puts on the link:
 - **A change:** 4 to 8 small requests, each followed by an equal pause (`--pace`, 0.5 through the bridge). HX Edit's replies wait at most one small reply, a few milliseconds. The December 9 busy stress run held p99 at 16 ms under far heavier small traffic.
 - **The state read:** three 768,000-byte windows, once per session, `LIVE_GAP` (2 s) apart, starting 10 s after the bridge comes up. Each window can hold one of HX Edit's replies for up to about 2 s. On December 9 its once-a-second `0x17` waited up to 1.5 s behind a window. Spreading the windows out means it waits behind one at a time, then gets several seconds clear.
-- **The save:** two windows, `LIVE_GAP` apart (`write_many` pauses before its results window), at most once per burst of changes and at least 1.5 s after the last one. A third window, `LIVE_GAP` later, when a RAM copy was **next-open**. A stale save adds one state read (three windows) and one more save, once per change. A failed save adds nothing.
+- **The save:** two windows, `LIVE_GAP` apart (`write_many` pauses before its results window), at most once per burst of changes and at least 5 s after the last one. A change during the save goes out between its steps (section 3). A third window, `LIVE_GAP` later, when a RAM copy was **next-open**. A stale save adds one state read (three windows) and one more save, once per change. A failed save adds nothing.
 - **A worker that fails:**
   - Each start reads the state (three windows). So after a worker ends with a failure, the editor waits `BACKOFF` (10 s, then 60 s) before starting another. A failure here means a crash, exit 4 from its first read, a lost bridge, or an end with nothing said while the pipe is still there.
   - After `GIVE_UP` (3) failures in a row it starts none for the rest of the session, and the chip is today's, with Apply now.
@@ -200,6 +243,7 @@ So the only waits HX Edit can notice are behind the background reads, about 2 s 
 | A background the Floor doesn't hold | Nothing is written: the tool's exit 3, as today. | **This background isn't on your Floor yet · nothing changed there** [Update your Floor]. |
 | Pictures the Floor doesn't hold in general (gear art, the capture set) | Update your Floor moves megabytes. That is the send, with its own window, unchanged. | Today's "Floor is behind" chip and Art packs card. |
 | A look for one block (a preset's block with its own background) | The firmware can't show a block's own look yet: nothing changes on the Floor (the diff is empty), and it is marked applied. | Today's Change look panel words. The live look adds nothing false. |
+| **"This block" looks** (Focus Mode's `presetLooks`, a block's own background inside one preset) | **Nick expected these to show on the Floor** (second run, December 10). They have no place on the Floor yet: `floor_send.stored_scenes` writes only one scene a preset (the scene table), and nothing for a block within it. Showing them needs a per-block entry in the firmware's store and in Focus View's lookup: separate firmware work, not the live look's. | Nothing changes on the Floor. The chip mustn't say otherwise. |
 | Focus View not opened since the Floor started | Saved to the eMMC. Focus View reads it when it opens. | **Saving on your Floor · it shows when Focus View opens**, then **Floor up to date · shows when Focus View opens**. |
 | The Floor still holds an older picture store (sent, not restarted) | Saved to the eMMC only, because the RAM holds another store's indexes. | **Saving on your Floor · restart it to see the new look**. |
 | While the state is being read (the first 10 to 20 s of a session) | The change waits in the worker and goes as soon as the read is done. | **Reading your Floor's look · your change goes there in a moment**. |
@@ -298,7 +342,7 @@ Read from the firmware source on December 9, after Nick saw no change at all in 
 - The paint (`paint`, `paint_stub`, `paint_once`, `PAINT_STUB`, `PAINT_CODE`) and the kept stream (`Live.release`, `_link`, `held`, `idle`, `_next`).
 - `floor_look.py look` is unchanged for the no-bridge path.
 - Tests:
-  - `tests/test_floor_live_look.py`, 39 tests on the USB stand-in (which counts windows and requests) and on the simulated Floor behind the pipe. They cover:
+  - `tests/test_floor_live_look.py`, 50 tests on the USB stand-in (which counts windows and requests) and on the simulated Floor behind the pipe. They cover:
     - the cut between RAM and eMMC;
     - a restart before the save;
     - a stale state after a restart nothing reported;
@@ -312,6 +356,7 @@ Read from the firmware source on December 9, after Nick saw no change at all in 
     - a `layer` stub not seen in the read's window never called;
     - `paint` alone;
     - two quick changes on one stream, each on its own without a hold, and a kept stream let go when its hold is over.
+    - a change asked at each step of a save (section 3).
     - the pause between the save's windows;
     - looks named in `live` and `saved`.
   - `tests/test_floor_emmc_chain.py`, 12 tests: the chain as Thumb code under unicorn, with READ and WRITE answering 512 a sector. They are skipped without unicorn. The firmware's own emulator tests (`helix-floor/floor/test_*.py`) answer reads with 512 a sector too.
