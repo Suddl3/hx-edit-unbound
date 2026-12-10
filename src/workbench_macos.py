@@ -176,11 +176,11 @@ CHECKS = {'set': 'checked_set', 'snapshot': 'checked_snapshot', 'preset': 'check
           'capture': 'checked_capture', 'add': 'checked_add', 'remove': 'checked_remove', 'move': 'checked_move',
           'moveSplit': 'checked_split', 'route': 'checked_route', 'assign': 'checked_assign',
           'endpoint': 'checked_endpoint', 'snapValue': 'checked_snap_value', 'splitType': 'checked_split_type',
-          'ir': 'checked_ir', 'rename': 'checked_rename'}
+          'ir': 'checked_ir', 'rename': 'checked_rename', 'setlist': 'checked_look'}
 # Asked on the page, not on the Mac yet (each says so): Save (HX Edit's own), the file dialogs and exports, a preset
 # load by Program Change, the tools but TONE3000 (slice 3-6), the Floor look's files, the Floor slots' Clear and pins,
-# setlists, the library.
-NOT_ON_MAC = {'save', 'choose', 'export', 'load', 'tool', 'look', 'lookSave', 'clear', 'pin', 'setlist',
+# the library. (Setlists: slice 3-7b, checked as on Windows)
+NOT_ON_MAC = {'save', 'choose', 'export', 'load', 'tool', 'look', 'lookSave', 'clear', 'pin',
               'library', 'levels', 'menuBar'}
 # The page's own bookkeeping of what the Mac does not have: left quietly. ("floor": the page asks for Art packs' state
 # by itself when it loads; Floor run 3-5 showed it as a notice nobody asked for. "toolFront": the banner's "Back to

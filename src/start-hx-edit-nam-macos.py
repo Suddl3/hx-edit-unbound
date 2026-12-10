@@ -34,8 +34,11 @@ APP_SUPPORT = user_data.folder()          # ~/Library/Application Support/HX Edi
 # bridge to the layouts' panes (pane_macos.js), slice 3-5.
 # The DSP meter (slice 3-7a): dsp_meter.js for its views and dspLoadsNow (its installDspMeter is Windows' and never runs
 # here), then the Mac's dsp_meter_macos.js.
+# The Workbench's setlists (slice 3-7b): setlists.js for its pure reading and device rules (its installSetlists is
+# Windows' and never runs here), then the Mac's setlists_macos.js.
 VIEW_SCRIPTS = ('native_mac.js', 'target_binding.js', 'target_binding_macos.js', 'nam_view.js', 'nam_import.js',
-                'tone_macos.js', 'focus_view.js', 'pane_macos.js', 'dsp_meter.js', 'dsp_meter_macos.js')
+                'tone_macos.js', 'focus_view.js', 'pane_macos.js', 'dsp_meter.js', 'dsp_meter_macos.js',
+                'setlists.js', 'setlists_macos.js')
 IMPORT_INSTALL = 'installNamImport(createNamImportApiMac());'
 # The slot check (the .pyw's navigation scripts): read before the view, connected after it with the Mac observer api and
 # waker (slice 5e-2). Its host (floor_host_macos.py, slice 6-1) answers hostDeviceChange from IOKit's connection watch,
@@ -72,7 +75,8 @@ def compose_script(scripts, profiles, sidebar, ir_parameters, options, slot_chec
     slot_check: None, or (the SLOT_CHECK_SCRIPTS' texts, the observer's config) to connect the slot check.
     tone_options: what installToneMac reads (slice 2-2: ownPreviews, from Floor memory).
     focus_options: what installFocusView reads (focus_view.FocusView.frida_options), or None to leave it out."""
-    symbols, shared_binding, binding, view, imports, tone, focus, panes, shared_meter, meter = scripts
+    symbols, shared_binding, binding, view, imports, tone, focus, panes, shared_meter, meter, shared_setlists, setlists \
+        = scripts
     before, after = '', ''
     if slot_check is not None:
         texts, config = slot_check
@@ -84,8 +88,8 @@ def compose_script(scripts, profiles, sidebar, ir_parameters, options, slot_chec
     return ("new NativeFunction(Module.getGlobalExportByName('unsetenv'), 'int', ['pointer'])"
             "(Memory.allocUtf8String('DYLD_INSERT_LIBRARIES'));\n"
             f"{RELEASE_HOLD}{before}{symbols}\n{shared_binding}\n{binding}\n{view}\n{imports}\n{tone}\n{focus}\n{panes}\n"
-            f"{shared_meter}\n{meter}\n"
-            "let namView, targetBinding = null, toneView = null;\n"
+            f"{shared_meter}\n{meter}\n{shared_setlists}\n{setlists}\n"
+            "let namView, targetBinding = null, toneView = null, setlists = null;\n"
             "try {\n"
             f"{IMPORT_INSTALL}\n"
             f"namView = installNamView({json.dumps(profiles)}, {int(sidebar)}, {json.dumps(ir_parameters)}, "
@@ -101,9 +105,13 @@ def compose_script(scripts, profiles, sidebar, ir_parameters, options, slot_chec
             # The DSP meter (slice 3-7a): optional, as on Windows; the editor from the model controller.
             "try { installDspMeterMac({}, () => toneView.editor()); } catch (error) { "
             "send({type: 'dspMeter', event: 'unavailable', error: String(error.message)}); }\n"
+            # The Workbench's setlists (slice 3-7b): optional, as on Windows; the controller from its constructor, so
+            # installed before HX Edit builds its window (the start-up hold).
+            "try { setlists = installSetlistsMac(); } catch (error) { "
+            "send({type: 'toneTrace', reason: 'setlists', stage: 'unavailable', error: String(error.message)}); }\n"
             # The Workbench script (slice 3-5), as the .pyw installs it: optional, and only with the typed binding.
             + (f"if (targetBinding) try {{ installFocusView({json.dumps(focus_options)}, "
-               "{targetBinding, namView: focusNamViewMac(namView), toneView, setlists: null}, createFocusViewNativeMac()); }"
+               "{targetBinding, namView: focusNamViewMac(namView), toneView, setlists}, createFocusViewNativeMac()); }"
                " catch (error) { send({type: 'toneTrace', reason: 'focus-view', stage: 'unavailable', "
                "error: String(error.message)}); }\n"
                "else send({type: 'toneTrace', reason: 'focus-view', stage: 'unavailable', error: 'no typed binding'});\n"

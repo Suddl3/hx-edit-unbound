@@ -218,7 +218,7 @@ class TheLauncher(unittest.TestCase):
 
     def test_the_meter_is_loaded_after_windows_pure_part_and_is_optional(self):
         launcher = self.launcher()
-        self.assertEqual(launcher.VIEW_SCRIPTS[-2:], ('dsp_meter.js', 'dsp_meter_macos.js'))
+        self.assertEqual(launcher.VIEW_SCRIPTS[-4:-2], ('dsp_meter.js', 'dsp_meter_macos.js'))   # (then setlists, 3-7b)
         scripts = [(SRC / name).read_text(encoding='utf-8') for name in launcher.VIEW_SCRIPTS]
         script = launcher.compose_script(scripts, {}, 0, {}, {})
         install = ("try { installDspMeterMac({}, () => toneView.editor()); } catch (error) { "

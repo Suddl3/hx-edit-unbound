@@ -27,12 +27,12 @@ class TheComposition(unittest.TestCase):
 
     def test_the_workbench_script_and_the_pane_bridge_are_loaded(self):
         launcher, script = self.compose()
-        self.assertEqual(launcher.VIEW_SCRIPTS[-4:-2], ('focus_view.js', 'pane_macos.js'))   # (then the DSP meter, 3-7a)
+        self.assertEqual(launcher.VIEW_SCRIPTS[-6:-4], ('focus_view.js', 'pane_macos.js'))   # (then the DSP meter, 3-7a, and setlists, 3-7b)
         self.assertNotIn('native_win.js', launcher.VIEW_SCRIPTS)
         order = ['function installFocusView(', 'function installPaneHostMac(', 'installPaneHostMac();',
                  'targetBinding = installTargetBindingMac(', 'toneView = installToneMac(toneNamFromView(namView), {}, targetBinding);',
                  f'installFocusView({json.dumps(FOCUS_OPTIONS)}, '
-                 '{targetBinding, namView: focusNamViewMac(namView), toneView, setlists: null}, createFocusViewNativeMac());',
+                 '{targetBinding, namView: focusNamViewMac(namView), toneView, setlists}, createFocusViewNativeMac());',
                  'releaseStartupHold();', "send({type: 'ready'});"]
         places = [script.index(piece) for piece in order]
         self.assertEqual(places, sorted(places))

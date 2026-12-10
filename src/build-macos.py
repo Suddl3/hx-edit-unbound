@@ -44,7 +44,9 @@ DATA_FILES = ('real_names.csv', 'native_mac.js', 'target_binding.js', 'target_bi
               # TONE3000 over the Workbench (slice 3-6): TonePreview sends its side page (tone_side.html) to the pane
               'tone_side.html',
               # the DSP meter (slice 3-7a): Windows' views, then the Mac's reading
-              'dsp_meter.js', 'dsp_meter_macos.js')
+              'dsp_meter.js', 'dsp_meter_macos.js',
+              # the Workbench's setlists (slice 3-7b): Windows' pure reading, then the Mac's
+              'setlists.js', 'setlists_macos.js')
 DATA_FOLDERS = ('nam_capture_icons', 'nam_category_icons', 'focus_backgrounds')
 
 

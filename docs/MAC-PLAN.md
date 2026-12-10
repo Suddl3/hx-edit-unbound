@@ -2933,6 +2933,87 @@ Floor-checked and committed on its own, in this order: 3-7a, 3-7b, 3-7c.
   - *Floor check* (nothing saved; the owner chooses the setlists): the Workbench's setlist names as HX Edit's chooser
     has them; another setlist looked at (nothing loaded, HX Edit's list shows it); a preset of it loaded and then 01B
     loaded back (both unchanged, "Nothing to Undo").
+  - *Disassembly* (2026-12-10, HX Edit 3.82 arm64 `92d22d28…`; settles "the Mac's entries" above; the words are in
+    `MAC_SETLIST_EVIDENCE`, checked by `tests/test_mac_setlists.py`):
+    - **The controller.** `HXPresetViewController` is 0x538 bytes, made only by `HXLibrarianViewController`'s
+      constructor, which keeps it at +0xa0 (beside the IR list's controller at +0xa8, nam_view's, and the favorites'
+      at +0xb0): the twin of Windows' container +0x58. C1 (`…C1…`) is one `b` to C2, so every construction passes
+      C2's entry. Its vtable is `__ZTV22HXPresetViewController+0x10` (C2 +0x34..+0x58). Fields, from C2 and
+      `OnWidgetNotify`: +0x70 the Presets list (`plst`), **+0x78 the setlist chooser** (`setl`, cast to `HXPopupMenu`,
+      an `XGTextMenuWidget`), **+0xa0 the setlist the list shows** (Windows +0x54), **+0x518 the Librarian worker**
+      (`L6HelixEditApp::getLibrarianWorker()`; Windows' model +0x29c), **+0x530 the device kind** (Windows +0x2b0;
+      0x210001 until a device is seen).
+    - **The operations are the worker's, by name** (Windows' operation numbers are not needed): the chooser's `cva!`
+      (`OnWidgetNotify` +0x1bc..+0x1e0, +0x46c..+0x49c): +0xa0 = the chooser's value, then
+      `L6HelixLibrarianWorker::requestPresetInfoSets(setlist, 0, last)` with last 0x7d for kind 0x210006, else 0x7f
+      (Windows' operation 2, the same rule as `SETLIST_DEVICE_LAST`); then the list's vtable +0x168 with a zero point
+      and 0 (a scroll to the top, *hypothesis*, not done by Windows' `look` nor by ours). The list's `dbl!` (+0x44..+0x90):
+      `loadEditBufferFromDevice(+0xa0, row +0x100)` (operation 29; row +0x100 is the row's preset index, as
+      `MAC_VIEW_LAYOUT_EVIDENCE.row`). `cbl!`: `renamePreset(+0xa0, row +0x100, L6String)` (operation 3: not used,
+      no Save on the Mac). The chooser's `c0u!`: `renameSetlist` (not used).
+    - **The names** (`onUIEvent` +0x1018..+0x13c0): on the "get setlist names" answer covering the device's last
+      setlist, HX Edit `Clear`s the chooser and inserts each name with `InsertItem(-1, name, id = index)`; until then
+      the chooser is empty (Windows' `chooser-empty`, so `askNames` carries over). An item
+      (`XGPopupMenuWidget::InsertItem` +0x4c..+0x98) is 0x158 zeroed bytes with the name `strncpy`'d into its first
+      0xff and byte 0xff zeroed: `setlistText` on its first 256 bytes reads it as on Windows. The items: chooser +0x180
+      (the embedded `XGPopupMenuWidget`, `XGTextMenuWidget::GetItemByIndex`) → +0xa0 an array with the item pointers
+      at +0x8 (8 bytes each) and the count at +0x10 (`GetNumItems`, `GetItemByIndex`).
+    - **HX Edit's own ask and show** (`syncContentsToDevice` +0x50..+0x9c, on connecting): +0xa0 = 0,
+      `XGWidget::SetVal(chooser, 0, 1, 0)`, then `requestSetlistNames(0, last)` with last 0 for kinds 0x210005,
+      0x210006 and 0x21000b, else 7 (Windows' `SETLIST_DEVICE_COUNT`). `SetVal`'s third argument picks the notification
+      (+0x4..+0x14: `cva!` when set, another code when not): with 0, as here, the chooser shows the setlist and the
+      controller is not told (its `OnWidgetNotify` handles no other code for `setl`). Ours does the same after a look.
+      `SetVal`'s value is the item's id, which HX Edit makes the setlist's index.
+    - **Not the service's cache.** `HelixLibrarianService::getSetlistName` / `getSetlistCount` / `getPresetName` read
+      the Librarian service's cache, but take the service's mutex (`isServiceOnline(true)` .. unlock), refill a stale
+      cache with `updateSetlistCache()` (a device read) and answer through an `L6String` out-parameter; and the
+      service object would have to be found. The chooser is what HX Edit's own list shows, filled by the same answer,
+      read as memory only, and is what Windows reads: kept.
+    - **The thread and the hook.** Every call (`look`, `load`, `askNames`) is what HX Edit's own UI does, on its main
+      thread: `focus_view.js` runs its commands and reads there (`namView.queueSidebarAction`). The controller is taken
+      at C2's entry (`macAttach`; no other script hooks it) and used only while its vtable is the controller's, as
+      Windows; no container hook (Windows' third source, `0x2156a0`, is nam_view's hook and would need `nam_view.js`
+      to hand over the library controller: a shared change, not needed while the start-up hold has our hooks in
+      before HX Edit builds its window).
+  - *Code* (2026-12-10): `src/setlists_macos.js` as scoped (`installSetlistsMac`, `canRename` false, no
+    `renamePreset`); the launcher loads `setlists.js` then it, installs it optionally before the Workbench and passes
+    `setlists`; `setlist` → `checked_look` (`workbench_macos.CHECKS`), out of `NOT_ON_MAC`. `tests/test_mac_setlists.py`
+    (the replays, the evidence words in the installed HX Edit, the launcher, the route); suite 1722 passed (the Tk-only
+    `test_a_send_says_how_long_from_what_it_writes` deselected).
+  - **Floor run 1 (2026-12-10, 21:55–21:57; the owner's agreement). Abandoned.** The owner's Floor runs the
+    third-party NAM Lite build from 3.80.0, not stock 3.80. The owner replugged USB first (`ioreg` 3). `s37b-1.log`, the
+    build with `setlists_macos.js` (no TEMP-TRACE).
+
+    | Test | Steps | Result |
+    |---|---|---|
+    | Start-up | Launch traced, Floor on USB | **Pass**: hold released after 1071 ms; `setlists` `controller` `via` `constructor` at 21:55:28.657 (0.7 s after the release: the hook is in before HX Edit builds its Presets list) |
+    | Names, look, load | — | *Not reached.* 21:56:57 the Floor left USB, back 21:56:58, left again 21:56:59, back 21:57:00 (the watcher and `connection-change` generations 1–4), unasked; only screenshots had been taken. HX Edit then showed "Connection interrupted" with Reconnect, its Presets list empty. Stopped by the rules: nothing written, the Workbench never opened, quit by the menu (closed 21:57:24), no traceback, access violation or `toneError` |
+
+    - *Observation:* a third run in a row (3-6 runs 4 and 5, 3-7a run 1, now this) where the Floor's USB drops by
+      itself soon after it comes up and HX Edit is left without its device. Nothing of 3-7b had run when it dropped
+      (no `focus-view` `setlists` reading, no call). *Hypothesis:* the Floor's USB link or cable, not the scripts; to
+      keep watching.
+  - **Floor run 2 (2026-12-10, 21:57–22:01; the owner's agreement).** The owner's Floor runs the third-party NAM Lite
+    build from 3.80.0, not stock 3.80. The owner replugged again; `s37b-2.log`, the same build. Nothing edited or saved;
+    the presets loaded were the owner's go-ahead to the plan (another setlist's first preset, then 01B back).
+
+    | Test | Steps | Result |
+    |---|---|---|
+    | Start-up | Launch traced | HX Edit started with the Floor **not** on USB (the launch was sent before `ioreg`'s 0 was read: our slip). Hold released after 1073 ms; `setlists` `controller` `via` `constructor` at 21:58:01.836. The Floor came on USB at 21:58:38, left for 1 s at 21:58:39, back 21:58:40, then stayed; HX Edit read 01B ("Helix Floor", setlist "Worship - Guitar") |
+    | Names | Unbound → Workbench (it read once HX Edit's window became active, 21:59:42) | **Pass**: `setlists` `names: ok-8 (constructor); shown: shown-2`, no `ask-names` needed (HX Edit had filled its chooser on the connect, after start-up without the Floor). The Workbench's picker: FACTORY 1, FACTORY 2, Worship - Guitar (marked as the loaded one), USER 2, USER 3, USER 4, USER 5, TEMPLATES. Read from HX Edit's chooser memory itself; HX Edit's chooser shows "Worship - Guitar" |
+    | Look | The picker's USER 2 | **Pass**: `look` setlist 3 `asked` true, `shown-3`, `look-ok` in 814 ms; the Workbench listed USER 2's presets (000 AC30 FREE WT HB, 001 AC30 FREE WT IR, …, from HX Edit's own list's rows); the loaded preset stayed 001 Manual Preset; Edit menu "Nothing to Undo" |
+    | Load | USER 2's 000 | **Pass**: `preset-in` 3:0, undo at `0@3:0`; the Workbench's title "USER 2 · 000 AC30 FREE WT HB" with its chain; "Nothing to Undo" |
+    | Back | The picker's Worship - Guitar, then its 001 | **Pass**: `look` 2, `look-ok` 666 ms (the page said "Reading Worship - Guitar from the Floor…" meanwhile); `preset-in` 2:1, undo at `0@2:1`; the Workbench "Worship - Guitar · 001 Manual Preset"; "Nothing to Undo". Classic: HX Edit's chooser "Worship - Guitar", its list on 01B Manual Preset |
+    | End | Quit by the menu | Closed; no traceback, access violation or `toneError`; no USB drop after 21:58:40 |
+
+    - **Experiment:** the Mac's look and load are HX Edit's own: a look asks the Floor and HX Edit's list follows
+      (0.7–0.8 s, as Windows' 0.6–0.9 s), with nothing loaded and no undo step; a load from the shown setlist is the
+      list's double-click; the chooser shows the setlist we looked at (Classic, after going back).
+    - **Experiment:** started without the Floor, the names are there once it connects: HX Edit's own
+      `syncContentsToDevice` asks for them (Windows' 2026-11-24 case did not arise; `askNames` stays for it).
+    - *Observation:* the Workbench read nothing until HX Edit's window became active (`applicationDidBecomeActive`,
+      21:59:42, 33 s after "focus-view on"); in 3-7a's run it became active with the menu choice. Not looked at further.
+    - **Slice 3-7b's Floor check passed.** The Floor left as it was: 01B loaded, nothing saved.
 - **3-7c, the window on reconnect and the start-up cover.**
   - *What Windows does* (*code*): `window_keep.js` stops one `ShowWindow(SW_SHOWNORMAL)` call (0x1a6039) on a
     reconnect so a maximized window stays maximized, and at start-up covers HX Edit's screen with a dark window until

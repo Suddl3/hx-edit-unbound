@@ -385,7 +385,7 @@ class TheWiring(unittest.TestCase):
     def test_the_launcher_loads_and_installs_it_optionally(self):
         self.assertIn("VIEW_SCRIPTS = ('native_mac.js', 'target_binding.js', 'target_binding_macos.js', 'nam_view.js', "
                       "'nam_import.js',\n                'tone_macos.js', 'focus_view.js', 'pane_macos.js', 'dsp_meter.js', "
-                      "'dsp_meter_macos.js')", LAUNCHER)
+                      "'dsp_meter_macos.js',\n                'setlists.js', 'setlists_macos.js')", LAUNCHER)
         install = LAUNCHER.index('"try { targetBinding = installTargetBindingMac("')
         self.assertLess(LAUNCHER.index('namView = installNamView('), install)
         self.assertLess(install, LAUNCHER.index("reason: 'target-binding', stage: 'unavailable'"))

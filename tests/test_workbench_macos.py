@@ -266,7 +266,7 @@ class TheLayouts(unittest.TestCase):
 
     def test_what_the_mac_cannot_do_yet_says_so_on_the_page(self):
         self.layouts.menu('workbench')
-        for name in ('save', 'choose', 'export', 'load', 'tool', 'lookSave', 'clear', 'pin', 'setlist'):
+        for name in ('save', 'choose', 'export', 'load', 'tool', 'lookSave', 'clear', 'pin', 'look'):
             self.layouts.workbench_action(name, {})
         self.layouts.workbench_action('menu', 'checkSlots')
         notices = self.calls(self.workbench, 'notice')
