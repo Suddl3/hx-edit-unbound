@@ -43,12 +43,18 @@ and what waits for the owner. Re-read both after every context compaction.
   and the page told when its session ends (a 4-5b gap). Not: import / picture / export (the pane has no file dialog
   on the Mac yet), Floor look (4-8).
 
+- Phase 5 (part): `setup.sh` / `start.sh` (Mac-only, new). `./setup.sh --check` passes on this Mac; the build step
+  was not run tonight (training used the built bundle).
+
 ## Next
 - 4-8 Floor look / Art packs / Send to Floor: needs an hx-unbound-floor checkout and the firmware's `.live.json`
   (neither on this Mac).
 - Phase 5 packaging.
 
 ## Waiting for the owner
+- Phase 5 docs: the setup doc's Gatekeeper / quarantine steps and README's macOS column touch upstream documents
+  (`README.md`, `docs/FLOOR-SETUP.md`): ask the owner before editing them. Also: run `./setup.sh` end to end once
+  (it rebuilds the app).
 - **Skipped Floor check s47-1** (needs HX Edit driven on screen): open the Workbench's library view, change a
   capture's instrument and put it back, pin and unpin a preset, reopen the Workbench (the pin is kept).
 - **Skipped Floor check s46-1** (needs HX Edit driven on screen, and writes to the Floor's storage): from the library

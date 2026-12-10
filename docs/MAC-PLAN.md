@@ -3624,6 +3624,18 @@ presets.
   with the same checks as `setup.ps1`; Gatekeeper and quarantine steps in the setup doc; README's firmware table gains
   a macOS column.
 
+**Phase 5, record so far (2026-12-11, overnight; Mac-only files).** `setup.sh` and `start.sh` at the repository's
+root, the Mac's `setup.ps1` / `start.ps1`. *Code* (`setup.ps1`): it checks the OS, HX Edit 3.82 by digest, Python,
+Git, puts the converter next to the folder, makes `.venv`, offers the art pack, asks once for the TONE3000 key. The
+Mac app carries its own Python and fetches the converter itself (`build-macos.py`), so `setup.sh` checks Apple
+Silicon, the Xcode Command Line Tools, HX Edit 3.82 (the build's own digest, read from `prepare_editor_macos.py`),
+Python 3.10+, Git and uv; builds the app; and saves the key readable by the user only (mode 600, never shown).
+`--check` stops before the build. `start.sh` opens the built app (`--dry-run` starts nothing) and refuses while HX
+Edit is open. Tests: `tests/test_mac_setup.py` (`--check` on this Mac, a fake HX Edit refused, the key written into a
+temporary HOME only). Not done, waiting for the owner: the setup doc's Gatekeeper and quarantine steps and README's
+macOS column (`README.md`, `docs/FLOOR-SETUP.md` are upstream documents); the art pack on the Mac; hx-unbound-floor
+(4-8).
+
 **Total:** roughly 4–6 weeks of calendar time, mostly set by Floor sessions. Phase 0 tells us whether that holds: if
 Frida or the re-signed HX Edit misbehaves on macOS 27, everything after it moves.
 
