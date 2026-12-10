@@ -294,6 +294,13 @@ class TheLayouts(unittest.TestCase):
         self.assertEqual({key: options[key] for key in ('level', 'menuRow', 'layout', 'scenePin', 'realNames')},
                          {'level': False, 'menuRow': False, 'layout': 'workbench', 'scenePin': True, 'realNames': False})
 
+    def test_the_firmware_notice_is_shown_when_the_floor_did_not_answer(self):
+        # (slice 4-1: as the .pyw's workbench.firmware_notice; None when it answered or asking is off)
+        from floor_firmware import FloorFirmware
+        self.assertIsNone(self.layouts.options()['firmwareNotice'])
+        self.layouts.firmware_note = workbench.firmware_notice(FloorFirmware(source='assumed'))
+        self.assertIn('did not answer', self.layouts.options()['firmwareNotice'])
+
     def test_measured_costs_go_to_the_script_from_the_drivers_record(self):
         self.layouts.workbench_action('costs', {'HD2_Y': 99})
         self.assertEqual(self.posted[-1], ('focusCommand', {'action': 'costs', 'costs': {'HD2_X': 12.5}}))

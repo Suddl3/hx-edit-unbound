@@ -252,9 +252,10 @@ process.on('exit', () => console.log(JSON.stringify(log)));
 
 @unittest.skipIf(os.name == 'nt', 'fcntl')
 class TheLauncherStartsHxEditHeld(unittest.TestCase):
-    def run_editor(self):
+    def run_editor(self, firmware=None, catalog=None):
         launcher = mac_launcher()
         launched, configs, calls = {}, [], []
+        self.preview_options = {}
 
         class Process:
             pid = 4321
@@ -287,13 +288,15 @@ class TheLauncherStartsHxEditHeld(unittest.TestCase):
         stubs = {'frida': frida,
                  'nam_convert': types.SimpleNamespace(convert_batch=None, stage_tone_import=None, validate_import=None),
                  'tone_browser_macos': types.SimpleNamespace(MacToneBrowser=None),
-                 'tone_preview': types.SimpleNamespace(TonePreview=lambda *a, **k: MagicMock(thread=None)),
-                 'nam_catalog': types.SimpleNamespace(ir_parameters=lambda _: {}, sidebar_width=lambda: 0)}
+                 'tone_preview': types.SimpleNamespace(
+                     TonePreview=lambda *a, **k: (self.preview_options.update(k), MagicMock(thread=None))[1]),
+                 'nam_catalog': types.SimpleNamespace(ir_parameters=lambda _: {}, sidebar_width=lambda: 0,
+                                                      model_loads=lambda _: dict(catalog or {}))}
         with tempfile.TemporaryDirectory() as folder, patch.dict(sys.modules, stubs), \
                 patch.object(launcher.shutil, 'copyfile'), patch.object(launcher.subprocess, 'Popen', Process):
             workspace = Path(folder)
             editor = workspace / 'HX Edit.app' / 'Contents' / 'MacOS' / 'HX Edit'
-            launcher.run_editor(editor, workspace, {}, False)
+            launcher.run_editor(editor, workspace, {}, False, firmware=firmware)
             configs.append(json.loads((workspace / 'gadget.config').read_text(encoding='utf-8')))
         return launcher, launched, configs[0], calls
 
@@ -305,6 +308,19 @@ class TheLauncherStartsHxEditHeld(unittest.TestCase):
         self.assertEqual(config['interaction']['on_load'], 'resume')
         # (nothing left for the launcher to resume: HX Edit is released by the script itself)
         self.assertEqual(calls, ['create', 'load'])
+
+    def test_tonepreview_gets_the_floors_blocks_that_this_copy_has(self):
+        # (slice 4-1: as the .pyw gives running.nam_load and a block only when the copy's catalog has it too)
+        from floor_firmware import FloorFirmware, NAM_SYMBOL, PEDAL_SYMBOL
+        answer = FloorFirmware(nam_cost=3250, pedal=True, lite16=True, source='floor')
+        self.run_editor(answer, {NAM_SYMBOL: 32.5, PEDAL_SYMBOL: 7.5})
+        got = self.preview_options
+        self.assertEqual((got['nam_load'], got['pedal_block'], got['pedal_load'], got['lite16_block']),
+                         (32.5, True, 7.5, False))
+
+    def test_without_an_answer_tonepreview_keeps_its_defaults(self):
+        self.run_editor()
+        self.assertNotIn('pedal_block', self.preview_options)
 
     def test_the_hold_outlasts_a_slow_attach_and_load(self):
         # The launcher gives attach 10 s and the hooks 5 s more; HX Edit starts by itself only after both.

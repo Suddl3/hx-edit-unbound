@@ -235,6 +235,9 @@ class MacLayouts:
         # TONE3000 (tone_preview.TonePreview), handed in by the launcher once it exists (attach_preview): its window
         # over the Workbench's lower panel, the tray (slice 3-6)
         self.preview = None
+        # The page's one line when the Floor did not say which firmware it runs this launch (slice 4-1,
+        # workbench.firmware_notice), or None
+        self.firmware_note = None
 
     def attach_preview(self, preview):
         """The launcher's TonePreview: what its session shows while it sits in the Workbench goes to the page (the
@@ -247,7 +250,7 @@ class MacLayouts:
         """The page's Unbound menu state: what this Mac build has (no Level tool, no menu row of HX Edit's)."""
         settings = self.load_settings()
         return {'level': False, 'menuRow': False, 'menuBar': True, 'layout': workbench.layout_of(settings),
-                'firmwareNotice': None, 'realNames': False, 'scenePin': workbench.scene_pin_of(settings)}
+                'firmwareNotice': self.firmware_note, 'realNames': False, 'scenePin': workbench.scene_pin_of(settings)}
 
     def _checked(self):
         self.post('unboundMenu', {'checked': 'focus' if self.focus_on else 'workbench' if self.workbench_on else 'classic'})
@@ -515,9 +518,10 @@ class MacLayouts:
                 view.close()
 
 
-def mac_layouts(resources, post, trace, *, load_settings=None, save_setting=None):
+def mac_layouts(resources, post, trace, *, load_settings=None, save_setting=None, firmware=None):
     """The Workbench and Focus Mode for the Mac copy of HX Edit (its Resources), their panes through the script.
-    post(kind, payload): a message to the script."""
+    post(kind, payload): a message to the script. firmware: the Floor's profile for this launch (slice 4-1), for the
+    DSP costs it measures and the page's notice when the Floor did not answer."""
     if load_settings is None or save_setting is None:
         import nam_catalog
         load_settings = load_settings or nam_catalog.load_settings
@@ -525,8 +529,13 @@ def mac_layouts(resources, post, trace, *, load_settings=None, save_setting=None
     panes = MacPanes(lambda command: post('paneCommand', command))
     settings = load_settings()
     focus = focus_view.FocusView(resources, settings=settings, trace=trace, process_factory=panes.factory, exe=PANE_EXE)
-    bench = workbench.WorkbenchView(resources, settings=settings, trace=trace, process_factory=panes.factory, exe=PANE_EXE)
+    import dsp_costs
+    import floor_firmware
+    bench = workbench.WorkbenchView(resources, settings=settings, trace=trace, process_factory=panes.factory, exe=PANE_EXE,
+                                    firmware=dsp_costs.firmware_of(firmware))
     layouts = MacLayouts(post, bench, focus, trace=trace, load_settings=load_settings, save_setting=save_setting)
+    if firmware is not None:
+        layouts.firmware_note = workbench.firmware_notice(firmware, floor_firmware.asking(settings))
     layouts.panes = panes
     focus.on_action = layouts.focus_action
     bench.on_action = layouts.workbench_action

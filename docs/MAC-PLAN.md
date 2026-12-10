@@ -3115,6 +3115,187 @@ Floor-checked and committed on its own, in this order: 3-7a, 3-7b, 3-7c.
 - Lighter versions: the training tools on Apple Silicon (PyTorch, CPU or MPS), Hear on the Mac's output.
 - Send to Floor and Art packs: the hx-unbound-floor tools over libusb on macOS, HX Edit closing and reopening.
 
+**Phase 4, scope** (2026-12-10, from the code before coding; slice order to be confirmed by the owner). Also what
+phase 3 left here: the library page's versions, `switchModel`, `rollBack`, `setModelCapture`'s use by versions, the
+Workbench's Levels / library / Floor look tools, the preset load by Program Change.
+- **The finding that shapes it** (*code*): almost all of phase 4 is Python that both launchers can share, and it
+  already takes its platform pieces from outside. `LevelFlow` takes `meter_factory` and `load_preset`, and
+  `TonePreview` passes its `level_files` dict through to `LevelFlow` (`tone_preview.py` `level_open`), so the Mac can
+  give its own measurer and Program Change without touching the shared flow. `floor_firmware.detect` takes `ask`, and
+  `ask_floor` takes `find` / `opener`. `nam_modes.ask` and `nam_ab.Player` already have macOS branches (osascript,
+  `afplay`). The parts that do not carry over are three kinds: Windows-only calls inside shared modules (winmm,
+  WDM-KS, `Scripts\python.exe`, `pythonw`, `WM_CLOSE`), x86 native code inside `tone_view.js` (Level's 450 lines,
+  `switchModel`, `rollBack`), and the Mac launcher not passing what the `.pyw` passes (`FLOOR_SEEN`, `optimize`,
+  `level`, the block flags).
+- **What Windows does / what the Mac has today**:
+  1. *The Floor's firmware* (*code*): before HX Edit starts, the `.pyw` asks the Floor which NAM blocks it has
+     (`floor_firmware.detect`: editor command 0x4f through helix-lt-nam's `hx_ctl` over the WinUSB link the profile
+     scan uses), keeps the answer in settings (`floorFirmwareSeen`), and gives TonePreview `pedal_block`,
+     `lite16_block`, `lite14_block` and their loads. Versions are offered only for blocks the Floor has. Mac: never
+     asked. The startup line says `firmware: null`, `firmwareAnswer: "plain"` (this Mac's trace.log), so TonePreview
+     runs with no version block. The Mac already has the editor link over HX Edit's own libusb
+     (`nam_inventory_macos.scan_profiles`, pyusb), and the build ships `tools/hx_ctl.py`. *Hypothesis:* the owner's
+     NAM Lite build from 3.80.0 does not answer 0x4f (an hx-unbound-floor command), so the Mac would fall back to
+     "assumed", which is NAM A2 Lite only. Then no version could be played on this Floor (difference 6).
+  2. *Program Change* (*code*): `nam_level.load_preset` opens the first winmm MIDI output whose name contains "Helix"
+     and sends `0xC0 | channel`, the preset number. Used by the Workbench's preset load (`focus_load`, footswitch
+     clicks) and by Level's scan (`LevelFlow._goto`). Mac: `'load'` is in `workbench_macos.NOT_ON_MAC`.
+     *Experiment* (read-only CoreMIDI listing, 2026-12-10, nothing sent): this Mac has one MIDI destination for the
+     Floor, display name `"HELIX   "` (upper case, trailing spaces). Windows' case-sensitive `'Helix' in name` would
+     not match it.
+  3. *The training tools* (*code*): `nam_tools.ToolsJob` clones helix-lt-nam-fit at a pinned commit and makes a venv
+     from `requirements-train.txt` in the user folder. `nam_light` / `nam_modes.PedalJob` / `nam_optimize` /
+     `nam_ab_render` run in it. On the Mac, `home()` already gives Application Support, but `venv_python()` is always
+     `Scripts/python.exe`, `base_python()` accepts only a file named `python.exe` (else `py`), and the requirements pin
+     `torch==2.15.0+cpu`, a tag the macOS wheels do not carry (*hypothesis*, to be checked with
+     `pip download --dry-run`). So the download cannot work on the Mac as it is. `nam_light.python_candidates`
+     already tries `.venv/bin/python`. Which device helix-lt-nam's `nam_refine.py` / `nam_pedal.py` train on
+     (CPU, CUDA, MPS) is *not read yet*: the checkout is not on this Mac (`src/build/helix-lt-nam` is empty). MPS
+     would need a change in helix-lt-nam, which is outside this repository, so CPU comes first.
+  4. *Hear* (*code*): `nam_ab.RenderJob` renders an A/B pair in the training Python, and `nam_ab.Player` plays it
+     with `afplay` on macOS already. Windows refuses to play when the default output is the Floor
+     (`default_output`, winmm). On the Mac `default_output` returns None, so nothing is refused. Mac:
+     `TonePreview(optimize=False)`, so neither Versions nor Hear is shown.
+  5. *Level presets* (*code*): the editor side is `tone_view.js` `levelAction` (lines ~3880–4345): reads and writes
+     through the editor's +0x88 / +0x7c (`levelGet` / `levelSet`, the Variants built by hand), the preset's output
+     and input routing (USB 7/8 in, USB 1/2 out while measuring), per-snapshot output gain through the Snapshots
+     controller, Undo records, and the save through vtable +0x118 at `l6device://0x00210001:/preset/<s>/<p>`.
+     Mac: none of it. Every native it needs has a Mac twin already: `getEditBufferParam` / `setEditBufferParam`
+     (`target_binding_macos.js`, the same tags and flags, 3-1 / 3-3), and `HelixEditorLibrarian::saveEditBufferTo(L6String
+     const&)` is in the checked-in symbol list. The audio side is `nam_level_measure.py` in the training Python:
+     `sounddevice.playrec` on 8 channels, 48 kHz, the device found by host API `"Windows WDM-KS"` and the names
+     `"Digital Audio Interface (Line 6 Helix)"` / `"Line 6 Helix"`. *Experiment* (`sounddevice.query_devices()`,
+     2026-12-10, nothing played): on this Mac the Floor is one Core Audio device, `"HELIX Audio"`, 8 in / 8 out,
+     48 kHz. Mac: `TonePreview(level=False)`, and `'levels'` is in `NOT_ON_MAC`.
+  6. *Versions on a block* (*code*, `tone_view.js` 5054–5260): `switchModel` changes the bound NAM block's model by
+     picking its row in HX Edit's model list (opening the NAM Pedal category when needed), writes the player's knobs
+     back (`keepKnobs` through the binding), then sets the slot. `rollBack` undoes at most three steps through vtable
+     +0xdc. Mac: `tone_macos.js` refuses every version (`request.version !== undefined`). The Mac binding already has
+     `setModel`, `setModelCapture`, `setValues`, `undo` and the undo index (+0x3fc), so the Mac twin can change the
+     model by the binding (one step) instead of the list. Remove from Floor is ported already (6-4), and it becomes
+     reachable once `optimize` is on.
+  7. *The Workbench's tools* (*code*): Windows opens Level, the library and Floor look over the Workbench
+     (`tool` with name `level` / `library` / `look`), and the Workbench's own Levels and library pages
+     (`levels`, `SESSION_PAGES`). Mac: `TOOLS = {'tone'}`; `tool`, `levels`, `library`, `look`, `lookSave` are in
+     `NOT_ON_MAC`; `options()` says `level: False`.
+  8. *Floor look, Art packs, Send to Floor* (*code*, `floor_send.py`, `floor_send_window.pyw`): the tools are an
+     hx-unbound-floor checkout (`floor_look.py`), run with the launcher's Python. They need pyusb + `libusb_package`,
+     the firmware's `.live.json`, and HX Edit's `res` (`Helix.sym`). Send to Floor (about 40 min) and Apply now run in a
+     tkinter window started with `pythonw` (`DETACHED_PROCESS`), HX Edit is closed by `WM_CLOSE`, and the window
+     relaunches the launcher's own command line. At start-up the `.pyw` reads the Floor and applies a waiting look
+     before HX Edit takes the link (`apply_floor_look`), and again after HX Edit closes. Mac: none of it. Missing on
+     this Mac: no hx-unbound-floor checkout, no `.live.json` in Downloads, no `libusb_package` in the bundled Python
+     (it has pyusb, and tkinter). `hx_edit_res()` looks only in Windows places (the Mac app has
+     `Contents/Resources/Helix.sym`), `python()` wants `python.exe`, and `close_hx_edit` does nothing off Windows.
+- **Slices** (in order; each Floor-checkable on its own unless said):
+  - **4-1, the Floor's firmware on the Mac** (difference 1). Mac-only: the Mac launcher asks 0x4f before HX Edit
+    starts, through `floor_firmware.detect(ask=...)` with an opener over the libusb link the profile scan uses. It
+    passes `pedal_block` / `lite16_block` / `lite14_block` and the loads to TonePreview, and the firmware to the
+    startup line and the Workbench's firmware notice. Floor: one launch, read-only. The trace says `floor` or
+    `assumed`, and which blocks. That answer decides whether 4-6 can be checked on this Floor.
+  - **4-2, Program Change on CoreMIDI** (difference 2). Mac-only `midi_macos.py` (CoreMIDI through ctypes: the
+    destination whose name holds "helix" in any case, `MIDISend` of one Program Change). The Workbench's `load` is
+    routed as the `.pyw`'s `focus_load` does it. Floor (with the owner's agreement): load one preset from the
+    Workbench by PC, HX Edit follows, nothing edited. If it does not follow, the MIDI PC Receive setting is the first
+    suspect, as on Windows.
+  - **4-3, the training tools and Hear on Apple Silicon** (differences 3, 4). **Shared change**
+    (`nam_tools.py`, asked first, its own commit): `bin/python` and a `python3` base off Windows, and a requirements
+    file per platform. A new `requirements-train-macos.txt` (torch from PyPI, CPU). Optionally `nam_ab.default_output`
+    on macOS, so Hear refuses when the Mac's output is the Floor (also shared). The Mac launcher turns `optimize` on.
+    No Floor needed: download, train one Light version of a library capture on CPU (the time is logged), Hear on the
+    Mac's speakers (asked before playing). MPS is an experiment only, after CPU works.
+  - **4-4, Level presets: the editor side** (difference 5, `levelAction`). Two ways: (a) **shared change**, Level's
+    logic moved out of `tone_view.js` behind a small native adapter (get / set / save / the editor), as 3-4 did for
+    `focus_view.js`, with one copy for both; or (b) a Mac twin in a new `level_macos.js` (about 450 lines copied onto
+    the Mac binding). Recommended: (a). It is the plan's rule 1, and Level is still changing on Windows. Floor (with
+    the owner's agreement): `levelState` read on one preset, then `levelPrepare` and `levelRestore`. The routing
+    changes and comes back, checked on screen and in the Edit menu. Nothing saved.
+  - **4-5, Level presets: measuring and applying** (difference 5, audio). Mac-only: a
+    `nam_level_measure_macos.py` wrapper (Core Audio, `"HELIX Audio"`, 8 channels), a Mac `Meter` given through
+    `level_files`, and `load_preset` from 4-2. The Mac launcher turns `level` on; the Unbound menu and the Workbench
+    get Level (difference 7's `level` tool and `levels` page). Needs 4-3's Python (numpy, sounddevice, soundfile).
+    Floor (with the owner's agreement, and audio): Record my guitar, scan one preset's snapshots, Apply, Undo. The
+    output stays USB-only while measuring, so nothing comes out of the amp. A save only if the owner agrees.
+  - **4-6, versions on a block** (difference 6). Mac-only (`tone_macos.js`): Put on block / Use / Load of a version.
+    The model is changed through the binding (`setModel` or `setModelCapture`), the knobs are written back, and
+    rollBack works by the undo index. The version round is filled (`noteVersionFill`), so 6-3's alert gets a real
+    sentence. Floor: only if 4-1 shows a NAM Pedal / Lite 16 / 14 block on this Floor. Otherwise the tests are
+    offline only, and the log says so.
+  - **4-7, the Workbench's library page and tools** (difference 7, the rest): the `library` tool and page, the Unbound
+    menu's Library item, `look` (the classic Floor look page and its file, `lookSave`). Mac-only
+    (`workbench_macos.py`). Floor: open each over the Workbench, then close it. Nothing written.
+  - **4-8, Floor look on the Floor: Art packs and Send to Floor** (difference 8). Needs from the owner: an
+    hx-unbound-floor checkout and the firmware's `.live.json`, and whether `floor_look.py` runs on macOS at all
+    (*not read*: outside this repository). **Shared change** (asked first): `floor_send.py`'s `hx_edit_res`,
+    `python()`, `start_window` and `close_hx_edit` get macOS branches (Resources path, `python3`, a detached
+    `Popen`, quitting HX Edit by its menu or an AppleEvent); `libusb_package` becomes optional when HX Edit's libusb
+    is given. Mac-only: the read and look apply before HX Edit starts and after it quits, the relaunch command (the
+    app bundle), and `caffeinate` during a send. Split for the Floor: **4-8a** reads only (Check the Floor again, the
+    start-up read, Art packs' state). **4-8b** writes the Floor (Apply now with one look change, then Send to Floor,
+    about 40 min). Each is asked first, since they write to the Floor.
+- **Touches files Windows runs**: 4-3 (`nam_tools.py`, maybe `nam_ab.py`), 4-4 if way (a) (`tone_view.js` plus a
+  new shared file), 4-8 (`floor_send.py`, maybe `floor_send_window.pyw` for keeping the Mac awake). Each is its own
+  commit, asked first, with `--update` and a cherry-pick onto `mac-groundwork`. The rest is Mac-only. No new Frida
+  hook is expected before 4-4 / 4-6, and both use the existing binding.
+- **Not phase 4:** packaging (phase 5); the chain-probe research mode (Windows-only).
+- Slice order confirmed by the owner as written, with way (a) for 4-4 (2026-12-10).
+
+**Slice 4-1, scope (2026-12-10, from the code before coding).** The Floor's firmware asked at launch. Mac-only.
+- *How Windows does it* (*code*, `.pyw` `main` / `run_editor`): with `--floor-reference`, `floor_firmware.detect` runs
+  before HX Edit's copy is prepared. It asks 0x4f through `ask_floor` (helix-lt-nam's `hx_ctl.Channel` on the WinUSB
+  editor link, 1.5 s). A Floor answer is remembered (`floorFirmwareSeen`). Without one, it uses a profile set by hand,
+  else the last answer, else "assumed" (NAM A2 Lite at 3600). The answer goes to the startup line, to
+  `WorkbenchView(firmware=dsp_costs.firmware_of(...))`, to the Workbench's `firmware_notice`, and to TonePreview's
+  `nam_load` and `*_block` / `*_load`. A block counts only when the copy's catalog has it too (`built.pedal and
+  running.pedal`). Windows also patches the copy's catalog with the Floor's costs (`prepare_copy(floor=...)`).
+- **4-1 does**: a new `floor_firmware_macos.py` with `find_floor` (the one Helix on HX Edit's libusb), `open_link`
+  (interface 0 claimed through `nam_inventory_macos.UsbLink`, always let go) and `detect`: the shared `detect` and
+  `ask_floor` with those two, never raising. The Mac launcher asks after the firmware question and before the profile
+  scan (not with `--hx-nam`), and traces a `floorFirmware` line (source, blocks, seconds). The firmware goes to the
+  startup line, to `mac_layouts(firmware=...)` (the measured costs' firmware, the page's notice), and to TonePreview
+  through `preview_options`. "The copy has the block" is read from the copy's own `HelixModelDefs.bin`
+  (`nam_catalog.model_loads`), since the Mac copy records no `floor-firmware.json`.
+- *Not in 4-1* (*code*): the Mac copy's catalog stays as `prepare_editor` makes it (`patch_catalog(nam_layers(),
+  nam_pedal())`, from the firmware question). It does not follow the Floor's answer as Windows' Floor launch does.
+  That only matters for 4-6, when the Floor has a version block.
+- Tests: `tests/test_mac_floor_firmware.py` (the device found, the link let go on failure, the shared question, the
+  fallbacks, asking off, never raising, the block rule, the trace line); `test_mac_launcher.py` (the order: firmware
+  question, Floor, scan, run; `--hx-nam` asks no Floor); `test_mac_startup_hold.py` (TonePreview's keywords);
+  `test_workbench_macos.py` (the notice).
+- *Floor check*: one traced launch, read-only. Expected (*hypothesis*): the owner's NAM Lite build does not answer
+  0x4f, so `assumed` after a 1.5 s wait, and the Workbench shows the notice. Also expected: the profile scan and the
+  slot check still work after the question (the link is let go).
+
+**Floor check, slice 4-1** (run 2026-12-10; Helix Floor on the owner's third-party NAM Lite build from 3.80.0, not
+stock 3.80; macOS 27.0.1, HX Edit 3.82 arm64 `92d22d28…`; the build from `python3 src/build-macos.py`, launched with
+`launch-traced.sh`, `--lt-nam`; log `src/build/mac-trace/s41-1.log`)
+
+| Run | Steps | Result |
+|---|---|---|
+| s41-1 | Floor on USB (`ioreg` 3), traced launch, look at the screen, Quit by the menu | **Pass**: the Floor answered 0x4f |
+
+- **Observation (refutes the hypothesis):** the owner's Floor answers 0x4f. trace.log: `floorFirmware` `source: floor`,
+  "NAM A2 Lite 32.5% + NAM Pedal 7.5%", no Lite 16 / 14, **0.08 s**. The startup line says the same
+  (`firmwareSource: floor`). settings.json now holds `floorFirmwareSeen` `{namCost: 3250, pedal: true, pedalCost: 750}`,
+  as Windows keeps it.
+- **Observation:** the link was let go. The profile scan read 10 profiles after the question, HX Edit connected
+  ("Helix Floor", preset 001, the Workbench under its cover as 3-7c), and the slot check verified 10 slots
+  (`automaticSlotStatus` complete, 12 checked). No "No device connected", no firmware notice (correct: the Floor
+  answered), no traceback or `toneError`. Quit by the menu at 22:40:35.
+- **Memory read** (the copy's `HelixModelDefs.bin` through `nam_catalog.model_loads`): the copy has `HD2_AmpNAMLite` at
+  36.0 only. So TonePreview got `pedal_block: False` (the block rule: the Floor has NAM Pedal, this copy does not), and
+  `nam_load` 32.5.
+- **Finding, for the owner (*code* + the reading above):** the Mac copy's catalog does not match the Floor. HX Edit
+  counts NAM A2 Lite at 36% of a DSP where the Floor declares 32.5%, and it has no NAM Pedal block. On Windows a Floor
+  launch prepares the copy from the Floor's answer (`prepare_copy(floor=...)`), and it asks **before** preparing the
+  copy. The Mac asks after `working_editor` (it needs the copy's libusb path), and the bundled copy's catalog is made at
+  build time. Matching Windows means asking first (with the installed HX Edit's libusb) and re-patching the catalog at
+  launch when it differs (ditto and ad-hoc signing, as `working_editor` already does for custom names). That changes
+  HX Edit's model list (NAM Pedal appears) and its DSP sums. It is needed before 4-6 can put a Pedal version on a
+  block. Proposed as **4-1b**, asked first.
+- Nothing edited, saved or played. Floor content unchanged.
+- **Slice 4-1's Floor check passed.**
+
 ### 5. Packaging (2–3 days)
 - `HX Edit Unbound.app` built from the owner's own HX Edit (never distributed), ad-hoc signed; `setup.sh` / `start.sh`
   with the same checks as `setup.ps1`; Gatekeeper and quarantine steps in the setup doc; README's firmware table gains

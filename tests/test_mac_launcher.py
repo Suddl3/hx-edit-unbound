@@ -107,9 +107,16 @@ def mac_launcher():
 
 @unittest.skipIf(os.name == 'nt', 'fcntl')
 class MacLauncherStartup(unittest.TestCase):
-    def start(self, argv, firmware='layers', scan=None):
+    def start(self, argv, firmware='layers', scan=None, floor=None):
         launcher = mac_launcher()
         order = []
+        from floor_firmware import FloorFirmware
+        floor = floor or FloorFirmware(source='assumed')
+
+        def detect(tools, libusb):
+            order.append('floor')
+            self.asked_with = (tools, libusb)
+            return floor
 
         class Lock:
             def __enter__(self):
@@ -119,11 +126,13 @@ class MacLauncherStartup(unittest.TestCase):
                 order.append('unlock')
         launcher.single_instance = Lock
         launcher.working_editor = lambda *_: Path('/x/HX Edit')
-        launcher.run_editor = MagicMock(side_effect=lambda *_: order.append('run'))
+        launcher.run_editor = MagicMock(side_effect=lambda *_, **__: order.append('run'))
         launcher.dialog = MagicMock()
         scan = scan or (lambda *_: {3: 'a'})
         with patch.object(sys, 'argv', ['launcher', *argv]), \
-                patch.dict(sys.modules, {'nam_inventory_macos': SimpleNamespace(scan_profiles=scan)}), \
+                patch.dict(sys.modules, {'nam_inventory_macos': SimpleNamespace(scan_profiles=lambda *a: order.append('scan') or scan(*a)),
+                                         'floor_firmware_macos': SimpleNamespace(detect=detect, trace_line=lambda f, s: {
+                                             'type': 'floorFirmware', 'source': f.source})}), \
                 patch('launch_core.ask_firmware', side_effect=lambda: order.append('ask') or firmware) as ask:
             launcher.main()
         lines = [json.loads(line) for line in launch_core.trace_file().read_text(encoding='utf-8').splitlines()]
@@ -131,9 +140,30 @@ class MacLauncherStartup(unittest.TestCase):
 
     def test_the_firmware_is_asked_once_the_launch_is_ours_and_traced(self):
         _, order, ask, startup = self.start([])
-        self.assertEqual(order, ['lock', 'ask', 'run', 'unlock'])
+        self.assertEqual(order, ['lock', 'ask', 'floor', 'scan', 'run', 'unlock'])
         self.assertEqual((startup[-1]['platform'], startup[-1]['firmwareAnswer'], startup[-1]['profiles'],
                           startup[-1]['scanFailed']), ('macos', 'layers', 1, False))
+
+    def test_the_floor_is_asked_its_firmware_before_hx_edit_takes_the_link(self):
+        # (slice 4-1: as the .pyw's floor_firmware.detect, through HX Edit's own libusb in the copy)
+        from floor_firmware import FloorFirmware
+        answer = FloorFirmware(nam_cost=3250, pedal=True, source='floor')
+        launcher, order, _, startup = self.start([], floor=answer)
+        self.assertLess(order.index('floor'), order.index('scan'))
+        self.assertEqual(self.asked_with, (launcher.CONVERTER.parent, Path('/x/libusb-1.0.0.dylib')))
+        self.assertEqual((startup[-1]['firmware'], startup[-1]['firmwareSource']),
+                         ('NAM A2 Lite 32.5% + NAM Pedal 7.5%', 'floor'))
+        self.assertIs(launcher.run_editor.call_args.kwargs['firmware'], answer)
+        lines = [json.loads(line) for line in launch_core.trace_file().read_text(encoding='utf-8').splitlines()]
+        self.assertIn({'type': 'floorFirmware', 'source': 'floor'},
+                      [{k: v for k, v in line.items() if k != 'time'} for line in lines])
+
+    def test_hx_nam_asks_no_floor(self):
+        # (an HX Stomp / HX Effects with NAM is not an HX Unbound Floor: nothing to ask, as the .pyw's --hx-nam)
+        launcher, order, _, startup = self.start(['--hx-nam', 'stomp'])
+        self.assertNotIn('floor', order)
+        self.assertIsNone(launcher.run_editor.call_args.kwargs['firmware'])
+        self.assertIsNone(startup[-1]['firmwareSource'])
 
     def test_lt_nam_keeps_the_last_answer_without_asking(self):
         _, _, ask, startup = self.start(['--lt-nam'])

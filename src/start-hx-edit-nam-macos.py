@@ -229,7 +229,9 @@ def floor_host(workspace, record):
         return None
 
 
-def run_editor(editor, workspace, profiles, scan_failed):
+def run_editor(editor, workspace, profiles, scan_failed, *, firmware=None):
+    """firmware: the Floor's profile for this launch (floor_firmware_macos.detect, slice 4-1), or None (an HX Stomp /
+    HX Effects launch, or a test): TonePreview then keeps its defaults."""
     import frida
     from nam_convert import convert_batch, stage_tone_import, validate_import
     from tone_browser_macos import MacToneBrowser
@@ -292,7 +294,7 @@ def run_editor(editor, workspace, profiles, scan_failed):
         layouts = focus_options = None
         try:
             import workbench_macos
-            layouts = workbench_macos.mac_layouts(resources, post, record)
+            layouts = workbench_macos.mac_layouts(resources, post, record, firmware=firmware)
             focus_options = workbench_macos.frida_options(layouts)
         except Exception as error:
             record({'type': 'focusView', 'event': 'unavailable', 'error': str(error)[:300]})
@@ -320,11 +322,17 @@ def run_editor(editor, workspace, profiles, scan_failed):
 
         # The library page (slice 6-2) runs on the Floor host's library and memory, as in the .pyw's navigation mode;
         # without a host there is no library and TONE3000 runs as before.
+        # The Floor's NAM blocks and loads, as the .pyw gives them (slice 4-1): a version block only when the Floor and
+        # this copy's catalog both have it.
+        blocks = {}
+        if firmware is not None:
+            from floor_firmware_macos import preview_options
+            blocks = preview_options(firmware, resources)
         preview = TonePreview(script, workspace, CONVERTER, detached, lambda text, _: dialog(text),
                               browser_factory=make_browser, client_id=key,
                               library=floor.library if floor is not None else None,
                               payload_callback=floor.payloads_changed if floor is not None else None,
-                              slot_usage=floor.slot_usage if floor is not None else None)
+                              slot_usage=floor.slot_usage if floor is not None else None, **blocks)
         if layouts is not None:
             # (slice 3-6: TONE3000 over the Workbench's lower panel, its tray and the Plays on row)
             layouts.attach_preview(preview)
@@ -422,6 +430,15 @@ def main():
         firmware = 'plain' if args.hx_nam else last_firmware() if args.lt_nam else launch_core.ask_firmware()
         workspace = Path(work)
         editor = working_editor(args.hx_edit_source, workspace, args.hx_nam)
+        # Which NAM blocks the Floor has (editor command 0x4f, slice 4-1), asked as the .pyw asks it: before HX Edit
+        # takes the USB link, through HX Edit's own libusb in the copy. Never stops a launch.
+        floor = None
+        if not args.hx_nam:
+            from floor_firmware_macos import detect, trace_line
+            started = monotonic()
+            floor = detect(CONVERTER.parent, editor.with_name('libusb-1.0.0.dylib'))
+            launch_core.trace(trace_line(floor, monotonic() - started))
+            print(f'Floor firmware: {floor.describe()} ({floor.source})', file=sys.stderr, flush=True)
         try:
             profiles = scan_profiles(CONVERTER.parent, editor.with_name('libusb-1.0.0.dylib'), args.hx_nam)
             scan_failed = False
@@ -432,10 +449,10 @@ def main():
             profiles, scan_failed = {}, True
             notice('HX Edit Unbound could not read the NAM captures on the Helix, so their names are not shown. '
                    'If the Floor was just switched on, close HX Edit and start HX Edit Unbound again.')
-        line = launch_core.startup_line(None, None, None)
+        line = launch_core.startup_line(floor, None, None)
         line.update(platform='macos', firmwareAnswer=firmware, profiles=len(profiles), scanFailed=scan_failed)
         launch_core.trace(line)
-        run_editor(editor, workspace, profiles, scan_failed)
+        run_editor(editor, workspace, profiles, scan_failed, firmware=floor)
 
 
 if __name__ == '__main__':
