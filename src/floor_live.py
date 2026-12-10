@@ -25,10 +25,23 @@ from pathlib import Path
 import floor_send
 
 LIVE_CONTRACT = 4                   # hx-unbound-floor store_input CONTRACT with floor_look.py live
+PAINT_CONTRACT = 5                  # ... with live --paint and --hold
+PAINTS = ('layer', 'all')           # settings.json "livePaint": a paint asked after each change (off unless set:
+                                    # docs/LIVE_LOOK.md section 9)
 QUIT_WAIT = 15.0                    # s release() waits for the worker to save what waits and end
 BACKOFF = (10.0, 60.0)              # s before starting a worker again after one ended with a failure (the first, the second)
 GIVE_UP = 3                         # ... and after this many in a row, none again this session (today's Apply now)
 KEEP = 8                            # the looks answered that a later "saved" may still name
+
+
+def paint_args(settings):
+    """The worker's --paint, from settings.json "livePaint" ("layer" or "all"), when the Floor tools take it; [] (no
+    paint: a change shows at the Floor's next repaint) otherwise."""
+    how = (settings or {}).get('livePaint')
+    root = floor_send.tools_root(settings)
+    if how in PAINTS and root and floor_send.tools_contract(root) >= PAINT_CONTRACT:
+        return ['--paint', how]
+    return []
 
 
 def tools_live(settings=None):
@@ -98,7 +111,7 @@ class LiveLook:
             return False
         store_path, _ = floor_send.write_store(self.library, self.memory_of(), settings, with_models=False)
         _, sent_path, _ = floor_send.paths(self.folder())
-        command = floor_send.tool_command('live', store_path, sent_path, settings)
+        command = floor_send.tool_command('live', store_path, sent_path, settings) + paint_args(settings)
         flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
         try:
             self.process = self.popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -107,8 +120,10 @@ class LiveLook:
         except OSError as error:
             self._set(phase='error', why='error', text=str(error))
             return False
-        self._drop(self.sent)
-        self.sent, self.answered, self.on_floor, self.last_kind = [], {}, None, None
+        with self.lock:
+            old, self.sent = self.sent, []
+        self._drop(old)                 # (after sent is cleared: _drop keeps a file a waiting ask still uses)
+        self.answered, self.on_floor, self.last_kind = {}, None, None
         self._set(phase='reading', why=None, text='')
         threading.Thread(target=self._read, args=(self.process,), daemon=True).start()
         self.trace({'type': 'liveLook', 'event': 'started'})
@@ -382,6 +397,8 @@ class LiveLook:
             entry.update(code=event.get('code'), message=str(event.get('message') or '')[:400])
         if event.get('not_saving'):
             entry['not_saving'] = event['not_saving']
+        if event.get('painted'):
+            entry['painted'] = event['painted']
         self.trace(entry)
         self.on_change()
 

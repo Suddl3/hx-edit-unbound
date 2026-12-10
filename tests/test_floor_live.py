@@ -403,6 +403,37 @@ class LiveTests(unittest.TestCase):
         entry = [x for x in lines if x.get('event') == 'error'][-1]
         self.assertEqual((entry['code'], entry['message'], entry['why']), (1, '--input: no such file', None))
 
+    def test_a_new_worker_deletes_the_files_of_the_asks_before_it(self):
+        """start() after a worker ended with asks unanswered: their files go (before, _drop saw them still in sent and
+        kept every one)."""
+        live = self.live()
+        live.start()
+        self.store = {'backgrounds': {'assign': {'default': 'neon'}}}
+        live.change()
+        path = Path(self.workers[0].asks[-1]['input'])
+        self.assertTrue(path.exists())
+        live.process = None             # (the worker gone without its reader taking it yet)
+        live.start()
+        self.assertFalse(path.exists())
+        self.assertEqual(live.sent, [])
+
+    def test_the_paint_is_off_unless_the_setting_asks_and_the_tools_take_it(self):
+        with mock.patch.object(floor_send, 'tools_root', return_value=self.folder), \
+                mock.patch.object(floor_send, 'tools_contract', return_value=5):
+            self.assertEqual(floor_live.paint_args({}), [])
+            self.assertEqual(floor_live.paint_args({'livePaint': 'layer'}), ['--paint', 'layer'])
+            self.assertEqual(floor_live.paint_args({'livePaint': 'all'}), ['--paint', 'all'])
+            self.assertEqual(floor_live.paint_args({'livePaint': 'yes'}), [])
+        with mock.patch.object(floor_send, 'tools_root', return_value=self.folder), \
+                mock.patch.object(floor_send, 'tools_contract', return_value=4):
+            self.assertEqual(floor_live.paint_args({'livePaint': 'all'}), [], 'tools without --paint')
+        with mock.patch.object(floor_live, 'paint_args', return_value=['--paint', 'all']):
+            live = floor_live.LiveLook(self.library, FakeMemory, settings={'linkBridge': True, 'livePaint': 'all'},
+                                       popen=self.popen)
+            self.addCleanup(lambda: [w.end() for w in self.workers if w.code is None])
+            live.start()
+        self.assertEqual(self.workers[-1].command[-2:], ['--paint', 'all'])
+
     def _watch(self, live, steps, settle=4.0):
         """live.watch with a clock that moves `every` (2 s) a step, for `steps` steps; each worker it starts fails at once
         (self.fail: its exit code). -> the clock times the workers started at."""

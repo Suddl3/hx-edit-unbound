@@ -69,11 +69,26 @@ A small request through the bridge took about 1.6 ms on December 9. Writes are p
 | The last reply | The pipe closes (16.137) | 27 ms | The last pacing pause, the FIN and the close |
 
 So the Floor itself takes about 80 ms of the 330; the rest is a new bridge stream for every change.
-- **Dropping the purge** for a pipe opened a moment ago saves about 200 ms: about 130 ms a change. A fresh pipe has no stale bytes from this client. Whether the proxy can hand it a late frame from the stream before is the thing to check.
-- **Pacing at full duty** for a burst this small saves about 25 ms more.
-- **Under 100 ms** needs the stream kept open between quick changes: hold it about 2 s after a change and release it before any send window or reading. Then a following change is only its requests, about 30 to 50 ms. The first change of a run still pays the open.
+**Built: the stream is kept between quick changes** (`--hold`, default `LIVE_HOLD` 2 s).
+- After a change, the worker keeps its bridge stream open for 2 s. A change in that time goes on the same stream, with no connect, no purge, no SYN and no FIN. It costs only its requests: 5 paced requests are about 30 ms, plus 4 for a paint (section 9). So a following change should take **about 30 to 50 ms**. This hasn't been measured on the Floor.
+- While the stream is kept, the worker reads it every 20 ms. That answers the Floor's heartbeats, so the Floor doesn't drop the stream, and it keeps the proxy's queue from filling.
+- The worker lets the stream go when the hold is over, and before:
+  - a state read;
+  - a save (`Live.save`);
+  - `forget`;
+  - the end of its run: `quit`, which a send window's `hand_over` sends first.
 
-None of these is built: each changes the bridge client, which needs its own check on the Floor. Focus View then shows the change only when it paints (section 9).
+  A stream that fails while kept is let go, and the next change opens a new one.
+- The proxy's pipe takes one client at a time, so a reading by another tool waits up to 2 s more behind a kept stream. It retries within `CONNECT_WAIT`.
+
+**The purge stays** for a stream that is opened: the first change of a run still costs about 250 to 330 ms. The proxy can hand a new client a late frame from the stream before (`winusb_proxy.c`):
+- every frame for the bridge range is queued to whichever client is connected when it comes in (line 490);
+- when a client goes, the proxy sends a FIN for each of its streams still open (`send_fins`), and the Floor's answer comes back later;
+- every client uses the same host, 0x10F0.
+
+So the Floor's answer to the last client's FIN, or a late heartbeat, can reach the next client during its SYN. The 200 ms purge is what drops it. With the stream kept, only the first change of a run pays it.
+
+**Not built:** full pacing duty for a burst this small (about 25 ms more off).
 
 Without the developer file there is no fast transfer. Changes still go live byte by byte (up to about 1 s for an amp change), but they can't be saved (see section 7).
 
@@ -225,11 +240,50 @@ Read from the firmware source on December 9, after Nick saw no change at all in 
   - a capture slot, unless the NAM block is the one selected;
   - the chain icons' copy, which is drawn only with Focus View off.
 - **What Nick must do to see a change:** select another block and come back, or turn a knob of the selected block, or change preset or snapshot, or press Home twice (turning Focus View on paints straight into both framebuffers). The block selected must be one whose picture or background the change touches.
-- **A paint from the PC is possible, not built.**
-  - The stock keys ask for a paint with `0x2808a061(1, 0)`. Look A calls it after its own changes (`look_panel.c`, `REPAINT`).
-  - `Poke.call` sets only r0, so it needs a 12-byte stub in the poke's scratch area: `movs r0,#1; movs r1,#0; ldr r3,=0x2808a061; bx r3`. Then `call` that, as one more request after the change.
-  - The heavier `0x2808a0ad` (the full invalidate, `rt_inval.s`) was run on the Floor from the button task. It repaints everything but lost the selection outline.
-  - Both take the render lock. That is fine from the editor's command task, but neither has been run from it yet. It is a check at the Floor with Nick's yes before it goes into the worker.
+- **The paint request from the PC: built, off by default** (`--paint layer|all`, settings.json `"livePaint"`).
+  - **What the call does.** Read from the stock 3.80 code with capstone, December 9. `0x2808a060(a, b)`:
+    - takes the request lock `0x281752f4` (wrapper `0x28156758`, the RTOS mutex at `0x100891e9`);
+    - ORs `a` into the home layer's request byte `0x28175304`, and `b` into the other layer's `0x281752f0`;
+    - unlocks (`0x28156980`);
+    - tail-calls `0x281568f0`, which gives the render task's semaphore `0x281752e8` (a counting semaphore capped at its maximum, `0x10089391`).
+
+    **It only posts a request.** Nothing is drawn in the caller.
+  - **The render task** (`0x28089e60`):
+    - waits on that semaphore;
+    - takes the view-list lock `0x2817590c`;
+    - takes `0x281752f4` only to read and clear the two bytes, and lets it go before painting;
+    - paints the topmost visible view of each requested layer, with only `0x2817590c` held;
+    - lets go and waits again.
+
+    So the request lock is never held through a paint. A call can't wait on a paint, and a call made mid-paint sets its byte and gives the semaphore: the render task paints once more after the one under way. The whole call is a few microseconds under a lock nobody holds for long.
+  - **Why the editor's command task is a safe caller.**
+    - The mutex wrapper refuses an interrupt context first. The poke's call runs in the command task's context, the same context in which the save's READ and WRITE stubs take the card's mutex (on the Floor since 2026-11-14).
+    - Look A calls `0x2808a061` from the key handler.
+    - What must never happen is a call from inside the paint or present path, which already holds the view-list lock. The poke never runs there.
+    - **What could go wrong:** the call's few microseconds under the request lock can delay the render task's own short hold of it. Nothing more was found. Neither form has been run from the command task on a Floor yet: that is the checklist's step 1b.
+  - **`layer`: `0x2808a061(1, 0)`**, the home layer only, as the stock's keys and Look A ask.
+    - `Poke.call` sets only r0, and r1 is left over and not 0, so the call needs a 12-byte stub at `PAINT_STUB` = `0x29F02400`: `movs r0,#1; movs r1,#0; ldr r3,=0x2808a061; bx r3`. That address is free SDRAM:
+      - not `floor_emmc`'s stub and results (`0x29F02000..0x29F02080`);
+      - not `patch_atomic`'s `0x29F02100`;
+      - not the look panel's relays (up to `0x29F02320`);
+      - not `BUF` (`0x29F20000` on);
+      - far below Look A (`0x29F60000..0x29FA0000`).
+
+      It is in `firmware_map.json` as `live-paint-stub`.
+    - The stub goes in by single-byte pokes before the state read, which work without the fast transfer. The read's first window starts at `0x29F00000` and shows it, so it is checked at no extra window. A stub not seen there is never called (`paint_ok`).
+    - A Floor restarted without the worker knowing would hold something else at that address. The same is true of the RAM writes themselves: the pipe going away at a restart is what ends the worker (section 5).
+  - **`all`: `0x2808a0ad()`**, both layers, called straight: nothing of ours runs, so there is no stub to check.
+    - It is `INVALIDATE_ALL`. Calling `0x2808a061` straight would set both layers' bytes too, since r1 isn't 0.
+    - `rt_inval.s` ran it from the button task on 2026-11-16: a clean full repaint. The selection outline lost then was the Home press's doing, not the invalidate's.
+  - **After each change that wrote RAM**, the worker asks one paint: 4 requests more, said in `live` as `painted`. A change that writes nothing, or only the eMMC (a RAM copy `next-open`), asks none.
+  - `floor_look.py paint --paint layer|all` asks one paint and nothing else: the first try at the Floor.
+- **Changes that still won't show after a paint** (from the list above). The checklist must pick a change outside these:
+  - a category's set A background, when the preset on the Floor has its own background (STB wins) or the Floor is in set B (mode 1);
+  - a capture slot's picture, unless the NAM block is the one selected;
+  - the chain icons' copy (`ICON_RAM`): drawn only with Focus View off;
+  - anything on a block other than the selected one: Focus View draws the selected block's picture and background.
+
+  **A change that must show:** with Focus View open, set A, a preset with no background of its own, and an **Amp** block selected, change the **Amp** category's background.
 - **`focus_read: null` in the status before the launch meant "not checked", not "not read".** `status` fills it only with `--full`. Without that it returns early once the manifest from the identify query is good. Then `read_state`'s `ram: live` a minute later is what Nick opening Focus View did: its first paint filled HDR.
 
 ## What is built, and where
@@ -240,10 +294,11 @@ Read from the firmware source on December 9, after Nick saw no change at all in 
   - It takes `{"do": "look" | "save" | "forget" | "quit"}` on stdin. A look carries `look` (the editor's hash for it) and `input` (that look's store file, `floor-live-<hash>.json`). The worker reads the file when it gets to the ask, so a later change can't be read in place of this one.
   - Its events: `state`; `live` and `saved`, each naming the `look`; `error`, whose whys include `stale`, `stale-again` and `save-failed`, the last with `written` and `not_written`; and `gone`. `live` and `error` carry `not_saving` once saving has stopped.
 - `floor_emmc.write_many`: the chain (`CHAIN`, `link`, `ok`, `SAME`, `DIFFER`), `NotWritten` and `WriteFailed`. `floor_look.saved_as` is what the save checks.
-- `store_input.CONTRACT` is 4.
+- `store_input.CONTRACT` is 5: `live --paint` / `--hold`, and `floor_look.py paint`.
+- The paint (`paint`, `paint_stub`, `paint_once`, `PAINT_STUB`, `PAINT_CODE`) and the kept stream (`Live.release`, `_link`, `held`, `idle`, `_next`).
 - `floor_look.py look` is unchanged for the no-bridge path.
 - Tests:
-  - `tests/test_floor_live_look.py`, 31 tests on the USB stand-in (which counts windows and requests) and on the simulated Floor behind the pipe. They cover:
+  - `tests/test_floor_live_look.py`, 39 tests on the USB stand-in (which counts windows and requests) and on the simulated Floor behind the pipe. They cover:
     - the cut between RAM and eMMC;
     - a restart before the save;
     - a stale state after a restart nothing reported;
@@ -252,6 +307,11 @@ Read from the firmware source on December 9, after Nick saw no change at all in 
     - the one stale retry;
     - no retry after a failed write, and changes going to RAM after it with no read;
     - saving stopped after a failed check read, a failed window, or `stale-again`;
+    - no paint unless asked;
+    - `all` and `layer` after a change that wrote RAM;
+    - a `layer` stub not seen in the read's window never called;
+    - `paint` alone;
+    - two quick changes on one stream, each on its own without a hold, and a kept stream let go when its hold is over.
     - the pause between the save's windows;
     - looks named in `live` and `saved`.
   - `tests/test_floor_emmc_chain.py`, 12 tests: the chain as Thumb code under unicorn, with READ and WRITE answering 512 a sector. They are skipped without unicorn. The firmware's own emulator tests (`helix-floor/floor/test_*.py`) answer reads with 512 a sector too.
@@ -270,7 +330,8 @@ Read from the firmware source on December 9, after Nick saw no change at all in 
 - A look noted `missing` (a capture picture or a background the Floor lacks) counts as settled, like the applied one. It isn't sent again at every click that leaves it as it is (nine times on December 9, 0 requests each).
 - A `live` with `not_saving` keeps the phase at error and marks nothing applied, so the chip stays on Apply now while changes still go to the screen.
 - The trace's `liveLook` error lines carry the worker's `code` and `message`.
-- Tests: `tests/test_floor_live.py`, 23 tests.
+- `paint_args`: settings.json `"livePaint": "layer"` or `"all"` passes `--paint` to the worker, with tools of contract 5. It is off when unset. `start()` deletes the files of the asks a worker before it left unanswered.
+- Tests: `tests/test_floor_live.py`, 25 tests.
 
 **Only designed, not built:**
 - The firmware's small read (section 5).
@@ -284,4 +345,5 @@ Each of these needs Nick's yes in that session: `firmware-tests\LIVE-LOOK-CHECKL
 - That the pipe really goes when the Floor restarts (the proxy's `WinUsb_Free`).
 - That a `write_many` save holds HX Edit no longer than a window, with `LIVE_GAP` clear between its two.
 - That the chain runs on the Floor as it does under unicorn. The first run, on December 9, stopped at the gate (READ gave 512); this version's first live save is the next one. What WRITE returns, and READ for more than one sector, are still unknown: any value of 0 or more passes the gate.
-- That Focus View shows a RAM change at its next paint (section 9: select another block and back), and whether the paint request from the PC (`0x2808a061(1, 0)` through a stub) is safe from the editor's command task.
+- That one paint request from the command task repaints the screen and nothing else (checklist step 1b), first `all`, then `layer`. Then a change with `"livePaint"` on shows on the screen with no touch at the Floor.
+- That a following change on a kept stream takes under 100 ms.
