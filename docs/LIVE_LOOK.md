@@ -58,7 +58,24 @@ With the fast transfer, a write of 32 to 496 bytes is one request after the poin
 | A capture slot's picture | 2 writes of 32 bytes: Focus View's slot table and the chain icons' | **8** (10) | header sector 3, icon header sectors 3 to 4, manifest 8 sectors |
 | Look A on or off | not a look | — | Look A is a firmware build choice (the builder's toggle) and a send's picture size (`send --look-a`). It needs a flash and an Update your Floor; its flow is unchanged. |
 
-A small request through the bridge took about 1.6 ms on December 9. Writes are paced at half duty, so each one is followed by an equal pause. That makes a change about 5 requests × 3.2 ms ≈ **16 ms on the link**. The worker adds about 20 ms of its own: reading the file and resolving the catalog, about 9 ms each for `bg_store.categories()` and `art_map.build()`. So a change is on the Floor about 40 ms after the click, and Focus View shows it at its next paint. Without the developer file there is no fast transfer. Changes still go live byte by byte (up to about 1 s for an amp change), but they can't be saved (see section 7).
+A small request through the bridge took about 1.6 ms on December 9. Writes are paced at half duty, so each one is followed by an equal pause. That makes a change about 5 requests × 3.2 ms ≈ 16 ms on the link. The worker adds about 20 ms of its own: reading the file and resolving the catalog, about 9 ms each for `bg_store.categories()` and `art_map.build()`.
+
+**Measured on Nick's Floor (December 9, 20:47): 250 to 330 ms a change, not 40.** The worker's `ms` runs from its connect to its close. The proxy log for the change at 20:47:16 (328 ms) shows where the time went:
+
+| From | To | Time | What |
+|---|---|---|---|
+| The pipe connects (15.808) | The SYN goes out (16.058) | 250 ms | `hx_ctl._open_bridge`'s `link.purge(0.2)` (200 ms reading a pipe that was just opened), then the stream's setup |
+| The SYN | The last reply (16.110) | 52 ms | The SYN, the service select and the 5 requests, with their pacing pauses |
+| The last reply | The pipe closes (16.137) | 27 ms | The last pacing pause, the FIN and the close |
+
+So the Floor itself takes about 80 ms of the 330; the rest is a new bridge stream for every change.
+- **Dropping the purge** for a pipe opened a moment ago saves about 200 ms: about 130 ms a change. A fresh pipe has no stale bytes from this client. Whether the proxy can hand it a late frame from the stream before is the thing to check.
+- **Pacing at full duty** for a burst this small saves about 25 ms more.
+- **Under 100 ms** needs the stream kept open between quick changes: hold it about 2 s after a change and release it before any send window or reading. Then a following change is only its requests, about 30 to 50 ms. The first change of a run still pays the open.
+
+None of these is built: each changes the bridge client, which needs its own check on the Floor. Focus View then shows the change only when it paints (section 9).
+
+Without the developer file there is no fast transfer. Changes still go live byte by byte (up to about 1 s for an amp change), but they can't be saved (see section 7).
 
 ## 3. The save: after the change, quick changes together
 
@@ -70,27 +87,31 @@ The save is `floor_emmc.write_many`: **two peek windows for the whole save**. To
   - the bytes the state says the card holds now (`saved_as`): the picture store header's first sector, which says which store it is, and every sector about to be written;
   - room to read those into;
   - the check routine (`SAME`, 14 Thumb instructions that compare two buffers word by word);
-  - a **chain** of links (`CHAIN`, 14 Thumb instructions and 6 literals each);
+  - a **chain** of links (`CHAIN`, 14 Thumb instructions and 7 literals each);
   - the result words.
 - One window shows all of it, checked against what was sent, **before anything is called**. If anything didn't arrive intact, nothing runs and nothing is written. On a restarted Floor the bulk send is dropped, so this is also what catches a missed restart. Nothing is ever called before this window. Calling a read stub first, before anything is verified, could jump into whatever a restarted Floor holds there.
 - Then the chain runs, link by link:
   - each expected span is read back from the card;
   - the check compares them with what the state says;
   - each span is written.
-- **A link runs only when the one before it gave 0.** A link first loads the previous link's result word. Unless that word is 0, it returns at once and leaves its own result PENDING. So:
-  - a card someone wrote since the state was read gets nothing written: `NotWritten`, why `changed`. Without this check, the save would put the state's old copies of those whole sectors back;
-  - a span that fails stops every span after it: `WriteFailed`, which says which spans were written. The manifest is the last span, so it is never written after a header write that failed.
+- **A link runs only when the one before it succeeded.** A link first loads the previous link's result word. It runs only when that word is at least 0 and below PENDING (one unsigned compare with PENDING, so a negative word fails it too). Otherwise it returns at once and leaves its own result PENDING. The check gives 0 when the card matches and -1 when it doesn't.
+  - Success is not 0. On Nick's Floor the firmware's READ gave **512** for a one-sector read. The first chain ran on December 9 and gated on 0, so every save stopped after its first read (NotWritten `check-failed`, nothing written). The emulator and the simulated Floor had returned 0, which hid it. They now return 512 a sector, as the Floor does. Every firmware caller of READ already tests `< 0`.
+  - So:
+    - a card someone wrote since the state was read gets nothing written: `NotWritten`, why `changed`. Without this check, the save would put the state's old copies of those whole sectors back;
+    - a read for the check that fails (< 0, or did not run) is `NotWritten` `check-failed`, told apart from `changed` by the check's own -1;
+    - a span that fails stops every span after it: `WriteFailed`, which says which spans were written. The manifest is the last span, so it is never written after a header write that failed.
 - `LIVE_GAP` later, one window reads every result.
 
 The bounds are `write()`'s own: sectors from `WRITE_LO` up, the buffer below Look A. Today's `fm.write` reads the manifest back from the eMMC. Here that read is left out: the check before anything runs and the result words cover it. The chain is tested twice:
-- as real ARM Thumb code under the unicorn emulator (`tests/test_floor_emmc_chain.py`: the gate, the literals, the check, and a failed span stopping the rest);
+- as real ARM Thumb code under the unicorn emulator (`tests/test_floor_emmc_chain.py`: the gate on any success and on each kind of failure, the literals, the check, a failed span stopping the rest, the save that failed on December 9, and the old link stopping after the Floor's 512);
 - through the simulated Floor, which runs the chain from the bytes the tool sends.
 
 So a save is about 4 s in the background: 2 windows, `LIVE_GAP` apart. Its event is `saved`, naming the look it saved. The editor then marks that look applied (`floor-look.json`), as a finished Apply now did.
 
 **When a save fails:**
-- **The buffer didn't arrive intact, or the card changed (why `stale`).** Nothing was written. The worker reads the state again and applies the same look once more. That retry is from what it read at the change, not from the file again. If that save is stale too, the error is `stale-again` and there are no more tries until the next change: the editor shows today's chip with Apply now.
-- **A write error, a link that didn't run, or a read for the check that failed (why `save-failed`).** The error lists the spans that were `written` and `not_written`. The worker reads the state again only when the next change is asked, and doesn't try again by itself. So a card that keeps failing costs nothing more than that one save. The look stays pending, and the editor shows today's chip with Apply now.
+- **The buffer didn't arrive intact, or the card changed (why `stale`).** Nothing was written. The worker reads the state again and applies the same look once more. That retry is from what it read at the change, not from the file again. If that save is stale too, the error is `stale-again`.
+- **A write error, a link that didn't run, or a read for the check that failed (why `save-failed`).** The error lists the spans that were `written` and `not_written`. Nothing is tried again by itself.
+- **After `save-failed`, `stale-again` or `no-developer-file`, the worker stops saving for the rest of its run** (`not_saving`, said in the error and in every `live` after it). Changes still go to RAM at once. The state is kept when it is still good: after `save-failed` from a write or a check read, the save's first window showed everything as sent, so the Floor did not restart. The next change then needs no reads. After a window failure or `stale-again`, the next change reads the Floor once, then goes on from there. Before this, every click after a lasting failure read the whole state again (three windows) and failed again (December 9). The editor keeps the look pending and nothing marked applied, and the chip stays on Apply now. The next worker, after a send window or the next HX Edit session, saves again.
 
 When a RAM copy was **next-open** at the change, the save reads that copy again once (1 window). Focus View may have opened on the Floor between the change and the save, reading the eMMC from before the save. If it did, the change goes to RAM then too (`_catch_up`, event field `late`). Without this step, a Focus View opened in those few seconds would keep the old look until a restart.
 
@@ -186,28 +207,54 @@ So the only waits HX Edit can notice are behind the background reads, about 2 s 
 
 - **The send window's wording fix** (`floor_send_window.pyw`, `missing_words`). When the look went on but some capture pictures are missing, the window is now titled **The look is on your Floor**. The line reads "Slot 9 keeps its old picture: its capture picture isn't on your Floor yet." and the detail reads "Update your Floor (in Art packs) puts every capture picture there." It used to be titled "Needs Update your Floor", as if it had failed (December 9, part 4). Only when nothing changed (a background missing) does it still say **Needs Update your Floor**, now with "so nothing changed there". Art packs' card says "The rest of the look is on your Floor" while the live look runs.
 
+## 9. What the screen shows, and when
+
+Read from the firmware source on December 9, after Nick saw no change at all in the first run. These claims are from the code and haven't been checked at the Floor yet.
+
+- **A RAM write never repaints the screen.** Focus View draws only inside the home view's paint (`dm_paint` → `fe_hook` → `focus_fill` → `fe_img`). The stock firmware runs that paint for UI events: a selection, a knob, a preset or snapshot change, Home. The poke writes bytes and requests no paint. Look A's meters draw on their own and request none either. FINDINGS.md already had it from the set B test: "the screen follows at the next repaint (a selection change), not instantly".
+- **The next paint does use the new bytes.** The header (HDR) and scene table (STB) are read from the eMMC once, at the first paint after a boot. After that, every paint reads from them:
+  - the selected block's preset id;
+  - set A's or set B's picture map (by the mode at 2064) and background slot;
+  - the stored preset's own scene in STB, which wins over the slot;
+  - the capture table at 1792, for the NAM block only.
+
+  The picture and background caches are keyed by picture index and by slot, so a changed byte gives a new key and a reload.
+- **Look A changes nothing here.** It wraps the same `dm_paint` and reads the same copies. It only changes the rows word, the picture's centre, and turns Focus View off for an empty block.
+- **Some changes don't show in Focus View even after a paint:**
+  - a category's set A background, when the current preset has its own scene, or the Floor is in set B;
+  - a capture slot, unless the NAM block is the one selected;
+  - the chain icons' copy, which is drawn only with Focus View off.
+- **What Nick must do to see a change:** select another block and come back, or turn a knob of the selected block, or change preset or snapshot, or press Home twice (turning Focus View on paints straight into both framebuffers). The block selected must be one whose picture or background the change touches.
+- **A paint from the PC is possible, not built.**
+  - The stock keys ask for a paint with `0x2808a061(1, 0)`. Look A calls it after its own changes (`look_panel.c`, `REPAINT`).
+  - `Poke.call` sets only r0, so it needs a 12-byte stub in the poke's scratch area: `movs r0,#1; movs r1,#0; ldr r3,=0x2808a061; bx r3`. Then `call` that, as one more request after the change.
+  - The heavier `0x2808a0ad` (the full invalidate, `rt_inval.s`) was run on the Floor from the button task. It repaints everything but lost the selection outline.
+  - Both take the render lock. That is fine from the editor's command task, but neither has been run from it yet. It is a check at the Floor with Nick's yes before it goes into the worker.
+- **`focus_read: null` in the status before the launch meant "not checked", not "not read".** `status` fills it only with `--full`. Without that it returns early once the manifest from the identify query is good. Then `read_state`'s `ram: live` a minute later is what Nick opening Focus View did: its first paint filled HDR.
+
 ## What is built, and where
 
 **Floor tools** (hx-unbound-floor, branch `claude/live-look` on `claude/link-pipe-pace`):
 - `floor_look.py live` is the worker. `--once` reads, applies one change, saves and ends.
   - The functions: `read_state`, `live_plan`, `_bulk_runs`, `live_write`, `live_save`, `_catch_up`, `Live` and `live()`.
-  - It takes `{"do": "look" | "save" | "forget" | "quit"}` on stdin. A look carries `look` (the editor's hash for it) and `input` (that change's own store file, `floor-live-<hash>.json`). The worker reads the file when it gets to the ask, so a later change can't be read in place of this one.
-  - Its events: `state`; `live` and `saved`, each naming the `look`; `error`, whose whys include `stale`, `stale-again` and `save-failed`, the last with `written` and `not_written`; and `gone`.
-- `floor_emmc.write_many`: the chain (`CHAIN`, `link`, `SAME`), `NotWritten` and `WriteFailed`. `floor_look.saved_as` is what the save checks.
+  - It takes `{"do": "look" | "save" | "forget" | "quit"}` on stdin. A look carries `look` (the editor's hash for it) and `input` (that look's store file, `floor-live-<hash>.json`). The worker reads the file when it gets to the ask, so a later change can't be read in place of this one.
+  - Its events: `state`; `live` and `saved`, each naming the `look`; `error`, whose whys include `stale`, `stale-again` and `save-failed`, the last with `written` and `not_written`; and `gone`. `live` and `error` carry `not_saving` once saving has stopped.
+- `floor_emmc.write_many`: the chain (`CHAIN`, `link`, `ok`, `SAME`, `DIFFER`), `NotWritten` and `WriteFailed`. `floor_look.saved_as` is what the save checks.
 - `store_input.CONTRACT` is 4.
 - `floor_look.py look` is unchanged for the no-bridge path.
 - Tests:
-  - `tests/test_floor_live_look.py`, 28 tests on the USB stand-in (which counts windows and requests) and on the simulated Floor behind the pipe. They cover:
+  - `tests/test_floor_live_look.py`, 31 tests on the USB stand-in (which counts windows and requests) and on the simulated Floor behind the pipe. They cover:
     - the cut between RAM and eMMC;
     - a restart before the save;
     - a stale state after a restart nothing reported;
     - a card written since the read;
     - a failed span stopping the rest;
     - the one stale retry;
-    - no retry after a failed write;
+    - no retry after a failed write, and changes going to RAM after it with no read;
+    - saving stopped after a failed check read, a failed window, or `stale-again`;
     - the pause between the save's windows;
     - looks named in `live` and `saved`.
-  - `tests/test_floor_emmc_chain.py`, 7 tests: the chain as Thumb code under unicorn. They are skipped without unicorn.
+  - `tests/test_floor_emmc_chain.py`, 12 tests: the chain as Thumb code under unicorn, with READ and WRITE answering 512 a sector. They are skipped without unicorn. The firmware's own emulator tests (`helix-floor/floor/test_*.py`) answer reads with 512 a sector too.
 
 **Editor** (this repository, branch `claude/live-look` on `claude/link-bridge-editor`):
 - `src/floor_live.py` (`LiveLook`, `wanted`, `chip`).
@@ -219,7 +266,11 @@ So the only waits HX Edit can notice are behind the background reads, about 2 s 
 - `floor_send_window.pyw` has `missing_words`.
 - `start-hx-edit-nam.pyw`: the watcher thread, `floor_live_change()` after both Change look handlers, and `live_stop` at the session's end.
 - `LiveLook` names each look by its hash and gives it its own store file. It marks applied exactly the look a `saved` names. It asks the worker again for a look equal to the applied one while another is on the Floor or waiting to be saved. It holds back, then stops, a worker that keeps failing (`BACKOFF`, `GIVE_UP`).
-- Tests: `tests/test_floor_live.py`, 18 tests.
+- A look already on its way, the last one asked, isn't asked again. Before this, clicks during the worker's read asked one look two or three times. The asks shared one file, the first answer deleted it, and the next ask failed with an error that had no why (December 9). A file another waiting ask shares (A, B, A) is kept until that ask is answered.
+- A look noted `missing` (a capture picture or a background the Floor lacks) counts as settled, like the applied one. It isn't sent again at every click that leaves it as it is (nine times on December 9, 0 requests each).
+- A `live` with `not_saving` keeps the phase at error and marks nothing applied, so the chip stays on Apply now while changes still go to the screen.
+- The trace's `liveLook` error lines carry the worker's `code` and `message`.
+- Tests: `tests/test_floor_live.py`, 23 tests.
 
 **Only designed, not built:**
 - The firmware's small read (section 5).
@@ -232,5 +283,5 @@ Each of these needs Nick's yes in that session: `firmware-tests\LIVE-LOOK-CHECKL
 - The real request time with HX Edit busy.
 - That the pipe really goes when the Floor restarts (the proxy's `WinUsb_Free`).
 - That a `write_many` save holds HX Edit no longer than a window, with `LIVE_GAP` clear between its two.
-- That the chain runs on the Floor as it does under unicorn. The first live save is its first run on real hardware.
-- That Focus View shows a RAM change at its next paint, as `look`'s RAM step already does.
+- That the chain runs on the Floor as it does under unicorn. The first run, on December 9, stopped at the gate (READ gave 512); this version's first live save is the next one. What WRITE returns, and READ for more than one sector, are still unknown: any value of 0 or more passes the gate.
+- That Focus View shows a RAM change at its next paint (section 9: select another block and back), and whether the paint request from the PC (`0x2808a061(1, 0)` through a stub) is safe from the editor's command task.

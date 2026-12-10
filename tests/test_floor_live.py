@@ -326,6 +326,83 @@ class LiveTests(unittest.TestCase):
         self.assertTrue(live.change())
         self.assertEqual(len([x for x in self.workers[0].asks if x['do'] == 'look']), 3, 'A again with nothing in flight: no ask')
 
+    def test_the_same_look_clicked_again_while_on_its_way_is_asked_once(self):
+        """2026-12-09: clicks while the worker read the Floor asked one look two and three times; they shared one file,
+        the first answer deleted it, and the next ask failed (an error with no why). One ask is enough."""
+        live = self.live()
+        live.start()
+        self.store = {'backgrounds': {'assign': {'default': 'neon'}}}
+        for _ in range(3):
+            self.assertTrue(live.change())
+        self.assertEqual(len([x for x in self.workers[0].asks if x['do'] == 'look']), 1)
+
+    def test_a_file_shared_by_two_asks_stays_until_the_last_is_answered(self):
+        """A, B, A: the third ask shares A's file; A's first answer must not delete it before the worker reads it."""
+        live = self.live()
+        live.start()
+        self.answer(live, event='state', ram='live', icons_ram='live')
+        a = self.store = {'backgrounds': {'assign': {'default': 'dusk'}}}
+        live.change()
+        self.store = {'backgrounds': {'assign': {'default': 'neon'}}}
+        live.change()
+        self.store = a
+        live.change()
+        asks = [x for x in self.workers[0].asks if x['do'] == 'look']
+        self.assertEqual([x['look'] for x in asks], [self.hash_of(a), self.look(1), self.hash_of(a)])
+        self.assertEqual(asks[0]['input'], asks[2]['input'])
+        self.answer(live, event='live', look=self.hash_of(a), ram='live', saving=True, missing_captures=[])
+        self.assertTrue(Path(asks[2]['input']).exists(), 'the third ask still waits on it')
+        self.answer(live, event='live', look=self.look(1), ram='live', saving=True, missing_captures=[])
+        self.assertFalse(Path(asks[1]['input']).exists())
+        self.answer(live, event='live', look=self.hash_of(a), ram='live', saving=True, missing_captures=[])
+        self.assertFalse(Path(asks[2]['input']).exists())
+
+    def test_a_look_noted_missing_is_not_sent_again(self):
+        """2026-12-09: a look with a capture picture the Floor lacks was answered (noted "missing"), then sent again at
+        every click that left it as it was (nine times, 0 requests each)."""
+        live = self.live()
+        live.start()
+        self.answer(live, event='state', ram='live', icons_ram='live')
+        live.change()
+        self.answer(live, event='live', look=self.look(), ram='live', saving=False, missing_captures=['own.png'])
+        self.assertEqual(self.applied()['missing']['hash'], self.hash_of(self.store))
+        self.assertNotEqual(self.applied().get('look'), self.hash_of(self.store))
+        for _ in range(3):
+            self.assertTrue(live.change())
+        self.assertEqual(len([x for x in self.workers[0].asks if x['do'] == 'look']), 1)
+
+    def test_after_saving_stopped_changes_still_go_and_the_chip_stays_on_apply_now(self):
+        """The worker stopped saving (a save failed for a reason that stays): its "live" says not_saving. The change is
+        on the screen, nothing is marked applied, the chip keeps today's Apply now, and the next change still goes."""
+        live = self.live()
+        live.start()
+        self.answer(live, event='state', ram='live', icons_ram='live')
+        live.change()
+        self.answer(live, event='live', look=self.look(), ram='live', saving=True, missing_captures=[])
+        self.answer(live, event='error', code=1, why='save-failed', look=self.look(), unsaved=True, written=[],
+                    not_saving='save-failed', message='Saving the look on the Floor failed (read 0x400000 x 1).')
+        self.assertEqual((live.view()['phase'], live.view()['why']), ('error', 'save-failed'))
+        self.store = {'backgrounds': {'assign': {'default': 'neon'}}}
+        self.assertTrue(live.change())
+        self.answer(live, event='live', look=self.look(), ram='live', saving=False, not_saving='save-failed',
+                    requests=5, missing_captures=[])
+        view = live.view()
+        self.assertEqual((view['phase'], view['why'], view['saving']), ('error', 'save-failed', False))
+        self.assertEqual(self.applied(), {}, 'on the screen only: not applied')
+        chip = floor_live.chip(view, {'key': 'look', 'tone': 'wait'}, True)
+        self.assertEqual((chip['key'], chip['live_error']), ('look', 'save-failed'))
+        self.assertEqual(len([x for x in self.workers[0].asks if x['do'] == 'look']), 2)
+
+    def test_an_error_s_words_and_code_are_traced(self):
+        lines = []
+        live = floor_live.LiveLook(self.library, FakeMemory, settings={'linkBridge': True}, popen=self.popen,
+                                   on_change=self.changes.release, trace=lines.append)
+        self.addCleanup(lambda: [w.end() for w in self.workers if w.code is None])
+        live.start()
+        self.answer(live, event='error', code=1, look='abc', message='--input: no such file')
+        entry = [x for x in lines if x.get('event') == 'error'][-1]
+        self.assertEqual((entry['code'], entry['message'], entry['why']), (1, '--input: no such file', None))
+
     def _watch(self, live, steps, settle=4.0):
         """live.watch with a clock that moves `every` (2 s) a step, for `steps` steps; each worker it starts fails at once
         (self.fail: its exit code). -> the clock times the workers started at."""

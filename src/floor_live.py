@@ -134,11 +134,14 @@ class LiveLook:
         try:
             store_path, store = floor_send.write_store(self.library, self.memory_of(), settings, with_models=False)
             look = floor_send.look_hash(store, floor_send._read(floor_send.paths(self.folder())[1]))
-            applied = self._applied()
+            settled = self._settled()
             with self.lock:
-                idle = not self.sent and not self.state['saving'] and self.on_floor in (None, applied)
-            if look == applied and idle:
+                idle = not self.sent and not self.state['saving'] and (self.on_floor is None or self.on_floor in settled)
+                last = self.sent[-1][0] if self.sent else None
+            if look in settled and idle:
                 return True             # (already the Floor's, and nothing else on its way there: nothing to send)
+            if look == last:
+                return True             # (the same look is the last one asked and on its way: one ask is enough)
             # (this change's own file: the worker reads it when it gets to the ask, by when the next change may have
             # written floor-send.json again)
             path = Path(store_path).with_name(f'floor-live-{look}.json')
@@ -157,7 +160,13 @@ class LiveLook:
         return True
 
     def _drop(self, entries):
+        """Delete the asks' files, but not one a look still waiting in sent uses: the same look asked again (A, B, A)
+        shares its file, which the worker reads only when it gets to that ask."""
+        with self.lock:
+            waiting = {str(path) for _, _, path in self.sent}
         for _, _, path in entries:
+            if str(path) in waiting:
+                continue
             try:
                 Path(path).unlink()
             except OSError:
@@ -175,9 +184,14 @@ class LiveLook:
         self._drop(gone)
         return gone[-1][1], gone[-1][0]
 
-    def _applied(self):
+    def _settled(self):
+        """The looks that need nothing sent: the one marked applied, and the one noted "missing" (on the Floor except
+        the capture pictures it lacks, or a background it lacks: sending it again changes nothing), as pending() and
+        apply_look decide."""
         _, _, look_path = floor_send.paths(self.folder())
-        return (floor_send._read(look_path) or {}).get('look')
+        told = floor_send._read(look_path) or {}
+        said = told.get('missing')
+        return {h for h in (told.get('look'), said.get('hash') if isinstance(said, dict) else None) if h}
 
     def pending(self):
         """A look here that the Floor doesn't show yet and wasn't answered "needs Update your Floor" (as apply_look
@@ -299,6 +313,18 @@ class LiveLook:
         self.last_kind = kind
         if kind == 'state':
             self._set(phase='ready', ram=event.get('ram'), icons_ram=event.get('icons_ram'), why=None)
+        elif kind == 'live' and event.get('not_saving'):
+            # (the worker stopped saving after a save that failed for a reason that stays: the change is on the
+            # Floor's screen, not saved there. The look stays pending (Apply now), nothing is marked applied, and the
+            # phase stays error so the chip says so; changes keep going to RAM)
+            store, look = self._take(event.get('look'))
+            with self.lock:
+                if store is not None:
+                    self.on_floor = look
+            self._set(phase='error', why=event['not_saving'], ram=event.get('ram'), icons_ram=event.get('icons_ram'),
+                      saving=False, missing=floor_send.missing_slots({'event': 'look', 'missing_captures':
+                                                                      event.get('missing_captures')}, store) or [],
+                      scenes=[], text=event.get('message') or '')
         elif kind == 'live':
             store, look = self._take(event.get('look'))
             if store is None and event.get('look') in self.answered:
@@ -331,10 +357,10 @@ class LiveLook:
                 store, _ = self._take(event.get('look'))
                 if store is not None:
                     floor_send.note_missing(store, folder, event)
-                applied = self._applied()
+                settled = self._settled()
                 with self.lock:
                     # (still saving: a later look asked, or the one on the Floor now waits for its save)
-                    saving = bool(self.sent) or (self.on_floor is not None and self.on_floor != applied)
+                    saving = bool(self.sent) or (self.on_floor is not None and self.on_floor not in settled)
                 self._set(saving=saving, scenes=list(event.get('missing_scenes') or []),
                           missing=floor_send.missing_slots(event, store) or [], text=event.get('message') or '')
             elif why == 'stale':
@@ -348,9 +374,15 @@ class LiveLook:
                 self._set(phase='error', why=why or 'error', saving=False, text=event.get('message') or '')
         elif kind == 'gone':
             self._set(phase='off')
-        self.trace({'type': 'liveLook', 'event': kind, 'why': event.get('why'), 'ram': event.get('ram'),
-                    'requests': event.get('requests'), 'ms': event.get('ms'), 'look': event.get('look'),
-                    'written': event.get('written'), 'not_written': event.get('not_written')})
+        entry = {'type': 'liveLook', 'event': kind, 'why': event.get('why'), 'ram': event.get('ram'),
+                 'requests': event.get('requests'), 'ms': event.get('ms'), 'look': event.get('look'),
+                 'written': event.get('written'), 'not_written': event.get('not_written')}
+        if kind == 'error':
+            # (why alone left an error with no why unexplained (2026-12-09): the worker's own words and code)
+            entry.update(code=event.get('code'), message=str(event.get('message') or '')[:400])
+        if event.get('not_saving'):
+            entry['not_saving'] = event['not_saving']
+        self.trace(entry)
         self.on_change()
 
     def _done(self, folder, look):
