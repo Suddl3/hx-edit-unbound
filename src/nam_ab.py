@@ -184,7 +184,14 @@ FLOOR_OUTPUT = ('helix', 'line 6')   # a default output with one of these names 
 
 def default_output():
     """The name of Windows' preferred playback device (what winsound plays on; at most 31 characters,
-    e.g. "Speakers (Realtek(R) Audio)"), or None when it cannot be read."""
+    e.g. "Speakers (Realtek(R) Audio)"), or None when it cannot be read. macOS: the default output device's name
+    (what afplay plays on, audio_macos; the Floor is "HELIX Audio")."""
+    if sys.platform == 'darwin':
+        try:
+            import audio_macos
+            return audio_macos.default_output()
+        except (ImportError, OSError, AttributeError, ValueError):
+            return None
     if sys.platform != 'win32':
         return None
     import ctypes
@@ -210,7 +217,7 @@ def default_output():
 
 class Player:
     """Plays one WAV on the PC's default output, the previous one stopped. Windows: winsound (in the
-    embeddable Python); macOS: afplay. Refuses when Windows' default output is the Floor itself: A/B is
+    embeddable Python); macOS: afplay. Refuses when the default output is the Floor itself: A/B is
     for the PC's speakers or headphones (output_name: default_output, replaced in tests)."""
 
     def __init__(self, output_name=default_output):
@@ -221,6 +228,9 @@ class Player:
         self.stop()
         name = self.output_name()
         if name and any(word in name.lower() for word in FLOOR_OUTPUT):
+            if sys.platform == 'darwin':
+                raise OSError(f'The Mac plays sound on "{name}", the Floor. Choose your Mac\'s speakers or '
+                              'headphones as the output in System Settings > Sound, then listen again.')
             raise OSError(f'Windows plays sound on "{name}", the Floor. Choose your PC\'s speakers or '
                           'headphones as the default output in Windows, then listen again.')
         if sys.platform == 'win32':
