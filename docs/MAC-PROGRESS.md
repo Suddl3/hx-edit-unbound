@@ -73,3 +73,17 @@ and what waits for the owner. Re-read both after every context compaction.
 
 ## Decisions made overnight
 - (none yet)
+
+## Handoff prompt for the next session (written 2026-12-11 00:07, context about 70% full)
+
+> Continue the HX Edit Unbound macOS port in `/Users/tish/Claude Projects/hx-edit-unbound`, branch `mac-support`
+> (unpushed). First read `docs/MAC-PROGRESS.md` (this file: rules, what's done, what waits for the owner) and the
+> phase 4 / phase 5 parts of `docs/MAC-PLAN.md` (search "Slice 4-4", "Slice 4-5", "Slice 4-6", "Slice 4-7",
+> "### 5. Packaging"). Keep every rule in "Rules kept" above. Shared (Windows-run) files need the owner asked first.
+> Run the full suite in the background with the command in "Rules kept"; commit after each slice with the
+> Co-Authored-By line. Phase 4 is code-complete except 4-8 (blocked: an hx-unbound-floor checkout and the firmware's
+> `.live.json`). Every phase 4 slice since 4-3 still needs its Floor check, listed under "Waiting for the owner".
+> Run them with the owner (they need HX Edit driven on screen, and some need the owner at the pedal). Then rebuild the
+> app (`python3 src/build-macos.py "/Applications/Line6/HX Edit.app"`; not while a training run uses the built
+> bundle's runtime). Next after that: phase 5 packaging (setup.sh / start.sh like setup.ps1, the setup doc's
+> Gatekeeper steps, README's macOS column; README and FLOOR-SETUP.md are upstream docs, so ask the owner first).
