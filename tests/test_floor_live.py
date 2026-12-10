@@ -173,6 +173,50 @@ class LiveTests(unittest.TestCase):
         self.assertFalse(live.change() and len(self.workers[0].asked) > 1, 'the same look again: nothing to send')
         self.assertEqual(self.workers[0].asked, ['look'])
 
+    def test_saving_stays_until_the_saved_that_names_the_look_on_the_floor(self):
+        """A on the Floor, its save under way; B goes to the Floor during it; A's "saved" says B still waits: the chip
+        stays "saving" until B's own "saved"."""
+        live = self.live()
+        live.start()
+        self.answer(live, event='state', ram='live', icons_ram='live')
+        live.change()
+        a = self.look()
+        self.answer(live, event='live', look=a, ram='live', writes=1, bytes=1, requests=4, ms=12, saving=True,
+                    missing_captures=[])
+        self.store = {'backgrounds': {'assign': {'default': 'neon'}}}
+        live.change()
+        b = self.look()
+        self.assertNotEqual(a, b)
+        self.answer(live, event='live', look=b, ram='live', writes=1, bytes=1, requests=4, ms=12, saving=True,
+                    missing_captures=[])
+        self.answer(live, event='saved', look=a, emmc=['header'], manifest=None, late=[], ram='live', icons_ram='live',
+                    saving=True, waiting=b)
+        self.assertTrue(live.view()['saving'], 'B is on the Floor, not saved yet')
+        self.assertEqual(floor_live.chip(live.view(), None, False)['saving'], True)
+        self.answer(live, event='saved', look=b, emmc=['header'], manifest=None, late=[], ram='live', icons_ram='live',
+                    saving=False, waiting=None)
+        self.assertFalse(live.view()['saving'])
+        self.assertEqual(self.applied()['look'], floor_send.look_hash(self.store, floor_send._read(self.folder / floor_send.SENT_FILE)))
+
+    def test_with_older_tools_saving_stays_while_another_look_is_on_the_floor(self):
+        """Tools whose "saved" says nothing of what waits: saving stays while the look on the Floor isn't the one saved."""
+        live = self.live()
+        live.start()
+        self.answer(live, event='state', ram='live', icons_ram='live')
+        live.change()
+        a = self.look()
+        self.answer(live, event='live', look=a, ram='live', writes=1, bytes=1, requests=4, ms=12, saving=True,
+                    missing_captures=[])
+        self.store = {'backgrounds': {'assign': {'default': 'neon'}}}
+        live.change()
+        b = self.look()
+        self.answer(live, event='live', look=b, ram='live', writes=1, bytes=1, requests=4, ms=12, saving=True,
+                    missing_captures=[])
+        self.answer(live, event='saved', look=a, emmc=['header'], manifest=None, late=[], ram='live', icons_ram='live')
+        self.assertTrue(live.view()['saving'])
+        self.answer(live, event='saved', look=b, emmc=['header'], manifest=None, late=[], ram='live', icons_ram='live')
+        self.assertFalse(live.view()['saving'])
+
     def test_capture_pictures_not_on_the_floor_are_said_as_a_success(self):
         live = self.live()
         live.start()

@@ -360,9 +360,19 @@ class LiveLook:
             if not event.get('saving'):
                 self._done(folder, look)
         elif kind == 'saved':
-            self._set(saving=False, ram=event.get('ram'), icons_ram=event.get('icons_ram'))
             self.failures, self.hold_until = 0, None
             self._done(folder, event.get('look'))
+            if 'saving' in event:
+                # (a newer look went to the Floor during this save and still waits for its own: "saving" stays until
+                # the "saved" that names it)
+                saving = bool(event['saving'])
+            else:
+                # (tools before that: still saving while the look on the Floor is another one, not settled yet)
+                settled = self._settled()
+                with self.lock:
+                    saving = self.on_floor is not None and self.on_floor != event.get('look') and \
+                        self.on_floor not in settled
+            self._set(saving=saving, ram=event.get('ram'), icons_ram=event.get('icons_ram'))
             if isinstance(event.get('manifest'), dict):
                 floor_send.note_look({'event': 'look', 'manifest': event['manifest']}, folder)
         elif kind == 'error':
@@ -399,6 +409,8 @@ class LiveLook:
             entry['not_saving'] = event['not_saving']
         if event.get('painted'):
             entry['painted'] = event['painted']
+        if event.get('waiting'):
+            entry['waiting'] = event['waiting']
         self.trace(entry)
         self.on_change()
 
