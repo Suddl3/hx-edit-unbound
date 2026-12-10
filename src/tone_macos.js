@@ -831,7 +831,7 @@ function installToneMac(nam, options = {}, binding = null) {
       row.add(0x100).readS32(), row.add(0x118).readPointer(), 0, 1);
   }
 
-  Interceptor.attach(at('__ZN27HXModelSelectViewController14setupModelListEPKN14HXModelCatalog11CategoryObjEiPKNS0_8ModelObjEb'), { // HXModelSelectViewController::setupModelList
+  macAttach(at('__ZN27HXModelSelectViewController14setupModelListEPKN14HXModelCatalog11CategoryObjEiPKNS0_8ModelObjEb'), { // HXModelSelectViewController::setupModelList
     onEnter(args) { this.controller = args[0]; },
     onLeave() { selectedController = this.controller; ensureEntry(this.controller); },
   });
@@ -856,7 +856,7 @@ function installToneMac(nam, options = {}, binding = null) {
     startSession(panel, owner, false);
   }, 'void', ['pointer', 'uint', 'pointer', 'pointer', 'pointer']));
 
-  Interceptor.attach(at('__ZN27HXModelSelectViewController17onViewWillDestroyEv'), { // HXModelSelectViewController::onViewWillDestroy
+  macAttach(at('__ZN27HXModelSelectViewController17onViewWillDestroyEv'), { // HXModelSelectViewController::onViewWillDestroy
     onEnter(args) {
       if (args[0].equals(selectedController)) selectedController = NULL;
       if (active && args[0].equals(active.controller)) active.valid = false;
@@ -864,7 +864,7 @@ function installToneMac(nam, options = {}, binding = null) {
       if (active && active.owner && !active.owner.isNull() && args[0].equals(active.owner)) active.panel = NULL;
     },
   });
-  Interceptor.attach(at('__ZN27HXModelSelectViewController23handleEdLibNotificationERK8L6StringRK9L6Variant'), { // HXModelSelectViewController::handleEdLibNotification
+  macAttach(at('__ZN27HXModelSelectViewController23handleEdLibNotificationERK8L6StringRK9L6Variant'), { // HXModelSelectViewController::handleEdLibNotification
     onEnter(args) {
       let event;
       try { event = string(args[1]); } catch (_) { return; }

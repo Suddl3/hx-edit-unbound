@@ -2651,6 +2651,88 @@ Lite build from 3.80.0, not stock 3.80. 01B; nothing saved; every edit undone. T
   it, the Floor slots' Clear can clear it). The 5f-2 capture in slot 10; 11 empty. 01B unchanged on the Floor (nothing
   saved); 01A untouched.
 
+**Slice 3-6, Floor runs 2 and 3: why 128 was kept (2026-12-09, 22:31–22:50; the owner's agreement).** The owner's Floor
+runs the third-party NAM Lite build from 3.80.0, not stock 3.80. 01B; nothing saved; every edit undone. Two launches
+with TEMP-TRACEs (removed before any commit): `s36-3.log` (the release loop's `slotUsers` reason), `s36-4.log` (plus
+`nam_view.js`'s notification count, revision and the names left open).
+
+| Test | Steps | Result |
+|---|---|---|
+| Start-up (s36-3) | Launch traced | **Pass**: hold released after 825 ms; `complete`, checked 12 |
+| Workbench | Unbound → Workbench | *Abandoned start, then pass*: the window again sat on another Space behind a full-screen app and the page waited (about 12 minutes) until the owner showed that desktop |
+| Audition | TONE3000 from the rail; Friedman BE-100 → Select Tone | **Pass**: `preview-slot` `clear`, `own: true` (s36-2's leftover replaced unasked), then playing on IR slot 3 |
+| Stop | The tray's Stop | **Pass** for the block (restore-accepted 3, unbound, bound as version 3); **fail** for 128 again: `slot-kept` `clear-refused`; all 76 tries in the 6 s said `preset-changing`; the Workbench read nothing in that time |
+| Undo, quit | The Workbench's Undo once; Back to the chain; Classic; Quit | **Pass**: `undo-preview-steps` count 2; "Nothing to Undo"; closed, no traceback |
+| Start-up (s36-4) | Launch traced | **Pass**: hold released after 819 ms; the Workbench loaded at once (the desktop shown) |
+| Audition, Stop | As in s36-3 | The same: block back on 3, rebound as version 3; 128 kept. The probe, on all 73 tries: `notifying` 18, `revision` 18, depth 18, open `Device_SettingChanged`, `EdLib_TaskProgress`, `EditBuffer_ParamChanged` ×2 |
+| Undo, quit | As in s36-3 | **Pass**: "Nothing to Undo"; closed, no traceback |
+
+- **Memory read:** `presetRevision` goes up on each notification's enter *and* leave; 18 = 18 open means 18 enters
+  and no leave since launch. `nam_view.js`'s `onLeave` never ran, so `presetNotifying` only grows and every preset
+  read after the first notifications says `preset-changing` (the audition's own Clear passed because no notification
+  had come before it).
+- **Code:** three listeners sit on `HXModelSelectViewController::handleEdLibNotification` in the one script, in this
+  order: `nam_view.js`'s `editorNotification` (onEnter + onLeave), `tone_macos.js`'s (onEnter only, slice 2-3),
+  `focus_view.js`'s `onNotification` through `createFocusViewNativeMac` (onEnter + onLeave, slice 3-5, attached at
+  install whether or not a pane is shown). Before 3-5 there were two: every earlier Mac run cleared 128.
+- **Experiment** (off the Floor: a small C program and Frida 17.5.2 from the repo's `.venv`, one script, listeners on
+  one function): with exactly three listeners, when the third has an `onLeave`, no `onLeave` runs for any of them
+  (E E L, L E L, E L L, L L L); L L E, two listeners, and four (L E E L, L L E L, E E E L) all run every leave.
+- *Hypothesis:* a Frida 17.5.2 bug in how the listener list grows. Whatever the cause, one listener per function
+  avoids it: the fix to make is a single Interceptor listener per hooked function in the Mac scripts, handing each
+  call to every hook (`native_mac.js`), with a test that replays the three hooks. Also to check: other functions
+  hooked three times.
+- Left on the Floor: User IR 128 holds the Friedman preview again (marked as ours). Slot 10, 11, 01A, 01B as before.
+
+**Slice 3-6, Floor run 4: the one-listener fix (2026-12-10, 20:27–20:31; the owner's agreement).** The owner's Floor
+runs the third-party NAM Lite build from 3.80.0, not stock 3.80. 01B. The build with `macAttach` (one listener per
+hooked function) and the run-3 TEMP-TRACEs. `s36-5.log`. *Abandoned starts:* twice the Floor was not on USB (`ioreg`
+found no HELIX device; the owner reconnected it).
+
+| Test | Steps | Result |
+|---|---|---|
+| Start-up | Launch traced | **Pass**: hold released after 983 ms; `complete`, checked 12 |
+| Workbench | Unbound → Workbench | **Pass**: loaded at once (the desktop shown); the Minotaur selected this time |
+| Plays on, steered | The rail's TONE3000 | **Pass** for the tray: "Pick a tone to hear it on TF JTM50 3 … Path 1" (the preset's one NAM block, with the Minotaur selected). **Fail** for the steering's select: `preview-target` `select` block4, three tries, each a `preview-select` chain click sent (`clickChainPoint` true), HX Edit's selection never moved |
+| Select by hand | Unbound → Classic; HX Edit's chain: the NAM block | **Pass**: `navigation-target` bound, dsp 0, slot 3, `HD2_AmpNAMLite`; "Ready to audition on this NAM block." |
+| Connection | — | **Stopped**: HX Edit's status strip showed "Connection Interrupted" (Reconnect), with the Floor still on USB (`ioreg`: 3). Nothing auditioned, nothing written. Quit HX Edit: hung about a minute in `applicationWillTerminate` → `L6HelixDeviceManager::doDeviceDisconnect`, waiting on the device center's lock, held by its USB watch thread in `L6HelixDevice::open` → `L6HelixMsgPort::open` (re-enumerating the Floor). Then closed by itself; no traceback |
+
+- **Code:** the steering's click is `namView.clickChainPoint` → the host's `hx_ui_post_click`, a mouse move, press and
+  release posted to the window (`NSApp postEvent`). AppKit sends a posted click to the view under that point, and
+  over the chain that is now our Workbench pane (its WKWebView at zPosition 1000), not HX Edit's XGView. So on the Mac
+  neither the steering's select nor a block picked in the Workbench's chain strip reaches HX Edit while the Workbench
+  is shown (s35-2: two `select`, no `select-shown`). Windows posts to HX Edit's own window handle, under the pane.
+- **Trace:** nothing of ours ran between 20:28:01 (the last select try) and 20:29:28 (`preset-names` `rows-0`, then
+  the IR list re-read at 20:29:39); HX Edit's own device thread was moving the Floor back to its connected list.
+  *Hypothesis:* a USB drop (the Floor had just been reconnected), short enough that the trace's USB poll missed it.
+- Not checked: the 128 release under the fix (the run stopped before an audition). Left on the Floor: as after run 3
+  (128 holds the Friedman preview, ours).
+
+**Slice 3-6, Floor run 5: the one-listener fix checked (2026-12-10, 20:37–20:43; the owner's agreement).** The
+owner's Floor runs the third-party NAM Lite build from 3.80.0, not stock 3.80. 01B; nothing saved; every edit undone.
+The build with `macAttach` and run 3's TEMP-TRACEs (removed before the commit).
+
+| Test | Steps | Result |
+|---|---|---|
+| Start-up (s36-6) | Launch traced | *Abandoned*: "Connecting…", then "No device connected" with the Floor on USB (`ioreg` HELIX). Quit at once, nothing written |
+| Start-up (s36-7) | The owner power-cycled the Floor; launch traced | *Abandoned*: "No device connected" again. Quit |
+| Stock HX Edit | `com.line6.hxedit`, none of our code | Connected at once (01B shown; the NAM Lite block shows as an empty block in stock HX Edit). Nothing touched; "Nothing to Undo"; quit. (The owner had power-cycled the Floor once more meanwhile) |
+| Start-up (s36-8) | Launch traced, straight after | **Pass**: hold released after 735 ms; `complete`, checked 12; 01B's NAM A2 Lite block selected (HX Edit's own selection, so no steering click was needed) |
+| TONE3000 from the rail | Unbound → Workbench; the rail's TONE3000 | **Pass**: one `tool` event; `navigation-target` bound version 1, dsp 0, slot 3, `HD2_AmpNAMLite`, typed agrees; "Ready to audition on this NAM block." |
+| Audition | Friedman BE-100 → Select Tone | **Pass**: `preview-slot` `clear` `own: true` (run 3's leftover replaced unasked), then playing on IR slot 3 |
+| Stop | The tray's Stop | **Pass**: `preview-cleanup` observed 128 → `restore-accepted` 3 → **`completed`** 0.3 s later (128 cleared); `preview-steps` 0 → 2; bound again as version 3. No `temp-release-use` line: `previewUse` never answered 'unknown' |
+| Undo | The Workbench's Undo once | **Pass**: `undo-preview-steps` count 2; `undo-can` false; Edit menu "Nothing to Undo" / "Redo Set Parameter" (read twice: the list lags a step) |
+| On screen, quit | Back to the chain; Classic; Quit | **Pass**: the IR list's 128 `<EMPTY>`; the block on "3: TF JTM50 3"; closed, no traceback, access violation or `toneError` |
+
+- **Experiment:** with one listener per hooked function, `nam_view.js`'s notification count comes back down: the
+  release's preset read answered at once. Fixed.
+- *Observation:* stock HX Edit connected where our build had twice failed, but the Floor was power-cycled between
+  them, and our build then connected straight after stock HX Edit. Run 4's interruption and these two failed starts
+  look like the Floor's USB link; not shown to be ours. To keep an eye on.
+- Still open, not part of this fix: the steering's click (and a block picked in the Workbench's chain strip) does not
+  reach HX Edit while the Workbench pane covers the chain (run 4). Left on the Floor: as before run 2 (slot 10 the
+  5f-2 capture; 11 and 128 empty). 01A and 01B unchanged.
+
 ### 4. Audio, training and the Floor tools (3–5 days, 1–2 sessions)
 - Level presets: `sounddevice` on CoreAudio with the Helix's USB channels; MIDI Program Change on CoreMIDI.
 - Lighter versions: the training tools on Apple Silicon (PyTorch, CPU or MPS), Hear on the Mac's output.

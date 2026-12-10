@@ -217,15 +217,18 @@ const result = {platform: n.platform, undo: n.undoIndex(editor), size: n.undoSiz
 const name = alloc(0x20), rep = alloc(0x20), text = alloc(0x40);
 name.add(8).writePointer(rep); rep.add(0x10).writePointer(text); text.writeUtf8String('EditBuffer_ParamChanged');
 const got = [];
-const hook = n.onNotification({onEnter(read) { got.push(read()); }, onLeave() { got.push('leave'); }});
-hook.handlers.onEnter.call({}, [alloc(8), name, alloc(16)]); hook.handlers.onLeave.call({}, new P(0));
-result.hook = [hook.at === at['NOTIFY'].n, got];
+const handle = n.onNotification({onEnter(read) { got.push(read()); }, onLeave() { got.push('leave'); }});
+// (through macAttach: the function's one listener, slice 3-6; one invocation's state for its enter and its leave)
+const hook = hooks[hooks.length - 1], invocation = {};
+hook.handlers.onEnter.call(invocation, [alloc(8), name, alloc(16)]); hook.handlers.onLeave.call(invocation, new P(0));
+handle.detach();
+result.hook = [hook.at === at['NOTIFY'].n, got, hook.detached];
 console.log(JSON.stringify(result));'''.replace('NOTIFY', self.NOTIFY))
         self.assertEqual(out['platform'], 'macos')
         self.assertEqual((out['undo'], out['size']), (7, 33))
         self.assertEqual((out['id'], out['bare'], out['parent']), (0x65647677, None, True))
         self.assertEqual(out['box'], {'x': 210, 'y': 50, 'w': 100, 'h': 50})     # (its origin summed up the parents)
-        self.assertEqual(out['hook'], [True, ['EditBuffer_ParamChanged', 'leave']])
+        self.assertEqual(out['hook'], [True, ['EditBuffer_ParamChanged', 'leave'], True])
 
     def test_the_undo_offsets_cite_their_instructions(self):
         self.assertIn('const MAC_FOCUS_EVIDENCE = {', MAC)

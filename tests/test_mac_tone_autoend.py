@@ -196,7 +196,7 @@ class TheWiring(unittest.TestCase):
         return TONE[TONE.index(start):TONE.index(end)]
 
     def test_every_model_selector_counts_the_preset_changes(self):
-        hook = self.body("Interceptor.attach(at('__ZN27HXModelSelectViewController23handleEdLibNotification",
+        hook = self.body("macAttach(at('__ZN27HXModelSelectViewController23handleEdLibNotification",
                          '  // A preview that ends by itself (slice 2-3')
         self.assertLess(hook.index('if (TONE_CONTEXT_EVENT.test(event)) contextVersion++;'),
                         hook.index('if (!args[0].equals(state.controller)) return;'))

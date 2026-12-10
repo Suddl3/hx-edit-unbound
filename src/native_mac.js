@@ -44,6 +44,77 @@ function createMacSymbols(module = Process.mainModule) {
 // One table for the scripts loaded together (this file's adapters, tone_macos.js); read on first use.
 const macSymbols = createMacSymbols();
 
+// --- One Frida listener per hooked function. Frida 17.5.2 runs no onLeave at all, for any listener of a function,
+// when that function's third listener has one (experiment, docs/MAC-PLAN.md slice 3-6, Floor runs 2 and 3: E E L,
+// L E L, E L L and L L L lose every leave, in one script or across scripts; L L E, two listeners and four keep them).
+// HX Edit's handleEdLibNotification had three (nam_view.js, tone_macos.js, focus_view.js), so nam_view.js's
+// presetNotifying never came down and every preset read after the first notifications said 'preset-changing'.
+// Every hook goes through one listener that calls each in turn: entered in the order attached, left in the reverse
+// (as calls unwind), each with an invocation state of its own that also reads Frida's context, returnAddress,
+// threadId and depth. A hook attached during a call is not left by that call. A hook that throws stops no other one;
+// the first error is thrown again once all have run, so Frida still reports it. attach -> {detach}.
+function createMacHooks(interceptor) {
+  const tables = new Map();   // String(target) -> {hooks: [{callbacks}], listener}
+  function own(invocation) {
+    return {
+      get context() { return invocation.context; },
+      get returnAddress() { return invocation.returnAddress; },
+      get threadId() { return invocation.threadId; },
+      get depth() { return invocation.depth; },
+    };
+  }
+  function each(list, run) {
+    let failure = null;
+    for (const item of list) {
+      try { run(item); } catch (error) { if (failure === null) failure = error; }
+    }
+    if (failure !== null) throw failure;
+  }
+  function attach(target, callbacks) {
+    const key = String(target);
+    let table = tables.get(key);
+    if (!table) {
+      const hooks = [];
+      table = {hooks, listener: interceptor.attach(target, {
+        onEnter(args) {
+          const entered = this.macHooks = [];
+          each(hooks.slice(), hook => {
+            const state = own(this);
+            entered.push({hook, state});
+            if (hook.callbacks.onEnter) hook.callbacks.onEnter.call(state, args);
+          });
+        },
+        onLeave(retval) {
+          const entered = this.macHooks || [];
+          each(entered.slice().reverse(), ({hook, state}) => {
+            if (hook.callbacks.onLeave && !hook.detached) hook.callbacks.onLeave.call(state, retval);
+          });
+        },
+      })};
+      tables.set(key, table);
+    }
+    const hook = {callbacks, detached: false};
+    table.hooks.push(hook);
+    return {
+      detach() {
+        if (hook.detached) return;
+        hook.detached = true;
+        const at = table.hooks.indexOf(hook);
+        if (at >= 0) table.hooks.splice(at, 1);
+        if (!table.hooks.length && tables.get(key) === table) {
+          tables.delete(key);
+          table.listener.detach();
+        }
+      },
+    };
+  }
+  return {attach};
+}
+// The script's one table (Interceptor.attach's place in the Mac scripts: tests/test_mac_hooks.py).
+function macAttach(target, callbacks) {
+  return (macAttach.hooks || (macAttach.hooks = createMacHooks(Interceptor))).attach(target, callbacks);
+}
+
 // --- When automatic slot discovery (automatic_slot_discovery.js) runs: on the main thread, where HX Edit's widgets
 // live (AppKit). The Windows build posts a window message and runs on its dispatch (native_win.js); here the work goes
 // on the main dispatch queue (dispatch_async_f on _dispatch_main_q: Frida 17 has no ObjC bridge built in). One block
@@ -1099,7 +1170,7 @@ function createNamViewNativeMac(symbols = macSymbols) {
         missing.add(name);
         return {detach() {}};
       }
-      const listeners = site.symbols.map(symbol => Interceptor.attach(at(symbol), {
+      const listeners = site.symbols.map(symbol => macAttach(at(symbol), {
         onEnter(args) {
           this.self = site.self === 'x1' ? args[1] : args[0];
           this.skip = !!site.only && !isA(this.self, site.only);
@@ -1134,7 +1205,7 @@ function createNamViewNativeMac(symbols = macSymbols) {
     // from setTabControllers+0x28 with the library controller in x19 and the radio in x0, answers 2 instead of 3.
     keepFourthLibraryTab(hasFourth) {
       const bind = kind('libraryConstructorBind');
-      return Interceptor.attach(at(O.maximum), {
+      return macAttach(at(O.maximum), {
         onEnter() {
           this.bind = this.returnAddress.equals(bind) && isA(this.context.x19, 'libraryController') &&
             hasFourth(this.context.x0);
@@ -1144,7 +1215,7 @@ function createNamViewNativeMac(symbols = macSymbols) {
     },
     // The IR list draws a row's number from its index; for the NAM list it shows the row's slot instead.
     numberRowsBySlot(list) {
-      return Interceptor.attach(at(O.rowNumber), {
+      return macAttach(at(O.rowNumber), {
         onEnter() {
           const context = this.context;
           if (!context.x23.equals(list()) || context.x1.readCString() !== '%d') return;
@@ -1239,7 +1310,7 @@ function createFocusViewNativeMac(symbols = macSymbols) {
     },
     // handleEdLibNotification(this, L6String const& name, L6Variant const& data): the name in x1
     onNotification(callbacks) {
-      return Interceptor.attach(notification, {
+      return macAttach(notification, {
         onEnter(args) { callbacks.onEnter(() => layout.notificationName(args[1])); },
         onLeave() { callbacks.onLeave(); },
       });
@@ -1417,7 +1488,7 @@ function createNamImportApiMac(symbols = macSymbols) {
       }, 'void', ['pointer', 'pointer', 'int']));
     },
     onImportDone(done) {
-      Interceptor.attach(at(S.importDone), {
+      macAttach(at(S.importDone), {
         onEnter(args) { this.after = done(args[0]); },
         onLeave() { if (this.after) this.after(); },
       });
@@ -1689,7 +1760,7 @@ function createNativeExportObserverApiMac(symbols = macSymbols) {
   return {
     ...createNativeExportDecoderMac(),
     // this.self: the object the hooked method runs on (x0); args: its arguments after it, as on Windows.
-    attach: (name, handlers) => Interceptor.attach(at(MAC_EXPORT_SYMBOLS[name]), {
+    attach: (name, handlers) => macAttach(at(MAC_EXPORT_SYMBOLS[name]), {
       onEnter(args) {
         this.self = args[0];
         if (handlers.onEnter) handlers.onEnter.call(this, [args[1], args[2], args[3]]);

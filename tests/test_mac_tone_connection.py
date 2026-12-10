@@ -190,7 +190,7 @@ class TheWiring(unittest.TestCase):
         self.assertIn('\n  listenConnection();\n  listenCommands();', TONE)
 
     def test_hx_edits_device_change_quarantines_a_preview(self):
-        notified = body_of('Interceptor.attach(at(\'__ZN27HXModelSelectViewController23handleEdLibNotification')
+        notified = body_of('macAttach(at(\'__ZN27HXModelSelectViewController23handleEdLibNotification')
         self.assertIn("event === 'EditBuffer_TargetDeviceChanged'", notified)
         self.assertLess(notified.index("'EditBuffer_TargetDeviceChanged'"), notified.index('requestCleanup(state, event'))
         self.assertIn('connectionLost(state', notified)

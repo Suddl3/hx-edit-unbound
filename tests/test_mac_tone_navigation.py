@@ -132,7 +132,7 @@ class TheWiring(unittest.TestCase):
 
     def test_the_row_click_starts_a_session_and_edits_nothing(self):
         body = self.body("Interceptor.replace(at('__ZN27HXModelSelectViewController14OnWidgetNotify",
-                         "Interceptor.attach(at('__ZN27HXModelSelectViewController17onViewWillDestroy")
+                         "macAttach(at('__ZN27HXModelSelectViewController17onViewWillDestroy")
         self.assertLess(body.index('clearSelection(sender, 0, 1);'), body.index('startSession('))
         self.assertIn('nam.libraryDockPanel()', body)                # (docked where the library page docks)
         self.assertIn('parameterPanel(sender)', body)                # (else this view's own)
@@ -203,8 +203,8 @@ class TheWiring(unittest.TestCase):
         self.assertNotIn('Use Save to Helix in TONE3000', TONE)
 
     def test_the_pane_leaves_sight_only_with_the_view_it_docks_in(self):
-        body = self.body("Interceptor.attach(at('__ZN27HXModelSelectViewController17onViewWillDestroy",
-                         "Interceptor.attach(at('__ZN27HXModelSelectViewController23handleEdLibNotification")
+        body = self.body("macAttach(at('__ZN27HXModelSelectViewController17onViewWillDestroy",
+                         "macAttach(at('__ZN27HXModelSelectViewController23handleEdLibNotification")
         self.assertIn('if (active && args[0].equals(active.controller)) active.valid = false;', body)
         self.assertIn('args[0].equals(active.owner)) active.panel = NULL;', body)
 
