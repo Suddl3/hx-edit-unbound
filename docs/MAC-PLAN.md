@@ -3472,6 +3472,51 @@ tools and Hear on Apple Silicon.
     `venv_python()` is `~/Library/Application Support/HX Edit Unbound/train-venv/bin/python`; `base_python()` is the
     app's `runtime/bin/python3.13`, which has `venv` and `ensurepip`; `python_state()` is `missing`. 45 GB free.
 
+**Slice 4-4, scope and record (2026-12-10/11, overnight; way (a), as the owner chose).** Level presets, the editor
+side.
+- *How Windows does it* (*code*, `tone_view.js` 3877–4345 before this slice): `levelAction` serves the `level*`
+  requests (`levelState`, `levelBegin`, `levelPrepare`, `levelTies`, `levelTie`, `levelPut`, `levelRecall`,
+  `levelRestore`, `levelDrop`, `levelRecover`, `levelApplyPlan`, `levelApplyHere`, `levelUndoPlan`, `levelUndoHere`,
+  `levelApplyEnd`, `levelUndoLoad`, `levelSave`) on HX Edit's UI thread (the wake message). Its natives are four: the
+  editor (the cursor controller's +0x34, else the icon editor; vtable 0x963dfc checked), its property set (+0x7c) and
+  get (+0x88) with hand-built Variants, and the save (+0x118). Everything else is logic over `levelGet` / `levelSet`,
+  the preset header (`namView.presetHeader`), the device connection's generation, a preview playing, and the time the
+  Floor last confirmed a save (`EditBuffer_PresetSavedToDevice`).
+- **Shared commit** (`10f90a7` on `mac-support`, `8f79b26` on `mac-groundwork`): the logic moves unchanged to a new
+  `src/level_view.js`, `createLevelView(native)`, which names no address or offset. `tone_view.js` keeps its natives as
+  Windows' adapter, made at first use. The Windows launcher loads `level_view.js` just before `tone_view.js` in the
+  same script, and `build-windows.py` ships it. Text substitutions only, checked by script: `namView.presetHeader` →
+  `levelHeader()`, `connectionGeneration` → `levelConnection()`, `active?.transfer` → `levelTransfer()`,
+  `levelSavedAt` → `levelSavedTime()`, the vtable +0x118 check → `levelCanSave(editor)`, the save call →
+  `levelSaveTo(editor, uri)`. The Floor's device id is written `0x00210001` (as in its URI) so the shared file carries
+  no 5–7 digit hex. `tests/level_native_probe.cjs` (the code review's R1–R4) runs the moved functions from
+  `level_view.js`: passed, on both branches. Full suite 1806 passed.
+- **Mac commit**: the binding (`target_binding_macos.js`) gains `editBufferRead` / `editBufferWrite` over its existing
+  `parameter` / `writeOne` (getEditBufferParam / setEditBufferParam, the groups Level uses only: `global`,
+  `snapshot0-7`, `controller`, `inputA/B`, `outputA/B`), `macLevelValue` (Level's values as the binding's tags) and
+  `macLevelRead` (a bool read as 0 / 1, as Windows reads it), and `saveEditBufferTo` (by symbol, not through the
+  vtable, on HX Edit's main thread, the URI checked). `tone_macos.js` gains `toneLevelNative` (the adapter, Windows'
+  sentences for a missing editor or another build) and runs `level*` requests in `operate` on HX Edit's thread, before
+  the library's refusal. The editor is `toneEditor(selectedController)`, the one the Mac DSP meter uses (the model
+  selector's +0x60, getEdLib's). `toneNamFromView` passes `presetHeader`. The Mac launcher loads `level_view.js` just
+  before `tone_macos.js` (`TONE_SCRIPTS`, through `script_text`; `VIEW_SCRIPTS` unchanged), and the build ships it.
+- *Disassembly* (`otool -tV`, the installed pinned HX Edit 3.82 arm64), `HelixEditorLibrarian::saveEditBufferTo(L6String
+  const&)` at 0x23e350 (in the checked-in symbol list): `mov x21, x1` / `mov x20, x0` (+0x18 / +0x1c: the address and
+  the editor), the editor's mutex at +0x248 locked (+0x20..+0x28), `cbz x8` on the context at +0x228 (+0x30) to
+  `mov w21, #-0x1f42` (+0x2a4), `ParseURI` failing (`cbz w0`, +0x4c) to `mov w21, #-0x1fa4` (+0x2ac). So it answers
+  < 0 when refused, as Windows' +0x118 does. The script uses no offset of it: it calls the symbol.
+- *Hypothesis, not checked on the Floor*: `toneEditor(selectedController)` needs a model selector to have been set up
+  (a block selected once since launch); with none, Level says "Select a block in HX Edit first.", as Windows does
+  without a cursor controller and an icon editor. Level's Mac flow (4-5) opens from the Workbench, where a block is
+  selected.
+- Tests: `tests/test_mac_level.py` (the values and reads, the adapter's refusals and pass-through, the binding's API and
+  save symbol, `level*` before the library's refusal on HX Edit's thread, the launcher and build carry `level_view.js`,
+  no address in it); `test_nam_level.py` (the split, the Windows launcher and build).
+- **Floor check skipped overnight** (needs HX Edit driven on screen, which the owner asked not to do while away):
+  `levelState` read on one preset, then `levelPrepare` and `levelRestore` (routing to USB and back, checked on screen
+  and in the Edit menu). On the Mac the requests come only from Level (`TonePreview(level=...)`, 4-5), so the check
+  runs with 4-5's.
+
 ### 5. Packaging (2–3 days)
 - `HX Edit Unbound.app` built from the owner's own HX Edit (never distributed), ad-hoc signed; `setup.sh` / `start.sh`
   with the same checks as `setup.ps1`; Gatekeeper and quarantine steps in the setup doc; README's firmware table gains

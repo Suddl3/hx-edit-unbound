@@ -37,6 +37,9 @@ APP_SUPPORT = user_data.folder()          # ~/Library/Application Support/HX Edi
 # here), then the Mac's dsp_meter_macos.js.
 # The Workbench's setlists (slice 3-7b): setlists.js for its pure reading and device rules (its installSetlists is
 # Windows' and never runs here), then the Mac's setlists_macos.js.
+# tone_macos.js's place in VIEW_SCRIPTS carries Level's shared logic first (slice 4-4: level_view.js, its Mac adapter in
+# tone_macos.js), as the Windows launcher loads level_view.js before tone_view.js.
+TONE_SCRIPTS = ('level_view.js', 'tone_macos.js')
 VIEW_SCRIPTS = ('native_mac.js', 'target_binding.js', 'target_binding_macos.js', 'nam_view.js', 'nam_import.js',
                 'tone_macos.js', 'focus_view.js', 'pane_macos.js', 'dsp_meter.js', 'dsp_meter_macos.js',
                 'setlists.js', 'setlists_macos.js')
@@ -66,6 +69,12 @@ RELEASE_HOLD = (
     "  send({type: 'startupHold', stage: held >= 0 ? 'released' : held === -2 ? 'timed-out' : 'none', "
     "ms: held >= 0 ? held : null});\n"
     "}\n")
+
+
+def script_text(name):
+    """One of VIEW_SCRIPTS as the script gets it: tone_macos.js with level_view.js before it (TONE_SCRIPTS)."""
+    names = TONE_SCRIPTS if name == 'tone_macos.js' else (name,)
+    return '\n'.join((ROOT / part).read_text(encoding='utf-8') for part in names)
 
 
 def compose_script(scripts, profiles, sidebar, ir_parameters, options, slot_check=None, tone_options=None,
@@ -301,7 +310,7 @@ def run_editor(editor, workspace, profiles, scan_failed, *, firmware=None):
         session.on('detached', lambda *_: detached.set())
         errors = []
         from nam_catalog import ir_parameters, sidebar_width
-        scripts = [(ROOT / name).read_text(encoding='utf-8') for name in VIEW_SCRIPTS]
+        scripts = [script_text(name) for name in VIEW_SCRIPTS]
         # (the Mac copy's own model definitions: which parameters of each model hold an IR slot, for Clear's check)
         resources = editor.parents[1] / 'Resources'
         # HX_UNBOUND_MAC_TRACE=1: what the view records (tab switches, imports, slot checks) goes to stderr as well,

@@ -44,6 +44,8 @@ function toneNamFromView(view) {
     // The bound block's model (slice 2-1: NAM Pedal / Lite 16 / 14 blocks play no full capture), as tone_view.js
     // boundModel reads it on Windows: the preset tree as the editor holds it.
     presetTree: () => view.presetTree(),
+    // (slice 4-4: Level's preset checks, as tone_view.js asks namView.presetHeader on Windows)
+    presetHeader: () => view.presetHeader?.() || null,
     // User IR 128 before a preview and giving it back (slice 2-2), as tone_view.js audition and restoreOwnedPreview
     // ask the view: what a slot holds, whether the loaded preset uses it, the Clear; and the saved capture's own name.
     slotName: slot => view.slotName(slot),
@@ -676,6 +678,32 @@ function tonePreviewTaint(from, chain, before) {
   return before !== (chain ?? from);
 }
 
+// Level presets' Mac adapter (slice 4-4): what level_view.js's createLevelView asks of HX Edit, from the typed binding
+// (target_binding_macos.js editBufferRead / editBufferWrite / saveEditBufferTo) and the editor HX Edit's views use.
+// parts: {binding, editor() (toneEditor's, or null), presetHeader, connection, transferActive, savedAt}. The editor's
+// refusals are Windows' sentences (tone_view.js levelEditor).
+function toneLevelNative(parts) {
+  const {binding} = parts;
+  return {
+    editor() {
+      const editor = parts.editor();
+      if (!editor || (typeof editor.isNull === 'function' && editor.isNull())) throw new Error('Select a block in HX Edit first.');
+      if (!binding || !binding.editorReady(editor)) {
+        throw new Error('This HX Edit does not match the reviewed build; level matching is unavailable.');
+      }
+      return editor;
+    },
+    get: (editor, dsp, group, key) => binding.editBufferRead(editor, dsp, group, key),
+    set: (editor, dsp, group, key, value, flags) => binding.editBufferWrite(editor, dsp, group, key, value, flags),
+    canSave: editor => !!binding && binding.editorReady(editor) && typeof binding.saveEditBufferTo === 'function',
+    save: (editor, uri) => binding.saveEditBufferTo(editor, uri),
+    presetHeader: () => parts.presetHeader(),
+    connection: () => parts.connection(),
+    transferActive: () => !!parts.transferActive(),
+    savedAt: () => parts.savedAt(),
+  };
+}
+
 // HX Edit 3.82 arm64. All editor calls and WebKit work run on the AppKit thread.
 // binding: target_binding_macos.js's (slice 3-1), or null when it did not install.
 function installToneMac(nam, options = {}, binding = null) {
@@ -772,6 +800,19 @@ function installToneMac(nam, options = {}, binding = null) {
   // The model controller of the block selected in HX Edit (setupModelList runs for each selected block): what a library
   // session binds (slice 6-4). NULL once its view goes.
   let selectedController = NULL;
+  // Level presets (slice 4-4): level_view.js with the Mac's adapter, made at first use; when the Floor last confirmed
+  // a save
+  let levelView = null, levelSavedAt = 0;
+  function levelAction(request) {
+    if (!levelView) {
+      levelView = createLevelView(toneLevelNative({
+        binding, editor: () => toneEditor(selectedController, editorOf),
+        presetHeader: () => nam.presetHeader(), connection: () => connection.generation,
+        transferActive: () => !!active && !!(active.trial || active.orphan), savedAt: () => levelSavedAt,
+      }));
+    }
+    return levelView.action(request);
+  }
   // The preview's own undo steps and the last preview nothing else touched (slice 3-6; focus_view.js previewSteps,
   // previewEnded): the Workbench's Undo steps over a preview's two as one, and its unsaved mark does not count them.
   let previewStepsList = [], previewEnd = null;
@@ -882,6 +923,7 @@ function installToneMac(nam, options = {}, binding = null) {
       // (every open model selector hears these, whichever block is selected: slice 2-3)
       if (TONE_CONTEXT_EVENT.test(event)) contextVersion++;
       if (TONE_PRESET_EVENT.test(event)) steer.presetChanged();   // (slice 3-6: the choice was this preset's)
+      if (event === 'EditBuffer_PresetSavedToDevice') levelSavedAt = Date.now();   // (slice 4-4: Level's Save, or any)
       const state = active;
       if (!state) return;
       if (state.trial) {
@@ -1717,6 +1759,11 @@ function installToneMac(nam, options = {}, binding = null) {
     let result = {};
     try {
       await main(() => { state.note = ''; });   // (an automatic end's note stays until the next command)
+      if (typeof request.action === 'string' && request.action.startsWith('level')) {
+        // Level presets (slice 4-4; tone_view.js run's level branch): on HX Edit's thread, answered as they are
+        Object.assign(result, await main(() => levelAction(request)));
+        return;
+      }
       const refused = toneLibraryCommand(request.action) || toneLibraryRequest(request, state);
       if (refused) throw new Error(refused);
       // (slice 2-3: no new edit while a preview is ending by itself, or was kept after it could not end)

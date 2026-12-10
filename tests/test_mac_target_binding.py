@@ -378,7 +378,11 @@ result.otherModel = attempt(() => b.capture(c, m, {context: 7, slot: 3}));
         # (3-1's reads and setIndex; 3-3a's values, snapshots, tree and undo: TheRestOfTheValues checks the whole set)
         self.assertTrue({'capture', 'read', 'restore', 'release', 'peekSlot', 'peekModel', 'peekValue', 'peekGlobal',
                          'peekTree', 'setIndex'} <= mac)
-        self.assertTrue(mac <= {'capture', 'read', 'restore', 'release'} | {n.strip() for n in windows.split(',')})
+        # (slice 4-4: Level's natives, which Windows keeps in tone_view.js as level_view.js's adapter, are the Mac's only
+        # additions)
+        level = {'editorReady', 'editBufferRead', 'editBufferWrite', 'saveEditBufferTo'}
+        self.assertTrue(level <= mac)
+        self.assertTrue(mac - level <= {'capture', 'read', 'restore', 'release'} | {n.strip() for n in windows.split(',')})
 
 
 class TheWiring(unittest.TestCase):
@@ -398,7 +402,9 @@ class TheWiring(unittest.TestCase):
         # (3-1: reads only; 3-2 adds the give-back's capture / read / restore / release and the by-name setIndex)
         self.assertIn('function installToneMac(nam, options = {}, binding = null) {', TONE)
         uses = set(re.findall(r'binding\.([A-Za-z]+)\(', TONE))
-        self.assertEqual(uses, {'peekModel', 'peekSlot', 'capture', 'read', 'restore', 'release', 'setIndex'})
+        # (4-4: Level's natives, through toneLevelNative)
+        self.assertEqual(uses, {'peekModel', 'peekSlot', 'capture', 'read', 'restore', 'release', 'setIndex',
+                                'editorReady', 'editBufferRead', 'editBufferWrite', 'saveEditBufferTo'})
         self.assertIn('typedCheck: toneTypedCheck(typed, seen.slot, state.blockModel)', TONE)
 
     @unittest.skipUnless(NODE, 'node is not installed')
@@ -827,7 +833,9 @@ result.other = attempt(() => b.removeBlock(otherEditor, 0, 'block3'));
         win = re.search(r'return \{ (capture[^}]*)\};', WIN).group(1)
         windows = {name.strip() for name in win.replace('\n', ' ').split(',') if name.strip()}
         mac = re.search(r'return \{(capture[^}]*)\};', MAC).group(1)
-        self.assertEqual({name.strip() for name in mac.replace('\n', ' ').split(',') if name.strip()}, windows)
+        # (4-4: plus Level's natives, which Windows keeps in tone_view.js as level_view.js's adapter)
+        level = {'editorReady', 'editBufferRead', 'editBufferWrite', 'saveEditBufferTo'}
+        self.assertEqual({name.strip() for name in mac.replace('\n', ' ').split(',') if name.strip()}, windows | level)
         for name in ('moveEditBufferItem', 'addEditBufferItem', 'removeEditBufferItem', 'copyEditBufferItem',
                      'pasteEditBufferItem', 'canPasteEditBufferItem'):
             self.assertIn(name, MAC)

@@ -1,0 +1,52 @@
+# Mac port: progress (overnight run from 2026-12-10)
+
+The plan, scopes and Floor logs are in `docs/MAC-PLAN.md`. This file says where the work stands, what comes next,
+and what waits for the owner. Re-read both after every context compaction.
+
+## Rules kept (from the owner's handoff)
+- Read the Windows code first; scope and findings in MAC-PLAN.md before coding; tests first; implement; build
+  (`python3 src/build-macos.py "/Applications/Line6/HX Edit.app"`); full suite
+  (`.venv/bin/python -m pytest -q -x --deselect tests/test_workbench_floor_send.py::SeenTests::test_a_send_says_how_long_from_what_it_writes`,
+  in the background); commit after each slice ("Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>").
+- Shared (Windows-run) files: own commit, `tests/test_windows_untouched.py --update`, cherry-pick onto
+  `mac-groundwork` (in a temporary worktree; the manifest is left out there).
+- No pushes, forks or PRs. PR-DRAFT files untouched. No TONE3000 key read. Nothing from src/build/ committed.
+- **Floor runs overnight (owner, 2026-12-10, later message):** the Floor stays on and connected, and I may run the
+  plan's Floor checks myself under the existing rules: `ioreg` check first; stop, write nothing, quit and note it on
+  "No device connected"; undo every edit and check it on screen and in the Edit menu; change no preset content and
+  save nothing; close HX Edit afterwards; say "third-party NAM Lite build from 3.80.0, not stock 3.80" in every log.
+  **Not done overnight, noted below instead:** saves, anything written to the Floor's storage (Send to Floor, Apply
+  now), audio played out loud (Hear on the speakers), anything needing the owner at the pedal (guitar takes, replug).
+- **No computer control overnight (owner, 2026-12-10, third message):** the owner cannot answer permission prompts
+  until morning. No step that drives the screen, mouse or keyboard (the app_* tools on HX Edit) or that would stop at a
+  permission prompt. Such a step is skipped: what was done is committed, and the skipped check is listed below with
+  why. In practice every Floor check that needs HX Edit's window waits for the morning.
+
+## Done
+- 4-1, 4-1b (firmware asked at launch; copy follows the Floor): Floor checks passed.
+- 4-2 (Program Change on CoreMIDI), `0f96c4a`: Floor check s42-1 passed.
+- 4-3 (training tools and Hear): shared `534137d` (cherry-picked `2dd1e78` onto mac-groundwork), Mac `6cc0925`.
+  Download checked (61.7 s, 1.4 GB). Light training run: see MAC-PLAN.md, slice 4-3 check.
+
+- 4-4 Level presets, the editor side (way (a)): shared `10f90a7` (cherry-picked `8f79b26` onto mac-groundwork),
+  Mac commit after it. Floor check skipped (see below).
+
+## Next
+- 4-5 Level measuring and applying (Mac-only).
+- 4-6 versions on a block (Mac-only).
+- 4-7 the Workbench's library page and tools (Mac-only).
+- 4-8 Floor look / Art packs / Send to Floor: needs an hx-unbound-floor checkout and the firmware's `.live.json`
+  (neither on this Mac).
+- Phase 5 packaging.
+
+## Waiting for the owner
+- **Skipped Floor check s44-1** (4-4; skipped because it needs HX Edit driven on screen, which needs computer-use
+  permission prompts the owner cannot answer overnight): launch traced, select a block, then from Level send
+  `levelState` on one preset, `levelPrepare` and `levelRestore`; check the input routing goes to USB and comes back,
+  on screen and in the Edit menu; no save. Best run together with 4-5's check, since Level is what sends them.
+- 4-3: Hear end to end needs a pedal capture in the library (none now), and playing audio needs the owner's OK.
+- Open questions from before: Classic DSP meter beside TONE3000; HX Edit to the front on each reconnect; s37c-1's
+  click at 22:03:46 and Spaces; 4-8's checkout and `.live.json`.
+
+## Decisions made overnight
+- (none yet)

@@ -35,7 +35,7 @@ ENTRY_MODULES = ('start-hx-edit-nam-macos.py', 'prepare_editor_macos.py', 'tone_
                  'nam_inventory_macos.py', 'workbench_macos.py')
 # (the launcher's VIEW_SCRIPTS, and what they read beside them)
 DATA_FILES = ('real_names.csv', 'native_mac.js', 'target_binding.js', 'target_binding_macos.js', 'nam_view.js',
-              'nam_import.js', 'tone_card.html', 'tone_macos.js',
+              'nam_import.js', 'tone_card.html', 'level_view.js', 'tone_macos.js',
               'library_slot_state.js', 'automatic_slot_discovery.js', 'native_export_observer.js',
               'library_card.html', 'floor_packs.js',
               # the Workbench and Focus Mode (slice 3-5): their script, the pane bridge, the pages and their scripts, and

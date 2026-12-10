@@ -41,6 +41,8 @@ const MAC_BINDING_SYMBOLS = Object.freeze({
   copy: '__ZN20HelixEditorLibrarian18copyEditBufferItemEjiRK9L6Variant',
   paste: '__ZN20HelixEditorLibrarian19pasteEditBufferItemEjiRK9L6Variantj',
   canPaste: '__ZN20HelixEditorLibrarian22canPasteEditBufferItemEjiRK9L6Variantj',
+  // (slice 4-4: Level's Save, the edit buffer stored at a preset's address; called by name, not through the vtable)
+  save: '__ZN20HelixEditorLibrarian16saveEditBufferToERK8L6String',
 });
 const MAC_BINDING_LAYOUT = Object.freeze({
   variant: {size: 0x10, value: 8},
@@ -98,6 +100,28 @@ function macBindingEncode(type, value) {
   if (type === T.bool) return {type, as: 'u8', value: value ? 1 : 0};
   if (type === T.int) return {type, as: 's32', value: Math.round(value)};
   return {type, as: 'u32', value: Math.max(0, Math.round(value))};
+}
+
+// Level presets (slice 4-4, level_view.js): a value as level_view.js writes it, as the binding's tag and value. A number
+// is an s32 (4), a string a string (10), null the empty Variant (9), {float} a float (8), {type, int} that tag (1 for a
+// controller's number). Anything else is refused before HX Edit sees it.
+function macLevelValue(value) {
+  const T = MAC_BINDING_TAGS;
+  let type, number;
+  if (typeof value === 'string') return {type: T.string, value};
+  if (value === null) return {type: T.empty, value: 0};
+  if (typeof value === 'number') { type = T.int; number = value; }
+  else if (value && typeof value === 'object' && 'float' in value) { type = T.float; number = value.float; }
+  else if (value && typeof value === 'object') { type = value.type; number = value.int; }
+  if (![T.small, T.int, T.uint, T.float, T.bool].includes(type)) throw new Error('NAM target binding: unsupported level value');
+  if (!Number.isFinite(number)) throw new Error('NAM target binding: unsupported level number');
+  return {type, value: number};
+}
+
+// A read as Windows' level reads give it (tone_view.js levelVariantValue): a bool (11) as its byte, 0 or 1.
+function macLevelRead(read) {
+  if (read && read.type === MAC_BINDING_TAGS.bool) return {type: read.type, value: read.value ? 1 : 0};
+  return read;
 }
 
 function installTargetBindingMac(options = {}, symbols = macSymbols) {
@@ -752,12 +776,48 @@ function installTargetBindingMac(options = {}, symbols = macSymbols) {
     }
     return true;
   }
+  // --- Slice 4-4: Level presets' reads, writes and save (level_view.js, through tone_macos.js toneLevelNative) ---
+  // The groups Level reads and writes: the preset's globals and snapshots, the controller tree, a path's inputs and
+  // outputs (dsp -1 for the first three, 0 / 1 for the others).
+  const levelGroup = /^(?:global|snapshot[0-7]|controller|input[AB]|output[AB])$/;
+  function levelPlace(editor, dsp, group, key) {
+    return editorReady(editor) && [-1, 0, 1].includes(dsp) && levelGroup.test(group) && pathPattern.test(key);
+  }
+  function editBufferRead(editor, dsp, group, key) {
+    // {type, value}, or null when HX Edit refused it or the tag is not one the binding reads (as Windows' null)
+    try {
+      if (!levelPlace(editor, dsp, group, key)) return null;
+      return macLevelRead(parameter({editor, dsp, blockName: group}, key));
+    } catch (_) { return null; }
+  }
+  function editBufferWrite(editor, dsp, group, key, value, flags) {
+    // setEditBufferParam with Level's flags (one undo step, or a drag's begin / move / end); < 0 when refused
+    if (!levelPlace(editor, dsp, group, key)) fail('unsupported edit-buffer write');
+    onMain();
+    const written = macLevelValue(value);
+    return writeOne(editor, dsp, group, key, written.type, written.value, flags);
+  }
+  function saveEditBufferTo(editor, uri) {
+    // HelixEditorLibrarian::saveEditBufferTo(L6String const&): < 0 when refused (-0x1f42 without an edit buffer,
+    // -0x1fa4 for an address it cannot parse: docs/MAC-PLAN.md, slice 4-4)
+    if (!editorReady(editor) || typeof uri !== 'string' || !/^l6device:\/\/0x[0-9a-f]{8}:\/preset\/\d{1,2}\/\d{1,3}$/.test(uri)) {
+      fail('unsupported save');
+    }
+    onMain();
+    const save = new NativeFunction(at(S.save), 'int', ['pointer', 'pointer']);
+    let text = null;
+    try {
+      text = string(uri);
+      return save(editor, text.object);
+    } finally { endString(text); }
+  }
   return {capture, read, restore, release, peekSlot, peekModel, peekValue, peekGlobal, peekTree, writeTree, recallSnapshot,
     renameSnapshot, setValue, setValues, setIndex, setModel, setModelCapture, addModel, addCapture, insertBlock, undo, redo,
-    canRedo, canUndo, removeBlock, moveBlock, moveAcross, moveSplit, selectNode, removeNode, restoreNode};
+    canRedo, canUndo, removeBlock, moveBlock, moveAcross, moveSplit, selectNode, removeNode, restoreNode,
+    editorReady, editBufferRead, editBufferWrite, saveEditBufferTo};
 }
 
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {MAC_BINDING_SYMBOLS, MAC_BINDING_LAYOUT, MAC_BINDING_TAGS, MAC_WRITE_FLAGS, macBindingDecode,
-    macBindingEncode, macTreeType, macStoredType, installTargetBindingMac};
+    macBindingEncode, macTreeType, macStoredType, macLevelValue, macLevelRead, installTargetBindingMac};
 }
