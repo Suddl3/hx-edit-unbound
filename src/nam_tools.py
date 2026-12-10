@@ -4,8 +4,9 @@ Two pieces, both pinned:
 - the helper scripts: andreidevs/helix-lt-nam at FIT_COMMIT (nam_refine.py --layers, nam_pedal.py, nam2ir.py, their
   sharc helpers), cloned into helix-lt-nam-fit beside the converter, where nam_optimize.fitter_path looks;
 - the training Python: a venv in %LOCALAPPDATA%\\HX Edit NAM\\train-venv with requirements-train.txt (torch CPU,
-  neural-amp-modeler and what they need: about 1.4 GB on disk). A small file in the venv keeps that file's hash, so
-  new pins make the editor offer the download again.
+  neural-amp-modeler and what they need: about 1.4 GB on disk). On macOS: Application Support, bin/python, and
+  requirements-train-macos.txt (the same pins for Python 3.13 and torch from PyPI). A small file in the venv keeps
+  that file's hash, so new pins make the editor offer the download again.
 
 HX_EDIT_NAM_TRAIN_PYTHON (a developer's own training Python) counts as the training Python being there.
 ToolsJob downloads what is missing in a thread, reporting each step; Cancel stops it and removes the half-made venv.
@@ -22,7 +23,17 @@ import sys
 from threading import Thread
 
 ROOT = Path(__file__).resolve().parents[1]
-REQUIREMENTS = ROOT / 'requirements-train.txt'
+
+
+def requirements_file(platform=sys.platform, module=__file__):
+    """The pins for this platform: requirements-train-macos.txt on macOS, else requirements-train.txt. Beside this
+    module first (the Mac app keeps it in its Resources), else at the repository's root."""
+    name = 'requirements-train-macos.txt' if platform == 'darwin' else 'requirements-train.txt'
+    beside = Path(module).resolve().with_name(name)
+    return beside if beside.is_file() else ROOT / name
+
+
+REQUIREMENTS = requirements_file()
 FIT_REPO = 'https://github.com/andreidevs/helix-lt-nam.git'
 FIT_COMMIT = '9688e64debf3d667a98ad6cb438346255fc4b0fe'   # dev: "Docs: how NAM Pedal and lighter captures work"
 FIT_FILES = ('nam_refine.py', 'nam_pedal.py', 'nam2ir.py')
@@ -48,7 +59,9 @@ def venv():
 
 
 def venv_python():
-    return venv() / 'Scripts' / 'python.exe'
+    if sys.platform == 'win32':
+        return venv() / 'Scripts' / 'python.exe'
+    return venv() / 'bin' / 'python'
 
 
 def fit_folder(converter):
@@ -95,7 +108,11 @@ def view(converter):
 
 
 def base_python():
-    """The Python to make the venv with: the one this editor's .venv was made from."""
+    """The Python to make the venv with: the one this editor's .venv was made from. Off Windows: the launcher's own
+    base Python (the Mac app's bundled runtime), else python3."""
+    if sys.platform != 'win32':
+        base = getattr(sys, '_base_executable', '')
+        return str(base) if base and Path(base).is_file() else 'python3'
     for candidate in (getattr(sys, '_base_executable', ''), Path(sys.base_prefix) / 'python.exe'):
         if candidate and Path(candidate).is_file() and Path(candidate).name.lower() == 'python.exe':
             return str(candidate)
