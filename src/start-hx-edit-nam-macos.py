@@ -389,6 +389,8 @@ def run_editor(editor, workspace, profiles, scan_failed, *, firmware=None):
         if layouts is not None:
             # (slice 3-6: TONE3000 over the Workbench's lower panel, its tray and the Plays on row)
             layouts.attach_preview(preview)
+            if floor is not None:
+                layouts.attach_library(floor.library)    # (slice 4-7: the Workbench's NAM library view)
 
         def receive(event, _data):
             if event['type'] == 'error':

@@ -39,13 +39,18 @@ and what waits for the owner. Re-read both after every context compaction.
 - 4-6 versions on a block (Mac-only): the block switched through the binding (one Undo step), knobs kept, roll back.
   Also fixes plain Load / Use on this Floor, refused since 4-1 because TonePreview names the block.
 
+- 4-7 the Workbench's NAM library view (view, edits, its Floor actions in the session), Levels' kept choices, pins,
+  and the page told when its session ends (a 4-5b gap). Not: import / picture / export (the pane has no file dialog
+  on the Mac yet), Floor look (4-8).
+
 ## Next
-- 4-7 the Workbench's library page and tools (Mac-only).
 - 4-8 Floor look / Art packs / Send to Floor: needs an hx-unbound-floor checkout and the firmware's `.live.json`
   (neither on this Mac).
 - Phase 5 packaging.
 
 ## Waiting for the owner
+- **Skipped Floor check s47-1** (needs HX Edit driven on screen): open the Workbench's library view, change a
+  capture's instrument and put it back, pin and unpin a preset, reopen the Workbench (the pin is kept).
 - **Skipped Floor check s46-1** (needs HX Edit driven on screen, and writes to the Floor's storage): from the library
   pane, Use of an original already on the Floor on a NAM A2 Lite block (no switch; checks the 4-1 regression is
   fixed); then, with the owner's agreement, a Pedal version Put on block of the NAM Pedal block (model switch, knobs

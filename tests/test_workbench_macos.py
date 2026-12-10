@@ -266,11 +266,12 @@ class TheLayouts(unittest.TestCase):
 
     def test_what_the_mac_cannot_do_yet_says_so_on_the_page(self):
         self.layouts.menu('workbench')
-        for name in ('save', 'choose', 'export', 'tool', 'lookSave', 'clear', 'pin', 'look'):
+        # (slice 4-7: 'pin' is kept now)
+        for name in ('save', 'choose', 'export', 'tool', 'lookSave', 'clear', 'look'):
             self.layouts.workbench_action(name, {})
         self.layouts.workbench_action('menu', 'checkSlots')
         notices = self.calls(self.workbench, 'notice')
-        self.assertEqual(len(notices), 9)
+        self.assertEqual(len(notices), 8)
         self.assertTrue(all(text == (workbench_macos.NOT_HERE,) for text in notices))
         self.assertEqual([p for k, p in self.posted if k == 'focusCommand'], [])
 

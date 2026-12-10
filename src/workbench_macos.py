@@ -10,6 +10,7 @@ import json
 from pathlib import Path
 from queue import Queue
 import re
+import subprocess
 from threading import Lock, Thread, Timer
 import time
 
@@ -181,12 +182,11 @@ CHECKS = {'set': 'checked_set', 'snapshot': 'checked_snapshot', 'preset': 'check
 # Asked on the page, not on the Mac yet (each says so): Save (HX Edit's own), the file dialogs and exports, the tools
 # but TONE3000 (slice 3-6), the Floor look's files, the Floor slots' Clear and pins, the library. (Setlists: slice
 # 3-7b, checked as on Windows. A preset load by Program Change: slice 4-2)
-NOT_ON_MAC = {'save', 'choose', 'export', 'tool', 'look', 'lookSave', 'clear', 'pin',
-              'library', 'menuBar'}
+NOT_ON_MAC = {'save', 'choose', 'export', 'tool', 'look', 'lookSave', 'clear', 'menuBar'}
 # The page's own bookkeeping of what the Mac does not have: left quietly. ("floor": the page asks for Art packs' state
 # by itself when it loads; Floor run 3-5 showed it as a notice nobody asked for. "toolFront": the banner's "Back to
 # TONE3000" for a popped-out window; the Mac's TONE3000 pane does not pop out)
-QUIET = {'unsavedNote', 'prefs', 'toolFront', 'chosen', 'floor'}
+QUIET = {'unsavedNote', 'toolFront', 'chosen', 'floor'}
 # The tools that open over the Workbench's lower panel on the Mac (slice 3-6): TONE3000 only.
 TOOLS = {'tone'}
 # The tray's TONE3000 block choice (the Windows launcher's check)
@@ -227,12 +227,17 @@ class MacLayouts:
     post(kind, payload): a message to the script."""
 
     def __init__(self, post, workbench_view, focus=None, *, trace, load_settings, save_setting, timer=Timer,
-                 load_preset=None, sleep=time.sleep, run_apart=None):
+                 load_preset=None, sleep=time.sleep, run_apart=None, open_page=None):
         self.post, self.workbench, self.focus = post, workbench_view, focus
         self.trace, self.load_settings, self.save_setting, self.timer = trace, load_settings, save_setting, timer
         # A preset load by Program Change (slice 4-2): midi_macos.load_preset unless given; run on its own thread
         self.load_preset, self.sleep = load_preset, sleep
         self.run_apart = run_apart or (lambda run: Thread(target=run, daemon=True).start())
+        # A capture's TONE3000 page in the player's browser (slice 4-7; the .pyw's os.startfile)
+        self.open_page = open_page or (lambda url: subprocess.run(['/usr/bin/open', url], check=False))
+        # The NAM library on this Mac (slice 4-7, attach_library), or None; library_view: what the page draws of it
+        self.library = None
+        self.library_view = lambda library: workbench.library_view(library, workbench.library_problem(library))
         self.workbench_on = self.focus_on = False
         self._cover = None              # the start-up cover (slice 3-7c): None, armed, shown, off
         self.panes = None
@@ -249,7 +254,69 @@ class MacLayouts:
         Windows launcher's workbench_sink = show_session)."""
         self.preview = preview
         preview.workbench_sink = self.workbench.show_session
+        # (slice 4-7: the page hears its session end, as the .pyw's on_workbench_closed)
+        preview.on_workbench_closed = lambda: self.workbench.show_session('closed', {})
         self.workbench.show_options(self.options())     # (slice 4-5b: its Levels button, when Level is on)
+
+    def attach_library(self, library):
+        """The Floor host's NAM library (slice 4-7): drawn on the page now and again whenever it changes, with what
+        keeps it from being used said in place of "No captures yet"; with the pins and the Levels page's choices kept."""
+        self.library = library
+        settings = self.load_settings()
+        self.workbench.show_pins(workbench.pinned(settings))
+        self.workbench.show_prefs(workbench.prefs(settings))
+        library.subscribe(self._library_changed)
+        self._library_changed()
+
+    def _library_changed(self):
+        try:
+            self.workbench.show_library(self.library_view(self.library))
+        except (OSError, ValueError) as error:
+            self.trace({'type': 'workbench', 'event': 'library-view-failed', 'error': str(error)[:200]})
+
+    def _library_request(self, value, shown):
+        """The page's library edit (the .pyw's workbench_action 'library'): only what checked_library allows, of a
+        capture in the library. Nothing touches the Floor."""
+        library = self.library
+        if library is None or not shown or not isinstance(value, dict):
+            return
+        if value.get('do') == 'view':
+            self._library_changed()
+            return
+        edit = workbench.checked_library(value, library.entries())
+        if edit is None:
+            return
+        do, identity, choice = edit
+        try:
+            if do == 'gear':
+                library.update(identity, gear=choice)
+            elif do == 'instrument':
+                library.set_instrument(identity, choice or None)
+            elif do == 'icon':
+                library.set_icon(identity, choice)
+            elif do == 'iconDelete':
+                library.remove_picture(choice)
+            elif do == 'remove':
+                library.remove(identity)
+            elif do == 'openSource':
+                self.open_page(choice)               # (a TONE3000 page, checked: in the player's browser)
+        except (OSError, ValueError, KeyError) as error:
+            self.workbench.notice(f'Library: {error}')
+
+    def _kept(self, name, value, shown):
+        """The Levels page's choices (prefs) and pinned presets (pin), kept in settings.json and shown again."""
+        if not shown:
+            return
+        if name == 'prefs':
+            kept = workbench.prefs_after(self.load_settings(), value)
+            if kept is not None:
+                self.save_setting(workbench.PREFS, {'levels': kept['levels']})
+                self.workbench.show_prefs(kept)
+        else:
+            pins = workbench.pins_after(self.load_settings(), value)
+            if pins is not None:
+                self.save_setting(workbench.PINS, pins)
+                self.workbench.show_pins(pins)
 
     # -- what is shown ---------------------------------------------------------------------------------------------
     def options(self):
@@ -483,6 +550,8 @@ class MacLayouts:
                 preview.close_window('workbench')
         elif do in workbench.LEVEL_COMMANDS and (argument is None or (isinstance(argument, str) and len(argument) <= 20000)):
             preview.workbench_action(do + (':' + argument if argument else ''))
+        elif self.library is not None and (action := workbench.checked_floor(value, self.library.entries())):
+            preview.workbench_action(action)        # (slice 4-7: the library page's Floor actions, in its session)
 
     def _placed(self):
         return self.preview is not None and self.preview.bounds_override is not None
@@ -545,6 +614,10 @@ class MacLayouts:
             self.workbench.notice(value if isinstance(value, str) else '')
         elif name == 'levels':
             self._levels(value, shown)
+        elif name == 'library':
+            self._library_request(value, shown)
+        elif name in ('prefs', 'pin'):
+            self._kept(name, value, shown)
         elif name in QUIET:
             pass
         elif self._tool_request(name, value, shown):

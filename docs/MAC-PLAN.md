@@ -3601,6 +3601,24 @@ presets.
   `test_mac_floor_remove.py`, `test_mac_target_binding.py`, `test_mac_tone_typed_end.py`). New:
   `tests/test_mac_versions.py`. Full suite 1846 passed.
 
+**Slice 4-7, scope (2026-12-11, overnight; Mac-only).** The Workbench's NAM library view and its kept choices.
+- *Code* (Windows `.pyw` 776–1010): the library view is the page's own (`view.full === 'library'`), not a tool window.
+  The launcher sends `show_library(library_view(library, library_trouble()))` at start and on every library change
+  (`library.subscribe`). The page's `library` requests: `view`, and the edits `checked_library` allows (gear,
+  instrument, icon, iconDelete, remove, openSource: a TONE3000 page in the player's browser). Its Floor actions
+  (load / use / pick / end / replace) run in the Workbench's windowless session (`levels` with page `library`,
+  `checked_floor`). `prefs` (the Levels page's target, metric, offsets) and `pin` (pinned presets) are kept in
+  settings.json and shown again (`show_prefs`, `show_pins`). `on_workbench_closed` tells the page the session ended.
+- **4-7 does** (`workbench_macos.py`, the Mac launcher): `attach_library` (the view now and on each change, with
+  `library_problem`), `library` requests (`open` for openSource), the library page's Floor actions through the
+  session, `prefs` and `pin`, the pins and prefs at attach, and `on_workbench_closed` (a 4-5b gap: the page never
+  heard its Levels session end).
+- **Not in 4-7**: `chosen` / `choose` (import, picture, export through the pane's own file dialog: the Mac's pane host
+  has none yet); `look`, `lookSave`, `floor` (Floor look: their effect is on the Floor, 4-8); the rail's `tool`
+  library / look windows (the views are the page's own).
+- **Floor check skipped overnight** (needs HX Edit driven on screen): open the library view, edit a capture's
+  instrument and put it back, pin and unpin a preset. Use from it is s46-1's.
+
 ### 5. Packaging (2–3 days)
 - `HX Edit Unbound.app` built from the owner's own HX Edit (never distributed), ad-hoc signed; `setup.sh` / `start.sh`
   with the same checks as `setup.ps1`; Gatekeeper and quarantine steps in the setup doc; README's firmware table gains
