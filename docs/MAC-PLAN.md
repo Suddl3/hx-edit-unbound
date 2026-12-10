@@ -2902,7 +2902,9 @@ Floor-checked and committed on its own, in this order: 3-7a, 3-7b, 3-7c.
     - *Hypothesis:* the 2 s drop after the power-on is the Floor's USB link, as in runs 4 and 5 of slice 3-6 (an
       unasked drop, then "No device connected" with the Floor on USB). The meter reads nothing while no live service is
       there; nothing in the trace points at it. To keep watching.
-    - Still to do: the Floor's own DSP 1 reading beside the Workbench's 69.1 / 92%.
+    - The Floor's own meter (the owner, after the run): it shows no number, only a bar, "mostly full but not 100%";
+      the owner judged the Workbench's 92% fair. **Slice 3-7a's Floor check passed** (*observation*: the Floor's
+      bar against the Workbench's figure, by eye).
 - **3-7b, setlists.**
   - *What Windows does* (*code*): `setlists.js` finds the Presets list's controller (`0x240210`, its handler
     `0x244a60`, or the library container +0x58 on a tab switch), reads the setlist chooser's names (+0x40 → +0x150 →
