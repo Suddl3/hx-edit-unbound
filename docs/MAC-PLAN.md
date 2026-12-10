@@ -3023,9 +3023,90 @@ Floor-checked and committed on its own, in this order: 3-7a, 3-7b, 3-7c.
   - *First an experiment* (Floor, the owner replugs; nothing edited): the window's frame, zoom and full-screen state
     before and after a replug, from `window_host_macos.m`'s queries in the trace. Only if it changes: a Cocoa keeper in
     `window_host_macos.m` (what Windows stops, done the Mac way), scoped then.
-  - *The cover:* the layout kept in settings.json is shown at start-up (`MacLayouts`), with a plain view of the panes'
-    gray over HX Edit's content view (`pane_host_macos.m`, zPosition above HX Edit's layers) until the page says it is
-    up, 10 s at most, as Windows. Scoped in full after the experiment.
+  - *Experiment plan* (2026-12-10, before any code): no new trace needed: the computer-use window list gives the
+    frame (x, y, w, h) and whether it is off-Space (a full-screen Space), a screenshot the state of HX Edit's screen
+    and the panes. Launch traced on 01B; the frame as the owner keeps it; Unbound → Workbench; the owner replugs USB
+    (the watcher logs it); the frame, the window's Space and the Workbench again after HX Edit has read the Floor;
+    then Classic and quit. Nothing edited. Only if something moves: a keeper, scoped then.
+  - **Floor experiment 1 (2026-12-10, 22:02–22:04; the owner's agreement).** The owner's Floor runs the third-party
+    NAM Lite build from 3.80.0, not stock 3.80. `s37c-1.log`, the 3-7b build; 01B, nothing edited.
+
+    | When | Window (computer-use list) | Seen |
+    |---|---|---|
+    | Start-up, "Connecting…" | 1034×684 at (694, 120), main display | HX Edit's empty screen, title "(No device connected)" |
+    | Connected (22:02:06), before the replug | 1920×996 at (1792, 37), the Dell, on the Space, not minimized | HX Edit moved and sized its own window on connecting (its start-up, not ours); the Workbench on 01B from 22:02:21 |
+    | The owner's replug (left 22:03:26, back 22:03:35), 20 s after | 1920×996 at (1792, 37), the same Space | The Workbench back on 01B by itself: `preset-names` `rows-0` while away, `ok` at 22:03:42; no `focusView` event |
+
+    - **Experiment:** in a window (not full screen), a replug leaves HX Edit's frame and Space as they were and the
+      Workbench up: nothing like Windows' un-maximize to stop.
+    - *Observation:* `applicationDidBecomeActive` twice at 22:03:46, 11 s after the Floor came back: HX Edit may
+      bring itself forward on a reconnect (Windows' helper also activates), or the owner clicked it; to ask.
+    - **Experiment 2, full screen** (the same launch; the owner's agreement): HX Edit put in full screen with its own
+      button (22:04:43: 1920×1080 at (1728, 0), on the current Space, the Workbench up). The owner replugged (left
+      22:05:31, back 22:05:40). 20 s after: still full screen, 1920×1080 at (1728, 0); the Workbench on 01B again
+      (`preset-names` `rows-0`, then `ok` at 22:05:48). `applicationDidBecomeActive` at 22:05:49.477, 0.75 s after HX
+      Edit had read the Floor, as 11 s after the first replug: **HX Edit brings itself forward when a device
+      reconnects** (*observation* twice; Windows' 0x60ccc0 activates too). The list then gave the window off the
+      current Space and not main, and the computer-use key for Exit Full Screen did not reach it; the owner took it out
+      of full screen. Whether the owner had moved to another Space during the replug was asked, not answered.
+      Quit by the menu, closed 22:06:35, no traceback, access violation or `toneError`.
+    - **Experiment (conclusion):** a reconnect on the Mac neither moves, resizes nor takes the window out of full
+      screen: nothing like Windows' un-maximize to stop, **no keeper**. Left: HX Edit coming forward on a reconnect
+      (asked of the owner whether it matters before any work on it).
+  - *The cover, scope* (2026-12-10, after the experiments, before code; *code* read: `start-hx-edit-nam.pyw`'s
+    `workbench_mode` and `workbench_start`, `window_keep.js`, `workbench.setting_on`, `pane_host_macos.m`):
+    - *Remembered:* as Windows' `workbench_mode(on)`, the Unbound menu's Workbench saves settings.json
+      `"workbench": true` and Classic `false` (`MacLayouts.menu`); Focus Mode saves nothing. At launch
+      `workbench.setting_on` (shared, unchanged) says whether to start in the Workbench: yes unless Classic was
+      chosen, so a first launch starts in it, as Windows (Nick 2026-11-25). The Workbench's own layout (Classic+, Rig
+      on stage) is already kept by the page (`workbenchLayout`).
+    - *When:* the Workbench's pane opens over HX Edit's window (`hx_pane_window`, a visible main window), which does
+      not exist while the hooks load. So the launcher, once the script says `ready` and only when `setting_on`,
+      posts `startCover` {on: true}; the pane host waits on HX Edit's main thread for its window and covers it; once
+      the window is visible it says `shown`, and only then the launcher opens the Workbench (`menu('workbench')`).
+    - *The cover* (`pane_host_macos.m`, `hx_start_cover`): a plain view of the panes' gray (#14161B) filling HX
+      Edit's content view, put in as soon as HX Edit has made its main window (before it is first ordered front where
+      the timing allows: a 20 ms main-thread timer), kept above HX Edit's own subviews and below every pane (re-placed
+      on each tick, as HX Edit may add views or replace its content view), so the Workbench's pane is over it and
+      its page loads while covered (on Windows the cover over the pane stopped WebView2 loading, 2026-11-25). Off
+      when the launcher says so (`startCover` {on: false}: the page's `ready`), or 10 s at the latest (the host's
+      own limit; the launcher's is 8 s, as Windows). Clicks HX Edit is sent through the panes pass it too
+      (`hx_ui_through_panes`). Events back: `on`, `shown` {window}, `off` {why}.
+    - *Classic saved:* no cover, no Workbench, nothing posted.
+    - *Floor check:* launch with the Workbench saved: HX Edit's own screen never seen (screenshots from the first
+      window on), the Workbench up and reading the Floor, the cover off at `page-ready`; Classic chosen, quit,
+      launch: HX Edit's own screen, no cover; Workbench chosen again for the owner's next launch only if they want.
+    - *Hypothesis to check there:* the window HX Edit shows while "Connecting…" is the one it later moves to the
+      Dell (same window id 56449 in experiment 1), so one cover follows it.
+  - *Code* (as scoped, tests first): `MacLayouts.menu` keeps `"workbench"`; `MacLayouts.start` / `startCover` events;
+    `pane_macos.js` `listenCover` → `hx_start_cover`; the launcher's `layouts.start()` after the script's `ready`;
+    `tests/pane_cover_probe.m` (a throwaway app: no window → nothing; a panel → not covered; covered before shown,
+    z 999, #14161B, filling; a replaced content view; `shown`; resize; off when told, at its limit; nothing when off).
+  - **Floor run, start-up cover (2026-12-10, 22:14–22:21; the owner's agreement).** The owner's Floor runs the
+    third-party NAM Lite build from 3.80.0, not stock 3.80. Nothing edited, loaded or saved; 01B throughout.
+
+    | Run | Saved | What happened |
+    |---|---|---|
+    | `s37c-2` | none (first launch: Workbench) | cover `on`/`shown` 1.4 s after the hooks (window 1034×684, "Connecting…" never seen: a plain gray window); HX Edit became active at +4.4 s; the pane over it at +7.1 s, the page ready at +8.4 s; the cover off at the launcher's **8 s limit**, 0.4 s before the page, 1.3 s after the pane. The Workbench on 01B. Classic chosen (saved `false`), quit |
+    | `s37c-3` | Classic | HX Edit's own screen, no `start`, no cover event. Workbench chosen (saved `true`), quit |
+    | `s37c-4` | Workbench (pane-shown build) | cover on and shown; **HX Edit never became active**; no Workbench read; the cover off at 8 s (`launcher-timeout`) and HX Edit's Classic screen seen; the pane only at +21 s. Quit |
+    | `s37c-5` | Workbench (wake build) | cover on and shown; HX Edit not active; the pane at +7.1 s, the cover off at **`pane-shown`**, the page ready 1 s later; the Workbench on 01B. Quit |
+
+    - **Observation (s37c-2):** the pane is opaque (black layer, `pane_host_macos.m`) from its first show, as Windows'
+      pane window: the cover now also comes off at the pane's `shown` (`pane-shown`, Windows' `on_shown`).
+    - **Code / observation (s37c-4):** `nam_view.js` learns HX Edit's window (`sidebarHost`) from a UI event in it, and
+      runs the queued main-thread work (`queueSidebarAction`: every Workbench read) only then. A launched HX Edit that is
+      not the active app gets no UI event, so nothing ran (s37c-2 worked because it became active). Fix in the Mac
+      host only: while shown and covered, `hx_ui_wake` on HX Edit's window every 200 ms (the window host's own event,
+      never passed to HX Edit); the probe counts the wakes (none before shown, ≥ 2 while shown, none after off).
+    - **Observation:** one caught `access violation` in `native.ui onLeave` (`widgetProxy` ← `sidebar`) in s37c-5 as HX
+      Edit became active for the Quit, 9 s after the cover (and its wakes) were off; the same caught error at the same
+      moment in s5-10, s5-11 and s65-1, before 3-7c. Not from this slice; left as it was.
+    - *Not seen:* a launch where the Floor connects late (the cover's 8 s would end before the pane: HX Edit's
+      "Connecting…" screen would show, as on Windows); left as Windows has it.
+    - Settings left: `"workbench": true` (set by the Workbench chosen in s37c-3); the owner's next launch starts in it.
+    - Closed by the menu each time; no traceback or `toneError`.
+  - **Slice 3-7c's Floor check passed.**
 - *Not in 3-7:* the Classic DSP meter beside the TONE3000 button (asked first), renaming a stored preset (needs Save
   on the Mac), the library, Levels and Floor look (phase 4).
 

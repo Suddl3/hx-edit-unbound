@@ -144,6 +144,34 @@ console.log(JSON.stringify(calls));"""
         self.assertEqual(calls[3][:2], ['hx_unbound_menu', {'checked': 'classic'}])
 
 
+    @unittest.skipUnless(NODE, 'node is not installed')
+    def test_the_start_cover_reaches_the_host_and_its_events_come_back(self):
+        # (slice 3-7c: the launcher's startCover runs on HX Edit's main thread; the host's events go back as startCover)
+        code = PANE + r"""
+const calls = [], handlers = {}, sent = [];
+const library = {getExportByName: name => name};
+globalThis.Process = {getModuleByName: () => library};
+globalThis.Memory = {allocUtf8String: text => ({text, readUtf8String: () => text})};
+globalThis.NativeCallback = function (fn) { return {fn}; };
+globalThis.NativeFunction = function (name) {
+  if (name === 'hx_nam_dispatch') return callback => callback.fn();
+  if (name === 'hx_pane_window') return () => ({toNumber: () => 77});
+  return (json, events) => { calls.push([name, JSON.parse(json.text)]);
+    if (name === 'hx_start_cover') events.fn(Memory.allocUtf8String('{"event":"shown","window":77}')); };
+};
+globalThis.recv = (type, fn) => { handlers[type] = fn; return {wait() {}}; };
+globalThis.send = message => sent.push(message);
+installPaneHostMac();
+handlers.startCover({payload: {on: true}});
+handlers.startCover({payload: {on: false, why: 'page-ready'}});
+console.log(JSON.stringify({calls: calls.filter(c => c[0] === 'hx_start_cover'), sent}));"""
+        result = subprocess.run([NODE, '-e', code], capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        out = json.loads(result.stdout)
+        self.assertEqual(out['calls'], [['hx_start_cover', {'on': True}], ['hx_start_cover', {'on': False, 'why': 'page-ready'}]])
+        self.assertEqual(out['sent'][0], {'type': 'startCover', 'event': {'event': 'shown', 'window': 77}})
+
+
 @unittest.skipIf(os.name == 'nt', 'fcntl')
 class TheLauncherWiring(unittest.TestCase):
     def test_the_launcher_builds_the_drivers_on_the_mac_copys_resources_with_the_mac_pane(self):
@@ -151,6 +179,13 @@ class TheLauncherWiring(unittest.TestCase):
         self.assertIn('workbench_macos.mac_layouts(resources, post, record', text)
         self.assertIn('focus_options=focus_options', text)
         self.assertIn('layouts.receive(payload)', text)
+
+    def test_the_saved_layout_starts_once_the_hooks_are_in(self):
+        # (slice 3-7c: the cover is asked for after the script's ready, before HX Edit has made its window)
+        text = (SRC / 'start-hx-edit-nam-macos.py').read_text(encoding='utf-8')
+        loaded = text.index('if not ready.wait(5) or errors:')
+        started = text.index('layouts.start()')
+        self.assertLess(loaded, started)
 
     def test_tone3000_is_handed_to_the_layouts_once_it_exists(self):
         # (slice 3-6: the Workbench's TONE3000 tool and tray run on the launcher's TonePreview)

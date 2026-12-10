@@ -375,6 +375,9 @@ def run_editor(editor, workspace, profiles, scan_failed):
         script.load()
         if not ready.wait(5) or errors:
             raise RuntimeError(errors[0] if errors else 'HX Edit Unbound did not initialize its hooks.')
+        if layouts is not None and layouts.start():
+            # (slice 3-7c: the Workbench kept for this launch; HX Edit's window is covered until its page is up)
+            record({'type': 'workbench', 'event': 'start', 'layout': 'workbench'})
         if floor is not None and not floor.start():
             record({'type': 'startup', 'event': 'floor-watch-unavailable'})
         code = process.wait()

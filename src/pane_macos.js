@@ -3,7 +3,8 @@
 // that process (workbench_macos.MacPaneProcess) posts each command as 'paneCommand'; it runs here on HX Edit's main
 // thread (hx_nam_dispatch), an "open" with HX Edit's window (hx_pane_window). The panes' events come back as
 // 'paneEvent'. The Unbound menu in HX Edit's menu bar (hx_unbound_menu) is made here; a choice in it comes back as
-// 'unboundMenu', and the launcher moves its check with 'unboundMenu' {checked}.
+// 'unboundMenu', and the launcher moves its check with 'unboundMenu' {checked}. The start-up cover (slice 3-7c,
+// hx_start_cover): 'startCover' from the launcher, its events back as 'startCover' {event}.
 // Mac-only. Functions only: the script's other files share its top level.
 
 // focus_view.js's view of the library view on the Mac: everything nam_view.js gives, without the status strip's
@@ -19,6 +20,7 @@ function installPaneHostMac() {
   const paneWindow = new NativeFunction(library.getExportByName('hx_pane_window'), 'long', []);
   const pane = new NativeFunction(library.getExportByName('hx_pane'), 'void', ['pointer', 'pointer']);
   const menu = new NativeFunction(library.getExportByName('hx_unbound_menu'), 'void', ['pointer', 'pointer']);
+  const cover = new NativeFunction(library.getExportByName('hx_start_cover'), 'void', ['pointer', 'pointer']);
   const read = json => { try { return JSON.parse(json.readUtf8String()); } catch (_) { return null; } };
   // (kept alive by the closures below: a collected callback would leave the host calling freed code)
   const paneEvents = new NativeCallback(json => {
@@ -28,6 +30,11 @@ function installPaneHostMac() {
   const menuEvents = new NativeCallback(json => {
     const event = read(json);
     if (event && event.type === 'menu' && typeof event.name === 'string') send({type: 'unboundMenu', name: event.name});
+  }, 'void', ['pointer']);
+  // (the start-up cover's events, slice 3-7c: on, shown {window}, off {why})
+  const coverEvents = new NativeCallback(json => {
+    const event = read(json);
+    if (event) send({type: 'startCover', event});
   }, 'void', ['pointer']);
   const queue = [];
   const drain = new NativeCallback(() => {
@@ -61,8 +68,16 @@ function installPaneHostMac() {
       listenMenu();
     });
   }
+  function listenCover() {
+    recv('startCover', message => {
+      const command = message.payload;
+      if (command && typeof command === 'object') onMain(() => cover(Memory.allocUtf8String(JSON.stringify(command)), coverEvents));
+      listenCover();
+    });
+  }
   menuCommand({items: [['workbench', 'Workbench'], ['focus', 'Focus Mode'], ['classic', 'Classic']], checked: 'classic'});
   listenPanes();
   listenMenu();
+  listenCover();
   return {paneCommand, menuCommand};
 }

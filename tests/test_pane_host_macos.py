@@ -216,3 +216,62 @@ class PaneHostSource(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+@unittest.skipUnless(sys.platform == 'darwin' and CLANG.exists(), 'macOS compiler')
+class StartCoverRuns(unittest.TestCase):
+    """Slice 3-7c: the start-up cover over HX Edit's first window until the Workbench's page is up."""
+    @classmethod
+    def setUpClass(cls):
+        cls.work = tempfile.TemporaryDirectory()
+        work = Path(cls.work.name)
+        dylib, probe = work / 'pane-host-macos.dylib', work / 'cover'
+        common = [str(CLANG), '-arch', 'arm64', '-mmacosx-version-min=11.0', '-fobjc-arc', '-Wall', '-Werror']
+        subprocess.run([*common, '-framework', 'Cocoa', '-framework', 'WebKit', '-framework', 'QuartzCore', '-dynamiclib',
+                        str(SRC / 'pane_host_macos.m'), str(SRC / 'window_host_macos.m'), '-o', str(dylib)],
+                       check=True, capture_output=True)
+        subprocess.run([*common, '-framework', 'Cocoa', '-framework', 'QuartzCore', str(ROOT / 'tests' / 'pane_cover_probe.m'),
+                        '-o', str(probe)], check=True, capture_output=True)
+        run = subprocess.run([str(probe), str(dylib)], capture_output=True, text=True, timeout=60)
+        if not run.stdout.strip():
+            raise AssertionError(f'probe printed nothing (exit {run.returncode}): {run.stderr[-2000:]}')
+        cls.result = json.loads(run.stdout.strip().splitlines()[-1])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.work.cleanup()
+
+    def test_it_waits_for_hx_edits_window_and_covers_it_before_it_is_shown(self):
+        self.assertEqual(self.result['beforeWindow'], [])
+        self.assertFalse(self.result['panelCovered'])                  # (a panel is not HX Edit's main window)
+        self.assertEqual(self.result['made'], {'present': True, 'z': 999, 'rgb': '14161b', 'fills': True})
+        self.assertFalse(self.result['visibleWhenCovered'])
+        self.assertEqual(self.result['shownBeforeShow'], 0)
+
+    def test_it_sits_under_every_pane(self):
+        self.assertLess(self.result['made']['z'], 1000)                  # (panes are 1000 and 1001)
+
+    def test_it_follows_a_replaced_content_view_and_the_windows_size(self):
+        self.assertEqual(self.result['replaced'], {'present': True, 'z': 999, 'rgb': '14161b', 'fills': True})
+        self.assertTrue(self.result['resized']['fills'])
+
+    def test_it_says_when_the_window_is_shown(self):
+        self.assertTrue(self.result['shownWindow'])
+
+    def test_it_wakes_the_hooks_on_hx_edits_window_while_shown_and_covered(self):
+        # (Floor run s37c-4: HX Edit not the active app gets no UI event, so the script never learned its window and the
+        # Workbench's work waited 21 s; the window host's own wake, which HX Edit never sees, every 200 ms)
+        self.assertEqual(self.result['wakesBeforeShow'], 0)
+        self.assertGreaterEqual(self.result['wakesWhileShown'], 2)
+        self.assertLessEqual(self.result['wakesAfterOff'], 1)            # (one may already be on its way)
+
+    def test_it_comes_off_when_told_and_at_its_own_limit(self):
+        self.assertEqual(self.result['afterOff'], {'present': False})
+        self.assertEqual(self.result['off'], [{'event': 'off', 'why': 'page-ready'}])
+        self.assertEqual([event['event'] for event in self.result['again']], ['on', 'shown', 'off'])
+        self.assertEqual(self.result['again'][-1], {'event': 'off', 'why': 'timeout'})
+        self.assertEqual(self.result['afterLimit'], {'present': False})
+        self.assertEqual(self.result['offWhenNone'], [])
+
+    def test_the_host_exports_it(self):
+        self.assertIn('void hx_start_cover(const char *json, PaneMessage message)', HOST)

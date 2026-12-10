@@ -229,6 +229,7 @@ class MacLayouts:
         self.post, self.workbench, self.focus = post, workbench_view, focus
         self.trace, self.load_settings, self.save_setting, self.timer = trace, load_settings, save_setting, timer
         self.workbench_on = self.focus_on = False
+        self._cover = None              # the start-up cover (slice 3-7c): None, armed, shown, off
         self.panes = None
         self._ring = None
         # TONE3000 (tone_preview.TonePreview), handed in by the launcher once it exists (attach_preview): its window
@@ -292,17 +293,52 @@ class MacLayouts:
         self._checked()
 
     def menu(self, name):
-        """A choice in the Unbound menu: "workbench", "focus" or "classic"."""
+        """A choice in the Unbound menu: "workbench", "focus" or "classic". The Workbench and Classic are kept for the
+        next launch (settings.json "workbench", as Windows' workbench_mode); Focus Mode is not."""
         if name == 'workbench':
             if self.focus_on:
                 self._focus_mode(False)
+            self.save_setting(workbench.SETTING, True)
             self._workbench_mode(True)
         elif name == 'focus':
             self._focus_mode(True)
         elif name == 'classic':
             if self.focus_on:
                 self._focus_mode(False)
+            self.save_setting(workbench.SETTING, False)
             self._workbench_mode(False)
+
+    # -- the start-up (slice 3-7c) --------------------------------------------------------------------------------
+    def start(self):
+        """At launch, once the hooks are in: when the Workbench is the layout kept (workbench.setting_on, as Windows),
+        the pane host covers HX Edit's window as soon as it is made; the Workbench opens once it is shown ("shown") and
+        the cover comes off once its pane is over HX Edit or its page is up, or after 8 s (the host's own limit is 10 s). True when started."""
+        if not workbench.setting_on(self.load_settings()):
+            return False
+        self._cover = 'armed'
+        self.post('startCover', {'on': True})
+        return True
+
+    def _uncover(self, why):
+        if self._cover == 'shown':
+            self._cover = 'off'
+            self.trace({'type': 'workbench', 'event': 'cover-release', 'why': why})
+            self.post('startCover', {'on': False, 'why': why})
+
+    def _cover_event(self, event):
+        self.trace({'type': 'workbench', 'event': 'cover', 'cover': event})
+        if event.get('event') == 'shown' and self._cover == 'armed':
+            self._cover = 'shown'
+            # (the pane's own view is opaque from its first show, as Windows' pane window: off then, or at the page's
+            # ready, whichever comes first)
+            self.workbench.on_shown = lambda: self._uncover('pane-shown')
+            self.workbench.on_ready = lambda: self._uncover('page-ready')
+            self.menu('workbench')
+            later = self.timer(8.0, lambda: self._uncover('launcher-timeout'))
+            later.daemon = True
+            later.start()
+        elif event.get('event') == 'off':
+            self._cover = 'off'
 
     # -- what the pages ask --------------------------------------------------------------------------------------
     def _not_here(self, view, shown, name):
@@ -454,6 +490,11 @@ class MacLayouts:
             return True
         if kind == 'unboundMenu':
             self.menu(payload.get('name'))
+            return True
+        if kind == 'startCover':
+            event = payload.get('event')
+            if isinstance(event, dict):
+                self._cover_event(event)
             return True
         if kind == 'focusState':
             state = payload.get('state') if isinstance(payload.get('state'), dict) else {}

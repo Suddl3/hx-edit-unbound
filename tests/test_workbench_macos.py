@@ -285,7 +285,7 @@ class TheLayouts(unittest.TestCase):
         self.layouts.workbench_action('layout', 'stage')
         self.layouts.workbench_action('layout', 'nonsense')
         self.layouts.workbench_action('scenePin', False)
-        self.assertEqual(self.settings, {workbench.LAYOUT: 'stage', workbench.SCENE_PIN: False})
+        self.assertEqual(self.settings, {workbench.SETTING: True, workbench.LAYOUT: 'stage', workbench.SCENE_PIN: False})   # (the Workbench kept, 3-7c)
         self.assertEqual(self.calls(self.workbench, 'show_options')[-1][0]['layout'], 'stage')
         self.assertFalse(self.calls(self.workbench, 'show_options')[-1][0]['scenePin'])
 
@@ -342,6 +342,100 @@ class FakePreview:
     def close_window(self, reason='workbench'):
         self.closed.append(reason)
         return True
+
+
+class FakeTimer:
+    """threading.Timer as MacLayouts uses it: started, fired by the test."""
+    made = []
+
+    def __init__(self, seconds, run):
+        self.seconds, self.run, self.started, self.daemon = seconds, run, False, False
+        FakeTimer.made.append(self)
+
+    def start(self):
+        self.started = True
+
+
+class TheStart(unittest.TestCase):
+    """Slice 3-7c: the Workbench remembered across launches, shown at start-up under a cover until its page is up."""
+    def setUp(self):
+        FakeTimer.made = []
+        self.posted, self.traced, self.settings = [], [], {}
+        self.workbench, self.focus = FakeView(), FakeView()
+        self.layouts = workbench_macos.MacLayouts(lambda kind, payload: self.posted.append((kind, payload)),
+                                                  self.workbench, self.focus, trace=self.traced.append,
+                                                  load_settings=lambda: dict(self.settings),
+                                                  save_setting=self.settings.__setitem__, timer=FakeTimer)
+
+    def calls(self, view, name):
+        return [call[1:] for call in view.calls if call[0] == name]
+
+    def cover(self, event, **fields):
+        return self.layouts.receive({'type': 'startCover', 'event': {'event': event, **fields}})
+
+    def test_the_menu_keeps_the_workbench_or_classic_as_windows_does(self):
+        self.layouts.menu('workbench')
+        self.assertIs(self.settings[workbench.SETTING], True)
+        self.layouts.menu('focus')
+        self.assertIs(self.settings[workbench.SETTING], True)       # (Focus Mode keeps nothing)
+        self.layouts.menu('classic')
+        self.assertIs(self.settings[workbench.SETTING], False)
+
+    def test_a_first_launch_starts_covered_and_classic_saved_does_not(self):
+        self.assertTrue(self.layouts.start())
+        self.assertEqual(self.posted, [('startCover', {'on': True})])
+        self.settings[workbench.SETTING] = False
+        self.posted.clear()
+        self.assertFalse(self.layouts.start())
+        self.assertEqual(self.posted, [])
+
+    def test_the_workbench_opens_once_hx_edits_window_is_shown(self):
+        self.layouts.start()
+        self.assertTrue(self.cover('on'))
+        self.assertEqual(self.calls(self.workbench, 'set_on'), [])  # (no window to open over yet)
+        self.assertTrue(self.cover('shown', window=56449))
+        self.assertEqual(self.calls(self.workbench, 'set_on'), [(True,)])
+        self.assertIn(('unboundMenu', {'checked': 'workbench'}), self.posted)
+        self.cover('shown', window=56449)                           # (said once; a second is not a second open)
+        self.assertEqual(self.calls(self.workbench, 'set_on'), [(True,)])
+
+    def test_the_cover_comes_off_when_the_page_is_up_once(self):
+        self.layouts.start()
+        self.cover('shown', window=1)
+        self.workbench.on_ready()
+        self.assertEqual(self.posted[-1], ('startCover', {'on': False, 'why': 'page-ready'}))
+        timer = FakeTimer.made[-1]
+        self.assertEqual(timer.seconds, 8.0)
+        self.assertTrue(timer.started)
+        timer.run()                                                 # (the launcher's limit, after the page: nothing)
+        self.assertEqual([p for k, p in self.posted if k == 'startCover'].count({'on': False, 'why': 'launcher-timeout'}), 0)
+        self.assertIn({'type': 'workbench', 'event': 'cover-release', 'why': 'page-ready'}, self.traced)
+
+    def test_the_cover_comes_off_once_the_panes_own_dark_view_is_over_hx_edit(self):
+        # (as Windows' on_shown: the pane is opaque from its first show; Floor run s37c-2 showed the page's ready 8.4 s
+        # after the window, past the launcher's limit, while the pane had been over HX Edit for 1.3 s)
+        self.layouts.start()
+        self.cover('shown', window=1)
+        self.workbench.on_shown()
+        self.assertEqual(self.posted[-1], ('startCover', {'on': False, 'why': 'pane-shown'}))
+        self.workbench.on_ready()
+        self.assertEqual([p for k, p in self.posted if k == 'startCover' and not p['on']], [{'on': False, 'why': 'pane-shown'}])
+
+    def test_the_launchers_limit_takes_it_off_when_the_page_never_says(self):
+        self.layouts.start()
+        self.assertEqual(FakeTimer.made, [])                       # (counted from the window's show, as Windows)
+        self.cover('shown', window=1)
+        FakeTimer.made[-1].run()
+        self.assertEqual(self.posted[-1], ('startCover', {'on': False, 'why': 'launcher-timeout'}))
+
+    def test_a_shown_without_a_start_opens_nothing(self):
+        self.cover('shown', window=1)
+        self.assertEqual(self.calls(self.workbench, 'set_on'), [])
+
+    def test_the_hosts_own_events_are_traced(self):
+        self.layouts.start()
+        self.assertTrue(self.cover('off', why='timeout'))
+        self.assertIn({'type': 'workbench', 'event': 'cover', 'cover': {'event': 'off', 'why': 'timeout'}}, self.traced)
 
 
 class TheTool(unittest.TestCase):

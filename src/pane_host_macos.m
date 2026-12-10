@@ -626,6 +626,126 @@ void hx_pane(const char *json, PaneMessage message) { PaneCommand(json, message,
 void hx_tone_browser(const char *json, PaneMessage message) { PaneCommand(json, message, @"tone"); }
 
 // ---------------------------------------------------------------------------------------------------------------
+// The start-up cover (slice 3-7c; Windows: window_keep.js's startCover, J4). When the Workbench is the layout kept for
+// the launch, HX Edit's own screen is never seen: {"on": true} (the launcher, once the hooks are in) waits for HX
+// Edit's main window, covers its content view with the panes' gray (#14161B, menu_dark's bar) as soon as the window is
+// made, says "on", then "shown" {window} once it is visible (the launcher opens the Workbench then: a pane needs a
+// visible window). The cover sits above HX Edit's own layers (zPosition 0, added to its content view's layer) and
+// under every pane (1000, 1001), so the Workbench's page loads over it (Windows: the cover over WebView2 stopped its
+// page loading, 2026-11-25). It follows a replaced content view and the window's size. {"on": false, "why"} takes it
+// off (the page's ready), as does its own limit ("ms", 10 s, counted from when it covers) or, when no window comes,
+// 30 s armed; "off" {why} says so. Clicks the window host sends through the panes pass it too. While shown and
+// covered it wakes the hooks on HX Edit's window (hx_ui_wake) every 200 ms: the script learns the window from a UI
+// event, which HX Edit gets none of while it is not the active app (Floor run s37c-4).
+
+@interface HXStartCover : NSView
+@end
+@implementation HXStartCover
+- (NSView *)hitTest:(NSPoint)point { return hx_ui_through_panes() ? nil : [super hitTest:point]; }
+- (BOOL)acceptsFirstMouse:(NSEvent *)event { return YES; }
+- (void)mouseDown:(NSEvent *)event {}                       // (HX Edit's screen under it is not there to click)
+- (void)rightMouseDown:(NSEvent *)event {}
+@end
+
+static HXStartCover *startCover;
+static NSTimer *coverTimer;
+static __weak NSWindow *coverWindow;
+static BOOL coverShown;
+static PaneMessage coverMessage;
+static NSTimeInterval coverLimit;                            // (seconds, once it covers)
+static NSDate *coverDeadline;
+static NSUInteger coverTicks;
+int hx_ui_wake(void *pointer);                               // (window_host_macos.m)
+
+static void CoverSay(NSDictionary *event) {
+    NSString *json = JSONText(event);
+    if (json && coverMessage) coverMessage(json.UTF8String);
+}
+
+// HX Edit's main window, made or shown: a titled window that is not a panel (canBecomeMainWindow needs it visible).
+static NSWindow *CoverTarget(void) {
+    NSInteger shown = hx_pane_window();
+    if (shown) return [NSApp windowWithWindowNumber:shown];
+    for (NSWindow *window in NSApp.windows) {
+        if ([window isKindOfClass:NSPanel.class] || !(window.styleMask & NSWindowStyleMaskTitled)) continue;
+        if (window.contentView) return window;
+    }
+    return nil;
+}
+
+static void CoverOff(NSString *why) {
+    if (!coverTimer && !startCover) return;
+    [coverTimer invalidate];
+    coverTimer = nil;
+    [startCover removeFromSuperview];
+    startCover = nil;
+    coverWindow = nil;
+    CoverSay(@{@"event": @"off", @"why": why});
+}
+
+static void CoverTick(void) {
+    if (coverDeadline.timeIntervalSinceNow <= 0) {
+        CoverOff(startCover ? @"timeout" : @"no-window");
+        return;
+    }
+    NSWindow *window = coverWindow ?: CoverTarget();
+    NSView *content = window.contentView;
+    if (!content) return;
+    if (!startCover) {
+        startCover = [[HXStartCover alloc] initWithFrame:content.bounds];
+        startCover.wantsLayer = YES;
+        startCover.layer.backgroundColor = [NSColor colorWithSRGBRed:0x14 / 255.0 green:0x16 / 255.0 blue:0x1b / 255.0
+                                                               alpha:1].CGColor;
+        startCover.layer.zPosition = 999;
+        startCover.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    }
+    if (startCover.superview != content) {
+        [startCover removeFromSuperview];
+        startCover.frame = content.bounds;
+        content.wantsLayer = YES;
+        [content addSubview:startCover positioned:NSWindowAbove relativeTo:nil];
+        startCover.layer.zPosition = 999;
+    }
+    if (!coverWindow) {
+        coverWindow = window;
+        coverDeadline = [NSDate dateWithTimeIntervalSinceNow:coverLimit];
+        CoverSay(@{@"event": @"on"});
+    }
+    if (!coverShown && window.isVisible) {
+        coverShown = YES;
+        CoverSay(@{@"event": @"shown", @"window": @(window.windowNumber)});
+    }
+    // (the hooks learn HX Edit's window from its UI events, and HX Edit not the active app may get none: the window
+    // host's own wake, which HX Edit never sees, every 200 ms while shown and covered; Floor run s37c-4)
+    if (coverShown && coverTicks++ % 10 == 0) hx_ui_wake((__bridge void *)window);
+}
+
+// {"on": true, "ms": 10000} | {"on": false, "why": "page-ready"}; on HX Edit's main thread.
+void hx_start_cover(const char *json, PaneMessage message) {
+    @autoreleasepool {
+        if (!json) return;
+        NSData *data = [NSData dataWithBytes:json length:strlen(json)];
+        NSDictionary *command = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+        if (![command isKindOfClass:NSDictionary.class]) return;
+        coverMessage = message;
+        if (![command[@"on"] isEqual:@YES]) {
+            CoverOff([command[@"why"] isKindOfClass:NSString.class] ? command[@"why"] : @"launcher");
+            return;
+        }
+        if (coverTimer || startCover) return;                // (already on)
+        double ms = [command[@"ms"] isKindOfClass:NSNumber.class] ? [command[@"ms"] doubleValue] : 10000;
+        coverLimit = MIN(MAX(ms, 100), 30000) / 1000.0;
+        coverDeadline = [NSDate dateWithTimeIntervalSinceNow:30];
+        coverShown = NO;
+        coverWindow = nil;
+        coverTicks = 0;
+        coverTimer = [NSTimer timerWithTimeInterval:0.02 repeats:YES block:^(NSTimer *timer) { CoverTick(); }];
+        [NSRunLoop.mainRunLoop addTimer:coverTimer forMode:NSRunLoopCommonModes];
+        CoverTick();
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // The Unbound menu (slice 3-5): the way to the layouts on the Mac, where Windows has its menu row and banner. A menu of
 // its own in HX Edit's menu bar, before Help: {"items": [[name, title], ...]} makes it (once; again if HX Edit has
 // rebuilt its menu bar), {"checked": name} puts the check on that one. A choice is {"type": "menu", "name": name} to
