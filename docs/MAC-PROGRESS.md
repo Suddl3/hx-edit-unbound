@@ -34,8 +34,9 @@ and what waits for the owner. Re-read both after every context compaction.
 - 4-5a Level measuring backend (Mac-only): Core Audio measurer, Meter, CoreMIDI load_preset, Level on in the library
   pane, the app's microphone usage string. Offline tests only.
 
+- 4-5b the Workbench's Levels page and the Unbound menu's Level presets (a windowless session from tone_macos.js).
+
 ## Next
-- 4-5b the Workbench's Levels page and the Unbound menu's Level item (a windowless session from tone_macos.js).
 - 4-6 versions on a block (Mac-only).
 - 4-7 the Workbench's library page and tools (Mac-only).
 - 4-8 Floor look / Art packs / Send to Floor: needs an hx-unbound-floor checkout and the firmware's `.live.json`
@@ -43,6 +44,8 @@ and what waits for the owner. Re-read both after every context compaction.
 - Phase 5 packaging.
 
 ## Waiting for the owner
+- **Skipped Floor check s45b-1** (needs HX Edit driven on screen): Unbound > Level presets… opens the pane on the Level
+  page; the Workbench's Levels view opens its page; close each. Nothing measured or saved.
 - **Skipped Floor checks for 4-5** (need the owner: playing guitar, and macOS's microphone prompt the first time the
   measurer records): Record my guitar; a scan of one preset's snapshots (input on USB 7/8, output USB-only, nothing
   out of the amp); Apply and Undo (Apply saves other presets: only if the owner agrees). Also check the microphone

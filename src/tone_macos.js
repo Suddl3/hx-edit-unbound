@@ -96,8 +96,10 @@ function toneEditor(controller, editorOf) {
 // the trace says why.
 // place (slice 3-6): where the Workbench wants it (its lower panel), in place of HX Edit's panel (the .pyw's
 // sidebar_action('catalog', 'workbench|…'): no HX Edit pane needed).
-function toneLibraryOpen(active, window, layout, session, library = true, place = null) {
-  if (active) return {type: 'toneFocus', session: active.id, page: library ? 'library' : 'catalog'};
+function toneLibraryOpen(active, window, layout, session, library = true, place = null, page = '') {
+  // (page 'level': the Level page, the Unbound menu's Level presets, slice 4-5b; it opens on the library's session)
+  const level = page === 'level';
+  if (active) return {type: 'toneFocus', session: active.id, page: level ? 'level' : library ? 'library' : 'catalog'};
   const reason = library ? 'library-pane' : 'tone-pane';
   if (!window) return {type: 'toneTrace', reason, stage: 'no-window'};
   const room = place || layout;
@@ -105,7 +107,23 @@ function toneLibraryOpen(active, window, layout, session, library = true, place 
     return {type: 'toneTrace', reason, stage: 'no-panel', visible: !!room?.visible,
       w: room?.w ?? null, h: room?.h ?? null};
   }
-  return {type: 'toneStart', session, window, bounds: room, navigation: true, library};
+  // (level only when asked: the message is otherwise as before 4-5b)
+  return {type: 'toneStart', session, window, bounds: room, navigation: true, library: library || level,
+    ...(level ? {level} : {})};
+}
+
+// The Workbench's own session (slice 4-5b; tone_view.js openBrowser({headless, workbench})): its Levels page (and the
+// NAM library's Floor actions, 4-7) run in TonePreview without a window or a panel. One session at a time: with its
+// own open, its page comes up; with another open it is not started (the launcher closes that one first).
+function toneWorkbenchOpen(active, window, session, page) {
+  if (active) {
+    if (!active.workbench) return {type: 'toneTrace', reason: 'workbench-session', stage: 'busy'};
+    return {type: 'toneAction', session: active.id, action: page === 'level' ? 'levelOpen' : page};
+  }
+  if (!window) return {type: 'toneTrace', reason: 'workbench-session', stage: 'no-window'};
+  if (page !== 'level' && page !== 'library') return {type: 'toneTrace', reason: 'workbench-session', stage: 'no-page'};
+  return {type: 'toneStart', session, window, bounds: {visible: true, x: 0, y: 0, w: 0, h: 0, placed: true},
+    navigation: true, library: page === 'library', level: page === 'level', headless: true, workbench: true};
 }
 
 // What a session runs, from the library page or the TONE3000 catalog (one kind since slice 2-1, as on Windows):
@@ -1039,11 +1057,13 @@ function installToneMac(nam, options = {}, binding = null) {
       await sleep(125);
       await main(() => {
         if (active !== state) return;
-        const layout = bounds(state.panel);
-        const value = JSON.stringify(layout);
-        if (value !== state.layout) {
-          state.layout = value;
-          send({type: 'toneBounds', session: state.id, bounds: layout});
+        if (!state.workbench) {              // (4-5b: the Workbench's session has no pane to place)
+          const layout = bounds(state.panel);
+          const value = JSON.stringify(layout);
+          if (value !== state.layout) {
+            state.layout = value;
+            send({type: 'toneBounds', session: state.id, bounds: layout});
+          }
         }
         if (state.navigation) {
           watchPreview(state);
@@ -1129,12 +1149,12 @@ function installToneMac(nam, options = {}, binding = null) {
     catch (_) { return false; }
   }
 
-  function startSession(panel, owner, library, place = null) {
+  function startSession(panel, owner, library, place = null, page = '') {
     // On HX Edit's UI thread. One session at a time, for the library page and the TONE3000 catalog alike. place: the
     // Workbench's lower panel (slice 3-6); the pane then follows the panel only once TonePreview lets it (Classic: its
-    // first poll reports the panel, so the pane goes back over HX Edit's own).
+    // first poll reports the panel, so the pane goes back over HX Edit's own). page 'level': the Level page (4-5b).
     const layout = bounds(panel);
-    const message = toneLibraryOpen(active, windowNumber().toNumber(), layout, nextSession + 1, library, place);
+    const message = toneLibraryOpen(active, windowNumber().toNumber(), layout, nextSession + 1, library, place, page);
     if (message.type === 'toneStart') {
       active = {id: ++nextSession, navigation: true, library, controller: NULL, editor: NULL, panel, owner,
         layout: place ? '' : JSON.stringify(layout), valid: false, bound: false, version: 0, ends: 0, published: '',
@@ -1144,6 +1164,21 @@ function installToneMac(nam, options = {}, binding = null) {
     send(message);
     if (message.type !== 'toneStart') return;
     bindLibrary(active);                   // (its first target right after its start, as tone_view.js openBrowser)
+    followLayout(active);
+  }
+  function startWorkbench(page) {
+    // On HX Edit's UI thread (slice 4-5b): the Workbench's windowless session; no panel, nothing to follow but the block
+    const message = toneWorkbenchOpen(active, windowNumber().toNumber(), nextSession + 1, page);
+    if (message.type === 'toneStart') {
+      active = {id: ++nextSession, navigation: true, library: true, workbench: true, headless: true, controller: NULL,
+        editor: NULL, panel: NULL, owner: NULL, layout: '', valid: false, bound: false, version: 0, ends: 0,
+        published: '', quarantine: false, orphan: null, offline: !connection.present, connectionNote: '',
+        queuedClose: null};
+      nam.browserSession(true);
+    }
+    send(message);
+    if (message.type !== 'toneStart') return;
+    bindLibrary(active);
     followLayout(active);
   }
 
@@ -2024,13 +2059,22 @@ function installToneMac(nam, options = {}, binding = null) {
   // a place over that PRVW; an open session comes to its catalog.
   function listenOpen() {
     recv('toneOpen', ({payload}) => {
+      if (payload && typeof payload.workbench === 'string') {
+        // (slice 4-5b: the Workbench's Levels page, in its windowless session)
+        const page = payload.workbench;
+        main(() => startWorkbench(page)).catch(error => send({type: 'toneTrace', reason: 'workbench-session',
+          stage: 'open-failed', error: String(error.message)}));
+        listenOpen();
+        return;
+      }
+      const level = payload && payload.page === 'level';     // (4-5b: the Unbound menu's Level presets)
       const given = payload && payload.bounds;
       const place = given && typeof given === 'object' && ['x', 'y', 'w', 'h'].every(key => Number.isFinite(given[key])) ?
         {visible: given.visible === true, x: given.x, y: given.y, w: given.w, h: given.h, over: given.over === true} : null;
       main(() => {
         let panel = NULL;
         try { panel = nam.libraryDockPanel(); } catch (_) { panel = NULL; }
-        startSession(panel, NULL, false, place);
+        startSession(panel, NULL, level, place, level ? 'level' : '');
       }).catch(error => send({type: 'toneTrace', reason: 'tone-pane', stage: 'open-failed', error: String(error.message)}));
       listenOpen();
     });

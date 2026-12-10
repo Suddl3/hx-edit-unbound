@@ -3546,6 +3546,29 @@ side.
   prompt), a scan of one preset's snapshots (a recording, so the same prompt), Apply and Undo (Apply saves other
   presets on the Floor). Offline tests only tonight.
 
+**Slice 4-5b, record (2026-12-11, overnight; Mac-only).** The Workbench's Levels page and the Unbound menu's Level
+presets.
+- *Code* (Windows): the Workbench page shows its Levels button with `options.level` and asks `levels` {do: open |
+  close | a `LEVEL_COMMANDS` command, arg ≤ 20000 characters}. The `.pyw` opens a windowless session
+  (`sidebar_action('workbench', page)` → `openBrowser({headless, workbench: page})`, which sends `toneStart` with
+  `headless`, `workbench`, `level` / `library` and bounds `{placed: true}`), closing any other session first
+  (`preview_free`). With its session open, `open` sends `levelOpen` / `library` to it (`TonePreview.workbench_action`).
+- **Mac**: `tone_macos.js` gains `toneWorkbenchOpen` (pure, as `openBrowser`'s workbench branch) and `startWorkbench`
+  (`toneOpen {workbench: page}`): a session with no panel. `followLayout` skips the bounds for it and still binds the
+  selected block. `toneLibraryOpen` takes a `page`: `'level'` opens the pane on the Level page (`toneStart` with
+  `level: true`; nothing new in the message otherwise), or turns an open one to it (`toneFocus` page `level`).
+  `pane_macos.js`'s Unbound menu gains "Level presets…" (never checked). `workbench_macos.py`: `options()['level']`
+  follows `TonePreview.level`; the options are sent again when the preview is attached. `levels` is served (`_levels`,
+  as the `.pyw`), with `_preview_free` as the `.pyw`'s. `menu('level')` leaves Focus Mode and the Workbench (not the
+  layout kept) and opens the pane on the Level page over HX Edit's own screen. The Workbench rail's `tool` `level`
+  stays refused (the Levels view is the page's own).
+- *Known gap*: the Unbound menu is made at install, before the launcher knows whether Level is on. With Level off
+  (`HX_EDIT_NO_LEVEL=1`, or an HX Stomp / Effects launch without the library), "Level presets…" does nothing.
+- Pinned tests updated: the menu's items (`test_mac_workbench_launcher.py`), `toneLibraryOpen`'s focus line
+  (`test_native_mac.py`). New: `tests/test_mac_workbench_levels.py`. Full suite 1840 passed.
+- **Floor check skipped overnight** (needs HX Edit driven on screen): open Level presets from the menu, and the
+  Workbench's Levels view; each shows the Level page with the current preset; close each. Nothing measured.
+
 ### 5. Packaging (2–3 days)
 - `HX Edit Unbound.app` built from the owner's own HX Edit (never distributed), ad-hoc signed; `setup.sh` / `start.sh`
   with the same checks as `setup.ps1`; Gatekeeper and quarantine steps in the setup doc; README's firmware table gains

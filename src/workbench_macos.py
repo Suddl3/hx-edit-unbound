@@ -182,7 +182,7 @@ CHECKS = {'set': 'checked_set', 'snapshot': 'checked_snapshot', 'preset': 'check
 # but TONE3000 (slice 3-6), the Floor look's files, the Floor slots' Clear and pins, the library. (Setlists: slice
 # 3-7b, checked as on Windows. A preset load by Program Change: slice 4-2)
 NOT_ON_MAC = {'save', 'choose', 'export', 'tool', 'look', 'lookSave', 'clear', 'pin',
-              'library', 'levels', 'menuBar'}
+              'library', 'menuBar'}
 # The page's own bookkeeping of what the Mac does not have: left quietly. ("floor": the page asks for Art packs' state
 # by itself when it loads; Floor run 3-5 showed it as a notice nobody asked for. "toolFront": the banner's "Back to
 # TONE3000" for a popped-out window; the Mac's TONE3000 pane does not pop out)
@@ -249,12 +249,14 @@ class MacLayouts:
         Windows launcher's workbench_sink = show_session)."""
         self.preview = preview
         preview.workbench_sink = self.workbench.show_session
+        self.workbench.show_options(self.options())     # (slice 4-5b: its Levels button, when Level is on)
 
     # -- what is shown ---------------------------------------------------------------------------------------------
     def options(self):
-        """The page's Unbound menu state: what this Mac build has (no Level tool, no menu row of HX Edit's)."""
+        """The page's Unbound menu state: what this Mac build has (Level when TonePreview has it, slice 4-5b; no menu
+        row of HX Edit's)."""
         settings = self.load_settings()
-        return {'level': False, 'menuRow': False, 'menuBar': True, 'layout': workbench.layout_of(settings),
+        return {'level': bool(getattr(self.preview, 'level', False)), 'menuRow': False, 'menuBar': True, 'layout': workbench.layout_of(settings),
                 'firmwareNotice': self.firmware_note, 'realNames': False, 'scenePin': workbench.scene_pin_of(settings)}
 
     def _checked(self):
@@ -315,6 +317,16 @@ class MacLayouts:
                 self._focus_mode(False)
             self.save_setting(workbench.SETTING, False)
             self._workbench_mode(False)
+        elif name == 'level':
+            # Level presets (slice 4-5b; Windows' HX Unbound > Level presets): the pane on the Level page over HX
+            # Edit's own screen, as a Workbench tool without room opens there. The layout kept is not changed.
+            if self.preview is None or not getattr(self.preview, 'level', False):
+                return
+            if self.focus_on:
+                self._focus_mode(False)
+            if self.workbench_on:
+                self._workbench_mode(False)
+            self._preview_free(lambda: self.post('toneOpen', {'page': 'level'}), keep_pane=True)
 
     # -- the start-up (slice 3-7c) --------------------------------------------------------------------------------
     def start(self):
@@ -434,6 +446,44 @@ class MacLayouts:
         # (placed over the Workbench's frame: the script needs no HX Edit panel for it, toneOpen's bounds)
         self.post('toneOpen', {'page': 'catalog', 'bounds': place})
 
+    def _preview_free(self, then, keep_pane=False):
+        """TonePreview runs one session at a time (the script allows one): the one open closes first, as its own Close
+        does, then `then` runs, apart (the .pyw's preview_free). keep_pane: an open pane is kept (the script turns it to
+        the page asked for)."""
+        preview = self.preview
+
+        def wait():
+            thread = getattr(preview, 'thread', None)
+            alive = thread is not None and thread.is_alive()
+            if alive and not (keep_pane and not getattr(preview, 'workbench', False)):
+                preview.close_window('workbench')
+                deadline = time.monotonic() + 8
+                while getattr(preview, 'thread', None) is not None and preview.thread.is_alive() and \
+                        time.monotonic() < deadline:
+                    self.sleep(.05)
+            then()
+        self.run_apart(wait)
+
+    def _levels(self, value, shown):
+        """The Workbench's own Levels page (slice 4-5b; the .pyw's workbench_action 'levels'): open or close its
+        windowless session (TonePreview.WorkbenchSession), or one of its Level commands, checked as Windows checks
+        them. The NAM library's Floor actions in it come with 4-7."""
+        preview = self.preview
+        if preview is None or not getattr(preview, 'level', False) or not shown or not isinstance(value, dict):
+            return
+        do, argument = value.get('do'), value.get('arg')
+        page = value.get('page') if value.get('page') in workbench.SESSION_PAGES else 'level'
+        if do == 'open':
+            if preview.workbench_open():
+                preview.workbench_action('levelOpen' if page == 'level' else 'library')
+            else:
+                self._preview_free(lambda: self.post('toneOpen', {'workbench': page}))
+        elif do == 'close':
+            if preview.workbench_open():
+                preview.close_window('workbench')
+        elif do in workbench.LEVEL_COMMANDS and (argument is None or (isinstance(argument, str) and len(argument) <= 20000)):
+            preview.workbench_action(do + (':' + argument if argument else ''))
+
     def _placed(self):
         return self.preview is not None and self.preview.bounds_override is not None
 
@@ -493,6 +543,8 @@ class MacLayouts:
                 self.workbench.show_options(self.options())
         elif name == 'notice':
             self.workbench.notice(value if isinstance(value, str) else '')
+        elif name == 'levels':
+            self._levels(value, shown)
         elif name in QUIET:
             pass
         elif self._tool_request(name, value, shown):

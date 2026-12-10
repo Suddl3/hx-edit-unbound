@@ -75,7 +75,9 @@ function installPaneHostMac() {
       listenCover();
     });
   }
-  menuCommand({items: [['workbench', 'Workbench'], ['focus', 'Focus Mode'], ['classic', 'Classic']], checked: 'classic'});
+  // (slice 4-5b: Level presets, as Windows' HX Unbound menu has it; never checked)
+  menuCommand({items: [['workbench', 'Workbench'], ['focus', 'Focus Mode'], ['classic', 'Classic'],
+    ['level', 'Level presets…']], checked: 'classic'});
   listenPanes();
   listenMenu();
   listenCover();
