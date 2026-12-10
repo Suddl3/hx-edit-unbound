@@ -266,13 +266,87 @@ class TheLayouts(unittest.TestCase):
 
     def test_what_the_mac_cannot_do_yet_says_so_on_the_page(self):
         self.layouts.menu('workbench')
-        for name in ('save', 'choose', 'export', 'load', 'tool', 'lookSave', 'clear', 'pin', 'look'):
+        for name in ('save', 'choose', 'export', 'tool', 'lookSave', 'clear', 'pin', 'look'):
             self.layouts.workbench_action(name, {})
         self.layouts.workbench_action('menu', 'checkSlots')
         notices = self.calls(self.workbench, 'notice')
-        self.assertEqual(len(notices), 10)
+        self.assertEqual(len(notices), 9)
         self.assertTrue(all(text == (workbench_macos.NOT_HERE,) for text in notices))
         self.assertEqual([p for k, p in self.posted if k == 'focusCommand'], [])
+
+    # -- slice 4-2: a preset loaded by Program Change (the .pyw's focus_load) ---------------------------------------
+    def loading(self, sent=None, error=None, follows=None):
+        """The layouts with a stand-in Program Change and a synchronous thread; follows: the preset number HX Edit
+        shows after the send (None: it never follows)."""
+        sent = [] if sent is None else sent
+        threads, slept = [], []
+        for view in (self.workbench, self.focus):
+            view.state, view.on = {'preset': {'number': 1}}, True
+
+        def load_preset(number):
+            if error:
+                raise RuntimeError(error)
+            sent.append(number)
+
+        def sleep(seconds):
+            slept.append(seconds)
+            if follows is not None and len(slept) == 2:
+                for view in (self.workbench, self.focus):
+                    view.state = {'preset': {'number': follows}}
+        self.layouts.load_preset, self.layouts.sleep = load_preset, sleep
+        self.layouts.run_apart = lambda run: (threads.append(run), run())
+        return sent, threads, slept
+
+    def test_a_load_from_the_workbench_is_sent_off_its_thread_and_hx_edit_following_ends_it(self):
+        sent, threads, slept = self.loading(follows=6)
+        self.layouts.menu('workbench')
+        self.layouts.workbench_action('load', 6)
+        self.assertEqual((sent, len(threads), slept), ([6], 1, [.1, .1]))
+        self.assertEqual(self.calls(self.workbench, 'notice'), [])
+        self.assertFalse([line for line in self.traced if str(line.get('event', '')).startswith('preset-load')])
+
+    def test_focus_modes_footswitches_load_the_same_way(self):
+        sent, threads, _ = self.loading(follows=3)
+        self.layouts.menu('focus')
+        self.layouts.focus_action('load', 3)
+        self.assertEqual(sent, [3])
+        self.assertEqual(self.calls(self.focus, 'notice'), [])
+
+    def test_a_load_counts_only_from_a_shown_pane_and_for_a_preset_number(self):
+        sent, threads, _ = self.loading(follows=0)
+        self.layouts.workbench_action('load', 4)                 # (hidden)
+        self.layouts.menu('workbench')
+        for value in (-1, 128, True, 2.0, '5', None):
+            self.layouts.workbench_action('load', value)
+        self.assertEqual((sent, threads), ([], []))
+        self.assertEqual(self.calls(self.workbench, 'notice'), [])
+
+    def test_a_failed_send_says_why_on_the_page(self):
+        sent, _, slept = self.loading(error="The Floor's MIDI port was not found (is it connected over USB?).")
+        self.layouts.menu('workbench')
+        self.layouts.workbench_action('load', 12)
+        self.assertEqual(self.calls(self.workbench, 'notice'),
+                         [("Preset 012 did not load. The Floor's MIDI port was not found (is it connected over USB?).",)])
+        self.assertEqual(slept, [])
+        self.assertEqual([line['event'] for line in self.traced if line.get('event', '').startswith('preset-load')],
+                         ['preset-load-failed'])
+
+    def test_hx_edit_not_following_points_at_midi_pc_receive(self):
+        sent, _, slept = self.loading()
+        self.layouts.menu('workbench')
+        self.layouts.workbench_action('load', 9)
+        self.assertEqual((sent, len(slept)), ([9], 30))
+        self.assertEqual(self.calls(self.workbench, 'notice'),
+                         [('The Floor did not load preset 009. Check MIDI PC Receive in its Global Settings.',)])
+        self.assertEqual([line['event'] for line in self.traced if line.get('event', '').startswith('preset-load')],
+                         ['preset-load-unseen'])
+
+    def test_a_pane_closed_meanwhile_gets_no_notice(self):
+        self.loading()
+        self.layouts.menu('workbench')
+        self.workbench.on = False
+        self.layouts.workbench_action('load', 9)
+        self.assertEqual(self.calls(self.workbench, 'notice'), [])
 
     def test_the_pages_own_bookkeeping_is_left_quietly(self):
         self.layouts.menu('workbench')

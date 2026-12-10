@@ -3345,6 +3345,72 @@ stock 3.80; macOS 27.0.1, HX Edit 3.82 arm64 `92d22d28…`; launched with `launc
 - Nothing edited, saved or played. Floor content unchanged. Settings: `floorFirmwareSeen` as s41-1.
 - **Slice 4-1b's Floor check passed.**
 
+**Slice 4-2, scope (2026-12-10, from the code before coding).** Program Change on CoreMIDI. Mac-only
+(`midi_macos.py` new, `workbench_macos.py`).
+- *How Windows does it* (*code*): `nam_level.load_preset(number, device='Helix', channel=1)` checks 0–127, takes the
+  first winmm MIDI output whose name contains `'Helix'` (case-sensitive), opens it, sends one short message
+  `0xC0 | (channel - 1)` with the number, and closes it. Errors are sentences: port not found, port busy, not sent.
+  The `.pyw`'s `pane_request` takes `load` from either pane (Workbench or Focus Mode) only while that pane is shown and
+  only for a whole number 0–127 (not a bool), and runs `focus_load(number, view)` on its own thread. `focus_load`: on an
+  error, trace `preset-load-failed` and the notice "Preset NNN did not load. <error>". Otherwise poll the pane's
+  `state.preset.number` every 0.1 s, 30 times. If HX Edit never follows and the pane is still on, trace
+  `preset-load-unseen` and the notice "The Floor did not load preset NNN. Check MIDI PC Receive in its Global
+  Settings." Nothing is saved: as with HX Edit's own list, unsaved edits of the preset left are lost.
+- *Mac today* (*code*): `MacLayouts._request` sends `load` to `_not_here` ("Not on this Mac yet."), and `load` is in
+  `NOT_ON_MAC`.
+- *Experiment* (read-only CoreMIDI through ctypes, 2026-12-10, nothing sent): `MIDIGetNumberOfDestinations`,
+  `MIDIGetDestination`, `MIDIObjectGetStringProperty`, `MIDIClientCreate`, `MIDIOutputPortCreate`, `MIDISend`,
+  `MIDIPacketListInit` / `MIDIPacketListAdd` and the `kMIDIPropertyDisplayName` / `kMIDIPropertyName` keys are all
+  in this macOS 27's CoreMIDI. One destination; display name and name both `"HELIX   "`. `MIDIPacketListAdd` on a
+  64-byte buffer with `C0 05` lays it out as `numPackets` u32 at 0, `timeStamp` u64 at 4, `length` u16 at 12, data at
+  14 (`01000000 0000000000000000 0200 c005`): MIDIServices.h's 4-byte packing, the same as `struct` `'<IQH'`.
+- **4-2 does**: `midi_macos.py`: `program_change(number, channel)` (the two bytes, checked as Windows checks),
+  `packet_list(data)` (the bytes above, built by hand: no deprecated `MIDIPacketList*` call), and
+  `load_preset(number, device='helix', channel=1)`: the first destination whose display name (else name) holds
+  `device` in any case, one CoreMIDI client and output port per process (made at first use, kept), `MIDISend` with
+  timestamp 0 (now). Windows' sentences when there is no Floor or the send fails. The CoreMIDI calls sit behind a small
+  backend (`destinations()`, `send(ref, data)`) so tests run without a device. `workbench_macos.MacLayouts` takes
+  `load_preset` (default `midi_macos.load_preset`) and a thread starter, and routes `load` from either pane exactly as
+  the `.pyw`'s `focus_load` (same checks, traces and notices). `load` leaves `NOT_ON_MAC`.
+- *Not in 4-2*: Level's scan (`LevelFlow(load_preset=...)`) gets `midi_macos.load_preset` in 4-5, through
+  `level_files`. Footswitch clicks in Focus Mode use the same `load` request, so they work once this does.
+- Tests: `tests/test_midi_macos.py` (the bytes, the range checks, the packet layout against CoreMIDI's own
+  `MIDIPacketListAdd` on darwin, the destination found in any case and with trailing spaces, none found, the client
+  made once, a failed send); `test_workbench_macos.py` (a load from either pane sent off its thread; not while hidden;
+  bad numbers refused; a failure's notice; HX Edit following ends quietly; not following gives the MIDI PC notice).
+- *Floor check* (asked first: it changes the Floor's loaded preset): one traced launch (s42-1). Note the loaded preset,
+  load one other preset from the Workbench by PC, see HX Edit and the Workbench follow, nothing edited, then load the
+  first preset back the same way. Expected: no `preset-load-*` trace, no notice, HX Edit's title shows each preset.
+- Tests before the Floor: the two files above, 65 passed; the whole suite 1786 passed, 53 skipped (the usual
+  deselect). The build ships `midi_macos.py` (found by `build-macos.py`'s import walk from `workbench_macos.py`).
+
+**Floor check, slice 4-2** (run 2026-12-10, asked first; Helix Floor on the owner's third-party NAM Lite build from
+3.80.0, not stock 3.80; macOS 27.0.1, HX Edit 3.82 arm64 `92d22d28…`; launched with `launch-traced.sh`, `--lt-nam`;
+log `src/build/mac-trace/s42-1`)
+
+| Run | Steps | Result |
+|---|---|---|
+| s42-1 | Floor on USB (`ioreg` 3), traced launch, Edit menu checked, the Workbench's "›" (001 → 002), Edit menu, its "‹" (002 → 001), Edit menu, Quit by the menu | **Pass** |
+
+- **Observation:** the launch as s41b-1: `floorFirmware` `source: floor`, "NAM A2 Lite 32.5% + NAM Pedal 7.5%",
+  0.08 s; the Workbench under its cover on setlist "Worship - Guitar", preset 001 "Manual Preset". Edit menu
+  "Nothing to Undo" before the load, so nothing unsaved could be lost.
+- **Observation:** the Workbench's "›" loaded preset 002 ("New Preset", an empty preset). trace: focus_view.js's
+  `preset` stage with number 2 (22:56:09.133), then HX Edit's `presetUsage` setlist 2, preset 2 (22:56:12.233). The
+  Workbench and HX Edit's window showed 002, its empty chain, DSP 0.0. The "‹" loaded 001 back (focus_view.js number 1,
+  22:56:32), with the same chain as before. Edit menu "Nothing to Undo" after each load.
+- *Code* (why this is the Program Change and not another path): the arrows ask `preset`; `checked_preset` hands
+  focus_view.js the number, and focus_view.js answers `focusPreset`, which the driver turns into `load`
+  (`focus_view.py` `receive` / `_act`). Before 4-2 that `load` ended in "Not on this Mac yet." Only `midi_macos`
+  makes the Floor change preset now.
+- **Observation:** no `preset-load-failed` / `preset-load-unseen`, no `not-on-mac`, no notice, no traceback or
+  `toneError`. The first screenshot right after the click still showed 001; one taken a few seconds later showed 002.
+  HX Edit follows within the 3 s the launcher waits, but not instantly. Quit by the menu at 22:56.
+- *Note* (*code*): a load that works leaves no trace line of its own, as on Windows; the evidence is HX Edit's
+  `presetUsage` and focus_view.js's `preset` stage.
+- Nothing edited, saved or played. The Floor is back on preset 001, as before. Floor content unchanged.
+- **Slice 4-2's Floor check passed.**
+
 ### 5. Packaging (2–3 days)
 - `HX Edit Unbound.app` built from the owner's own HX Edit (never distributed), ad-hoc signed; `setup.sh` / `start.sh`
   with the same checks as `setup.ps1`; Gatekeeper and quarantine steps in the setup doc; README's firmware table gains

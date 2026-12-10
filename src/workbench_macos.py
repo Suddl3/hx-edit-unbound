@@ -10,7 +10,8 @@ import json
 from pathlib import Path
 from queue import Queue
 import re
-from threading import Lock, Timer
+from threading import Lock, Thread, Timer
+import time
 
 import focus_view
 import workbench
@@ -177,10 +178,10 @@ CHECKS = {'set': 'checked_set', 'snapshot': 'checked_snapshot', 'preset': 'check
           'moveSplit': 'checked_split', 'route': 'checked_route', 'assign': 'checked_assign',
           'endpoint': 'checked_endpoint', 'snapValue': 'checked_snap_value', 'splitType': 'checked_split_type',
           'ir': 'checked_ir', 'rename': 'checked_rename', 'setlist': 'checked_look'}
-# Asked on the page, not on the Mac yet (each says so): Save (HX Edit's own), the file dialogs and exports, a preset
-# load by Program Change, the tools but TONE3000 (slice 3-6), the Floor look's files, the Floor slots' Clear and pins,
-# the library. (Setlists: slice 3-7b, checked as on Windows)
-NOT_ON_MAC = {'save', 'choose', 'export', 'load', 'tool', 'look', 'lookSave', 'clear', 'pin',
+# Asked on the page, not on the Mac yet (each says so): Save (HX Edit's own), the file dialogs and exports, the tools
+# but TONE3000 (slice 3-6), the Floor look's files, the Floor slots' Clear and pins, the library. (Setlists: slice
+# 3-7b, checked as on Windows. A preset load by Program Change: slice 4-2)
+NOT_ON_MAC = {'save', 'choose', 'export', 'tool', 'look', 'lookSave', 'clear', 'pin',
               'library', 'levels', 'menuBar'}
 # The page's own bookkeeping of what the Mac does not have: left quietly. ("floor": the page asks for Art packs' state
 # by itself when it loads; Floor run 3-5 showed it as a notice nobody asked for. "toolFront": the banner's "Back to
@@ -225,9 +226,13 @@ class MacLayouts:
     """Which pane is shown (the Unbound menu, the pages' own menu) and what the pages ask, for the Mac.
     post(kind, payload): a message to the script."""
 
-    def __init__(self, post, workbench_view, focus=None, *, trace, load_settings, save_setting, timer=Timer):
+    def __init__(self, post, workbench_view, focus=None, *, trace, load_settings, save_setting, timer=Timer,
+                 load_preset=None, sleep=time.sleep, run_apart=None):
         self.post, self.workbench, self.focus = post, workbench_view, focus
         self.trace, self.load_settings, self.save_setting, self.timer = trace, load_settings, save_setting, timer
+        # A preset load by Program Change (slice 4-2): midi_macos.load_preset unless given; run on its own thread
+        self.load_preset, self.sleep = load_preset, sleep
+        self.run_apart = run_apart or (lambda run: Thread(target=run, daemon=True).start())
         self.workbench_on = self.focus_on = False
         self._cover = None              # the start-up cover (slice 3-7c): None, armed, shown, off
         self.panes = None
@@ -361,10 +366,35 @@ class MacLayouts:
             if shown:
                 self.post('focusCommand', {'action': name})
         elif name == 'load':
-            self._not_here(view, shown, name)
+            # The preset is loaded as a footswitch loads it (a MIDI Program Change over USB, slice 4-2); HX Edit
+            # follows on its own. Nothing is saved; what was not saved in the preset left behind is lost, as with HX
+            # Edit's own preset list. (the .pyw's pane_request)
+            if shown and isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 127:
+                self.run_apart(lambda: self._load(view, value))
         else:
             return False
         return True
+
+    def _load(self, view, number):
+        """The .pyw's focus_load: send, then wait up to 3 s for HX Edit's preset to follow in the pane that asked."""
+        try:
+            load_preset = self.load_preset
+            if load_preset is None:
+                import midi_macos
+                load_preset = midi_macos.load_preset
+            load_preset(number)
+        except Exception as error:               # no MIDI destination, or the send failed: said in the pane
+            self.trace({'type': 'focusView', 'event': 'preset-load-failed', 'number': number, 'error': str(error)})
+            view.notice(f'Preset {number:03d} did not load. {error}')
+            return
+        for _ in range(30):                      # HX Edit follows within a moment when the Floor took it
+            self.sleep(.1)
+            preset = (view.state or {}).get('preset') if isinstance(view.state, dict) else None
+            if isinstance(preset, dict) and preset.get('number') == number:
+                return
+        if view.on:
+            self.trace({'type': 'focusView', 'event': 'preset-load-unseen', 'number': number})
+            view.notice(f'The Floor did not load preset {number:03d}. Check MIDI PC Receive in its Global Settings.')
 
     # -- TONE3000 over the Workbench (slice 3-6; the Windows launcher's workbench_panel, tool, tray, toolClose, ...) --
     def workbench_panel(self, value):
