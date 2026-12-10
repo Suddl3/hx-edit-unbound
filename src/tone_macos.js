@@ -33,8 +33,11 @@ function toneNamFromView(view) {
     browserSession: value => view.setBrowserSessionActive?.(value),
     libraryBrowsing: value => view.setLibraryBrowsing?.(value),
     // Load / Use from the library page (slice 6-4), as tone_view.js installPermanent asks the view.
-    verifiedCaptureSlot: (identity, ask) => view.verifiedCaptureSlot(identity, undefined, undefined, ask),
-    shownCaptureSlots: identity => view.shownCaptureSlots(identity),
+    // (slice 4-6: by version too, undefined for the original, as tone_view.js installPermanent asks)
+    verifiedCaptureSlot: (identity, ask, version) => view.verifiedCaptureSlot(identity, undefined, version, ask),
+    shownCaptureSlots: (identity, version) => view.shownCaptureSlots(identity, version),
+    // (slice 4-6: a version put in a new slot, remembered for the preset's round: cleared at save or discard if unused)
+    noteVersionFill: (slot, identity, version) => view.noteVersionFill?.(slot, identity, version),
     setSlot: slot => view.setSlot(slot),
     // (slice 3-2: the Model slider shown, for the typed target, as tone_view.js captureTarget)
     nativeModel: () => view.nativeModel(),
@@ -218,15 +221,54 @@ function toneLibraryTarget(state) {
       'Ready to audition on this NAM block.'};
 }
 
+// Versions on a block (slice 4-6; tone_view.js VERSION_BLOCKS, nam_library.VERSIONS): the block each version plays in.
+const TONE_VERSION_BLOCKS = {pedal: 'HD2_AmpNAMPedal', light16: 'HD2_AmpNAMLite16', light14: 'HD2_AmpNAMLite14'};
+
+// What a Load / Use asks for, checked as tone_view.js installPermanent checks it: {version (absent: the original),
+// model (the NAM block it plays in; null: no block named, so none is switched)}. Throws Windows' refusal.
+function toneVersionOf(request) {
+  const version = request.version === 'original' ? undefined : request.version;
+  if (version !== undefined && !Object.prototype.hasOwnProperty.call(TONE_VERSION_BLOCKS, version)) {
+    throw new Error('Unknown capture version.');
+  }
+  const asked = version === undefined ? {} : {version};
+  if (request.model === undefined || request.model === null) return {...asked, model: null};
+  if (!Object.prototype.hasOwnProperty.call(TONE_NAM_BLOCKS, request.model)) throw new Error('Unknown NAM block for this version.');
+  if ((version === undefined ? 'HD2_AmpNAMLite' : TONE_VERSION_BLOCKS[version]) !== request.model) {
+    throw new Error('This version does not play in that block.');
+  }
+  return {...asked, model: request.model};
+}
+
+// The knobs a version keeps (tone_view.js VERSION_KNOBS, keepKnobs): what to write back after the model changed, each
+// value the old block had that the new block has too, of the same kind, where the new block's default differs.
+const TONE_VERSION_KNOBS = ['Drive', 'Bass', 'Mid', 'Treble', 'Presence', 'ChVol', 'Polarity', '@enabled', '@bypassvolume'];
+function toneVersionKnobs(before, after) {
+  const writes = {};
+  for (const key of TONE_VERSION_KNOBS) {
+    const was = before?.[key], now = after?.[key];
+    const fits = typeof was === 'number' ? Number.isFinite(was) && typeof now === 'number' : typeof was === 'boolean' && typeof now === 'boolean';
+    if (fits && was !== now) writes[key] = was;
+  }
+  return writes;
+}
+// (the switch makes at most two Undo steps on the Mac: the model with its slot, then the knobs)
+const TONE_VERSION_UNDO = 2;
+
 // A library command checked against the bound block before anything runs: '' = go on.
 function toneLibraryRequest(request, state) {
   if (!['audition', 'load', 'use'].includes(request.action)) return '';
   if (!state.bound) return 'Select a NAM block in HX Edit, then try again.';
   if (request.targetVersion !== state.version) return 'The selected NAM block changed. Select the capture again for the current block.';
-  if (request.pedal === true || request.version !== undefined || request.model !== undefined) {
-    return 'Versions do not play from this Mac yet: use the original capture.';
+  // (slice 4-6: Load / Use of a version, or naming the block it plays in, as tone_view.js installPermanent; previews
+  // of versions are not on the Mac)
+  if (request.action === 'audition') {
+    if (request.pedal === true || request.version !== undefined || request.model !== undefined) {
+      return 'Versions do not play from this Mac yet: use the original capture.';
+    }
+    return typeof request.file === 'string' && request.file ? '' : 'No capture file to preview.';
   }
-  if (request.action === 'audition') return typeof request.file === 'string' && request.file ? '' : 'No capture file to preview.';
+  try { toneVersionOf(request); } catch (error) { return String(error.message); }
   return typeof request.identity === 'string' && /^[a-f0-9]{64}$/.test(request.identity) ? '' : 'Invalid library capture identity.';
 }
 
@@ -1738,16 +1780,17 @@ function installToneMac(nam, options = {}, binding = null) {
     // refusal comes before the block changes.
     if (state.trial) throw new Error('End the current preview before loading a library capture.');
     const identity = request.identity;
-    let slot = await main(() => { requireTarget(state); return nam.verifiedCaptureSlot(identity, true); });
-    if (!slot && (await main(() => nam.shownCaptureSlots(identity))).length) {
+    const {version, model} = toneVersionOf(request);      // (slice 4-6: before anything is asked or written)
+    let slot = await main(() => { requireTarget(state); return nam.verifiedCaptureSlot(identity, true, version); });
+    if (!slot && (await main(() => nam.shownCaptureSlots(identity, version))).length) {
       // (asked once, above: each request restarts the slot check's settling. The check reads back only while no
       // command holds it: let it go for this wait, and hold it again, any read finished, before anything is written)
       await letGo(state);
-      slot = await until(() => { requireTarget(state); return nam.verifiedCaptureSlot(identity, false); }, 10000);
+      slot = await until(() => { requireTarget(state); return nam.verifiedCaptureSlot(identity, false, version); }, 10000);
       await hold(state, 'The Floor’s slots are still being read. Try again in a moment; nothing was changed.');
     }
     if (slot) {
-      await place(state, slot);
+      if (!await placeVersion(state, request, slot, model, null)) await place(state, slot);
       return {usedSlot: slot};
     }
     if (request.action === 'use') {
@@ -1760,9 +1803,90 @@ function installToneMac(nam, options = {}, binding = null) {
     const saved = await upload(state, request.file, free, false);
     await main(() => {
       if (!nam.registerProfile(saved)) throw new Error(`The capture is in User IR ${free}; HX Edit did not confirm it.`);
+      if (request.versionPick) nam.noteVersionFill(saved.slot, identity, version);
     });
-    await apply(state, saved, false);
+    request.uploaded = free;
+    if (!await placeVersion(state, request, saved.slot, model, saved)) await apply(state, saved, false);
     return {loadedSlot: free};
+  }
+
+  async function placeVersion(state, request, slot, model, transfer) {
+    // Slice 4-6 (tone_view.js placePermanent / switchModel / keepKnobs / rollBack): when the version plays in another NAM
+    // block than the bound one, the block changes model and slot through the typed binding as ONE Undo step
+    // (setModelCapture), then the player's knobs go back (a second step). Confirmed by the block's own values, not the
+    // shown Model control. False when no switch is needed (the caller sets the slot as before).
+    const switching = await main(() => {
+      requireTarget(state);
+      if (!model) return null;
+      const editor = state.editor, dsp = dspOf(state.controller), block = state.block;
+      const read = binding ? binding.peekModel(editor, dsp, block) : null;
+      const current = read ? read.model : null;
+      if (current === model) return null;
+      if (!binding) throw new Error('Versions need HX Edit’s reviewed build on this Mac. Nothing was changed.');
+      if (current === null) throw new Error('Could not read the model of the selected block. Select the block again and retry.');
+      if (!(current in TONE_NAM_BLOCKS)) throw new Error('The selected block is not a NAM block.');
+      const knobs = Object.fromEntries(TONE_VERSION_KNOBS.map(key => [key, binding.peekValue(editor, dsp, block, key)]));
+      const back = {undo: undoIndex(editor), model: current};
+      send({type: 'toneTrace', reason: 'version-model', from: current, to: model, slot});
+      const switching = {editor, dsp, block, knobs, back};
+      try {
+        binding.setModelCapture(editor, dsp, block, model, slot);
+      } catch (error) {
+        // (refused: nothing written, or the model without its slot in one step, which rollBack undoes)
+        throw new Error(rollBack(state, switching, String(error.message), request.uploaded));
+      }
+      return switching;
+    });
+    if (!switching) return false;
+    const {editor, dsp, block} = switching;
+    try {
+      const done = await until(() => {
+        const read = binding.peekModel(editor, dsp, block);
+        return !!read && read.model === model && read.index === slot;
+      }, 3500);
+      if (!done) throw new Error(`HX Edit did not change the block to ${TONE_NAM_BLOCKS[model]}.`);
+    } catch (error) {
+      throw new Error(await main(() => rollBack(state, switching, String(error.message), request.uploaded)));
+    }
+    await main(() => {
+      // (never fails the version itself: what could not be written back is traced, as Windows' keepKnobs)
+      try {
+        const after = Object.fromEntries(TONE_VERSION_KNOBS.map(key => [key, binding.peekValue(editor, dsp, block, key)]));
+        const writes = toneVersionKnobs(switching.knobs, after), keys = Object.keys(writes);
+        if (keys.length) {
+          binding.setValues(editor, dsp, block, writes);
+          const missed = keys.filter(key => binding.peekValue(editor, dsp, block, key) !== writes[key]);
+          send({type: 'toneTrace', reason: 'version-knobs', kept: keys, missed});
+        }
+      } catch (error) {
+        send({type: 'toneTrace', reason: 'version-knobs', kept: [], error: String(error.message).slice(0, 200)});
+      }
+      state.index = undoIndex(editor);
+      state.blockModel = model;
+      state.blockSlot = slot;
+    });
+    return true;
+  }
+
+  function rollBack(state, switching, text, uploaded) {
+    // On HX Edit's thread: a step after the switch failed; the block goes back to where Undo stood before it (model,
+    // slot and knobs, as HX Edit's own Undo would). Windows' sentences (tone_view.js rollBack).
+    const {editor, back} = switching;
+    const where = TONE_NAM_BLOCKS[back.model] || 'its previous model';
+    const kept = uploaded ? ` The capture stays in User IR ${uploaded}.` : '';
+    try {
+      const since = undoIndex(editor) - back.undo;
+      if (since <= 0) return `${text} The block was not changed.${kept}`;
+      if (since > TONE_VERSION_UNDO) return `${text} Undo the model change (Edit > Undo) to put the block back on ${where}.${kept}`;
+      for (let step = 0; step < TONE_VERSION_UNDO && undoIndex(editor) > back.undo; step++) binding.undo(editor);
+      const steps = undoIndex(editor) - back.undo;
+      send({type: 'toneTrace', reason: 'version-model', stage: 'rolled-back', to: back.model, left: steps});
+      if (steps > 0) return `${text} Press Undo ${steps === 1 ? 'once' : `${steps} times`} to put the block back on ${where}.${kept}`;
+      state.index = undoIndex(editor);
+      return `${text} The block was put back on ${where} with its knobs.${kept}`;
+    } catch (_) {
+      return `${text} Undo the model change (Edit > Undo) to put the block back on ${where}.${kept}`;
+    }
   }
 
   async function hold(state, sentence) {

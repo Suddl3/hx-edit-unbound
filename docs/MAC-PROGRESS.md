@@ -36,14 +36,20 @@ and what waits for the owner. Re-read both after every context compaction.
 
 - 4-5b the Workbench's Levels page and the Unbound menu's Level presets (a windowless session from tone_macos.js).
 
+- 4-6 versions on a block (Mac-only): the block switched through the binding (one Undo step), knobs kept, roll back.
+  Also fixes plain Load / Use on this Floor, refused since 4-1 because TonePreview names the block.
+
 ## Next
-- 4-6 versions on a block (Mac-only).
 - 4-7 the Workbench's library page and tools (Mac-only).
 - 4-8 Floor look / Art packs / Send to Floor: needs an hx-unbound-floor checkout and the firmware's `.live.json`
   (neither on this Mac).
 - Phase 5 packaging.
 
 ## Waiting for the owner
+- **Skipped Floor check s46-1** (needs HX Edit driven on screen, and writes to the Floor's storage): from the library
+  pane, Use of an original already on the Floor on a NAM A2 Lite block (no switch; checks the 4-1 regression is
+  fixed); then, with the owner's agreement, a Pedal version Put on block of the NAM Pedal block (model switch, knobs
+  kept, one Undo puts it back). The library has no versions yet.
 - **Skipped Floor check s45b-1** (needs HX Edit driven on screen): Unbound > Level presets… opens the pane on the Level
   page; the Workbench's Levels view opens its page; close each. Nothing measured or saved.
 - **Skipped Floor checks for 4-5** (need the owner: playing guitar, and macOS's microphone prompt the first time the

@@ -152,8 +152,10 @@ result.end = toneLibraryRequest({action: 'end'}, {version: 3, bound: false});
         self.assertIn('changed', result['stale'])
         self.assertIn('Select a NAM block', result['unbound'])
         self.assertIn('identity', result['identity'])
-        for key in ('version', 'model', 'pedal'):
-            self.assertIn('this Mac', result[key], key)
+        # (slice 4-6: Load / Use of a version, or naming the block it plays in, are served; a version's preview is not)
+        self.assertEqual(result['version'], '')
+        self.assertEqual(result['model'], '')
+        self.assertIn('this Mac', result['pedal'])
         self.assertTrue(result['nofile'])
 
     def test_the_bridge_forwards_what_load_and_use_need(self):
@@ -161,11 +163,14 @@ result.end = toneLibraryRequest({action: 'end'}, {version: 3, bound: false});
 const nam = toneNamFromView(view);
 nam.verifiedCaptureSlot('%s', true); nam.shownCaptureSlots('%s'); nam.setSlot(4); nam.inventoryBusy();
 nam.setWorkflowBusy(true); nam.profileLabel(4);
+nam.verifiedCaptureSlot('%s', false, 'pedal'); nam.shownCaptureSlots('%s', 'light16'); nam.noteVersionFill(9, '%s', 'pedal');
 result.calls = calls;
-''' % (ID, ID))
-        self.assertEqual(result['calls'], [['verifiedCaptureSlot', ID, None, None, True], ['shownCaptureSlots', ID],
+''' % (ID, ID, ID, ID, ID))
+        # (slice 4-6: by version too; undefined, the original, reads as null here)
+        self.assertEqual(result['calls'], [['verifiedCaptureSlot', ID, None, None, True], ['shownCaptureSlots', ID, None],
                                            ['setSlot', 4], ['inventoryBusy'], ['setWorkflowBusy', True],
-                                           ['profileLabel', 4]])
+                                           ['profileLabel', 4], ['verifiedCaptureSlot', ID, None, 'pedal', False],
+                                           ['shownCaptureSlots', ID, 'light16'], ['noteVersionFill', 9, ID, 'pedal']])
 
 
 class TheWiring(unittest.TestCase):

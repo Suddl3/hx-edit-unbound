@@ -3569,6 +3569,38 @@ presets.
 - **Floor check skipped overnight** (needs HX Edit driven on screen): open Level presets from the menu, and the
   Workbench's Levels view; each shows the Level page with the current preset; close each. Nothing measured.
 
+**Slice 4-6, scope and record (2026-12-11, overnight; Mac-only).** Versions on a block.
+- *Code* (Windows, `tone_view.js` 4667–4925): Load / Use / Put on block of a library capture (`installPermanent`)
+  carries `version` (`pedal` / `light16` / `light14`, or none for the original) and, when the Floor has any version
+  block, `model`, the NAM block it plays in (`tone_preview.install_local`: `HD2_AmpNAMLite` for an original).
+  Checked first: an unknown version, or a model that is not the version's block, is refused. The slot is found by
+  version (`verifiedCaptureSlot(identity, , version)`, `shownCaptureSlots(identity, version)`), or the version is
+  uploaded to a free slot (`noteVersionFill` with `versionPick`). Then, if the bound block's model differs,
+  `switchModel` picks the model row in HX Edit's model list (one Undo step), writes the player's knobs back
+  (`VERSION_KNOBS`, a second step), and sets the slot (a third). A failure after the switch undoes up to three steps
+  (`rollBack`).
+- *Code* (Mac, finding): since 4-1 the Mac launcher gives TonePreview the Floor's version blocks (`floorFirmwareSeen`
+  says NAM Pedal), so every Load / Use, of an original too, carries `model`. `toneLibraryRequest` refuses any request
+  with `model` ("Versions do not play from this Mac yet"). So Load / Use from the library pane is refused on this
+  Floor since 4-1. 4-6 fixes that as well.
+- **Mac way**: the same checks (`toneVersionOf`, pure), the view asked by version (the bridge passes it), and
+  `noteVersionFill`. The model changes through the typed binding instead of the model list: `setModelCapture`
+  writes `@model` and `Index` as **one** Undo step (3-3a's), then the knobs as a second (`setValues`, the same
+  `VERSION_KNOBS` rule, `toneVersionKnobs`). It is confirmed by reading the block back (`peekModel`: model and Index),
+  not by the shown Model control. A failure after the switch undoes at most two steps (the binding's `undo`), with
+  Windows' sentences. Auditions of versions stay refused (Hear and preview of versions are not in 4-6).
+- *Hypothesis, not checked*: the block's model selector (the session's controller) stays the same view across a model
+  change written through the binding, as it does across Windows' model-list pick. If HX Edit rebuilds it, the session
+  sees the target change and rebinds; the write is already done and confirmed by the block's own values.
+- **Floor check skipped overnight**: it needs HX Edit driven on screen, and a version put on the Floor (a write to the
+  Floor's storage). This Mac's library has no versions yet (4-3's Light run went to scratch). Plain Load / Use of an
+  original on a NAM A2 Lite block (no switch) is the first check, then a Pedal version on the NAM Pedal block, when
+  the owner agrees.
+- Done (offline): `toneVersionOf`, `toneVersionKnobs`, `placeVersion`, `rollBack` in `tone_macos.js`; the bridge asks
+  by version and passes `noteVersionFill`. Pinned tests updated for the new rule (`test_mac_bound_target.py`,
+  `test_mac_floor_remove.py`, `test_mac_target_binding.py`, `test_mac_tone_typed_end.py`). New:
+  `tests/test_mac_versions.py`. Full suite 1846 passed.
+
 ### 5. Packaging (2–3 days)
 - `HX Edit Unbound.app` built from the owner's own HX Edit (never distributed), ad-hoc signed; `setup.sh` / `start.sh`
   with the same checks as `setup.ps1`; Gatekeeper and quarantine steps in the setup doc; README's firmware table gains

@@ -200,7 +200,7 @@ class TheWiring(unittest.TestCase):
 
     def test_install_lets_the_check_read_back_and_holds_it_again(self):
         body = self.body('async function install(', 'async function hold(')
-        wait = body.index("verifiedCaptureSlot(identity, false); }, 10000)")
+        wait = body.index("verifiedCaptureSlot(identity, false, version); }, 10000)")
         self.assertLess(body.index('await letGo(state)'), wait)
         self.assertLess(wait, body.index('await hold(state, '))
         self.assertLess(body.index('await hold(state, '), body.index('await place(state, slot)'))

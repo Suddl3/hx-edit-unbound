@@ -137,8 +137,9 @@ class TheWiring(unittest.TestCase):
         self.assertIn('record.originalSlot', by_name)
 
     def test_tone_writes_only_through_the_named_calls(self):
-        # (the binding's writes the tone script makes: restore and setIndex, nothing else)
-        for call in ('binding.setValue', 'binding.writeTree', 'binding.recallSnapshot'):
+        # (the binding's writes the tone script makes: restore and setIndex; since slice 4-6 a version's setModelCapture,
+        # setValues for its knobs and undo for its roll back; never these)
+        for call in ('binding.setValue(', 'binding.writeTree(', 'binding.recallSnapshot('):
             self.assertNotIn(call, TONE)
 
 
