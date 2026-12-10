@@ -232,7 +232,8 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
         imports = (ROOT / 'nam_import.js').read_text(encoding='utf-8')
         # nam_view.js names what it calls and hooks by role; native_win.js is this build's (docs/MAC-PLAN.md)
         view = (ROOT / 'native_win.js').read_text(encoding='utf-8') + '\n' + (ROOT / 'nam_view.js').read_text(encoding='utf-8')
-        tone = (ROOT / 'tone_view.js').read_text(encoding='utf-8')
+        # Level's logic (level_view.js, shared with macOS) before tone_view.js, which hands it Windows' natives
+        tone = '\n'.join((ROOT / name).read_text(encoding='utf-8') for name in ('level_view.js', 'tone_view.js'))
         options = dict(FLOOR_REFERENCE_OPTIONS) if floor_reference else {}
         before, initialize, after = '', '', ''
         if navigation:
