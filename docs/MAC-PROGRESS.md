@@ -31,8 +31,11 @@ and what waits for the owner. Re-read both after every context compaction.
 - 4-4 Level presets, the editor side (way (a)): shared `10f90a7` (cherry-picked `8f79b26` onto mac-groundwork),
   Mac commit after it. Floor check skipped (see below).
 
+- 4-5a Level measuring backend (Mac-only): Core Audio measurer, Meter, CoreMIDI load_preset, Level on in the library
+  pane, the app's microphone usage string. Offline tests only.
+
 ## Next
-- 4-5 Level measuring and applying (Mac-only).
+- 4-5b the Workbench's Levels page and the Unbound menu's Level item (a windowless session from tone_macos.js).
 - 4-6 versions on a block (Mac-only).
 - 4-7 the Workbench's library page and tools (Mac-only).
 - 4-8 Floor look / Art packs / Send to Floor: needs an hx-unbound-floor checkout and the firmware's `.live.json`
@@ -40,6 +43,12 @@ and what waits for the owner. Re-read both after every context compaction.
 - Phase 5 packaging.
 
 ## Waiting for the owner
+- **Skipped Floor checks for 4-5** (need the owner: playing guitar, and macOS's microphone prompt the first time the
+  measurer records): Record my guitar; a scan of one preset's snapshots (input on USB 7/8, output USB-only, nothing
+  out of the amp); Apply and Undo (Apply saves other presets: only if the owner agrees). Also check the microphone
+  prompt names "HX Edit Unbound" when started from the app (and the terminal when launched traced).
+- **Rebuild** the app after training ends (`python3 src/build-macos.py "/Applications/Line6/HX Edit.app"`): 4-5a's
+  Info.plist key is not in the built app yet (the training run uses the built bundle's runtime).
 - **Skipped Floor check s44-1** (4-4; skipped because it needs HX Edit driven on screen, which needs computer-use
   permission prompts the owner cannot answer overnight): launch traced, select a block, then from Level send
   `levelState` on one preset, `levelPrepare` and `levelRestore`; check the input routing goes to USB and comes back,

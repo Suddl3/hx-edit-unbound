@@ -3517,6 +3517,35 @@ side.
   and in the Edit menu). On the Mac the requests come only from Level (`TonePreview(level=...)`, 4-5), so the check
   runs with 4-5's.
 
+**Slice 4-5, scope (2026-12-11, overnight; Mac-only).** Level presets: measuring and applying.
+- *How Windows does it* (*code*): `TonePreview(level=True, level_di=..., level_files=...)` (the `.pyw` turns it on
+  with navigation). The library page's Level button, or HX Unbound > Level presets, opens the Level page in the
+  pane (`level_open`), which makes a `nam_level_flow.LevelFlow(level_command, ..., di=level_di, **level_files)`.
+  `level_command` sends the `level*` requests to the script (4-4). LevelFlow measures with `nam_level.Meter` (a
+  child `nam_level_measure.py --serve`, in the first Python with numpy, sounddevice and soundfile:
+  `nam_light.python_candidates`, which off Windows includes the training venv's `bin/python`). It loads presets with
+  `nam_level.load_preset` (winmm). `nam_level_measure.find_device` looks for WDM-KS devices named "Digital Audio
+  Interface (Line 6 Helix)" (in) and "Line 6 Helix" (out), 8 channels. The Workbench's own Levels page is a
+  windowless session (`TonePreview.WorkbenchSession`, the `levels` requests), opened through the script.
+- *Observation* (sounddevice 0.5.6 in the training venv, enumeration only, nothing opened): on this Mac the Floor is
+  one Core Audio device, `'HELIX Audio'`, 8 in / 8 out, 48 kHz. numpy, sounddevice and soundfile import there.
+- **4-5a (tonight)**: a Mac-only `src/nam_level_measure_macos.py`, which sets the shared measurer's `find_device` to
+  Core Audio's "HELIX Audio" (8 channels each way) and runs its `main`. It is shipped beside `nam_level_measure.py`.
+  The Mac launcher's `level_options` gives `level=True` with the library (unless `HX_EDIT_NO_LEVEL=1`) and
+  `level_files = {meter_factory: Meter(di, measurer=<the Mac wrapper>), load_preset: midi_macos.load_preset}`;
+  `level_di` is 4-3's reamp file. So Level opens from the library pane's Level button, as on Windows. Nothing
+  shared changes: `level_files` already reaches LevelFlow's keywords.
+- *Hypothesis* (not checked: it needs a recording, so a permission prompt): macOS asks for the microphone the first
+  time the measurer records from HELIX Audio, and it charges that to the app that started it. An app without
+  `NSMicrophoneUsageDescription` in its Info.plist is refused (or stopped) rather than asked. So the build adds that
+  key to `HX Edit NAM.app`'s Info.plist. Started from a terminal (the traced launch), the terminal is asked instead.
+- **4-5b (after 4-5a)**: the Workbench's Levels page and the Unbound menu's Level item. The Workbench needs a
+  windowless session from `tone_macos.js` (Windows `openBrowser({headless, workbench})`) and the `levels` requests
+  in `workbench_macos.py`; `options()['level']` turns its Levels button on.
+- **Floor checks skipped overnight** (both need the owner): Record my guitar (the owner playing, and the microphone
+  prompt), a scan of one preset's snapshots (a recording, so the same prompt), Apply and Undo (Apply saves other
+  presets on the Floor). Offline tests only tonight.
+
 ### 5. Packaging (2–3 days)
 - `HX Edit Unbound.app` built from the owner's own HX Edit (never distributed), ad-hoc signed; `setup.sh` / `start.sh`
   with the same checks as `setup.ps1`; Gatekeeper and quarantine steps in the setup doc; README's firmware table gains

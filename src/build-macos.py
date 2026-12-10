@@ -32,8 +32,17 @@ FIRMWARE_FILES = (
 # The launcher's entry points; every local module they import (at any depth) is bundled with them, so a module the
 # shared code starts importing never leaves the app failing with "No module named ...".
 ENTRY_MODULES = ('start-hx-edit-nam-macos.py', 'prepare_editor_macos.py', 'tone_browser_macos.py',
-                 'nam_inventory_macos.py', 'workbench_macos.py')
+                 'nam_inventory_macos.py', 'workbench_macos.py',
+                 # (slice 4-5a: Level's measurer, a child process nam_level.Meter starts; it imports the shared one)
+                 'nam_level_measure_macos.py')
 # (the launcher's VIEW_SCRIPTS, and what they read beside them)
+# The app's Info.plist, beside its executable, icon and version. NSMicrophoneUsageDescription (slice 4-5a): Level
+# presets records the Floor's USB input (nam_level_measure_macos.py, a child of the app); without it macOS refuses the
+# recording instead of asking.
+INFO = {'CFBundleName': 'HX Edit Unbound', 'CFBundlePackageType': 'APPL', 'CFBundleVersion': '1',
+        'LSMinimumSystemVersion': '11.0', 'LSUIElement': True,
+        'NSMicrophoneUsageDescription': 'Level presets records the Floor’s sound over USB to measure how loud each '
+                                        'preset is.'}
 DATA_FILES = ('real_names.csv', 'native_mac.js', 'target_binding.js', 'target_binding_macos.js', 'nam_view.js',
               'nam_import.js', 'tone_card.html', 'level_view.js', 'tone_macos.js',
               'library_slot_state.js', 'automatic_slot_discovery.js', 'native_export_observer.js',
@@ -182,10 +191,8 @@ def package(source, checkout, release_version):
             '-framework', 'Cocoa', ROOT / 'macos-launcher.m', '-o', executable)
         (app / 'Contents' / 'Info.plist').write_bytes(plistlib.dumps({
             'CFBundleExecutable': executable.name, 'CFBundleIdentifier': 'com.andreidevs.hxeditnam',
-            **plist, 'CFBundleName': 'HX Edit Unbound', 'CFBundlePackageType': 'APPL',
+            **plist, **INFO,
             'CFBundleShortVersionString': release_version[1:] if release_version else '3.82',
-            'CFBundleVersion': '1', 'LSMinimumSystemVersion': '11.0',
-            'LSUIElement': True,
         }))
         run('/usr/bin/codesign', '--force', '--sign', '-', app)
         run('/usr/bin/codesign', '--verify', '--deep', '--strict', app)

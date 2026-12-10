@@ -267,6 +267,19 @@ def training_options(library, converter):
     return {'optimize': optimize, 'level_di': reamp if optimize and reamp.is_file() else None}
 
 
+def level_options(library, resources):
+    """TonePreview's Level presets (slice 4-5a), as the .pyw turns them on: with the Floor host's library unless
+    HX_EDIT_NO_LEVEL=1. LevelFlow measures with the Mac's measurer (nam_level_measure_macos.py in resources: the Floor
+    as Core Audio's HELIX Audio) and loads presets over CoreMIDI (midi_macos, slice 4-2)."""
+    if not library or os.environ.get('HX_EDIT_NO_LEVEL') == '1':
+        return {'level': False}
+    import midi_macos
+    import nam_level
+    measurer = Path(resources) / 'nam_level_measure_macos.py'
+    return {'level': True, 'level_files': {'meter_factory': lambda di: nam_level.Meter(di, measurer=measurer),
+                                           'load_preset': midi_macos.load_preset}}
+
+
 def run_editor(editor, workspace, profiles, scan_failed, *, firmware=None):
     """firmware: the Floor's profile for this launch (floor_firmware_macos.detect, slice 4-1), or None (an HX Stomp /
     HX Effects launch, or a test): TonePreview then keeps its defaults."""
@@ -371,7 +384,8 @@ def run_editor(editor, workspace, profiles, scan_failed, *, firmware=None):
                               library=floor.library if floor is not None else None,
                               payload_callback=floor.payloads_changed if floor is not None else None,
                               slot_usage=floor.slot_usage if floor is not None else None, **blocks,
-                              **training_options(floor is not None, CONVERTER))
+                              **training_options(floor is not None, CONVERTER),
+                              **level_options(floor is not None, ROOT))
         if layouts is not None:
             # (slice 3-6: TONE3000 over the Workbench's lower panel, its tray and the Plays on row)
             layouts.attach_preview(preview)
