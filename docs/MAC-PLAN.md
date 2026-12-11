@@ -5023,6 +5023,24 @@ again they come back; (4) Large off: the small pictures as s80, every size put b
 chain exactly; Nothing to Undo; settings put back (the three ticks as found). Not covered: the hover buttons over a
 large picture (4-15c), Retina sharpness (looked at, not changed).
 
+**Floor run s81 (2026-12-12 00:23 – 00:26; slice 4-15b; nothing edited, nothing saved).** The owner's Floor runs the
+third-party NAM Lite build from 3.80.0 (NAM A2 Lite 32.5% + NAM Pedal 7.5%), not stock 3.80. Helix connected (3),
+traced launch, inventory verified (11 slots); `chain-art installed on:false chainLarge:true chainNames:true
+chainGlow:false`. Classic; pictures on; Large off; Large on; pictures off; Workbench; HX Edit's own Quit.
+
+| Step | Seen |
+|---|---|
+| (1) pictures on (large, named) | **no pictures**: every block kept HX Edit's own (bypassed labels dimmed). Trace: each model block `picture: null, shown: false`. Cause: the launch made its own copy (`/var/folders/…/hx-edit-nam-…/HX Edit.app`: the bundled copy did not match the Floor's NAM blocks), and `patch_chain_art` there copies from the app, whose build had only `helix_model_icons/chain`, `chain_off`: the copy held 1070 `CHAIN_`, 216 `CHAINL_` and 108 `CHAINP_` (the capture sets only), so every model block's `CHAINP_` / `CHAINL_` name was not in the copy |
+| (4) Large off | **pass**: the small pictures at once (as s80), bypassed dimmed: the option route (`chainOption`, `queueSidebarAction`, drawn again) works |
+| Large on again; pictures off | HX Edit's own chain back exactly |
+| Left as found | Edit: Nothing to Undo; settings `chainModelArt` false, `chainLarge` true (was unset: the same choice), names and glow untouched; workbench true |
+
+Not reached: (1)'s large pictures, (2) glow, (3) names: each needs the large pictures. Fix (Mac-only, after s81):
+`DATA_FOLDERS` gain `helix_model_icons/chain_large`, `chain_large_off`, `chain_large_plain` (12 MB); a copy made from
+the built app gets all 2675 (checked offline with the app's own Python); `chainSizedMac` falls back to the small
+picture where the copy lacks the large one (the block then keeps its size). Suite 2069 passed, build signed. To check
+on the Floor again (asked first): (1)–(3).
+
 **Phase 5 docs, scope (2026-12-11, the owner chose it; upstream documents, Mac branch only, not in the Windows
 manifest).** *Code read*: `setup.sh` (Apple Silicon, Command Line Tools, HX Edit 3.82 by `EDITOR_HASH`, Python 3.10+,
 Git, uv; builds `src/build/HX Edit NAM.app`; the key mode 600), `start.sh` (refuses while HX Edit is open),
