@@ -4288,6 +4288,22 @@ says focus_view.cs's "That file could not be read: ..."; `clear` through `checke
 yet" loses the library's four. Tests: `tests/test_mac_library_files.py` (20); the pane host still compiles with
 `-Werror`. Full suite: 1972 passed. Floor checks: waiting (each asked first).
 
+**Floor run s66 (2026-12-11 20:29–20:41; slice 4-9's checks 1–3, the owner agreed; nothing on the Floor).** The
+owner's Floor runs the third-party NAM Lite build from 3.80.0 (NAM A2 Lite 32.5% + NAM Pedal 7.5%), not stock 3.80.
+`ioreg` saw the Floor (3); launched traced from 9885b16's build. The library held 3 captures; the TS9 (icon automatic)
+was used throughout.
+
+| Check | What was done | Result |
+|---|---|---|
+| Export | TS9 › Export… › a scratch folder › Export | **Pass**: the panel opened as a sheet on HX Edit's window, "Export the capture to this folder", New Folder, Export; "Exported to …/Ibanez-TS9-D3-T5-L5 733130.nam" (295 KB, the capture's JSON) |
+| Import .nam files | Import .nam files › NAM files… › that file › Import | **Pass**: "Import NAM files", only `.nam` files selectable (the folder's .json and .log greyed out); "1 was already in the library." (no new entry) |
+| Import a folder | Import .nam files › A folder… › the scratch folder › Import | **Pass**: "Import every .nam file in this folder and its subfolders"; "1 was already in the library." |
+| A capture's picture | Change picture… › Upload a picture… › a 900×600 JPEG › Choose | **Pass**: "Choose a picture"; the TS9 shows it at once; the library keeps `pictures/u_….png`, PNG 256×171 (the 256 px side, as focus_view.cs makes it); the temp PNG removed |
+| Back as found | Change picture… › Automatic; Your pictures › × › Delete | The TS9's icon automatic again; the uploaded picture deleted ("Captures that use it go back to their automatic picture"); `catalog.json` the same as before the run (3 entries, no field changed) |
+| Close | Edit menu, Quit HX Edit | Nothing to Undo; closing read ok 20:41:09; settings unchanged; no error in the launcher log |
+
+Still to check: Clear of a slot the owner names (it takes that capture off the Floor).
+
 **Phase 5 docs, scope (2026-12-11, the owner chose it; upstream documents, Mac branch only, not in the Windows
 manifest).** *Code read*: `setup.sh` (Apple Silicon, Command Line Tools, HX Edit 3.82 by `EDITOR_HASH`, Python 3.10+,
 Git, uv; builds `src/build/HX Edit NAM.app`; the key mode 600), `start.sh` (refuses while HX Edit is open),
