@@ -4632,6 +4632,19 @@ asked twice and with a view that lacks it; its place in the composed script; no 
 `test_workbench_macos`'s "not on the Mac yet" test uses the launcher menu's `library` in place of `checkSlots`. Shared
 files: none. Build signed; full suite 2017 passed. Floor check: waiting (asked first; reads only).
 
+**Floor run s74 (2026-12-11 21:52–21:53; slice 4-12's check, Check Floor slots, the owner agreed; reads only, nothing
+written to the Floor, nothing saved).** The owner's Floor runs the third-party NAM Lite build from 3.80.0 (NAM A2 Lite
+32.5% + NAM Pedal 7.5%), not stock 3.80. `ioreg` saw the Floor (3); launched traced from fe85a14's build.
+
+| Check | What was done | Result |
+|---|---|---|
+| Before | launch; 001 Manual Preset (Worship - Guitar); the Workbench's NAM library | The start-up check complete (`floorInventory` verified 11, `automaticSlotStatus` complete, checked 13, 21:52:56); "13 of 128 slots used" (11 captures, 2 IRs); Edit: Nothing to Undo |
+| Check | Workbench › Unbound menu › Check Floor slots (21:53:10), the library shown | **Pass** (hypothesis 1): `workbench` `check-slots`, `toneTrace` `slot-check` `check-all` in the same second (no "not on the Mac yet"); the slot check read every used slot back one by one (`automaticSlotStatus` `verifying`, about a slot a second), then `floorInventory` verified 11 and `complete`, checked 13, at 21:53:26 (16 s) |
+| After | the library, Edit | **Pass** (hypothesis 2): "13 of 128 slots used", the same; Edit: Nothing to Undo / Nothing to Redo. Edit's other items now named IRs ("Copy IR", "Clear IRs", "Rename IR"): the read-back works through HX Edit's IR list, which keeps its focus afterwards; nothing pressed there |
+| Left as found | Back to the chain; HX Edit's own Quit | Closing read ok 21:53:43; settings `workbench` true |
+
+Slice 4-12's Floor check is done.
+
 **Phase 5 docs, scope (2026-12-11, the owner chose it; upstream documents, Mac branch only, not in the Windows
 manifest).** *Code read*: `setup.sh` (Apple Silicon, Command Line Tools, HX Edit 3.82 by `EDITOR_HASH`, Python 3.10+,
 Git, uv; builds `src/build/HX Edit NAM.app`; the key mode 600), `start.sh` (refuses while HX Edit is open),
