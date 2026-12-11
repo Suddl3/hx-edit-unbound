@@ -3760,6 +3760,42 @@ with the pointer's place), since screenshots do not show it; the pointer moved b
 - *Not done*: a sidebar drag in Classic (it would change the kept sidebar width); the hover shows the edge is still
   found there, and the press path is the one s49 checked.
 
+**Floor run s52 (2026-12-11 12:12–12:21; Level: s44-1, a scan, Apply and Undo on 01B; the owner agreed to each).**
+The owner's Floor runs the third-party NAM Lite build from 3.80.0 (NAM A2 Lite 32.5% + NAM Pedal 7.5%), not stock
+3.80. `ioreg` saw the Floor (3). Launched the way a player does, through LaunchServices (`open -n --env
+HX_UNBOUND_MAC_TRACE=1 "src/build/HX Edit NAM.app" --args --lt-nam`), so the app, not a terminal, is the one macOS
+asks for the microphone; the trace went to `~/Library/Logs/HX Edit Unbound/launcher.log` (copied to
+`src/build/mac-trace/run-s52.log.launcher`). No "No device connected"; inventory `verified` 11. 01B (Worship - Guitar,
+"Manual Preset"), its NAM A2 Lite block on IR slot 3. Nothing saved; nothing written to the Floor's storage.
+
+| Step | What was done | Result |
+|---|---|---|
+| Levels view | Workbench rail Levels, Full view | Shown; "What plays through them" offers "No guitar recorded yet" (disabled) and NAM input file (found) |
+| Record my guitar | — | **Not run** (finding 1): the button is hidden |
+| A hardware change, 12:13:04 | (the owner, at the pedal) | The NAM block went to IR slot 1, the preset marked changed ("Undo All Hardware Changes"). With the owner's agreement: Edit > Undo All Hardware Changes; slot 3 again (`navigation-target` slot 3), Nothing to Undo, no changed mark |
+| Scan | This preset, snapshots 1 to 4, NAM input file | **Pass**: measured −24.0 / −17.5 / −17.4 / −17.5 LUFS; target −17.5; "Apply 1 change" (+6.5 dB on snapshot 1). After it the input (Multi) and output (Path 2A) as before, snapshot 1 current (s44-1's prepare / restore) |
+| Microphone prompt | the first recording by the app | **Not seen**: the measurer recorded without an error; whether macOS asked, and whom it named, the owner was asked (no answer yet) |
+| Apply | Apply 1 change | **Pass**: "Applied to this preset. Not saved: save it in HX Edit to keep it, or Undo."; snapshot 1 −17.5; Edit menu Undo Set Parameter |
+| Level's Undo | Undo last Apply (001) | **Pass**: "Undone: 1 preset(s) are back as they were."; snapshot 1 −24.0 again |
+| HX Edit's history | Edit > Undo, one step at a time (12 steps) | Nothing to Undo; but snapshot 1 then showed Minotaur, Teemah! and Vintage Digital **on** (off before the scan), no changed mark (finding 3) |
+| Reload 01B | the presets panel's 001 (the current preset); a Program Change 1 (`midi_macos.load_preset`) | Neither reloaded (Redo still there, nothing in the trace). The owner reloaded 01B on the pedal: snapshot 1 as before (those three off) |
+| Left as found | quit | settings.json `workbench` true; HX Edit closed, no save prompt |
+
+- **Finding 1** (*code*, shared): with NAM's input file found and no guitar recorded, `levelSignal()` (`workbench.html`
+  4203–4208; `library_card.html` 1007) picks `'nam'`, and "Record my guitar…" is hidden whenever the signal is `'nam'`
+  (`workbench.html` 4353, `library_card.html` 1031). "No guitar recorded yet" is a disabled option, so the first
+  recording cannot be started from either page. Shared files: the owner decides.
+- **Finding 2** (*observation*): the scan left 11 undo steps (`undo-at` 1 → 11; the menu said "Undo All Hardware
+  Changes" or "Undo Set Parameter"), Apply one more, Level's Undo one more (it writes the old values back rather than
+  stepping back). Whether Windows leaves the same: not checked.
+- **Finding 3** (*observation*): stepping HX Edit's own Undo back through the scan's steps reached "Nothing to Undo"
+  with snapshot 1's three blocks on. *Hypothesis*: the scan's snapshot recalls are in that history, and undoing them
+  one by one writes snapshot values into the current one; Level's own restore (levelRestore, `_home`) had already put
+  01B back, and the extra undos were not needed. Not checked further. The Edit menu after Level's Undo is not the
+  measure of "put back" for a scan.
+- *Observation*: clicking the current preset in the Workbench's presets panel does not reload it, and a Program Change
+  to the current preset changed nothing in HX Edit.
+
 ### 5. Packaging (2–3 days)
 - `HX Edit Unbound.app` built from the owner's own HX Edit (never distributed), ad-hoc signed; `setup.sh` / `start.sh`
   with the same checks as `setup.ps1`; Gatekeeper and quarantine steps in the setup doc; README's firmware table gains
