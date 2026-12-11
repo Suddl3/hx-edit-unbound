@@ -3835,6 +3835,19 @@ applied or saved.
   same, −28.1. Snapshot 1 bypasses the drives and the delay, so a match is not what one expects. *Hypothesis*: the take
   is quiet in the two seconds Level keeps (playing softly, or the loudest two seconds not chosen), so every snapshot
   reads near the floor of the chain. Not checked: the take could be played back or its two seconds read offline.
+- **The take, analysed offline (after s53; a scratch script over the saved file and `nam_level_measure.loudness`).**
+  *Code*: `guitar_level` records 10 s, keeps the whole take's peak (−17.2 dBFS, the number Level shows), and writes only
+  two seconds of it, `typical_take`: among the 2 s windows with playing all through, the one at the median level (not
+  the loudest strum). A scan plays those two seconds as recorded (`peak` None). *Observation*, the kept file: 2.00 s,
+  peak −29.1 dBFS, RMS −39.8 dBFS, −40.2 LUFS, crest 10.7 dB; every 100 ms between −38 and −43 dBFS (steady playing,
+  no gap); 92% of its energy at 150 Hz–1 kHz, none under 150 Hz, no mains hum. What s52 played, NAM's file from 64 s
+  at the default −14 dBFS peak (no guitar then): peak −14.0, −30.2 LUFS. So the scan with the take fed the Floor about
+  10 dB (LUFS) or 15 dB (peak) less than s52's. It is guitar playing, only soft in the part kept.
+- *Hypothesis, not checked*: with that much less in, what comes out of 01B reads the same in every snapshot (−28.1)
+  because something in the chain levels it, e.g. a gate on the input block or the amp's compression, rather than the
+  snapshots' own differences. s52's hotter signal showed 6.5 dB between snapshot 1 and the others. The measurer keeps
+  no recording of the Floor's output, so this cannot be told offline; a scan at a hotter take (playing harder, or
+  "Record again…") would show whether snapshot 1 separates again.
 - *Open*: what started the scan during the first take. The page's Scan button sits far from the dialog's Record, and
   no click of mine was sent between the dialog's opening and 12:38:51.
 
