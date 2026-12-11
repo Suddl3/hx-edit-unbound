@@ -68,7 +68,7 @@ The app is built on your Mac and signed for it alone, so macOS normally opens it
 
 - **You downloaded the repository as a ZIP** instead of `git clone`: macOS marks every file in it as downloaded. Clear the mark once, in the editor folder, then run setup again: `xattr -dr com.apple.quarantine .`
 - **The app cannot be opened** (macOS may name it "HX Edit NAM", its file, or "HX Edit Unbound"; or says "Apple could not verify it"): open System Settings → Privacy & Security, scroll to Security and click **Open Anyway** for it, then start it again.
-- **Microphone**: Level presets records the Floor's sound over USB to measure it, so macOS may ask whether HX Edit Unbound may use the microphone. Allow it for Level presets; nothing else records. You can change it later in System Settings → Privacy & Security → Microphone.
+- **Microphone**: Level presets records the Floor's sound over USB to measure it, so the first time it records, macOS asks whether the app may use the microphone. Allow it for Level presets; nothing else records. You can change it later in System Settings → Privacy & Security → Microphone.
 
 Never turn Gatekeeper off for this: the steps above only concern this app.
 

@@ -3848,8 +3848,10 @@ applied or saved.
   snapshots' own differences. s52's hotter signal showed 6.5 dB between snapshot 1 and the others. The measurer keeps
   no recording of the Floor's output, so this cannot be told offline; a scan at a hotter take (playing harder, or
   "Record again…") would show whether snapshot 1 separates again.
-- *Open*: what started the scan during the first take. The page's Scan button sits far from the dialog's Record, and
-  no click of mine was sent between the dialog's opening and 12:38:51.
+- *Closed (the owner, later)*: the owner pressed Scan during the first take, having not read the dialog's
+  instructions through; nothing started on its own. The owner also confirmed that macOS asked for the microphone
+  during the recordings (which app the prompt named was not said). FLOOR-SETUP's microphone step now says macOS asks
+  the first time.
 
 **Floor run s54 (2026-12-11 12:44–12:50; Record again, the owner playing harder, then a scan; the owner agreed).** The
 owner's Floor runs the third-party NAM Lite build from 3.80.0 (NAM A2 Lite 32.5% + NAM Pedal 7.5%), not stock 3.80.

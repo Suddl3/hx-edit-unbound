@@ -73,8 +73,8 @@ and what waits for the owner. Re-read both after every context compaction.
   the same with it (the take's kept two seconds are soft: −40.2 LUFS, peak −29.1, about 10 dB under s52's signal; s54's harder take
   kept a single-note passage at the same level, and the snapshots again read alike; s55: a strummed take and NAM's
   file both read alike too, and the owner hears no difference between the snapshots on the pedal: the alike readings
-  are right, s52's snapshot-1 difference was the Floor's state then; closed), and a scan started on its own during the first take), the microphone prompt (not
-  seen; asked the owner), a scan with the owner's take. Findings 2–3: a scan leaves many HX Edit undo steps, and
+  are right, s52's snapshot-1 difference was the Floor's state then; closed), and the first take's scan was the owner's own press: closed), the microphone prompt (the owner: macOS asked;
+  closed), a scan with the owner's take (s53–s55: done). Findings 2–3: a scan leaves many HX Edit undo steps, and
   undoing them by hand after Level's own restore changed snapshot 1 (the owner reloaded 01B on the pedal).
 - **Skipped Floor checks for 4-5** (need the owner: playing guitar, and macOS's microphone prompt the first time the
   measurer records): Record my guitar; a scan of one preset's snapshots (input on USB 7/8, output USB-only, nothing
