@@ -3796,6 +3796,24 @@ asks for the microphone; the trace went to `~/Library/Logs/HX Edit Unbound/launc
 - *Observation*: clicking the current preset in the Workbench's presets panel does not reload it, and a Program Change
   to the current preset changed nothing in HX Edit.
 
+**Fix after s52, scope (2026-12-11; shared `workbench.html`, the owner agreed).** Record my guitar on the Workbench.
+- *Code*: the Classic pane (`library_card.html` 1015–1031) offers "Record a new guitar…" (`'new'`) in its test-signal
+  list, so a first recording can start there whatever the signal; its button is hidden on `'nam'` too. The Workbench
+  page (`workbench.html` 4346–4354) has no such entry and hides its button on `'nam'`, which `levelSignal()` picks
+  when NAM's input file is found and no guitar is recorded: no way to record. So finding 1 of s52 is the Workbench's
+  alone (the pane was not looked at on the Floor; its code has the entry).
+- **Way**: the Workbench's list gains the pane's last entry, "Record a new guitar…" (`'new'`); choosing it starts
+  `levelRecord('')` and keeps the signal as it was (the list shows the current one again). The button stays as it is.
+  Windows runs the same page: its behaviour changes the same way (a shared file: own commit, the untouched manifest,
+  cherry-picked onto `mac-groundwork`).
+- Test (`test_workbench.py`, node): the page's level panel drawn with NAM's file and no guitar lists the entry, and
+  choosing it asks `levels` {do: levelGuitar}.
+- **Record**: done as scoped. The test runs the page's own test-signal lines (cut from `workbench.html`) in node with
+  stand-ins: it lists the entry, choosing it records (`levelRecord('')`) and shows the signal again, choosing the file
+  saves it. Failed first (no entry), then passed. Shared commit `040685e` (manifest updated), cherry-picked onto
+  `mac-groundwork` without the manifest (`test_workbench.py` 98 passed there). Built; full suite 1874 passed. *Not
+  checked on the Floor*: recording a guitar from the Workbench (needs the owner playing).
+
 ### 5. Packaging (2–3 days)
 - `HX Edit Unbound.app` built from the owner's own HX Edit (never distributed), ad-hoc signed; `setup.sh` / `start.sh`
   with the same checks as `setup.ps1`; Gatekeeper and quarantine steps in the setup doc; README's firmware table gains
