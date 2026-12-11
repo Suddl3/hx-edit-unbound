@@ -3874,6 +3874,31 @@ inventory `verified` 11. 01B clean at the start (snapshot 1 as before, Nothing t
   loudness; or the recall has not taken effect when the take, which is short, is measured. A check would need a hot
   take (strums all through the ten seconds), or NAM's file again for comparison in the same run.
 
+**Floor run s55 (2026-12-11 12:50–12:58; a strummed take and NAM's file, each a scan of 01B snapshots 1–4, in one
+run; the owner agreed).** The owner's Floor runs the third-party NAM Lite build from 3.80.0 (NAM A2 Lite 32.5% + NAM
+Pedal 7.5%), not stock 3.80. `ioreg` saw the Floor (3); launched through LaunchServices (`run-s55.log.launcher`); no
+"No device connected"; inventory `verified` 11. 01B clean at the start (Nothing to Undo). Nothing applied or saved.
+Full-screen control for the signal list (a web `<select>`; the owner approved it).
+
+| Step | What was done | Result |
+|---|---|---|
+| Record again… | "Strat Neck", the owner strumming full chords for the ten seconds | **Pass**: peaks at −21.3 dBFS; kept two seconds −36.5 LUFS, peak −21.3, 18% at 80–150 Hz (strums, low strings), 4 dB hotter than s54's |
+| Scan, the take | This preset, 1 to 4 | snapshots 1–4 alike, **−26.1 LUFS**; nothing to Apply |
+| Scan, NAM's file | the signal list → NAM input file, Scan again | snapshots 1–4 alike, **−27.3 LUFS**; nothing to Apply |
+| After | back to the chain | snapshot 1 current, its blocks as before; the scans' steps left in HX Edit's history |
+| Left as found | quit | settings.json `workbench` true; HX Edit closed. *Not put back*: Levels' signal is left at "NAM input file" (the click back to Strat Neck missed; a preference only) |
+
+- *Observation*: the signal is not why the snapshots read alike: NAM's file, which separated snapshot 1 by 6.5 dB in
+  s52, reads alike too. It plays at the last guitar's peak (`nam_level_flow` 358: −21.3 here, s52 had no guitar so
+  −14.0), 7.3 dB less than s52; the output is 9.8 dB under s52's snapshots 2–4 (−17.5).
+- *Observation*: during s54's scan the header showed SNAPSHOT 3 when the status said "SNAPSHOT 3 (3 of 4)", so the
+  recall (`levelRecall`, `_land` waits for HX Edit's `levelState` snapshot) reaches HX Edit. Whether the Floor's
+  blocks follow was not seen.
+- *Hypothesis, not checked*: in s52 snapshot 1 differed because of the Floor's state then (the owner's hardware IR
+  slot change at 12:13 and its undo, then the hand undos and the reload): s52's −24.0 vs −17.5 may not be the
+  snapshots' own difference. Or the drives' bypass changes do not reach the Floor during a scan now. A check: switch
+  snapshots by hand while the scan's test signal plays (Hear), or read the blocks' bypass per snapshot on screen.
+
 ### 5. Packaging (2–3 days)
 - `HX Edit Unbound.app` built from the owner's own HX Edit (never distributed), ad-hoc signed; `setup.sh` / `start.sh`
   with the same checks as `setup.ps1`; Gatekeeper and quarantine steps in the setup doc; README's firmware table gains

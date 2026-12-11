@@ -71,7 +71,9 @@ and what waits for the owner. Re-read both after every context compaction.
   Undo pass. Still waiting: Record my guitar (finding 1, the Workbench's alone: fixed in shared `040685e`, a "Record a
   new guitar…" entry as the library pane has; checked on the Floor in s53: recorded "Strat Neck" and scanned with it; open: all four snapshots measured
   the same with it (the take's kept two seconds are soft: −40.2 LUFS, peak −29.1, about 10 dB under s52's signal; s54's harder take
-  kept a single-note passage at the same level, and the snapshots again read alike), and a scan started on its own during the first take), the microphone prompt (not
+  kept a single-note passage at the same level, and the snapshots again read alike; s55: a strummed take and NAM's
+  file both read alike too, so the signal is not the cause: open whether s52's snapshot-1 difference was the Floor's
+  state then, or the bypass changes do not reach the Floor during a scan), and a scan started on its own during the first take), the microphone prompt (not
   seen; asked the owner), a scan with the owner's take. Findings 2–3: a scan leaves many HX Edit undo steps, and
   undoing them by hand after Level's own restore changed snapshot 1 (the owner reloaded 01B on the pedal).
 - **Skipped Floor checks for 4-5** (need the owner: playing guitar, and macOS's microphone prompt the first time the
