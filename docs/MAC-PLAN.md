@@ -3952,6 +3952,7 @@ Floor or in 01B changed (Edit: Nothing to Undo before and after).
 | Fix | `build-macos.py` ENTRY_MODULES gains `nam_ab_render.py` | *Cause* (code): `nam_ab.RENDERER` is run by path (`Path(__file__).with_name`), never imported, so `local_imports` left it out (as it would have `nam_level_measure_macos.py`, which is listed for that reason). Test first, `test_mac_training` `test_every_script_a_bundled_module_starts_by_path_is_bundled` (failed on `['nam_ab_render.py']`); build exit 0, signed; offline: the app's renderer in the training Python rendered the pair from Strat Neck in 3 s, matched at −18 LUFS, the Pedal 0.8 dB quieter before matching; full suite 1876 passed (`37100df`) |
 | s58 Hear, original | Original's Hear | **Pass**: "Playing the original on this PC (Strat Neck) through MacBook Pro Speakers."; the button became Stop |
 | s58 Hear, Pedal | the Pedal row's Hear | **Pass**: "Playing the Pedal version on this PC (Strat Neck) through MacBook Pro Speakers." |
+| Heard | the owner | both clips heard on the speakers (the owner, after the run) |
 | Left | quit | settings.json `workbench` true; HX Edit closed |
 
 **Phase 5 docs, scope (2026-12-11, the owner chose it; upstream documents, Mac branch only, not in the Windows
