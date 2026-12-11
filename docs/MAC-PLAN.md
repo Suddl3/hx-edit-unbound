@@ -3814,6 +3814,30 @@ asks for the microphone; the trace went to `~/Library/Logs/HX Edit Unbound/launc
   `mac-groundwork` without the manifest (`test_workbench.py` 98 passed there). Built; full suite 1874 passed. *Not
   checked on the Floor*: recording a guitar from the Workbench (needs the owner playing).
 
+**Floor run s53 (2026-12-11 12:35–12:43; Record my guitar from the Workbench (040685e) and a scan with it; the owner
+agreed and played).** The owner's Floor runs the third-party NAM Lite build from 3.80.0 (NAM A2 Lite 32.5% + NAM Pedal
+7.5%), not stock 3.80. `ioreg` saw the Floor (3). Launched through LaunchServices as in s52 (trace in
+`launcher.log`, copied to `src/build/mac-trace/run-s53.log.launcher`); no "No device connected"; inventory `verified`
+11. 01B as before s52 (snapshot 1: Minotaur, Teemah!, Vintage Digital off), Nothing to Undo at the start. Nothing
+applied or saved.
+
+| Step | What was done | Result |
+|---|---|---|
+| The list's new entry | Levels full view, "What plays through them" | **Pass**: No guitar recorded yet (disabled), NAM input file, Record a new guitar…; choosing the last opened the recording dialog, the list still on NAM input file |
+| First take | Record (the dialog had waited about two minutes) | **Not kept**: a scan of 01B (snapshots 1–4, NAM input file) ran from 12:38:51 instead, then ended "Cancelled. 1 sound(s) measured; nothing was changed." The owner says the take did not go right; what started the scan is not known (no Level step is traced). No guitar was kept |
+| Second take | the entry again; Record at once (the owner named it "Strat Neck") | **Pass**: "Recorded "Strat Neck"… (it peaks at −17.2 dBFS). It stays on this PC."; the list shows it with Record again… and Delete; `level-guitars.json` holds it, one take file |
+| Scan with the take | This preset, 1 to 4, Strat Neck | **Pass** (path): "Measured 3 different sound(s) in 1 preset(s)…"; snapshots 1, 3 and 2 + 4 (alike) all −28.1 LUFS, on target; nothing to Apply |
+| After | back to the chain | snapshot 1 current, its blocks as before, input Multi, output Path 2A; the scans' steps left in HX Edit's history (Undo Set Parameter, the changed mark), not stepped back (s52 finding 3) |
+| Microphone prompt | both recordings | not seen from here; the owner was asked in s52 (no answer yet) |
+| Left as found | quit | settings.json `workbench` true; HX Edit closed, no save prompt |
+
+- *Observation*: with NAM's input file (s52) snapshot 1 measured 6.5 dB under 2–4; with this take all measured the
+  same, −28.1. Snapshot 1 bypasses the drives and the delay, so a match is not what one expects. *Hypothesis*: the take
+  is quiet in the two seconds Level keeps (playing softly, or the loudest two seconds not chosen), so every snapshot
+  reads near the floor of the chain. Not checked: the take could be played back or its two seconds read offline.
+- *Open*: what started the scan during the first take. The page's Scan button sits far from the dialog's Record, and
+  no click of mine was sent between the dialog's opening and 12:38:51.
+
 ### 5. Packaging (2–3 days)
 - `HX Edit Unbound.app` built from the owner's own HX Edit (never distributed), ad-hoc signed; `setup.sh` / `start.sh`
   with the same checks as `setup.ps1`; Gatekeeper and quarantine steps in the setup doc; README's firmware table gains
