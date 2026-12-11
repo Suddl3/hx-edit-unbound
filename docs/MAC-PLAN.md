@@ -4790,6 +4790,55 @@ read and closed; NAM library…, then Floor look… over it; Edit menu; settings
 `test_mac_unbound_menu` (the item), `test_mac_tone_free` (`look` is now freed; its unknown-page case uses another
 name). Shared files: none. Build signed; full suite 2052 passed. Floor check: waiting (asked first).
 
+### Slice 4-15, scope: the chain pictures (a big slice: new HX Edit offsets; the owner is asked before any code)
+
+What Windows has (`tone_view.js` "Signal-chain pictures", settings `chainModelArt`, `chainLarge`, `chainNames`,
+`chainGlow`; the HX Unbound menu's Options): each block in HX Edit's own signal chain shows its model's 3D render
+(`CHAIN_<model picture>.png`; a NAM block the picture chosen for its slot's capture, `CHAIN_NAMCAP_<icon>.png`; a
+bypassed block `CHAIN_OFF_…` with a dimmed label), optionally large (`CHAINL_`, 85 × 70, the widget grown to the
+block's height; with or without a glow, `CHAINP_`; names on or off), the selected large block outlined its own way,
+the hover buttons moved beside the picture. The pictures are shared and already made (`src/helix_model_icons/chain*`,
+427 each; `src/nam_capture_icons/chain`, 108; `make_chain_pictures.py`). On Windows `nam_catalog.patch_chain_art`
+copies them into the copy's `res/icons_models/`, and HX Edit's image cache finds them by name.
+
+**Windows' hooks and the Mac's candidates** (the Mac binary keeps C++ symbols; each candidate is a name to confirm by
+its instructions before it is used, as every Mac offset is):
+
+| Windows (`tone_view.js`) | What it is | Mac candidate (symbol) |
+|---|---|---|
+| `0x40ae70` (hooked) | a chain item's refresh: picture, label, colour | `HXSFVItem::update(bool)` |
+| `0x40b790` (hooked, called) | label colour and picture opacity (bypassed 0.66) | `HXSFVItem::updateTextColorAndImageOpacity(bool)` |
+| `0x40a780` (replaced) | a model block's tile and outline, drawn before the picture | `HXSFVItem::drawAmpFxBlock(XGDrawContext*) const` |
+| `0x40ac90` (hooked), `0x40c12c` / `0x40c1e5` | the rect the bypass / delete buttons are placed by | `HXSFVItem::getIconRect(bool) const`, `HXSignalFlowView::showButtonsForItem(HXSFVItem*)` |
+| `0x40adc0` | the replace highlight (puts the stock size back) | `HXSFVItem::setHighlighted(bool, bool)` |
+| icon vtable `+0x18` | the picture widget's setImage | `XGImageWidget::SetImage(XGImage*, bool)`, `SetOpacity(float, bool)` |
+| icon vtable `+0x38`, `0x3b8a60`, `0x3b5e00` | the widget's bounds, its layout | `XGWidget::SetRect(XGRect const&, bool)`, `GetRect`, `GetBoundsRect` |
+| `0x37d2f0`, `0x37d3e0` | the image cache, an image by file name | `XGImageDB::GetInstance()`, `XGImageDB::GetNamedImage(char const*)` |
+| item `+0x80` / `+0x88` / `+0x8c` / `+0x90`, SFObj `+0x1c` / `+0x24`, ModelObj `+0x18` / `+0x24` | the picture widget, the block's own and previewed object, the label colour, bypassed, the model record, its picture file, its id | to read from the Mac functions above (arm64 field offsets differ) |
+
+**The deciding unknown: can HX Edit on the Mac show an added picture at all?** Its pictures are not loose files: they
+are packed in `Resources/main.imb` (4.3 MB). `XGImageDB::GetNamedImage` hashes the name into a table of entries
+registered at start (`XGImageDB::ReadImageBundleFile`), compares names, and reads the PNG bytes through
+`XGFileReader` (`GetFileSize`, `ReadBytes`) into `XGImage::CreateFromPNGFileData`. So either (a) the copy's
+`main.imb` is rebuilt with the chain pictures added (its format to read first; the copy only, as the catalogs are),
+or (b) the hook makes the image itself from the PNG's bytes (`XGImage::CreateFromPNGFileData`, a public symbol) and
+keeps it, asking `XGImageDB` for nothing. (b) needs no change to HX Edit's files and is the likely way; (a) would also
+give the Mac "Show gear as" pictures in HX Edit's own lists (Windows' `icons_models` swap), which the Mac lacks today.
+
+**Evidence plan (no code into the app until the owner agrees; each step recorded with its instructions):**
+1. `GetNamedImage`'s lookup order and `main.imb`'s entry layout (offline: `otool`, the file itself), to settle (a) or (b).
+2. `HXSFVItem::update` and `updateTextColorAndImageOpacity`: where the picture widget is set and how the item reaches
+   its `SFObj` (the block's own and a previewed one) and that object's model record and picture file name.
+3. A throwaway probe on the Floor (asked first; no edit): the hook on `update` only traces each block's model picture
+   name and the widget it uses, while the owner's preset is shown; nothing is drawn.
+4. Then, split into its own slices, each with its Floor check:
+   - **4-15a**: the 3D pictures at HX Edit's size (on / off, bypassed dimmed, NAM blocks by their slot's capture),
+     a tick "3D pictures in the chain" in the Unbound menu (settings `chainModelArt`, as Windows);
+   - **4-15b**: Large pictures (the widget's rect, the glow choice, names on or off);
+   - **4-15c**: the selected large block's outline and the hover buttons beside it (`drawAmpFxBlock`, `getIconRect`).
+No shared file expected (`tone_view.js` is Windows-only; the Mac's own goes in a Mac script; `nam_catalog`'s picture
+lists are read, not changed). Size: each of 4-15a/b/c is about the size of 4-5 (Levels); 4-15a's step 1–3 decide it.
+
 **Phase 5 docs, scope (2026-12-11, the owner chose it; upstream documents, Mac branch only, not in the Windows
 manifest).** *Code read*: `setup.sh` (Apple Silicon, Command Line Tools, HX Edit 3.82 by `EDITOR_HASH`, Python 3.10+,
 Git, uv; builds `src/build/HX Edit NAM.app`; the key mode 600), `start.sh` (refuses while HX Edit is open),

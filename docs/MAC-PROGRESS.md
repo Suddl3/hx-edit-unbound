@@ -96,6 +96,8 @@ and what waits for the owner. Re-read both after every context compaction.
   Floor check waiting.
 
 ## Next
+- 4-15 the chain pictures: scope written (`MAC-PLAN.md`, "Slice 4-15, scope"); new offsets, so the owner is asked
+  before its evidence steps and code.
 - 4-14's Floor check (asked first; nothing written, nothing saved): Floor look… from Classic, then over the library
   pane; Edit menu; settings before and after. Send / Apply / Check not pressed.
 - 4-11 done (s73). Not tried: the real-gear pictures (`real-named` / `real-plain`, the 247 MB pack): only if the
