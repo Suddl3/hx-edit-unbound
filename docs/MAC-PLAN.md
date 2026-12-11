@@ -5041,6 +5041,23 @@ the built app gets all 2675 (checked offline with the app's own Python); `chainS
 picture where the copy lacks the large one (the block then keeps its size). Suite 2069 passed, build signed. To check
 on the Floor again (asked first): (1)–(3).
 
+**Floor run s82 (2026-12-12 00:31 – 00:33; slice 4-15b after 66c524e; nothing edited, nothing saved).** The owner's
+Floor runs the third-party NAM Lite build from 3.80.0 (NAM A2 Lite 32.5% + NAM Pedal 7.5%), not stock 3.80. Helix
+connected (3), traced launch, inventory verified (11 slots); installed with large and names on, glow off. Classic;
+pictures on; Glow on, off; Names off, on; Large off, on; pictures off; Workbench; HX Edit's own Quit.
+
+| Hypothesis | Seen |
+|---|---|
+| (1) pictures on: large, named | **pass**: every model block its large render centred on the cable, the block's tile grown with it (the selected block's white outline around the large box), names over the picture's bottom edge as on Windows, bypassed ones dimmed. Trace: `CHAINP_FX_HX_DYN_DeluxeComp.png`, `CHAINL_OFF_FX_HX_DIST_Minotaur.png`, `CHAINL_OFF_…Teemah`, `CHAINP_VOL_HX_VolumePedal.png`, `CHAINL_OFF_…VintageDelay`, `CHAINP_…DynamicPlate`, all `shown: true`. The NAM block (slot 3, a capture not in this PC's library) keeps HX Edit's own small picture and name |
+| (2) Glow behind them | **pass**: on, the three blocks that are on show the category's glow (trace `CHAINL_` for them), the bypassed ones none; off, back to `CHAINP_` |
+| (3) Block names off / on | **pass**: off, the large blocks' names go (the NAM block's own stays: it shows HX Edit's picture); on, they come back. Seen while off: the bypassed Teemah and Vintage Digital looked brighter than with names on (back to dimmed once names were on). Not from the label: `updateTextColorAndImageOpacity` sets the picture's opacity from bypassed alone (`0x10026e87c` 0.66, `0x10026e894`; `0x10026e8a0` 0.33 with item `+0xcf`), not from the colour's alpha. Cause unknown; cosmetic |
+| (4) Large off / on | **pass**: the small pictures (as s80) at once, every size put back; on again, large |
+| (5) pictures off | **pass**: HX Edit's own chain exactly; Edit: Nothing to Undo; settings: `chainModelArt` false, `chainLarge` true, `chainNames` true (was unset: the same choice), `chainGlow` false (likewise), workbench true |
+
+The pictures look sharp enough at this size on the DELL display; Retina not looked at. **Slice 4-15b passes.** Open,
+not unasked: the bypassed pictures' brightness while names are off; 4-15c (the selected large block's outline, the
+hover buttons beside the picture).
+
 **Phase 5 docs, scope (2026-12-11, the owner chose it; upstream documents, Mac branch only, not in the Windows
 manifest).** *Code read*: `setup.sh` (Apple Silicon, Command Line Tools, HX Edit 3.82 by `EDITOR_HASH`, Python 3.10+,
 Git, uv; builds `src/build/HX Edit NAM.app`; the key mode 600), `start.sh` (refuses while HX Edit is open),

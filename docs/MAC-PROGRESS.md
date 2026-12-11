@@ -106,8 +106,9 @@ and what waits for the owner. Re-read both after every context compaction.
   library lacks, so HX Edit's own picture stays, as on Windows. 4-15a passes. Next (asked first): 4-15b, 4-15c.
 - 4-15b (large pictures, block names, glow) done in code (239ee4b): three Unbound ticks, the picture and block resized
   by XGWidget's rect calls. Floor run s81: the launch's own copy lacked the large model pictures (not in the build):
-  none shown with Large on; Large off showed the small ones. Fixed (build ships them, small fallback). Next: check
-  again (asked first).
+  none shown with Large on; Large off showed the small ones. Fixed (build ships them, small fallback). Floor run s82:
+  large pictures, glow, names, Large off/on all pass. 4-15b passes. Open: bypassed pictures look brighter while names
+  are off (cosmetic). Next (asked first): 4-15c.
 - 4-11 done (s73). Not tried: the real-gear pictures (`real-named` / `real-plain`, the 247 MB pack): only if the
   owner asks. Art packs compares names only when the Floor's firmware says them (`firmware.names`, None on this Floor).
 - 4-10's Floor checks done (s69, s70, s72). Open from s71: a preview asked during a link drop can offer to replace
