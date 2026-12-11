@@ -943,9 +943,19 @@ class RebuildTests(unittest.TestCase):
         auto = Path(root or '.') / 'helix-floor' / 'floor' / 'auto'
         if not root or not (auto / 'floor_manifest.py').is_file():
             self.skipTest('no hx-unbound-floor checkout with Art packs (#47)')
+        res = floor_send.hx_edit_res()          # (look_bytes reads HX Edit's Helix.sym: HX_EDIT_RES, as tool_env sets it)
+        if res is None:
+            self.skipTest('no HX Edit res folder (Helix.sym) on this computer')
+        environ = mock.patch.dict('os.environ', {'HX_EDIT_RES': str(res)})
+        environ.start()
+        self.addCleanup(environ.stop)
         kept = list(sys.path)
         self.addCleanup(lambda: sys.path.__setitem__(slice(None), kept))      # (look_bytes imports bg_store as it runs)
         sys.path[:0] = [str(auto), str(auto.parent), str(auto / 'hx')]
+        import art_map                          # (its RES is read once, at import: an earlier import kept another)
+        patch = mock.patch.object(art_map, 'RES', str(res))
+        patch.start()
+        self.addCleanup(patch.stop)
         import floor_look
         record = floor_send.adopt_floor_record(self.seen('full-verified-no-record'), self.folder)
         self.assertEqual(floor_look.load_record(str(self.sent_path)), record)
