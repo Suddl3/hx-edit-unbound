@@ -126,6 +126,19 @@ class TheBuild(unittest.TestCase):
             converter = Path(folder, 'Resources', 'helix-lt-nam', 'tools', 'nam2ir.py')
             self.assertTrue(nam_tools.scripts_ready(converter))
 
+    def test_every_script_a_bundled_module_starts_by_path_is_bundled(self):
+        # (Floor run s57: Hear failed, nam_ab.RENDERER = nam_ab_render.py was run by path, never imported, so
+        # local_imports left it out of the app)
+        import re
+        bundled = set(self.build.local_imports(self.build.ENTRY_MODULES))
+        started = set()
+        for name in bundled:
+            for script in re.findall(r"Path\(__file__\)\.with_name\('(\w+\.py)'\)", (SRC / name).read_text(encoding='utf-8')):
+                if (SRC / script).is_file():
+                    started.add(script)
+        self.assertIn('nam_ab_render.py', started)
+        self.assertEqual(sorted(started - bundled), [])
+
     def test_the_build_uses_nam_tools_own_pin(self):
         text = (SRC / 'build-macos.py').read_text(encoding='utf-8')
         self.assertIn('nam_tools.FIT_COMMIT', text)
