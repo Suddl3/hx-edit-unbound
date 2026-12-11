@@ -4441,6 +4441,28 @@ use, no name" and offer to replace "something". Replacing would clear an empty s
 wrong the other way, an unknown IR. Whether Windows' `tone_view.js` `floorPreviewPlan` has the same window not checked.
 Hypothesis 4 is still open; the check can run again once the link is steady.
 
+*The s71 finding on Windows (code read 2026-12-11, the owner asked; nothing changed).* The gap is in the shared code and
+Windows has it too:
+- `nam_view.js` (shared): `slotEmpty(slot)` is `previewSlotEmpty`, which answers **false** when HX Edit's IR list is
+  not there (`irList()` null: a link drop, the Floor still loading); `slotName(slot)` answers `''` then. So an unread list
+  reads as "in use, no name".
+- Windows `tone_view.js` `audition` (strict preview): `floorPreviewPlan({empty128: namView.slotEmpty(128), name128:
+  namView.slotName?.(128) || '', ...})` throws the same "Slot 128 is in use. Replace it to preview?" with `replace`
+  [[128, '']]; the page words it "holds **something**" (`workbench.html` 4517). The Mac's `toneSlot128Plan` is its copy
+  (same inputs from the same `nam_view.js`), so both platforms ask the same false question.
+- "Replace it and preview" then: `plan.replace` (not empty) → `namView.slotUse(128)`: `presetSlotUse` answers
+  `'unknown'` when the preset cannot be read, and only `'used'` refuses, so it goes on → `clearSlot(128)` (trusted: no
+  "used by this preset" check; `false` only without HX Edit's IR controller) → polls `slotEmpty(128)` for 3.5 s, which
+  stays false while the list is unread → "User IR 128 could not be cleared for the preview. Nothing was uploaded." If
+  the link is back within 3.5 s the preview goes on as after a real replace.
+- What it can cost: with 128 truly empty, nothing (a clear of an empty slot, or the timeout's words). With 128 truly
+  holding something during the drop: the player is asked "something" without its name, and a Replace clears it without
+  the "used by this preset" check that the readable case has (`'unknown'` passes). That last part is not new with the
+  drop: any `'unknown'` preset read lets Replace clear 128.
+- A fix would be shared (`nam_view.js` or both plans): an unread IR list (`irList()` null) said as its own case
+  ("HX Edit is not showing the Floor's IR slots right now; try again in a moment"), no Replace offered, and perhaps
+  `'unknown'` refused for 128 as `'used'` is. Not done: the owner decides (shared files are asked first).
+
 **Floor run s72 (2026-12-11 21:17–21:19; slice 4-10's check 3 again, Save while a library preview plays, the owner
 agreed).** The owner's Floor runs the third-party NAM Lite build from 3.80.0 (NAM A2 Lite 32.5% + NAM Pedal 7.5%), not
 stock 3.80. `ioreg` saw the Floor (3); launched traced from 1719a98's build. This run put the TS9 on slot 128 for the
