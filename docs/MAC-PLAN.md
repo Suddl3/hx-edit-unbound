@@ -3696,6 +3696,22 @@ measured, auditioned, sent or saved; Edit menu Nothing to Undo / Nothing to Redo
 | ALL CAPTURES after the Workbench (8231ea1) | Levels open (its session), Unbound > Classic, NAM tab, ALL CAPTURES | **Pass**: `session-freed` {page: library}; the library pane over the parameter pane ("Ready to audition on this NAM block."); X closed it |
 | Left as found | Unbound > Workbench, then quit | settings.json `workbench` true again |
 
+**Floor run s50 (2026-12-11 09:06–09:08; check s46-1, the owner agreed to load one capture).** The owner's Floor runs
+the third-party NAM Lite build from 3.80.0 (NAM A2 Lite 32.5% + NAM Pedal 7.5%), not stock 3.80. `ioreg` saw the
+Floor (3); launched traced (`run-s50.log`); no "No device connected"; slots 11–29 free. 01B, its NAM A2 Lite block on
+IR slot 3, selected. Classic, NAM tab → ALL CAPTURES. Nothing auditioned, nothing saved.
+
+| Step | What was done | Result |
+|---|---|---|
+| Load on Floor | AmpgSVTClassic_SweetSpot_FullRig (amp, from a file) → Load on Floor | **Pass**: "Loaded into User IR 11; verifying capture content. Preset remains unsaved."; `librarySlotEvidenceResult` accepted 11; inventory `verified` 11 slots; the NAM list's row 11; the button became Use on Floor. **Kept on the Floor (agreed): User IR 11 = AmpgSVTClassic** |
+| Undo of the load's block change | Edit > Undo Set Parameter | **Pass**: the block on slot 3 again (the list's row 3); Nothing to Undo |
+| s46-1 Use (the 4-1 regression) | Use on Floor, same row | **Pass**: "Using the verified capture in User IR 11. Preset remains unsaved."; `navigation-target` slot 11, model HD2_AmpNAMLite, `typedCheck` agrees (no model switch); not refused as before 4-6; one Undo step |
+| Undo | Edit > Undo Set Parameter | **Pass**: Nothing to Undo / Redo Set Parameter; `navigation-target` slot 3 again; row 3 shown |
+| Left as found | X; Unbound > Workbench; quit | no save prompt; HX Edit closed |
+
+- Still waiting: a version put on the NAM Pedal block (model switch, knobs kept, one Undo): the library has no
+  versions yet (4-3's Light run went to scratch).
+
 ### 5. Packaging (2–3 days)
 - `HX Edit Unbound.app` built from the owner's own HX Edit (never distributed), ad-hoc signed; `setup.sh` / `start.sh`
   with the same checks as `setup.ps1`; Gatekeeper and quarantine steps in the setup doc; README's firmware table gains

@@ -60,9 +60,9 @@ and what waits for the owner. Re-read both after every context compaction.
   nothing: leaving the Workbench keeps its windowless session, and `toneLibraryOpen` focuses it. Both fixed and
   checked on the Floor (run s49): 8231ea1 (toneFree) and d9831a1 (presses on a pane never reach the hooks; the
   cause of (1) was `nam_view.js`'s sidebar-edge resize under the pane).
-- **Floor check s46-1 still waiting**: none of the library's captures is on the Floor, so Use needs a Load on Floor
-  first (writes a Floor slot): ask the owner. Then, with agreement, a Pedal version on the NAM Pedal block. The
-  library has no versions yet.
+- **Floor check s46-1 done (run s50)**: AmpgSVTClassic loaded into User IR 11 (kept on the Floor, the owner agreed);
+  Use of it on the NAM A2 Lite block passes (no switch, one Undo). Still waiting: a Pedal version on the NAM Pedal
+  block, once the library has a version.
 - **Skipped Floor checks for 4-5** (need the owner: playing guitar, and macOS's microphone prompt the first time the
   measurer records): Record my guitar; a scan of one preset's snapshots (input on USB 7/8, output USB-only, nothing
   out of the amp); Apply and Undo (Apply saves other presets: only if the owner agrees). Also check the microphone
