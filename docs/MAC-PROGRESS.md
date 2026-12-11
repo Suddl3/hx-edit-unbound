@@ -53,7 +53,7 @@ and what waits for the owner. Re-read both after every context compaction.
 ## Next
 - 4-8 Floor look / Art packs / Send to Floor: needs an hx-unbound-floor checkout and the firmware's `.live.json`
   (neither on this Mac).
-- Phase 5 packaging: optionally a `./setup.sh` run on a clean clone (no caches).
+- Phase 5 packaging: a fresh-clone `./setup.sh` passed (32.6 s, no caches); finding: uv leaves `~/.local/bin/python3.13` (fix: `--no-bin`, waiting for the owner).
 
 ## Waiting for the owner
 - Phase 5 docs done (2026-12-11, the owner chose them): README's macOS start and "Not on macOS yet" column,

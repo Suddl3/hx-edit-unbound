@@ -3957,6 +3957,21 @@ uv), the app rebuilt and re-signed, "A TONE3000 key is already saved" (the file 
 pip wheels, the Frida Gadget archive, the helix-lt-nam checkout), so the downloads were not exercised; a first run on
 a clean clone fetches them (the docs say "a few minutes").
 
+**Phase 5, `./setup.sh` on a fresh clone (2026-12-11 13:12, the owner agreed).** `git clone --branch mac-support` of
+this checkout into the scratchpad (no `src/build`, no quarantined file), run with `PIP_NO_CACHE_DIR=1` and an empty
+`UV_CACHE_DIR`, `--key skip` (the saved key untouched). Exit 0 in 32.6 s: every check OK; it downloaded Python 3.13.7
+(15.8 MiB), the frida / msgpack / pyusb wheels (frida 32.4 MB), the Frida Gadget and the converter; the app signed
+(`codesign --verify --deep --strict` passes), no quarantine, `./start.sh --dry-run` names it. Against this checkout's
+app only the files that carry the build's own path or signature differ (the launcher, pane-host-macos.dylib,
+libpython, `_sysconfigdata`). The clone was removed. The docs' "a few minutes the first time" is generous on a fast
+line: half a minute here.
+- **Finding**: `uv python install` also puts a `python3.13` into `~/.local/bin` (uv's default): the warning "Executable
+  already exists at ~/.local/bin/python3.13 but is not managed by uv". That one is a symlink made by this checkout's
+  first build (2026-12-05) into `src/build/python-install`: a setup leaves a file outside the folder, and a link that
+  breaks if the folder moves or is deleted. *Fix (not done, ask)*: `--no-bin` in `build-macos.py` `add_runtime`
+  (uv 0.13.13 has it: "Do not install a Python executable into the `bin` directory"); the existing link is the
+  owner's to keep or remove.
+
 **Total:** roughly 4–6 weeks of calendar time, mostly set by Floor sessions. Phase 0 tells us whether that holds: if
 Frida or the re-signed HX Edit misbehaves on macOS 27, everything after it moves.
 
