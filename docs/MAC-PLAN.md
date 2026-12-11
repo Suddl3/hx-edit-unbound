@@ -3898,6 +3898,10 @@ Full-screen control for the signal list (a web `<select>`; the owner approved it
   slot change at 12:13 and its undo, then the hand undos and the reload): s52's −24.0 vs −17.5 may not be the
   snapshots' own difference. Or the drives' bypass changes do not reach the Floor during a scan now. A check: switch
   snapshots by hand while the scan's test signal plays (Hear), or read the blocks' bypass per snapshot on screen.
+- *Owner's answer (after s55)*: on the pedal, snapshots 2–4 sound no louder than snapshot 1. So the alike readings
+  of s53–s55 are right, and s52's 6.5 dB on snapshot 1 came from the Floor's state during s52 (the hardware IR slot
+  change, its undo, then the hand undos before the reload), not from the preset. Closed: Level measures 01B
+  correctly with a recorded take and with NAM's file.
 
 ### 5. Packaging (2–3 days)
 - `HX Edit Unbound.app` built from the owner's own HX Edit (never distributed), ad-hoc signed; `setup.sh` / `start.sh`
