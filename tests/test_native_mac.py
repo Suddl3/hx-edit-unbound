@@ -104,7 +104,9 @@ class MacTonePaneTests(unittest.TestCase):
         script = (SRC / 'tone_macos.js').read_text(encoding='utf-8')
         self.assertNotIn('if (active) return;', script)
         # (slice 2-1: startSession -> toneLibraryOpen brings an open pane to the catalog, as tone_view.js openBrowser)
-        self.assertIn("if (active) return {type: 'toneFocus', session: active.id, page: level ? 'level' : library ? 'library' : 'catalog'};", script)
+        # (after Floor run s48: the Workbench's windowless session is freed by the launcher instead, toneFree)
+        self.assertIn("if (active && active.workbench) return {type: 'toneFree', session: active.id, page: asked};", script)
+        self.assertIn("if (active) return {type: 'toneFocus', session: active.id, page: asked};", script)
         self.assertIn('startSession(panel, owner, false);', script)
         host = (SRC / 'pane_host_macos.m').read_text(encoding='utf-8')
         focus = host[host.index('[type isEqual:@"focus"]'):]

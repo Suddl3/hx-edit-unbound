@@ -649,6 +649,14 @@ class MacLayouts:
         if kind == 'unboundMenu':
             self.menu(payload.get('name'))
             return True
+        if kind == 'toneFree':
+            # (after Floor run s48: Classic's ALL CAPTURES or TONE3000 row, or Level presets, found the Workbench's
+            # windowless session open: it closes first, as its own Close does, then the pane opens on that page)
+            page = payload.get('page')
+            if page in ('library', 'catalog', 'level') and self.preview is not None:
+                self.trace({'type': 'workbench', 'event': 'session-freed', 'page': page})
+                self._preview_free(lambda: self.post('toneOpen', {'page': page}))
+            return True
         if kind == 'startCover':
             event = payload.get('event')
             if isinstance(event, dict):

@@ -3655,6 +3655,22 @@ traced (`src/build/mac-trace/run-s48.log`); no "No device connected"; the invent
 - *Observation*: background clicks could not open the page's `<select>` (instrument) nor reach the pins; full-screen
   control did, after Window > Fill brought HX Edit's window (mostly off this display) on screen.
 
+**Fixes after s48 (2026-12-11; Mac-only files).**
+- *ALL CAPTURES / the TONE3000 row after the Workbench.* The Workbench's windowless session stays open while the
+  Workbench is hidden (`workbench.html` `syncLevels`: "it stays open while it is hidden, so a scan goes on"; Windows
+  the same). Windows opens its library pane through the `.pyw`'s `preview_free` (701), which closes that session
+  first. The Mac's Classic entries (`openLibrary` for ALL CAPTURES, the TONE3000 row) start in the script, and
+  `toneLibraryOpen` turned any open session to the page asked, so the headless one took it and nothing showed.
+  **Fix**: with the Workbench's session open, `toneLibraryOpen` answers `toneFree` {page} (no session started); the
+  Mac launcher (`workbench_macos.receive`) frees it as Level presets… does (`_preview_free`, the session's own Close)
+  and sends `toneOpen` {page}; `listenOpen` opens `library` as well as `level` and the catalog. The pane then docks
+  on HX Edit's first PRVW (`libraryDockPanel`), as ALL CAPTURES did; the TONE3000 row's fallback panel (the model
+  list's own) is not kept: without the PRVW the trace says `no-panel`.
+- *The Levels view's Close.* No cause in the code (`setView('close', 'level')` → `workbenchView` clears the half;
+  the trace shows no `levels` close at the two clicks, the rail's click right after did close). *Hypothesis*: the
+  background click (raw input to a window not in front) did not reach the button's `onclick`. Checked with a real
+  click before any change.
+
 ### 5. Packaging (2–3 days)
 - `HX Edit Unbound.app` built from the owner's own HX Edit (never distributed), ad-hoc signed; `setup.sh` / `start.sh`
   with the same checks as `setup.ps1`; Gatekeeper and quarantine steps in the setup doc; README's firmware table gains
