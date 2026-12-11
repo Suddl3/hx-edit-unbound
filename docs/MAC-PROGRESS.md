@@ -86,7 +86,14 @@ and what waits for the owner. Re-read both after every context compaction.
   `tone_macos.js` as `nam_sidebar.js` answers it on Windows (the shared view's `checkAllSlots`). Floor check s74
   passed (13 slots read back in 16 s, nothing changed). 4-12 is done.
 
+- 4-13 the Mac's Unbound menu gains NAM library…, Check Floor slots, Mark NAM slots and Real gear names (code, 9b285fb),
+  what Windows' Classic HX Unbound button has and the Mac's shared code does. Not in it: Floor look… over Classic, the
+  chain pictures (new offsets: the owner is asked first). Floor check waiting.
+
 ## Next
+- 4-13's Floor check (asked first; nothing written, nothing saved): the Unbound menu read; Mark NAM slots off and on
+  with HX Edit's IR list shown (the marks, `ir-dots` `queued`, `ir-marks` `on`); NAM library… from Classic; Check Floor
+  slots and Real gear names from the menu; settings before and after.
 - 4-11 done (s73). Not tried: the real-gear pictures (`real-named` / `real-plain`, the 247 MB pack): only if the
   owner asks. Art packs compares names only when the Floor's firmware says them (`firmware.names`, None on this Floor).
 - 4-10's Floor checks done (s69, s70, s72). Open from s71: a preview asked during a link drop can offer to replace

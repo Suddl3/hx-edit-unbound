@@ -4690,6 +4690,23 @@ Floor slots and Real gear names from the menu do as 4-12 and 4-11.
 and on again with HX Edit's IR list shown (the marks, the trace); NAM library… from Classic; Check Floor slots from the
 menu; Real gear names ticked and unticked (no restart); settings before and after.
 
+**Slice 4-13, done (code; Mac-only, 9b285fb).** `pane_macos.js`: the items (Workbench, Focus Mode, Classic, Level presets…,
+a separator, NAM library…, Check Floor slots, a separator, Mark NAM slots and Real gear names (next start) as ticks);
+`unboundMenu` passes `ticked` (booleans only). `pane_host_macos.m` `HXUnboundMenu`: `["-", ""]` a separator, a third
+`"tick"` makes an item a tick (`tag` 1) that `checked` leaves alone and `ticked` sets. `workbench_macos.menu`:
+`library` (Focus Mode and the Workbench leave, `toneOpen` `page` `library` after `_preview_free`, the layout kept as it
+is; nothing without TonePreview), `checkSlots` (`_check_slots`, shared with 4-12's Workbench item), `realNames` (4-11's
+`_real_names`, then the ticks), `irDots` (`irNamDots` flipped, traced `workbench` `ir-dots`, `post('irDots', {on})`,
+the ticks); `_checked` sends `ticked` {irDots, realNames} from the settings. `tone_macos.js` `listenIrDotsMac`:
+`queueSidebarAction?.(() => view.setIrDots(on))`, traced `ir-dots` {on, queued}. The launcher: `view_options` adds
+`irDots` (settings `irNamDots is not False`) to the view's options; the listener installed beside 4-12's. Tests:
+`tests/test_mac_unbound_menu.py` (18, among them a probe app against the pane host built with `-Werror`: separators,
+the check among the layouts only, ticks by name, a tick chosen as any item); `test_workbench_macos`,
+`test_mac_workbench_levels`, `test_mac_workbench_launcher` follow the menu message's `ticked` and the items;
+`test_mac_startup_hold`'s `nam_catalog` stand-in gains `load_settings` (`run_editor` reads the settings now; one run
+errored once in it and passed three times after: not seen again); `test_mac_show_gear_as` lets `pane_macos.js` name
+the item. Shared files: none. Build signed; full suite 2035 passed. Floor check: waiting (asked first).
+
 **Phase 5 docs, scope (2026-12-11, the owner chose it; upstream documents, Mac branch only, not in the Windows
 manifest).** *Code read*: `setup.sh` (Apple Silicon, Command Line Tools, HX Edit 3.82 by `EDITOR_HASH`, Python 3.10+,
 Git, uv; builds `src/build/HX Edit NAM.app`; the key mode 600), `start.sh` (refuses while HX Edit is open),
