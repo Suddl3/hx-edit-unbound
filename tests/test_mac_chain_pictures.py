@@ -101,10 +101,13 @@ result.off = chainSizedMac('CHAIN_OFF_FX_A.png', true, false, files);
 result.noPlain = chainSizedMac('CHAIN_FX_B.png', true, false, files);
 result.nam = chainSizedMac('CHAIN_NAMCAP_tweed.png', true, true, files);
 result.none = chainSizedMac(null, true, false, files);
+result.missing = chainSizedMac('CHAIN_FX_C.png', true, false, files);
+result.missingOff = chainSizedMac('CHAIN_OFF_FX_C.png', true, true, files);
 ''')
         self.assertEqual(result, {'small': 'CHAIN_FX_A.png', 'plain': 'CHAINP_FX_A.png', 'glow': 'CHAINL_FX_A.png',
                                   'off': 'CHAINL_OFF_FX_A.png', 'noPlain': 'CHAINL_FX_B.png',
-                                  'nam': 'CHAINL_NAMCAP_tweed.png', 'none': None})
+                                  'nam': 'CHAIN_NAMCAP_tweed.png', 'none': None,
+                                  'missing': 'CHAIN_FX_C.png', 'missingOff': 'CHAIN_OFF_FX_C.png'})   # (s81: the small one)
 
     def test_the_large_box_fits_the_block(self):
         result = self.run_js(r'''
@@ -215,7 +218,9 @@ class TheLauncher(unittest.TestCase):
         prepare = (SRC / 'prepare_editor_macos.py').read_text(encoding='utf-8')
         self.assertLess(prepare.index('patch_chain_art(resources)'), prepare.rindex("run('/usr/bin/codesign'"))
         build = (SRC / 'build-macos.py').read_text(encoding='utf-8')
-        for name in ("'chain_macos.js'", "'helix_model_icons/chain'", "'helix_model_icons/chain_off'"):
+        for name in ("'chain_macos.js'", "'helix_model_icons/chain'", "'helix_model_icons/chain_off'",
+                     "'helix_model_icons/chain_large'", "'helix_model_icons/chain_large_off'",
+                     "'helix_model_icons/chain_large_plain'"):
             self.assertIn(name, build)
 
     def test_no_shared_file_is_changed_for_it(self):

@@ -56,11 +56,13 @@ function chainPictureMac(block, files) {
 
 // The picture of the chosen size (tone_view.js chainSet): CHAIN_x / CHAIN_OFF_x, or large CHAINL_x, a large one that is
 // on without its glow CHAINP_x where the copy has it ("Glow behind them" off; a bypassed one has no glow either way).
+// A large one the copy lacks: the small one (Floor run s81: a copy without the large model sets showed none).
 function chainSizedMac(file, large, glow, files) {
   if (!file || !large) return file;
   const name = file.slice('CHAIN_'.length);
-  const plain = 'CHAINP_' + name;
-  return !glow && !name.startsWith('OFF_') && files && files.has(plain) ? plain : 'CHAINL_' + name;
+  const plain = 'CHAINP_' + name, glowing = 'CHAINL_' + name;
+  if (!glow && !name.startsWith('OFF_') && files && files.has(plain)) return plain;
+  return !files || files.has(glowing) ? glowing : file;
 }
 
 // The large picture's size in a block of the given size: the whole box where it fits, the same shape smaller in a
@@ -217,7 +219,7 @@ function installChainMac(view, options = {}, slotOf = () => null) {
         if (file && !files.has(file)) file = null;
       }
       const shown = file ? image(file) : NULL;
-      const large = on && choices.chainLarge && !shown.isNull();
+      const large = on && choices.chainLarge && !shown.isNull() && !/^CHAIN_/.test(file);
       const colour = item.add(0xc8);
       const label = chainLabelMac(Array.from(new Uint8Array(colour.readByteArray(4))), on, bypassed, labels.get(key),
         large && !choices.chainNames);

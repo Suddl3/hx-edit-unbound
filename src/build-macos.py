@@ -68,8 +68,11 @@ ROOT_FILES = ('requirements-train-macos.txt',)
 # (slice 4-8a: libusb_macos, the Floor tools' libusb_package of the Mac's own, floor_tools_macos.SHIM)
 # (slice 4-15a: the model renders at the chain's size and bypassed, which prepare_editor_macos copies into a copy made
 # at launch, nam_catalog.patch_chain_art; the capture ones are in nam_capture_icons)
+# (slice 4-15b, after Floor run s81: the large ones too, with and without the glow; a copy made at launch had only the
+# capture ones, so a model block asked for a picture it lacked)
 DATA_FOLDERS = ('nam_capture_icons', 'nam_category_icons', 'focus_backgrounds', 'libusb_macos',
-                'helix_model_icons/chain', 'helix_model_icons/chain_off')
+                'helix_model_icons/chain', 'helix_model_icons/chain_off', 'helix_model_icons/chain_large',
+                'helix_model_icons/chain_large_off', 'helix_model_icons/chain_large_plain')
 # The Floor tools (slice 4-8a): the hx-unbound-floor checkout beside the repository, as setup.sh and setup.ps1 put it,
 # recorded in the app for floor_tools_macos (floor_send.tools_root's own default is beside src, not the app)
 FLOOR_TOOLS = ROOT.parents[1] / 'hx-unbound-floor'
