@@ -47,7 +47,7 @@ console.log(JSON.stringify([toneLibraryOpen(wb, 42, room, 3, true), toneLibraryO
         listen = TONE[TONE.index('  function listenOpen() {'):]
         listen = listen[:listen.index('\n  }\n')]
         self.assertIn("payload.page === 'library'", listen)
-        self.assertIn('startSession(panel, NULL, level || library, place,', listen)
+        self.assertIn('startSession(panel, NULL, level || library || look, place,', listen)
 
 
 class TheLauncher(unittest.TestCase):
@@ -76,7 +76,7 @@ class TheLauncher(unittest.TestCase):
     def test_an_unknown_page_or_no_preview_opens_nothing(self):
         preview = LevelPreview(alive=True, workbench_session=True)
         layouts = self.make(preview)
-        self.assertIs(layouts.receive({'type': 'toneFree', 'page': 'look'}), True)
+        self.assertIs(layouts.receive({'type': 'toneFree', 'page': 'erase'}), True)
         self.assertEqual((preview.closed, self.opened()), ([], []))
         layouts = self.make(None)
         self.assertIs(layouts.receive({'type': 'toneFree', 'page': 'library'}), True)

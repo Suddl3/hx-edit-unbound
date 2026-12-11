@@ -122,7 +122,7 @@ function installPaneHostMac() {
   // (slice 4-13: what Windows' Classic HX Unbound button has and the Mac's shared code does; '-' a separator, 'tick' an
   // item ticked on its own, by the launcher's 'ticked')
   menuCommand({items: [['workbench', 'Workbench'], ['focus', 'Focus Mode'], ['classic', 'Classic'],
-    ['level', 'Level presets…'], ['-', ''], ['library', 'NAM library…'], ['checkSlots', 'Check Floor slots'], ['-', ''],
+    ['level', 'Level presets…'], ['-', ''], ['look', 'Floor look…'], ['library', 'NAM library…'], ['checkSlots', 'Check Floor slots'], ['-', ''],
     ['irDots', 'Mark NAM slots', 'tick'], ['realNames', 'Real gear names (next start)', 'tick']],
     checked: 'classic', hidden: ['level']});
   listenPanes();

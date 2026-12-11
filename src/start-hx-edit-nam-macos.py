@@ -383,7 +383,9 @@ def run_editor(editor, workspace, profiles, scan_failed, *, firmware=None):
                 pass
 
         def make_browser(window, bounds, disconnected):
-            return MacToneBrowser(script, preview.session, window, bounds, disconnected)
+            # (slice 4-14: the Floor look page's Send / Apply / Check go the Mac's way, MacLayouts.look_hand_over)
+            return MacToneBrowser(script, preview.session, window, bounds, disconnected,
+                                  hand_over=layouts.look_hand_over if layouts is not None else None)
 
         # The library page (slice 6-2) runs on the Floor host's library and memory, as in the .pyw's navigation mode;
         # without a host there is no library and TONE3000 runs as before.

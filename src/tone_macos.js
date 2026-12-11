@@ -123,8 +123,10 @@ function toneEditor(controller, editorOf) {
 // place (slice 3-6): where the Workbench wants it (its lower panel), in place of HX Edit's panel (the .pyw's
 // sidebar_action('catalog', 'workbench|…'): no HX Edit pane needed).
 function toneLibraryOpen(active, window, layout, session, library = true, place = null, page = '') {
-  // (page 'level': the Level page, the Unbound menu's Level presets, slice 4-5b; it opens on the library's session)
-  const level = page === 'level', asked = level ? 'level' : library ? 'library' : 'catalog';
+  // (page 'level': the Level page, the Unbound menu's Level presets, slice 4-5b; page 'look': the Floor look page, its
+  // Floor look…, slice 4-14, TonePreview's look_open; both open on the library's session)
+  const level = page === 'level', look = page === 'look';
+  const asked = level ? 'level' : look ? 'look' : library ? 'library' : 'catalog';
   // (the Workbench's windowless session, open while the Workbench is hidden, has no pane to turn: the launcher closes
   // it first and opens the pane again with toneOpen, as Windows' preview_free; Floor run s48)
   if (active && active.workbench) return {type: 'toneFree', session: active.id, page: asked};
@@ -136,9 +138,9 @@ function toneLibraryOpen(active, window, layout, session, library = true, place 
     return {type: 'toneTrace', reason, stage: 'no-panel', visible: !!room?.visible,
       w: room?.w ?? null, h: room?.h ?? null};
   }
-  // (level only when asked: the message is otherwise as before 4-5b)
-  return {type: 'toneStart', session, window, bounds: room, navigation: true, library: library || level,
-    ...(level ? {level} : {})};
+  // (level and look only when asked: the message is otherwise as before 4-5b)
+  return {type: 'toneStart', session, window, bounds: room, navigation: true, library: library || level || look,
+    ...(level ? {level} : {}), ...(look ? {look} : {})};
 }
 
 // The Workbench's own session (slice 4-5b; tone_view.js openBrowser({headless, workbench})): its Levels page (and the
@@ -2223,13 +2225,14 @@ function installToneMac(nam, options = {}, binding = null) {
       }
       const level = payload && payload.page === 'level';     // (4-5b: the Unbound menu's Level presets)
       const library = payload && payload.page === 'library'; // (after s48: ALL CAPTURES, once the launcher freed the session)
+      const look = payload && payload.page === 'look';       // (4-14: the Unbound menu's Floor look…)
       const given = payload && payload.bounds;
       const place = given && typeof given === 'object' && ['x', 'y', 'w', 'h'].every(key => Number.isFinite(given[key])) ?
         {visible: given.visible === true, x: given.x, y: given.y, w: given.w, h: given.h, over: given.over === true} : null;
       main(() => {
         let panel = NULL;
         try { panel = nam.libraryDockPanel(); } catch (_) { panel = NULL; }
-        startSession(panel, NULL, level || library, place, level ? 'level' : '');
+        startSession(panel, NULL, level || library || look, place, level ? 'level' : look ? 'look' : '');
       }).catch(error => send({type: 'toneTrace', reason: 'tone-pane', stage: 'open-failed', error: String(error.message)}));
       listenOpen();
     });

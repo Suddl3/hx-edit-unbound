@@ -6,10 +6,17 @@ from threading import Event
 from tone_browser import ToneBrowser
 
 
+# Art packs' buttons on TonePreview's Floor look page that hand the Floor's link to the send window (slice 4-14): on the
+# Mac they go to the launcher's hand_over (MacLayouts.look_hand_over), never to TonePreview's own FloorActions, whose
+# defaults are Windows' (floor_send.relaunch_command, close_hx_edit's WM_CLOSE).
+HAND_OVERS = {'floorSend': 'send', 'floorApply': 'apply', 'floorCheck': 'check'}
+
+
 class MacToneBrowser(ToneBrowser):
     startup_error = 'The TONE3000 panel did not start. Reopen it to try again.'
 
-    def __init__(self, script, session, window, bounds, detached):
+    def __init__(self, script, session, window, bounds, detached, hand_over=None):
+        self.hand_over = hand_over
         self.script = script
         self.session = session
         self.window = window
@@ -41,7 +48,12 @@ class MacToneBrowser(ToneBrowser):
         if event['type'] == 'ready':
             self.ready.set()
         elif event['type'] == 'action':
-            self.actions.put(event['value'])
+            value = event['value']
+            if isinstance(value, str) and value in HAND_OVERS:
+                if self.hand_over is not None:
+                    self.hand_over(HAND_OVERS[value])
+                return
+            self.actions.put(value)
         elif event['type'] == 'error':
             self.error = event['value']
             self.ready.set()

@@ -1,7 +1,7 @@
 """Mac slice 4-13: the Mac's Unbound menu gains what Windows' Classic "HX Unbound" button has and the Mac's shared code
 already does (docs/MAC-PLAN.md, "Slice 4-13, scope"): NAM library…, Check Floor slots, Mark NAM slots (a tick, settings
-"irNamDots", nam_view setIrDots) and Real gear names (a tick, 4-11). Not in it: Floor look… over Classic and the chain
-pictures (tone_view.js's drawing hooks: new offsets)."""
+"irNamDots", nam_view setIrDots) and Real gear names (a tick, 4-11). Not in it: the chain pictures (tone_view.js's drawing hooks:
+new offsets). Floor look… over Classic came in slice 4-14 (tests/test_mac_floor_look_page.py)."""
 
 from pathlib import Path
 import json
@@ -28,7 +28,7 @@ TONE_JS = (SRC / 'tone_macos.js').read_text(encoding='utf-8')
 HOST = (SRC / 'pane_host_macos.m').read_text(encoding='utf-8')
 NODE = shutil.which('node')
 ITEMS = [['workbench', 'Workbench'], ['focus', 'Focus Mode'], ['classic', 'Classic'], ['level', 'Level presets…'],
-         ['-', ''], ['library', 'NAM library…'], ['checkSlots', 'Check Floor slots'], ['-', ''],
+         ['-', ''], ['look', 'Floor look…'], ['library', 'NAM library…'], ['checkSlots', 'Check Floor slots'], ['-', ''],
          ['irDots', 'Mark NAM slots', 'tick'], ['realNames', 'Real gear names (next start)', 'tick']]
 
 
@@ -95,7 +95,7 @@ class TheLauncher(Base):
         self.assertEqual(self.sent('toneOpen'), [])
 
     def test_an_unknown_name_does_nothing(self):
-        for name in ('look', 'chainArt', 'irdots', None, 7):
+        for name in ('floorLook', 'chainArt', 'irdots', None, 7):
             self.layouts.menu(name)
         self.assertEqual(self.sent('irDots') + self.sent('checkSlots') + self.sent('toneOpen'), [])
         self.assertFalse({'irNamDots', 'realNames'} & set(self.settings))
@@ -108,7 +108,6 @@ class TheBridge(unittest.TestCase):
         for name, title, *_ in ITEMS:
             if name != '-':
                 self.assertIn(f"'{title}'", install)
-        self.assertNotIn("'look'", install)
         self.assertNotIn('chain', install)
 
     @unittest.skipUnless(NODE, 'node is not installed')
@@ -245,15 +244,15 @@ class TheHostRuns(unittest.TestCase):
         cls.work.cleanup()
 
     def test_made_with_separators_and_ticks(self):
-        self.assertEqual(self.result['made'], ['workbench=1', 'focus=0', 'classic=0', 'level=0', '-', 'library=0',
+        self.assertEqual(self.result['made'], ['workbench=1', 'focus=0', 'classic=0', 'level=0', '-', 'look=0', 'library=0',
                                                'checkSlots=0', '-', 'irDots=1', 'realNames=0'])
 
     def test_the_check_moves_among_the_layouts_and_leaves_the_ticks(self):
-        self.assertEqual(self.result['checked'], ['workbench=0', 'focus=0', 'classic=1', 'level=0', '-', 'library=0',
+        self.assertEqual(self.result['checked'], ['workbench=0', 'focus=0', 'classic=1', 'level=0', '-', 'look=0', 'library=0',
                                                   'checkSlots=0', '-', 'irDots=1', 'realNames=0'])
 
     def test_ticks_are_set_by_name_only_on_ticks(self):
-        self.assertEqual(self.result['ticked'], ['workbench=0', 'focus=0', 'classic=1', 'level=0', '-', 'library=0',
+        self.assertEqual(self.result['ticked'], ['workbench=0', 'focus=0', 'classic=1', 'level=0', '-', 'look=0', 'library=0',
                                                  'checkSlots=0', '-', 'irDots=0', 'realNames=1'])
 
     def test_a_tick_is_chosen_as_any_item(self):

@@ -440,16 +440,17 @@ class MacLayouts:
             if self.workbench_on:
                 self._workbench_mode(False)
             self._preview_free(lambda: self.post('toneOpen', {'page': 'level'}), keep_pane=True)
-        elif name == 'library':
+        elif name in ('library', 'look'):
             # NAM library… (slice 4-13; Windows' HX Unbound > NAM library…): the pane on the library page over HX Edit's
-            # own screen, as Classic's ALL CAPTURES opens it. The layout kept is not changed.
+            # own screen, as Classic's ALL CAPTURES opens it. Floor look… (slice 4-14; Windows' HX Unbound > Floor
+            # look…): TonePreview's Floor look page on the same session (its look_open). The layout kept is not changed.
             if self.preview is None:
                 return
             if self.focus_on:
                 self._focus_mode(False)
             if self.workbench_on:
                 self._workbench_mode(False)
-            self._preview_free(lambda: self.post('toneOpen', {'page': 'library'}), keep_pane=True)
+            self._preview_free(lambda: self.post('toneOpen', {'page': name}), keep_pane=True)
         elif name == 'checkSlots':
             self._check_slots()
         elif name == 'realNames':
@@ -589,6 +590,18 @@ class MacLayouts:
         later = self.timer(QUIT_AFTER, lambda: self.post('editorQuit', {}))
         later.daemon = True
         later.start()
+
+    def look_hand_over(self, kind):
+        """Art packs' Send to Floor / Apply now / Check the Floor again on TonePreview's Floor look page (slice 4-14;
+        MacToneBrowser hands them here): the Mac's way, as the Workbench's (_hand_over), never TonePreview's own
+        FloorActions, whose defaults are Windows' (relaunch_command, WM_CLOSE)."""
+        if kind not in ('send', 'apply', 'check') or self.library is None:
+            return
+        self.trace({'type': 'floorLook', 'event': 'look-hand-over', 'do': kind})
+        try:
+            self._hand_over(self._floor_actions_for(self.library), kind)
+        except Exception as error:               # (Art packs only: never the launcher)
+            self.trace({'type': 'floorLook', 'event': 'packs-action-failed', 'do': kind, 'error': str(error)[:200]})
 
     def _look(self, view, value, shown):
         """Floor look's choices (the Workbench's This block / This preset / Defaults, Focus Mode's Change look), checked
@@ -952,7 +965,7 @@ class MacLayouts:
             # (after Floor run s48: Classic's ALL CAPTURES or TONE3000 row, or Level presets, found the Workbench's
             # windowless session open: it closes first, as its own Close does, then the pane opens on that page)
             page = payload.get('page')
-            if page in ('library', 'catalog', 'level') and self.preview is not None:
+            if page in ('library', 'catalog', 'level', 'look') and self.preview is not None:
                 self.trace({'type': 'workbench', 'event': 'session-freed', 'page': page})
                 self._preview_free(lambda: self.post('toneOpen', {'page': page}))
             return True

@@ -4745,6 +4745,44 @@ NAM Pedal 7.5%), not stock 3.80. `ioreg` saw the Floor (3); the slot check verif
 
 NAM library… and Check Floor slots passed in s75 and are unchanged by the fix. **Slice 4-13 passes.**
 
+### Slice 4-14, scope: Floor look… over Classic
+
+What Windows has: the Classic HX Unbound button's "Floor look…" (`NamLibrary.cs` `Choices`, between Level presets… and
+NAM library…) → the `.pyw`'s `unbound_choice('look')` → `nam_sidebar.js` `toneView.openBrowser({look: true,
+dockPanel})` → `TonePreview` opens with `look` (`initial_look`) and runs `look_open`: its own window ("Floor look · HX
+Unbound", `presentation` floating, as Level), the capture pictures, the backgrounds, Save for the Floor, and Art packs.
+A session already open is told `toneFocus` `page` `look`, and its page comes up (`TonePreview.receive`).
+
+The Mac: the pane opens only library, catalog and Level (`tone_macos.js` `toneLibraryOpen`, `listenOpen`). Everything
+the page does is shared and already runs on the Mac (TonePreview's look page, `floor_store`, the Workbench's Floor look
+uses the same files) except one thing: Art packs' Send to Floor, Apply now and Check the Floor again on this page go to
+`TonePreview`'s own `floor_send.FloorActions`, made with Windows' defaults (`relaunch_command()`, this launcher's
+Python command line; `close_after` 1.5 → `close_hx_edit`, Windows' `WM_CLOSE`, `False` here). On the Mac they must go
+the Mac's way (`MacLayouts._hand_over`: the Mac's relaunch, then HX Edit's own Quit through the script's `editorQuit`).
+
+1. `pane_macos.js`: "Floor look…" (`look`) before NAM library….
+2. `workbench_macos.menu('look')`: as `library` (4-13): Focus Mode and the Workbench leave, then `_preview_free(…
+   toneOpen {page: 'look'}, keep_pane=True)`; nothing without TonePreview. `receive` `toneFree` takes `page` `look` too.
+3. `tone_macos.js`: `toneLibraryOpen(…, page 'look')` → `toneStart` with `library: true, look: true`, `toneFocus` /
+   `toneFree` with `page` `look`; `listenOpen` takes `page` `look` (the library's dock panel, as library).
+4. `tone_browser_macos.py` `MacToneBrowser`: the page's `floorSend` / `floorApply` / `floorCheck` are not handed to
+   TonePreview; they go to `hand_over(kind)` given by the launcher (`MacLayouts.look_hand_over`: the Workbench's own
+   FloorActions and `_hand_over`, traced `floorLook` `look-hand-over`). Without one they go nowhere (traced), never
+   to Windows' defaults. Everything else the page asks (Save, the defaults, art downloads, Show gear as, Done on
+   restart) stays TonePreview's: it does not touch HX Edit's link.
+5. **Not in it**: the chain pictures (new offsets, the owner is asked first). The page's own status line after a
+   hand-over (TonePreview's `status`): HX Edit quits ~1.5 s later and the send window shows its own progress.
+No offsets; no shared file (`tone_preview.py`, `floor_send.py` unchanged).
+
+*Hypotheses, to check on the Floor and record*: (1) Unbound › Floor look… from Classic opens the Floor look page in
+its own window (the capture pictures and backgrounds, Art packs' headline) as Level presets… does; (2) with the
+library pane open, Floor look… brings its page up in the same session (`toneFocus` `look`); (3) closing it leaves
+HX Edit as it was (Nothing to Undo). Send / Apply / Check are not pressed in the check (a Floor write and a quit):
+their route is tested off the Floor; one press later only if the owner asks.
+
+*Floor check (asked first; nothing written to the Floor, nothing saved)*: Classic, Unbound › Floor look…, the page
+read and closed; NAM library…, then Floor look… over it; Edit menu; settings before and after.
+
 **Phase 5 docs, scope (2026-12-11, the owner chose it; upstream documents, Mac branch only, not in the Windows
 manifest).** *Code read*: `setup.sh` (Apple Silicon, Command Line Tools, HX Edit 3.82 by `EDITOR_HASH`, Python 3.10+,
 Git, uv; builds `src/build/HX Edit NAM.app`; the key mode 600), `start.sh` (refuses while HX Edit is open),
