@@ -2669,6 +2669,11 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
     slotEmpty(slot) {
       return this.previewSlotEmpty({ controller: irController, slot });
     },
+    // Whether HX Edit shows the Floor's IR list now. Without it (a link drop, the Floor still loading) slotEmpty answers
+    // false and slotName '' for every slot: not "in use", only unread (Mac Floor run s71).
+    slotsRead() {
+      return !irList().isNull();
+    },
     auditionSlot() {
       if (profile.strictPreview) return this.slotEmpty(AUDITION_SLOT) ? AUDITION_SLOT : 0;
       // 128 when free (imports leave it), else the highest free slot; 0 when every slot is taken
