@@ -4441,6 +4441,24 @@ use, no name" and offer to replace "something". Replacing would clear an empty s
 wrong the other way, an unknown IR. Whether Windows' `tone_view.js` `floorPreviewPlan` has the same window not checked.
 Hypothesis 4 is still open; the check can run again once the link is steady.
 
+**Floor run s72 (2026-12-11 21:17–21:19; slice 4-10's check 3 again, Save while a library preview plays, the owner
+agreed).** The owner's Floor runs the third-party NAM Lite build from 3.80.0 (NAM A2 Lite 32.5% + NAM Pedal 7.5%), not
+stock 3.80. `ioreg` saw the Floor (3); launched traced from 1719a98's build. This run put the TS9 on slot 128 for the
+preview (taken off again by its end) and saved 001 Manual Preset (Worship - Guitar) with the block on its own slot 3.
+Preview was pressed only after the library's slot check had settled (verified 21:18:23; the bar "Helix Floor").
+
+| Check | What was done | Result |
+|---|---|---|
+| Before | 001 Manual Preset, the NAM A2 Lite block on IR slot 3 | No modified dot; Edit: Nothing to Undo; 13 of 128 slots used |
+| Preview | NAM library › Ibanez TS9 › Preview (21:18:40) | Slot 128 read empty (`preview-slot` `use`, `empty` true: no question this time, the link steady); TS9 written to 128 (`Librarian_HelixIRChanged` 128), the block on 128; the name's modified dot; "Previewing. Nothing is saved yet."; 14 of 128 |
+| Save | the Workbench's top-bar Save while it played | **Pass** (hypothesis 4, the library case): "Ending the preview first (the block gets its own capture back), then saving…"; the preview's end (`preview-steps` 0→2, `Librarian_HelixIRDeleted` 128, `preview-cleanup` `completed`, the block bound to slot 3 again) at 21:18:51, then `editor-menu` `save` `menu` 21:18:51 and HX Edit's `EditBuffer_PresetSavedToDevice` 21:18:52 (`versionRound` `save`) |
+| After | the name, the block, Library › Floor slots | No modified dot; the block IR slot 3, knobs as before (all 5.0, Polarity Normal); "128 Preview slot - empty"; slot 3 used by this preset; 13 of 128 |
+| Edit menu | | "Undo Set Parameter": the preview's own steps (the block to 128 and back). Not undone: that step would put the block on the now-empty slot 128; the saved preset is the one from before the preview |
+| Left as found | Quit HX Edit | Closing read ok 21:19:18; settings unchanged (`workbench` true) |
+
+Not exercised: the plain refusal (`'session'`, a preview the page cannot end), which needs a preview HX Edit's script
+reports and neither the library nor the tray shows. Slice 4-10's Floor checks are done (s69, s70, s72).
+
 **Phase 5 docs, scope (2026-12-11, the owner chose it; upstream documents, Mac branch only, not in the Windows
 manifest).** *Code read*: `setup.sh` (Apple Silicon, Command Line Tools, HX Edit 3.82 by `EDITOR_HASH`, Python 3.10+,
 Git, uv; builds `src/build/HX Edit NAM.app`; the key mode 600), `start.sh` (refuses while HX Edit is open),

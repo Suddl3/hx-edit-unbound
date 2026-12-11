@@ -73,11 +73,12 @@ and what waits for the owner. Re-read both after every context compaction.
   (`hx_editor_menu`, the script's `editorMenu`). s69: Export preset and Export setlist passed (HX Edit's own sheet,
   files in a scratch folder). s70: Save on 001 Manual Preset (unchanged) passed. s71 (Save while a preview
   plays) stopped before the preview: HX Edit's link was interrupted for a moment and the preview asked to replace
-  "something" in slot 128 (empty, read again); nothing written. Still to check: Save while a preview plays.
+  "something" in slot 128 (empty, read again); nothing written. s72: Save while a library preview plays passed
+  (the preview ended first, then HX Edit saved). 4-10 is done.
 
 ## Next
-- 4-10's Floor check left (asked first): Save refused while a preview plays. (Export preset / setlist passed in s69,
-  Save in s70.)
+- 4-10's Floor checks done (s69, s70, s72). Open from s71: a preview asked during a link drop can offer to replace
+  "something" in slot 128 (the owner decides whether to look at it).
 - 4-8b2 Floor look's writes: code done (2ddb30e). Check the Floor again passed in s61 (`MAC-PLAN.md`; HX Edit closed by
   its own Quit item, the send window read the Floor, the app opened again). s62's sends stopped before any write
   (Pillow, Downloads, the link still held: all fixed, `MAC-PLAN.md`). Send to Floor passed in s63 (44 min), Apply now and
