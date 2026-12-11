@@ -82,7 +82,12 @@ and what waits for the owner. Re-read both after every context compaction.
   macOS yet" column is empty. Floor check s73 passed (real names in HX Edit's list and block title and in the
   Workbench after a restart, Helix names back after the next; no undo step, no modified dot). 4-11 is done.
 
+- 4-12 the Workbench menu's Check Floor slots (code, fe85a14): asked of the script as the .pyw asks it, answered by
+  `tone_macos.js` as `nam_sidebar.js` answers it on Windows (the shared view's `checkAllSlots`). Floor check waiting.
+
 ## Next
+- 4-12's Floor check (asked first; reads only): Workbench › Unbound menu › Check Floor slots; the trace
+  (`check-all`, then the slot check reading every used slot back), Library › Floor slots and Edit before and after.
 - 4-11 done (s73). Not tried: the real-gear pictures (`real-named` / `real-plain`, the 247 MB pack): only if the
   owner asks. Art packs compares names only when the Floor's firmware says them (`firmware.names`, None on this Floor).
 - 4-10's Floor checks done (s69, s70, s72). Open from s71: a preview asked during a link drop can offer to replace

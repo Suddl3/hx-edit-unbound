@@ -4622,6 +4622,16 @@ traced `check-all` and then the slot check's `floorInventory` `refreshing` → `
 *Floor check (asked first; reads only)*: Workbench › Unbound menu › Check Floor slots; the trace and Library ›
 Floor slots before and after; Edit menu.
 
+**Slice 4-12, done (code; Mac-only, fe85a14).** `workbench_macos`: the menu's `checkSlots`, shown → traced `workbench`
+`check-slots`, `post('checkSlots', {})`; the Workbench stays; out of sight nothing. `tone_macos.js`
+`listenCheckSlotsMac(view)`: `recv('checkSlots')` → `view.checkAllSlots?.() === true`, `toneTrace` `slot-check`
+`check-all` | `check-all-unavailable` (Windows' words), listens again. `start-hx-edit-nam-macos.py`: the script calls
+it right after `installNamView`, in its own try (`slot-check` `unavailable` on a throw). Tests:
+`tests/test_mac_check_slots.py` (7: the launcher's ask, the Workbench staying, out of sight; the listener under Node,
+asked twice and with a view that lacks it; its place in the composed script; no addresses);
+`test_workbench_macos`'s "not on the Mac yet" test uses the launcher menu's `library` in place of `checkSlots`. Shared
+files: none. Build signed; full suite 2017 passed. Floor check: waiting (asked first; reads only).
+
 **Phase 5 docs, scope (2026-12-11, the owner chose it; upstream documents, Mac branch only, not in the Windows
 manifest).** *Code read*: `setup.sh` (Apple Silicon, Command Line Tools, HX Edit 3.82 by `EDITOR_HASH`, Python 3.10+,
 Git, uv; builds `src/build/HX Edit NAM.app`; the key mode 600), `start.sh` (refuses while HX Edit is open),
