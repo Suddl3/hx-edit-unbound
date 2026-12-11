@@ -4469,8 +4469,8 @@ b5972e6).* `nam_view.js` `slotsRead()` (`!irList().isNull()`); Windows `tone_vie
 Nothing was uploaded: try the preview again in a moment.", with no `replace` (so no "Replace it and preview"), before
 the 128 decision and whatever `ours128` / `allowed128` say. The Mac's `toneSlot128Plan` gets `unread` from the same
 `slotsRead` and says the same. Tests: `test_floor_reference.py` (2, the plan and the audition's input),
-`test_mac_tone_slot128.py` (2). Full suite: 1992 passed. **Not changed** (the owner's call): Replace still goes on when
-the preset's use of 128 is `'unknown'` (only `'used'` refuses). Floor check (asked first): not run; the drop itself
+`test_mac_tone_slot128.py` (2). Full suite: 1992 passed. **Not changed** (the owner decided, 2026-12-11: leave it):
+Replace still goes on when the preset's use of 128 is `'unknown'` (only `'used'` refuses). Floor check (asked first): not run; the drop itself
 cannot be made to order.
 
 **Floor run s72 (2026-12-11 21:17–21:19; slice 4-10's check 3 again, Save while a library preview plays, the owner
