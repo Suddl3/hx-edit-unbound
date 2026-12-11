@@ -3970,6 +3970,45 @@ Floor or in 01B changed (Edit: Nothing to Undo before and after).
   checkout, for the tools run by hand). Stock 3.80.0 `.hxf` (the tools' unpack needs it):
   `~/Downloads/Helix/Line 6 Firmware/Helix_Floor_v3.80.0_0x7d01f5efb.hxf`.
 
+**Slice 4-8a, scope (2026-12-11, the owner chose it; reads only).**
+- *Code* (Windows): the `.pyw` reads the Floor (`floor_send.read_floor` → `floor_look.py status --record … --json`,
+  capped at `FLOOR_READ_CAP` 6 s) on a thread before HX Edit takes the USB link (`floor_start_work`, joined before
+  `run_editor`), applies a waiting look (`apply_look`), and after HX Edit quits applies again and reads again (20 s).
+  The reading is kept in `floor-seen.json`; with no `floor-sent.json`, one is rebuilt from the Floor's manifest
+  (`adopt_floor_record`). Art packs (`floor_packs.js`, in the Workbench and Focus) shows `FloorActions.state()` =
+  `packs_state` (files only: the library, `floor-seen.json`, `floor-sent.json`, the art folders, `readiness`).
+  "Check the Floor again" is `hand_over('check')`: the send window, HX Edit closed and relaunched (4-8b's machinery).
+  `can_read` needs only the tools and `import usb, libusb_package`; status needs no `.live.json` (hx-unbound-floor #47).
+- *Code* (hx-unbound-floor at 9a20bfc, read only): `floor_look.py status` imports `floor_emmc_art` → `floor_peek` →
+  `floor_mirror`, which imports **numpy** at the top; `hx_ctl` needs **msgpack**; every USB tool imports
+  `usb_backend`, which loads `libusb_package.find_library` when it can and otherwise leaves pyusb to find libusb on
+  its own (none on a Mac without Homebrew's).
+- *Code* (Mac): the app's Python has frida, msgpack, pyusb (no numpy, no libusb_package); the launcher already opens
+  the Floor before HX Edit starts with HX Edit's own `libusb-1.0.0.dylib` (`editor_libusb`, 4-1b). In the app
+  `floor_send.ROOT` is `Contents`, so `tools_root`'s `../hx-unbound-floor` is not the checkout beside the repository.
+  HX Edit's `Helix.sym` is at `HX Edit.app/Contents/Resources/Helix.sym`: no `res` folder, so `hx_edit_res()` (Windows
+  places, `base/res/Helix.sym`) finds nothing on the Mac.
+- **Mac way** (Mac-only unless said):
+  1. The app finds the tools: the build records the checkout beside the repository (`../hx-unbound-floor`, as
+     `setup.ps1` puts it; `setup.sh` gains the same shallow clone) in the app, and the launcher sets
+     `HX_UNBOUND_FLOOR` (one of `tools_root`'s own ways) when the folder has `floor_look.py`.
+  2. libusb: a small `libusb_package` module of the Mac's own in the app (`find_library` → HX Edit's libusb), put on
+     `PYTHONPATH` for the tool and on `sys.path` for `can_read`: hx-unbound-floor's `usb_backend` then loads HX Edit's
+     libusb as it loads the package's on Windows. Nothing in hx-unbound-floor changes.
+  3. numpy in the app's Python (`build-macos.py`'s pip line, pinned; a wheel, about 20 MB).
+  4. The start-up read and the read after HX Edit quits, in the Mac launcher, as the `.pyw`'s (`read_floor` with the
+     same caps, traced as `floorLook` `read`); no look apply (4-8b).
+  5. Art packs' state in the Workbench: the page's `floor` request (now QUIET) answered with `FloorActions.state()`;
+     its Send / Apply / Check stay "not on the Mac yet" (4-8b).
+  6. **Shared** (asked first): `floor_send.hx_edit_res()` also finds a Mac HX Edit (`Contents/Resources/Helix.sym`,
+     the Resources folder as `res`), or else Art packs lists "Line 6 HX Edit 3.82" as missing on every Mac. Without
+     it, 1–5 still read; only that line is wrong.
+- *Hypothesis, not checked*: `floor_look.py status` runs on macOS with HX Edit's libusb once numpy is there (the
+  tools are written for Windows; nothing seen in the read files is Windows-only). First experiment, asked first:
+  the tool's status run by hand with HX Edit closed (a read: the 0x4f identify query, then the eMMC manifest).
+- Floor check (asked first): launch, the start-up read traced; Art packs' rows in the Workbench; quit and the closing
+  read traced. Nothing written to the Floor.
+
 **Phase 5 docs, scope (2026-12-11, the owner chose it; upstream documents, Mac branch only, not in the Windows
 manifest).** *Code read*: `setup.sh` (Apple Silicon, Command Line Tools, HX Edit 3.82 by `EDITOR_HASH`, Python 3.10+,
 Git, uv; builds `src/build/HX Edit NAM.app`; the key mode 600), `start.sh` (refuses while HX Edit is open),
