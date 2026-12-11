@@ -73,6 +73,24 @@ void hx_nam_dispatch(void (*run)(void)) {
     dispatch_async(dispatch_get_main_queue(), ^{ run(); });
 }
 
+// Floor look's Send to Floor / Apply now / Check the Floor again (slice 4-8b2): HX Edit closes as its own Quit closes it
+// (it asks about unsaved changes itself), from inside, with no Apple Events: its app menu's Quit item (the item whose
+// action is terminate:) sent as the menu sends it, else terminate:. Called on the main thread; the action runs from
+// the run loop once this returns, not inside a main-queue block, so HX Edit's question (a modal loop) sees the main
+// queue drain as a Quit chosen from the menu does. 1: its Quit item; 2: terminate:.
+long hx_editor_quit(void) {
+    NSMenuItem *quit = nil;
+    for (NSMenuItem *item in NSApp.mainMenu.itemArray.firstObject.submenu.itemArray) {
+        if (item.action == @selector(terminate:)) { quit = item; break; }
+    }
+    CFRunLoopPerformBlock(CFRunLoopGetMain(), kCFRunLoopDefaultMode, ^{
+        if (quit) [NSApp sendAction:quit.action to:quit.target from:quit];
+        else [NSApp terminate:nil];
+    });
+    CFRunLoopWakeUp(CFRunLoopGetMain());
+    return quit ? 1 : 2;
+}
+
 // HX Edit's main window: the window a pane opens over.
 NSInteger hx_pane_window(void) {
     NSWindow *window = NSApp.keyWindow ?: NSApp.mainWindow;

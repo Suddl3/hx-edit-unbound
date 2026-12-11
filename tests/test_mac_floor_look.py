@@ -1,6 +1,8 @@
 """Mac phase 4, slice 4-8a: Floor look's reads on the Mac (docs/MAC-PLAN.md). Where the Floor tools are found from the
 app, the libusb they load (HX Edit's own, through a libusb_package of the Mac's own), numpy in the app's Python, the
-start-up and closing reads, and Art packs' state in the Workbench. No device, no HX Edit, no Floor tool run."""
+start-up and closing reads, and Art packs' state in the Workbench. Slice 4-8b2: Send to Floor / Apply now / Check the
+Floor again handed to the send window, HX Edit closed from inside, the Mac's relaunch and caffeinate, the look applied
+at start and close. No device, no HX Edit, no Floor tool run."""
 import importlib
 import os
 from pathlib import Path
@@ -195,10 +197,10 @@ class ArtPacks(unittest.TestCase):
         self.layouts.workbench_action('floor', {'do': 'refresh'})
         self.assertEqual(len(self.made), 1)                         # (one FloorActions for the library)
 
-    def test_what_writes_the_floor_or_needs_hx_edits_names_is_not_on_the_mac_yet(self):
-        for asked in ({'do': 'send'}, {'do': 'apply'}, {'do': 'check'}, {'do': 'use', 'choice': 'real-named'}):
-            self.layouts.workbench_action('floor', asked)
-        self.assertEqual(self.notices(), [workbench_macos.NOT_HERE] * 4)
+    def test_show_gear_as_is_not_on_the_mac_yet(self):
+        # (the Mac's copy shows HX Edit's own names and pictures: slice 4-8b2 leaves it off)
+        self.layouts.workbench_action('floor', {'do': 'use', 'choice': 'real-named'})
+        self.assertEqual(self.notices(), [workbench_macos.NOT_HERE])
         self.assertEqual([a for actions in self.made for a in actions.asked if a[0] != 'state'], [])
 
     def test_downloads_and_the_restart_note_go_to_floor_actions_then_its_state(self):
@@ -318,6 +320,393 @@ class TheApp(unittest.TestCase):
         self.assertIn('git clone --quiet --depth 1', text)
         self.assertIn('pull --quiet --ff-only', text)
         self.assertLess(text.index('hx-unbound-floor.git'), text.index('build-macos.py" "$SOURCE"'))
+
+class FakeTimer:
+    """threading.Timer as MacLayouts uses it: kept, run by the test."""
+    made = []
+
+    def __init__(self, interval, function):
+        self.interval, self.function, self.started = interval, function, False
+        FakeTimer.made.append(self)
+
+    def start(self):
+        self.started = True
+
+
+class HandOver(unittest.TestCase):
+    """Slice 4-8b2: Send to Floor, Apply now and Check the Floor again go to FloorActions.hand_over (the send window);
+    HX Edit is asked to quit a moment later (the .pyw's close_after), from inside (the script's editorQuit)."""
+    def setUp(self):
+        FakeTimer.made = []
+        self.posted, self.traced = [], []
+        self.workbench, self.focus = FakeView(), FakeView()
+        self.layouts = workbench_macos.MacLayouts(lambda kind, payload: self.posted.append((kind, payload)),
+                                                  self.workbench, self.focus, trace=self.traced.append,
+                                                  load_settings=dict, save_setting=lambda *_: None, timer=FakeTimer,
+                                                  sleep=lambda _: None, run_apart=lambda run: run())
+        self.made, self.started = [], True
+        test = self
+
+        class Actions(FakeActions):
+            def hand_over(self, kind):
+                self.asked.append(('hand_over', kind))
+                return test.started
+        self.layouts.floor_actions = lambda library, say, post: self.made.append(Actions(library, say, post)) or self.made[-1]
+        self.layouts.library = types.SimpleNamespace(folder='/library')
+        self.layouts.menu('workbench')
+
+    def quits(self):
+        return [timer for timer in FakeTimer.made if timer.interval == workbench_macos.QUIT_AFTER]
+
+    def test_each_goes_to_the_send_window_and_hx_edit_quits_a_moment_later(self):
+        for kind in ('send', 'apply', 'check'):
+            self.layouts.workbench_action('floor', {'do': kind})
+        asked = [a for a in self.made[0].asked if a[0] == 'hand_over']
+        self.assertEqual(asked, [('hand_over', 'send'), ('hand_over', 'apply'), ('hand_over', 'check')])
+        self.assertEqual(workbench_macos.QUIT_AFTER, 1.5)                    # (floor_send.FloorActions' close_after)
+        quits = self.quits()
+        self.assertEqual(len(quits), 3)
+        self.assertTrue(all(timer.started for timer in quits))
+        def quit_posts():
+            return [p for p in self.posted if p[0] == 'editorQuit']
+        self.assertEqual(quit_posts(), [])                                   # (not before the moment has passed)
+        quits[0].function()
+        self.assertEqual(quit_posts(), [('editorQuit', {})])
+        self.assertIn({'type': 'floorLook', 'event': 'handed-over', 'do': 'send'}, self.traced)
+        self.assertEqual([c for c in self.workbench.calls if c[0] == 'notice'], [])
+
+    def test_then_art_packs_shows_what_it_said(self):
+        self.layouts.workbench_action('floor', {'do': 'send'})
+        self.assertEqual(len([c for c in self.workbench.calls if c[0] == 'show_floor']), 1)
+
+    def test_hx_edit_stays_when_the_window_did_not_start(self):
+        self.started = False
+        self.layouts.workbench_action('floor', {'do': 'apply'})
+        self.assertEqual(self.quits(), [])
+        self.assertNotIn('handed-over', [line.get('event') for line in self.traced])
+
+    def test_focus_modes_art_packs_hands_over_too(self):
+        self.layouts.menu('focus')
+        self.layouts.focus_action('floor', {'do': 'check'})
+        self.assertIn(('hand_over', 'check'), self.made[0].asked)
+        self.assertEqual(len(self.quits()), 1)
+
+    def test_out_of_sight_nothing_is_handed_over(self):
+        self.layouts.menu('classic')
+        self.layouts.workbench_action('floor', {'do': 'send'})
+        self.assertEqual((self.made, self.quits()), ([], []))
+
+    def test_a_failure_is_traced_and_hx_edit_stays(self):
+        self.layouts.floor_actions = lambda library, say, post: types.SimpleNamespace(
+            hand_over=lambda kind: 1 / 0, state=lambda fresh=True: {}, art_event=lambda art: None)
+        self.layouts.workbench_action('floor', {'do': 'send'})
+        self.assertIn('packs-action-failed', [line.get('event') for line in self.traced])
+        self.assertEqual(self.quits(), [])
+
+    def test_how_hx_edit_was_asked_to_quit_is_traced(self):
+        self.assertTrue(self.layouts.receive({'type': 'editorQuit', 'how': 'menu'}))
+        self.assertEqual(self.traced[-1], {'type': 'workbench', 'event': 'editor-quit', 'how': 'menu'})
+
+    def test_floor_actions_are_made_with_the_macs_relaunch_and_no_windows_close(self):
+        made = {}
+        with mock.patch.object(floor_send, 'FloorActions', lambda library, **options: made.update(options) or 'actions'):
+            layouts = workbench_macos.MacLayouts(lambda *_: None, FakeView(), FakeView(), trace=lambda _: None,
+                                                 load_settings=dict, save_setting=lambda *_: None,
+                                                 relaunch=['/usr/bin/open', '-n', '/A.app', '--args', '--lt-nam'])
+            self.assertEqual(layouts.floor_actions('library', 'say', 'post'), 'actions')
+        self.assertEqual(made, {'say': 'say', 'post': 'post', 'close_after': None,
+                                'relaunch': ['/usr/bin/open', '-n', '/A.app', '--args', '--lt-nam']})
+
+    def test_without_a_relaunch_the_window_opens_nothing(self):
+        # (floor_send's own relaunch_command would start the launcher script outside the app)
+        made = {}
+        with mock.patch.object(floor_send, 'FloorActions', lambda library, **options: made.update(options)):
+            workbench_macos.MacLayouts(lambda *_: None, FakeView(), FakeView(), trace=lambda _: None,
+                                       load_settings=dict, save_setting=lambda *_: None).floor_actions('l', 's', 'p')
+        self.assertEqual(made['relaunch'], [])
+
+    def test_mac_layouts_gives_the_apps_own_relaunch(self):
+        text = (SRC / 'workbench_macos.py').read_text(encoding='utf-8')
+        body = text[text.index('def mac_layouts('):]
+        self.assertIn('relaunch=floor_tools_macos.relaunch_command()', body)
+
+
+class TheMacsRelaunch(unittest.TestCase):
+    def test_the_app_opens_again_without_the_firmware_question(self):
+        resources = Path('/Apps/HX Edit NAM.app/Contents/Resources')
+        self.assertEqual(floor_tools_macos.relaunch_command(resources),
+                         ['/usr/bin/open', '-n', '/Apps/HX Edit NAM.app', '--args', '--lt-nam'])
+
+    def test_outside_an_app_nothing_is_opened(self):
+        self.assertEqual(floor_tools_macos.relaunch_command(SRC), [])
+
+
+class KeepingTheMacAwake(unittest.TestCase):
+    def fake_send(self, pid=4321, error=None):
+        def start_window(kind, library, memory, relaunch, settings=None):
+            self.started.append(kind)
+            if error:
+                raise error
+            return types.SimpleNamespace(pid=pid)
+        return types.SimpleNamespace(start_window=start_window)
+
+    def setUp(self):
+        self.started, self.ran = [], []
+
+    def run_(self, command, **options):
+        self.ran.append(command)
+        return types.SimpleNamespace(pid=1)
+
+    def test_the_send_window_gets_caffeinate_until_it_closes(self):
+        send = self.fake_send()
+        floor_tools_macos.keep_awake_during_sends(send, run=self.run_)
+        process = send.start_window('send', 'library', 'memory', [])
+        self.assertEqual(process.pid, 4321)
+        self.assertEqual(self.ran, [['/usr/bin/caffeinate', '-i', '-w', '4321']])
+        self.assertEqual(self.started, ['send'])
+
+    def test_wrapped_once(self):
+        send = self.fake_send()
+        floor_tools_macos.keep_awake_during_sends(send, run=self.run_)
+        floor_tools_macos.keep_awake_during_sends(send, run=self.run_)
+        send.start_window('apply', 'library', 'memory', [])
+        self.assertEqual(len(self.ran), 1)
+
+    def test_a_window_that_did_not_start_gets_none_and_the_error_stays(self):
+        send = self.fake_send(error=floor_send.SendError('Missing: x.'))
+        floor_tools_macos.keep_awake_during_sends(send, run=self.run_)
+        with self.assertRaises(floor_send.SendError):
+            send.start_window('send', 'library', 'memory', [])
+        self.assertEqual(self.ran, [])
+
+    def test_no_caffeinate_never_stops_a_send(self):
+        def refuse(command, **options):
+            raise OSError('no caffeinate')
+        send = self.fake_send()
+        floor_tools_macos.keep_awake_during_sends(send, run=refuse)
+        self.assertEqual(send.start_window('send', 'library', 'memory', []).pid, 4321)
+
+    def test_hand_over_uses_the_wrapped_start(self):
+        # (FloorActions.hand_over calls the module's start_window: the wrap reaches it without a shared change)
+        text = (SRC / 'floor_send.py').read_text(encoding='utf-8')
+        hand_over = text[text.index('    def hand_over(self, kind):'):text.index('    def restarted(self):')]
+        self.assertIn('            start_window(kind,', hand_over)
+
+    def test_the_launcher_wraps_it_on_a_floor_launch(self):
+        text = (SRC / 'start-hx-edit-nam-macos.py').read_text(encoding='utf-8')
+        main = text[text.index('def main():'):]
+        self.assertLess(main.index('prepare_floor_tools('), main.index('keep_awake_during_sends('))
+        self.assertLess(main.index('keep_awake_during_sends('), main.index('run_editor('))
+
+
+class TheLookAtStartAndClose(unittest.TestCase):
+    """The .pyw's apply_floor_look: at start the reading, then a waiting look (60 s); at close nothing when the send
+    window has the link (HANDED_OVER), else 1.5 s, the look, then the reading (20 s)."""
+    def setUp(self):
+        self.traced, self.asked = [], []
+
+    def modules(self, event=None, handed_over=False, error=None):
+        def read_floor(folder=None, settings=None, timeout=6):
+            self.asked.append(('read', timeout))
+            return {'ok': True}
+
+        def apply_look(library, memory, settings=None, timeout=90):
+            self.asked.append(('apply', library.folder, memory.folder, timeout))
+            if error:
+                raise error
+            return event
+        library = types.SimpleNamespace(folder='/library')
+        return {'floor_send': types.SimpleNamespace(read_floor=read_floor, apply_look=apply_look,
+                                                    HANDED_OVER=handed_over),
+                'nam_library': types.SimpleNamespace(Library=lambda: library),
+                'floor_memory': types.SimpleNamespace(FloorMemory=lambda folder: types.SimpleNamespace(folder=folder))}
+
+    def test_a_waiting_look_is_applied_and_traced_as_the_pyw(self):
+        event = {'event': 'look', 'ram': 'live', 'message': 'The new look is on your Floor.'}
+        with mock.patch.dict(sys.modules, self.modules(event)):
+            self.assertEqual(floor_tools_macos.apply(self.traced.append), event)
+        self.assertEqual(self.asked, [('apply', '/library', '/library', 60)])
+        self.assertEqual(self.traced, [{'type': 'floorLook', 'event': 'look', 'ram': 'live',
+                                        'message': 'The new look is on your Floor.'}])
+
+    def test_nothing_to_apply_is_not_traced_and_a_failure_never_stops_a_launch(self):
+        with mock.patch.dict(sys.modules, self.modules(None)):
+            floor_tools_macos.apply(self.traced.append)
+        with mock.patch.dict(sys.modules, self.modules(error=OSError('busy'))):
+            self.assertIsNone(floor_tools_macos.apply(self.traced.append))
+        self.assertEqual(self.traced, [{'type': 'floorLook', 'event': 'failed', 'error': 'busy'}])
+
+    def test_at_start_the_reading_then_the_look(self):
+        with mock.patch.dict(sys.modules, self.modules()):
+            work = floor_tools_macos.start_read(self.traced.append)
+            work.join(5)
+        self.assertEqual([a[0] for a in self.asked], ['read', 'apply'])
+        self.assertEqual(self.asked[0], ('read', 6))
+
+    def test_at_close_the_look_then_the_reading(self):
+        slept = []
+        with mock.patch.dict(sys.modules, self.modules()):
+            floor_tools_macos.read_after_close(self.traced.append, sleep=slept.append)
+        self.assertEqual(slept, [1.5])
+        self.assertEqual([a[0] for a in self.asked], ['apply', 'read'])
+        self.assertEqual(self.asked[1], ('read', 20))
+
+    def test_at_close_nothing_once_the_send_window_has_the_link(self):
+        slept = []
+        with mock.patch.dict(sys.modules, self.modules(handed_over=True)):
+            floor_tools_macos.read_after_close(self.traced.append, sleep=slept.append)
+        self.assertEqual((slept, self.asked), ([], []))
+        self.assertEqual(self.traced, [{'type': 'floorLook', 'event': 'handed-over-skip'}])
+
+
+NODE = __import__('shutil').which('node')
+
+
+class HxEditsOwnQuit(unittest.TestCase):
+    """editorQuit: the pane host's hx_editor_quit on HX Edit's main thread, its answer traced back. No Apple Events."""
+    PANE = (SRC / 'pane_macos.js').read_text(encoding='utf-8')
+    HOST = (SRC / 'pane_host_macos.m').read_text(encoding='utf-8')
+
+    def test_the_host_sends_hx_edits_quit_item_or_terminate_from_the_run_loop(self):
+        body = self.HOST[self.HOST.index('long hx_editor_quit(void) {'):]
+        body = body[:body.index('\n}\n')]
+        self.assertIn('@selector(terminate:)', body)
+        self.assertIn('[NSApp sendAction:', body)
+        self.assertIn('[NSApp terminate:nil]', body)
+        self.assertIn('CFRunLoopPerformBlock(CFRunLoopGetMain(), kCFRunLoopDefaultMode', body)
+        for word in ('NSAppleScript', 'AppleEvent', 'kill(', 'exit('):
+            self.assertNotIn(word, body)
+
+    @unittest.skipUnless(NODE, 'node is not installed')
+    def test_the_script_runs_it_on_the_main_thread_and_says_how(self):
+        code = self.PANE + r"""
+const calls = [], handlers = {}, sent = [];
+const library = {getExportByName: name => name};
+globalThis.Process = {getModuleByName: () => library};
+globalThis.Memory = {allocUtf8String: text => ({text})};
+globalThis.NativeCallback = function (fn) { return {fn}; };
+let onMain = 0;
+globalThis.NativeFunction = function (name) {
+  if (name === 'hx_nam_dispatch') return callback => { onMain += 1; callback.fn(); onMain -= 1; };
+  if (name === 'hx_pane_window') return () => ({toNumber: () => 77});
+  if (name === 'hx_editor_quit') return () => { calls.push(['quit', onMain]); return calls.length === 1 ? 1 : 2; };
+  return () => {};
+};
+globalThis.recv = (type, fn) => { handlers[type] = fn; return {wait() {}}; };
+globalThis.send = message => sent.push(message);
+installPaneHostMac();
+handlers.editorQuit({payload: {}});
+handlers.editorQuit({payload: {}});
+console.log(JSON.stringify({calls, sent}));"""
+        result = __import__('subprocess').run([NODE, '-e', code], capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        found = __import__('json').loads(result.stdout)
+        self.assertEqual(found['calls'], [['quit', 1], ['quit', 1]])
+        self.assertEqual(found['sent'], [{'type': 'editorQuit', 'how': 'menu'}, {'type': 'editorQuit', 'how': 'terminate'}])
+
+
+PROBE = r'''#import <Cocoa/Cocoa.h>
+#include <dlfcn.h>
+@interface ProbeApp : NSApplication
+@property (strong) NSMutableArray *seen;
+@end
+@implementation ProbeApp
+- (void)terminate:(id)sender { [self.seen addObject:[sender isKindOfClass:NSMenuItem.class] ? [sender title] : @"nil"]; }
+@end
+int main(int argc, char **argv) {
+    @autoreleasepool {
+        ProbeApp *app = (ProbeApp *)[ProbeApp sharedApplication];
+        app.seen = [NSMutableArray array];
+        long (*quit)(void) = (long (*)(void))dlsym(dlopen(argv[1], RTLD_NOW), "hx_editor_quit");
+        NSMutableArray *how = [NSMutableArray array];
+        [how addObject:@(quit())];
+        NSUInteger before = app.seen.count;
+        [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.3]];
+        NSMutableArray *seenFirst = [app.seen copy];
+        NSMenu *bar = [[NSMenu alloc] init];
+        NSMenuItem *appItem = [bar addItemWithTitle:@"" action:nil keyEquivalent:@""];
+        NSMenu *menu = [[NSMenu alloc] init];
+        [menu addItemWithTitle:@"About Probe" action:@selector(orderFrontStandardAboutPanel:) keyEquivalent:@""];
+        [menu addItemWithTitle:@"Quit Probe" action:@selector(terminate:) keyEquivalent:@"q"];
+        appItem.submenu = menu;
+        app.mainMenu = bar;
+        [how addObject:@(quit())];
+        [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.3]];
+        NSDictionary *result = @{@"how": how, @"beforeRunLoop": @(before), @"first": seenFirst, @"seen": app.seen};
+        printf("%s\n", [[NSString alloc] initWithData:[NSJSONSerialization dataWithJSONObject:result options:0 error:nil]
+                                                encoding:NSUTF8StringEncoding].UTF8String);
+    }
+    return 0;
+}
+'''
+
+
+@unittest.skipUnless(sys.platform == 'darwin' and Path('/usr/bin/clang').exists(), 'macOS compiler')
+class HxEditsOwnQuitRuns(unittest.TestCase):
+    """The pane host's hx_editor_quit in a throwaway app whose terminate: only records: its Quit item when its app menu
+    has one (sent as the menu sends it), else terminate:; either only once the run loop turns."""
+    @classmethod
+    def setUpClass(cls):
+        import json
+        import subprocess
+        cls.work = tempfile.TemporaryDirectory()
+        work = Path(cls.work.name)
+        dylib, probe, source = work / 'pane-host-macos.dylib', work / 'probe', work / 'probe.m'
+        source.write_text(PROBE, encoding='utf-8')
+        common = ['/usr/bin/clang', '-arch', 'arm64', '-mmacosx-version-min=11.0', '-fobjc-arc', '-Wall', '-Werror']
+        subprocess.run([*common, '-framework', 'Cocoa', '-framework', 'WebKit', '-framework', 'QuartzCore', '-dynamiclib',
+                        str(SRC / 'pane_host_macos.m'), str(SRC / 'window_host_macos.m'), '-o', str(dylib)],
+                       check=True, capture_output=True)
+        subprocess.run([*common, '-framework', 'Cocoa', str(source), '-o', str(probe)], check=True, capture_output=True)
+        run = subprocess.run([str(probe), str(dylib)], capture_output=True, text=True, timeout=60)
+        cls.result = json.loads(run.stdout.strip().splitlines()[-1])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.work.cleanup()
+
+    def test_without_a_quit_item_terminate(self):
+        self.assertEqual(self.result['how'][0], 2)
+        self.assertEqual(self.result['first'], ['nil'])
+
+    def test_its_quit_item_as_the_menu_sends_it(self):
+        self.assertEqual(self.result['how'][1], 1)
+        self.assertEqual(self.result['seen'], ['nil', 'Quit Probe'])
+
+    def test_nothing_before_the_run_loop_turns(self):
+        self.assertEqual(self.result['beforeRunLoop'], 0)
+
+
+class TheWindowInTheApp(unittest.TestCase):
+    def test_the_build_bundles_the_send_window(self):
+        text = (SRC / 'build-macos.py').read_text(encoding='utf-8')
+        data = text[text.index('DATA_FILES = ('):text.index('ROOT_FILES = (')]
+        self.assertIn("'floor_send_window.pyw'", data)
+
+    def test_the_window_runs_unchanged_its_windows_calls_guarded(self):
+        window = (SRC / 'floor_send_window.pyw').read_text(encoding='utf-8')
+        self.assertIn('except (AttributeError, OSError):', window[window.index('def keep_awake'):])
+        self.assertIn("getattr(subprocess, 'DETACHED_PROCESS', 0)", window)
+        start = (SRC / 'floor_send.py').read_text(encoding='utf-8')
+        start = start[start.index('def start_window('):start.index('def close_hx_edit(')]
+        self.assertIn("exe.with_name('pythonw.exe').is_file() else exe", start)
+        self.assertIn("window = HERE / 'floor_send_window.pyw'", start)
+
+    APP = ROOT / 'src' / 'build' / 'HX Edit NAM.app' / 'Contents' / 'Resources'
+
+    @unittest.skipUnless((APP / 'runtime' / 'bin' / 'python3.13').is_file(), 'the app is not built')
+    def test_the_apps_python_has_tk(self):
+        import subprocess
+        run = subprocess.run([str(self.APP / 'runtime' / 'bin' / 'python3.13'), '-I', '-c',
+                              "import tkinter; print(tkinter.Tcl().eval('info patchlevel'))"],
+                             capture_output=True, text=True, timeout=30)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertTrue(run.stdout.startswith('8.6'), run.stdout)
+
+    @unittest.skipUnless((APP / 'runtime' / 'bin' / 'python3.13').is_file(), 'the app is not built')
+    def test_the_built_app_has_the_window(self):
+        self.assertTrue((self.APP / 'floor_send_window.pyw').is_file())
+
 
 
 if __name__ == '__main__':

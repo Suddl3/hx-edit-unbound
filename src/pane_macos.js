@@ -4,7 +4,9 @@
 // thread (hx_nam_dispatch), an "open" with HX Edit's window (hx_pane_window). The panes' events come back as
 // 'paneEvent'. The Unbound menu in HX Edit's menu bar (hx_unbound_menu) is made here; a choice in it comes back as
 // 'unboundMenu', and the launcher moves its check with 'unboundMenu' {checked, hidden}. The start-up cover (slice 3-7c,
-// hx_start_cover): 'startCover' from the launcher, its events back as 'startCover' {event}.
+// hx_start_cover): 'startCover' from the launcher, its events back as 'startCover' {event}. HX Edit's own Quit (slice
+// 4-8b2, hx_editor_quit): 'editorQuit' from the launcher once the send window has the Floor's link, how it was asked
+// back as 'editorQuit' {how: 'menu' | 'terminate'}.
 // Mac-only. Functions only: the script's other files share its top level.
 
 // focus_view.js's view of the library view on the Mac: everything nam_view.js gives, without the status strip's
@@ -21,6 +23,7 @@ function installPaneHostMac() {
   const pane = new NativeFunction(library.getExportByName('hx_pane'), 'void', ['pointer', 'pointer']);
   const menu = new NativeFunction(library.getExportByName('hx_unbound_menu'), 'void', ['pointer', 'pointer']);
   const cover = new NativeFunction(library.getExportByName('hx_start_cover'), 'void', ['pointer', 'pointer']);
+  const quit = new NativeFunction(library.getExportByName('hx_editor_quit'), 'long', []);
   const read = json => { try { return JSON.parse(json.readUtf8String()); } catch (_) { return null; } };
   // (kept alive by the closures below: a collected callback would leave the host calling freed code)
   const paneEvents = new NativeCallback(json => {
@@ -78,6 +81,12 @@ function installPaneHostMac() {
       listenCover();
     });
   }
+  function listenQuit() {
+    recv('editorQuit', () => {
+      onMain(() => send({type: 'editorQuit', how: Number(quit()) === 1 ? 'menu' : 'terminate'}));
+      listenQuit();
+    });
+  }
   // (slice 4-5b: Level presets, as Windows' HX Unbound menu has it; never checked. Hidden until the launcher says
   // Level is on: Windows has the menu only when it is)
   menuCommand({items: [['workbench', 'Workbench'], ['focus', 'Focus Mode'], ['classic', 'Classic'],
@@ -85,5 +94,6 @@ function installPaneHostMac() {
   listenPanes();
   listenMenu();
   listenCover();
+  listenQuit();
   return {paneCommand, menuCommand};
 }

@@ -489,16 +489,20 @@ def main():
         floor = reading = None
         if not args.hx_nam:
             from floor_firmware_macos import catalog_profile, detect, trace_line
-            from floor_tools_macos import prepare as prepare_floor_tools, read_after_close, start_read
+            from floor_tools_macos import (keep_awake_during_sends, prepare as prepare_floor_tools, read_after_close,
+                                           start_read)
             from nam_catalog import load_settings
             # (slice 4-8a: the Floor tools, and the libusb HX Edit ships for them as for the question below)
             prepare_floor_tools(editor_libusb(args.hx_edit_source), load_settings())
+            # (slice 4-8b2: the Mac stays awake while Send to Floor's window runs)
+            keep_awake_during_sends()
             started = monotonic()
             floor = detect(CONVERTER.parent, editor_libusb(args.hx_edit_source))
             launch_core.trace(trace_line(floor, monotonic() - started))
             print(f'Floor firmware: {floor.describe()} ({floor.source})', file=sys.stderr, flush=True)
-            # What the Floor holds, for Floor look's Art packs (slice 4-8a, the .pyw's floor_start_work): read while the
-            # copy is made, after the question above and before the profile scan (each uses the USB link in turn)
+            # What the Floor holds, for Floor look's Art packs (slice 4-8a, the .pyw's floor_start_work), then a waiting
+            # look (4-8b2): while the copy is made, after the question above and before the profile scan (each uses the
+            # USB link in turn)
             reading = start_read(launch_core.trace)
         # (the copy's NAM blocks follow the Floor's known profile, as on Windows' Floor launch; slice 4-1b)
         editor = working_editor(args.hx_edit_source, workspace, args.hx_nam,
@@ -520,7 +524,9 @@ def main():
         launch_core.trace(line)
         run_editor(editor, workspace, profiles, scan_failed, firmware=floor)
         if floor is not None:
-            read_after_close(launch_core.trace)  # (once HX Edit has let the link go: what the next start shows first)
+            # (once HX Edit has let the link go: a waiting look, then what the next start shows first; nothing when the
+            # send window has the link, 4-8b2)
+            read_after_close(launch_core.trace)
 
 
 if __name__ == '__main__':

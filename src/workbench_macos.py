@@ -188,6 +188,9 @@ NOT_ON_MAC = {'save', 'choose', 'export', 'tool', 'clear', 'menuBar'}
 # TONE3000" for a popped-out window; the Mac's TONE3000 pane does not pop out. "floor" left it in slice 4-8a: Art packs'
 # state is read on the Mac, see _floor)
 QUIET = {'unsavedNote', 'toolFront', 'chosen'}
+# Send to Floor / Apply now / Check the Floor again (slice 4-8b2): HX Edit is asked to quit this long after the send
+# window started (floor_send.FloorActions' close_after on Windows), from inside (the script's editorQuit)
+QUIT_AFTER = 1.5
 # The tools that open over the Workbench's lower panel on the Mac (slice 3-6): TONE3000 only.
 TOOLS = {'tone'}
 # The tray's TONE3000 block choice (the Windows launcher's check)
@@ -228,7 +231,7 @@ class MacLayouts:
     post(kind, payload): a message to the script."""
 
     def __init__(self, post, workbench_view, focus=None, *, trace, load_settings, save_setting, timer=Timer,
-                 load_preset=None, sleep=time.sleep, run_apart=None, open_page=None):
+                 load_preset=None, sleep=time.sleep, run_apart=None, open_page=None, relaunch=None):
         self.post, self.workbench, self.focus = post, workbench_view, focus
         self.trace, self.load_settings, self.save_setting, self.timer = trace, load_settings, save_setting, timer
         # A preset load by Program Change (slice 4-2): midi_macos.load_preset unless given; run on its own thread
@@ -249,10 +252,13 @@ class MacLayouts:
         # The page's one line when the Floor did not say which firmware it runs this launch (slice 4-1,
         # workbench.firmware_notice), or None
         self.firmware_note = None
-        # Floor look's Art packs (slices 4-8a, 4-8b1): floor_send.FloorActions for the library, made when a page first
-        # asks; _floor: (library, its actions, what they last said)
+        # Floor look's Art packs (slices 4-8a, 4-8b1, 4-8b2): floor_send.FloorActions for the library, made when a page
+        # first asks; _floor: (library, its actions, what they last said). relaunch: what the send window runs to open
+        # the app again (floor_tools_macos.relaunch_command; [] opens nothing). close_after None: HX Edit is closed from
+        # inside it here (_hand_over), not by Windows' WM_CLOSE.
+        self.relaunch = [] if relaunch is None else list(relaunch)
         self.floor_actions = lambda library, say, post: __import__('floor_send').FloorActions(
-            library, say=say, post=post, close_after=None)
+            library, say=say, post=post, relaunch=self.relaunch, close_after=None)
         self._floor = None
 
     def attach_preview(self, preview):
@@ -436,13 +442,13 @@ class MacLayouts:
         elif event.get('event') == 'off':
             self._cover = 'off'
 
-    # -- Floor look (slices 4-8a, 4-8b1) ----------------------------------------------------------------------------
+    # -- Floor look (slices 4-8a, 4-8b1, 4-8b2) ----------------------------------------------------------------------
     def _floor_panes(self):
         return [view for view in (self.workbench, self.focus) if view is not None]
 
     def _floor_actions_for(self, library):
         """One floor_send.FloorActions for the library, made with what it says and a download's progress going to both
-        panes (the .pyw's floor_packs). close_after None: it never closes HX Edit here (4-8b2)."""
+        panes (the .pyw's floor_packs). close_after None: HX Edit is closed from inside it (_hand_over)."""
         if self._floor is None or self._floor[0] is not library:
             said = {'text': '', 'busy': False}
 
@@ -477,23 +483,36 @@ class MacLayouts:
     def _floor_ask(self, view, value, shown):
         """Art packs or its chip asking (focus_view.checked_floor_ask) in a pane that is shown: "refresh" (the page asks
         when it loads), the art downloads and their Stop, "restarted" (Done on "Restart your Floor"), then its state
-        again. Send to Floor, Apply now and Check the Floor again write the Floor or close HX Edit (4-8b2); Show gear as
-        changes HX Edit's own names and pictures, which the Mac's copy does not (realNames false): not on the Mac."""
+        again. Send to Floor, Apply now and Check the Floor again hand the Floor's link to the send window and HX Edit
+        quits (slice 4-8b2, _hand_over); Show gear as changes HX Edit's own names and pictures, which the Mac's copy
+        does not (realNames false): not on the Mac."""
         asked = focus_view.checked_floor_ask(value)
         if asked is None or not shown or self.library is None:
             return
         do, argument = asked
-        if do in ('send', 'apply', 'check', 'use'):
+        if do == 'use':
             self._not_here(view, shown, 'floor-' + do)
             return
         if do != 'refresh':
             try:
                 actions = self._floor_actions_for(self.library)
                 {'artGet': lambda: actions.art_get(argument), 'artStop': actions.art_stop,
-                 'restarted': actions.restarted}[do]()
+                 'restarted': actions.restarted, 'send': lambda: self._hand_over(actions, do),
+                 'apply': lambda: self._hand_over(actions, do), 'check': lambda: self._hand_over(actions, do)}[do]()
             except Exception as error:
                 self.trace({'type': 'floorLook', 'event': 'packs-action-failed', 'do': do, 'error': str(error)[:200]})
         self._floor_refresh()
+
+    def _hand_over(self, actions, kind):
+        """The send window (FloorActions.hand_over: the store file, the window with the Mac's relaunch, HANDED_OVER),
+        then, a moment later, HX Edit's own Quit from inside it (the script's editorQuit: it asks about unsaved changes
+        itself). Nothing more when the window did not start: hand_over said why on the page's line."""
+        if not actions.hand_over(kind):
+            return
+        self.trace({'type': 'floorLook', 'event': 'handed-over', 'do': kind})
+        later = self.timer(QUIT_AFTER, lambda: self.post('editorQuit', {}))
+        later.daemon = True
+        later.start()
 
     def _look(self, view, value, shown):
         """Floor look's choices (the Workbench's This block / This preset / Defaults, Focus Mode's Change look), checked
@@ -771,6 +790,10 @@ class MacLayouts:
                 self.trace({'type': 'workbench', 'event': 'session-freed', 'page': page})
                 self._preview_free(lambda: self.post('toneOpen', {'page': page}))
             return True
+        if kind == 'editorQuit':
+            # (slice 4-8b2: how the script asked HX Edit to quit: its own Quit item, "menu", or "terminate")
+            self.trace({'type': 'workbench', 'event': 'editor-quit', 'how': str(payload.get('how'))[:16]})
+            return True
         if kind == 'startCover':
             event = payload.get('event')
             if isinstance(event, dict):
@@ -808,9 +831,11 @@ def mac_layouts(resources, post, trace, *, load_settings=None, save_setting=None
     focus = focus_view.FocusView(resources, settings=settings, trace=trace, process_factory=panes.factory, exe=PANE_EXE)
     import dsp_costs
     import floor_firmware
+    import floor_tools_macos
     bench = workbench.WorkbenchView(resources, settings=settings, trace=trace, process_factory=panes.factory, exe=PANE_EXE,
                                     firmware=dsp_costs.firmware_of(firmware))
-    layouts = MacLayouts(post, bench, focus, trace=trace, load_settings=load_settings, save_setting=save_setting)
+    layouts = MacLayouts(post, bench, focus, trace=trace, load_settings=load_settings, save_setting=save_setting,
+                         relaunch=floor_tools_macos.relaunch_command())
     if firmware is not None:
         layouts.firmware_note = workbench.firmware_notice(firmware, floor_firmware.asking(settings))
     layouts.panes = panes

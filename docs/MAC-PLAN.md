@@ -4106,6 +4106,73 @@ start-up; seconds later it read "Helix Floor" and `floorInventory` verified 12 s
 | Closing read | Close, HX Edit › Quit HX Edit | **Pass**: `floorLook` `read` ok at 14:09:09, the launcher ended |
 | Left as found | Edit menu, settings | Nothing to Undo; `workbench` true; the only settings change is `floorLook` absent → `{}`; nothing written to the Floor |
 
+**Slice 4-8b2, scope (2026-12-11, the owner decided it: Floor look's writes).**
+- *Code read* (Windows): `FloorActions.hand_over(kind)` → `start_window` (readiness: a check needs only the tools and
+  the USB packages; send / apply may lack only the `.live.json`, which the window asks for; apply needs
+  `floor-sent.json`; a send with capture slots needs the capture art), `write_store`, then `Popen([pythonw or
+  sys.executable, HERE/floor_send_window.pyw, --store, --record, --relaunch JSON, --apply | --check], cwd=HERE)`
+  with no `env` (the window inherits the launcher's environment), sets `HANDED_OVER`, says its line, and with
+  `close_after` (1.5 s) runs `close_hx_edit` (WM_CLOSE; `False` off Windows). `relaunch_command()` is
+  `[sys.executable, argv[0], *argv[1:]]`. The window (`floor_send_window.pyw`): Tk, waits up to 180 s for the link
+  (`busy`, every 3 s), runs `floor_look.py send | look | status` through `run_tool` (`tool_env`: `os.environ` plus
+  `HX_LIVE_JSON`, `HX_EDIT_RES`), keeps the record (`keep_reading`, `note_send`, `note_look`, `note_missing`,
+  `mark_applied`), asks for the `.live.json` (Tk's `askopenfilename`, then `save_setting('floorLiveJson')`), Cancel /
+  Resume (`<record>.cancel`), and relaunches with the given command. `keep_awake` is `ctypes.windll`, caught off
+  Windows. The `.pyw`'s `apply_floor_look`: at start, read (6 s) then `apply_look` (60 s); at close, nothing when
+  `HANDED_OVER`, else 1.5 s, `apply_look` (60 s), read (20 s); each traced `floorLook` with the event's `event`,
+  `ram`, `message`. `apply_look` itself does nothing without `floor-sent.json`, readiness, a pending look change, or
+  when the record was rebuilt from the Floor and no look went from here (`first_look`).
+- *Code read* (Mac): the app's launcher (`macos-launcher.m`) runs `runtime/bin/python3.13 -E -s -B` as an NSTask and
+  quits when it ends; the window started from it (no `-E`) sees `PYTHONPATH` with the libusb stand-in (prepared by
+  `floor_tools_macos.prepare` in `os.environ`), `HX_UNBOUND_FLOOR` and `HX_UNBOUND_LIBUSB` (HX Edit's own libusb in
+  the app or `/Applications`, not the launch's temporary copy, which goes when the launcher ends). The app's runtime has
+  `_tkinter`, `libtcl8.6`, `libtk8.6`. `floor_send.HERE` is `Contents/Resources`, where the window must be; the build
+  bundles `.py` files by import only, so `floor_send_window.pyw` is not in the app yet. HX Edit for Mac has no Qt / JUCE
+  frameworks in its bundle; its binary names `terminate:`. The pane host (`pane_host_macos.m`) already runs work on
+  HX Edit's main queue (`hx_nam_dispatch`).
+- **Mac way** (Mac-only files):
+  1. `workbench_macos`: `send` / `apply` / `check` (Workbench and Focus Mode) go to `FloorActions.hand_over` (made with
+     `relaunch` = the Mac's command and `close_after=None`); when it started the window, HX Edit is asked to quit
+     1.5 s later (the `.pyw`'s `close_after`); then Art packs' state again (its line is the hand-over's words). `use`
+     stays "not on the Mac".
+  2. Closing HX Edit from inside: the launcher posts `editorQuit` to the script; `pane_macos.js` runs the pane host's
+     new `hx_editor_quit` on the main thread: HX Edit's own Quit item (the app menu's item whose action is
+     `terminate:`, sent as its menu sends it), else `[NSApp terminate:nil]`. It answers which, traced
+     `workbench` `editor-quit`. No Apple Events.
+  3. Relaunch: `floor_tools_macos.relaunch_command()` = `/usr/bin/open -n <the app> --args --lt-nam` (the app is the
+     `.app` around Resources; outside an app, `[]`: the window opens nothing).
+  4. Awake: the window's process gets `/usr/bin/caffeinate -i -w <its pid>` (until the window closes). `hand_over`
+     does not return the process, so `floor_tools_macos.keep_awake_during_sends(floor_send)` wraps
+     `floor_send.start_window` in this process only (the launcher's; nothing in the shared file changes).
+  5. The launcher: at start, after the read, `apply_look` (60 s, the `.pyw`'s trace) on the same thread; at close,
+     nothing when `floor_send.HANDED_OVER`, else 1.5 s, `apply_look` (60 s), read (20 s).
+  6. The build bundles `floor_send_window.pyw`.
+- *Shared files*: none.
+- *Not changed*: the window's look on the Mac (Segoe UI falls back to Tk's default font); `.live.json`'s place: the
+  window's "Choose ..." dialog names it (saved as `floorLiveJson`) or the setting is set first, asked of the owner.
+  The window keeps the Mac awake until it is closed, as Windows' (its `keep_awake(False)` comes at finish).
+- *Hypotheses, to check on the Floor and record*: (1) the Tk window opens from the app's Python while HX Edit runs
+  (its own Dock icon); (2) the Quit item / `terminate:` closes HX Edit as its own Quit, with its unsaved-changes
+  question; (3) a send from the Mac takes about as long as on Windows (`send_minutes`, the Floor's USB speed).
+- *Floor check* (each step asked first): Check the Floor again (a read; HX Edit closes and opens again); Send to Floor
+  (about 40 min; restart the Floor after); Apply now.
+
+**Slice 4-8b2, done (code; Mac-only).** `workbench_macos`: Art packs' `send` / `apply` / `check` (Workbench and Focus
+Mode) go to `FloorActions.hand_over` (made with `relaunch` = `floor_tools_macos.relaunch_command()` and
+`close_after=None`); when the window started, `floorLook` `handed-over` is traced and `editorQuit` is posted 1.5 s
+later (`QUIT_AFTER`); `use` stays "not on the Mac". `pane_host_macos.m` `hx_editor_quit` (HX Edit's app-menu item whose
+action is `terminate:`, sent as the menu sends it, else `[NSApp terminate:nil]`, from the main run loop once it
+returns); `pane_macos.js` runs it on the main thread on `editorQuit` and answers `{how: menu | terminate}`, traced
+`workbench` `editor-quit`. `floor_tools_macos`: `apply` (the `.pyw`'s `apply_look`, 60 s, its trace), the start
+thread reads then applies, `read_after_close` traces `handed-over-skip` and does nothing when `HANDED_OVER`, else
+1.5 s, apply, read; `relaunch_command` (`/usr/bin/open -n <the app> --args --lt-nam`, `[]` outside an app);
+`keep_awake_during_sends` wraps `floor_send.start_window` in the launcher's process so the window's process gets
+`/usr/bin/caffeinate -i -w <pid>` (the launcher calls it after `prepare`). The build bundles `floor_send_window.pyw`.
+Tests: `tests/test_mac_floor_look.py` (59; a probe app compiled against the pane host checks the Quit item and
+`terminate:` paths and that nothing runs before the run loop turns). Offline, in the built app's Python: a Tk 8.6
+window opened and closed, `floor_send_window.pyw` loads, its `keep_awake` is a no-op, `relaunch_command()` names the
+built app. Shared files: none. Floor check: asked first, each step.
+
 **Phase 5 docs, scope (2026-12-11, the owner chose it; upstream documents, Mac branch only, not in the Windows
 manifest).** *Code read*: `setup.sh` (Apple Silicon, Command Line Tools, HX Edit 3.82 by `EDITOR_HASH`, Python 3.10+,
 Git, uv; builds `src/build/HX Edit NAM.app`; the key mode 600), `start.sh` (refuses while HX Edit is open),

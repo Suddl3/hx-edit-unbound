@@ -56,12 +56,16 @@ and what waits for the owner. Re-read both after every context compaction.
 - 4-8b1 Floor look's choices and file, the art downloads, Restart's Done (792de02). Floor check s60 passed; the
   Gear art for captures (36 MB) is now on this Mac.
 
+- 4-8b2 Floor look's writes (code): Send to Floor / Apply now / Check the Floor again through Windows' send window in
+  the app's Python, HX Edit's own Quit from inside, the Mac's relaunch and caffeinate, the look at start and close.
+  Floor check: waiting (see Next).
+
 ## Next
-- 4-8b2 (the owner: later) Floor look's writes (Send to Floor, about 40 min; Apply now; Check the Floor again; the
-  look applied at start and close; HX Edit closed from inside itself, the owner's choice). Show gear as stays off on the
-  Mac (its copy shows HX Edit's own names and pictures). The checkout is at `../hx-unbound-floor` (9a20bfc); the `.live.json` is under
-  `~/Downloads/Helix/NAM Firmware/HX Unbound Floor/` (UNBOUND_SPMN, on the Floor): `live_json` looks only at the top
-  of `~/Downloads`, so it must be named (settings `floorLiveJson`). The Floor holds no picture store yet (s59).
+- 4-8b2 Floor look's writes: code done (see "Slice 4-8b2, done" in `MAC-PLAN.md`); the Floor check waits for the owner,
+  each step asked first: Check the Floor again (a read; HX Edit closes and opens again), Send to Floor (about 40 min;
+  restart the Floor after), Apply now. The `.live.json` (`~/Downloads/Helix/NAM Firmware/HX Unbound Floor/`,
+  UNBOUND_SPMN) is named by the window's "Choose ..." or settings `floorLiveJson`. Hypotheses to record: the Tk window
+  opens while HX Edit runs; HX Edit's own Quit asks about unsaved changes; a send takes about as long as on Windows.
 - Phase 5 packaging: a fresh-clone `./setup.sh` passed (32.6 s, no caches); finding: uv left `~/.local/bin/python3.13`; fixed with `--no-bin` (the old link is the owner's to remove).
 
 ## Waiting for the owner

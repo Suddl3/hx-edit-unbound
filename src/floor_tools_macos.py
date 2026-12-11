@@ -1,8 +1,11 @@
 """Floor look's reads on the Mac (slice 4-8a, docs/MAC-PLAN.md): where the hx-unbound-floor tools are, the libusb they
 load, and the readings the Windows launcher makes before HX Edit takes the Floor's USB link and after it lets it go
-(start-hx-edit-nam.pyw apply_floor_look / read_floor; no look is applied here: that writes the Floor, slice 4-8b)."""
+(start-hx-edit-nam.pyw apply_floor_look / read_floor). Slice 4-8b2: a waiting look applied at start and close as the
+.pyw applies it, nothing at close once the send window has the link, the Mac's relaunch for the send window, and the
+Mac kept awake while that window runs."""
 import os
 from pathlib import Path
+import subprocess
 import sys
 from threading import Thread
 import time
@@ -17,6 +20,8 @@ LIBUSB = 'HX_UNBOUND_LIBUSB'
 START_CAP = 6        # the .pyw's FLOOR_READ_CAP: a slower start-up reading is left for next time
 CLOSE_CAP = 20       # the .pyw's reading once HX Edit has closed
 LET_GO = 1.5         # (the .pyw's wait: HX Edit's process lets the USB interface go as it ends)
+APPLY_CAP = 60       # the .pyw's apply_look timeout at start and close
+CAFFEINATE = '/usr/bin/caffeinate'
 
 
 def _tools(folder):
@@ -64,15 +69,82 @@ def read(trace, cap):
         return None
 
 
+def apply(trace, cap=APPLY_CAP):
+    """A look change waiting for the Floor goes there now (floor_send.apply_look: only after a Send to Floor from here,
+    only when the look changed), traced as the .pyw's apply_floor_look traces it. The tool's last event, or None. Never
+    raises: a launch goes on without it."""
+    try:
+        import floor_send
+        from floor_memory import FloorMemory
+        from nam_library import Library
+        library = Library()
+        event = floor_send.apply_look(library, FloorMemory(library.folder), timeout=cap)
+        if event is not None:
+            trace({'type': 'floorLook', 'event': event.get('event'), 'ram': event.get('ram'),
+                   'message': event.get('message')})
+        return event
+    except Exception as error:
+        trace({'type': 'floorLook', 'event': 'failed', 'error': str(error)[:300]})
+        return None
+
+
+def _start(trace):
+    read(trace, START_CAP)
+    apply(trace)
+
+
 def start_read(trace):
-    """The start-up reading on its own thread while HX Edit's copy is made (the .pyw's floor_start_work): joined before
-    anything else uses the USB link."""
-    work = Thread(target=read, args=(trace, START_CAP), daemon=True)
+    """The start-up reading, then a waiting look, on their own thread while HX Edit's copy is made (the .pyw's
+    floor_start_work): joined before anything else uses the USB link."""
+    work = Thread(target=_start, args=(trace,), daemon=True)
     work.start()
     return work
 
 
 def read_after_close(trace, sleep=time.sleep):
-    """The reading once HX Edit has closed: what the next start shows first."""
+    """Once HX Edit has closed: a waiting look, then the reading the next start shows first. Nothing when Send to
+    Floor, Apply now or Check the Floor again handed the link to the send window (floor_send.HANDED_OVER)."""
+    try:
+        import floor_send
+        handed_over = floor_send.HANDED_OVER
+    except Exception:
+        handed_over = False
+    if handed_over:
+        trace({'type': 'floorLook', 'event': 'handed-over-skip'})
+        return None
     sleep(LET_GO)
+    apply(trace)
     return read(trace, CLOSE_CAP)
+
+
+def relaunch_command(resources=ROOT):
+    """What the send window runs to open HX Edit Unbound again (floor_send.FloorActions' relaunch): the app, as a new
+    instance, with the firmware's last answer (the launcher's --lt-nam). floor_send.relaunch_command would start this
+    launcher's script outside the app. Outside an app, nothing: []."""
+    resources = Path(resources)
+    app = resources.parent.parent
+    if resources.name != 'Resources' or resources.parent.name != 'Contents' or app.suffix != '.app':
+        return []
+    return ['/usr/bin/open', '-n', str(app), '--args', '--lt-nam']
+
+
+def keep_awake_during_sends(floor_send=None, run=subprocess.Popen):
+    """The Mac does not sleep while the send window runs (floor_send_window.pyw keeps Windows awake itself; off Windows
+    its call does nothing): the window's process gets caffeinate -i -w <its pid>, which ends with it. FloorActions.
+    hand_over starts the window through floor_send.start_window, so that function is wrapped, in this process only."""
+    if floor_send is None:
+        import floor_send
+    start = floor_send.start_window
+    if getattr(start, 'keeps_mac_awake', False):
+        return
+
+    def start_window(*args, **options):
+        process = start(*args, **options)
+        try:
+            run([CAFFEINATE, '-i', '-w', str(process.pid)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL, close_fds=True)
+        except OSError:
+            pass                                 # (a send goes on without it)
+        return process
+    start_window.keeps_mac_awake = True
+    floor_send.start_window = start_window
