@@ -362,7 +362,7 @@ class TheRoute(unittest.TestCase):
     def test_a_setlist_is_checked_as_on_windows_and_posted(self):
         self.assertNotIn('setlist', self.module.NOT_ON_MAC)
         self.assertEqual(self.module.CHECKS['setlist'], 'checked_look')
-        self.assertIn('look', self.module.NOT_ON_MAC)                  # (the Floor look stays: phase 4)
+        self.assertNotIn('look', self.module.NOT_ON_MAC)               # (Floor look's own choices: slice 4-8b1)
         self.layouts.menu('workbench')
         self.layouts.workbench_action('setlist', {'setlist': 2})
         self.layouts.workbench_action('setlist', 'bad')

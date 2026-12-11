@@ -148,52 +148,159 @@ class TheReads(unittest.TestCase):
         self.assertIn('if not args.hx_nam', main[:places[2]])
 
 
+class FakeActions:
+    """floor_send.FloorActions as MacLayouts uses it: what was asked, and the say / post it was made with."""
+    def __init__(self, library, say, post):
+        self.library, self.say, self.post, self.asked = library, say, post, []
+
+    def state(self, fresh=True):
+        self.asked.append(('state', fresh))
+        return {'rows': [{'id': 'capture-set'}], 'ready': False}
+
+    def art_event(self, art):
+        self.asked.append(('art_event', art))
+
+    def __getattr__(self, name):
+        return lambda *args: self.asked.append((name, *args)) or True
+
+
 class ArtPacks(unittest.TestCase):
     def setUp(self):
-        self.posted, self.traced = [], []
+        self.posted, self.traced, self.settings = [], [], {}
         self.workbench, self.focus = FakeView(), FakeView()
         self.layouts = workbench_macos.MacLayouts(lambda kind, payload: self.posted.append((kind, payload)),
                                                   self.workbench, self.focus, trace=self.traced.append,
-                                                  load_settings=dict, save_setting=lambda *a: None,
+                                                  load_settings=lambda: dict(self.settings),
+                                                  save_setting=self.settings.__setitem__,
                                                   sleep=lambda _: None, run_apart=lambda run: run())
-        self.states = []
-        self.layouts.floor_actions = lambda library: types.SimpleNamespace(
-            state=lambda: self.states.append(library) or {'rows': [{'id': 'capture-set'}], 'ready': False})
-        self.layouts.library = object()
+        self.made = []
+        self.layouts.floor_actions = lambda library, say, post: self.made.append(FakeActions(library, say, post)) or self.made[-1]
+        self.layouts.library = types.SimpleNamespace(folder='/library')
         self.layouts.menu('workbench')
 
-    def shown(self):
-        return [call[1] for call in self.workbench.calls if call[0] == 'show_floor']
+    def shown(self, view=None):
+        return [call[1] for call in (view or self.workbench).calls if call[0] == 'show_floor']
+
+    def notices(self, view=None):
+        return [call[1] for call in (view or self.workbench).calls if call[0] == 'notice']
 
     def test_floor_is_no_longer_quiet(self):
         self.assertNotIn('floor', workbench_macos.QUIET)
 
     def test_its_state_is_shown_when_the_page_asks(self):
         self.layouts.workbench_action('floor', {'do': 'refresh'})
-        self.assertEqual(self.shown(), [{'rows': [{'id': 'capture-set'}], 'ready': False,
-                                         'said': {'text': '', 'busy': False}}])
+        state = {'rows': [{'id': 'capture-set'}], 'ready': False, 'said': {'text': '', 'busy': False}}
+        self.assertEqual(self.shown(), [state])
+        self.assertEqual(self.shown(self.focus), [state])          # (both panes draw Art packs, as the .pyw's)
+        self.layouts.workbench_action('floor', {'do': 'refresh'})
+        self.assertEqual(len(self.made), 1)                         # (one FloorActions for the library)
 
-    def test_what_writes_or_downloads_is_not_on_the_mac_yet(self):
-        for asked in ({'do': 'send'}, {'do': 'apply'}, {'do': 'check'}, {'do': 'artGet', 'variant': 'named'},
-                      {'do': 'use', 'choice': 'real-named'}, {'do': 'restarted'}, {'do': 'artStop'}):
+    def test_what_writes_the_floor_or_needs_hx_edits_names_is_not_on_the_mac_yet(self):
+        for asked in ({'do': 'send'}, {'do': 'apply'}, {'do': 'check'}, {'do': 'use', 'choice': 'real-named'}):
             self.layouts.workbench_action('floor', asked)
-        self.assertEqual(self.shown(), [])
-        self.assertEqual([call for call in self.workbench.calls if call[0] == 'notice'],
-                         [('notice', workbench_macos.NOT_HERE)] * 7)
+        self.assertEqual(self.notices(), [workbench_macos.NOT_HERE] * 4)
+        self.assertEqual([a for actions in self.made for a in actions.asked if a[0] != 'state'], [])
+
+    def test_downloads_and_the_restart_note_go_to_floor_actions_then_its_state(self):
+        self.layouts.workbench_action('floor', {'do': 'artGet', 'variant': 'captures'})
+        self.layouts.workbench_action('floor', {'do': 'artStop'})
+        self.layouts.workbench_action('floor', {'do': 'restarted'})
+        asked = self.made[0].asked
+        self.assertEqual([a for a in asked if a[0] != 'state'], [('art_get', 'captures'), ('art_stop',), ('restarted',)])
+        self.assertEqual(len(self.shown()), 3)                      # (each followed by the state again)
+        self.assertEqual(self.notices(), [])
+
+    def test_a_downloads_progress_and_words_reach_the_page(self):
+        self.layouts.workbench_action('floor', {'do': 'refresh'})
+        actions = self.made[0]
+        actions.say('Downloading Gear art for captures (36 MB) …', True)
+        actions.post({'done': 1, 'total': 2, 'running': True})
+        self.assertIn(('art_event', {'done': 1, 'total': 2, 'running': True}), actions.asked)
+        self.assertIn(('state', False), actions.asked)              # (while running: only the download moves)
+        self.assertEqual(self.shown()[-1]['said'], {'text': 'Downloading Gear art for captures (36 MB) …', 'busy': True})
 
     def test_nothing_without_a_library_or_out_of_sight(self):
         self.layouts.workbench_action('floor', {'do': 'nonsense'})
         self.layouts.menu('classic')
-        self.layouts.workbench_action('floor', {'do': 'refresh'})
+        self.layouts.workbench_action('floor', {'do': 'artGet', 'variant': 'named'})
         self.layouts.menu('workbench')
         self.layouts.library = None
         self.layouts.workbench_action('floor', {'do': 'refresh'})
-        self.assertEqual(self.shown(), [])
+        self.assertEqual((self.shown(), self.made), ([], []))
+
+    def test_focus_modes_change_look_asks_too(self):
+        self.layouts.focus_action('floor', {'do': 'refresh'})       # (Focus Mode is not on)
+        self.assertEqual(self.made, [])
+        self.layouts.menu('focus')
+        self.layouts.focus_action('floor', {'do': 'artGet', 'variant': 'named'})
+        self.assertEqual([a for a in self.made[0].asked if a[0] != 'state'], [('art_get', 'named')])
 
     def test_a_failure_is_traced_not_raised(self):
-        self.layouts.floor_actions = lambda library: types.SimpleNamespace(state=lambda: 1 / 0)
+        self.layouts.floor_actions = lambda library, say, post: types.SimpleNamespace(state=lambda fresh=True: 1 / 0)
         self.layouts.workbench_action('floor', {'do': 'refresh'})
         self.assertEqual(self.traced[-1]['event'], 'packs-state-failed')
+
+
+class FloorLooksChoices(unittest.TestCase):
+    """Floor look's This block / This preset / Defaults (settings only: what the Floor shows waits for Apply now, 4-8b2)
+    and its Save for the Floor (a file in the library folder)."""
+    def setUp(self):
+        self.traced, self.settings = [], {}
+        self.workbench, self.focus = FakeView(), FakeView()
+        self.layouts = workbench_macos.MacLayouts(lambda kind, payload: None, self.workbench, self.focus,
+                                                  trace=self.traced.append, load_settings=lambda: dict(self.settings),
+                                                  save_setting=self.settings.__setitem__,
+                                                  sleep=lambda _: None, run_apart=lambda run: run())
+        self.made = []
+        self.layouts.floor_actions = lambda library, say, post: self.made.append(FakeActions(library, say, post)) or self.made[-1]
+        self.layouts.library = types.SimpleNamespace(folder='/library')
+        self.layouts.menu('workbench')
+
+    def test_look_and_look_save_left_not_on_mac(self):
+        self.assertFalse({'look', 'lookSave'} & workbench_macos.NOT_ON_MAC)
+
+    def test_a_change_is_saved_shown_and_art_packs_told(self):
+        self.workbench.changed_look = lambda value, settings: {'floorLook': {'assign': value}}
+        self.layouts.workbench_action('look', {'scope': 'default', 'scene': 'stage'})
+        self.assertEqual(self.settings['floorLook'], {'assign': {'scope': 'default', 'scene': 'stage'}})
+        self.assertIn(('show_look', self.settings), self.workbench.calls)
+        self.assertEqual(len([c for c in self.workbench.calls if c[0] == 'show_floor']), 1)
+
+    def test_a_refused_change_saves_nothing(self):
+        self.workbench.changed_look = lambda value, settings: {}
+        before = dict(self.settings)
+        self.layouts.workbench_action('look', {'scope': 'nonsense'})
+        self.assertEqual((self.settings, self.made), (before, []))
+
+    def test_focus_modes_change_look_saves_its_own(self):
+        self.focus.changed_look = lambda value, settings: {'presetLooks': {'1': value}}
+        self.layouts.focus_action('look', {'scope': 'preset'})       # (not on yet)
+        self.assertNotIn('presetLooks', self.settings)
+        self.layouts.menu('focus')
+        self.layouts.focus_action('look', {'scope': 'preset'})
+        self.assertEqual(self.settings['presetLooks'], {'1': {'scope': 'preset'}})
+        self.assertIn(('show_look', self.settings), self.focus.calls)
+
+    def test_save_for_the_floor_writes_the_file_and_says_so(self):
+        written = []
+        def write_for(library, memory, look=None):
+            written.append((library.folder, look))
+            return Path('/library/floor-look.json'), {'nam': {'slots': {'1': {}, '2': {}}}}
+        self.settings['floorLook'] = {'mode': 0}
+        with mock.patch('floor_store.write_for', write_for), mock.patch('floor_memory.FloorMemory', lambda folder: folder):
+            self.layouts.workbench_action('lookSave', None)
+        self.assertEqual(written, [('/library', {'mode': 0})])
+        self.assertEqual([c[1] for c in self.workbench.calls if c[0] == 'notice'],
+                         ['Saved for the Floor: the default backgrounds and 2 capture pictures. '
+                          'It goes onto the Floor with its next picture update.'])
+
+    def test_a_failed_save_is_said(self):
+        with mock.patch('floor_store.write_for', side_effect=OSError('gone')), \
+                mock.patch('floor_memory.FloorMemory', lambda folder: folder):
+            self.layouts.workbench_action('lookSave', None)
+        self.assertEqual([c[1] for c in self.workbench.calls if c[0] == 'notice'],
+                         ['The file for the Floor was not saved. gone'])
+        self.assertEqual(self.traced[-1]['event'], 'look-save-failed')
 
 
 class TheApp(unittest.TestCase):

@@ -4080,6 +4080,18 @@ launched traced (`HX_UNBOUND_MAC_TRACE=1`, `--lt-nam`) from 8cf490b's build.
   Edit as its Quit does, with its unsaved-changes question; (3) a send from the Mac takes about as long as on Windows
   (the Floor's USB speed).
 
+**Slice 4-8b, the owner's answers (2026-12-11).** Only 4-8b1 for now; 4-8b2 (the Floor written) is decided later.
+When it comes, HX Edit is closed from inside HX Edit (as its own Quit, no Automation prompt), not by Apple Events.
+
+**Slice 4-8b1, done (code; Mac-only).** `workbench_macos`: `look` (the Workbench's This block / This preset /
+Defaults and Focus Mode's Change look: `changed_look`, saved, `show_look`, Art packs again) and `lookSave`
+(`floor_store.write_for`, its notice as the `.pyw`'s) leave `NOT_ON_MAC`; Art packs' `artGet` / `artStop` /
+`restarted` go to one `FloorActions` per library (made with `say` and `post`: a download's progress and words reach
+both panes; `close_after` None), each followed by the state in both panes; Focus Mode's `floor`, `look` and
+`lookSave` are answered too; `send` / `apply` / `check` (4-8b2) and `use` (the Mac's copy shows HX Edit's own names
+and pictures) say "not on the Mac yet". Tests: `tests/test_mac_floor_look.py` (27; two older tests now expect `look`
+handled). Full suite 1915 passed. Floor check: asked first (a download fetches 36 MB from HX Edit Unbound's release).
+
 **Phase 5 docs, scope (2026-12-11, the owner chose it; upstream documents, Mac branch only, not in the Windows
 manifest).** *Code read*: `setup.sh` (Apple Silicon, Command Line Tools, HX Edit 3.82 by `EDITOR_HASH`, Python 3.10+,
 Git, uv; builds `src/build/HX Edit NAM.app`; the key mode 600), `start.sh` (refuses while HX Edit is open),

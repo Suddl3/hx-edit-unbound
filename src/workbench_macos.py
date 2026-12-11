@@ -182,7 +182,8 @@ CHECKS = {'set': 'checked_set', 'snapshot': 'checked_snapshot', 'preset': 'check
 # Asked on the page, not on the Mac yet (each says so): Save (HX Edit's own), the file dialogs and exports, the tools
 # but TONE3000 (slice 3-6), the Floor look's files, the Floor slots' Clear and pins, the library. (Setlists: slice
 # 3-7b, checked as on Windows. A preset load by Program Change: slice 4-2)
-NOT_ON_MAC = {'save', 'choose', 'export', 'tool', 'look', 'lookSave', 'clear', 'menuBar'}
+# (Floor look's own choices and its file left in slice 4-8b1: _look, _look_save)
+NOT_ON_MAC = {'save', 'choose', 'export', 'tool', 'clear', 'menuBar'}
 # The page's own bookkeeping of what the Mac does not have: left quietly. ("toolFront": the banner's "Back to
 # TONE3000" for a popped-out window; the Mac's TONE3000 pane does not pop out. "floor" left it in slice 4-8a: Art packs'
 # state is read on the Mac, see _floor)
@@ -248,8 +249,10 @@ class MacLayouts:
         # The page's one line when the Floor did not say which firmware it runs this launch (slice 4-1,
         # workbench.firmware_notice), or None
         self.firmware_note = None
-        # Floor look's Art packs (slice 4-8a): floor_send.FloorActions for the library, made when the page first asks
-        self.floor_actions = lambda library: __import__('floor_send').FloorActions(library)
+        # Floor look's Art packs (slices 4-8a, 4-8b1): floor_send.FloorActions for the library, made when a page first
+        # asks; _floor: (library, its actions, what they last said)
+        self.floor_actions = lambda library, say, post: __import__('floor_send').FloorActions(
+            library, say=say, post=post, close_after=None)
         self._floor = None
 
     def attach_preview(self, preview):
@@ -433,27 +436,97 @@ class MacLayouts:
         elif event.get('event') == 'off':
             self._cover = 'off'
 
-    # -- Floor look's Art packs (slice 4-8a) -----------------------------------------------------------------------
-    def _floor_ask(self, value, shown):
-        """Art packs or its chip asking (focus_view.checked_floor_ask), in the Workbench when it is shown: "refresh"
-        (the page asks when it loads) shows its state, read from files only (floor_send.packs_state: the library, the
-        last reading of the Floor, the art folders); the rest writes the Floor, closes HX Edit or downloads (Send to
-        Floor, Apply now, Check the Floor again, the art packs, Show gear as), not on the Mac yet: slice 4-8b."""
-        asked = focus_view.checked_floor_ask(value)
-        if asked is None or not shown or self.library is None:
-            return
-        if asked[0] != 'refresh':
-            self._not_here(self.workbench, shown, 'floor-' + asked[0])
-            return
+    # -- Floor look (slices 4-8a, 4-8b1) ----------------------------------------------------------------------------
+    def _floor_panes(self):
+        return [view for view in (self.workbench, self.focus) if view is not None]
+
+    def _floor_actions_for(self, library):
+        """One floor_send.FloorActions for the library, made with what it says and a download's progress going to both
+        panes (the .pyw's floor_packs). close_after None: it never closes HX Edit here (4-8b2)."""
+        if self._floor is None or self._floor[0] is not library:
+            said = {'text': '', 'busy': False}
+
+            def say(words, busy=False):
+                said.update(text=str(words or ''), busy=bool(busy))
+
+            def post(art):
+                actions.art_event(art)
+                self._show_floor(dict(actions.state(fresh=not art.get('running')), said=dict(said)))
+            actions = self.floor_actions(library, say, post)
+            self._floor = (library, actions, said)
+        return self._floor[1]
+
+    def _show_floor(self, state):
+        for view in self._floor_panes():
+            view.show_floor(state)
+
+    def _floor_refresh(self):
+        """Art packs' state again, read from files only (floor_send.packs_state), in both panes; off this thread."""
         library = self.library
+        if library is None:
+            return
 
         def run():
             try:
-                if self._floor is None or self._floor[0] is not library:
-                    self._floor = (library, self.floor_actions(library))
-                self.workbench.show_floor(dict(self._floor[1].state(), said={'text': '', 'busy': False}))
+                actions = self._floor_actions_for(library)
+                self._show_floor(dict(actions.state(), said=dict(self._floor[2])))
             except Exception as error:           # (Art packs only: never the launcher)
                 self.trace({'type': 'floorLook', 'event': 'packs-state-failed', 'error': str(error)[:200]})
+        self.run_apart(run)
+
+    def _floor_ask(self, view, value, shown):
+        """Art packs or its chip asking (focus_view.checked_floor_ask) in a pane that is shown: "refresh" (the page asks
+        when it loads), the art downloads and their Stop, "restarted" (Done on "Restart your Floor"), then its state
+        again. Send to Floor, Apply now and Check the Floor again write the Floor or close HX Edit (4-8b2); Show gear as
+        changes HX Edit's own names and pictures, which the Mac's copy does not (realNames false): not on the Mac."""
+        asked = focus_view.checked_floor_ask(value)
+        if asked is None or not shown or self.library is None:
+            return
+        do, argument = asked
+        if do in ('send', 'apply', 'check', 'use'):
+            self._not_here(view, shown, 'floor-' + do)
+            return
+        if do != 'refresh':
+            try:
+                actions = self._floor_actions_for(self.library)
+                {'artGet': lambda: actions.art_get(argument), 'artStop': actions.art_stop,
+                 'restarted': actions.restarted}[do]()
+            except Exception as error:
+                self.trace({'type': 'floorLook', 'event': 'packs-action-failed', 'do': do, 'error': str(error)[:200]})
+        self._floor_refresh()
+
+    def _look(self, view, value, shown):
+        """Floor look's choices (the Workbench's This block / This preset / Defaults, Focus Mode's Change look), checked
+        by the pane (focus_view.look_change): saved in settings.json, shown, and Art packs told (a change of what the
+        Floor shows waits for Apply now). Nothing goes to the Floor here."""
+        if not shown:
+            return
+        changed = view.changed_look(value, self.load_settings()) or {}
+        for key, kept in changed.items():
+            self.save_setting(key, kept)
+        if changed:
+            view.show_look(self.load_settings())
+            self._floor_refresh()
+
+    def _look_save(self, view, shown):
+        """"Save for the Floor": the file the Floor's picture tool reads (floor_store.write_for), next to the library."""
+        library = self.library
+        if not shown or library is None:
+            return
+
+        def run():
+            try:
+                import floor_store
+                from floor_memory import FloorMemory
+                _, store = floor_store.write_for(library, FloorMemory(library.folder),
+                                                 self.load_settings().get('floorLook'))
+            except Exception as error:           # no library folder, a picture folder that has gone
+                self.trace({'type': 'focusView', 'event': 'look-save-failed', 'error': str(error)[:200]})
+                view.notice(f'The file for the Floor was not saved. {error}')
+                return
+            self.trace({'type': 'focusView', 'event': 'look-saved', 'slots': len(store['nam']['slots'])})
+            view.notice(f"Saved for the Floor: the default backgrounds and {len(store['nam']['slots'])} capture pictures. "
+                        "It goes onto the Floor with its next picture update.")
         self.run_apart(run)
 
     # -- what the pages ask --------------------------------------------------------------------------------------
@@ -648,7 +721,11 @@ class MacLayouts:
         elif name in ('prefs', 'pin'):
             self._kept(name, value, shown)
         elif name == 'floor':
-            self._floor_ask(value, shown)
+            self._floor_ask(self.workbench, value, shown)
+        elif name == 'look':
+            self._look(self.workbench, value, shown)
+        elif name == 'lookSave':
+            self._look_save(self.workbench, shown)
         elif name in QUIET:
             pass
         elif self._tool_request(name, value, shown):
@@ -666,6 +743,12 @@ class MacLayouts:
             self._focus_mode(False)
         elif self._request(self.focus, self.focus_on, name, value):
             pass
+        elif name == 'floor':                    # (Change look's Art packs, slices 4-8a, 4-8b1)
+            self._floor_ask(self.focus, value, self.focus_on)
+        elif name == 'look':
+            self._look(self.focus, value, self.focus_on)
+        elif name == 'lookSave':
+            self._look_save(self.focus, self.focus_on)
         elif name in NOT_ON_MAC:
             self._not_here(self.focus, self.focus_on, name)
 
