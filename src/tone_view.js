@@ -6,7 +6,7 @@
 function floorPreviewPlan(state) {
   // state: atTarget, deviceSaved, hasTransfer, playing, ownsPreview, previewSlot, origin, sameModel, modelSlot,
   // empty128, and (Batch 3) name128 / ours128 / allowed128: what User IR 128 holds, whether it is a preview of ours,
-  // whether the player said to replace it.
+  // whether the player said to replace it; unread128: HX Edit's IR list could not be read (namView.slotsRead).
   if (!state.atTarget || state.deviceSaved) throw new Error('Select the original NAM block before auditioning.');
   if (state.hasTransfer) {
     if (!state.playing || !state.ownsPreview || state.previewSlot !== 128 ||
@@ -15,6 +15,11 @@ function floorPreviewPlan(state) {
       throw new Error('The preview target or slot ownership changed. End this preview before trying again.');
     }
     return { kind: 'reuse', slot: 128, originalSlot: state.origin.slot };
+  }
+  // HX Edit's IR list not there (a link drop, the Floor still loading: Mac Floor run s71): 128 reads "not empty, no
+  // name" then, which is not "in use". Said so, nothing offered to replace.
+  if (state.unread128) {
+    throw new Error("HX Edit is not showing the Floor's IR slots right now, so slot 128 could not be checked. Nothing was uploaded: try the preview again in a moment.");
   }
   if (state.modelSlot === 128) {
     throw new Error('This block is still on the preview slot (User IR 128). Pick a capture for it in the NAM tab first, then preview.');
@@ -4510,7 +4515,7 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
         origin: active.origin, sameModel: active.model === active.tile.block,
         modelSlot: namView.modelSlot(), empty128: namView.slotEmpty(AUDITION_SLOT),
         name128, ours128: !!name128 && (ownPreviews.has(name128) || (!!leftover && leftover.name === name128)),
-        allowed128: request.replace === AUDITION_SLOT });
+        allowed128: request.replace === AUDITION_SLOT, unread128: !!namView.slotsRead && !namView.slotsRead() });
       if (plan.kind === 'first') {
         if (active.navigation) captureTarget();
         if (!plan.replace) return load(plan.slot);

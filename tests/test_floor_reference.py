@@ -150,6 +150,33 @@ class FloorNativePolicyTests(unittest.TestCase):
                                       {'asked': 'Slot 128 is in use. Replace it to preview? It holds Room Mic 4x12 Dark. HX Edit Unbound has no record of putting it there.',
                                        'replace': [[128, 'Room Mic 4x12 Dark']]}] + ['blocked'] * 5)
 
+    def test_an_unread_ir_list_is_said_as_such_and_never_offers_a_replace(self):
+        # Mac Floor run s71 (docs/MAC-PLAN.md): while HX Edit's IR list is not there (a link drop, the Floor still
+        # loading), nam_view.js answered "not empty" and no name, so the plan asked to replace "something". An unread
+        # list is its own case now: said so, no slot to replace, even when the player had said to replace.
+        function = re.search(r'^function floorPreviewPlan.*?^}$', TONE, re.S | re.M).group(0)
+        state = {'atTarget': True, 'deviceSaved': False, 'hasTransfer': False,
+                 'sameModel': True, 'modelSlot': 9, 'empty128': False, 'name128': '', 'unread128': True}
+        script = function + f'\nconst state = {json.dumps(state)};\n' + '''
+          const results = [];
+          for (const change of [{}, {allowed128:true}, {ours128:true, name128:'Plexi a3f9c1'}]) {
+            try { results.push(floorPreviewPlan({...state, ...change})); }
+            catch (e) { results.push({said: e.message, replace: e.replace || null}); }
+          }
+          results.push(floorPreviewPlan({...state, unread128:false, empty128:true}));
+          console.log(JSON.stringify(results));
+        '''
+        said = {'said': "HX Edit is not showing the Floor's IR slots right now, so slot 128 could not be checked. "
+                        'Nothing was uploaded: try the preview again in a moment.', 'replace': None}
+        self.assertEqual(js(script), [said, said, said, {'kind': 'first', 'slot': 128, 'replace': False}])
+
+    def test_the_audition_tells_the_plan_whether_the_ir_list_was_read(self):
+        audition = TONE[TONE.index('const plan = floorPreviewPlan({'):]
+        audition = audition[:audition.index('});')]
+        self.assertIn('unread128: !!namView.slotsRead && !namView.slotsRead()', audition)
+        reader = re.search(r'^    slotsRead\(\) \{.*?^    \},$', NAM, re.S | re.M).group(0)
+        self.assertIn('!irList().isNull()', reader)
+
     def test_reuse_requires_same_target_and_owned_preview_and_permanent_origin(self):
         function = re.search(r'^function floorPreviewPlan.*?^}$', TONE, re.S | re.M).group(0)
         state = {'atTarget': True, 'deviceSaved': False, 'hasTransfer': True, 'playing': True,
