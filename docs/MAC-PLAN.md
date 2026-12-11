@@ -4953,6 +4953,24 @@ pictures and labels back at once; (5) Nothing to Undo throughout, nothing in the
 *Floor check (asked first; nothing edited, nothing saved)*: Classic; Unbound › 3D pictures in the signal chain on,
 the chain read on screen and in the trace; off again; Edit menu; settings before and after (`chainModelArt` back off).
 
+**Floor run s79 (2026-12-11 23:59 – 12-12 00:01; slice 4-15a; nothing edited, nothing saved).** The owner's Floor runs
+the third-party NAM Lite build from 3.80.0 (NAM A2 Lite 32.5% + NAM Pedal 7.5%), not stock 3.80. Helix connected (3),
+traced launch, inventory verified (11 slots), `chain-art installed on:false`. Classic; Unbound › 3D pictures in the
+signal chain on; off; Workbench; HX Edit's own Quit.
+
+| Hypothesis | Seen |
+|---|---|
+| (1) off at start: HX Edit's chain | yes: category pictures, as s78 |
+| (2) on: renders at once, bypassed dimmed with a dimmer label | yes for every model block: Deluxe Comp, Minotaur (bypassed, dimmed), Teemah! (bypassed), Volume, Vintage Digital (bypassed), Dynamic Plate; labels of the bypassed dimmer. Trace: `choice on:true queued:true`, `block0 dsp 0 HD2_CompressorDeluxeComp shown:true`, `block1 dsp 0 HD2_DistMinotaur bypassed:true shown:true` (the block name and DSP read right) |
+| (2) the NAM block its capture's picture | **no**: the NAM A2 Lite block (slot 3) kept HX Edit's own Amp picture. Cause (offline): the preset tree nam_view.js reads carries no `Index` (no script reads one from it; Focus and the tone page read the slot by `peekSlot`). The trace did not reach it: each refresh calls the hook up to four times, spending the 8 reports on two blocks |
+| (4) off: HX Edit's own back at once | yes, pictures and labels |
+| (5) Nothing to Undo; nothing changed | yes; settings after: `chainModelArt` false (was unset), workbench true, the rest unchanged |
+
+Fix (Mac-only, after s79): `installChainMac(view, options, slotOf)`, installed after the tone view with
+`(dsp, name) => targetBinding.peekSlot(toneView.editor(), dsp, name)`; `chainSlotMac` checks the read value; the trace
+reports each block/picture/bypass once (24 at most) with the NAM block's `slot` and `capture` icon. Suite 2065 passed,
+build signed. To check on the Floor: the NAM block's picture (asked first).
+
 **Phase 5 docs, scope (2026-12-11, the owner chose it; upstream documents, Mac branch only, not in the Windows
 manifest).** *Code read*: `setup.sh` (Apple Silicon, Command Line Tools, HX Edit 3.82 by `EDITOR_HASH`, Python 3.10+,
 Git, uv; builds `src/build/HX Edit NAM.app`; the key mode 600), `start.sh` (refuses while HX Edit is open),
