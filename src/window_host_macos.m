@@ -120,21 +120,40 @@ static BOOL Describe(NSEvent *source, HXUIEvent *event) {
     return YES;
 }
 
-static void PassOn(id app, SEL selector, NSEvent *source) {
-    BOOL posted = Posted(source);
+static void PassOn(id app, SEL selector, NSEvent *source, BOOL posted) {
     if (posted) throughPanes++;
     ((void (*)(id, SEL, NSEvent *))originalSendEvent)(app, selector, source);
     if (posted) throughPanes--;
 }
 
+// The user's own press, release or drag on one of our panes (pane_host_macos.m: HXPaneView, HXStartCover) is the
+// pane's, not HX Edit's: the hooks never see it, as on Windows, where a pane is a window of its own (Floor run s49:
+// nam_view.js took a press on the Workbench's Close buttons, over HX Edit's sidebar edge, for a sidebar resize). The
+// clicks we post for HX Edit pass the panes and are seen as before; mouse moves are seen as before.
+static BOOL OnPane(NSEvent *source) {
+    switch (source.type) {
+        case NSEventTypeLeftMouseDown: case NSEventTypeLeftMouseUp: case NSEventTypeLeftMouseDragged:
+        case NSEventTypeRightMouseDown: case NSEventTypeRightMouseUp: case NSEventTypeRightMouseDragged: break;
+        default: return NO;
+    }
+    NSView *frame = source.window.contentView.superview;
+    if (!frame) return NO;
+    static Class paneView, startCover;
+    if (!paneView) { paneView = NSClassFromString(@"HXPaneView"); startCover = NSClassFromString(@"HXStartCover"); }
+    for (NSView *view = [frame hitTest:source.locationInWindow]; view; view = view.superview)
+        if ((paneView && [view isKindOfClass:paneView]) || (startCover && [view isKindOfClass:startCover])) return YES;
+    return NO;
+}
+
 static void SendEvent(id app, SEL selector, NSEvent *source) {
     HXUIEvent event;
-    if (!handler || !Describe(source, &event)) {
-        PassOn(app, selector, source);
+    BOOL posted = Posted(source);
+    if (!handler || (!posted && OnPane(source)) || !Describe(source, &event)) {
+        PassOn(app, selector, source, posted);
         return;
     }
     int swallow = Deliver(0, &event);
-    if (!swallow && event.type != HXUI_WAKE) PassOn(app, selector, source);
+    if (!swallow && event.type != HXUI_WAKE) PassOn(app, selector, source, posted);
     Deliver(1, &event);
 }
 

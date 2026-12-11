@@ -3666,10 +3666,21 @@ traced (`src/build/mac-trace/run-s48.log`); no "No device connected"; the invent
   and sends `toneOpen` {page}; `listenOpen` opens `library` as well as `level` and the catalog. The pane then docks
   on HX Edit's first PRVW (`libraryDockPanel`), as ALL CAPTURES did; the TONE3000 row's fallback panel (the model
   list's own) is not kept: without the PRVW the trace says `no-panel`.
-- *The Levels view's Close.* No cause in the code (`setView('close', 'level')` → `workbenchView` clears the half;
-  the trace shows no `levels` close at the two clicks, the rail's click right after did close). *Hypothesis*: the
-  background click (raw input to a window not in front) did not reach the button's `onclick`. Checked with a real
-  click before any change.
+- *The Levels view's Close* (and Floor look's: the same place). *Experiment* (run s49, a TEMP-TRACE in the built
+  page only, removed): a real click on Close at screen x 185 failed too, and no `pointerdown` reached the page at
+  all; at x 192 on the same button it closed, and Full view (left of it) worked; Esc always worked. So the press
+  never reached the pane. *Code*: every event passes the window host (`window_host_macos.m` SendEvent) to the hooks
+  first, and `nam_view.js`'s sidebar edge (`sidebarEdge`, the resizable HX Edit preset sidebar, Unbound's) takes a
+  left press on HX Edit's sidebar edge for a resize and swallows it (`message.swallow()`, 1009). On the Mac the
+  Workbench is a view in HX Edit's own window over that sidebar, so presses on its line (x ≈ 185 here, any height)
+  went to the resize; on Windows the pane is a window of its own and HX Edit's hooks never see it.
+  **Fix** (Mac-only, `window_host_macos.m`): the user's own press, release or drag that lands on one of our panes
+  (`HXPaneView`, `HXStartCover`, by AppKit's hit test) is passed to the app without the hooks seeing it; clicks we
+  post for HX Edit (through the panes) and mouse moves are seen as before (the hooks learn the window from UI
+  events). Only `nam_view.js` listens to mouse events, all for HX Edit's own screen (the NAM tab, the IR list, a
+  drop's click, the sidebar edge). *Not changed*: a mouse move over a pane on that line still lets `nam_view.js` set
+  the resize cursor for a moment. Test: `window_host_probe.m` swallows the user's press over a pane; the pane gets
+  it and the hooks see no press or release (`test_the_hooks_never_take_the_users_own_press_over_a_pane`).
 
 ### 5. Packaging (2–3 days)
 - `HX Edit Unbound.app` built from the owner's own HX Edit (never distributed), ad-hoc signed; `setup.sh` / `start.sh`

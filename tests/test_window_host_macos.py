@@ -99,6 +99,12 @@ class WindowHostRuns(unittest.TestCase):
     def test_the_users_own_click_over_a_pane_reaches_the_pane(self):
         self.assertEqual(self.result['userOverPane'], ['HXPaneView', 'HXPaneView'])
 
+    def test_the_hooks_never_take_the_users_own_press_over_a_pane(self):
+        # (Floor run s49: the Workbench's Close buttons sat on HX Edit's sidebar edge under the pane; nam_view.js took
+        # the press for a sidebar resize. Windows' panes are windows of their own: HX Edit's hooks never see them.)
+        self.assertEqual(self.result['userOverPaneSwallowing'], ['HXPaneView', 'HXPaneView'])
+        self.assertEqual([e for e in self.result['userOverPaneSeen'] if e['type'] in (1, 2)], [])
+
     def test_a_swallowed_event_never_reaches_the_app(self):
         self.assertEqual(self.result['clickReached'], [1, 2])          # (the app's own sendEvent:, past the host)
         self.assertEqual(self.entered('swallowed'), [(5, 0, 7, 150), (1, 1, 7, 150), (2, 1, 7, 150)])

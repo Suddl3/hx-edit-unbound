@@ -145,6 +145,13 @@ int main(int argc, char **argv) {
             Pump(0.3);
             result[@"userOverPane"] = [hits copy];
             [seen removeAllObjects]; [reached removeAllObjects]; [hits removeAllObjects];
+            // (Floor run s49: a hook that takes a press, nam_view.js's sidebar edge under the Workbench, never gets the
+            // user's own press over a pane: the hooks see no press or release there, and the pane gets both)
+            swallowType = 1;
+            UserClick(window, 40, 30);
+            Pump(0.3);
+            result[@"userOverPaneSwallowing"] = [hits copy]; result[@"userOverPaneSeen"] = [seen copy];
+            [seen removeAllObjects]; [reached removeAllObjects]; [hits removeAllObjects]; swallowType = -1;
             [cover removeFromSuperview];
         }
 
