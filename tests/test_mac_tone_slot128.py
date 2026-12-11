@@ -68,6 +68,27 @@ result.allowed = attempt(() => toneSlot128Plan({busy: false, empty: false, name:
         self.assertEqual(result['nameless']['replace'], [[128, '']])
         self.assertEqual(result['allowed'], {'value': 'clear'})
 
+    def test_an_unread_ir_list_is_said_and_nothing_is_replaced(self):
+        # (Floor run s71: a preview asked during a link drop offered to replace "something" in an empty 128; as
+        # floorPreviewPlan's unread128)
+        result = self.run_js(r'''
+result.unread = attempt(() => toneSlot128Plan({busy: false, unread: true, empty: false, name: '', own: false, allowed: false, use: 'unknown'}));
+result.allowed = attempt(() => toneSlot128Plan({busy: false, unread: true, empty: false, name: '', own: false, allowed: true, use: 'unknown'}));
+result.own = attempt(() => toneSlot128Plan({busy: false, unread: true, empty: false, name: 'Tone a1b2c3', own: true, allowed: false, use: 'unknown'}));
+''')
+        said = ("HX Edit is not showing the Floor's IR slots right now, so slot 128 could not be checked. "
+                'Nothing was uploaded: try the preview again in a moment.')
+        for key in ('unread', 'allowed', 'own'):
+            self.assertEqual(result[key], {'error': said})            # (no replace: nothing offered)
+        self.assertIn(said, VIEW)
+
+    def test_the_preview_asks_whether_the_list_was_read(self):
+        self.assertIn('slotsRead: () => view.slotsRead()', TONE)
+        audition = TONE[TONE.index('const empty = nam.slotEmpty(AUDITION_SLOT);'):]
+        audition = audition[:audition.index('send({type: \'toneTrace\', reason: \'preview-slot\'')]
+        self.assertIn('const unread = !nam.slotsRead();', audition)
+        self.assertIn('toneSlot128Plan({busy: nam.importBusy(), unread,', audition)
+
     def test_128_is_never_replaced_while_the_preset_uses_it(self):
         result = self.run_js(r'''
 result.own = attempt(() => toneSlot128Plan({busy: false, empty: false, name: 'Tone a1b2c3', own: true, allowed: false, use: 'used'}));

@@ -52,6 +52,7 @@ function toneNamFromView(view) {
     // User IR 128 before a preview and giving it back (slice 2-2), as tone_view.js audition and restoreOwnedPreview
     // ask the view: what a slot holds, whether the loaded preset uses it, the Clear; and the saved capture's own name.
     slotName: slot => view.slotName(slot),
+    slotsRead: () => view.slotsRead(),
     slotEmpty: slot => view.slotEmpty(slot),
     slotUse: slot => view.slotUse(slot),
     previewUse: transfer => view.previewUse(transfer),
@@ -276,13 +277,16 @@ function toneLibraryRequest(request, state) {
 }
 
 // User IR 128 before a first preview (slice 2-2), as tone_view.js floorPreviewPlan and audition decide it with
-// strictPreview: 128 is the preview slot and nothing else. slot: {busy (a TONE3000 import still running), empty, name
+// strictPreview: 128 is the preview slot and nothing else. slot: {busy (a TONE3000 import still running), unread
+// (HX Edit's IR list not there: nam_view.js slotsRead), empty, name
 // (what 128 holds), own (a name this editor gave one of its previews: ownPreviews), allowed (the player said to replace
 // it: request.replace === 128), use (slotUse: 'used' | 'unused' | 'unknown')}. 'use' = upload at once; 'clear' = clear
 // 128 first. Anything else is asked about once (the error's replace: TonePreview's question), and nothing is replaced
 // while a block or snapshot of the loaded preset plays it.
 function toneSlot128Plan(slot) {
   if (slot.busy) throw new Error('Wait for the current NAM import to finish.');
+  // (HX Edit's IR list unread: "not empty, no name" is not "in use"; floorPreviewPlan's unread128, Floor run s71)
+  if (slot.unread) throw new Error("HX Edit is not showing the Floor's IR slots right now, so slot 128 could not be checked. Nothing was uploaded: try the preview again in a moment.");
   if (slot.empty) return 'use';
   if (!slot.own && !slot.allowed) {
     const error = new Error('Slot 128 is in use. Replace it to preview?' + (slot.name ? ` It holds ${slot.name}. HX Edit Unbound has no record of putting it there.` : ''));
@@ -1985,10 +1989,11 @@ function installToneMac(nam, options = {}, binding = null) {
         const plan = await main(() => {
           if (!sameTarget(state)) throw new Error('The selected NAM target changed; no preview was uploaded.');
           const empty = nam.slotEmpty(AUDITION_SLOT);
+          const unread = !nam.slotsRead();
           // (128 kept by the give-back, see toneSlotKept: its note says why, and the next preview would need the Clear)
           if (notice && !empty) throw new Error(notice);
           const name = empty ? '' : nam.slotName(AUDITION_SLOT) || '';
-          const step = toneSlot128Plan({busy: nam.importBusy(), empty, name, own: !!name && ownPreviews.has(name),
+          const step = toneSlot128Plan({busy: nam.importBusy(), unread, empty, name, own: !!name && ownPreviews.has(name),
             allowed: request.replace === AUDITION_SLOT, use: empty ? 'unused' : nam.slotUse(AUDITION_SLOT)});
           send({type: 'toneTrace', reason: 'preview-slot', stage: step, empty, own: !!name && ownPreviews.has(name),
             allowed: request.replace === AUDITION_SLOT});
