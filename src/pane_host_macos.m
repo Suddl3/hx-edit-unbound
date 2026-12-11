@@ -854,7 +854,8 @@ void hx_start_cover(const char *json, PaneMessage message) {
 // its own in HX Edit's menu bar, before Help: {"items": [[name, title], ...]} makes it (once; again if HX Edit has
 // rebuilt its menu bar), {"checked": name} puts the check on that one, {"hidden": [name, ...]} hides those and shows
 // the rest (Level presets… while Level is off; without "hidden" they stay as they are). A choice is {"type": "menu",
-// "name": name} to the hooks. HX Edit's own menus are never touched.
+// "name": name} to the hooks. HX Edit's own menus are never touched. Slice 4-13: ["-", ""] is a separator, and
+// [name, title, "tick"] an item ticked on its own ({"ticked": {name: true | false}}), which "checked" leaves alone.
 
 @interface HXUnboundMenu : NSObject
 @property (assign) PaneMessage message;
@@ -886,11 +887,16 @@ void hx_start_cover(const char *json, PaneMessage message) {
     if (self.menu) return;
     NSMenu *menu = [[NSMenu alloc] initWithTitle:@"Unbound"];
     for (NSArray *pair in items) {
-        if (![pair isKindOfClass:NSArray.class] || pair.count != 2 || ![pair[0] isKindOfClass:NSString.class] ||
+        if (![pair isKindOfClass:NSArray.class] || pair.count < 2 || pair.count > 3 || ![pair[0] isKindOfClass:NSString.class] ||
             ![pair[1] isKindOfClass:NSString.class]) continue;
+        if ([pair[0] isEqual:@"-"]) {
+            [menu addItem:[NSMenuItem separatorItem]];
+            continue;
+        }
         NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:pair[1] action:@selector(choose:) keyEquivalent:@""];
         item.target = self;
         item.representedObject = pair[0];
+        item.tag = pair.count == 3 && [pair[2] isEqual:@"tick"] ? 1 : 0;      // (1: a tick of its own)
         [menu addItem:item];
     }
     self.menu = menu;
@@ -919,9 +925,16 @@ void hx_unbound_menu(const char *json, PaneMessage message) {
         NSArray *hidden = command[@"hidden"];
         if ([hidden isKindOfClass:NSArray.class])
             for (NSMenuItem *item in unboundMenu.menu.itemArray) item.hidden = [hidden containsObject:item.representedObject];
+        NSDictionary *ticked = command[@"ticked"];
+        if ([ticked isKindOfClass:NSDictionary.class])
+            for (NSMenuItem *item in unboundMenu.menu.itemArray) {
+                NSNumber *on = item.tag == 1 && item.representedObject ? ticked[item.representedObject] : nil;
+                if ([on isKindOfClass:NSNumber.class]) item.state = on.boolValue ? NSControlStateValueOn : NSControlStateValueOff;
+            }
         NSString *checked = command[@"checked"];
         if (![checked isKindOfClass:NSString.class]) return;
         for (NSMenuItem *item in unboundMenu.menu.itemArray)
-            item.state = [item.representedObject isEqual:checked] ? NSControlStateValueOn : NSControlStateValueOff;
+            if (!item.isSeparatorItem && item.tag == 0)
+                item.state = [item.representedObject isEqual:checked] ? NSControlStateValueOn : NSControlStateValueOff;
     }
 }

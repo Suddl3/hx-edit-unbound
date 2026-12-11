@@ -77,10 +77,12 @@ function installPaneHostMac() {
   }
   function listenMenu() {
     recv('unboundMenu', message => {
-      const {checked, hidden} = message.payload || {};
+      const {checked, hidden, ticked} = message.payload || {};
       const command = {};
       if (typeof checked === 'string') command.checked = checked;
       if (Array.isArray(hidden) && hidden.every(name => typeof name === 'string')) command.hidden = hidden;
+      if (ticked && typeof ticked === 'object')
+        command.ticked = Object.fromEntries(Object.entries(ticked).filter(([, on]) => typeof on === 'boolean'));
       if (Object.keys(command).length) menuCommand(command);
       listenMenu();
     });
@@ -117,8 +119,12 @@ function installPaneHostMac() {
   }
   // (slice 4-5b: Level presets, as Windows' HX Unbound menu has it; never checked. Hidden until the launcher says
   // Level is on: Windows has the menu only when it is)
+  // (slice 4-13: what Windows' Classic HX Unbound button has and the Mac's shared code does; '-' a separator, 'tick' an
+  // item ticked on its own, by the launcher's 'ticked')
   menuCommand({items: [['workbench', 'Workbench'], ['focus', 'Focus Mode'], ['classic', 'Classic'],
-    ['level', 'Level presets…']], checked: 'classic', hidden: ['level']});
+    ['level', 'Level presets…'], ['-', ''], ['library', 'NAM library…'], ['checkSlots', 'Check Floor slots'], ['-', ''],
+    ['irDots', 'Mark NAM slots', 'tick'], ['realNames', 'Real gear names (next start)', 'tick']],
+    checked: 'classic', hidden: ['level']});
   listenPanes();
   listenMenu();
   listenCover();

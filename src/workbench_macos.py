@@ -368,8 +368,12 @@ class MacLayouts:
 
     def _checked(self):
         # (Level presets… is hidden unless Level is on: the menu is made at install, before the launcher knows)
+        # (slice 4-13: the ticks of Mark NAM slots and Real gear names, as the settings say)
+        settings = self.load_settings()
         self.post('unboundMenu', {'checked': 'focus' if self.focus_on else 'workbench' if self.workbench_on else 'classic',
-                                  'hidden': [] if getattr(self.preview, 'level', False) else ['level']})
+                                  'hidden': [] if getattr(self.preview, 'level', False) else ['level'],
+                                  'ticked': {'irDots': settings.get('irNamDots') is not False,
+                                             'realNames': settings.get('realNames') is True}})
 
     def _workbench_show(self):
         shown = self.workbench_on and not self.focus_on
@@ -436,6 +440,29 @@ class MacLayouts:
             if self.workbench_on:
                 self._workbench_mode(False)
             self._preview_free(lambda: self.post('toneOpen', {'page': 'level'}), keep_pane=True)
+        elif name == 'library':
+            # NAM library… (slice 4-13; Windows' HX Unbound > NAM library…): the pane on the library page over HX Edit's
+            # own screen, as Classic's ALL CAPTURES opens it. The layout kept is not changed.
+            if self.preview is None:
+                return
+            if self.focus_on:
+                self._focus_mode(False)
+            if self.workbench_on:
+                self._workbench_mode(False)
+            self._preview_free(lambda: self.post('toneOpen', {'page': 'library'}), keep_pane=True)
+        elif name == 'checkSlots':
+            self._check_slots()
+        elif name == 'realNames':
+            self._real_names()
+            self._checked()
+        elif name == 'irDots':
+            # Mark NAM slots (slice 4-13; the .pyw's unbound_choice 'irDots'): on unless turned off, kept for the next
+            # launch (settings "irNamDots"), and the marks in HX Edit's IR list redrawn now.
+            on = self.load_settings().get('irNamDots') is False
+            self.save_setting('irNamDots', on)
+            self.trace({'type': 'workbench', 'event': 'ir-dots', 'on': on})
+            self.post('irDots', {'on': on})
+            self._checked()
 
     # -- the start-up (slice 3-7c) --------------------------------------------------------------------------------
     def start(self):
@@ -536,6 +563,12 @@ class MacLayouts:
         self.trace({'type': 'floorLook', 'event': 'use', 'choice': choice, 'kept': kept})
         if kept:
             self.workbench.show_options(self.options())
+
+    def _check_slots(self):
+        """Check Floor slots (slice 4-12; the .pyw's unbound_choice 'checkSlots'): every permanent slot read back by the
+        script (tone_macos.js listenCheckSlotsMac), whatever this Mac remembers."""
+        self.trace({'type': 'workbench', 'event': 'check-slots'})
+        self.post('checkSlots', {})
 
     def _real_names(self):
         """The Workbench menu's Real gear names (the .pyw's unbound_choice 'realNames'): realNames alone, from the next
@@ -830,8 +863,7 @@ class MacLayouts:
                 self._real_names()
             elif choice == 'checkSlots':         # (not a panel: the Workbench stays; slice 4-12)
                 if shown:
-                    self.trace({'type': 'workbench', 'event': 'check-slots'})
-                    self.post('checkSlots', {})
+                    self._check_slots()
             elif choice:
                 self._not_here(self.workbench, shown, choice)
         elif name == 'failed':

@@ -4645,6 +4645,51 @@ written to the Floor, nothing saved).** The owner's Floor runs the third-party N
 
 Slice 4-12's Floor check is done.
 
+**Slice 4-13, scope (2026-12-11, the owner said continue: the Mac's Unbound menu against Windows' Classic "HX
+Unbound" button).** *Code read (Windows)*: `NamLibrary.cs` `Choices` (1401: "Level presets…", "Floor look…", "NAM
+library…", "Check Floor slots") and its options (1436–1480: "Chain pictures" HX Edit's icons / 3D gear, "Large
+pictures", "Block names under them", "Glow behind them"; "Mark NAM slots"; "Real gear names (next start)"), answered
+by the `.pyw`'s `unbound_choice` (368–400): `level` / `look` / `library` → `sidebar_action` (`nam_sidebar.js`: the Level
+page, a look window, the sidebar library); `checkSlots` (4-12); `realNames` (4-11); `irDots` → `irNamDots` saved, the
+meter's tick, `script.post('irDots', {on})` → `nam_sidebar.js` `namView.queueSidebarAction(() =>
+namView.setIrDots(on))` (shared `nam_view.js` 2105: the NAM slots' marks in HX Edit's IR list redrawn); at launch
+`options.irDots = irNamDots is not False` (`.pyw` 258); the chain options → `toneView.setChainArt` / `setChainOption`
+(`tone_view.js`'s drawing of HX Edit's signal chain). *Code read (Mac)*: the Unbound menu (`pane_macos.js` 120,
+`pane_host_macos.m` `HXUnboundMenu`) has Workbench, Focus Mode, Classic (one check among them) and Level presets…;
+`MacLayouts.menu` answers those. The IR list's marks run on the Mac (`ir-marks` `marked` 11 `on` true in s73 and
+s74's traces) but the launcher never passes `irDots`, so they cannot be turned off. ALL CAPTURES opens the NAM library
+pane over Classic (`toneOpen` `page` `library`, s48).
+
+*Mac way (Mac-only files)*:
+1. `pane_macos.js`: the items gain, after Level presets…, a separator, "NAM library…" (`library`), "Check Floor slots"
+   (`checkSlots`), a separator, "Mark NAM slots" (`irDots`, a tick) and "Real gear names (next start)" (`realNames`, a
+   tick); `unboundMenu` passes `ticked` {name: bool}.
+2. `pane_host_macos.m` `HXUnboundMenu`: an item `["-", ""]` is a separator; `[name, title, "tick"]` is a tick of its
+   own: `checked` moves only among the others (the layouts), `ticked` sets the ticks. Compiled with `-Werror`.
+3. `workbench_macos`: `menu('library')` as Level presets… (Focus Mode and the Workbench leave, the pane opens on the
+   library page, `toneOpen` `page` `library`); `checkSlots` → `post('checkSlots', {})` (4-12's listener); `realNames`
+   → 4-11's `_real_names`; `irDots` → `irNamDots` flipped and saved, traced, `post('irDots', {on})`; `_checked` sends
+   `ticked` {irDots: `irNamDots is not False`, realNames: `realNames is True`} with the check.
+4. `tone_macos.js` `listenIrDotsMac(view)`: `recv('irDots')` → `view.queueSidebarAction(() => view.setIrDots(on))`, as
+   `nam_sidebar.js`; traced `ir-dots` {on, queued}. The launcher's script installs it beside 4-12's, and passes
+   `irDots` (settings `irNamDots is not False`) in the view's options, as the `.pyw`.
+5. **Not in it**: "Floor look…" over Classic (Windows opens a look window through `toneView.openBrowser({look})`; the
+   Mac's pane opens only the library, catalog and Level pages: its own slice); the chain pictures and their options
+   (`tone_view.js` draws HX Edit's signal chain through hooks in HX Edit's own code: new Mac offsets, a big slice, the
+   owner is asked first).
+No offsets; no shared file.
+
+*Hypotheses, to check on the Floor and record*: (1) the new items show in the Unbound menu with the ticks as the
+settings say, and HX Edit's own menus are untouched; (2) Mark NAM slots off removes the marks from HX Edit's IR list at
+once (`ir-marks` `on` false), on brings them back; it is kept for the next launch; whether `queueSidebarAction` runs on
+the Mac (its pump is the sidebar's) is open: if the trace says `queued` false or no `ir-marks` follows, the Mac needs
+its own way onto the main thread; (3) NAM library… opens the library pane over Classic as ALL CAPTURES does; (4) Check
+Floor slots and Real gear names from the menu do as 4-12 and 4-11.
+
+*Floor check (asked first; nothing written to the Floor, nothing saved)*: the Unbound menu read; Mark NAM slots off
+and on again with HX Edit's IR list shown (the marks, the trace); NAM library… from Classic; Check Floor slots from the
+menu; Real gear names ticked and unticked (no restart); settings before and after.
+
 **Phase 5 docs, scope (2026-12-11, the owner chose it; upstream documents, Mac branch only, not in the Windows
 manifest).** *Code read*: `setup.sh` (Apple Silicon, Command Line Tools, HX Edit 3.82 by `EDITOR_HASH`, Python 3.10+,
 Git, uv; builds `src/build/HX Edit NAM.app`; the key mode 600), `start.sh` (refuses while HX Edit is open),

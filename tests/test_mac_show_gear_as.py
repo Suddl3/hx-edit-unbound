@@ -218,7 +218,8 @@ class WhatReadsTheChoice(unittest.TestCase):
         # (names and pictures are files of the copy, not code: the scripts need nothing)
         for name in ('focus_view.js', 'tone_macos.js', 'native_mac.js', 'nam_view.js', 'pane_macos.js'):
             text = (SRC / name).read_text(encoding='utf-8')
-            self.assertNotIn('realNames', text, name)
+            # (pane_macos.js names the Unbound menu's Real gear names item since slice 4-13: a name, not a reading)
+            self.assertNotIn('realNames', text.replace("['realNames', 'Real gear names (next start)', 'tick']", ''), name)
             self.assertNotIn('showGearAs', text, name)
 
 

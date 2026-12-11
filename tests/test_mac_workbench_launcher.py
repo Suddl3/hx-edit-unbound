@@ -139,9 +139,9 @@ console.log(JSON.stringify(calls));"""
         calls = json.loads(result.stdout)
         # (the menu is made at install with its items, Classic checked; Level presets since slice 4-5b, hidden until the
         # launcher says Level is on)
-        self.assertEqual(calls[0][:2], ['hx_unbound_menu', {'items': [['workbench', 'Workbench'], ['focus', 'Focus Mode'],
-                                                                      ['classic', 'Classic'], ['level', 'Level presets…']],
-                                                            'checked': 'classic', 'hidden': ['level']}])
+        # (slice 4-13: the rest of Windows' Classic HX Unbound button the Mac has, tests/test_mac_unbound_menu.py)
+        from test_mac_unbound_menu import ITEMS
+        self.assertEqual(calls[0][:2], ['hx_unbound_menu', {'items': ITEMS, 'checked': 'classic', 'hidden': ['level']}])
         self.assertEqual(calls[1], ['hx_pane', {'pane': 'workbench', 'type': 'open', 'session': 1,
                                                 'page': 'hxpane://a/b.html', 'window': 77}, 'function'])
         self.assertEqual(calls[2][1], {'pane': 'workbench', 'type': 'bounds', 'session': 1, 'visible': False})

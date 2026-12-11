@@ -80,6 +80,17 @@ function listenCheckSlotsMac(view) {
   });
 }
 
+// The Unbound menu's "Mark NAM slots" (slice 4-13), as nam_sidebar.js answers the .pyw's "irDots" on Windows: the NAM
+// slots' marks in HX Edit's IR list on or off, redrawn by the shared view on its sidebar pump.
+function listenIrDotsMac(view) {
+  recv('irDots', ({payload}) => {
+    const on = payload?.on === true;
+    const queued = view.queueSidebarAction?.(() => view.setIrDots(on)) === true;
+    send({type: 'toneTrace', reason: 'ir-dots', on, queued});
+    listenIrDotsMac(view);
+  });
+}
+
 // focus_view.js's toneView.cursorBlock on the Mac (slice 3-5; tone_view.js cursorBlock on Windows): the block HX Edit
 // has selected, as {editor, dsp, block}, from the model controller setupModelList last ran for; null with none (or
 // one that cannot be read now). Windows' cursorBlock gives {editor, dsp: -1, block: ''} with no cursor yet; the Mac has

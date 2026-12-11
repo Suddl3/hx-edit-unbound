@@ -77,6 +77,12 @@ def script_text(name):
     return '\n'.join((ROOT / part).read_text(encoding='utf-8') for part in names)
 
 
+def view_options(options, settings):
+    """What installNamView reads at launch: the Floor's (floor_host_macos view_options) and, as the .pyw's, "irDots"
+    (Mark NAM slots, on unless settings "irNamDots" is false; slice 4-13)."""
+    return {**options, 'irDots': settings.get('irNamDots') is not False}
+
+
 def compose_script(scripts, profiles, sidebar, ir_parameters, options, slot_check=None, tone_options=None,
                    focus_options=None):
     """The script injected into HX Edit, in the .pyw's order: adapter, the typed binding, view, import gate and its api,
@@ -107,6 +113,9 @@ def compose_script(scripts, profiles, sidebar, ir_parameters, options, slot_chec
             # The Workbench menu's Check Floor slots (slice 4-12): optional, a throw leaves the rest running.
             "try { listenCheckSlotsMac(namView); } catch (error) { "
             "send({type: 'toneTrace', reason: 'slot-check', stage: 'unavailable', error: String(error.message)}); }\n"
+            # The Unbound menu's Mark NAM slots (slice 4-13): optional, as the line above.
+            "try { listenIrDotsMac(namView); } catch (error) { "
+            "send({type: 'toneTrace', reason: 'ir-dots', stage: 'unavailable', error: String(error.message)}); }\n"
             # The layouts' panes and the Unbound menu (slice 3-5): optional, a throw leaves HX Edit as it was.
             "try { installPaneHostMac(); } catch (error) { "
             "send({type: 'toneTrace', reason: 'pane-host', stage: 'unavailable', error: String(error.message)}); }\n"
@@ -358,6 +367,8 @@ def run_editor(editor, workspace, profiles, scan_failed, *, firmware=None):
             tone_options = floor.tone_options()
             slot_check = ([(ROOT / name).read_text(encoding='utf-8') for name in SLOT_CHECK_SCRIPTS],
                           floor.slot_check_config())
+        from nam_catalog import load_settings
+        options = view_options(options, load_settings())
         script = session.create_script(compose_script(scripts, profiles, sidebar_width(), ir_parameters(resources),
                                                       options, slot_check, tone_options=tone_options,
                                                       focus_options=focus_options))
