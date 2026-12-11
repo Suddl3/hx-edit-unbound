@@ -4790,6 +4790,21 @@ read and closed; NAM library…, then Floor look… over it; Edit menu; settings
 `test_mac_unbound_menu` (the item), `test_mac_tone_free` (`look` is now freed; its unknown-page case uses another
 name). Shared files: none. Build signed; full suite 2052 passed. Floor check: waiting (asked first).
 
+**Floor run s77 (2026-12-11 23:13–23:14; slice 4-14's check, the owner agreed; nothing written to the Floor, nothing
+saved).** The owner's Floor runs the third-party NAM Lite build from 3.80.0 (NAM A2 Lite 32.5% + NAM Pedal 7.5%), not
+stock 3.80. `ioreg` saw the Floor (3); launched traced from a6cb8fc's build; the slot check verified 11 at 23:13:48.
+Settings before: `workbench` true, `irNamDots` true, `realNames` false, `showGearAs` helix-3d, `floorLook` {}.
+
+| Check | What was done | Result |
+|---|---|---|
+| Floor look… from Classic | Unbound › Classic, Unbound › Floor look… | **Pass** (hypothesis 1): the Floor look page over HX Edit's panel: "11 User IR slots hold a NAM capture" with each one's picture, Backgrounds, Use the defaults, the Look / Art packs tabs, "Floor up to date", Save for the Floor, Close. Art packs (read only): "HX Edit and your Floor show the same pictures", read from the Floor at 23:13. Closed with its Close: HX Edit's panel back |
+| Over the library | Unbound › NAM library…, then Floor look… | **Pass** (hypothesis 2): the library pane (the three captures), then its page turned to Floor look in the same pane, with its status line; closed with Close |
+| Left as found | Edit; Unbound › Workbench; HX Edit's own Quit | **Pass** (hypothesis 3): Edit: Nothing to Undo; settings as before (`floorLook` {} unchanged); closing read ok 23:14:45 |
+
+The page sits over HX Edit's panel, as Level presets… does on the Mac (TonePreview's `presentation` floating), not
+in a window of its own as on Windows. Send / Apply / Check not pressed (their route is tested off the Floor).
+**Slice 4-14 passes.**
+
 ### Slice 4-15, scope: the chain pictures (a big slice: new HX Edit offsets; the owner is asked before any code)
 
 What Windows has (`tone_view.js` "Signal-chain pictures", settings `chainModelArt`, `chainLarge`, `chainNames`,
