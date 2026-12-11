@@ -80,16 +80,40 @@ and what waits for the owner. Re-read both after every context compaction.
 ## Decisions made overnight
 - (none yet)
 
-## Handoff prompt for the next session (written 2026-12-11 00:07, context about 70% full)
+## Handoff prompt for the next session (written 2026-12-11 09:15, after Floor run s50)
 
 > Continue the HX Edit Unbound macOS port in `/Users/tish/Claude Projects/hx-edit-unbound`, branch `mac-support`
-> (unpushed). First read `docs/MAC-PROGRESS.md` (this file: rules, what's done, what waits for the owner) and the
-> phase 4 / phase 5 parts of `docs/MAC-PLAN.md` (search "Slice 4-4", "Slice 4-5", "Slice 4-6", "Slice 4-7",
-> "### 5. Packaging"). Keep every rule in "Rules kept" above. Shared (Windows-run) files need the owner asked first.
-> Run the full suite in the background with the command in "Rules kept"; commit after each slice with the
-> Co-Authored-By line. Phase 4 is code-complete except 4-8 (blocked: an hx-unbound-floor checkout and the firmware's
-> `.live.json`). Every phase 4 slice since 4-3 still needs its Floor check, listed under "Waiting for the owner".
-> Run them with the owner (they need HX Edit driven on screen, and some need the owner at the pedal). Then rebuild the
-> app (`python3 src/build-macos.py "/Applications/Line6/HX Edit.app"`; not while a training run uses the built
-> bundle's runtime). Next after that: phase 5 packaging (setup.sh / start.sh like setup.ps1, the setup doc's
-> Gatekeeper steps, README's macOS column; README and FLOOR-SETUP.md are upstream docs, so ask the owner first).
+> (unpushed; last commit "Mac Floor run s50"). First read `docs/MAC-PROGRESS.md` (rules, done, waiting for the owner)
+> and in `docs/MAC-PLAN.md` the phase 4 part from "Slice 4-4" to "### 5. Packaging", including Floor runs s48, s49,
+> s50 and "Fixes after s48". Keep every rule in "Rules kept"; the overnight no-computer-control rule no longer
+> applies (the owner is here), but ask the owner before any Floor step: putting anything on the Floor, auditioning,
+> playing audio, editing, loading a preset, saving, Apply.
+>
+> Rules in short: read the Windows code first; scope and findings in MAC-PLAN.md before coding; tests first, then
+> code, then build (`python3 src/build-macos.py "/Applications/Line6/HX Edit.app"`), then the full suite
+> (`.venv/bin/python -m pytest -q -x --deselect tests/test_workbench_floor_send.py::SeenTests::test_a_send_says_how_long_from_what_it_writes`,
+> about 2 min; `tests/test_mac_startup_hold.py` can error on an import race: rerun it alone); commit with
+> "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"; no hook bypass; nothing from `src/build/`; remove every
+> TEMP-TRACE. Shared (Windows-run) files: ask the owner first, own commit, `tests/test_windows_untouched.py --update`,
+> cherry-pick onto `mac-groundwork` in a temporary worktree. No pushes, forks or PRs; leave `docs/PR-DRAFT-*.md` and
+> Suddl3/hx-edit-unbound#52 alone. Never read or show the TONE3000 key file. Every Mac offset cites its instruction in
+> an evidence table; no 5–7 digit hex in Mac scripts.
+>
+> Floor runs: `ioreg -p IOUSB -l | grep -c HELIX` first; launch traced with
+> `src/build/mac-trace/launch-traced.sh "$PWD/src/build/mac-trace/run-sNN.log"`; drive HX Edit (bundle id
+> `com.andreidevs.hxeditnam.editor`) with the app_* tools; the page's dropdowns, pins and real clicks need
+> full-screen control (Window > Fill if HX Edit's window is off the display). On "No device connected": stop, write
+> nothing, quit, ask the owner to replug. Undo every edit, check it on screen and in Edit's menu; change no preset
+> content, save nothing; switch back to the Workbench before quitting (settings.json "workbench" true); close HX Edit.
+> Every Floor log says the Floor runs the third-party NAM Lite build from 3.80.0, not stock 3.80. User IR 11 now holds
+> AmpgSVTClassic_SweetSpot_FullRig (put there with the owner's agreement in s50).
+>
+> State: phase 4 is code-complete except 4-8 (blocked: an hx-unbound-floor checkout and the firmware's `.live.json`).
+> Floor checks passed: s45b-1, s46-1 (Use), s47-1; the two s48 findings are fixed and checked (8231ea1, d9831a1).
+> Waiting for the owner (see "Waiting for the owner"): Level's guitar recording, a scan and Apply/Undo (also s44-1's
+> levelPrepare/levelRestore, and whose name macOS's microphone prompt shows); a version put on the NAM Pedal block
+> (the library has no versions yet: a Light/Pedal version must be made first, which trains for hours on CPU); Hear;
+> phase 5 docs (README's macOS column, FLOOR-SETUP's Gatekeeper steps: upstream files, ask first) and one full
+> `./setup.sh` run. Known gaps: "Level presets…" shows in the Unbound menu even when Level is off; a mouse move along
+> HX Edit's hidden sidebar edge under the Workbench can flash the resize cursor. Ask the owner which of these to do
+> next.
