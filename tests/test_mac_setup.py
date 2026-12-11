@@ -69,6 +69,30 @@ class OnThisMac(unittest.TestCase):
 
 
 @unittest.skipUnless(MAC, 'macOS only')
+class TheBuildsPython(unittest.TestCase):
+    """The build's own Python (uv python install into src/build): nothing is put outside the folder. uv's default
+    also links a python3.13 into ~/.local/bin (MAC-PLAN.md, phase 5 fresh-clone run): --no-bin leaves that out."""
+    def test_uv_installs_it_into_the_build_folder_only(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location('build_macos_setup', ROOT / 'src' / 'build-macos.py')
+        build = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(build)
+        calls = []
+
+        class Stop(Exception):
+            pass
+
+        def run(*args, **kwargs):
+            calls.append([str(a) for a in args])
+            raise Stop
+        build.run = run
+        with tempfile.TemporaryDirectory() as folder, self.assertRaises(Stop):
+            build.add_runtime(Path(folder))
+        self.assertEqual(calls[0][:4], ['uv', 'python', 'install', build.PYTHON_VERSION])
+        self.assertIn('--no-bin', calls[0])
+        self.assertEqual(calls[0][calls[0].index('--install-dir') + 1], str(build.BUILD / 'python-install'))
+
+
 class TheStart(unittest.TestCase):
     def test_dry_run_names_the_app_and_starts_nothing(self):
         result = run(START, '--dry-run')

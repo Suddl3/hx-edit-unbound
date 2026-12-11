@@ -3968,9 +3968,11 @@ line: half a minute here.
 - **Finding**: `uv python install` also puts a `python3.13` into `~/.local/bin` (uv's default): the warning "Executable
   already exists at ~/.local/bin/python3.13 but is not managed by uv". That one is a symlink made by this checkout's
   first build (2026-12-05) into `src/build/python-install`: a setup leaves a file outside the folder, and a link that
-  breaks if the folder moves or is deleted. *Fix (not done, ask)*: `--no-bin` in `build-macos.py` `add_runtime`
-  (uv 0.13.13 has it: "Do not install a Python executable into the `bin` directory"); the existing link is the
-  owner's to keep or remove.
+  breaks if the folder moves or is deleted. *Fix (the owner agreed)*: `--no-bin` in `build-macos.py` `add_runtime`
+  (uv 0.13.13: "Do not install a Python executable into the `bin` directory"). Test first
+  (`test_mac_setup.TheBuildsPython`, failed before the change); build exit 0, signed; a fresh `uv python install
+  --no-bin` into a temporary folder with an empty cache gave no warning and left `~/.local/bin` as it was; full suite
+  1875 passed. The existing link (2026-12-05) is the owner's to keep or remove.
 
 **Total:** roughly 4–6 weeks of calendar time, mostly set by Floor sessions. Phase 0 tells us whether that holds: if
 Frida or the re-signed HX Edit misbehaves on macOS 27, everything after it moves.

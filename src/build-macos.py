@@ -84,7 +84,9 @@ def local_imports(entries, root=ROOT):
 
 def add_runtime(resources):
     cache = BUILD / 'python-install'
-    run('uv', 'python', 'install', PYTHON_VERSION, '--install-dir', cache)
+    # --no-bin: only into the build folder (uv's default also links a python3.13 into ~/.local/bin: MAC-PLAN.md,
+    # phase 5, the fresh-clone run)
+    run('uv', 'python', 'install', PYTHON_VERSION, '--install-dir', cache, '--no-bin')
     source = cache / f'cpython-{PYTHON_VERSION}-macos-aarch64-none'
     destination = resources / 'runtime'
     (destination / 'bin').mkdir(parents=True)
