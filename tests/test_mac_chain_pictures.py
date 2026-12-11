@@ -91,6 +91,39 @@ result.all = [3, 0, 129, 2.5, null, '3', 128].map(chainSlotMac);
         self.assertEqual(result['all'], [3, None, None, None, None, None, 128])
 
 
+    def test_large_pictures_with_or_without_the_glow(self):
+        result = self.run_js(r'''
+const files = new Set(['CHAINP_FX_A.png', 'CHAINL_FX_A.png', 'CHAINL_OFF_FX_A.png', 'CHAINL_FX_B.png']);
+result.small = chainSizedMac('CHAIN_FX_A.png', false, false, files);
+result.plain = chainSizedMac('CHAIN_FX_A.png', true, false, files);
+result.glow = chainSizedMac('CHAIN_FX_A.png', true, true, files);
+result.off = chainSizedMac('CHAIN_OFF_FX_A.png', true, false, files);
+result.noPlain = chainSizedMac('CHAIN_FX_B.png', true, false, files);
+result.nam = chainSizedMac('CHAIN_NAMCAP_tweed.png', true, true, files);
+result.none = chainSizedMac(null, true, false, files);
+''')
+        self.assertEqual(result, {'small': 'CHAIN_FX_A.png', 'plain': 'CHAINP_FX_A.png', 'glow': 'CHAINL_FX_A.png',
+                                  'off': 'CHAINL_OFF_FX_A.png', 'noPlain': 'CHAINL_FX_B.png',
+                                  'nam': 'CHAINL_NAMCAP_tweed.png', 'none': None})
+
+    def test_the_large_box_fits_the_block(self):
+        result = self.run_js(r'''
+result.all = [{w: 120, h: 60}, {w: 80, h: 60}, {w: 120, h: 28}, {w: 30, h: 60}, {w: 0, h: 0}, null].map(chainLargeSizeMac);
+''')
+        self.assertEqual(result['all'], [{'w': 68, 'h': 56}, {'w': 44, 'h': 36}, {'w': 34, 'h': 28}, None, None, None])
+
+    def test_no_names_under_large_pictures_draws_the_label_clear(self):
+        result = self.run_js(r'''
+const first = chainLabelMac([245, 144, 30, 255], true, false, null, true);
+const dim = chainLabelMac([245, 144, 30, 255], true, true, null, true);
+const back = chainLabelMac(first.write, true, false, first.seen, false);
+result.all = {first, dim, back};
+''')['all']
+        self.assertEqual(result['first']['write'], [245, 144, 30, 0])
+        self.assertEqual(result['dim']['write'], [135, 79, 17, 0])
+        self.assertEqual(result['back'], {'write': [245, 144, 30, 255], 'seen': None})
+
+
 class TheScript(unittest.TestCase):
     def test_every_hx_edit_name_is_checked_before_it_is_used(self):
         names = set(re.findall(r"at\('(__Z[A-Za-z0-9_$.]+(?:\+0x[0-9a-f]+)?)'\)", CHAIN))
@@ -100,9 +133,9 @@ class TheScript(unittest.TestCase):
         self.assertLessEqual(names, checked)
 
     def test_it_hooks_after_the_refresh_and_before_the_look_through_the_one_listener(self):
-        self.assertIn("macAttach(at('__ZN9HXSFVItem30updateTextColorAndImageOpacityEb'), {onEnter(args) { look(args[0]); }});",
-                      CHAIN)
-        self.assertIn("onLeave() { if (on) look(this.item); }", CHAIN)
+        self.assertIn("macAttach(at('__ZN9HXSFVItem30updateTextColorAndImageOpacityEb'), "
+                      "{onEnter(args) { if (!resizing) look(args[0]); }});", CHAIN)
+        self.assertIn("onLeave() { if (!resizing && (on || sized.size)) look(this.item); }", CHAIN)
         self.assertNotIn('Interceptor.attach', CHAIN)
         self.assertNotIn('Interceptor.replace', CHAIN)
 
@@ -110,13 +143,15 @@ class TheScript(unittest.TestCase):
         body = CHAIN[CHAIN.index('function installChainMac('):]
         for field in ('item.add(0xc0)', 'item.add(0xb8)', 'item.add(0xa8)', 'item.add(0xc8)', 'block.add(0x24)',
                       'block.add(0x30)', 'block.add(0x18)', 'block.add(8)', 'model.add(0x30)', 'model.add(0x40)',
-                      'record.add(0x10)'):
+                      'record.add(0x10)', 'r.add(4)', 'r.add(8)', 'r.add(12)'):
             self.assertIn(field, body)
         self.assertIsNone(re.search(r'\b0x[0-9a-f]{5,7}\b', CHAIN))
 
     def test_the_choice_is_drawn_again_on_hx_edits_thread_and_traced(self):
         self.assertIn("view.queueSidebarAction?.(() => setChainArt(choice))", CHAIN)
         self.assertIn("recv('chainArt'", CHAIN)
+        self.assertIn("recv('chainOption'", CHAIN)
+        self.assertIn("view.queueSidebarAction?.(() => setChainOption(name, choice))", CHAIN)
         self.assertIn("!entry.item.readPointer().equals(itemTable)", CHAIN)      # (an item no longer one is dropped)
 
 
@@ -132,6 +167,19 @@ class TheMenu(Base):
         self.assertIn({'type': 'workbench', 'event': 'chain-art', 'on': False}, self.traced)
 
 
+class TheSizeMenu(Base):
+    def test_the_three_ticks_start_as_windows_first_launch_and_flip(self):
+        self.layouts.menu('classic')
+        self.assertEqual({key: self.sent('unboundMenu')[-1]['ticked'][key] for key in ('chainLarge', 'chainNames', 'chainGlow')},
+                         {'chainLarge': True, 'chainNames': True, 'chainGlow': False})
+        for name, now in (('chainLarge', False), ('chainNames', False), ('chainGlow', True)):
+            self.layouts.menu(name)
+            self.assertIs(self.settings[name], now)
+            self.assertEqual(self.sent('chainOption')[-1], {'name': name, 'on': now})
+            self.assertIs(self.sent('unboundMenu')[-1]['ticked'][name], now)
+            self.assertIn({'type': 'workbench', 'event': 'chain-option', 'option': name, 'on': now}, self.traced)
+
+
 class TheLauncher(unittest.TestCase):
     def test_the_options_carry_the_choice_and_the_copys_pictures(self):
         launcher = mac_launcher()
@@ -145,14 +193,17 @@ class TheLauncher(unittest.TestCase):
         self.assertIs(options['chainArt'], True)
         self.assertEqual(options['chainArtFiles'], ['CHAIN_A.png', 'CHAIN_OFF_A.png'])
         self.assertIs(launcher.view_options({}, {})['chainArt'], False)
+        self.assertEqual({key: launcher.view_options({}, {'chainLarge': False, 'chainGlow': True})[key]
+                          for key in ('chainLarge', 'chainNames', 'chainGlow')},
+                         {'chainLarge': False, 'chainNames': True, 'chainGlow': True})
 
     def test_the_script_installs_it_optionally_after_the_view(self):
         launcher = mac_launcher()
         scripts = [(SRC / name).read_text(encoding='utf-8') for name in launcher.VIEW_SCRIPTS]
         script = launcher.compose_script(scripts, {}, 0, {}, {'chainArt': True, 'chainArtFiles': ['CHAIN_A.png'],
-                                                              'irDots': True})
+                                                              'chainLarge': True, 'irDots': True})
         view = script.index('namView = installNamView(')
-        install = script.index('installChainMac(namView, {"chainArt": true, "chainArtFiles": ["CHAIN_A.png"]}, '
+        install = script.index('installChainMac(namView, {"chainArt": true, "chainArtFiles": ["CHAIN_A.png"], "chainLarge": true}, '
                                '(dsp, name) => targetBinding ? targetBinding.peekSlot(toneView.editor(), dsp, name) : null)')
         self.assertLess(view, install)
         self.assertLess(script.index('toneView = installToneMac('), install)    # (s79: the slot from the binding)

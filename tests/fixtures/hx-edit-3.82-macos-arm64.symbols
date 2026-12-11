@@ -212,3 +212,7 @@
 0x55c390 __ZN9XGImageDB13GetNamedImageEPKc
 0x12c3d8 __ZN7XGImage6RetainEv
 0x5b0f94 __ZN13XGImageWidget8SetImageEP7XGImageb
+0x5141ec __ZNK8XGWidget7GetRectEv
+0x5159f4 __ZN8XGWidget7SetRectERK6XGRectb
+0x513448 __ZN8XGWidget10AutoLayoutEb
+0x516500 __ZN8XGWidget18AutoLayoutChildrenEb

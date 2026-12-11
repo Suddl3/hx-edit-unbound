@@ -124,7 +124,8 @@ function installPaneHostMac() {
   menuCommand({items: [['workbench', 'Workbench'], ['focus', 'Focus Mode'], ['classic', 'Classic'],
     ['level', 'Level presets…'], ['-', ''], ['look', 'Floor look…'], ['library', 'NAM library…'], ['checkSlots', 'Check Floor slots'], ['-', ''],
     ['irDots', 'Mark NAM slots', 'tick'], ['chainArt', '3D pictures in the signal chain', 'tick'],
-    ['realNames', 'Real gear names (next start)', 'tick']],
+    ['chainLarge', 'Large pictures in the signal chain', 'tick'], ['chainNames', 'Block names under large pictures', 'tick'],
+    ['chainGlow', 'Glow behind them', 'tick'], ['realNames', 'Real gear names (next start)', 'tick']],
     checked: 'classic', hidden: ['level']});
   listenPanes();
   listenMenu();

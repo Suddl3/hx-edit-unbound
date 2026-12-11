@@ -219,14 +219,14 @@ class TheLayouts(unittest.TestCase):
         self.layouts.menu('workbench')
         self.assertEqual(self.calls(self.workbench, 'set_on'), [(True,)])
         self.assertIn(('focusMode', {'pane': 'workbench', 'on': True}), self.posted)
-        self.assertIn(('unboundMenu', {'checked': 'workbench', 'hidden': ['level'], 'ticked': {'irDots': True, 'realNames': False, 'chainArt': False}}), self.posted)
+        self.assertIn(('unboundMenu', {'checked': 'workbench', 'hidden': ['level'], 'ticked': {'irDots': True, 'realNames': False, 'chainArt': False, 'chainLarge': True, 'chainNames': True, 'chainGlow': False}}), self.posted)
 
     def test_classic_hides_every_pane(self):
         self.layouts.menu('workbench')
         self.layouts.menu('classic')
         self.assertEqual(self.calls(self.workbench, 'set_on')[-1], (False,))
         self.assertEqual(self.posted[-2:], [('focusMode', {'pane': 'workbench', 'on': False}),
-                                            ('unboundMenu', {'checked': 'classic', 'hidden': ['level'], 'ticked': {'irDots': True, 'realNames': False, 'chainArt': False}})])
+                                            ('unboundMenu', {'checked': 'classic', 'hidden': ['level'], 'ticked': {'irDots': True, 'realNames': False, 'chainArt': False, 'chainLarge': True, 'chainNames': True, 'chainGlow': False}})])
 
     def test_the_pages_own_menu_goes_back_to_classic_or_to_focus_mode(self):
         self.layouts.menu('workbench')
@@ -242,7 +242,7 @@ class TheLayouts(unittest.TestCase):
         self.assertEqual(self.calls(self.workbench, 'set_on')[-1], (True,))
         self.layouts.workbench_action('menu', 'classic')
         self.assertEqual(self.calls(self.workbench, 'set_on')[-1], (False,))
-        self.assertEqual(self.posted[-1], ('unboundMenu', {'checked': 'classic', 'hidden': ['level'], 'ticked': {'irDots': True, 'realNames': False, 'chainArt': False}}))
+        self.assertEqual(self.posted[-1], ('unboundMenu', {'checked': 'classic', 'hidden': ['level'], 'ticked': {'irDots': True, 'realNames': False, 'chainArt': False, 'chainLarge': True, 'chainNames': True, 'chainGlow': False}}))
 
     def test_a_checked_request_is_posted_and_an_unchecked_one_is_not(self):
         self.layouts.menu('workbench')
@@ -387,7 +387,7 @@ class TheLayouts(unittest.TestCase):
         self.layouts.menu('workbench')
         self.layouts.workbench_action('failed', 'The pane could not be set up.')
         self.assertEqual(self.calls(self.workbench, 'set_on')[-1], (False,))
-        self.assertEqual(self.posted[-1], ('unboundMenu', {'checked': 'classic', 'hidden': ['level'], 'ticked': {'irDots': True, 'realNames': False, 'chainArt': False}}))
+        self.assertEqual(self.posted[-1], ('unboundMenu', {'checked': 'classic', 'hidden': ['level'], 'ticked': {'irDots': True, 'realNames': False, 'chainArt': False, 'chainLarge': True, 'chainNames': True, 'chainGlow': False}}))
         self.assertTrue(any(t.get('event') == 'failed' for t in self.traced))
 
     def test_the_scripts_messages_reach_both_drivers_and_the_pane_events_the_panes(self):
@@ -480,7 +480,7 @@ class TheStart(unittest.TestCase):
         self.assertEqual(self.calls(self.workbench, 'set_on'), [])  # (no window to open over yet)
         self.assertTrue(self.cover('shown', window=56449))
         self.assertEqual(self.calls(self.workbench, 'set_on'), [(True,)])
-        self.assertIn(('unboundMenu', {'checked': 'workbench', 'hidden': ['level'], 'ticked': {'irDots': True, 'realNames': False, 'chainArt': False}}), self.posted)
+        self.assertIn(('unboundMenu', {'checked': 'workbench', 'hidden': ['level'], 'ticked': {'irDots': True, 'realNames': False, 'chainArt': False, 'chainLarge': True, 'chainNames': True, 'chainGlow': False}}), self.posted)
         self.cover('shown', window=56449)                           # (said once; a second is not a second open)
         self.assertEqual(self.calls(self.workbench, 'set_on'), [(True,)])
 

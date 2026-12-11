@@ -77,14 +77,18 @@ def script_text(name):
     return '\n'.join((ROOT / part).read_text(encoding='utf-8') for part in names)
 
 
+CHAIN_OPTIONS = ('chainArt', 'chainArtFiles', 'chainLarge', 'chainNames', 'chainGlow')   # what installChainMac reads
+
+
 def view_options(options, settings, resources=None):
     """What installNamView reads at launch: the Floor's (floor_host_macos view_options) and, as the .pyw's, "irDots"
     (Mark NAM slots, on unless settings "irNamDots" is false; slice 4-13). And what installChainMac reads (slice 4-15a):
     "chainArt" (settings "chainModelArt", off unless turned on) and the CHAIN pictures the copy has (resources: the
     copy's Contents/Resources; nam_catalog.chain_art_files)."""
     from nam_catalog import chain_art_files
+    from workbench_macos import chain_choices
     return {**options, 'irDots': settings.get('irNamDots') is not False,
-            'chainArt': settings.get('chainModelArt') is True,
+            'chainArt': settings.get('chainModelArt') is True, **chain_choices(settings),
             'chainArtFiles': chain_art_files(resources) if resources is not None else []}
 
 
@@ -132,7 +136,7 @@ def compose_script(scripts, profiles, sidebar, ir_parameters, options, slot_chec
             # The signal-chain pictures (slice 4-15a): optional, a throw leaves HX Edit's own. A NAM block's slot from
             # the typed binding (the preset tree carries no Index: Floor run s79).
             "try { installChainMac(namView, "
-            f"{json.dumps({key: options[key] for key in ('chainArt', 'chainArtFiles') if key in options})}, "
+            f"{json.dumps({key: options[key] for key in CHAIN_OPTIONS if key in options})}, "
             "(dsp, name) => targetBinding ? targetBinding.peekSlot(toneView.editor(), dsp, name) : null); } "
             "catch (error) { send({type: 'toneTrace', reason: 'chain-art', stage: 'unavailable', "
             "error: String(error.message)}); }\n"

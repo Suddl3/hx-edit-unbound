@@ -147,14 +147,14 @@ class TheMenu(unittest.TestCase):
         # HX Unbound menu only with navigation, which is when Level is on)
         menus = lambda: [p for k, p in self.posted if k == 'unboundMenu']
         layouts = self.make(LevelPreview())
-        self.assertEqual(menus()[-1], {'checked': 'classic', 'hidden': [], 'ticked': {'irDots': True, 'realNames': False, 'chainArt': False}})       # (sent when the preview is attached)
+        self.assertEqual(menus()[-1], {'checked': 'classic', 'hidden': [], 'ticked': {'irDots': True, 'realNames': False, 'chainArt': False, 'chainLarge': True, 'chainNames': True, 'chainGlow': False}})       # (sent when the preview is attached)
         layouts.menu('workbench')
-        self.assertEqual(menus()[-1], {'checked': 'workbench', 'hidden': [], 'ticked': {'irDots': True, 'realNames': False, 'chainArt': False}})
+        self.assertEqual(menus()[-1], {'checked': 'workbench', 'hidden': [], 'ticked': {'irDots': True, 'realNames': False, 'chainArt': False, 'chainLarge': True, 'chainNames': True, 'chainGlow': False}})
         self.make(LevelPreview(level=False))
-        self.assertEqual(menus()[-1], {'checked': 'classic', 'hidden': ['level'], 'ticked': {'irDots': True, 'realNames': False, 'chainArt': False}})
+        self.assertEqual(menus()[-1], {'checked': 'classic', 'hidden': ['level'], 'ticked': {'irDots': True, 'realNames': False, 'chainArt': False, 'chainLarge': True, 'chainNames': True, 'chainGlow': False}})
         layouts = self.make(None)
         layouts.menu('workbench')
-        self.assertEqual(menus()[-1], {'checked': 'workbench', 'hidden': ['level'], 'ticked': {'irDots': True, 'realNames': False, 'chainArt': False}})
+        self.assertEqual(menus()[-1], {'checked': 'workbench', 'hidden': ['level'], 'ticked': {'irDots': True, 'realNames': False, 'chainArt': False, 'chainLarge': True, 'chainNames': True, 'chainGlow': False}})
 
     def test_the_menu_has_the_item(self):
         self.assertIn("['level', 'Level presets…']", PANES)

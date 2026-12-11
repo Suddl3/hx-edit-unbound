@@ -34,6 +34,16 @@ def mac_address(text):
     return HTTPS_HOST.sub(r'hxpane://\1.focus.example/', text)
 
 
+
+# The chain pictures' size choices (slice 4-15b), as Windows' first launch has them: large, with block names, no glow.
+CHAIN_CHOICES = ('chainLarge', 'chainNames', 'chainGlow')
+
+
+def chain_choices(settings):
+    """{chainLarge, chainNames, chainGlow} from settings.json (the .pyw's own defaults)."""
+    return {'chainLarge': settings.get('chainLarge') is not False, 'chainNames': settings.get('chainNames') is not False,
+            'chainGlow': settings.get('chainGlow') is True}
+
 class MacPaneProcess:
     """One pane as FocusView sees its process: lines in ("P <json>" for the page, "C <json>" for the pane), JSON lines
     out ({type: ready | shown | action | error}), poll / wait / kill. Each line in is a command to pane_host_macos.m
@@ -374,7 +384,8 @@ class MacLayouts:
                                   'hidden': [] if getattr(self.preview, 'level', False) else ['level'],
                                   'ticked': {'irDots': settings.get('irNamDots') is not False,
                                              'realNames': settings.get('realNames') is True,
-                                             'chainArt': settings.get('chainModelArt') is True}})
+                                             'chainArt': settings.get('chainModelArt') is True,
+                                             **chain_choices(settings)}})
 
     def _workbench_show(self):
         shown = self.workbench_on and not self.focus_on
@@ -472,6 +483,14 @@ class MacLayouts:
             self.save_setting('chainModelArt', on)
             self.trace({'type': 'workbench', 'event': 'chain-art', 'on': on})
             self.post('chainArt', {'on': on})
+            self._checked()
+        elif name in CHAIN_CHOICES:
+            # Large pictures, Block names, Glow behind them (slice 4-15b; the .pyw's unbound_choice of the same names):
+            # kept for the next launch (settings of the same names), the chain drawn again now (chain_macos.js).
+            on = not chain_choices(self.load_settings())[name]
+            self.save_setting(name, on)
+            self.trace({'type': 'workbench', 'event': 'chain-option', 'option': name, 'on': on})
+            self.post('chainOption', {'name': name, 'on': on})
             self._checked()
 
     # -- the start-up (slice 3-7c) --------------------------------------------------------------------------------
