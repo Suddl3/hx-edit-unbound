@@ -4880,6 +4880,49 @@ frames, on and off); (ii) the block's bypassed flag (Windows SFObj `+0x1c`; here
 Workbench). The probe (asked first; traces only): per block drawn, the model picture name, `[block+0x20]`, the
 widget's image entry's two numbers (`GetImageSource`), and the folder `GetImageFolder` gives.
 
+**Floor run s78 (2026-12-11 23:18–23:20; slice 4-15 step 3, the trace-only probe, the owner agreed; nothing drawn,
+nothing edited, nothing saved).** The owner's Floor runs the third-party NAM Lite build from 3.80.0 (NAM A2 Lite 32.5%
++ NAM Pedal 7.5%), not stock 3.80. A TEMP-TRACE `probeChainMac` in `tone_macos.js` (every address by its symbol)
+attached after `HXSFVItem::update(bool)` and traced, per block with a model (40 at most): the block's bytes, the
+model's bytes and picture name, the widget's value and image, that image's `XGImageDB` entry (its name, two numbers,
+folder). Two launches (23:18:14: the first 40 refreshes came before the preset had models, so the probe was narrowed
+to blocks with one; 23:19:10). Read: 001 Manual Preset (Worship · Guitar), the Workbench showing Deluxe Comp on,
+Minotaur bypassed, Teemah! bypassed, Volume on, the NAM A2 Lite block on (IR slot 3), Vintage Digital bypassed,
+Dynamic Plate on. Edit: Nothing to Undo; HX Edit closed by its own Quit; settings unchanged. The probe was then taken
+out (no TEMP-TRACE left), the app built again and signed, the full suite 2052 passed.
+
+| Read | Result |
+|---|---|
+| A model block's picture | the widget holds the **category** picture (`FX_HX_Category_Distortion.png`, …), entry numbers `[1, 1]`, from the copy's `Contents/Resources/icons_category`; `XGWidget::GetVal` 0 |
+| Its model's picture name (`[[ModelObj+0x30]+0x10]`) | `FX_HX_DIST_Minotaur.png`, `FX_HX_DIST_Teemah.png`, `FX_HX_DYN_DeluxeComp.png`, `VOL_HX_VolumePedal.png`, `FX_HX_DELAY_VintageDelay.png`, `FX_HX_REVERB_DynamicPlate.png`; the NAM block `AMP_HX_GTR_Line6Clarity.png` (the NAM build's block keeps a stock model's record: told by its id, as Windows' `NAM_MODEL_ID`) |
+| Bypassed | block `+0x24` is 1 on exactly the three bypassed blocks, 0 on the four that are on (Windows SFObj `+0x1c`); `+0x20` (`SetVal`'s value − 1) is 0 on all |
+| Inputs, outputs | strips: `icon-inputs_%18.png` `[18, 1]`, `icon-outputs_%14.png` `[14, 1]` from `icons_models`, the value the input's number; split / join have no image entry |
+| Label colour | item `+0xc8`, RGBA (Distortion `f5901eff`, Dynamics `ddcc00ff`, Amp `dd1111ff`, I/O `989898ff`) |
+| `GetImageFolder` after start | NULL (each entry keeps its own folder) |
+
+*Offline, after the run*: who registers the loose pictures. HX Edit's start walks `Resources` with
+`AddResourcesCallback(L6String const&, L6String const&, bool, void*)` (`0x1000eb540`…): a file ending `imb`
+(`0x1000eb698`) goes to `XGImageDB::AddImageBundle` (`0x1000eb7d8`); one ending `png` (`0x1000eb78c`) sets the image
+folder to its own (`0x1000eb8dc` `SetImageFolder`) and is registered by its name (`0x1000eb994` `AddNamedImage`), its
+frame count from a `_%NN` in the name (`0x1000eb950` `strtoul`). The copy's `Resources/icons_models` holds 433 loose
+PNGs (the model pictures; `main.imb`, `cmd_center_icons.imb`, `icons_global_eq.imb` beside them).
+
+**So the chain pictures need no loading hook at all**: copied into the copy's `Contents/Resources/icons_models` before
+it starts (`nam_catalog.patch_chain_art`, shared, given that folder's parent as on Windows' `res`), HX Edit registers
+them itself, one frame each, and `XGImageDB::GetNamedImage` finds them by name, as Windows' image cache does. The
+script only puts them on the widget after `update` (`XGImageWidget::SetImage`, `SetImageIndex(0)`), as `tone_view.js`
+does after `0x40ae70`. A side finding, its own slice if the owner wants it: the same copy step can put the 3D renders
+in HX Edit's own lists on the Mac (Windows' `icons_models` swap, `nam_catalog.patch_model_art`), which the Mac lacks.
+
+**4-15a, what its code would be (asked first)**: the launcher copies the chain pictures into the copy
+(`patch_chain_art`) and passes `chainArt` / `chainArtFiles` as the `.pyw` does; a Mac script hooks after
+`HXSFVItem::update` and before `updateTextColorAndImageOpacity` (picture: `CHAIN_` / `CHAIN_OFF_` + the model's
+picture name, by block `+0x24`; a NAM block: its slot's capture through `targetBinding`), the label dimmed when
+bypassed; the Unbound menu's tick "3D pictures in the chain" (`chainModelArt`). New Mac symbols: `HXSFVItem::update`,
+`HXSFVItem::updateTextColorAndImageOpacity`, `XGImageDB::GetInstance`, `XGImageDB::GetNamedImage`,
+`XGImageWidget::SetImage`, `XGImageWidget::SetImageIndex`, `HXModelCatalog::ModelObj::getID`; fields item `+0xa8`,
+`+0xb8`, `+0xc0`, `+0xc8`, block `+0x24`, `+0x30`, ModelObj `+0x30` → `+0x10`, each cited above.
+
 **Phase 5 docs, scope (2026-12-11, the owner chose it; upstream documents, Mac branch only, not in the Windows
 manifest).** *Code read*: `setup.sh` (Apple Silicon, Command Line Tools, HX Edit 3.82 by `EDITOR_HASH`, Python 3.10+,
 Git, uv; builds `src/build/HX Edit NAM.app`; the key mode 600), `start.sh` (refuses while HX Edit is open),
