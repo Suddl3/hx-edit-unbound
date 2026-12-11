@@ -104,6 +104,8 @@ and what waits for the owner. Re-read both after every context compaction.
   render shown, bypassed dimmed, off restores HX Edit's own; the NAM block kept HX Edit's picture (no Index in the
   preset tree): its slot now read by peekSlot. Floor run s80: slot 3 read right; it holds a capture this PC's
   library lacks, so HX Edit's own picture stays, as on Windows. 4-15a passes. Next (asked first): 4-15b, 4-15c.
+- 4-15b (large pictures, block names, glow) done in code (239ee4b): three Unbound ticks, the picture and block resized
+  by XGWidget's rect calls. Floor check waiting (asked first).
 - 4-11 done (s73). Not tried: the real-gear pictures (`real-named` / `real-plain`, the 247 MB pack): only if the
   owner asks. Art packs compares names only when the Floor's firmware says them (`firmware.names`, None on this Floor).
 - 4-10's Floor checks done (s69, s70, s72). Open from s71: a preview asked during a link drop can offer to replace

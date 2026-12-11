@@ -4986,6 +4986,43 @@ runs the third-party NAM Lite build from 3.80.0 (NAM A2 Lite 32.5% + NAM Pedal 7
 three is in the loaded preset's block); its path is the one the trace now shows reaching `installedCaptures`.
 Next, not unasked: 4-15b (large pictures, glow, names), 4-15c (outline, hover buttons).
 
+### Slice 4-15b: large pictures, block names, glow (the owner: "Write 4-15b")
+
+**Evidence (offline, 2026-12-12; HX Edit 3.82 arm64, `otool -tV`, `nm -m`; nothing run).** Addresses are the
+binary's own; the script names each by its symbol.
+
+| What | Evidence (instruction) | Reading |
+|---|---|---|
+| `HXSFVItem::HXSFVItem(unsigned, XGSize const&, SFObj const*, unsigned)` `0x10026d7c4` | `0x10026d80c` `XGPanelWidget` constructor; `0x10026d898` size `0x1f` (a model block with a name; `0x10026d854` `0xf` split / join, `0x10026d874` `0x25` I/O); `0x10026d8c8` `XGImageWidget` (`'icon'`) of that square, `0x10026d8cc` kept at item `+0xa8`; `0x10026d8e0`, `0x10026d8f4` `SetRelativeXPos`, `SetRelativeYPos` 50; `0x10026d904` scale mode 2; `0x10026d970` `XGTextWidget` (`'text'`, font `0xb`) kept at `+0xa0` (`0x10026d974`), `0x10026d988`–`0x10026d9b0` anchored on three sides; `0x10026da2c` a status `XGImageWidget` at `+0xb0`, a child of the picture | the item is a widget holding a centred picture widget and a label pinned below, as on Windows (31 × 31, anchors 50 / 50) |
+| `XGWidget::GetRect() const` `0x1005141ec` | `0x1005141ec`–`0x1005141fc` the widget's data `+0x68` (its native peer's `+0x68` when `+0x100` is set), `0x1005141fc` returns data `+0x4` | → its rect in the parent |
+| `XGWidget::SetRectNS(XGRect const&, bool)` `0x100515a18` (from `SetRect` `0x1005159f4`) | `0x100515a6c`–`0x100515aa0` compares the new rect's `+0`, `+4`, `+8`, `+0xc` (`ldr w`) with data `+4`…`+0x10` | `XGRect` is four int32: left, top, right, bottom |
+| `XGWidget::AutoLayout(bool)` `0x100513448` | `0x100513484` `ldr w9, [x8, #0xd8]` (relative X), `0x10051348c`–`0x1005134a4` `·` the parent's width `/ 100` (`0x51eb851f`); `0x1005134ac` relative Y | places the widget again by its anchors: a picture resized stays centred (Windows `0x3b5e00`) |
+| `XGWidget::AutoLayoutChildren(bool)` `0x100516500` | `0x100516524`–`0x100516558` walks the children list at data `+0x20` | the label follows a grown block |
+| `updateTextColorAndImageOpacity` | `0x10026e964` `XGImageWidget::SetOpacity`; `0x10026e968` the label `+0xa0`, `0x10026e978` `XGTextCell::SetTextColor` from the colour at `+0xc8` | an alpha 0 written at `+0xc8` before it runs draws no name (Windows' "Block names" off) |
+| `HXSFVItem::showNameLabel(bool, bool)` `0x10026eb8c`, `checkShowNameLabel(bool)` `0x10026e9a0` | `+0xce` (asked), `+0xcd`, `+0xcf` decide whether the label is shown | HX Edit's own name rule; left alone |
+| The copy's sets | `CHAINL_` 85 × 70 px (427 + 108 capture), `CHAINP_` (no glow), `CHAINL_OFF_` | as Windows; HX Edit's own model pictures are 128 px for a 31 pt widget (Retina), so ours (38 px small, 85 px large for 68 pt) may look softer on Retina: to look at on the Floor |
+
+**Done (code; Mac-only, 239ee4b).** `chain_macos.js`: `chainSizedMac` (Windows' `chainSet`: `CHAINL_`, or `CHAINP_`
+when on without the glow, a bypassed one always `CHAINL_OFF_`), `chainLargeSizeMac` (the 68 × 56 box, scaled by
+`min(1, (w − 36) / 68, h / 56)`), `chainLabelMac(…, unnamed)` (alpha 0); `sizePicture`: the block grows 2 above and
+below (`SetRect`, `AutoLayoutChildren`), the picture takes the box (`SetRect`, `AutoLayout`), all put back when not
+large (its own size remembered); a `resizing` guard keeps the hooks out of our own layout calls;
+`recv('chainOption', {name, on})` → `queueSidebarAction` → drawn again; the install trace names the three choices.
+`workbench_macos`: `CHAIN_CHOICES`, `chain_choices(settings)` (large and names on unless turned off, glow off unless
+turned on: the .pyw's), `menu(name)` flips one, traces `chain-option`, posts `chainOption`; the menu's ticks.
+`pane_macos.js`: "Large pictures in the signal chain", "Block names under large pictures", "Glow behind them". Launcher:
+`view_options` adds the three, `CHAIN_OPTIONS` passes them to `installChainMac`. Four symbols added to the fixture.
+Tests: `test_mac_chain_pictures.py` 17; the menu tests follow. Suite 2069 passed; build signed.
+
+Note: with large on by default (as Windows), turning the pictures on shows the large ones at once.
+
+*Hypotheses for the Floor*: (1) pictures on (large, named, no glow): each model block's large picture centred on the
+cable, its name below, the block's row unchanged (or HX Edit's layout puts the block back: the picture stays large);
+(2) Glow behind them: the glow appears behind the gear on blocks that are on; (3) Block names off: the names go, on
+again they come back; (4) Large off: the small pictures as s80, every size put back; (5) pictures off: HX Edit's own
+chain exactly; Nothing to Undo; settings put back (the three ticks as found). Not covered: the hover buttons over a
+large picture (4-15c), Retina sharpness (looked at, not changed).
+
 **Phase 5 docs, scope (2026-12-11, the owner chose it; upstream documents, Mac branch only, not in the Windows
 manifest).** *Code read*: `setup.sh` (Apple Silicon, Command Line Tools, HX Edit 3.82 by `EDITOR_HASH`, Python 3.10+,
 Git, uv; builds `src/build/HX Edit NAM.app`; the key mode 600), `start.sh` (refuses while HX Edit is open),
