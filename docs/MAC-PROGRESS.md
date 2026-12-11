@@ -96,8 +96,9 @@ and what waits for the owner. Re-read both after every context compaction.
   s77: passed (from Classic and over the library pane; nothing changed).
 
 ## Next
-- 4-15 the chain pictures: scope written (`MAC-PLAN.md`, "Slice 4-15, scope"); new offsets, so the owner is asked
-  before its evidence steps and code.
+- 4-15 the chain pictures: scope and offline evidence steps 1–2 done (`MAC-PLAN.md`): pictures registered at run time
+  from a folder of the copy (`XGImageDB::AddNamedImage`), no `main.imb` rebuild; the picture widget is item `+0xa8`.
+  Next: step 3's trace-only probe on the Floor (asked first), then 4-15a's code (asked first).
 - 4-11 done (s73). Not tried: the real-gear pictures (`real-named` / `real-plain`, the 247 MB pack): only if the
   owner asks. Art packs compares names only when the Floor's firmware says them (`firmware.names`, None on this Floor).
 - 4-10's Floor checks done (s69, s70, s72). Open from s71: a preview asked during a link drop can offer to replace

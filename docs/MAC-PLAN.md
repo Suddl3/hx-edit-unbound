@@ -4854,6 +4854,32 @@ give the Mac "Show gear as" pictures in HX Edit's own lists (Windows' `icons_mod
 No shared file expected (`tone_view.js` is Windows-only; the Mac's own goes in a Mac script; `nam_catalog`'s picture
 lists are read, not changed). Size: each of 4-15a/b/c is about the size of 4-5 (Levels); 4-15a's step 1–3 decide it.
 
+**Slice 4-15, evidence steps 1–2 (offline, 2026-12-11; the owner agreed; HX Edit 3.82 arm64, `otool -tV`, `nm -m`,
+`lldb memory read` of the file; nothing run).** Addresses are the binary's own (base `0x100000000`); the Mac script
+will name each by its symbol and check its first instructions before hooking, as the other Mac hooks do.
+
+| What | Evidence (instruction) | Reading |
+|---|---|---|
+| `XGImageDB::GetNamedImage(char const*)` `0x10055c390` | `0x10055c3e0`–`0x10055c400` hash `h = h·16 + c`, `& 0x7f`; `0x10055c410` `ldr x21, [x20, w21, uxtw #3]`; `0x10055c44c` `strncmp(name, entry, 0x7f)`; `0x10055c438` next at entry `+0x98` | 128 buckets of registered entries; a name never registered gives NULL (`0x10055c590`) |
+| its loading | `0x10055c4c4` entry `+0x80` (its folder), else `0x10055c4cc` the DB's `+0x400`; `0x10055c4dc`–`0x10055c51c` folder + delimiter + name; `0x10055c528`–`0x10055c564` `XGFileReader` reads the file; `0x10055c570` `ldp w2, w3, [x21, #0x88]`; `0x10055c57c` `XGImage::CreateFromPNGFileData`; `0x10055c580` kept at entry `+0x90` | a registered entry's PNG is read from a plain file the first time it is asked for, and kept |
+| `XGImageDB::AddNamedImage(char const*, unsigned, unsigned)` `0x10055c26c` | `0x10055c2c4` a `0xa0` entry; `0x10055c2d4` name (≤ `0x7f`); `0x10055c2dc`–`0x10055c2f4` entry `+0x80` = a copy of the DB's folder `+0x400` now; `0x10055c308` `+0x88`, `+0x8c` = the two numbers; `0x10055c30c` image and next cleared | a name can be registered at run time; its file is looked for in the folder current **when it is added** |
+| `XGImageDB::SetImageFolder(char const*)` `0x10055c1a4`, `GetImageFolder() const` `0x10055cd20` | `0x10055c1ec` `str x0, [x20, #0x400]` | the folder can be set, the entries added, and the folder put back |
+| `HXModelCatalog::ModelObj::getImage() const` `0x1006fd238` | `0x1006fd248` cached at ModelObj `+0x38`; `0x1006fd260`–`0x1006fd26c` `GetNamedImage([[ModelObj+0x30]+0x10])` | a model's picture is HX Edit's own image by the name at `[ModelObj+0x30]+0x10` (Windows: ModelObj `+0x18`) |
+| `HXSFVItem::update(bool)` `0x10026dad4` | `0x10026db00`–`0x10026db08` block = item `+0xc0` (a previewed one) else `+0xb8` (Windows `+0x8c` / `+0x88`); `0x10026dbd8` ModelObj = block `+0x30`; `0x10026dbf4`–`0x10026dc04` the picture widget item `+0xa8`, its vtable `+0x38`; `0x10026dc08`–`0x10026dc1c` `SetVal(widget, [block+0x20] + 1)`; `0x10026db9c`–`0x10026dba8` label colour item `+0xc8` (Windows `+0x90`); `0x10026de04` then `updateTextColorAndImageOpacity` | the place to put the chain picture: right after `update`, on widget item `+0xa8` |
+| `XGImageWidget` vtable `0x100a96da8` | `lldb memory read 0x100a96df0` (vtable + `0x10` + `0x38`) = `0x1005b0f94` `XGImageWidget::SetImage(XGImage*, bool)`; `+0x40` = `SetImageIndex(int, bool)` | the call at `0x10026dc04` is `SetImage` |
+
+**Settled (step 1): way (b′), not a `main.imb` rebuild.** The chain pictures stay in a folder of the copy (made from the
+shared `helix_model_icons/chain*` and `nam_capture_icons/chain*`, as Windows' `patch_chain_art` copies them); once,
+before HX Edit draws, the script sets the image folder to it, registers each `CHAIN*` name with `AddNamedImage`, and
+puts the folder back. HX Edit then finds them by name through its own `GetNamedImage`, as on Windows; no HX Edit file
+changes. **Open, for step 3's probe**: (i) `SetVal(widget, bypassed + 1)` picks a frame of an indexed picture: what
+the two numbers of a model picture's entry are (its columns and rows, likely), so the `CHAIN_` pictures are made or
+registered with the frames HX Edit expects (a single picture may need `1, 1` and its index set back to 0, or two
+frames, on and off); (ii) the block's bypassed flag (Windows SFObj `+0x1c`; here `+0x20` is the value given to
+`SetVal`); (iii) a NAM block's slot, for its capture's picture (the Mac's `targetBinding` already reads it for the
+Workbench). The probe (asked first; traces only): per block drawn, the model picture name, `[block+0x20]`, the
+widget's image entry's two numbers (`GetImageSource`), and the folder `GetImageFolder` gives.
+
 **Phase 5 docs, scope (2026-12-11, the owner chose it; upstream documents, Mac branch only, not in the Windows
 manifest).** *Code read*: `setup.sh` (Apple Silicon, Command Line Tools, HX Edit 3.82 by `EDITOR_HASH`, Python 3.10+,
 Git, uv; builds `src/build/HX Edit NAM.app`; the key mode 600), `start.sh` (refuses while HX Edit is open),
