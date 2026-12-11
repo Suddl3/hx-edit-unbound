@@ -92,7 +92,12 @@ and what waits for the owner. Re-read both after every context compaction.
   failed (tagged 1, HX Edit answered them as its About item): fixed (af24175), ticks known by name. s76: passed (the
   marks off and on at once, the ticks shown, Real gear names ticked and unticked).
 
+- 4-14 Floor look… over Classic from the Unbound menu (code, a6cb8fc); the page's Send / Apply / Check go the Mac's way.
+  Floor check waiting.
+
 ## Next
+- 4-14's Floor check (asked first; nothing written, nothing saved): Floor look… from Classic, then over the library
+  pane; Edit menu; settings before and after. Send / Apply / Check not pressed.
 - 4-11 done (s73). Not tried: the real-gear pictures (`real-named` / `real-plain`, the 247 MB pack): only if the
   owner asks. Art packs compares names only when the Floor's firmware says them (`firmware.names`, None on this Floor).
 - 4-10's Floor checks done (s69, s70, s72). Open from s71: a preview asked during a link drop can offer to replace

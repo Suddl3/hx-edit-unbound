@@ -4783,6 +4783,13 @@ their route is tested off the Floor; one press later only if the owner asks.
 *Floor check (asked first; nothing written to the Floor, nothing saved)*: Classic, Unbound › Floor look…, the page
 read and closed; NAM library…, then Floor look… over it; Edit menu; settings before and after.
 
+**Slice 4-14, done (code; Mac-only, a6cb8fc).** As the scope: `pane_macos.js` "Floor look…" (`look`) before NAM library…;
+`workbench_macos.menu('look')` as `library`, `toneFree` takes `look`, `look_hand_over(kind)`; `tone_macos.js`
+`toneLibraryOpen` / `listenOpen` page `look`; `MacToneBrowser` `hand_over` (`HAND_OVERS`); the launcher's
+`make_browser` passes `layouts.look_hand_over`. Tests: `tests/test_mac_floor_look_page.py` (16);
+`test_mac_unbound_menu` (the item), `test_mac_tone_free` (`look` is now freed; its unknown-page case uses another
+name). Shared files: none. Build signed; full suite 2052 passed. Floor check: waiting (asked first).
+
 **Phase 5 docs, scope (2026-12-11, the owner chose it; upstream documents, Mac branch only, not in the Windows
 manifest).** *Code read*: `setup.sh` (Apple Silicon, Command Line Tools, HX Edit 3.82 by `EDITOR_HASH`, Python 3.10+,
 Git, uv; builds `src/build/HX Edit NAM.app`; the key mode 600), `start.sh` (refuses while HX Edit is open),
