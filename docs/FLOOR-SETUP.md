@@ -1,8 +1,10 @@
 # Setup
 
-Updated November 26, 2026.
+Updated December 11, 2026.
 
 ## What you need
+
+On Windows:
 
 | | |
 |---|---|
@@ -14,7 +16,18 @@ Updated November 26, 2026.
 | Helix Floor | [HX Unbound Floor](https://github.com/Suddl3/hx-unbound-floor) firmware for anything with NAM; see [Firmware](../README.md#firmware) |
 | Optional | A [TONE3000](https://www.tone3000.com) account and its **Publishable Key** (TONE3000 → Settings → API Keys) for the TONE3000 browser |
 
-HX Edit itself is never copied into this repository or changed: every launch makes its own working copy from your installed HX Edit.
+On a Mac (newer; see [what is not on macOS yet](../README.md#firmware)):
+
+| | |
+|---|---|
+| Computer | A Mac with Apple Silicon |
+| HX Edit | The official **HX Edit 3.82** for Mac, in `/Applications/Line6/HX Edit.app` (another place, or its installer: set `HX_EDIT_SOURCE`) |
+| Command Line Tools | `xcode-select --install` (clang, codesign and Git) |
+| Python | 3.10 or newer, to run the build ([python.org](https://www.python.org/downloads/macos/) or Homebrew); the app carries its own Python |
+| uv | [docs.astral.sh/uv](https://docs.astral.sh/uv/), or `brew install uv` |
+| Helix Floor and TONE3000 | As on Windows |
+
+HX Edit itself is never copied into this repository or changed: on Windows every launch makes its own working copy from your installed HX Edit; on a Mac, setup builds an app with its own copy.
 
 ## Install
 
@@ -37,9 +50,31 @@ Run it again any time: it skips what is done. Options: `-Art yes|no`, `-Key <key
 
 If Windows says running scripts is disabled: `powershell -ExecutionPolicy Bypass -File .\setup.ps1`.
 
+### On a Mac
+
+```bash
+git clone https://github.com/Suddl3/hx-edit-unbound.git
+cd hx-edit-unbound
+./setup.sh
+```
+
+`setup.sh` checks Apple Silicon, the Command Line Tools, HX Edit 3.82, Python, Git and uv, and says plainly what is missing. Then it builds `src/build/HX Edit NAM.app` from your own HX Edit (a few minutes the first time: it fetches the converter and the app's own Python), signs it for this Mac only, and asks once for your TONE3000 Publishable Key (saved readable by you only; press Enter to skip). `./setup.sh --check` only checks; `--key <key>|skip` answers the key question. The art pack is not offered on a Mac yet: the editor uses the pictures kept in git.
+
+Start it with `./start.sh` (quit any other HX Edit first). Its window is titled HX Edit Unbound.
+
+### Gatekeeper and quarantine (Mac)
+
+The app is built on your Mac and signed for it alone, so macOS normally opens it without asking. If it does not:
+
+- **You downloaded the repository as a ZIP** instead of `git clone`: macOS marks every file in it as downloaded. Clear the mark once, in the editor folder, then run setup again: `xattr -dr com.apple.quarantine .`
+- **The app cannot be opened** (macOS may name it "HX Edit NAM", its file, or "HX Edit Unbound"; or says "Apple could not verify it"): open System Settings → Privacy & Security, scroll to Security and click **Open Anyway** for it, then start it again.
+- **Microphone**: Level presets records the Floor's sound over USB to measure it, so macOS may ask whether HX Edit Unbound may use the microphone. Allow it for Level presets; nothing else records. You can change it later in System Settings → Privacy & Security → Microphone.
+
+Never turn Gatekeeper off for this: the steps above only concern this app.
+
 ## Start
 
-Close any other HX Edit, then:
+Close any other HX Edit, then (on a Mac, `./start.sh`):
 
 ```powershell
 .\start.ps1
@@ -59,10 +94,13 @@ git pull
 .\start.ps1
 ```
 
+On a Mac: `git pull`, `./setup.sh` (it builds the app again), `./start.sh`.
+
 Coming from an older clone (folder `hx-edit-nam`, or the `floor` / `floor-navigation` branches): `git remote set-url origin https://github.com/Suddl3/hx-edit-unbound.git`, `git fetch`, `git checkout main`, then the three lines above. Your library and settings in `%LOCALAPPDATA%\HX Edit NAM` are kept.
 
 ## Good to know
 
+- On a Mac, the folder is `~/Library/Application Support/HX Edit Unbound` (the library in `NAM Library`, the key in `tone3000-publishable-key`, the training tools in `train-venv`); `T3K_PUBLISHABLE_KEY` wins there too.
 - **User IR 128 is the preview slot.** A preview puts the tone there and takes it away again. Do not keep an IR of your own there.
 - Your captures, recordings and settings live in `%LOCALAPPDATA%\HX Edit NAM` (the library in `NAM Library`, with `catalog.json`). Copy that folder to move your library to another PC.
 - A Floor slot used by the open preset cannot be cleared until you leave the preset (Clear is greyed out, "Used by: This preset").
@@ -81,6 +119,8 @@ Coming from an older clone (folder `hx-edit-nam`, or the `floor` / `floor-naviga
 |---|---|
 | Floor firmware | HX Unbound Floor's NAM A2 Lite block (HD2_AmpNAMLite, id 380) on Helix Floor 3.80.0 |
 | Desktop | Windows HX Edit 3.82 (`HX Edit.exe` SHA-256 `f7faac4996164f9039c9ae3ca8d85cd135c5bceae8a511c8921a1244046cab66`) |
+| Desktop (Mac) | macOS HX Edit 3.82 (`HX Edit.app/Contents/MacOS/HX Edit` SHA-256 `92d22d28d89936795108ca9a20f73de2364d00f3eaf06953fbd0d7562eccb119`); run on macOS 27 |
 | Converter | andreidevs/helix-lt-nam at `c94834768546393420692794fdbb27c9cc31d718` (tools only; never flash LT firmware onto a Floor) |
 | Python packages | frida 17.5.2, msgpack 1.2.4, numpy, sounddevice 0.5.6, soundfile 0.14.0 |
-| Training tools (first use) | `requirements-train.txt` (torch 2.15.0 CPU, neural-amp-modeler 0.13.0); helper scripts andreidevs/helix-lt-nam at `9688e64debf3d667a98ad6cb438346255fc4b0fe` |
+| Mac app | Python 3.13.7 (via uv) with frida 17.5.2, msgpack 1.2.4, pyusb 1.3.1; Frida Gadget 17.5.2 |
+| Training tools (first use) | `requirements-train.txt` (torch 2.15.0 CPU, neural-amp-modeler 0.13.0; on a Mac `requirements-train-macos.txt`, the same pins); helper scripts andreidevs/helix-lt-nam at `9688e64debf3d667a98ad6cb438346255fc4b0fe` |

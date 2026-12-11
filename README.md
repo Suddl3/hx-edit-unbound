@@ -5,9 +5,11 @@
 ![HX Edit Unbound: the Workbench with the block picker open on NAM captures](docs/screenshots/picker-showcase.png)
 <p align="center"><em>The Workbench on a full preset, picking a NAM capture for a new block.</em></p>
 
-> **A test build.** Windows only. It has run on one Helix Floor with HX Unbound Floor firmware. Not tested: stock Floor firmware, the NAM Pedal firmware, other Helix units. [What has run on a Floor](docs/FLOOR-WORKFLOW.md#status-november-26).
+> **A test build.** For Windows, and for macOS on Apple Silicon (newer, with a few features still to come: see [Firmware](#firmware)). Each has run on one Helix Floor with HX Unbound Floor firmware. Not tested: stock Floor firmware, the NAM Pedal firmware, other Helix units. [What has run on a Floor](docs/FLOOR-WORKFLOW.md#status-november-26).
 
 ## Get started
+
+### Windows
 
 You need: Windows 10 or 11 (64-bit), the official **HX Edit 3.82** installed in its usual folder, **Python 3.10 or newer** (64-bit) and **Git**. A Helix Floor with [HX Unbound Floor](https://github.com/Suddl3/hx-unbound-floor) firmware for the NAM features.
 
@@ -22,7 +24,20 @@ cd hx-edit-unbound
 
 If Windows says scripts are disabled, run them this way instead: `powershell -ExecutionPolicy Bypass -File .\setup.ps1` (and the same for `start.ps1`).
 
-More: [Setup in detail](docs/FLOOR-SETUP.md), including updating an existing clone and the TONE3000 key.
+### macOS
+
+You need: a Mac with Apple Silicon, the official **HX Edit 3.82** for Mac in `/Applications/Line6`, the Xcode Command Line Tools (`xcode-select --install`, which includes Git), **Python 3.10 or newer** and [uv](https://docs.astral.sh/uv/) (`brew install uv`).
+
+```bash
+git clone https://github.com/Suddl3/hx-edit-unbound.git
+cd hx-edit-unbound
+./setup.sh
+./start.sh
+```
+
+`setup.sh` checks what you have, builds the app from your own HX Edit (a few minutes the first time) and asks for your TONE3000 key. Run it again after an update. From then on, `./start.sh` starts HX Edit Unbound. Quit any other HX Edit first.
+
+More: [Setup in detail](docs/FLOOR-SETUP.md), including updating an existing clone, the TONE3000 key, and what to do if macOS will not open the app.
 
 ## Four layouts
 
@@ -97,11 +112,11 @@ The **DSP meter** shows how full each DSP is, as the Floor reports it, and a NAM
 
 ## Firmware
 
-| Needs HX Unbound Floor firmware | Should work on stock firmware (not tested) |
-|---|---|
-| Anything with a NAM block: the NAM library and its slots, TONE3000 previews and loads, NAM captures in the picker, the capture pictures on the Floor | The four layouts, editing stock blocks, Focus Mode, Level presets, the DSP meter |
+| Needs HX Unbound Floor firmware | Should work on stock firmware (not tested) | Not on macOS yet |
+|---|---|---|
+| Anything with a NAM block: the NAM library and its slots, TONE3000 previews and loads, NAM captures in the picker, the capture pictures on the Floor | The four layouts, editing stock blocks, Focus Mode, Level presets, the DSP meter | The Workbench's own Save button. In the NAM library: importing `.nam` files, changing a capture's picture, exporting, clearing a Floor slot. Floor look (its scenes, art packs and sending pictures to the Floor) |
 
-On a stock Floor, do not add a NAM block: the stock firmware has none. Your captures, recordings and settings stay on this PC in `%LOCALAPPDATA%\HX Edit NAM`. Nothing here changes the Floor's firmware; for that, see [HX Unbound Floor](https://github.com/Suddl3/hx-unbound-floor).
+On a stock Floor, do not add a NAM block: the stock firmware has none. Your captures, recordings and settings stay on your computer: in `%LOCALAPPDATA%\HX Edit NAM` on Windows, in `~/Library/Application Support/HX Edit Unbound` on a Mac. Nothing here changes the Floor's firmware; for that, see [HX Unbound Floor](https://github.com/Suddl3/hx-unbound-floor).
 
 ## Documents
 

@@ -3920,6 +3920,35 @@ temporary HOME only). Not done, waiting for the owner: the setup doc's Gatekeepe
 macOS column (`README.md`, `docs/FLOOR-SETUP.md` are upstream documents); the art pack on the Mac; hx-unbound-floor
 (4-8).
 
+**Phase 5 docs, scope (2026-12-11, the owner chose it; upstream documents, Mac branch only, not in the Windows
+manifest).** *Code read*: `setup.sh` (Apple Silicon, Command Line Tools, HX Edit 3.82 by `EDITOR_HASH`, Python 3.10+,
+Git, uv; builds `src/build/HX Edit NAM.app`; the key mode 600), `start.sh` (refuses while HX Edit is open),
+`build-macos.py` (its own Python 3.13.7 via uv, frida 17.5.2, msgpack 1.2.4, pyusb 1.3.1; Frida Gadget 17.5.2;
+converter `FIRMWARE_REV`; ad-hoc signed; `NSMicrophoneUsageDescription`; `LSMinimumSystemVersion` 11.0), the data
+folder `~/Library/Application Support/HX Edit Unbound`. *Observation*: the built app carries no
+`com.apple.quarantine` (only `com.apple.provenance`) and has opened through LaunchServices in every Floor run with no
+Gatekeeper prompt; a git clone is not quarantined. Not observed: a ZIP download of the repository (quarantined by
+the browser), the microphone prompt (asked the owner, no answer yet).
+- README: the test-build note says Windows and macOS (Apple Silicon); Get started gains a macOS block
+  (`./setup.sh`, `./start.sh`); the firmware table gains a third column, what is not on macOS yet (from MAC-PROGRESS:
+  the library's import, picture and export; Floor look, art packs and Send to Floor, 4-8); the data folder sentence
+  names the Mac's.
+- FLOOR-SETUP: "What you need" by system; an Install / Start / Update for macOS; a "Gatekeeper and quarantine"
+  section (git clone: nothing to do; a ZIP: `xattr -dr com.apple.quarantine` on the folder; "cannot be opened":
+  Privacy & Security → Open Anyway; the microphone for Level, said as "macOS may ask", since not seen); Good to know
+  with the Mac's paths; Versions gains the Mac rows. Only facts from the code or the Floor runs; nothing claimed as
+  tested that was not.
+
+**Phase 5 docs, record (2026-12-11).** README: the test-build note, Get started's Windows / macOS blocks, the
+firmware table's third column "Not on macOS yet" (from `workbench_macos.NOT_ON_MAC` and MAC-PROGRESS: the
+Workbench's Save, the library's import / picture / export / Clear, Floor look), the data folder per system.
+FLOOR-SETUP: "What you need" on a Mac, "On a Mac" install, "Gatekeeper and quarantine (Mac)", update, the Mac folder
+(`T3K_PUBLISHABLE_KEY` read there too: `start-hx-edit-nam-macos.py` 364), Versions' Mac rows (`EDITOR_HASH`,
+`build-macos.py`'s pins). The app's name in macOS prompts is its bundle name, HX Edit Unbound (`CFBundleName`); its
+file is HX Edit NAM.app. Not checked: the ZIP and Open Anyway paths and the microphone prompt (written as "if" /
+"may"). Tests that read the docs pass (test_mac_training, test_workbench_floor_send). Still open: one full
+`./setup.sh` run.
+
 **Total:** roughly 4–6 weeks of calendar time, mostly set by Floor sessions. Phase 0 tells us whether that holds: if
 Frida or the re-signed HX Edit misbehaves on macOS 27, everything after it moves.
 
