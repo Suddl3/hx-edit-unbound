@@ -3627,6 +3627,34 @@ presets.
 - **Floor check skipped overnight** (needs HX Edit driven on screen): open the library view, edit a capture's
   instrument and put it back, pin and unpin a preset. Use from it is s46-1's.
 
+**Floor run s48 (2026-12-11 08:18–08:40; checks s45b-1, s47-1, s46-1).** The owner's Floor runs the third-party NAM
+Lite build from 3.80.0 (NAM A2 Lite 32.5% + NAM Pedal 7.5%), not stock 3.80. `ioreg` saw the Floor (3); launched
+traced (`src/build/mac-trace/run-s48.log`); no "No device connected"; the inventory `verified` 10 slots. Preset 01B
+(Worship - Guitar, "Manual Preset"), its NAM A2 Lite block on IR slot 3. Nothing measured, auditioned, sent or saved.
+
+| Check | What was done | Result |
+|---|---|---|
+| s45b-1 Workbench Levels | rail's Levels | **Pass** (*observation*): the windowless session bound the NAM block (`navigation-target` bound, `typedCheck` agrees); "Nothing measured yet", Bring to The middle of the scan, LUFS, Scan offered |
+| s45b-1 close | the view's own Close button (twice, by element and by point) | **Fail** (*observation*): nothing happened; the rail's Levels button closed the view. Not yet looked into |
+| s45b-1 Level presets… | Unbound > Level presets… | **Pass** (*observation*): switched to Classic and opened the pane on the Level page ("HX Edit is on preset 001 Manual Preset", Scan, Apply off); Close closed it |
+| Edit menu | after each | **Pass**: Nothing to Undo / Nothing to Redo throughout |
+| s47-1 pin | full presets grid, side panel Pin, then Unpin | **Pass**: shown at once; settings.json `presetPins` `['2:1']`, then `[]` |
+| s47-1 instrument | library view, AmpgSVTClassic: Automatic (Guitar) → Bass → Automatic | **Pass**: catalog.json gained `instrument: 'bass'`, then the entry was back as before (no `instrument`) |
+| s46-1 Use | Workbench Change capture; library Floor slots; Classic NAM tab → ALL CAPTURES | **Not run**: the library's 2 captures are neither on the Floor ("On the Floor 0"; "No capture on the Floor yet"); the Floor's 10 came from HX Edit's Import. A Use first needs Load on Floor, a write the owner has not agreed. Floor slots offers only Clear (not touched) |
+| ALL CAPTURES in Classic | twice, after the Workbench | **Fail** (*observation*): no pane opened; the trace shows `nam-list` numbered and a slot verification, no session message |
+
+- *Observation*: the instrument list labels Automatic with the current choice ("Automatic (Bass)" while Bass was
+  chosen), then "Automatic (Guitar)" again: `workbench.html` 4790 shows `row.instrument`, the effective one. Shared
+  page behaviour; minor.
+- *Code*, the ALL CAPTURES failure: Unbound > Classic (`workbench_macos.menu('classic')` → `_workbench_mode(False)`)
+  does not close the Workbench's windowless session opened by the Levels / library views (`_levels` open, 4-5b). In
+  Classic, ALL CAPTURES runs `startSession` in `tone_macos.js` → `toneLibraryOpen`, which with any `active` session
+  sends `toneFocus` to it; the headless session has no pane, so nothing shows. Level presets… does not hit this:
+  `_preview_free(..., keep_pane=True)` closes a Workbench session first. *Hypothesis*: Windows avoids it because its
+  opens go through the `.pyw`'s `preview_free` (`start-hx-edit-nam.pyw` 701); not checked on Windows.
+- *Observation*: background clicks could not open the page's `<select>` (instrument) nor reach the pins; full-screen
+  control did, after Window > Fill brought HX Edit's window (mostly off this display) on screen.
+
 ### 5. Packaging (2–3 days)
 - `HX Edit Unbound.app` built from the owner's own HX Edit (never distributed), ad-hoc signed; `setup.sh` / `start.sh`
   with the same checks as `setup.ps1`; Gatekeeper and quarantine steps in the setup doc; README's firmware table gains

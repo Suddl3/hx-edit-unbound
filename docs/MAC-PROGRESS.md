@@ -55,14 +55,12 @@ and what waits for the owner. Re-read both after every context compaction.
 - Phase 5 docs: the setup doc's Gatekeeper / quarantine steps and README's macOS column touch upstream documents
   (`README.md`, `docs/FLOOR-SETUP.md`): ask the owner before editing them. Also: run `./setup.sh` end to end once
   (it rebuilds the app).
-- **Skipped Floor check s47-1** (needs HX Edit driven on screen): open the Workbench's library view, change a
-  capture's instrument and put it back, pin and unpin a preset, reopen the Workbench (the pin is kept).
-- **Skipped Floor check s46-1** (needs HX Edit driven on screen, and writes to the Floor's storage): from the library
-  pane, Use of an original already on the Floor on a NAM A2 Lite block (no switch; checks the 4-1 regression is
-  fixed); then, with the owner's agreement, a Pedal version Put on block of the NAM Pedal block (model switch, knobs
-  kept, one Undo puts it back). The library has no versions yet.
-- **Skipped Floor check s45b-1** (needs HX Edit driven on screen): Unbound > Level presets… opens the pane on the Level
-  page; the Workbench's Levels view opens its page; close each. Nothing measured or saved.
+- **Floor run s48 done (2026-12-11 morning, `MAC-PLAN.md`)**: s45b-1 and s47-1 pass. Found: (1) the Workbench Levels
+  view's own Close does nothing (the rail button closes it); (2) after the Workbench, Classic's ALL CAPTURES opens
+  nothing: leaving the Workbench keeps its windowless session, and `toneLibraryOpen` focuses it. Both to fix.
+- **Floor check s46-1 still waiting**: none of the library's captures is on the Floor, so Use needs a Load on Floor
+  first (writes a Floor slot): ask the owner. Then, with agreement, a Pedal version on the NAM Pedal block. The
+  library has no versions yet.
 - **Skipped Floor checks for 4-5** (need the owner: playing guitar, and macOS's microphone prompt the first time the
   measurer records): Record my guitar; a scan of one preset's snapshots (input on USB 7/8, output USB-only, nothing
   out of the amp); Apply and Undo (Apply saves other presets: only if the owner agrees). Also check the microphone
