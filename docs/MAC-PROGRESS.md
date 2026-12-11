@@ -79,7 +79,8 @@ and what waits for the owner. Re-read both after every context compaction.
 ## Next
 - 4-10's Floor checks done (s69, s70, s72). Open from s71: a preview asked during a link drop can offer to replace
   "something" in slot 128. Windows has the same gap (shared `nam_view.js`: an unread IR list reads as "in use, no
-  name"; `MAC-PLAN.md`, after s71). A fix would be shared: waiting for the owner.
+  name"; `MAC-PLAN.md`, after s71). Fixed (the owner asked): shared d85a414 (mac-groundwork bc402a5), Mac b5972e6:
+  an unread IR list is said as such, no Replace offered. Open: Replace with the preset's use of 128 `'unknown'`.
 - 4-8b2 Floor look's writes: code done (2ddb30e). Check the Floor again passed in s61 (`MAC-PLAN.md`; HX Edit closed by
   its own Quit item, the send window read the Floor, the app opened again). s62's sends stopped before any write
   (Pillow, Downloads, the link still held: all fixed, `MAC-PLAN.md`). Send to Floor passed in s63 (44 min), Apply now and

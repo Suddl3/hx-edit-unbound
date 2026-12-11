@@ -4463,6 +4463,16 @@ Windows has it too:
   ("HX Edit is not showing the Floor's IR slots right now; try again in a moment"), no Replace offered, and perhaps
   `'unknown'` refused for 128 as `'used'` is. Not done: the owner decides (shared files are asked first).
 
+*Fixed (2026-12-11, the owner asked for it; shared d85a414, on mac-groundwork bc402a5 without the manifest; Mac
+b5972e6).* `nam_view.js` `slotsRead()` (`!irList().isNull()`); Windows `tone_view.js` `audition` passes `unread128` and
+`floorPreviewPlan` refuses with "HX Edit is not showing the Floor's IR slots right now, so slot 128 could not be checked.
+Nothing was uploaded: try the preview again in a moment.", with no `replace` (so no "Replace it and preview"), before
+the 128 decision and whatever `ours128` / `allowed128` say. The Mac's `toneSlot128Plan` gets `unread` from the same
+`slotsRead` and says the same. Tests: `test_floor_reference.py` (2, the plan and the audition's input),
+`test_mac_tone_slot128.py` (2). Full suite: 1992 passed. **Not changed** (the owner's call): Replace still goes on when
+the preset's use of 128 is `'unknown'` (only `'used'` refuses). Floor check (asked first): not run; the drop itself
+cannot be made to order.
+
 **Floor run s72 (2026-12-11 21:17–21:19; slice 4-10's check 3 again, Save while a library preview plays, the owner
 agreed).** The owner's Floor runs the third-party NAM Lite build from 3.80.0 (NAM A2 Lite 32.5% + NAM Pedal 7.5%), not
 stock 3.80. `ioreg` saw the Floor (3); launched traced from 1719a98's build. This run put the TS9 on slot 128 for the
