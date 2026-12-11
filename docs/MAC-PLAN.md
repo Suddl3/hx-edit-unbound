@@ -4304,6 +4304,19 @@ was used throughout.
 
 Still to check: Clear of a slot the owner names (it takes that capture off the Floor).
 
+**Floor run s67 (2026-12-11 20:50–20:53; slice 4-9's Clear, the owner agreed and named User IR 12).** The owner's
+Floor runs the third-party NAM Lite build from 3.80.0 (NAM A2 Lite 32.5% + NAM Pedal 7.5%), not stock 3.80. `ioreg`
+saw the Floor (3). User IR 12 held the TS9's Pedal version (from s56), "Unused version" (no preset known to use it).
+
+| Check | What was done | Result |
+|---|---|---|
+| Launch | launch traced | Start-up read ok; the cover ended on `launcher-timeout` (20:51:14) and the page showed in the same second (`focusView` `shown` 20:51:14, `ready` :15): slow by a moment, not s61's stall (that page never came) |
+| Clear | Library › Floor slots › slot 12 › Clear… › "Clear slot 12 on the Floor?" › Clear slot 12 | **Pass**: the page's own confirmation (taken off the Floor, stays in the library, Undo does not bring it back); `focus-view` `clear` [12] `{cleared: [12]}` 20:52:11, `cleared` [12] 20:52:12; the list: "Slots 12 to 29 are free", 13 of 128 used, 11 captures |
+| The library | Captures › TS9 | The Pedal version "Only on this PC" (kept, Put on block offered); `catalog.json` unchanged (3 entries) |
+| Close | Edit menu, Quit HX Edit | Nothing to Undo; at close the launcher applied the look the cleared slot changed (`floorLook` `look` `next-open`, "Saved on the Floor", 20:52:50: 4-8b2's look at close), then the closing read ok; settings unchanged |
+
+Slice 4-9's Floor checks are done (s66, s67). User IR 12 stays empty (the owner's choice to clear it).
+
 **Phase 5 docs, scope (2026-12-11, the owner chose it; upstream documents, Mac branch only, not in the Windows
 manifest).** *Code read*: `setup.sh` (Apple Silicon, Command Line Tools, HX Edit 3.82 by `EDITOR_HASH`, Python 3.10+,
 Git, uv; builds `src/build/HX Edit NAM.app`; the key mode 600), `start.sh` (refuses while HX Edit is open),
