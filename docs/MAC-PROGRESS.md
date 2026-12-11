@@ -65,8 +65,8 @@ and what waits for the owner. Re-read both after every context compaction.
   checked on the Floor (run s49): 8231ea1 (toneFree) and d9831a1 (presses on a pane never reach the hooks; the
   cause of (1) was `nam_view.js`'s sidebar-edge resize under the pane).
 - **Floor check s46-1 done (run s50)**: AmpgSVTClassic loaded into User IR 11 (kept on the Floor, the owner agreed);
-  Use of it on the NAM A2 Lite block passes (no switch, one Undo). Still waiting: a Pedal version on the NAM Pedal
-  block, once the library has a version.
+  Use of it on the NAM A2 Lite block passes (no switch, one Undo). A Pedal version on the NAM Pedal block: done in s56
+  (TS9 from TONE3000, version in User IR 12, one Undo step).
 - **Floor run s52 (Level, `MAC-PLAN.md`)**: s44-1, a scan of 01B (snapshots 1–4, NAM input file), Apply and Level's
   Undo pass. Still waiting: Record my guitar (finding 1, the Workbench's alone: fixed in shared `040685e`, a "Record a
   new guitar…" entry as the library pane has; checked on the Floor in s53: recorded "Strat Neck" and scanned with it; open: all four snapshots measured

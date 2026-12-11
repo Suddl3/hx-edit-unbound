@@ -3922,6 +3922,24 @@ temporary HOME only). Not done, waiting for the owner: the setup doc's Gatekeepe
 macOS column (`README.md`, `docs/FLOOR-SETUP.md` are upstream documents); the art pack on the Mac; hx-unbound-floor
 (4-8).
 
+**Floor run s56 (2026-12-11 13:27–13:32; a Pedal version on the NAM Pedal block, s46-1's last part; the owner
+agreed to each step, the TONE3000 audition included).** The owner's Floor runs the third-party NAM Lite build from
+3.80.0 (NAM A2 Lite 32.5% + NAM Pedal 7.5%), not stock 3.80. `ioreg` saw the Floor (3); launched through
+LaunchServices (`run-s56.log.launcher`); no "No device connected"; inventory `verified` 11; `floorFirmware` pedal
+true. 01B clean at the start (snapshot 4 current, the owner's switch on the pedal; Nothing to Undo). Nothing saved.
+
+| Step | What was done | Result |
+|---|---|---|
+| A pedal capture | TONE3000 (Workbench), Pedal filter, Ibanez TS9 Tube Screamer (Mad Hatter Amp Lab), Select Tone | **Pass**: previewed "Ibanez-TS9-D3-T5-L5" on IR slot 3's block (User IR 128); Keep on this PC: "Saved to your NAM library on this PC. Nothing changed on the Floor."; Stop: "Preview ended" |
+| Pedal version | Library, the TS9, Make a lighter version… → Pedal version | **Pass**: about 40 s, step n of 400; "Pedal version ready, but it may sound different…"; 10% of a DSP instead of 43%; catalog `versions.pedal` error 0.033 (`nam_pedal 98d34354d5ec`) |
+| Put on block | the Pedal row's Put on block | **Pass**: `versionRound` filled slot 12, `version-model` HD2_AmpNAMLite → HD2_AmpNAMPedal; "The Pedal version plays in User IR 12 on a NAM Pedal block. Preset remains unsaved."; the block NAM Pedal, IR slot 12, knobs as before (5.0), DSP 1 92% → 59% |
+| Undo | Edit › Undo (one step, "Move Item") | **Pass**: the block back to IR slot 3, NAM A2 Lite, DSP 1 92%, no changed mark: the switch was **one** Undo step (the knobs equal, no second step) |
+| Left | quit | settings.json `workbench` true; HX Edit closed. Left on purpose: the TS9 and its Pedal version in this Mac's library; the version in **User IR 12** on the Floor (the owner's to keep or clear); Edit still listed an older "Set Parameter" step from the preview, not stepped back (the screen showed 01B as before, s52's lesson) |
+
+- s46-1 is complete on the Mac: an original (s50) and a Pedal version with the model switch (s56).
+- *Observation*: the Pedal fit's error 3.3% sits between upstream's overdrive range (0.4–1.7%) and its fuzz (6%):
+  "may sound different" is fair. Not heard: Hear of the version was not part of the agreed steps.
+
 **Phase 5 docs, scope (2026-12-11, the owner chose it; upstream documents, Mac branch only, not in the Windows
 manifest).** *Code read*: `setup.sh` (Apple Silicon, Command Line Tools, HX Edit 3.82 by `EDITOR_HASH`, Python 3.10+,
 Git, uv; builds `src/build/HX Edit NAM.app`; the key mode 600), `start.sh` (refuses while HX Edit is open),
