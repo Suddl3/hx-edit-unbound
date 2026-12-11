@@ -51,8 +51,9 @@ and what waits for the owner. Re-read both after every context compaction.
   check s51 passed (`MAC-PLAN.md`).
 
 ## Next
-- 4-8 Floor look / Art packs / Send to Floor: needs an hx-unbound-floor checkout and the firmware's `.live.json`
-  (neither on this Mac).
+- 4-8 Floor look / Art packs / Send to Floor: the checkout is at `../hx-unbound-floor` (9a20bfc) and the
+  `.live.json` was found under `~/Downloads/Helix/NAM Firmware/HX Unbound Floor/` (UNBOUND_SPMN, matches its .hxf);
+  waiting for the owner to confirm that build is on the Floor (`MAC-PLAN.md`).
 - Phase 5 packaging: a fresh-clone `./setup.sh` passed (32.6 s, no caches); finding: uv left `~/.local/bin/python3.13`; fixed with `--no-bin` (the old link is the owner's to remove).
 
 ## Waiting for the owner

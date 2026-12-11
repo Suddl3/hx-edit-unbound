@@ -3955,6 +3955,21 @@ Floor or in 01B changed (Edit: Nothing to Undo before and after).
 | Heard | the owner | both clips heard on the speakers (the owner, after the run) |
 | Left | quit | settings.json `workbench` true; HX Edit closed |
 
+**4-8's two missing things (2026-12-11, the owner asked to get them).**
+- *hx-unbound-floor checkout*: `git clone --depth 1 https://github.com/Suddl3/hx-unbound-floor.git` into
+  `../hx-unbound-floor` (beside this folder, where `setup.ps1` puts it and `floor_send.tools_root` looks), at
+  `9a20bfc` (main, "Merge pull request #66"). `helix-floor/floor/store_input.py` `CONTRACT = 2` (this editor's
+  `TOOLS_CONTRACT`); `helix-floor/floor/auto/floor_look.py` present. Read only; nothing built or run.
+- *The firmware's .live.json*: found by Spotlight, not in `~/Downloads` itself but in
+  `~/Downloads/Helix/NAM Firmware/HX Unbound Floor/Helix_Floor_v3.80.0_UNBOUND_SPMN.hxf.live.json` (2026-11-28,
+  175 bytes; keys `mirror`, `fm_ptr`, `meter`, `dm_imgs`, `dm_cfg`, `hxf_md5`). Its `hxf_md5`
+  (`build_floor2.py` 104: the MD5 of the built .hxf) equals the MD5 of the `.hxf` beside it. So it is that build's
+  Developer file. *Not checked*: that this build is what the Floor runs (the owner to say). `floor_send.live_json`
+  looks only at the top of `~/Downloads` (`glob('*.live.json')`), so as things are it would not find this one: it
+  needs settings `floorLiveJson`, `HX_LIVE_JSON`, or a copy at the top of Downloads (or `floor/auto/live.json` in the
+  checkout, for the tools run by hand). Stock 3.80.0 `.hxf` (the tools' unpack needs it):
+  `~/Downloads/Helix/Line 6 Firmware/Helix_Floor_v3.80.0_0x7d01f5efb.hxf`.
+
 **Phase 5 docs, scope (2026-12-11, the owner chose it; upstream documents, Mac branch only, not in the Windows
 manifest).** *Code read*: `setup.sh` (Apple Silicon, Command Line Tools, HX Edit 3.82 by `EDITOR_HASH`, Python 3.10+,
 Git, uv; builds `src/build/HX Edit NAM.app`; the key mode 600), `start.sh` (refuses while HX Edit is open),
