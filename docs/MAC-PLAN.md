@@ -3682,6 +3682,20 @@ traced (`src/build/mac-trace/run-s48.log`); no "No device connected"; the invent
   the resize cursor for a moment. Test: `window_host_probe.m` swallows the user's press over a pane; the pane gets
   it and the hooks see no press or release (`test_the_hooks_never_take_the_users_own_press_over_a_pane`).
 
+**Floor run s49 (2026-12-11 08:52–09:06; the two fixes above).** The owner's Floor runs the third-party NAM Lite
+build from 3.80.0 (NAM A2 Lite 32.5% + NAM Pedal 7.5%), not stock 3.80. `ioreg` saw the Floor (3) before each of four
+traced launches (`run-s49*.log`); no "No device connected". 01B, its NAM A2 Lite block on IR slot 3. Nothing
+measured, auditioned, sent or saved; Edit menu Nothing to Undo / Nothing to Redo at the end.
+
+| Check | What was done | Result |
+|---|---|---|
+| Close, before the fix | real clicks (full-screen control) on Levels' Close at x 185, then 192; Full view; Esc | x 185: **Fail**, no `pointerdown` in the page (TEMP-TRACE, built copy only); x 192, Full view, Esc: work. Led to the cause above |
+| Levels Close (d9831a1) | Levels, Close at x 185 | **Pass**: closed |
+| Floor look Close | Floor look, its Close | **Pass**: closed |
+| Clicks posted for HX Edit | chain: Volume, then the NAM block | **Pass**: `focus-view` select block3, then block4 (through the pane, as before) |
+| ALL CAPTURES after the Workbench (8231ea1) | Levels open (its session), Unbound > Classic, NAM tab, ALL CAPTURES | **Pass**: `session-freed` {page: library}; the library pane over the parameter pane ("Ready to audition on this NAM block."); X closed it |
+| Left as found | Unbound > Workbench, then quit | settings.json `workbench` true again |
+
 ### 5. Packaging (2–3 days)
 - `HX Edit Unbound.app` built from the owner's own HX Edit (never distributed), ad-hoc signed; `setup.sh` / `start.sh`
   with the same checks as `setup.ps1`; Gatekeeper and quarantine steps in the setup doc; README's firmware table gains

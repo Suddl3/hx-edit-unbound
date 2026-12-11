@@ -57,7 +57,9 @@ and what waits for the owner. Re-read both after every context compaction.
   (it rebuilds the app).
 - **Floor run s48 done (2026-12-11 morning, `MAC-PLAN.md`)**: s45b-1 and s47-1 pass. Found: (1) the Workbench Levels
   view's own Close does nothing (the rail button closes it); (2) after the Workbench, Classic's ALL CAPTURES opens
-  nothing: leaving the Workbench keeps its windowless session, and `toneLibraryOpen` focuses it. Both to fix.
+  nothing: leaving the Workbench keeps its windowless session, and `toneLibraryOpen` focuses it. Both fixed and
+  checked on the Floor (run s49): 8231ea1 (toneFree) and d9831a1 (presses on a pane never reach the hooks; the
+  cause of (1) was `nam_view.js`'s sidebar-edge resize under the pane).
 - **Floor check s46-1 still waiting**: none of the library's captures is on the Floor, so Use needs a Load on Floor
   first (writes a Floor slot): ask the owner. Then, with agreement, a Pedal version on the NAM Pedal block. The
   library has no versions yet.
