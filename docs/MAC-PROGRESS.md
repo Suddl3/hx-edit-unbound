@@ -109,6 +109,10 @@ and what waits for the owner. Re-read both after every context compaction.
   none shown with Large on; Large off showed the small ones. Fixed (build ships them, small fallback). Floor run s82:
   large pictures, glow, names, Large off/on all pass. 4-15b passes. Open: bypassed pictures look brighter while names
   are off (cosmetic). Next (asked first): 4-15c.
+- 4-15c (the selected large block's outline, the hover buttons beside the large picture) scoped (offline evidence,
+  `MAC-PLAN.md` "Slice 4-15c, scope") and done in code: `drawAmpFxBlock` replaced for large blocks (no tile; a thin
+  half-white outline when selected), `getIconRect` widened at `showButtonsForItem`'s two button sites, an opacity
+  trace for the s82 brightness question. Mac `setHighlighted` is the hover, nothing to do. Floor check: asked first.
 - 4-11 done (s73). Not tried: the real-gear pictures (`real-named` / `real-plain`, the 247 MB pack): only if the
   owner asks. Art packs compares names only when the Floor's firmware says them (`firmware.names`, None on this Floor).
 - 4-10's Floor checks done (s69, s70, s72). Open from s71: a preview asked during a link drop can offer to replace
@@ -127,6 +131,12 @@ and what waits for the owner. Re-read both after every context compaction.
 - Phase 5 packaging: a fresh-clone `./setup.sh` passed (32.6 s, no caches); finding: uv left `~/.local/bin/python3.13`; fixed with `--no-bin` (the old link is the owner's to remove).
 
 ## Waiting for the owner
+- **Floor check for 4-15c (skipped, waiting for the owner, 2026-12-12)**: the owner asked that Floor checks needing a
+  human wait until they say they are ready, and each one is noted. The check (`MAC-PLAN.md` "Slice 4-15c", its
+  hypotheses (1)–(4)): ioreg, traced launch, Classic, pictures on (large): no tile behind large pictures, the selected
+  block's half-white outline (round the name; the picture alone with names off), the hover buttons beside the picture's
+  top corners; names off/on with the `chain-art stage: opacity` trace for the s82 brightness question; pictures off;
+  Nothing to Undo; Workbench; HX Edit's own Quit. Nothing pressed on the buttons, nothing edited or saved.
 - **Hear done (s57 failed: the renderer was not bundled, fixed `37100df`; s58 passed)**: the TS9 original and its Pedal version played on the Mac's speakers from the owner's take.
 - Phase 5 docs done (2026-12-11, the owner chose them): README's macOS start and "Not on macOS yet" column,
   FLOOR-SETUP's Mac setup and Gatekeeper / quarantine steps (`MAC-PLAN.md`). `./setup.sh` run end to end (13:11, exit 0, with the build's caches; a clean-clone run not done). Was: run `./setup.sh` end to end once

@@ -5058,6 +5058,86 @@ The pictures look sharp enough at this size on the DELL display; Retina not look
 not unasked: the bypassed pictures' brightness while names are off; 4-15c (the selected large block's outline, the
 hover buttons beside the picture).
 
+### Slice 4-15c, scope: the selected large block's outline, the hover buttons beside the large picture
+
+What Windows does (`tone_view.js`, after the `0x40b790` hook): (1) `0x40a780`, a model block's tile and outline drawn at
+the picture's bounds before the picture, is **replaced**: a large block gets no tile; when selected (`+0x94`) a thin
+outline, white at 50 %, round the picture and the label (round the picture alone with names off), 1.0 thick, radius 3,
+all corners; any other block HX Edit's own. (2) `0x40ac90`, the rect the hover buttons are placed by, is **hooked** and,
+only when called from the two button sites (`0x40c12c` bypass, `0x40c1e5` delete) for a large block, widened by each
+button (+ a gap of 2) and lowered by its height: the buttons sit beside the picture's top corners, not above it.
+(3) `0x40adc0`, the replace highlight, runs HX Edit's layout, so Windows puts the large size back after it.
+
+**Evidence (offline, 2026-12-12; HX Edit 3.82 arm64, `otool -arch arm64 -tV`, `nm -m`, `lldb memory read` of the
+file; nothing run).** Addresses are the binary's own (base `0x100000000`); the script names each by its symbol.
+
+| What | Evidence (instruction) | Reading |
+|---|---|---|
+| `HXSFVItem::OnDraw(XGDrawContext*, XGRect const&) const` `0x10026f1a8` | `0x10026f270` `b drawAmpFxBlock` (by the block's kind; `0x10026f1f4` split / join, `0x10026f21c` I/O, `0x10026f250` empty) | a model block's tile is drawn by `drawAmpFxBlock` alone (a tail call: replacing its entry covers it) |
+| `HXSFVItem::drawAmpFxBlock(XGDrawContext*) const` `0x10026f3a0` | `0x10026f3c0`, `0x10026f41c` block `+0xc0` else `+0xb8`; `0x10026f3c8` **item `+0xcc` selected** (Windows `+0x94`): `0x10026f3d0`–`0x10026f3d8` outline colour a global, `0x10026f3ec`–`0x10026f4a4` the tile the label colour `+0xc8` × 0.2; not selected: `0x10026f428` item `+0xcd` (hovered) and `0x10026f42c` bypassed block `+0x24` pick both colours from globals; `0x10026f4ac`–`0x10026f4b4`, `0x10026f4b8`–`0x10026f4c4` alpha 0x80 when bypassed / item `+0xcf` | HX Edit's tile and outline, by selected, hovered, bypassed |
+| its rect and calls | `0x10026f4c8`–`0x10026f4e0` the picture widget `+0xa8`'s `GetRect` + `{1, 1, −1, −1}` (`0x100a0b2d0`, read: `1 1 −1 −1`); `0x10026f4e4`–`0x10026f500` context vtable `+0xf0` (rect, fill colour, 3, 0xf); `0x10026f504`–`0x10026f52c` vtable `+0xe8` (rect, outline colour, 1.6 `0x3fcccccd`, 3, 0xf) | at the picture's rect less 1, in the item's coordinates; `vtable for XGDrawContextCG` `0x100a8f100`: `+0x10+0xf0` = `0x10027c508` `XGDrawContextCG::FillRoundRect(XGRect const&, XGColor const&, unsigned, unsigned char)`, `+0x10+0xe8` = `0x10027c078` `XGDrawContextCG::RoundRect(XGRect const&, XGColor const&, float, unsigned, unsigned char)` (Windows `+0x74`, `+0x70`) |
+| `XGColor` | `0x10026f3ec`–`0x10026f408` four bytes from `+0xc8`; s78: Distortion `f5901eff` | R, G, B, A bytes: white at 50 % is `ff ff ff 80` |
+| `HXSFVItem::setSelected(bool, bool, bool, bool)` `0x10026ea58` | `0x10026ea78` `strb w1, [x0, #0xcc]`, `0x10026ea80` `updateTextColorAndImageOpacity`, `0x10026eabc` `Redraw` | `+0xcc` is selected |
+| `HXSFVItem::getIconRect(bool) const` `0x10026eea8` | `0x10026eec0` the rect returned through **x8**; `0x10026eed4` the picture `+0xa8`'s `GetRect`; a model block (`0x10026ef50`–`0x10026ef64`: kind 0 with a model name) `0x10026ef68`–`0x10026ef78` + `{1, 1, −1, −1}`; `0x10026efa8`–`0x10026efc4` with the bool, + the item's own origin | the picture's rect less 1 in the view's coordinates (Windows `0x40ac90`) |
+| `HXSignalFlowView::showButtonsForItem(HXSFVItem*)` `0x10079bad8` | `0x10079bb1c` only when block `+0x25` (can be bypassed); bypass button view `+0x100` (`0x10079bb38` the item kept at its `+0x238`); `0x10079bb58` `getIconRect(item, true)` **returns to `+0x84`**; `0x10079bb64`–`0x10079bb90` `SetPos(left − 1, top − height − 1)`; delete button view `+0x108` (`0x10079bbec` item at its `+0x250`); `0x10079bc18` `getIconRect(item, true)` **returns to `+0x144`**; `0x10079bc1c`–`0x10079bc48` `SetPos(right − width + 1, top − height − 1)`; each skipped while already visible (`0x10079bb30`, `0x10079bbe4`) | the same placement as Windows' `0x40c0e7` / `0x40c192`: bypass left at left − 1, delete right at right + 1, both bottoms at top − 1 |
+| `getIconRect`'s other callers | `0x100796fe4`, `0x100796ffc`, `0x100797344`, `0x10079748c`, `0x1007974dc`, `0x10079756c` (`updatePathPoints`), `0x100797854`, `0x1007978cc` (`updateDsp1ArrowPositions`) | the cable's ends: left alone (only the two button return sites are changed, as Windows) |
+| `HXSFVItem::setHighlighted(bool, bool)` `0x10026f078` | callers `0x10026fb10` (`OnMouseEnter`), `0x10026fb54` (`OnMouseLeave`) only; `0x10026f0a8` `strb w21, [x19, #0xcd]`, `0x10026f0b4` `updateTextColorAndImageOpacity`, `0x10026f130` the label's `Show`, `0x10026f148` `Redraw`; no layout, no `SetRect` | **not** Windows' replace highlight: on the Mac it is the hover (`+0xcd`). It changes no size, and its look already passes our `updateTextColorAndImageOpacity` hook: **nothing to do** (the Mac has no drop-replace, Windows' `installDropReplace`) |
+
+**The open s82 point (bypassed large pictures brighter while names are off), offline.** Not found in the code read:
+the picture's opacity is `XGImageWidget` `+0x98` (`SetOpacity` `0x1005b1000`–`0x1005b100c`), set only by
+`updateTextColorAndImageOpacity` from the block (`0x10026e87c`–`0x10026e8ac`: 0.66 bypassed, 0.33 with `+0xcf`) and
+halved by `XGImageWidget::OnDraw` when disabled (`0x1005b108c`–`0x1005b109c`); `SetImage` (`0x1005b0f94`) does not touch
+it; the label colour reaches only `XGTextCell::SetTextColor` (`0x10026e978`). What does change under a large picture
+with the state is HX Edit's own tile, drawn behind the (transparent-edged) picture by `drawAmpFxBlock` in colours
+chosen by hovered and bypassed, with alpha 0x80 when bypassed (above): 4-15c removes that tile from large blocks, so the
+Floor check looks again. To settle it cheaply there, the `chain-art` trace gains the picture widget's opacity
+(`+0x98`) per block reported; if the two looks still differ with equal opacity, it stays recorded as cosmetic.
+
+**Plan (Mac-only; no shared file; asked first):**
+- `chain_macos.js`: (1) `Interceptor.replace` of `HXSFVItem::drawAmpFxBlock` (the original kept as a NativeFunction,
+  as `tone_macos.js` does for `OnWidgetNotify`): an item that is large now (`sized` has it) draws no tile; when
+  selected (`+0xcc`) a RoundRect through the context's own vtable `+0xe8`, colour `ff ff ff 80`, 1.0, 3, 0xf, at the
+  picture's rect `+ {1, 1, −1, −1}`, its bottom the item's height − 1 with names on (round the label too), else the
+  picture's bottom − 1; any other item, or any throw, HX Edit's own. (2) `HXSignalFlowView::showButtonsForItem` hooked
+  on entry for its view (args[0]); `HXSFVItem::getIconRect` on entry keeps x8 (the rect), the item and the return
+  address; on leave, only when it returns to `showButtonsForItem + 0x84` (bypass) or `+ 0x144` (delete) and the item
+  is large: rect left − (bypass width + 2 − 1), right + (delete width + 2 − 1), top + that button's height + 1 (the
+  button sizes from the view's `+0x100` / `+0x108` by `GetRect`): the buttons beside the picture's top corners, as
+  Windows. A pure helper `chainButtonRectMac(rect, bypass, remove, which)` holds the arithmetic for the tests.
+  (3) The trace's per-block line gains `opacity`. No `setHighlighted` hook (above).
+- New symbols (to `tests/fixtures/hx-edit-3.82-macos-arm64.symbols`, offsets from `nm`, checked first with
+  `macSymbols.check`): `__ZNK9HXSFVItem14drawAmpFxBlockEP13XGDrawContext` `0x26f3a0`,
+  `__ZNK9HXSFVItem11getIconRectEb` `0x26eea8`, `__ZN16HXSignalFlowView18showButtonsForItemEP9HXSFVItem` `0x79bad8`.
+  Fields: item `+0xcc`, view `+0x100`, `+0x108`, widget `+0x98`, the context's vtable `+0xe8`, the return sites `+0x84`,
+  `+0x144`, each cited above.
+- Tests (`tests/test_mac_chain_pictures.py`, first): the button arithmetic (bypass and delete, a block not large left
+  alone); the outline's rect with names on and off; the script checks the three names before use, replaces
+  `drawAmpFxBlock` calling the original for other blocks, changes the rect only at the two return sites, reads the
+  evidenced fields; no shared file changed.
+- Build, full suite, commit; MAC-PLAN / MAC-PROGRESS record.
+
+*Hypotheses for the Floor (asked first; nothing edited, nothing saved)*: (1) pictures on, large: no dark tile behind
+any large picture; the selected block a thin half-white outline round its picture and name (round the picture with
+names off); selecting another block moves it (a selection is not an edit: Nothing to Undo); (2) the pointer over a
+large block: the bypass and delete buttons beside the picture's top corners, not over the row above; over a small
+block or with pictures off, where HX Edit puts them; (3) the bypassed blocks with names off and on: the trace's opacity
+and the look compared; (4) pictures off: HX Edit's own tiles, outline and buttons exactly; Edit: Nothing to Undo.
+Not pressed: the buttons themselves (a bypass or delete is an edit).
+
+**Slice 4-15c, done (code; Mac-only).** `chain_macos.js`: pure `chainButtonRectMac` (the rect widened by each button
++ `CHAIN_BUTTON_GAP` − 1 and lowered by that button's height + 1: bypass right edge 2 left of the picture, delete 2
+right of it, tops level with the picture's), `chainButtonSiteMac` (`+0x84` bypass, `+0x144` delete), `chainOutlineRectMac`
+(the picture's rect less 1, down to the block's bottom − 1 with names on). `installChainMac` checks the three new names
+first; `Interceptor.replace` of `drawAmpFxBlock` (the original kept as a NativeFunction, called for every block that is
+not large now, and on any fault): a large block draws no tile, and when selected (`+0xcc`) a `RoundRect` through the
+context's vtable `+0xe8` (`ff ff ff 80`, 1.0, 3, 0xf); `showButtonsForItem` hooked for its view; `getIconRect` keeps x8
+on entry and, only when returning to the two button sites for a large block, writes `chainButtonRectMac`'s rect (the
+button sizes from the view's `+0x100` / `+0x108`). A second listener on `updateTextColorAndImageOpacity` traces
+`chain-art stage: opacity` (block, bypassed, names, large, the widget's `+0x98`) once per state, 24 at most, for the s82
+question. No `setHighlighted` hook (the hover; evidence above). Three symbols added to the fixture. Tests:
+`test_mac_chain_pictures.py` 20 (the button arithmetic and sites, the outline rect, the one replacement, the evidenced
+fields). Build signed; full suite 2072 passed. Floor check: waiting for the owner (MAC-PROGRESS).
+
 **Phase 5 docs, scope (2026-12-11, the owner chose it; upstream documents, Mac branch only, not in the Windows
 manifest).** *Code read*: `setup.sh` (Apple Silicon, Command Line Tools, HX Edit 3.82 by `EDITOR_HASH`, Python 3.10+,
 Git, uv; builds `src/build/HX Edit NAM.app`; the key mode 600), `start.sh` (refuses while HX Edit is open),
