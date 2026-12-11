@@ -114,7 +114,7 @@ The **DSP meter** shows how full each DSP is, as the Floor reports it, and a NAM
 
 | Needs HX Unbound Floor firmware | Should work on stock firmware (not tested) | Not on macOS yet |
 |---|---|---|
-| Anything with a NAM block: the NAM library and its slots, TONE3000 previews and loads, NAM captures in the picker, the capture pictures on the Floor | The four layouts, editing stock blocks, Focus Mode, Level presets, the DSP meter | The Workbench's own Save button. In the NAM library: importing `.nam` files, changing a capture's picture, exporting, clearing a Floor slot. In Floor look's Art packs: the "Show gear as" choice (the 3D renders stay in use) |
+| Anything with a NAM block: the NAM library and its slots, TONE3000 previews and loads, NAM captures in the picker, the capture pictures on the Floor | The four layouts, editing stock blocks, Focus Mode, Level presets, the DSP meter | The Workbench's own Save button and its Export preset / Export setlist. In Floor look's Art packs: the "Show gear as" choice (the 3D renders stay in use) |
 
 On a stock Floor, do not add a NAM block: the stock firmware has none. Your captures, recordings and settings stay on your computer: in `%LOCALAPPDATA%\HX Edit NAM` on Windows, in `~/Library/Application Support/HX Edit Unbound` on a Mac. Nothing here changes the Floor's firmware; for that, see [HX Unbound Floor](https://github.com/Suddl3/hx-unbound-floor).
 

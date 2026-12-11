@@ -110,6 +110,50 @@ static NSString *JSONText(id value) {
     return text.length >= 2 ? [text substringWithRange:NSMakeRange(1, text.length - 2)] : nil;   // (fragments too)
 }
 
+// The Workbench library's file dialogs (slice 4-9), as focus_view.cs Choose has them on Windows: {"kind", "id"} from the
+// script, on HX Edit's main thread. An NSOpenPanel as a sheet on HX Edit's main window (the window a pane opens over);
+// what was chosen goes back as {"kind", "id", "paths"}; Cancel sends nothing. The picture is made a PNG by the launcher.
+static PaneMessage chooseMessage;
+void hx_choose(const char *json, PaneMessage message) {
+    @autoreleasepool {
+        if (!json) return;
+        NSData *data = [NSData dataWithBytes:json length:strlen(json)];
+        NSDictionary *command = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+        if (![command isKindOfClass:NSDictionary.class]) return;
+        NSString *kind = command[@"kind"];
+        id identity = [command[@"id"] isKindOfClass:NSString.class] ? command[@"id"] : NSNull.null;
+        NSArray *kinds = @[@"nam", @"namFolder", @"picture", @"export"];
+        if (![kind isKindOfClass:NSString.class] || ![kinds containsObject:kind]) return;
+        chooseMessage = message;
+        NSOpenPanel *panel = [NSOpenPanel openPanel];
+        BOOL folder = [kind isEqual:@"namFolder"] || [kind isEqual:@"export"];
+        panel.canChooseFiles = !folder;
+        panel.canChooseDirectories = folder;
+        panel.canCreateDirectories = [kind isEqual:@"export"];
+        panel.allowsMultipleSelection = [kind isEqual:@"nam"];
+        panel.message = [kind isEqual:@"nam"] ? @"Import NAM files"
+            : [kind isEqual:@"export"] ? @"Export the capture to this folder"
+            : [kind isEqual:@"namFolder"] ? @"Import every .nam file in this folder and its subfolders" : @"Choose a picture";
+        panel.prompt = [kind isEqual:@"export"] ? @"Export" : [kind isEqual:@"picture"] ? @"Choose" : @"Import";
+        NSArray *extensions = [kind isEqual:@"nam"] ? @[@"nam"]
+            : [kind isEqual:@"picture"] ? @[@"png", @"jpg", @"jpeg", @"webp", @"gif", @"bmp"] : nil;
+        // (allowedFileTypes: the app's target is macOS 11, where allowedContentTypes would need UniformTypeIdentifiers)
+        if (extensions) panel.allowedFileTypes = extensions;
+        void (^done)(NSModalResponse) = ^(NSModalResponse result) {
+            if (result != NSModalResponseOK || !chooseMessage) return;
+            NSMutableArray *paths = [NSMutableArray array];
+            for (NSURL *url in panel.URLs) if (url.isFileURL && url.path) [paths addObject:url.path];
+            if (!paths.count) return;
+            NSString *answer = JSONText(@{@"kind": kind, @"id": identity, @"paths": paths});
+            if (answer) chooseMessage(answer.UTF8String);
+        };
+        NSInteger shown = hx_pane_window();
+        NSWindow *window = shown ? [NSApp windowWithWindowNumber:shown] : nil;
+        if (window) [panel beginSheetModalForWindow:window completionHandler:done];
+        else done([panel runModal]);
+    }
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // What every pane does: sit in HX Edit's content view at the bounds the hooks give (HX Edit's top-left coordinates),
 // above HX Edit's own panels, and report to the hooks under its session.

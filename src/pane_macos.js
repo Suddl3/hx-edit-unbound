@@ -6,7 +6,8 @@
 // 'unboundMenu', and the launcher moves its check with 'unboundMenu' {checked, hidden}. The start-up cover (slice 3-7c,
 // hx_start_cover): 'startCover' from the launcher, its events back as 'startCover' {event}. HX Edit's own Quit (slice
 // 4-8b2, hx_editor_quit): 'editorQuit' from the launcher once the send window has the Floor's link, how it was asked
-// back as 'editorQuit' {how: 'menu' | 'terminate'}.
+// back as 'editorQuit' {how: 'menu' | 'terminate'}. The library's file dialogs (slice 4-9, hx_choose): 'choose' {kind,
+// id} from the launcher, what was chosen back as 'chosen' {value: {kind, id, paths}} (nothing on Cancel) or {error}.
 // Mac-only. Functions only: the script's other files share its top level.
 
 // focus_view.js's view of the library view on the Mac: everything nam_view.js gives, without the status strip's
@@ -24,6 +25,7 @@ function installPaneHostMac() {
   const menu = new NativeFunction(library.getExportByName('hx_unbound_menu'), 'void', ['pointer', 'pointer']);
   const cover = new NativeFunction(library.getExportByName('hx_start_cover'), 'void', ['pointer', 'pointer']);
   const quit = new NativeFunction(library.getExportByName('hx_editor_quit'), 'long', []);
+  const choose = new NativeFunction(library.getExportByName('hx_choose'), 'void', ['pointer', 'pointer']);
   const read = json => { try { return JSON.parse(json.readUtf8String()); } catch (_) { return null; } };
   // (kept alive by the closures below: a collected callback would leave the host calling freed code)
   const paneEvents = new NativeCallback(json => {
@@ -38,6 +40,12 @@ function installPaneHostMac() {
   const coverEvents = new NativeCallback(json => {
     const event = read(json);
     if (event) send({type: 'startCover', event});
+  }, 'void', ['pointer']);
+  // (the library's file dialogs, slice 4-9: the panel's answer, {kind, id, paths} or {error})
+  const chooseEvents = new NativeCallback(json => {
+    const event = read(json);
+    if (event && typeof event.error === 'string') send({type: 'chosen', error: event.error});
+    else if (event && Array.isArray(event.paths)) send({type: 'chosen', value: {kind: event.kind, id: event.id, paths: event.paths}});
   }, 'void', ['pointer']);
   const queue = [];
   const drain = new NativeCallback(() => {
@@ -87,6 +95,13 @@ function installPaneHostMac() {
       listenQuit();
     });
   }
+  function listenChoose() {
+    recv('choose', message => {
+      const {kind, id} = message.payload || {};
+      if (typeof kind === 'string') onMain(() => choose(Memory.allocUtf8String(JSON.stringify({kind, id: typeof id === 'string' ? id : null})), chooseEvents));
+      listenChoose();
+    });
+  }
   // (slice 4-5b: Level presets, as Windows' HX Unbound menu has it; never checked. Hidden until the launcher says
   // Level is on: Windows has the menu only when it is)
   menuCommand({items: [['workbench', 'Workbench'], ['focus', 'Focus Mode'], ['classic', 'Classic'],
@@ -95,5 +110,6 @@ function installPaneHostMac() {
   listenMenu();
   listenCover();
   listenQuit();
+  listenChoose();
   return {paneCommand, menuCommand};
 }

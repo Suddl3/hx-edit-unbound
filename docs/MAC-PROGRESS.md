@@ -64,6 +64,9 @@ and what waits for the owner. Re-read both after every context compaction.
   Apply now and the look at close passed in s64. 4-8b2 is done.
   s65: HX Edit's own Quit does not ask about unsaved changes (the edit stays in the Floor's edit buffer).
 
+- 4-9 the NAM library's files and the Floor slots' Clear (code): Import .nam files or a folder, a capture's picture
+  and Export through the Mac's own NSOpenPanel (hx_choose), Clear as on Windows. Floor check: waiting (see Next).
+
 ## Next
 - 4-8b2 Floor look's writes: code done (2ddb30e). Check the Floor again passed in s61 (`MAC-PLAN.md`; HX Edit closed by
   its own Quit item, the send window read the Floor, the app opened again). s62's sends stopped before any write
@@ -73,6 +76,9 @@ and what waits for the owner. Re-read both after every context compaction.
   original needs the owner's Downloads permission). All three hypotheses settled: the Tk window opens while HX Edit
   runs (s62); a send takes 44 min against Windows' 40 (s63); HX Edit's own Quit does not ask about unsaved changes, and
   loses none, the change staying in the Floor's edit buffer (s65).
+- 4-9 the library's files and Clear: code done. Still to check on the Floor, each asked first: Import a `.nam` file and
+  a folder (the library only), a capture's picture and its removal, Export to a folder, Clear of a slot the owner
+  names (it takes that capture off the Floor).
 - Phase 5 packaging: a fresh-clone `./setup.sh` passed (32.6 s, no caches); finding: uv left `~/.local/bin/python3.13`; fixed with `--no-bin` (the old link is the owner's to remove).
 
 ## Waiting for the owner

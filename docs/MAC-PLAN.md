@@ -4245,6 +4245,49 @@ it).** The owner's Floor runs the third-party NAM Lite build from 3.80.0 (NAM A2
 | The change after the quit | Volume block after the relaunch | Still Logarithmic: HX Edit writes each change to the Floor's edit buffer as it is made, so the quit lost nothing; the preset name had no modified dot (HX Edit no longer knew the buffer differs from the saved preset). Art packs' confirmation already says "Save your preset first." |
 | Left as found | Curve back to Linear; Quit HX Edit | The buffer matches the saved preset again (the modified dot HX Edit showed for the flip back went with the quit; nothing saved); closing read ok 19:07:06; settings unchanged |
 
+**Slice 4-9, scope (2026-12-11, the owner chose it: the NAM library's files and the Floor slots' Clear).** *Code
+read (Windows)*: the Workbench page asks `choose` {kind, id} (`workbench.html`: Import menu's `nam` / `namFolder`, a
+capture's picture `picture`, its Export `export`); on Windows the pane process answers it itself (`focus_view.cs`
+`Choose`: OpenFileDialog / FolderBrowserDialog over HX Edit, a picture made a PNG of at most 256 px in the temp
+folder as `workbench-picture-<guid>.png`) and sends `chosen` {kind, id, paths}; the `.pyw` checks it
+(`workbench.checked_chosen`) and on a thread imports (`workbench.import_files`, `tone_preview.import_summary`), sets
+the picture (`library.add_picture`, `set_icon`, the PNG removed) or exports (`library.export`), each said with
+`workbench.notice`. The Floor slots' Clear: the page asks `clear` {slots} after its own confirmation; the `.pyw` checks
+it (`WorkbenchView.checked_clear`) and posts `focusCommand` {action: clear}; `focus_view.js` runs
+`namView.clearSlotsChecked` (shared `nam_view.js`, already the Mac's: `focusNamViewMac`). *Code read (Mac)*:
+`workbench_macos.NOT_ON_MAC` answers `choose`, `clear` (and `save`, `export` (HX Edit's File › Export Preset /
+Setlist), `tool`, `menuBar`) with "not on the Mac yet"; the pane host has the main-thread call pattern
+(`hx_start_cover(json, message)`, `onMain`).
+
+*Mac way (Mac-only files)*:
+1. `choose`: `workbench_macos` checks the kind (`workbench.CHOOSE`) and, for picture / export, that the id is a
+   library capture; posts `choose` {kind, id} to the script.
+2. `pane_macos.js` `listenChoose`: on HX Edit's main thread, `hx_choose(json, message)`; its answer goes back as
+   `chosen` {kind, id, paths} (nothing on Cancel; `notice` on an error).
+3. `pane_host_macos.m` `hx_choose`: NSOpenPanel as a sheet on HX Edit's main window (the window a pane opens over):
+   `nam` .nam files, several; `namFolder` / `export` one folder, with Windows' words as its message; `picture` one
+   image (png, jpg, jpeg, webp, gif, bmp).
+4. `chosen` in `workbench_macos`: a picture is made the 256 px PNG in the temp folder with Pillow (bundled since
+   cc71ac0), as `focus_view.cs` makes it; then `workbench.checked_chosen` and the `.pyw`'s same three actions and
+   notices, on a thread.
+5. `clear`: `checked_clear` and `focusCommand`, as the `.pyw`.
+6. `NOT_ON_MAC` keeps `save`, `export`, `tool`, `menuBar`. README's "Not on macOS yet" loses the library's four.
+No shared file changes.
+
+*Floor checks (each asked first)*: import a `.nam` file and a folder (the library only; nothing on the Floor); a
+picture and its removal; an export to a folder; Clear of a slot the owner names (it takes the capture off the Floor).
+
+**Slice 4-9, done (code; Mac-only).** `workbench_macos`: `choose` checked (kind, a library capture for picture /
+export) and posted to the script; the script's `chosen` (`receive`): a picture made the 256 px PNG in the temp folder
+with Pillow (`picture_png`, bicubic, at most 256 a side, `workbench-picture-<hex>.png`), then `workbench.checked_chosen`
+and the `.pyw`'s import / picture / export with its notices on a thread, the PNG removed after; an unreadable picture
+says focus_view.cs's "That file could not be read: ..."; `clear` through `checked_clear` to `focusCommand`.
+`NOT_ON_MAC` keeps save, export (HX Edit's File › Export Preset / Setlist), tool, menuBar. `pane_macos.js`
+`listenChoose` and `chooseEvents`; `pane_host_macos.m` `hx_choose`: NSOpenPanel as a sheet on HX Edit's main window
+(`hx_pane_window`), Windows' titles as its message, `allowedFileTypes` (the target is macOS 11). README's "Not on macOS
+yet" loses the library's four. Tests: `tests/test_mac_library_files.py` (20); the pane host still compiles with
+`-Werror`. Full suite: 1972 passed. Floor checks: waiting (each asked first).
+
 **Phase 5 docs, scope (2026-12-11, the owner chose it; upstream documents, Mac branch only, not in the Windows
 manifest).** *Code read*: `setup.sh` (Apple Silicon, Command Line Tools, HX Edit 3.82 by `EDITOR_HASH`, Python 3.10+,
 Git, uv; builds `src/build/HX Edit NAM.app`; the key mode 600), `start.sh` (refuses while HX Edit is open),

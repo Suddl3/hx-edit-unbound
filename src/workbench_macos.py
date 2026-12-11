@@ -11,8 +11,10 @@ from pathlib import Path
 from queue import Queue
 import re
 import subprocess
+import tempfile
 from threading import Lock, Thread, Timer
 import time
+import uuid
 
 import focus_view
 import workbench
@@ -179,15 +181,18 @@ CHECKS = {'set': 'checked_set', 'snapshot': 'checked_snapshot', 'preset': 'check
           'moveSplit': 'checked_split', 'route': 'checked_route', 'assign': 'checked_assign',
           'endpoint': 'checked_endpoint', 'snapValue': 'checked_snap_value', 'splitType': 'checked_split_type',
           'ir': 'checked_ir', 'rename': 'checked_rename', 'setlist': 'checked_look'}
-# Asked on the page, not on the Mac yet (each says so): Save (HX Edit's own), the file dialogs and exports, the tools
-# but TONE3000 (slice 3-6), the Floor look's files, the Floor slots' Clear and pins, the library. (Setlists: slice
-# 3-7b, checked as on Windows. A preset load by Program Change: slice 4-2)
-# (Floor look's own choices and its file left in slice 4-8b1: _look, _look_save)
-NOT_ON_MAC = {'save', 'choose', 'export', 'tool', 'clear', 'menuBar'}
+# Asked on the page, not on the Mac yet (each says so): Save (HX Edit's own), HX Edit's File > Export Preset / Setlist
+# ("export"), the tools but TONE3000 (slice 3-6), the menu bar's own choice. (Setlists: slice 3-7b, checked as on
+# Windows. A preset load by Program Change: slice 4-2. Floor look's own choices and its file left in slice 4-8b1:
+# _look, _look_save. The library's file dialogs ("choose") and the Floor slots' Clear left in slice 4-9)
+NOT_ON_MAC = {'save', 'export', 'tool', 'menuBar'}
 # The page's own bookkeeping of what the Mac does not have: left quietly. ("toolFront": the banner's "Back to
 # TONE3000" for a popped-out window; the Mac's TONE3000 pane does not pop out. "floor" left it in slice 4-8a: Art packs'
-# state is read on the Mac, see _floor)
+# state is read on the Mac, see _floor. "chosen": Windows' pane process says it; on the Mac only the script's own panel
+# names paths, slice 4-9's receive "chosen")
 QUIET = {'unsavedNote', 'toolFront', 'chosen'}
+# A capture's picture (slice 4-9): the library keeps PNGs of at most this many pixels a side (focus_view.cs Choose)
+PICTURE_SIDE = 256
 # Send to Floor / Apply now / Check the Floor again (slice 4-8b2): HX Edit is asked to quit this long after the send
 # window started (floor_send.FloorActions' close_after on Windows), from inside (the script's editorQuit)
 QUIT_AFTER = 1.5
@@ -224,6 +229,23 @@ def tray_action(value):
         if do == 'save' and _whole(slot, 1, 127):
             return f'save:{trial}:{slot}'
     return None
+
+
+
+def picture_png(source, folder, side=PICTURE_SIDE):
+    """A capture's picture as the library keeps it (slice 4-9; focus_view.cs Choose): the image made a PNG of at most side
+    pixels a side, high-quality, in folder as workbench-picture-<hex>.png (workbench.checked_chosen's name). The path."""
+    from PIL import Image
+    made = Path(folder) / f'workbench-picture-{uuid.uuid4().hex}.png'
+    with Image.open(source) as image:
+        image.load()
+        scale = min(1.0, side / max(image.size))
+        size = (max(1, round(image.width * scale)), max(1, round(image.height * scale)))
+        small = image.convert('RGBA') if image.mode not in ('RGB', 'RGBA') else image
+        if size != small.size:
+            small = small.resize(size, Image.Resampling.BICUBIC)
+        small.save(made, 'PNG')
+    return made
 
 
 class MacLayouts:
@@ -549,6 +571,59 @@ class MacLayouts:
         self.run_apart(run)
 
     # -- what the pages ask --------------------------------------------------------------------------------------
+    def _choose(self, value, shown):
+        """The library's file dialogs (slice 4-9): the page's "choose" {kind, id}, checked as checked_chosen will check
+        what comes back, asked of the script's own panel (pane_macos.js listenChoose, hx_choose)."""
+        if not shown or self.library is None or not isinstance(value, dict) or value.get('kind') not in workbench.CHOOSE:
+            return
+        kind, identity = value['kind'], value.get('id')
+        if kind in ('picture', 'export'):
+            if not isinstance(identity, str) or identity not in self.library.entries():
+                return
+        else:
+            identity = None
+        self.post('choose', {'kind': kind, 'id': identity})
+
+    def _chosen(self, payload):
+        """What the script's panel chose ({value: {kind, id, paths}} or {error}): a picture made the library's PNG in the
+        temp folder first (focus_view.cs Choose's own step), then checked_chosen and the .pyw's run_chosen."""
+        if isinstance(payload.get('error'), str):
+            self.workbench.notice(payload['error'][:300])
+            return
+        value, library = payload.get('value'), self.library
+        if library is None or not isinstance(value, dict):
+            return
+        temp = tempfile.gettempdir()
+        if value.get('kind') == 'picture' and isinstance(value.get('paths'), list) and value['paths']:
+            if not isinstance(value.get('id'), str) or value['id'] not in library.entries():
+                return
+            try:
+                value = dict(value, paths=[str(picture_png(value['paths'][0], temp))])
+            except (OSError, ValueError, TypeError) as error:
+                self.workbench.notice(f'That file could not be read: {error}'[:300])
+                return
+        chosen = workbench.checked_chosen(value, library.entries(), temp)
+        if chosen is None:
+            return
+        kind, identity, paths = chosen
+        view = self.workbench
+
+        def run():
+            try:
+                if kind in ('nam', 'namFolder'):
+                    from tone_preview import import_summary
+                    view.notice(import_summary(workbench.import_files(library, paths)))
+                elif kind == 'picture':
+                    library.set_icon(identity, library.add_picture(paths[0].read_bytes()))
+                elif kind == 'export':
+                    view.notice(f'Exported to {library.export(identity, paths[0])}')
+            except (OSError, ValueError, KeyError) as error:
+                view.notice(f'Library: {error}')
+            finally:
+                if kind == 'picture':
+                    paths[0].unlink(missing_ok=True)
+        self.run_apart(run)
+
     def _not_here(self, view, shown, name):
         if shown:
             view.notice(NOT_HERE)
@@ -745,6 +820,14 @@ class MacLayouts:
             self._look(self.workbench, value, shown)
         elif name == 'lookSave':
             self._look_save(self.workbench, shown)
+        elif name == 'choose':
+            self._choose(value, shown)
+        elif name == 'clear':
+            # The Floor slots' Clear, asked of the player on the page first (the .pyw's 'clear'): checked_clear, then
+            # focus_view.js clears them as HX Edit's own Clear does, and checks that again.
+            command = self.workbench.checked_clear(value) if shown else None
+            if command:
+                self.post('focusCommand', command)
         elif name in QUIET:
             pass
         elif self._tool_request(name, value, shown):
@@ -781,6 +864,9 @@ class MacLayouts:
             return True
         if kind == 'unboundMenu':
             self.menu(payload.get('name'))
+            return True
+        if kind == 'chosen':
+            self._chosen(payload)
             return True
         if kind == 'toneFree':
             # (after Floor run s48: Classic's ALL CAPTURES or TONE3000 row, or Level presets, found the Workbench's
