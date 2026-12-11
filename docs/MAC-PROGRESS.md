@@ -89,12 +89,10 @@ and what waits for the owner. Re-read both after every context compaction.
 - 4-13 the Mac's Unbound menu gains NAM library…, Check Floor slots, Mark NAM slots and Real gear names (code, 9b285fb),
   what Windows' Classic HX Unbound button has and the Mac's shared code does. Not in it: Floor look… over Classic, the
   chain pictures (new offsets: the owner is asked first). s75: NAM library… and Check Floor slots pass; the ticks
-  failed (tagged 1, HX Edit answered them as its About item): fixed, ticks known by name. Floor check again waiting.
+  failed (tagged 1, HX Edit answered them as its About item): fixed (af24175), ticks known by name. s76: passed (the
+  marks off and on at once, the ticks shown, Real gear names ticked and unticked).
 
 ## Next
-- 4-13's Floor check again after s75's fix (asked first; nothing written, nothing saved): the ticks shown; Mark NAM slots off and on
-  with HX Edit's IR list shown (the marks, `ir-dots` `queued`, `ir-marks` `on`); NAM library… from Classic; Check Floor
-  slots and Real gear names from the menu; settings before and after.
 - 4-11 done (s73). Not tried: the real-gear pictures (`real-named` / `real-plain`, the 247 MB pack): only if the
   owner asks. Art packs compares names only when the Floor's firmware says them (`firmware.names`, None on this Floor).
 - 4-10's Floor checks done (s69, s70, s72). Open from s71: a preview asked during a link drop can offer to replace

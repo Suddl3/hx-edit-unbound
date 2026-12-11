@@ -4729,6 +4729,22 @@ not press a menu item while the About window was open. Hypothesis 2 (the marks o
 item keeps tag 0; `checked` and `ticked` choose by that set. Test first (`test_mac_unbound_menu`
 `test_no_item_carries_a_tag`, failing before: the probe saw the two ticks tagged). Build signed; full suite 2036 passed. Floor check again: asked first.
 
+**Floor run s76 (2026-12-11 22:12–22:14; slice 4-13's check again on af24175's build, the owner agreed; nothing written
+to the Floor, nothing saved).** The owner's Floor runs the third-party NAM Lite build from 3.80.0 (NAM A2 Lite 32.5% +
+NAM Pedal 7.5%), not stock 3.80. `ioreg` saw the Floor (3); the slot check verified 11 at 22:13:01. Settings before:
+`workbench` true, `irNamDots` unset, `realNames` false.
+
+| Check | What was done | Result |
+|---|---|---|
+| The marks | Classic (Unbound › Classic), HX Edit's IRs tab | NAM slots 1–11 marked (purple); `ir-marks` `marked` 11 `on` true |
+| Mark NAM slots off | Unbound › Mark NAM slots (background) | **Pass** (hypothesis 2): `workbench` `ir-dots` `on` false, `toneTrace` `ir-dots` `queued` true, `ir-marks` `marked` 0 `on` false, all at 22:13:12; slots 1–11 plain on screen at once; `irNamDots` false. The sidebar pump runs on the Mac |
+| Mark NAM slots on | the same | **Pass**: `ir-dots` `on` true, `queued` true, `ir-marks` 11 `on` true (22:13:28); purple again; `irNamDots` true |
+| Real gear names | Unbound › Real gear names (background), then unticked from the menu open on screen | **Pass**: `real-names` `on` true (22:13:36), then `on` false (22:13:54); `realNames` true then false. No About window (s75's fault gone) |
+| The ticks | the menu open on screen (full-screen control asked for once, given, released) | **Pass** (hypothesis 1): Classic checked among the layouts; Mark NAM slots and Real gear names both ticked while on; Real gear names unticked after, Mark NAM slots still ticked, Classic still checked |
+| Left as found | Edit; Unbound › Workbench; HX Edit's own Quit | Edit: Nothing to Undo; closing read ok 22:14:15; settings `workbench` true, `irNamDots` true (was unset: the same, marks on), `realNames` false, `showGearAs` helix-3d |
+
+NAM library… and Check Floor slots passed in s75 and are unchanged by the fix. **Slice 4-13 passes.**
+
 **Phase 5 docs, scope (2026-12-11, the owner chose it; upstream documents, Mac branch only, not in the Windows
 manifest).** *Code read*: `setup.sh` (Apple Silicon, Command Line Tools, HX Edit 3.82 by `EDITOR_HASH`, Python 3.10+,
 Git, uv; builds `src/build/HX Edit NAM.app`; the key mode 600), `start.sh` (refuses while HX Edit is open),
