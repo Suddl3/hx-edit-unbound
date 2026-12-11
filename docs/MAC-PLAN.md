@@ -4707,6 +4707,28 @@ the check among the layouts only, ticks by name, a tick chosen as any item); `te
 errored once in it and passed three times after: not seen again); `test_mac_show_gear_as` lets `pane_macos.js` name
 the item. Shared files: none. Build signed; full suite 2035 passed. Floor check: waiting (asked first).
 
+**Floor run s75 (2026-12-11 22:04–22:08; slice 4-13's check, the owner agreed; nothing written to the Floor, nothing
+saved).** The owner's Floor runs the third-party NAM Lite build from 3.80.0 (NAM A2 Lite 32.5% + NAM Pedal 7.5%), not
+stock 3.80. `ioreg` saw the Floor (3); launched traced from 9b285fb's build. Settings before: `workbench` true,
+`irNamDots` unset, `realNames` false.
+
+| Check | What was done | Result |
+|---|---|---|
+| The menu | `app_menu` list of Unbound; later the menu open on screen | **Pass** in part (hypothesis 1): Workbench, Focus Mode, Classic (checked), Level presets…, a separator, NAM library…, Check Floor slots, a separator, Mark NAM slots, Real gear names (next start); HX Edit's own menus as before. **But Mark NAM slots showed no tick** though `irNamDots` unset means on |
+| The marks | Classic (Unbound › Classic), HX Edit's IRs tab | NAM slots 1–11 marked (purple), the two IRs (30, 31) plain; `ir-marks` `marked` 11 `on` true |
+| Mark NAM slots | Unbound › Mark NAM slots | **Fail**: no `ir-dots` traced, `irNamDots` unchanged; HX Edit's own About window ("Helix Floor 3.80", "HX Edit Unbound 3.82") opened instead, which then disabled the menus (the background tool read the ticks as disabled). Closed with its CLOSE; pressed again on screen: About again, nothing of ours. **Cause**: the tick items were the only ones with `tag` 1 (slice 4-13's way of knowing a tick); HX Edit 3.82 Mac answers a menu item by its tag (1 = About, most likely its own command number; its `-[AppDelegate validateMenuItem:]` is the only validation in the binary), so neither the item's action nor its tick state is ours while it carries that tag |
+| Real gear names | Unbound › Real gear names | Not pressed (the menu disabled by the About window at the time; the same tag) |
+| Check Floor slots | Unbound › Check Floor slots (22:06:07) | **Pass** (hypothesis 4): `workbench` `check-slots`, `slot-check` `check-all` |
+| NAM library… | Unbound › NAM library… from Classic (on screen) | **Pass** (hypothesis 3): the library pane over HX Edit's panel (the three captures); closed with its ✕ |
+| Left as found | Edit; Unbound › Workbench; HX Edit's own Quit | Edit: Nothing to Undo; closing read ok 22:08:11; settings `workbench` true, `irNamDots` unset, `realNames` false |
+
+Full-screen control was asked for (and given) once, to see the menu and the About window: the background tool could
+not press a menu item while the About window was open. Hypothesis 2 (the marks off and on at once) not reached.
+
+*Fixed (Mac-only, af24175)*: `pane_host_macos.m` `HXUnboundMenu` keeps the ticks' names in a set of its own (`ticks`); every
+item keeps tag 0; `checked` and `ticked` choose by that set. Test first (`test_mac_unbound_menu`
+`test_no_item_carries_a_tag`, failing before: the probe saw the two ticks tagged). Build signed; full suite 2036 passed. Floor check again: asked first.
+
 **Phase 5 docs, scope (2026-12-11, the owner chose it; upstream documents, Mac branch only, not in the Windows
 manifest).** *Code read*: `setup.sh` (Apple Silicon, Command Line Tools, HX Edit 3.82 by `EDITOR_HASH`, Python 3.10+,
 Git, uv; builds `src/build/HX Edit NAM.app`; the key mode 600), `start.sh` (refuses while HX Edit is open),
