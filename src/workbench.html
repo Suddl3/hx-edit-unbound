@@ -4348,7 +4348,12 @@ function drawLevels() {
   guitars.forEach(g => guitarPick.append(new Option(g.name, g.id, false, g.id === signal)));
   if (!guitars.length) { const none = new Option('No guitar recorded yet', ''); none.disabled = true; guitarPick.append(none); }
   const file = new Option(leveling.nam ? 'NAM input file' : 'NAM input file (not found)', 'nam', false, signal === 'nam'); file.disabled = !leveling.nam; guitarPick.append(file);
-  guitarPick.onchange = () => saveLevelPrefs({signal: guitarPick.value});
+  // (as the library pane's list: a first recording can start while NAM's input file is the signal, when Record is hidden)
+  guitarPick.append(new Option('Record a new guitar\u2026', 'new'));
+  guitarPick.onchange = () => {
+    if (guitarPick.value === 'new') { guitarPick.value = signal; levelRecord(''); return; }
+    saveLevelPrefs({signal: guitarPick.value});
+  };
   const guitar = guitars.find(g => g.id === signal);
   const record = el('button', 'btn' + (guitars.length ? '' : ' pri'), guitar ? 'Record again…' : 'Record my guitar…');
   record.disabled = !!running || levelBusy; record.hidden = signal === 'nam'; record.onclick = () => levelRecord(guitar ? guitar.name : '');
