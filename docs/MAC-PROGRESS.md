@@ -76,7 +76,16 @@ and what waits for the owner. Re-read both after every context compaction.
   "something" in slot 128 (empty, read again); nothing written. s72: Save while a library preview plays passed
   (the preview ended first, then HX Edit saved). 4-10 is done.
 
+- 4-11 Floor look's Art packs "Show gear as" and the Workbench's Real gear names (code, bde3509): the choice kept
+  through the shared `save_gear_choice`, the page's switch told; HX Edit's names (the launcher's renamed copy) and the
+  panes' real-gear pictures follow from the next start, as on Windows. No offsets, no shared file. README's "Not on
+  macOS yet" column is empty. Floor checks waiting (asked first).
+
 ## Next
+- 4-11's Floor check (asked first; nothing written to the Floor, nothing saved): Show gear as → Real names · 3D, HX
+  Edit's own Quit, launch traced, read the names in HX Edit's model list, a block title and the Workbench, Edit's undo
+  list and the modified dot; back to Helix names · 3D and a restart; settings read before and after (hypotheses in
+  `MAC-PLAN.md`). The real-gear pictures need the 247 MB pack: only if the owner asks.
 - 4-10's Floor checks done (s69, s70, s72). Open from s71: a preview asked during a link drop can offer to replace
   "something" in slot 128. Windows has the same gap (shared `nam_view.js`: an unread IR list reads as "in use, no
   name"; `MAC-PLAN.md`, after s71). Fixed (the owner asked): shared d85a414 (mac-groundwork bc402a5), Mac b5972e6:

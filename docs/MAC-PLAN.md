@@ -4555,6 +4555,20 @@ with HX Edit's own Quit, launch traced, read the names (HX Edit's model list, a 
 and after. The real-gear pictures (`real-named` / `real-plain`) need the 247 MB real-gear pack downloaded first: only if
 the owner asks.
 
+**Slice 4-11, done (code; Mac-only, bde3509).** `workbench_macos`: `_floor_ask` `use` → `_use`: `FloorActions.use`
+(the launcher's FloorActions has no settings of its own, so it is `nam_catalog.save_gear_choice` on settings.json),
+traced `floorLook` `use` {choice, kept}; kept → `show_options(options())`; then Art packs' state in both panes
+(`_floor_refresh`); an error is `packs-action-failed` as the other asks. `options()` `realNames`: the settings'
+`realNames is True`. The menu's `realNames` → `_real_names`: flips `realNames` (`save_setting`), traced `workbench`
+`real-names` {on}, `show_options`, `_floor_refresh`; the Workbench stays. Nothing else: the launcher's `working_editor`
+and the panes' `art_folders` already read the settings at start. README's "Not on macOS yet": "Nothing in this table:
+it all runs on macOS too". Tests: `tests/test_mac_show_gear_as.py` (18: the choice and the switch through MacLayouts
+with FakeView; the Mac's FloorActions writing a temporary settings.json; `working_editor` copying, renaming and
+re-signing when `model_names` gives names; real names only with `realNames` true; `art_folders`' `realgear`; no Mac
+hook script reads either key; the README row); `test_mac_floor_look` `test_show_gear_as_goes_to_floor_actions_then_its_state`
+replaces the "not on the Mac yet" test. Shared files: none; the pane host not touched. Build signed; full suite 2010
+passed. Floor checks: waiting (asked first).
+
 **Phase 5 docs, scope (2026-12-11, the owner chose it; upstream documents, Mac branch only, not in the Windows
 manifest).** *Code read*: `setup.sh` (Apple Silicon, Command Line Tools, HX Edit 3.82 by `EDITOR_HASH`, Python 3.10+,
 Git, uv; builds `src/build/HX Edit NAM.app`; the key mode 600), `start.sh` (refuses while HX Edit is open),
