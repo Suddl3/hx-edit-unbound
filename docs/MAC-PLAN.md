@@ -4923,6 +4923,36 @@ bypassed; the Unbound menu's tick "3D pictures in the chain" (`chainModelArt`). 
 `XGImageWidget::SetImage`, `XGImageWidget::SetImageIndex`, `HXModelCatalog::ModelObj::getID`; fields item `+0xa8`,
 `+0xb8`, `+0xc0`, `+0xc8`, block `+0x24`, `+0x30`, ModelObj `+0x30` → `+0x10`, each cited above.
 
+**Slice 4-15a, done (code; Mac-only, 6e634d1).** `prepare_editor_macos.prepare_editor` runs
+`nam_catalog.patch_chain_art(resources)` before signing (the bundled copy at build time; a copy made at launch from the
+app's `helix_model_icons/chain`, `chain_off`, now in the build's `DATA_FOLDERS`; the capture ones are in
+`nam_capture_icons`): the bundled copy's `icons_models` holds 2675 `CHAIN*` pictures (34 MB with HX Edit's own; the
+large sets too, as Windows, for 4-15b). New `src/chain_macos.js` (last of `VIEW_SCRIPTS`; in `DATA_FILES`):
+`chainPictureMac` (a model's `CHAIN_` / `CHAIN_OFF_`, a NAM block's `CHAIN_NAMCAP_<icon>` only, a file the copy has),
+`chainLabelMac` (the label dimmed to 0.55 while bypassed, the category's put back), `chainSlotMac` (a NAM block's slot
+from the preset tree's `Index`); `installChainMac(namView, {chainArt, chainArtFiles})`: every name checked first
+(`macSymbols.check`), hooks through `macAttach`: `updateTextColorAndImageOpacity` on entry and `update` on leave call
+`look(item)` (the label at item `+0xc8`, then the picture by `XGImageDB::GetNamedImage`, retained once, through
+`XGImageWidget::SetImage` on item `+0xa8`); `recv('chainArt')` → `queueSidebarAction` → every remembered item still
+an `HXSFVItem` with the same block: `update`, `look`, `updateTextColorAndImageOpacity`; traced `chain-art`
+(`installed`, `choice`, the first 8 blocks: name, DSP, id, file, bypassed, shown). Launcher: `view_options(…,
+resources)` adds `chainArt` (settings `chainModelArt is True`) and `chainArtFiles` (`chain_art_files`), the install
+optional after the view. `workbench_macos.menu('chainArt')` flips `chainModelArt`, traces `chain-art`, posts
+`chainArt`; `_checked` ticks it. `pane_macos.js`: "3D pictures in the signal chain" (a tick) after Mark NAM slots.
+The seven symbols are added to `tests/fixtures/hx-edit-3.82-macos-arm64.symbols` (offsets from `nm`), and
+`chain_macos.js` to `test_native_mac`'s scripts. Tests: `tests/test_mac_chain_pictures.py` (13); the menu, the
+launcher's script list (three tests counted from its end) and `test_mac_startup_hold`'s stand-in follow. Shared files:
+none. Build signed; full suite 2065 passed.
+
+*Hypotheses, to check on the Floor and record*: (1) the tick off at start: HX Edit's chain as before; (2) ticked: each
+model block shows its 3D render at once, bypassed ones dimmed with a dimmer label, the NAM block its capture's
+picture (trace `chain-art` `shown` true; the block name `blockN` and DSP read right, else the NAM block keeps HX
+Edit's own); (3) a bypass toggled swaps the picture (not done in the check: an edit); (4) unticked: HX Edit's own
+pictures and labels back at once; (5) Nothing to Undo throughout, nothing in the preset changed.
+
+*Floor check (asked first; nothing edited, nothing saved)*: Classic; Unbound › 3D pictures in the signal chain on,
+the chain read on screen and in the trace; off again; Edit menu; settings before and after (`chainModelArt` back off).
+
 **Phase 5 docs, scope (2026-12-11, the owner chose it; upstream documents, Mac branch only, not in the Windows
 manifest).** *Code read*: `setup.sh` (Apple Silicon, Command Line Tools, HX Edit 3.82 by `EDITOR_HASH`, Python 3.10+,
 Git, uv; builds `src/build/HX Edit NAM.app`; the key mode 600), `start.sh` (refuses while HX Edit is open),

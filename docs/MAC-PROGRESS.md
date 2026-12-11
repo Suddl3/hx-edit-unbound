@@ -99,8 +99,8 @@ and what waits for the owner. Re-read both after every context compaction.
 - 4-15 the chain pictures: scope and offline evidence steps 1–2 done (`MAC-PLAN.md`): pictures registered at run time
   from a folder of the copy (`XGImageDB::AddNamedImage`), no `main.imb` rebuild; the picture widget is item `+0xa8`.
   s78 (the trace-only probe) and the offline reading after it: HX Edit registers every PNG in its `Resources` at start,
-  so the chain pictures only need copying into the copy, as on Windows; bypassed is block `+0x24`. Next: 4-15a's code
-  (asked first).
+  so the chain pictures only need copying into the copy, as on Windows; bypassed is block `+0x24`. 4-15a done in code
+  (6e634d1): the pictures in the copy, chain_macos.js, the Unbound menu's tick. Floor check waiting (asked first).
 - 4-11 done (s73). Not tried: the real-gear pictures (`real-named` / `real-plain`, the 247 MB pack): only if the
   owner asks. Art packs compares names only when the Floor's firmware says them (`firmware.names`, None on this Floor).
 - 4-10's Floor checks done (s69, s70, s72). Open from s71: a preview asked during a link drop can offer to replace
