@@ -4569,6 +4569,28 @@ hook script reads either key; the README row); `test_mac_floor_look` `test_show_
 replaces the "not on the Mac yet" test. Shared files: none; the pane host not touched. Build signed; full suite 2010
 passed. Floor checks: waiting (asked first).
 
+**Floor run s73 (2026-12-11 21:40–21:44; slice 4-11's check, Show gear as, the owner agreed; nothing written to the
+Floor, nothing saved).** The owner's Floor runs the third-party NAM Lite build from 3.80.0 (NAM A2 Lite 32.5% + NAM
+Pedal 7.5%), not stock 3.80. `ioreg` saw the Floor (3) before each of the three launches; launched traced from
+bde3509's build. Settings before: no `showGearAs`, no `realNames`, `workbench` true.
+
+| Check | What was done | Result |
+|---|---|---|
+| Before | launch 1; 001 Manual Preset (Worship - Guitar) | Workbench chain: Deluxe Comp, Minotaur, Teemah!, Volume, IR slot 3, Vintage Digital, Dynamic Plate; Edit: Nothing to Undo |
+| Choose | Floor look › Art packs › Show gear as › Real names · 3D (21:41:19) | **Pass**: `floorLook` `use` `real-3d` `kept` true; settings `showGearAs` real-3d, `realNames` true; the hint "HX Edit shows the new names and pictures the next time it starts."; the Workbench menu's Real gear names switch on; no "not on the Mac yet" |
+| Restart | HX Edit's own Quit (closing read ok 21:41:39), launch 2 (21:41:42; HX Edit's process at 21:41:48, the page at 21:41:58) | **Pass** (hypothesis 2): the copy made and signed, no prompt |
+| Names | the Workbench; then Classic (the Unbound menu), the first Distortion block selected | **Pass** (hypothesis 1): Workbench chain "Klon Centaur", "Timmy OD" (the others have no row in `real_names.csv`); HX Edit's own block title "Klon Centaur", its Distortion list "Xotic EP Booster, Rangemaster, Klon Centaur, Timmy OD, …, Ibanez TS808, …"; Art packs shows Real names · 3D selected |
+| The preset | the name, Edit | **Pass** (hypothesis 3): no modified dot; Edit: Nothing to Undo in the Workbench and in Classic |
+| Art packs' headline | read | "HX Edit and your Floor show the same pictures" (hypothesis 4 **not as written**): the Floor's reading has `firmware.names` None (`floor-seen.json`: its firmware does not say which names it shows), and `packs_state` compares names only when the Floor says them (`names_off`, shared). The same on Windows with this firmware; nothing to fix here |
+| Back | Workbench (the Unbound menu), Art packs › Helix names · 3D (21:42:39) | `use` `helix-3d` `kept` true; settings `showGearAs` helix-3d, `realNames` false |
+| Restart | HX Edit's own Quit (closing read ok 21:42:51), launch 3 | **Pass** (hypothesis 5): Minotaur, Teemah! again; Edit: Nothing to Undo |
+| Left as found | HX Edit's own Quit | Closing read ok 21:44:06; settings `workbench` true, `showGearAs` helix-3d, `realNames` false (Helix names, as before the run; the two keys are now written); nothing written to the Floor, nothing saved |
+
+Observations: every launch here ran from a copy made in a temporary workspace (the bundled copy does not match this
+Floor's profile, slice 4-1b), so a launch with names cost no extra copy. In the real-3d launch the Workbench's
+picture of the Klon Centaur is the 3D render (as chosen); the real-gear pictures (`real-named` / `real-plain`, the 247
+MB pack) were not tried. Slice 4-11's Floor check is done.
+
 **Phase 5 docs, scope (2026-12-11, the owner chose it; upstream documents, Mac branch only, not in the Windows
 manifest).** *Code read*: `setup.sh` (Apple Silicon, Command Line Tools, HX Edit 3.82 by `EDITOR_HASH`, Python 3.10+,
 Git, uv; builds `src/build/HX Edit NAM.app`; the key mode 600), `start.sh` (refuses while HX Edit is open),
