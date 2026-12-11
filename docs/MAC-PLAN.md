@@ -4042,6 +4042,44 @@ launched traced (`HX_UNBOUND_MAC_TRACE=1`, `--lt-nam`) from 8cf490b's build.
 | Closing read | Floor look's Close, then HX Edit › Quit HX Edit | **Pass**: `floor_look.py status` ran in the app's Python after HX Edit closed; `floorLook` `read` ok true at 13:56:19; the launcher ended |
 | Left as found | Edit menu, settings | Nothing to Undo; settings.json `workbench` true; nothing written to the Floor |
 
+**Slice 4-8b, scope (2026-12-11, the owner chose it: Floor look's writes).**
+- *Code* (Windows): Art packs' `floor` asks go to `floor_send.FloorActions`: `hand_over('send' | 'apply' | 'check')`
+  writes the store file (`start_window`: `write_store`, with the models folder for a send) and starts
+  `floor_send_window.pyw` (tkinter) with `--store`, `--record`, `--relaunch` (the launcher's command line) and
+  `--apply` / `--check`; `HANDED_OVER` is set and, 1.5 s later, `close_hx_edit` posts WM_CLOSE to HX Edit's window (HX
+  Edit asks about unsaved changes itself). The window waits up to 180 s for the USB link (`busy` errors), runs
+  `floor_look.py send | look | status`, keeps the record (`note_send`, `note_look`, `mark_applied`, `keep_reading`),
+  asks for the `.live.json` with a file dialog when none is found (saves `floorLiveJson`), keeps Windows awake
+  (`SetThreadExecutionState`), offers Cancel / Resume, and opens HX Edit Unbound again. The `.pyw` also applies a
+  waiting look change (`apply_look`, 60 s) after its start-up read and at close (unless `HANDED_OVER`). `artGet` /
+  `artStop` download the real-gear packs (247 / 246 MB) or the capture art (36 MB) on a thread with progress posted to
+  the page; `use` (Show gear as) saves `showGearAs` / `realNames`, which HX Edit's copy shows from its next start;
+  `restarted` clears the "Restart your Floor" note (`floor_restarted`). Floor look's own `look` changes save
+  `floorLook` settings (`changed_look`, then `show_look` and Art packs again); `lookSave` writes the file for the
+  Floor's picture tool (`floor_store.write_for`).
+- *Code* (Mac): the app's Python has tkinter (Tk 8.6, in uv's CPython: `runtime/lib/tk8.6`), so
+  `floor_send_window.pyw` can run as it is: its Windows calls are guarded (`ctypes.windll` caught, `getattr(subprocess,
+  'DETACHED_PROCESS', 0)`, `pythonw.exe` falls back to `sys.executable`). `relaunch_command()` would start the
+  launcher script without the app (no `macos-launcher.m`, no bundle): the Mac passes its own (`/usr/bin/open -n <the
+  app> --args --lt-nam`). `close_hx_edit()` returns False off Windows: the Mac closes HX Edit itself, through the
+  script (`NSApplication terminate:` on the main thread, as HX Edit's own Quit: it asks about unsaved changes; no
+  Apple Events, so no Automation prompt). The Mac's HX Edit copy shows HX Edit's own names and pictures only
+  (`realNames` false, workbench_macos 331; Windows patches the copy's `res` at launch): `use` stays "not on the Mac".
+- **Split** (each with its own Floor check, asked first):
+  - **4-8b1, nothing written to the Floor**: `look` (Floor look's choices, settings only) and `lookSave` (a file in
+    the library folder); `artGet` / `artStop` (downloads into the data folder, progress on the page); `restarted`.
+  - **4-8b2, the Floor written**: `check` (a reading in the send window), `apply` (the look, seconds), `send` (every
+    picture, about 40 min); the start-up and closing `apply_look`; the launcher skips its closing read and apply when
+    `HANDED_OVER`; the build bundles `floor_send_window.pyw`; keeping the Mac awake during a send
+    (`/usr/bin/caffeinate -i -w <the window's pid>`, Mac-side). The `.live.json` sits in a subfolder of Downloads, so
+    the window's own "Choose ..." dialog (or `floorLiveJson`) names it.
+- *Shared files*: none expected (FloorActions already takes `relaunch` and `close_after`). If the window needs a change
+  on the Mac (fonts, its file dialog), the owner is asked first.
+- *Hypotheses, not checked*: (1) `floor_send_window.pyw` opens and runs from the app's Python while HX Edit runs (a
+  second process with a Tk window; macOS gives it its own Dock icon); (2) `terminate:` through the script closes HX
+  Edit as its Quit does, with its unsaved-changes question; (3) a send from the Mac takes about as long as on Windows
+  (the Floor's USB speed).
+
 **Phase 5 docs, scope (2026-12-11, the owner chose it; upstream documents, Mac branch only, not in the Windows
 manifest).** *Code read*: `setup.sh` (Apple Silicon, Command Line Tools, HX Edit 3.82 by `EDITOR_HASH`, Python 3.10+,
 Git, uv; builds `src/build/HX Edit NAM.app`; the key mode 600), `start.sh` (refuses while HX Edit is open),
