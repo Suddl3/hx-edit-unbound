@@ -314,6 +314,14 @@ class TheApp(unittest.TestCase):
         self.assertIn("ROOT.parents[1] / 'hx-unbound-floor'", text)
         self.assertIn("/ 'floor-tools.txt').write_text", text)
 
+    def test_the_build_bundles_pillow_as_windows_setup_pins_it(self):
+        # (Floor run s62: floor_look.py send stopped at once with "No module named 'PIL'": its pictures are made with
+        # Pillow, which setup.ps1 installs into the launcher's Python on Windows)
+        import re
+        windows = re.search(r"'pillow==(\d+\.\d+\.\d+)'", (ROOT / 'setup.ps1').read_text(encoding='utf-8')).group(1)
+        text = (SRC / 'build-macos.py').read_text(encoding='utf-8')
+        self.assertIn(f"'pillow=={windows}'", text)
+
     def test_setup_gets_the_floor_tools_beside_the_repository(self):
         text = (ROOT / 'setup.sh').read_text(encoding='utf-8')
         self.assertIn('https://github.com/Suddl3/hx-unbound-floor.git', text)

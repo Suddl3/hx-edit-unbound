@@ -104,7 +104,9 @@ def add_runtime(resources):
     run(python, '-m', 'pip', 'install', '--disable-pip-version-check', '--only-binary=:all:', '--retries', '0',
         '--no-compile', '--no-deps', '--break-system-packages', 'frida==17.5.2', 'msgpack==1.2.4', 'pyusb==1.3.1',
         # (slice 4-8a: the Floor tools' floor_mirror imports numpy, and floor_look.py status reaches it)
-        'numpy==2.5.5')
+        'numpy==2.5.5',
+        # (slice 4-8b2, Floor run s62: floor_look.py send and look make the pictures with Pillow; setup.ps1's pin)
+        'pillow==13.0.0')
     return python
 
 
