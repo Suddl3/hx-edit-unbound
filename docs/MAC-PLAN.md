@@ -3741,6 +3741,25 @@ IR slot 3, selected. Classic, NAM tab → ALL CAPTURES. Nothing auditioned, noth
   move along the sidebar edge under the Workbench (no resize cursor) and off it (the edge still resizes HX Edit's
   sidebar in Classic). Neither edits anything on the Floor.
 
+**Floor run s51 (2026-12-11 09:22–09:26; the two known gaps, 2c503ee).** The owner's Floor runs the third-party NAM
+Lite build from 3.80.0 (NAM A2 Lite 32.5% + NAM Pedal 7.5%), not stock 3.80. `ioreg` saw the Floor (3) before each of
+two traced launches (`run-s51a.log` with `HX_EDIT_NO_LEVEL=1`, `run-s51b.log` without); no "No device connected"; the
+inventory `verified` 11 slots each time. 01B, its NAM A2 Lite block on IR slot 3. Nothing edited, measured, auditioned,
+sent or saved. The cursor was read with a scratch tool outside the app (`NSCursor.currentSystemCursor` every 20 ms,
+with the pointer's place), since screenshots do not show it; the pointer moved by full-screen control, 2 frame units
+(about 2.5 points) at a time, 0.4 s apart.
+
+| Check | What was done | Result |
+|---|---|---|
+| Level off | `HX_EDIT_NO_LEVEL=1`; Unbound menu listed | **Pass**: Workbench, Focus Mode, Classic only; the Workbench rail has no Levels button |
+| Level on | plain launch; Unbound menu listed | **Pass**: Workbench, Focus Mode, Classic, Level presets…; the rail's Levels button back |
+| Classic, sidebar edge | moves at screen y 462 from x 222 to 249 | **Pass** (the edge still works): the resize cursor (30×24, hot spot 15,12) at x 229–237, the arrow either side |
+| Workbench over the edge | the same moves, then x 233 at y 739 and 235 | **Pass**: the arrow at every point |
+| Edit menu, left as found | after the checks; Unbound > Workbench, quit | Nothing to Undo / Nothing to Redo; settings.json `workbench` true; HX Edit closed |
+
+- *Not done*: a sidebar drag in Classic (it would change the kept sidebar width); the hover shows the edge is still
+  found there, and the press path is the one s49 checked.
+
 ### 5. Packaging (2–3 days)
 - `HX Edit Unbound.app` built from the owner's own HX Edit (never distributed), ad-hoc signed; `setup.sh` / `start.sh`
   with the same checks as `setup.ps1`; Gatekeeper and quarantine steps in the setup doc; README's firmware table gains
