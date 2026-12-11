@@ -127,6 +127,36 @@ result.all = {first, dim, back};
         self.assertEqual(result['back'], {'write': [245, 144, 30, 255], 'seen': None})
 
 
+    def test_the_hover_buttons_go_beside_a_large_pictures_top_corners(self):
+        # (MAC-PLAN "Slice 4-15c": HX Edit puts the bypass button's left at the rect's left - 1, the delete button's
+        # right at its right + 1, both bottoms at its top - 1; the rect is widened and lowered so they sit beside it)
+        result = self.run_js(r'''
+const icon = {left: 100, top: 20, right: 168, bottom: 76}, bypass = {w: 16, h: 14}, remove = {w: 18, h: 15};
+result.bypass = chainButtonRectMac(icon, bypass, remove, 'bypass');
+result.remove = chainButtonRectMac(icon, bypass, remove, 'delete');
+result.none = chainButtonRectMac(icon, bypass, remove, null);
+const placed = result.bypass, gone = result.remove;
+result.bypassAt = {left: placed.left - 1, top: placed.top - bypass.h - 1};
+result.removeAt = {left: gone.right - remove.w + 1, top: gone.top - remove.h - 1};
+result.sites = [0x84, 0x144, 0x88, 0].map(chainButtonSiteMac);
+''')
+        self.assertEqual(result['bypass'], {'left': 83, 'top': 35, 'right': 187, 'bottom': 76})
+        self.assertEqual(result['remove'], {'left': 83, 'top': 36, 'right': 187, 'bottom': 76})
+        self.assertIsNone(result['none'])
+        self.assertEqual(result['bypassAt'], {'left': 82, 'top': 20})        # its right at 98: 2 left of the picture
+        self.assertEqual(result['removeAt'], {'left': 170, 'top': 20})       # 2 right of the picture, tops level
+        self.assertEqual(result['sites'], ['bypass', 'delete', None, None])
+
+    def test_the_selected_large_outline_goes_round_the_picture_and_its_name(self):
+        result = self.run_js(r'''
+const picture = {left: 26, top: 0, right: 94, bottom: 56};
+result.named = chainOutlineRectMac(picture, 64, true);
+result.unnamed = chainOutlineRectMac(picture, 64, false);
+''')
+        self.assertEqual(result['named'], {'left': 27, 'top': 1, 'right': 93, 'bottom': 63})
+        self.assertEqual(result['unnamed'], {'left': 27, 'top': 1, 'right': 93, 'bottom': 55})
+
+
 class TheScript(unittest.TestCase):
     def test_every_hx_edit_name_is_checked_before_it_is_used(self):
         names = set(re.findall(r"at\('(__Z[A-Za-z0-9_$.]+(?:\+0x[0-9a-f]+)?)'\)", CHAIN))
@@ -140,7 +170,23 @@ class TheScript(unittest.TestCase):
                       "{onEnter(args) { if (!resizing) look(args[0]); }});", CHAIN)
         self.assertIn("onLeave() { if (!resizing && (on || sized.size)) look(this.item); }", CHAIN)
         self.assertNotIn('Interceptor.attach', CHAIN)
-        self.assertNotIn('Interceptor.replace', CHAIN)
+        # (4-15c: the one replacement, drawAmpFxBlock, HX Edit's own drawing kept for every other block)
+        self.assertEqual(CHAIN.count('Interceptor.replace('), 1)
+        self.assertIn("Interceptor.replace(at('__ZNK9HXSFVItem14drawAmpFxBlockEP13XGDrawContext')", CHAIN)
+        self.assertIn('drawBlock(item, context)', CHAIN)
+
+    def test_the_outline_and_buttons_follow_the_evidence(self):
+        body = CHAIN[CHAIN.index('function installChainMac('):]
+        for name in ('__ZNK9HXSFVItem14drawAmpFxBlockEP13XGDrawContext', '__ZNK9HXSFVItem11getIconRectEb',
+                     '__ZN16HXSignalFlowView18showButtonsForItemEP9HXSFVItem'):
+            self.assertIn(name, body[:body.index('const update =')])          # checked first
+            self.assertIn(name, (ROOT / 'tests/fixtures/hx-edit-3.82-macos-arm64.symbols').read_text())
+        for field in ('item.add(0xcc)', 'view.add(0x100)', 'view.add(0x108)', 'widget.add(0x98)',
+                      'context.readPointer().add(0xe8)', 'this.context.x8'):
+            self.assertIn(field, body)
+        self.assertIn("macAttach(at('__ZNK9HXSFVItem11getIconRectEb')", body)
+        self.assertIn("macAttach(at('__ZN16HXSignalFlowView18showButtonsForItemEP9HXSFVItem')", body)
+        self.assertIn('0xff, 0xff, 0xff, 0x80', body)                       # white at 50 %, R G B A
 
     def test_the_fields_read_are_the_evidenced_ones(self):
         body = CHAIN[CHAIN.index('function installChainMac('):]

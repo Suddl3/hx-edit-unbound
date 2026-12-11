@@ -34,6 +34,17 @@
 //                                                  (its relative position /100), AutoLayoutChildren(bool) its children
 //   updateTextColorAndImageOpacity                 the label colour from item +0xc8 by XGTextCell::SetTextColor (its
 //                                                  +0x168): alpha 0 draws no name, as Windows' "Block names" off
+// The selected large block's outline and the hover buttons (slice 4-15c; MAC-PLAN "Slice 4-15c, scope"):
+//   HXSFVItem::drawAmpFxBlock(XGDrawContext*) const  a model block's tile and outline (OnDraw's tail call), at the
+//                                                  picture's rect + {1, 1, -1, -1}; item +0xcc selected (setSelected),
+//                                                  +0xcd hovered; the context's vtable +0xe8 RoundRect(rect, colour,
+//                                                  width, radius, corners), +0xf0 FillRoundRect; XGColor R, G, B, A
+//   HXSFVItem::getIconRect(bool) const             the picture's rect less 1 (with true: in the view), returned
+//                                                  through x8
+//   HXSignalFlowView::showButtonsForItem(HXSFVItem*) the bypass button view +0x100 at (left - 1, top - its height - 1)
+//                                                  from the getIconRect returning to +0x84, the delete button +0x108 at
+//                                                  (right - its width + 1, the same top) from the one returning to +0x144
+//   XGImageWidget                                  +0x98 its opacity (SetOpacity), traced
 const CHAIN_NAM_ENGINES = ['HD2_AmpNAMLite', 'HD2_AmpNAMPedal', 'HD2_AmpNAMLite16', 'HD2_AmpNAMLite14'];
 const CHAIN_LABEL_OFF = 0.55;            // a bypassed block's label, with the pictures on (tone_view.js LABEL_OFF)
 const CHAIN_LARGE_BOX = {w: 68, h: 56};  // a large picture's box (tone_view.js LARGE_BOX; make_chain_pictures.py LARGE)
@@ -94,13 +105,39 @@ function chainSlotMac(value) {
   return Number.isInteger(value) && value >= 1 && value <= 128 ? value : null;
 }
 
+// The hover buttons' rect (tone_view.js, its icon-rect hook): HX Edit puts the bypass button's left at the rect's
+// left - 1, the delete button's right at its right + 1 and both bottoms at its top - 1. For a large picture the rect is
+// widened by each button and lowered by its height, so they sit beside the picture's top corners, CHAIN_BUTTON_GAP
+// from it. which: 'bypass' or 'delete' (chainButtonSiteMac), else null (left alone).
+const CHAIN_BUTTON_GAP = 2;
+function chainButtonRectMac(icon, bypass, remove, which) {
+  if (!icon || !bypass || !remove || (which !== 'bypass' && which !== 'delete')) return null;
+  const lower = which === 'bypass' ? bypass.h : remove.h;
+  return {left: icon.left - bypass.w - CHAIN_BUTTON_GAP + 1, top: icon.top + lower + 1,
+    right: icon.right + remove.w + CHAIN_BUTTON_GAP - 1, bottom: icon.bottom};
+}
+
+// Which button a getIconRect is asked for, by where it returns in showButtonsForItem (its +0x84, +0x144), else null.
+function chainButtonSiteMac(offset) {
+  return offset === 0x84 ? 'bypass' : offset === 0x144 ? 'delete' : null;
+}
+
+// The selected large block's outline (tone_view.js selectedFrame): the picture's rect less 1, down to the block's own
+// bottom less 1 with names on (round the name too), else to the picture's.
+function chainOutlineRectMac(picture, height, named) {
+  return {left: picture.left + 1, top: picture.top + 1, right: picture.right - 1,
+    bottom: (named ? height : picture.bottom) - 1};
+}
+
 // slotOf(dsp, name): a NAM block's slot (the launcher: targetBinding.peekSlot on toneView's editor), or null.
 function installChainMac(view, options = {}, slotOf = () => null) {
   const at = name => macSymbols.at(name);
   macSymbols.check(['__ZN9HXSFVItem6updateEb', '__ZN9HXSFVItem30updateTextColorAndImageOpacityEb',
     '__ZTV9HXSFVItem+0x10', '__ZN9XGImageDB11GetInstanceEv', '__ZN9XGImageDB13GetNamedImageEPKc',
     '__ZN7XGImage6RetainEv', '__ZN13XGImageWidget8SetImageEP7XGImageb', '__ZNK8XGWidget7GetRectEv',
-    '__ZN8XGWidget7SetRectERK6XGRectb', '__ZN8XGWidget10AutoLayoutEb', '__ZN8XGWidget18AutoLayoutChildrenEb']);
+    '__ZN8XGWidget7SetRectERK6XGRectb', '__ZN8XGWidget10AutoLayoutEb', '__ZN8XGWidget18AutoLayoutChildrenEb',
+    '__ZNK9HXSFVItem14drawAmpFxBlockEP13XGDrawContext', '__ZNK9HXSFVItem11getIconRectEb',
+    '__ZN16HXSignalFlowView18showButtonsForItemEP9HXSFVItem']);
   const update = new NativeFunction(at('__ZN9HXSFVItem6updateEb'), 'void', ['pointer', 'bool']);
   const applyLook = new NativeFunction(at('__ZN9HXSFVItem30updateTextColorAndImageOpacityEb'), 'void', ['pointer', 'bool']);
   const itemTable = at('__ZTV9HXSFVItem+0x10');
@@ -112,6 +149,9 @@ function installChainMac(view, options = {}, slotOf = () => null) {
   const setRect = new NativeFunction(at('__ZN8XGWidget7SetRectERK6XGRectb'), 'void', ['pointer', 'pointer', 'bool']);
   const autoLayout = new NativeFunction(at('__ZN8XGWidget10AutoLayoutEb'), 'void', ['pointer', 'bool']);
   const layoutChildren = new NativeFunction(at('__ZN8XGWidget18AutoLayoutChildrenEb'), 'void', ['pointer', 'bool']);
+  // (the original, called for every block that is not large: Frida routes a call from inside the replacement to it)
+  const drawBlock = new NativeFunction(at('__ZNK9HXSFVItem14drawAmpFxBlockEP13XGDrawContext'), 'void', ['pointer', 'pointer']);
+  const showButtons = at('__ZN16HXSignalFlowView18showButtonsForItemEP9HXSFVItem');
   const files = new Set((Array.isArray(options.chainArtFiles) ? options.chainArtFiles : [])
     .filter(name => typeof name === 'string' && /^CHAIN[A-Z_]*_[A-Za-z0-9_ +%.()-]{1,90}\.png$/.test(name)));
   let on = options.chainArt === true;
@@ -244,6 +284,82 @@ function installChainMac(view, options = {}, slotOf = () => null) {
   macAttach(at('__ZN9HXSFVItem6updateEb'), {
     onEnter(args) { this.item = args[0]; },
     onLeave() { if (!resizing && (on || sized.size)) look(this.item); },
+  });
+  // The picture's opacity after HX Edit's look, once per block, state and names choice (the s82 question: bypassed
+  // large pictures looked brighter with names off).
+  const opacities = new Set();
+  let opacityReports = 24;
+  macAttach(at('__ZN9HXSFVItem30updateTextColorAndImageOpacityEb'), {
+    onEnter(args) { this.item = args[0]; },
+    onLeave() {
+      if (!on || resizing || opacityReports <= 0) return;
+      try {
+        const block = blockOf(this.item), widget = this.item.add(0xa8).readPointer();
+        if (!block || widget.isNull()) return;
+        const bypassed = block.add(0x24).readU8() !== 0, name = text(block.add(8)), dsp = block.add(0x18).readU32();
+        const opacity = Math.round(widget.add(0x98).readFloat() * 100) / 100;
+        const key = `${dsp}/${name}/${bypassed}/${choices.chainNames}/${opacity}`;
+        if (opacities.has(key)) return;
+        opacities.add(key);
+        opacityReports--;
+        send({type: 'toneTrace', reason: 'chain-art', stage: 'opacity', block: name, dsp, bypassed,
+          names: choices.chainNames, large: sized.has(this.item.toString()), opacity});
+      } catch (_) { /* trace only */ }
+    },
+  });
+  // A large block (slice 4-15c): no tile behind its picture; when selected a thin outline, white at 50 %, round the
+  // picture and its name (the picture alone with names off). Every other block, and any fault, HX Edit's own.
+  const outlineRect = Memory.alloc(16), outlineColour = Memory.alloc(4);
+  outlineColour.writeByteArray([0xff, 0xff, 0xff, 0x80]);          // R, G, B, A
+  const roundRects = new Map();      // the context's RoundRect -> its NativeFunction
+  function large(item) { return on && choices.chainLarge && sized.has(item.toString()); }
+  function outline(item, context) {
+    const picture = rectOf(item.add(0xa8).readPointer()), own = rectOf(item);
+    const r = chainOutlineRectMac(picture, own.bottom - own.top, choices.chainNames);
+    outlineRect.writeS32(r.left); outlineRect.add(4).writeS32(r.top);
+    outlineRect.add(8).writeS32(r.right); outlineRect.add(12).writeS32(r.bottom);
+    const fn = context.readPointer().add(0xe8).readPointer();
+    if (!roundRects.has(fn.toString())) {
+      roundRects.set(fn.toString(), new NativeFunction(fn, 'void', ['pointer', 'pointer', 'pointer', 'float', 'uint', 'uint8']));
+    }
+    roundRects.get(fn.toString())(context, outlineRect, outlineColour, 1.0, 3, 0xf);
+  }
+  Interceptor.replace(at('__ZNK9HXSFVItem14drawAmpFxBlockEP13XGDrawContext'), new NativeCallback(function (item, context) {
+    try {
+      if (large(item)) {
+        if (item.add(0xcc).readU8() !== 0) outline(item, context);
+        return;
+      }
+    } catch (_) { /* HX Edit's own */ }
+    drawBlock(item, context);
+  }, 'void', ['pointer', 'pointer']));
+  // The hover buttons beside a large picture's top corners: the rect getIconRect gives showButtonsForItem (only there)
+  // widened and lowered (chainButtonRectMac); the button sizes from the view.
+  let buttonView = NULL;
+  macAttach(at('__ZN16HXSignalFlowView18showButtonsForItemEP9HXSFVItem'), {
+    onEnter(args) { buttonView = args[0]; },
+    onLeave() { buttonView = NULL; },
+  });
+  macAttach(at('__ZNK9HXSFVItem11getIconRectEb'), {
+    onEnter(args) {
+      this.item = args[0];
+      this.rect = this.context.x8;
+      const site = [0x84, 0x144].find(offset => this.returnAddress.equals(showButtons.add(offset)));
+      this.site = chainButtonSiteMac(site === undefined ? -1 : site);
+    },
+    onLeave() {
+      try {
+        if (!this.site || buttonView.isNull() || !large(this.item)) return;
+        const view = buttonView;
+        const size = widget => { const r = rectOf(widget); return {w: r.right - r.left, h: r.bottom - r.top}; };
+        const icon = {left: this.rect.readS32(), top: this.rect.add(4).readS32(), right: this.rect.add(8).readS32(),
+          bottom: this.rect.add(12).readS32()};
+        const r = chainButtonRectMac(icon, size(view.add(0x100).readPointer()), size(view.add(0x108).readPointer()), this.site);
+        if (!r) return;
+        this.rect.writeS32(r.left); this.rect.add(4).writeS32(r.top);
+        this.rect.add(8).writeS32(r.right); this.rect.add(12).writeS32(r.bottom);
+      } catch (_) { /* HX Edit's own place */ }
+    },
   });
   function setChainArt(choice) {
     // HX Edit's thread: every block seen drawn again (HX Edit's refresh puts its own picture back; with the choice on,
