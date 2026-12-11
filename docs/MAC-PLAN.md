@@ -3964,7 +3964,7 @@ Floor or in 01B changed (Edit: Nothing to Undo before and after).
   `~/Downloads/Helix/NAM Firmware/HX Unbound Floor/Helix_Floor_v3.80.0_UNBOUND_SPMN.hxf.live.json` (2026-11-28,
   175 bytes; keys `mirror`, `fm_ptr`, `meter`, `dm_imgs`, `dm_cfg`, `hxf_md5`). Its `hxf_md5`
   (`build_floor2.py` 104: the MD5 of the built .hxf) equals the MD5 of the `.hxf` beside it. So it is that build's
-  Developer file. *Not checked*: that this build is what the Floor runs (the owner to say). `floor_send.live_json`
+  Developer file. The owner confirmed (2026-12-11) that this build, UNBOUND_SPMN, is the one on the Floor. `floor_send.live_json`
   looks only at the top of `~/Downloads` (`glob('*.live.json')`), so as things are it would not find this one: it
   needs settings `floorLiveJson`, `HX_LIVE_JSON`, or a copy at the top of Downloads (or `floor/auto/live.json` in the
   checkout, for the tools run by hand). Stock 3.80.0 `.hxf` (the tools' unpack needs it):
