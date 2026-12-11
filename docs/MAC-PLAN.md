@@ -4218,6 +4218,22 @@ the Floor (3) both launches. This run wrote the Art packs store to the Floor's e
 
 Still to check: Apply now (asked first); hypothesis 2 (HX Edit's own Quit with unsaved changes) not yet exercised.
 
+**Floor run s64 (2026-12-11 16:00–18:14; Apply now, the owner agreed).** The owner's Floor runs the third-party NAM
+Lite build from 3.80.0 (NAM A2 Lite 32.5% + NAM Pedal 7.5%), not stock 3.80. `ioreg` saw the Floor (3). Apply now is
+offered only when the look changed; the Floor cannot show one block's look (This block says so), so the change was
+This preset's background on 001 Manual Preset (a Floor look choice, kept in settings `presetLooks`, not preset content).
+
+| Check | What was done | Result |
+|---|---|---|
+| Launch | launch traced | Start-up read ok (16:00:53), page shown 16:01:03; Nothing to Undo |
+| A look change | Floor look › This preset › Background: Deep Sea | "Look changed · goes to the Floor when you close", Apply now |
+| Apply now | Apply now › Apply now (HX Edit closes for a few seconds) | **Pass**: `handed-over` `apply` 18:09:56; `editor-quit` `menu` 18:09:58; `handed-over-skip`; the window put the look on and opened the app again by itself (start-up read ok 18:10:29, page 18:10:40, about 44 s in all); `floor-look.json` written 18:10; This preset: Deep Sea, "Floor up to date" |
+| The look at close | Put this preset back on the defaults (By kind of block); Quit HX Edit | **Pass** (the launcher's closing apply, 4-8b2 item 5): `floorLook` `look` `ram` `next-open`, "Saved on the Floor: it shows when Focus View opens." (18:14:29), then the closing read (18:14:32) |
+| Left as found | Edit menu, files | Nothing to Undo; `floor-look.json` back to its checksum from before the run (the Floor holds the original look again); settings unchanged but for an empty `presetLooks` the app now keeps; `floor-send.json` and `floor-seen.json` rewritten by the apply and the reads |
+
+4-8b2's Floor checks are done (s61 Check the Floor again, s63 Send to Floor, s64 Apply now and the look at close).
+Hypothesis 2 (HX Edit's own Quit with unsaved changes) is still not exercised: every hand-over so far had nothing to save.
+
 **Phase 5 docs, scope (2026-12-11, the owner chose it; upstream documents, Mac branch only, not in the Windows
 manifest).** *Code read*: `setup.sh` (Apple Silicon, Command Line Tools, HX Edit 3.82 by `EDITOR_HASH`, Python 3.10+,
 Git, uv; builds `src/build/HX Edit NAM.app`; the key mode 600), `start.sh` (refuses while HX Edit is open),
