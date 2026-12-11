@@ -61,9 +61,10 @@ and what waits for the owner. Re-read both after every context compaction.
   Floor check: waiting (see Next).
 
 ## Next
-- 4-8b2 Floor look's writes: code done (see "Slice 4-8b2, done" in `MAC-PLAN.md`); the Floor check waits for the owner,
-  each step asked first: Check the Floor again (a read; HX Edit closes and opens again), Send to Floor (about 40 min;
-  restart the Floor after), Apply now. The `.live.json` (`~/Downloads/Helix/NAM Firmware/HX Unbound Floor/`,
+- 4-8b2 Floor look's writes: code done (2ddb30e). Check the Floor again passed in s61 (`MAC-PLAN.md`; HX Edit closed by
+  its own Quit item, the send window read the Floor, the app opened again). Still to check, each asked first: Send to
+  Floor (about 40 min; restart the Floor after), then Apply now. Open: s61's first launch showed no Workbench page
+  (not seen again). The `.live.json` (`~/Downloads/Helix/NAM Firmware/HX Unbound Floor/`,
   UNBOUND_SPMN) is named by the window's "Choose ..." or settings `floorLiveJson`. Hypotheses to record: the Tk window
   opens while HX Edit runs; HX Edit's own Quit asks about unsaved changes; a send takes about as long as on Windows.
 - Phase 5 packaging: a fresh-clone `./setup.sh` passed (32.6 s, no caches); finding: uv left `~/.local/bin/python3.13`; fixed with `--no-bin` (the old link is the owner's to remove).

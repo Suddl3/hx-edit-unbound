@@ -4173,6 +4173,19 @@ Tests: `tests/test_mac_floor_look.py` (59; a probe app compiled against the pane
 window opened and closed, `floor_send_window.pyw` loads, its `keep_awake` is a no-op, `relaunch_command()` names the
 built app. Shared files: none. Floor check: asked first, each step.
 
+**Floor run s61 (2026-12-11 14:19–14:25; 4-8b2's first check, Check the Floor again, the owner agreed).** The owner's
+Floor runs the third-party NAM Lite build from 3.80.0 (NAM A2 Lite 32.5% + NAM Pedal 7.5%), not stock 3.80. `ioreg`
+saw the Floor (3); launched traced from 2ddb30e's build. Nothing was written to the Floor (a reading only).
+
+| Check | What was done | Result |
+|---|---|---|
+| First launch | launch | Start-up read ok (14:20:55, inside the copy's preparation, which took about a minute: the first launch after the rebuild), 12 profiles. **Observation**: the Workbench page did not appear (cover off by `launcher-timeout`, no WebKit process for this HX Edit, no `focusView` `shown`); the focus view's stalled main-thread work ran only when HX Edit quit. Unbound › Workbench did nothing. Quit (Nothing to Undo); closing read ok, no look waiting, so no apply |
+| Second launch | launch again | **Pass**: page shown at 14:23:32 (`pane-shown`); start-up read ok. The first launch's stall was not seen again; cause not found (not in 4-8b2's code paths: the cover and menu use the same bridge and worked) |
+| Check the Floor again | Floor look › Art packs › Check the Floor again | **Pass**: `floorLook` `handed-over` `check` (14:23:58); 1 s later `workbench` `editor-quit` `how` `menu` (HX Edit's own "Quit HX Edit" item: hypothesis 2's path; no unsaved changes, so its question was not shown); the launcher traced `handed-over-skip` (no closing read or apply); `floor_send_window.pyw` ran in the app's Python (its own Dock icon; the window itself not in my screenshots, Python not being a granted app) with `/usr/bin/caffeinate -i -w <its pid>`, and `floor_look.py status` as its child: hypothesis 1 holds for the process; that the Tk window showed on screen is the owner's to confirm |
+| The reading | `floor-seen.json` | **Pass**: ok, via emmc, store false, manifest none, verified, artPacks true (the Floor still holds no picture store); no `floor-sent.json` (no manifest to rebuild one from); `floor-send.json` (1.3 KB) written by `start_window`, as on Windows |
+| Relaunch | the window's `/usr/bin/open -n <app> --args --lt-nam` | **Pass**: HX Edit running again 7 s after the hand-over; the window and caffeinate ended; firmware asked of the Floor, read ok, Workbench shown; Art packs "read from the Floor today at 14:24" |
+| Left as found | Close, Edit menu, Quit HX Edit | Nothing to Undo; closing read ok (14:25:00); settings.json unchanged (`workbench` true); nothing written to the Floor |
+
 **Phase 5 docs, scope (2026-12-11, the owner chose it; upstream documents, Mac branch only, not in the Windows
 manifest).** *Code read*: `setup.sh` (Apple Silicon, Command Line Tools, HX Edit 3.82 by `EDITOR_HASH`, Python 3.10+,
 Git, uv; builds `src/build/HX Edit NAM.app`; the key mode 600), `start.sh` (refuses while HX Edit is open),
