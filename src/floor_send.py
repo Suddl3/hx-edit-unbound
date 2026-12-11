@@ -117,8 +117,18 @@ def live_json(settings=None):
     return found[0] if found else None
 
 
+MAC_HX_EDIT = Path('/Applications/Line6/HX Edit.app')     # (where the Mac installer puts HX Edit)
+
+
 def hx_edit_res():
-    """HX Edit's own res folder (its model list and pictures), as nam_catalog.prepare_copy finds HX Edit."""
+    """HX Edit's own res folder (its model list and pictures), as nam_catalog.prepare_copy finds HX Edit. On a Mac
+    HX Edit.app has no res folder: Helix.sym and the rest sit in its Contents/Resources, which stands in for it (the
+    Mac app's own copy beside this file first, then HX_EDIT_SOURCE as setup.sh uses it, then the usual place)."""
+    if sys.platform == 'darwin':
+        for app in (HERE / 'HX Edit.app', os.environ.get('HX_EDIT_SOURCE'), MAC_HX_EDIT):
+            if app and (Path(app) / 'Contents' / 'Resources' / 'Helix.sym').is_file():
+                return Path(app) / 'Contents' / 'Resources'
+        return None
     for base in (ROOT / 'build' / 'HX Edit', os.environ.get('HX_EDIT_SOURCE_DIRECTORY'),
                  Path(os.environ.get('ProgramFiles(x86)', r'C:\Program Files (x86)')) / 'Line6' / 'HX Edit'):
         if base and (Path(base) / 'res' / 'Helix.sym').is_file():
