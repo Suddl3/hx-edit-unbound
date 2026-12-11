@@ -61,7 +61,11 @@ DATA_FILES = ('real_names.csv', 'native_mac.js', 'target_binding.js', 'target_bi
               'setlists.js', 'setlists_macos.js')
 # From the repository's root, into Resources beside nam_tools.py (slice 4-3: the training tools' pins for the Mac)
 ROOT_FILES = ('requirements-train-macos.txt',)
-DATA_FOLDERS = ('nam_capture_icons', 'nam_category_icons', 'focus_backgrounds')
+# (slice 4-8a: libusb_macos, the Floor tools' libusb_package of the Mac's own, floor_tools_macos.SHIM)
+DATA_FOLDERS = ('nam_capture_icons', 'nam_category_icons', 'focus_backgrounds', 'libusb_macos')
+# The Floor tools (slice 4-8a): the hx-unbound-floor checkout beside the repository, as setup.sh and setup.ps1 put it,
+# recorded in the app for floor_tools_macos (floor_send.tools_root's own default is beside src, not the app)
+FLOOR_TOOLS = ROOT.parents[1] / 'hx-unbound-floor'
 
 
 def local_imports(entries, root=ROOT):
@@ -96,7 +100,9 @@ def add_runtime(resources):
     shutil.copytree(source / 'lib', destination / 'lib', symlinks=True)
     python = destination / 'bin' / 'python3.13'
     run(python, '-m', 'pip', 'install', '--disable-pip-version-check', '--only-binary=:all:', '--retries', '0',
-        '--no-compile', '--no-deps', '--break-system-packages', 'frida==17.5.2', 'msgpack==1.2.4', 'pyusb==1.3.1')
+        '--no-compile', '--no-deps', '--break-system-packages', 'frida==17.5.2', 'msgpack==1.2.4', 'pyusb==1.3.1',
+        # (slice 4-8a: the Floor tools' floor_mirror imports numpy, and floor_look.py status reaches it)
+        'numpy==2.5.5')
     return python
 
 
@@ -178,7 +184,8 @@ def package(source, checkout, release_version):
             (resources / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / name, resources / name)
         for name in DATA_FOLDERS:
-            shutil.copytree(ROOT / name, resources / name)
+            shutil.copytree(ROOT / name, resources / name, ignore=shutil.ignore_patterns('__pycache__'))
+        (resources / 'floor-tools.txt').write_text(f'{FLOOR_TOOLS}\n', encoding='utf-8')
         browser = resources / 'pane-host-macos.dylib'
         run('/usr/bin/clang', '-arch', 'arm64', '-mmacosx-version-min=11.0', '-fobjc-arc',
             '-framework', 'Cocoa', '-framework', 'WebKit', '-framework', 'QuartzCore', '-dynamiclib',

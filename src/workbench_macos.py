@@ -183,10 +183,10 @@ CHECKS = {'set': 'checked_set', 'snapshot': 'checked_snapshot', 'preset': 'check
 # but TONE3000 (slice 3-6), the Floor look's files, the Floor slots' Clear and pins, the library. (Setlists: slice
 # 3-7b, checked as on Windows. A preset load by Program Change: slice 4-2)
 NOT_ON_MAC = {'save', 'choose', 'export', 'tool', 'look', 'lookSave', 'clear', 'menuBar'}
-# The page's own bookkeeping of what the Mac does not have: left quietly. ("floor": the page asks for Art packs' state
-# by itself when it loads; Floor run 3-5 showed it as a notice nobody asked for. "toolFront": the banner's "Back to
-# TONE3000" for a popped-out window; the Mac's TONE3000 pane does not pop out)
-QUIET = {'unsavedNote', 'toolFront', 'chosen', 'floor'}
+# The page's own bookkeeping of what the Mac does not have: left quietly. ("toolFront": the banner's "Back to
+# TONE3000" for a popped-out window; the Mac's TONE3000 pane does not pop out. "floor" left it in slice 4-8a: Art packs'
+# state is read on the Mac, see _floor)
+QUIET = {'unsavedNote', 'toolFront', 'chosen'}
 # The tools that open over the Workbench's lower panel on the Mac (slice 3-6): TONE3000 only.
 TOOLS = {'tone'}
 # The tray's TONE3000 block choice (the Windows launcher's check)
@@ -248,6 +248,9 @@ class MacLayouts:
         # The page's one line when the Floor did not say which firmware it runs this launch (slice 4-1,
         # workbench.firmware_notice), or None
         self.firmware_note = None
+        # Floor look's Art packs (slice 4-8a): floor_send.FloorActions for the library, made when the page first asks
+        self.floor_actions = lambda library: __import__('floor_send').FloorActions(library)
+        self._floor = None
 
     def attach_preview(self, preview):
         """The launcher's TonePreview: what its session shows while it sits in the Workbench goes to the page (the
@@ -429,6 +432,29 @@ class MacLayouts:
             later.start()
         elif event.get('event') == 'off':
             self._cover = 'off'
+
+    # -- Floor look's Art packs (slice 4-8a) -----------------------------------------------------------------------
+    def _floor_ask(self, value, shown):
+        """Art packs or its chip asking (focus_view.checked_floor_ask), in the Workbench when it is shown: "refresh"
+        (the page asks when it loads) shows its state, read from files only (floor_send.packs_state: the library, the
+        last reading of the Floor, the art folders); the rest writes the Floor, closes HX Edit or downloads (Send to
+        Floor, Apply now, Check the Floor again, the art packs, Show gear as), not on the Mac yet: slice 4-8b."""
+        asked = focus_view.checked_floor_ask(value)
+        if asked is None or not shown or self.library is None:
+            return
+        if asked[0] != 'refresh':
+            self._not_here(self.workbench, shown, 'floor-' + asked[0])
+            return
+        library = self.library
+
+        def run():
+            try:
+                if self._floor is None or self._floor[0] is not library:
+                    self._floor = (library, self.floor_actions(library))
+                self.workbench.show_floor(dict(self._floor[1].state(), said={'text': '', 'busy': False}))
+            except Exception as error:           # (Art packs only: never the launcher)
+                self.trace({'type': 'floorLook', 'event': 'packs-state-failed', 'error': str(error)[:200]})
+        self.run_apart(run)
 
     # -- what the pages ask --------------------------------------------------------------------------------------
     def _not_here(self, view, shown, name):
@@ -621,6 +647,8 @@ class MacLayouts:
             self._library_request(value, shown)
         elif name in ('prefs', 'pin'):
             self._kept(name, value, shown)
+        elif name == 'floor':
+            self._floor_ask(value, shown)
         elif name in QUIET:
             pass
         elif self._tool_request(name, value, shown):

@@ -4009,6 +4009,28 @@ Floor or in 01B changed (Edit: Nothing to Undo before and after).
 - Floor check (asked first): launch, the start-up read traced; Art packs' rows in the Workbench; quit and the closing
   read traced. Nothing written to the Floor.
 
+**Slice 4-8a, first experiment (2026-12-11 13:42, the owner agreed: one status read, HX Edit closed).** `ioreg` saw
+the Floor (3). The owner's Floor runs the third-party NAM Lite build from 3.80.0 (NAM A2 Lite 32.5% + NAM Pedal 7.5%),
+not stock 3.80. `floor_look.py status --record <scratch>/floor-sent.json --full --json` from hx-unbound-floor 9a20bfc in a
+scratch Python 3.13 with numpy 2.5.5, msgpack and pyusb 1.3.1, and a `libusb_package` stand-in naming HX Edit's
+`Contents/MacOS/libusb-1.0.0.dylib` on `PYTHONPATH`: exit 0 in about 6 s, one line: `"no picture store"`, via `emmc`,
+`manifest_state` none, `verified` true; firmware `answers` true, `identify` false, `feat` pair / mirror / meter /
+focus / art / clk, `artPacks` true. **Hypothesis confirmed**: the tools read the Floor on macOS with HX Edit's libusb;
+nothing on the Floor yet (no Send to Floor was ever made from this Mac or, by the store, from Windows). Nothing written.
+
+**Slice 4-8a, done (code).** Shared, asked first: `floor_send.hx_edit_res()` finds a Mac HX Edit's
+`Contents/Resources` (the app's copy, `HX_EDIT_SOURCE`, `/Applications/Line6`); the two tests that run the Floor tools
+give them `HX_EDIT_RES` from it (art_map's default is the Windows path; a checkout beside the repository now runs them
+on the Mac). Mac-only: `floor_tools_macos.py` (`prepare`: the build's `floor-tools.txt` as `HX_UNBOUND_FLOOR` unless one
+is chosen, `HX_UNBOUND_LIBUSB`, the stand-in `libusb_macos/libusb_package.py` first on `PYTHONPATH` and `sys.path`;
+`read` / `start_read` / `read_after_close`, traced `floorLook` `read` as the `.pyw`); the launcher prepares before the
+firmware question, reads beside the copy and joins before the profile scan, reads again 1.5 s after HX Edit closes
+(20 s cap); `workbench_macos` answers Art packs' `refresh` with `FloorActions.state()` (files only) and says "not on the
+Mac yet" for send / apply / check / art downloads / Show gear as / restarted (4-8b); the build adds numpy 2.5.5, the
+stand-in and `floor-tools.txt`; `setup.sh` gets the Floor tools beside the repository as `setup.ps1` does. Tests:
+`tests/test_mac_floor_look.py` (18). Built app: `can_read` true, `hx_edit_res` the copy's Resources, the stand-in
+names the copy's libusb. Full suite 1906 passed. Floor check: asked first.
+
 **Phase 5 docs, scope (2026-12-11, the owner chose it; upstream documents, Mac branch only, not in the Windows
 manifest).** *Code read*: `setup.sh` (Apple Silicon, Command Line Tools, HX Edit 3.82 by `EDITOR_HASH`, Python 3.10+,
 Git, uv; builds `src/build/HX Edit NAM.app`; the key mode 600), `start.sh` (refuses while HX Edit is open),

@@ -486,16 +486,25 @@ def main():
         workspace = Path(work)
         # Which NAM blocks the Floor has (editor command 0x4f, slice 4-1), asked as the .pyw asks it: before HX Edit
         # takes the USB link and before its copy is made (4-1b), through the libusb HX Edit ships. Never stops a launch.
-        floor = None
+        floor = reading = None
         if not args.hx_nam:
             from floor_firmware_macos import catalog_profile, detect, trace_line
+            from floor_tools_macos import prepare as prepare_floor_tools, read_after_close, start_read
+            from nam_catalog import load_settings
+            # (slice 4-8a: the Floor tools, and the libusb HX Edit ships for them as for the question below)
+            prepare_floor_tools(editor_libusb(args.hx_edit_source), load_settings())
             started = monotonic()
             floor = detect(CONVERTER.parent, editor_libusb(args.hx_edit_source))
             launch_core.trace(trace_line(floor, monotonic() - started))
             print(f'Floor firmware: {floor.describe()} ({floor.source})', file=sys.stderr, flush=True)
+            # What the Floor holds, for Floor look's Art packs (slice 4-8a, the .pyw's floor_start_work): read while the
+            # copy is made, after the question above and before the profile scan (each uses the USB link in turn)
+            reading = start_read(launch_core.trace)
         # (the copy's NAM blocks follow the Floor's known profile, as on Windows' Floor launch; slice 4-1b)
         editor = working_editor(args.hx_edit_source, workspace, args.hx_nam,
                                 floor=catalog_profile(floor) if floor is not None else None)
+        if reading is not None:
+            reading.join()                       # (the reading is capped: floor_tools_macos.START_CAP)
         try:
             profiles = scan_profiles(CONVERTER.parent, editor.with_name('libusb-1.0.0.dylib'), args.hx_nam)
             scan_failed = False
@@ -510,6 +519,8 @@ def main():
         line.update(platform='macos', firmwareAnswer=firmware, profiles=len(profiles), scanFailed=scan_failed)
         launch_core.trace(line)
         run_editor(editor, workspace, profiles, scan_failed, firmware=floor)
+        if floor is not None:
+            read_after_close(launch_core.trace)  # (once HX Edit has let the link go: what the next start shows first)
 
 
 if __name__ == '__main__':

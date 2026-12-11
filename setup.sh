@@ -2,6 +2,7 @@
 # Sets up HX Edit Unbound on this Mac, once (the Mac's setup.ps1). Safe to run again: it skips what is already done.
 #
 # Checks macOS on Apple Silicon, the Xcode Command Line Tools, the official HX Edit 3.82, Python 3.10+, Git and uv;
+# gets the Floor tools (hx-unbound-floor) beside this folder, as setup.ps1 does;
 # builds "HX Edit NAM.app" in src/build from your own HX Edit (src/build-macos.py: it fetches the converter at the
 # commit this editor is made for); asks once for your TONE3000 Publishable Key. HX Edit itself is never changed: the
 # app carries its own copy, made from your install.
@@ -67,7 +68,34 @@ done_ 'Git found'
 command -v uv >/dev/null 2>&1 || stop 'uv was not found. Install it (brew install uv, or docs.astral.sh/uv), then run setup again.'
 done_ 'uv found'
 
-# 5. The app, built from your own HX Edit
+# 5. The Floor tools: Suddl3/hx-unbound-floor next to this folder (Floor look's readings; the build records where, as
+# setup.ps1 puts it for floor_send.py). Their contract is src/floor_send.py TOOLS_CONTRACT: an older checkout is updated.
+FLOOR_TOOLS="$(dirname "$HERE")/hx-unbound-floor"
+FLOOR_TOOLS_CONTRACT=2
+tools_contract() { sed -n 's/^CONTRACT = \([0-9][0-9]*\).*/\1/p' "$FLOOR_TOOLS/helix-floor/floor/store_input.py" 2>/dev/null | head -1; }
+if [ -f "$FLOOR_TOOLS/helix-floor/floor/auto/floor_look.py" ] && [ "$(tools_contract)" -ge "$FLOOR_TOOLS_CONTRACT" ] 2>/dev/null; then
+  skip "The Floor tools are already there ($FLOOR_TOOLS)"
+elif [ "$CHECK" = 1 ]; then
+  skip "The Floor tools are not fetched (--check): they go in $FLOOR_TOOLS"
+elif [ -d "$FLOOR_TOOLS/.git" ]; then
+  say "  ..  Updating the Floor tools in $FLOOR_TOOLS"
+  if git -C "$FLOOR_TOOLS" pull --quiet --ff-only && [ "$(tools_contract)" -ge "$FLOOR_TOOLS_CONTRACT" ] 2>/dev/null; then
+    done_ "The Floor tools are up to date ($FLOOR_TOOLS)"
+  else
+    say "  !!  Could not update $FLOOR_TOOLS; Floor look needs the Floor tools from hx-unbound-floor main (contract $FLOOR_TOOLS_CONTRACT or later)."
+  fi
+elif [ -e "$FLOOR_TOOLS" ]; then
+  say "  !!  There is a folder $FLOOR_TOOLS that is not a Git checkout; Floor look will not find its tools there."
+else
+  say "  ..  Getting the Floor tools (hx-unbound-floor) into $FLOOR_TOOLS"
+  if git clone --quiet --depth 1 https://github.com/Suddl3/hx-unbound-floor.git "$FLOOR_TOOLS"; then
+    done_ "The Floor tools are in $FLOOR_TOOLS"
+  else
+    say '  !!  Getting hx-unbound-floor failed: Floor look cannot read the Floor until setup runs again.'
+  fi
+fi
+
+# 6. The app, built from your own HX Edit
 APP="$HERE/src/build/HX Edit NAM.app"
 if [ "$CHECK" = 1 ]; then
   skip 'The app is not built (--check)'
@@ -77,7 +105,7 @@ else
   done_ "The app is in $APP"
 fi
 
-# 6. The TONE3000 Publishable Key, saved once, readable by you only (never shown)
+# 7. The TONE3000 Publishable Key, saved once, readable by you only (never shown)
 valid_key() { case "$1" in t3k_pub_*) [ "${#1}" -gt 8 ] && ! printf '%s' "$1" | grep -q '[[:space:]]' ;; *) return 1 ;; esac; }
 save_key() { mkdir -p "$SETTINGS" && (umask 077; printf '%s' "$1" > "$KEY_FILE") && chmod 600 "$KEY_FILE"; }
 if [ "$KEY" = 'skip' ]; then
