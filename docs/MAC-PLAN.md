@@ -4388,6 +4388,25 @@ pane host with `-Werror`: a decoy "Save Preset" outside File left alone, an "Exp
 `test_mac_library_files` follow `NOT_ON_MAC`. Shared files: none. Full suite: 1988 passed. Floor checks: waiting (each
 asked first).
 
+**Floor run s69 (2026-12-11 21:10–21:13; slice 4-10's check 1, Export preset and Export setlist, the owner agreed;
+nothing on the Floor).** The owner's Floor runs the third-party NAM Lite build from 3.80.0 (NAM A2 Lite 32.5% + NAM
+Pedal 7.5%), not stock 3.80. `ioreg` saw the Floor (3); launched traced from 1719a98's build. Start-up read ok, the
+Workbench page shown on 001 Manual Preset (Worship - Guitar); Edit: Nothing to Undo.
+
+| Check | What was done | Result |
+|---|---|---|
+| Export preset | Presets drawer › the whole-setlist view › Export preset… | **Pass**: `workbench` `editor-menu` `preset` `menu` (21:10:57); HX Edit's own save sheet on its window, "Save As: Manual Preset.hlx" (hypotheses 1, 3); saved to the session scratchpad's `export-s69`: `Manual Preset.hlx`, 16,694 bytes, HX Edit's preset JSON (`meta.name` "Manual Preset") |
+| Export setlist | the same view › Export setlist… | **Pass**: `editor-menu` `setlist` `menu` (21:12:25); the sheet "Save As: Worship - Guitar.hls", the last folder kept; `Worship - Guitar.hls`, 7,182 bytes, JSON (`meta.name` "Worship - Guitar") |
+| The panes after | Back to the chain; the Presets drawer closed again | **Pass**: the page answered at once after each sheet closed (hypothesis 3) |
+| Left as found | Edit menu, Quit HX Edit | Nothing to Undo; closing read ok 21:13:05; settings unchanged (`workbench` true); nothing written to the Floor |
+
+Observations: the sheet's Cmd+Shift+G and type-select are refused to the computer-use tools while a save sheet is
+open, so the folder was reached by clicking through its columns (a tool limit, not the app's). Both files'
+`meta.application` say "HX Edit Unbound": HX Edit writes the app's name, which the Mac copy carries. Not checked:
+what stock HX Edit writes there, and whether HX Edit reads the field on import.
+
+Still to check (each asked first): Save on a preset the owner names; Save refused while a preview plays.
+
 **Phase 5 docs, scope (2026-12-11, the owner chose it; upstream documents, Mac branch only, not in the Windows
 manifest).** *Code read*: `setup.sh` (Apple Silicon, Command Line Tools, HX Edit 3.82 by `EDITOR_HASH`, Python 3.10+,
 Git, uv; builds `src/build/HX Edit NAM.app`; the key mode 600), `start.sh` (refuses while HX Edit is open),
