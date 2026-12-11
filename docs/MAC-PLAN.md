@@ -4203,6 +4203,21 @@ file, then to a byte-identical copy in the app's data folder (`firmware/`).
 Still to check: the send itself (hypothesis 3: about as long as on Windows), then Apply now; hypothesis 2 (HX Edit's
 own Quit with unsaved changes) not yet exercised.
 
+**Floor run s63 (2026-12-11 15:05–15:55; Send to Floor again with 3c9a531's build, the owner agreed).** The owner's
+Floor runs the third-party NAM Lite build from 3.80.0 (NAM A2 Lite 32.5% + NAM Pedal 7.5%), not stock 3.80. `ioreg` saw
+the Floor (3) both launches. This run wrote the Art packs store to the Floor's eMMC.
+
+| Check | What was done | Result |
+|---|---|---|
+| Hand-over | Art packs › Send to your Floor › Close HX Edit and send | **Pass**: `handed-over` `send` 15:06:14; `editor-quit` `menu` 15:06:16; `handed-over-skip` 15:06:17; window with caffeinate `-w` its pid |
+| The link still held | the window's first try | **Pass (the s62 fix)**: the first `floor_look.py send` (15:06:15) ended within a second, HX Edit still closing; the window waited and the second (15:06:19) ran to the end. First piece written 15:06:56 (the fast transfer took: the right firmware and `.live.json`) |
+| The send | `floor_look.py send` in the app's Python | **Pass** (hypothesis 3): 2638 s, the window's "Sent and checked in 44 min: 520 pictures and 25 scenes" (Windows' estimate about 40 min); `floor-sent.json` (16 KB) at 15:50:19, no partial file left; the window then offered "Open HX Edit Unbound" / "Close" (as on Windows after a send: restart the Floor first); the owner closed it |
+| After the Floor's restart | the owner turned it off and on; launch | **Pass**: start-up read 15:53:48: via emmc, store, 520 pictures, 25 backgrounds, matches the record, not partial, manifest ok, verified. Art packs: "HX Edit and your Floor show the same pictures"; 3D renders on the Floor (showing now); 108 capture pictures, all 12 captures linked; 25 scenes |
+| Restart note | Done | The note stayed after a restart made with the app closed (Windows clears it only when the Floor leaves USB while the app runs: the same); Done cleared it |
+| Left as found | Edit menu, Quit HX Edit | Nothing to Undo; closing read ok 15:54:41; settings `workbench` true, `floorLiveJson` the copy; nothing else changed |
+
+Still to check: Apply now (asked first); hypothesis 2 (HX Edit's own Quit with unsaved changes) not yet exercised.
+
 **Phase 5 docs, scope (2026-12-11, the owner chose it; upstream documents, Mac branch only, not in the Windows
 manifest).** *Code read*: `setup.sh` (Apple Silicon, Command Line Tools, HX Edit 3.82 by `EDITOR_HASH`, Python 3.10+,
 Git, uv; builds `src/build/HX Edit NAM.app`; the key mode 600), `start.sh` (refuses while HX Edit is open),
