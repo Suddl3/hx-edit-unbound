@@ -60,11 +60,16 @@ DATA_FILES = ('real_names.csv', 'native_mac.js', 'target_binding.js', 'target_bi
               # the DSP meter (slice 3-7a): Windows' views, then the Mac's reading
               'dsp_meter.js', 'dsp_meter_macos.js',
               # the Workbench's setlists (slice 3-7b): Windows' pure reading, then the Mac's
-              'setlists.js', 'setlists_macos.js')
+              'setlists.js', 'setlists_macos.js',
+              # the signal-chain pictures (slice 4-15a): the Mac's script
+              'chain_macos.js')
 # From the repository's root, into Resources beside nam_tools.py (slice 4-3: the training tools' pins for the Mac)
 ROOT_FILES = ('requirements-train-macos.txt',)
 # (slice 4-8a: libusb_macos, the Floor tools' libusb_package of the Mac's own, floor_tools_macos.SHIM)
-DATA_FOLDERS = ('nam_capture_icons', 'nam_category_icons', 'focus_backgrounds', 'libusb_macos')
+# (slice 4-15a: the model renders at the chain's size and bypassed, which prepare_editor_macos copies into a copy made
+# at launch, nam_catalog.patch_chain_art; the capture ones are in nam_capture_icons)
+DATA_FOLDERS = ('nam_capture_icons', 'nam_category_icons', 'focus_backgrounds', 'libusb_macos',
+                'helix_model_icons/chain', 'helix_model_icons/chain_off')
 # The Floor tools (slice 4-8a): the hx-unbound-floor checkout beside the repository, as setup.sh and setup.ps1 put it,
 # recorded in the app for floor_tools_macos (floor_send.tools_root's own default is beside src, not the app)
 FLOOR_TOOLS = ROOT.parents[1] / 'hx-unbound-floor'

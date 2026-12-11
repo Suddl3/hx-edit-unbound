@@ -123,7 +123,8 @@ function installPaneHostMac() {
   // item ticked on its own, by the launcher's 'ticked')
   menuCommand({items: [['workbench', 'Workbench'], ['focus', 'Focus Mode'], ['classic', 'Classic'],
     ['level', 'Level presets…'], ['-', ''], ['look', 'Floor look…'], ['library', 'NAM library…'], ['checkSlots', 'Check Floor slots'], ['-', ''],
-    ['irDots', 'Mark NAM slots', 'tick'], ['realNames', 'Real gear names (next start)', 'tick']],
+    ['irDots', 'Mark NAM slots', 'tick'], ['chainArt', '3D pictures in the signal chain', 'tick'],
+    ['realNames', 'Real gear names (next start)', 'tick']],
     checked: 'classic', hidden: ['level']});
   listenPanes();
   listenMenu();

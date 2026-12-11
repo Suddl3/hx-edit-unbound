@@ -77,7 +77,7 @@ class TheComposition(unittest.TestCase):
         self.assertEqual(launcher.VIEW_SCRIPTS, ('native_mac.js', 'target_binding.js', 'target_binding_macos.js',
                                                  'nam_view.js', 'nam_import.js', 'tone_macos.js', 'focus_view.js',
                                                  'pane_macos.js', 'dsp_meter.js', 'dsp_meter_macos.js',
-                                                 'setlists.js', 'setlists_macos.js'))
+                                                 'setlists.js', 'setlists_macos.js', 'chain_macos.js'))
         self.assertFalse((SRC / 'nam_macos.js').exists())
         self.assertNotIn('installNamMac', script)
         # (the .pyw's order: adapter, view, gate, the gate's api, TONE3000, then the view and the tone side)

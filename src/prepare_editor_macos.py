@@ -121,7 +121,7 @@ def patch_floor_catalog(resources, floor):
 
 def prepare_editor(source, destination, work, *, model_names=None, hx_nam=None, floor=None):
     """floor: the Floor's profile the copy's NAM blocks follow (floor_firmware_macos.catalog_profile), or None."""
-    from nam_catalog import patch_hx_catalog, patch_library, rename_stock_models
+    from nam_catalog import patch_chain_art, patch_hx_catalog, patch_library, rename_stock_models
 
     with editor_source(source, work) as original:
         exe = original / EDITOR_BINARY
@@ -148,5 +148,8 @@ def prepare_editor(source, destination, work, *, model_names=None, hx_nam=None, 
         rename_stock_models(resources, model_names)
     patch_library(resources, False)
     patch_library_footer(resources)
+    # The signal-chain pictures (slice 4-15a): HX Edit registers every PNG of its Resources at start, so these are found
+    # by name (chain_macos.js shows them while "3D pictures in the signal chain" is on), as on Windows.
+    patch_chain_art(resources)
     run('/usr/bin/codesign', '--force', '--sign', '-', destination)
     return destination / EDITOR_BINARY

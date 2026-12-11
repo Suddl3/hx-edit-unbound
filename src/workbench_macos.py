@@ -373,7 +373,8 @@ class MacLayouts:
         self.post('unboundMenu', {'checked': 'focus' if self.focus_on else 'workbench' if self.workbench_on else 'classic',
                                   'hidden': [] if getattr(self.preview, 'level', False) else ['level'],
                                   'ticked': {'irDots': settings.get('irNamDots') is not False,
-                                             'realNames': settings.get('realNames') is True}})
+                                             'realNames': settings.get('realNames') is True,
+                                             'chainArt': settings.get('chainModelArt') is True}})
 
     def _workbench_show(self):
         shown = self.workbench_on and not self.focus_on
@@ -463,6 +464,14 @@ class MacLayouts:
             self.save_setting('irNamDots', on)
             self.trace({'type': 'workbench', 'event': 'ir-dots', 'on': on})
             self.post('irDots', {'on': on})
+            self._checked()
+        elif name == 'chainArt':
+            # 3D pictures in the signal chain (slice 4-15a; the .pyw's unbound_choice 'chainArt'): off unless turned on,
+            # kept for the next launch (settings "chainModelArt"), and HX Edit's chain drawn again now (chain_macos.js).
+            on = self.load_settings().get('chainModelArt') is not True
+            self.save_setting('chainModelArt', on)
+            self.trace({'type': 'workbench', 'event': 'chain-art', 'on': on})
+            self.post('chainArt', {'on': on})
             self._checked()
 
     # -- the start-up (slice 3-7c) --------------------------------------------------------------------------------

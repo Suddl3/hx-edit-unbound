@@ -29,7 +29,8 @@ HOST = (SRC / 'pane_host_macos.m').read_text(encoding='utf-8')
 NODE = shutil.which('node')
 ITEMS = [['workbench', 'Workbench'], ['focus', 'Focus Mode'], ['classic', 'Classic'], ['level', 'Level presets…'],
          ['-', ''], ['look', 'Floor look…'], ['library', 'NAM library…'], ['checkSlots', 'Check Floor slots'], ['-', ''],
-         ['irDots', 'Mark NAM slots', 'tick'], ['realNames', 'Real gear names (next start)', 'tick']]
+         ['irDots', 'Mark NAM slots', 'tick'], ['chainArt', '3D pictures in the signal chain', 'tick'],
+         ['realNames', 'Real gear names (next start)', 'tick']]
 
 
 def function(text, name):
@@ -54,10 +55,10 @@ class Base(unittest.TestCase):
 class TheLauncher(Base):
     def test_the_menus_ticks_follow_the_settings(self):
         self.layouts.menu('classic')
-        self.assertEqual(self.sent('unboundMenu')[-1]['ticked'], {'irDots': True, 'realNames': False})
+        self.assertEqual(self.sent('unboundMenu')[-1]['ticked'], {'irDots': True, 'realNames': False, 'chainArt': False})
         self.settings.update(irNamDots=False, realNames=True)
         self.layouts.menu('workbench')
-        self.assertEqual(self.sent('unboundMenu')[-1]['ticked'], {'irDots': False, 'realNames': True})
+        self.assertEqual(self.sent('unboundMenu')[-1]['ticked'], {'irDots': False, 'realNames': True, 'chainArt': False})
         self.assertEqual(self.sent('unboundMenu')[-1]['checked'], 'workbench')
 
     def test_mark_nam_slots_flips_the_setting_and_tells_the_script(self):
@@ -108,7 +109,7 @@ class TheBridge(unittest.TestCase):
         for name, title, *_ in ITEMS:
             if name != '-':
                 self.assertIn(f"'{title}'", install)
-        self.assertNotIn('chain', install)
+        self.assertNotIn('chainLarge', install)                           # (4-15a: the pictures; large ones are 4-15b)
 
     @unittest.skipUnless(NODE, 'node is not installed')
     def test_the_menu_is_made_with_them_and_ticks_pass_through(self):
@@ -181,7 +182,7 @@ console.log(JSON.stringify({set, sent}));"""
     def test_the_view_options_keep_the_floors(self):
         launcher = mac_launcher()
         self.assertEqual(launcher.view_options({'nativeDiscovery': True}, {'irNamDots': False}),
-                         {'nativeDiscovery': True, 'irDots': False})
+                         {'nativeDiscovery': True, 'irDots': False, 'chainArt': False, 'chainArtFiles': []})
 
 
 HOST_PROBE = r'''#import <Cocoa/Cocoa.h>
@@ -245,15 +246,15 @@ class TheHostRuns(unittest.TestCase):
 
     def test_made_with_separators_and_ticks(self):
         self.assertEqual(self.result['made'], ['workbench=1', 'focus=0', 'classic=0', 'level=0', '-', 'look=0', 'library=0',
-                                               'checkSlots=0', '-', 'irDots=1', 'realNames=0'])
+                                               'checkSlots=0', '-', 'irDots=1', 'chainArt=0', 'realNames=0'])
 
     def test_the_check_moves_among_the_layouts_and_leaves_the_ticks(self):
         self.assertEqual(self.result['checked'], ['workbench=0', 'focus=0', 'classic=1', 'level=0', '-', 'look=0', 'library=0',
-                                                  'checkSlots=0', '-', 'irDots=1', 'realNames=0'])
+                                                  'checkSlots=0', '-', 'irDots=1', 'chainArt=0', 'realNames=0'])
 
     def test_ticks_are_set_by_name_only_on_ticks(self):
         self.assertEqual(self.result['ticked'], ['workbench=0', 'focus=0', 'classic=1', 'level=0', '-', 'look=0', 'library=0',
-                                                 'checkSlots=0', '-', 'irDots=0', 'realNames=1'])
+                                                 'checkSlots=0', '-', 'irDots=0', 'chainArt=0', 'realNames=1'])
 
     def test_a_tick_is_chosen_as_any_item(self):
         self.assertEqual([json.loads(e) for e in self.result['events']], [{'type': 'menu', 'name': 'irDots'}])

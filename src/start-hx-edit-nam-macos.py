@@ -42,7 +42,7 @@ APP_SUPPORT = user_data.folder()          # ~/Library/Application Support/HX Edi
 TONE_SCRIPTS = ('level_view.js', 'tone_macos.js')
 VIEW_SCRIPTS = ('native_mac.js', 'target_binding.js', 'target_binding_macos.js', 'nam_view.js', 'nam_import.js',
                 'tone_macos.js', 'focus_view.js', 'pane_macos.js', 'dsp_meter.js', 'dsp_meter_macos.js',
-                'setlists.js', 'setlists_macos.js')
+                'setlists.js', 'setlists_macos.js', 'chain_macos.js')
 IMPORT_INSTALL = 'installNamImport(createNamImportApiMac());'
 # The slot check (the .pyw's navigation scripts): read before the view, connected after it with the Mac observer api and
 # waker (slice 5e-2). Its host (floor_host_macos.py, slice 6-1) answers hostDeviceChange from IOKit's connection watch,
@@ -77,10 +77,15 @@ def script_text(name):
     return '\n'.join((ROOT / part).read_text(encoding='utf-8') for part in names)
 
 
-def view_options(options, settings):
+def view_options(options, settings, resources=None):
     """What installNamView reads at launch: the Floor's (floor_host_macos view_options) and, as the .pyw's, "irDots"
-    (Mark NAM slots, on unless settings "irNamDots" is false; slice 4-13)."""
-    return {**options, 'irDots': settings.get('irNamDots') is not False}
+    (Mark NAM slots, on unless settings "irNamDots" is false; slice 4-13). And what installChainMac reads (slice 4-15a):
+    "chainArt" (settings "chainModelArt", off unless turned on) and the CHAIN pictures the copy has (resources: the
+    copy's Contents/Resources; nam_catalog.chain_art_files)."""
+    from nam_catalog import chain_art_files
+    return {**options, 'irDots': settings.get('irNamDots') is not False,
+            'chainArt': settings.get('chainModelArt') is True,
+            'chainArtFiles': chain_art_files(resources) if resources is not None else []}
 
 
 def compose_script(scripts, profiles, sidebar, ir_parameters, options, slot_check=None, tone_options=None,
@@ -91,8 +96,8 @@ def compose_script(scripts, profiles, sidebar, ir_parameters, options, slot_chec
     slot_check: None, or (the SLOT_CHECK_SCRIPTS' texts, the observer's config) to connect the slot check.
     tone_options: what installToneMac reads (slice 2-2: ownPreviews, from Floor memory).
     focus_options: what installFocusView reads (focus_view.FocusView.frida_options), or None to leave it out."""
-    symbols, shared_binding, binding, view, imports, tone, focus, panes, shared_meter, meter, shared_setlists, setlists \
-        = scripts
+    (symbols, shared_binding, binding, view, imports, tone, focus, panes, shared_meter, meter, shared_setlists, setlists,
+     chain) = scripts
     before, after = '', ''
     if slot_check is not None:
         texts, config = slot_check
@@ -104,7 +109,7 @@ def compose_script(scripts, profiles, sidebar, ir_parameters, options, slot_chec
     return ("new NativeFunction(Module.getGlobalExportByName('unsetenv'), 'int', ['pointer'])"
             "(Memory.allocUtf8String('DYLD_INSERT_LIBRARIES'));\n"
             f"{RELEASE_HOLD}{before}{symbols}\n{shared_binding}\n{binding}\n{view}\n{imports}\n{tone}\n{focus}\n{panes}\n"
-            f"{shared_meter}\n{meter}\n{shared_setlists}\n{setlists}\n"
+            f"{shared_meter}\n{meter}\n{shared_setlists}\n{setlists}\n{chain}\n"
             "let namView, targetBinding = null, toneView = null, setlists = null;\n"
             "try {\n"
             f"{IMPORT_INSTALL}\n"
@@ -116,6 +121,11 @@ def compose_script(scripts, profiles, sidebar, ir_parameters, options, slot_chec
             # The Unbound menu's Mark NAM slots (slice 4-13): optional, as the line above.
             "try { listenIrDotsMac(namView); } catch (error) { "
             "send({type: 'toneTrace', reason: 'ir-dots', stage: 'unavailable', error: String(error.message)}); }\n"
+            # The signal-chain pictures (slice 4-15a): optional, a throw leaves HX Edit's own.
+            "try { installChainMac(namView, "
+            f"{json.dumps({key: options[key] for key in ('chainArt', 'chainArtFiles') if key in options})}); }} "
+            "catch (error) { send({type: 'toneTrace', reason: 'chain-art', stage: 'unavailable', "
+            "error: String(error.message)}); }\n"
             # The layouts' panes and the Unbound menu (slice 3-5): optional, a throw leaves HX Edit as it was.
             "try { installPaneHostMac(); } catch (error) { "
             "send({type: 'toneTrace', reason: 'pane-host', stage: 'unavailable', error: String(error.message)}); }\n"
@@ -368,7 +378,7 @@ def run_editor(editor, workspace, profiles, scan_failed, *, firmware=None):
             slot_check = ([(ROOT / name).read_text(encoding='utf-8') for name in SLOT_CHECK_SCRIPTS],
                           floor.slot_check_config())
         from nam_catalog import load_settings
-        options = view_options(options, load_settings())
+        options = view_options(options, load_settings(), resources)
         script = session.create_script(compose_script(scripts, profiles, sidebar_width(), ir_parameters(resources),
                                                       options, slot_check, tone_options=tone_options,
                                                       focus_options=focus_options))

@@ -323,7 +323,7 @@ class TheLauncher(unittest.TestCase):
 
     def test_windows_pure_part_then_the_macs_and_the_workbench_gets_it(self):
         module = launcher()
-        self.assertEqual(module.VIEW_SCRIPTS[-2:], ('setlists.js', 'setlists_macos.js'))
+        self.assertEqual(module.VIEW_SCRIPTS[-3:-1], ('setlists.js', 'setlists_macos.js'))
         scripts = [(SRC / name).read_text(encoding='utf-8') for name in module.VIEW_SCRIPTS]
         script = module.compose_script(scripts, {}, 0, {}, {}, focus_options=self.FOCUS)
         install = ("try { setlists = installSetlistsMac(); } catch (error) { "

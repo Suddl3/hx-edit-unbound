@@ -292,7 +292,7 @@ class TheLauncherStartsHxEditHeld(unittest.TestCase):
                      TonePreview=lambda *a, **k: (self.preview_options.update(k), MagicMock(thread=None))[1]),
                  'nam_catalog': types.SimpleNamespace(ir_parameters=lambda _: {}, sidebar_width=lambda: 0,
                                                       model_loads=lambda _: dict(catalog or {}),
-                                                      load_settings=dict)}   # (slice 4-13: the view's irDots)
+                                                      load_settings=dict, chain_art_files=lambda resources: [])}   # (slice 4-13: the view's irDots)
         with tempfile.TemporaryDirectory() as folder, patch.dict(sys.modules, stubs), \
                 patch.object(launcher.shutil, 'copyfile'), patch.object(launcher.subprocess, 'Popen', Process):
             workspace = Path(folder)
