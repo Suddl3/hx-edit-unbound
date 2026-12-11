@@ -4092,6 +4092,20 @@ both panes; `close_after` None), each followed by the state in both panes; Focus
 and pictures) say "not on the Mac yet". Tests: `tests/test_mac_floor_look.py` (27; two older tests now expect `look`
 handled). Full suite 1915 passed. Floor check: asked first (a download fetches 36 MB from HX Edit Unbound's release).
 
+**Floor run s60 (2026-12-11 14:07–14:09; 4-8b1's check, the owner agreed, with the 36 MB download).** The owner's
+Floor runs the third-party NAM Lite build from 3.80.0 (NAM A2 Lite 32.5% + NAM Pedal 7.5%), not stock 3.80. `ioreg`
+saw the Floor (3); launched traced from 792de02's build. The title read "(No device connected)" for a moment at
+start-up; seconds later it read "Helix Floor" and `floorInventory` verified 12 slots, so the run went on.
+
+| Check | What was done | Result |
+|---|---|---|
+| A default changed | Floor look › Defaults › Amp: Ice Cave | **Pass**: Ice Cave marked, Amp's dot, "Put every default back" shown; settings.json `floorLook.assign.category.amp` `ice_cave` |
+| Put back | "Put every default back" | **Pass**: Stage the Amp default again on screen; `floorLook` `{}` (was absent: an empty look is the defaults, as on Windows) |
+| Save for the Floor | its button | **Pass**: `look-saved` slots 12; `NAM Library/floor-store.json` written (4.7 KB) |
+| Gear art for captures | Art packs › Download Gear art for captures | **Pass**: "Downloading 0 of 36 MB" with Stop, then the row "Installed · today · 36 MB" in under 30 s; 108 pictures in `art/nam-gear-art/full`; the banner then offered "Send to your Floor" (not clicked: 4-8b2) |
+| Closing read | Close, HX Edit › Quit HX Edit | **Pass**: `floorLook` `read` ok at 14:09:09, the launcher ended |
+| Left as found | Edit menu, settings | Nothing to Undo; `workbench` true; the only settings change is `floorLook` absent → `{}`; nothing written to the Floor |
+
 **Phase 5 docs, scope (2026-12-11, the owner chose it; upstream documents, Mac branch only, not in the Windows
 manifest).** *Code read*: `setup.sh` (Apple Silicon, Command Line Tools, HX Edit 3.82 by `EDITOR_HASH`, Python 3.10+,
 Git, uv; builds `src/build/HX Edit NAM.app`; the key mode 600), `start.sh` (refuses while HX Edit is open),

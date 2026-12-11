@@ -53,8 +53,11 @@ and what waits for the owner. Re-read both after every context compaction.
 - 4-8a Floor look's reads (824e668 shared `hx_edit_res`, 8cf490b): the Floor tools with HX Edit's libusb, the start
   and closing reads, Art packs' state in the Workbench. Floor check s59 passed (`MAC-PLAN.md`).
 
+- 4-8b1 Floor look's choices and file, the art downloads, Restart's Done (792de02). Floor check s60 passed; the
+  Gear art for captures (36 MB) is now on this Mac.
+
 ## Next
-- 4-8b Floor look's writes (Send to Floor, about 40 min; Apply now; Check the Floor again; the art downloads; Show
+- 4-8b2 (the owner: later) Floor look's writes (Send to Floor, about 40 min; Apply now; Check the Floor again; the art downloads; Show
   gear as). The checkout is at `../hx-unbound-floor` (9a20bfc); the `.live.json` is under
   `~/Downloads/Helix/NAM Firmware/HX Unbound Floor/` (UNBOUND_SPMN, on the Floor): `live_json` looks only at the top
   of `~/Downloads`, so it must be named (settings `floorLiveJson`). The Floor holds no picture store yet (s59).
