@@ -4971,6 +4971,21 @@ Fix (Mac-only, after s79): `installChainMac(view, options, slotOf)`, installed a
 reports each block/picture/bypass once (24 at most) with the NAM block's `slot` and `capture` icon. Suite 2065 passed,
 build signed. To check on the Floor: the NAM block's picture (asked first).
 
+**Floor run s80 (2026-12-12 00:06 – 00:08; slice 4-15a after 9b04604; nothing edited, nothing saved).** The owner's Floor
+runs the third-party NAM Lite build from 3.80.0 (NAM A2 Lite 32.5% + NAM Pedal 7.5%), not stock 3.80. Helix connected
+(3), traced launch, inventory verified (11 slots). Classic; the tick on; off; Workbench; HX Edit's own Quit.
+
+| Seen | |
+|---|---|
+| Every model block, one trace line each | `block0` Deluxe Comp `CHAIN_FX_HX_DYN_DeluxeComp.png`, `block1` Minotaur `CHAIN_OFF_…Minotaur.png` (bypassed), `block2` Teemah! `CHAIN_OFF_…`, `block3` Volume, `block5` Vintage Digital `CHAIN_OFF_…VintageDelay.png`, `block6` Dynamic Plate; all `shown: true`, on screen as s79 |
+| The NAM block | `block4 dsp 0 HD2_AmpNAMLite slot 3 capture null picture null`: the slot now read right (`peekSlot`); slot 3 holds "TF JTM50 3 - Normal", which this PC's NAM library does not have (`catalog.json`: 3 captures, not it; `floor-memory.json` slot 3), so no capture picture is known and HX Edit's own Amp picture stays, as Windows does (`knownCaptures` from the same `installedCaptures`) |
+| Off | HX Edit's own pictures and labels back at once |
+| Edit; settings | Nothing to Undo; `chainModelArt` false, workbench true, the rest unchanged |
+
+**Slice 4-15a passes.** A NAM block playing a library capture is not seen on the Floor here (none of the library's
+three is in the loaded preset's block); its path is the one the trace now shows reaching `installedCaptures`.
+Next, not unasked: 4-15b (large pictures, glow, names), 4-15c (outline, hover buttons).
+
 **Phase 5 docs, scope (2026-12-11, the owner chose it; upstream documents, Mac branch only, not in the Windows
 manifest).** *Code read*: `setup.sh` (Apple Silicon, Command Line Tools, HX Edit 3.82 by `EDITOR_HASH`, Python 3.10+,
 Git, uv; builds `src/build/HX Edit NAM.app`; the key mode 600), `start.sh` (refuses while HX Edit is open),
