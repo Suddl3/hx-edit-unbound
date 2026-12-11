@@ -72,6 +72,24 @@ static void Pump(double seconds) {
     }
 }
 
+// A mouse move of the user's own to an XG point of the window.
+static void UserMove(NSWindow *window, int32_t x, int32_t y) {
+    NSView *view = window.contentView;
+    NSPoint at = [view convertPoint:NSMakePoint(x + 1.5, view.frame.size.height - y - 2.5) toView:nil];
+    [NSApp postEvent:[NSEvent mouseEventWithType:NSEventTypeMouseMoved location:at modifierFlags:0
+                                       timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:window.windowNumber
+                                         context:nil eventNumber:0 clickCount:0 pressure:0.0] atStart:NO];
+}
+
+// Whether the resize cursor is set after the user's move to (x, y) and the hooks' call for it (nam_view.js's sidebar edge).
+static BOOL ResizeAfterMove(NSWindow *window, int32_t x, int32_t y, void (*resizeCursor)(void)) {
+    [NSCursor.arrowCursor set];
+    UserMove(window, x, y);
+    Pump(0.2);
+    resizeCursor();
+    return NSCursor.currentCursor == NSCursor.resizeLeftRightCursor;
+}
+
 int main(int argc, char **argv) {
     @autoreleasepool {
         if (argc < 2) return 1;
@@ -87,7 +105,9 @@ int main(int argc, char **argv) {
         int (*alert)(const char *, const char *, int) = dlsym(library, "hx_ui_alert");
         int (*repaint)(void *) = dlsym(library, "hx_ui_repaint");
         void *(*active)(void) = dlsym(library, "hx_ui_active_window");
-        if (!setHandler || !windowInfo || !postClick || !wake || !pixel || !cursor || !textWidth || !alert || !repaint || !active)
+        void (*resizeCursor)(void) = dlsym(library, "hx_ui_resize_cursor");
+        if (!setHandler || !windowInfo || !postClick || !wake || !pixel || !cursor || !textWidth || !alert || !repaint || !active ||
+            !resizeCursor)
             return 1;
         seen = [NSMutableArray array]; reached = [NSMutableArray array]; hits = [NSMutableArray array];
         NSMutableDictionary *result = [NSMutableDictionary dictionary];
@@ -152,7 +172,14 @@ int main(int argc, char **argv) {
             Pump(0.3);
             result[@"userOverPaneSwallowing"] = [hits copy]; result[@"userOverPaneSeen"] = [seen copy];
             [seen removeAllObjects]; [reached removeAllObjects]; [hits removeAllObjects]; swallowType = -1;
+            // (the known gap after d9831a1: a move of the user's over a pane on HX Edit's sidebar edge still reaches the
+            // hooks, but the resize cursor they ask for is not set while the pointer is on the pane)
+            result[@"resizeOverPane"] = @(ResizeAfterMove(window, 40, 30, resizeCursor));
+            result[@"moveOverPaneSeen"] = [seen copy];
+            [seen removeAllObjects]; [reached removeAllObjects]; [hits removeAllObjects];
             [cover removeFromSuperview];
+            result[@"resizeOffPane"] = @(ResizeAfterMove(window, 40, 30, resizeCursor));
+            [seen removeAllObjects]; [reached removeAllObjects]; [hits removeAllObjects];
         }
 
         swallowType = 1;                                           // the press swallowed: the view never sees it

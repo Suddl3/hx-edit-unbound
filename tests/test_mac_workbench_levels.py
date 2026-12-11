@@ -142,6 +142,20 @@ class TheMenu(unittest.TestCase):
         layouts.menu('level')
         self.assertEqual([p for k, p in self.posted if k == 'toneOpen'], [])
 
+    def test_the_item_is_hidden_unless_level_is_on(self):
+        # (the known gap after slice 4-5b: the menu is made at install, before the launcher knows; Windows shows its
+        # HX Unbound menu only with navigation, which is when Level is on)
+        menus = lambda: [p for k, p in self.posted if k == 'unboundMenu']
+        layouts = self.make(LevelPreview())
+        self.assertEqual(menus()[-1], {'checked': 'classic', 'hidden': []})       # (sent when the preview is attached)
+        layouts.menu('workbench')
+        self.assertEqual(menus()[-1], {'checked': 'workbench', 'hidden': []})
+        self.make(LevelPreview(level=False))
+        self.assertEqual(menus()[-1], {'checked': 'classic', 'hidden': ['level']})
+        layouts = self.make(None)
+        layouts.menu('workbench')
+        self.assertEqual(menus()[-1], {'checked': 'workbench', 'hidden': ['level']})
+
     def test_the_menu_has_the_item(self):
         self.assertIn("['level', 'Level presets…']", PANES)
 

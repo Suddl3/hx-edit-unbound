@@ -3712,6 +3712,35 @@ IR slot 3, selected. Classic, NAM tab → ALL CAPTURES. Nothing auditioned, noth
 - Still waiting: a version put on the NAM Pedal block (model switch, knobs kept, one Undo): the library has no
   versions yet (4-3's Light run went to scratch).
 
+**Two known gaps, scope (2026-12-11, the owner chose them; Mac-only files).**
+- *Level presets… with Level off.* *Code* (Windows): the HX Unbound button and its menu exist only with navigation
+  (`start-hx-edit-nam.pyw` 355–370: `level=bool(navigation)`, the `DspMeter` with `on_choice` made in the same
+  branch), so whenever Windows shows "Level presets…" (`NamLibrary.cs` 1402) Level is on. *Code* (Mac): the Unbound
+  menu is the way to the layouts and is made at install (`pane_macos.js` 79), before the launcher knows; with Level off
+  (`HX_EDIT_NO_LEVEL=1`, or a launch without the library) the item does nothing (`workbench_macos.menu('level')`).
+  **Way**: the item starts hidden (`hidden: ['level']` with the items); the launcher's `unboundMenu` message carries
+  `hidden` beside `checked` (`MacLayouts._checked`: `['level']` unless `preview.level`), and is sent again when the
+  preview is attached. The host (`pane_host_macos.m` `hx_unbound_menu`) hides exactly the items named in `hidden`
+  (`NSMenuItem.hidden`); a message without `hidden` leaves them as they are.
+- *The resize cursor along the hidden sidebar edge.* *Code*: `nam_view.js` 1004 sets the resize cursor
+  (`ui.showResizeCursor`, Mac `hx_ui_resize_cursor`) on a mouse move within the grip of HX Edit's sidebar edge, and
+  again as it leaves the event (`onLeave`, `this.cursor`). Since d9831a1 the user's own presses over a pane never
+  reach the hooks, but moves still do (the hooks learn the window from them), so a move over the Workbench on that
+  line sets the resize cursor until the web view sets its own. On Windows the pane is a window of its own and those
+  moves never reach HX Edit's hooks. **Way** (`window_host_macos.m`): the host notes whether the user's latest pointer
+  event (move, press, release, drag; never one we posted) landed on one of our panes (the same hit test as `OnPane`),
+  and `hx_ui_resize_cursor` does nothing while it did. Moves still reach the hooks as before.
+- Tests first: the menu (`test_mac_workbench_launcher.py`: the item made hidden; the host gets `hidden`), the launcher
+  (`test_mac_workbench_levels.py`: `hidden` follows Level, sent at attach), the host (`pane_host_probe.m` or its
+  test: `hidden` hides and shows), the cursor (`window_host_probe.m`: a user move over a pane, then
+  `hx_ui_resize_cursor`, leaves the cursor; off the pane it sets it).
+- **Record**: done as scoped (Mac-only: `pane_host_macos.m`, `pane_macos.js`, `workbench_macos.py`,
+  `window_host_macos.m`). The tests above failed first, for the reason named, then passed. Pinned tests that checked
+  `unboundMenu` {checked} alone now carry `hidden` (`test_workbench_macos.py`: no preview, so `['level']`). Built;
+  full suite 1873 passed. *Not checked on the Floor*: the menu without Level (`HX_EDIT_NO_LEVEL=1`) and with it, and a
+  move along the sidebar edge under the Workbench (no resize cursor) and off it (the edge still resizes HX Edit's
+  sidebar in Classic). Neither edits anything on the Floor.
+
 ### 5. Packaging (2–3 days)
 - `HX Edit Unbound.app` built from the owner's own HX Edit (never distributed), ad-hoc signed; `setup.sh` / `start.sh`
   with the same checks as `setup.ps1`; Gatekeeper and quarantine steps in the setup doc; README's firmware table gains

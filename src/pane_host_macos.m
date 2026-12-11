@@ -748,8 +748,9 @@ void hx_start_cover(const char *json, PaneMessage message) {
 // ---------------------------------------------------------------------------------------------------------------
 // The Unbound menu (slice 3-5): the way to the layouts on the Mac, where Windows has its menu row and banner. A menu of
 // its own in HX Edit's menu bar, before Help: {"items": [[name, title], ...]} makes it (once; again if HX Edit has
-// rebuilt its menu bar), {"checked": name} puts the check on that one. A choice is {"type": "menu", "name": name} to
-// the hooks. HX Edit's own menus are never touched.
+// rebuilt its menu bar), {"checked": name} puts the check on that one, {"hidden": [name, ...]} hides those and shows
+// the rest (Level presets… while Level is off; without "hidden" they stay as they are). A choice is {"type": "menu",
+// "name": name} to the hooks. HX Edit's own menus are never touched.
 
 @interface HXUnboundMenu : NSObject
 @property (assign) PaneMessage message;
@@ -811,6 +812,9 @@ void hx_unbound_menu(const char *json, PaneMessage message) {
         if (message) unboundMenu.message = message;
         if ([command[@"items"] isKindOfClass:NSArray.class]) [unboundMenu make:command[@"items"]];
         [unboundMenu place];
+        NSArray *hidden = command[@"hidden"];
+        if ([hidden isKindOfClass:NSArray.class])
+            for (NSMenuItem *item in unboundMenu.menu.itemArray) item.hidden = [hidden containsObject:item.representedObject];
         NSString *checked = command[@"checked"];
         if (![checked isKindOfClass:NSString.class]) return;
         for (NSMenuItem *item in unboundMenu.menu.itemArray)

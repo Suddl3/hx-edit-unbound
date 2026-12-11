@@ -3,7 +3,7 @@
 // that process (workbench_macos.MacPaneProcess) posts each command as 'paneCommand'; it runs here on HX Edit's main
 // thread (hx_nam_dispatch), an "open" with HX Edit's window (hx_pane_window). The panes' events come back as
 // 'paneEvent'. The Unbound menu in HX Edit's menu bar (hx_unbound_menu) is made here; a choice in it comes back as
-// 'unboundMenu', and the launcher moves its check with 'unboundMenu' {checked}. The start-up cover (slice 3-7c,
+// 'unboundMenu', and the launcher moves its check with 'unboundMenu' {checked, hidden}. The start-up cover (slice 3-7c,
 // hx_start_cover): 'startCover' from the launcher, its events back as 'startCover' {event}.
 // Mac-only. Functions only: the script's other files share its top level.
 
@@ -63,8 +63,11 @@ function installPaneHostMac() {
   }
   function listenMenu() {
     recv('unboundMenu', message => {
-      const checked = message.payload && message.payload.checked;
-      if (typeof checked === 'string') menuCommand({checked});
+      const {checked, hidden} = message.payload || {};
+      const command = {};
+      if (typeof checked === 'string') command.checked = checked;
+      if (Array.isArray(hidden) && hidden.every(name => typeof name === 'string')) command.hidden = hidden;
+      if (Object.keys(command).length) menuCommand(command);
       listenMenu();
     });
   }
@@ -75,9 +78,10 @@ function installPaneHostMac() {
       listenCover();
     });
   }
-  // (slice 4-5b: Level presets, as Windows' HX Unbound menu has it; never checked)
+  // (slice 4-5b: Level presets, as Windows' HX Unbound menu has it; never checked. Hidden until the launcher says
+  // Level is on: Windows has the menu only when it is)
   menuCommand({items: [['workbench', 'Workbench'], ['focus', 'Focus Mode'], ['classic', 'Classic'],
-    ['level', 'Level presets…']], checked: 'classic'});
+    ['level', 'Level presets…']], checked: 'classic', hidden: ['level']});
   listenPanes();
   listenMenu();
   listenCover();

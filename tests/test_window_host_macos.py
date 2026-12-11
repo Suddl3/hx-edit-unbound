@@ -105,6 +105,13 @@ class WindowHostRuns(unittest.TestCase):
         self.assertEqual(self.result['userOverPaneSwallowing'], ['HXPaneView', 'HXPaneView'])
         self.assertEqual([e for e in self.result['userOverPaneSeen'] if e['type'] in (1, 2)], [])
 
+    def test_the_resize_cursor_is_never_set_while_the_users_pointer_is_on_a_pane(self):
+        # (the known gap after d9831a1: nam_view.js asks for it on a move along HX Edit's sidebar edge under the
+        # Workbench; on Windows those moves never reach HX Edit's hooks. Moves still reach them, for the window.)
+        self.assertEqual([e['type'] for e in self.result['moveOverPaneSeen'] if e['phase'] == 0], [5])
+        self.assertFalse(self.result['resizeOverPane'])
+        self.assertTrue(self.result['resizeOffPane'])
+
     def test_a_swallowed_event_never_reaches_the_app(self):
         self.assertEqual(self.result['clickReached'], [1, 2])          # (the app's own sendEvent:, past the host)
         self.assertEqual(self.entered('swallowed'), [(5, 0, 7, 150), (1, 1, 7, 150), (2, 1, 7, 150)])

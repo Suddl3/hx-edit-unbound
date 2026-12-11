@@ -170,11 +170,19 @@ class LayoutPanesRun(unittest.TestCase):
         self.assertEqual(frame['y'], 24 if self.result['flipped'] else 700 - 24 - 600)
 
     def test_the_unbound_menu_is_made_once_and_its_check_follows(self):
-        items = [{'title': 'Workbench', 'on': False}, {'title': 'Focus Mode', 'on': False}, {'title': 'Classic', 'on': True}]
+        items = [{'title': 'Workbench', 'on': False, 'hidden': False}, {'title': 'Focus Mode', 'on': False, 'hidden': False},
+                 {'title': 'Classic', 'on': True, 'hidden': False}]
         self.assertEqual(self.result['menuFirst'], {'tops': 1, 'items': items})
         self.assertEqual(self.result['menuSecond']['tops'], 1)
         self.assertEqual([item['on'] for item in self.result['menuSecond']['items']], [True, False, False])
         self.assertEqual(self.result['menuAt'], 1)            # (before Help, after the app's own menus)
+
+    def test_the_items_named_hidden_are_hidden_and_the_rest_shown(self):
+        # (the known gap after slice 4-5b: Level presets… hidden while Level is off; a check alone keeps what is hidden)
+        hidden = lambda state: [item['hidden'] for item in state['items']]
+        self.assertEqual(hidden(self.result['menuHiddenOne']), [False, True, False])
+        self.assertEqual(hidden(self.result['menuHiddenKept']), [False, True, False])
+        self.assertEqual(hidden(self.result['menuHiddenNone']), [False, False, False])
 
     def test_the_menu_comes_back_when_hx_edit_builds_its_menu_bar_again(self):
         # (Floor run 3-5, s35-1: made during the start-up hold, before HX Edit had a menu bar, it never showed)

@@ -257,6 +257,7 @@ class MacLayouts:
         # (slice 4-7: the page hears its session end, as the .pyw's on_workbench_closed)
         preview.on_workbench_closed = lambda: self.workbench.show_session('closed', {})
         self.workbench.show_options(self.options())     # (slice 4-5b: its Levels button, when Level is on)
+        self._checked()                                 # (and the Unbound menu's Level presets…)
 
     def attach_library(self, library):
         """The Floor host's NAM library (slice 4-7): drawn on the page now and again whenever it changes, with what
@@ -327,7 +328,9 @@ class MacLayouts:
                 'firmwareNotice': self.firmware_note, 'realNames': False, 'scenePin': workbench.scene_pin_of(settings)}
 
     def _checked(self):
-        self.post('unboundMenu', {'checked': 'focus' if self.focus_on else 'workbench' if self.workbench_on else 'classic'})
+        # (Level presets… is hidden unless Level is on: the menu is made at install, before the launcher knows)
+        self.post('unboundMenu', {'checked': 'focus' if self.focus_on else 'workbench' if self.workbench_on else 'classic',
+                                  'hidden': [] if getattr(self.preview, 'level', False) else ['level']})
 
     def _workbench_show(self):
         shown = self.workbench_on and not self.focus_on

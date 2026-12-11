@@ -48,7 +48,7 @@ static NSDictionary *MenuState(void) {
     NSMenuItem *top = [NSApp.mainMenu itemWithTitle:@"Unbound"];
     NSMutableArray *items = [NSMutableArray array];
     for (NSMenuItem *item in top.submenu.itemArray)
-        [items addObject:@{@"title": item.title, @"on": @(item.state == NSControlStateValueOn)}];
+        [items addObject:@{@"title": item.title, @"on": @(item.state == NSControlStateValueOn), @"hidden": @(item.hidden)}];
     return @{@"tops": @([NSApp.mainMenu.itemArray filteredArrayUsingPredicate:
                             [NSPredicate predicateWithFormat:@"title == 'Unbound'"]].count), @"items": items};
 }
@@ -111,6 +111,13 @@ int main(int argc, char **argv) {
         Send(menu, items);
         Send(menu, @{@"checked": @"workbench"});
         NSDictionary *second = MenuState();
+        // (the known gap after slice 4-5b: an item hidden by name, shown again; a message without hidden keeps them)
+        Send(menu, @{@"hidden": @[@"focus"]});
+        NSDictionary *hiddenOne = MenuState();
+        Send(menu, @{@"checked": @"workbench"});
+        NSDictionary *hiddenKept = MenuState();
+        Send(menu, @{@"hidden": @[]});
+        NSDictionary *hiddenNone = MenuState();
         NSMenuItem *top = [NSApp.mainMenu itemWithTitle:@"Unbound"];
         NSInteger topAt = [NSApp.mainMenu indexOfItem:top];
         [top.submenu performActionForItemAtIndex:1];
@@ -145,7 +152,8 @@ int main(int argc, char **argv) {
                                  @"got": Got(@11), @"shownEvents": Matching(@"session == 11 AND type == 'shown'"),
                                  @"focusShown": Matching(@"session == 12 AND type == 'shown'"),
                                  @"focused": @(focused), @"keyboardBack": @(keyboardBack), @"frame": frame,
-                                 @"flipped": @(content.isFlipped), @"menuFirst": first, @"menuSecond": second,
+                                 @"flipped": @(content.isFlipped), @"menuFirst": first, @"menuSecond": second, @"menuHiddenOne": hiddenOne,
+                                 @"menuHiddenKept": hiddenKept, @"menuHiddenNone": hiddenNone,
                                  @"menuAt": @(topAt), @"chosen": Matching(@"type == 'menu'"), @"rebuilt": @(rebuilt),
                                  @"afterFocusClosed": afterFocusClosed,
                                  @"toneOver": toneOver, @"toneDocked": toneDocked, @"toneAboveBefore": @(toneAboveBefore),

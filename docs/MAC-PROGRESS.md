@@ -46,6 +46,10 @@ and what waits for the owner. Re-read both after every context compaction.
 - Phase 5 (part): `setup.sh` / `start.sh` (Mac-only, new). `./setup.sh --check` passes on this Mac; the build step
   was not run tonight (training used the built bundle).
 
+- Known gaps after 4-5b / d9831a1 (2026-12-11, the owner chose them): "Level presets…" is hidden in the Unbound menu
+  unless Level is on; the resize cursor is no longer set while the pointer is on one of our panes. Offline tests
+  only; Floor check waiting (see below).
+
 ## Next
 - 4-8 Floor look / Art packs / Send to Floor: needs an hx-unbound-floor checkout and the firmware's `.live.json`
   (neither on this Mac).
@@ -73,6 +77,9 @@ and what waits for the owner. Re-read both after every context compaction.
   permission prompts the owner cannot answer overnight): launch traced, select a block, then from Level send
   `levelState` on one preset, `levelPrepare` and `levelRestore`; check the input routing goes to USB and comes back,
   on screen and in the Edit menu; no save. Best run together with 4-5's check, since Level is what sends them.
+- **Floor check for the two known gaps** (only HX Edit driven, nothing edited): launch with `HX_EDIT_NO_LEVEL=1`
+  (no "Level presets…" in the Unbound menu) and without (it is there); a slow move along HX Edit's sidebar edge under
+  the Workbench (the cursor stays the arrow) and in Classic (the resize cursor and the sidebar drag still work).
 - 4-3: Hear end to end needs a pedal capture in the library (none now), and playing audio needs the owner's OK.
 - Open questions from before: Classic DSP meter beside TONE3000; HX Edit to the front on each reconnect; s37c-1's
   click at 22:03:46 and Spaces; 4-8's checkout and `.live.json`.

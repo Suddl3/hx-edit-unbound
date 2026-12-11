@@ -131,18 +131,23 @@ installPaneHostMac();
 handlers.paneCommand({payload: {pane: 'workbench', type: 'open', session: 1, page: 'hxpane://a/b.html'}});
 handlers.paneCommand({payload: {pane: 'workbench', type: 'bounds', session: 1, visible: false}});
 handlers.unboundMenu({payload: {checked: 'classic'}});
+handlers.unboundMenu({payload: {checked: 'workbench', hidden: []}});
+handlers.unboundMenu({payload: {hidden: ['level']}});
 console.log(JSON.stringify(calls));"""
         result = subprocess.run([NODE, '-e', code], capture_output=True, text=True, timeout=30)
         self.assertEqual(result.returncode, 0, result.stderr)
         calls = json.loads(result.stdout)
-        # (the menu is made at install with its items, Classic checked; Level presets since slice 4-5b)
+        # (the menu is made at install with its items, Classic checked; Level presets since slice 4-5b, hidden until the
+        # launcher says Level is on)
         self.assertEqual(calls[0][:2], ['hx_unbound_menu', {'items': [['workbench', 'Workbench'], ['focus', 'Focus Mode'],
                                                                       ['classic', 'Classic'], ['level', 'Level presets…']],
-                                                            'checked': 'classic'}])
+                                                            'checked': 'classic', 'hidden': ['level']}])
         self.assertEqual(calls[1], ['hx_pane', {'pane': 'workbench', 'type': 'open', 'session': 1,
                                                 'page': 'hxpane://a/b.html', 'window': 77}, 'function'])
         self.assertEqual(calls[2][1], {'pane': 'workbench', 'type': 'bounds', 'session': 1, 'visible': False})
         self.assertEqual(calls[3][:2], ['hx_unbound_menu', {'checked': 'classic'}])
+        self.assertEqual(calls[4][:2], ['hx_unbound_menu', {'checked': 'workbench', 'hidden': []}])
+        self.assertEqual(calls[5][:2], ['hx_unbound_menu', {'hidden': ['level']}])
 
 
     @unittest.skipUnless(NODE, 'node is not installed')

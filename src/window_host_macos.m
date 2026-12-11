@@ -130,12 +130,7 @@ static void PassOn(id app, SEL selector, NSEvent *source, BOOL posted) {
 // pane's, not HX Edit's: the hooks never see it, as on Windows, where a pane is a window of its own (Floor run s49:
 // nam_view.js took a press on the Workbench's Close buttons, over HX Edit's sidebar edge, for a sidebar resize). The
 // clicks we post for HX Edit pass the panes and are seen as before; mouse moves are seen as before.
-static BOOL OnPane(NSEvent *source) {
-    switch (source.type) {
-        case NSEventTypeLeftMouseDown: case NSEventTypeLeftMouseUp: case NSEventTypeLeftMouseDragged:
-        case NSEventTypeRightMouseDown: case NSEventTypeRightMouseUp: case NSEventTypeRightMouseDragged: break;
-        default: return NO;
-    }
+static BOOL OverPane(NSEvent *source) {
     NSView *frame = source.window.contentView.superview;
     if (!frame) return NO;
     static Class paneView, startCover;
@@ -143,6 +138,20 @@ static BOOL OnPane(NSEvent *source) {
     for (NSView *view = [frame hitTest:source.locationInWindow]; view; view = view.superview)
         if ((paneView && [view isKindOfClass:paneView]) || (startCover && [view isKindOfClass:startCover])) return YES;
     return NO;
+}
+// Whether the user's latest pointer event (never one we posted) was over one of our panes. nam_view.js asks for the
+// resize cursor on a move along HX Edit's sidebar edge, which the Workbench covers; on Windows those moves never reach
+// HX Edit's hooks. The moves still reach them here (the hooks learn the window from them); the cursor is not set.
+static BOOL pointerOnPane;
+static BOOL OnPane(NSEvent *source) {
+    switch (source.type) {
+        case NSEventTypeMouseMoved: pointerOnPane = OverPane(source); return NO;
+        case NSEventTypeLeftMouseDown: case NSEventTypeLeftMouseUp: case NSEventTypeLeftMouseDragged:
+        case NSEventTypeRightMouseDown: case NSEventTypeRightMouseUp: case NSEventTypeRightMouseDragged: break;
+        default: return NO;
+    }
+    pointerOnPane = OverPane(source);
+    return pointerOnPane;
 }
 
 static void SendEvent(id app, SEL selector, NSEvent *source) {
@@ -317,7 +326,7 @@ int hx_ui_cursor(void *pointer, int32_t *point) {
 
 static NSCursor *resizeCursor;
 void hx_ui_resize_cursor(void) {
-    if (!NSThread.isMainThread) return;
+    if (!NSThread.isMainThread || pointerOnPane) return;
     if (!resizeCursor) resizeCursor = NSCursor.resizeLeftRightCursor;
     [resizeCursor set];
 }
