@@ -4186,6 +4186,23 @@ saw the Floor (3); launched traced from 2ddb30e's build. Nothing was written to 
 | Relaunch | the window's `/usr/bin/open -n <app> --args --lt-nam` | **Pass**: HX Edit running again 7 s after the hand-over; the window and caffeinate ended; firmware asked of the Floor, read ok, Workbench shown; Art packs "read from the Floor today at 14:24" |
 | Left as found | Close, Edit menu, Quit HX Edit | Nothing to Undo; closing read ok (14:25:00); settings.json unchanged (`workbench` true); nothing written to the Floor |
 
+**Floor run s62 (2026-12-11 14:26–14:58; 4-8b2's second check, Send to Floor, the owner agreed).** The owner's Floor
+runs the third-party NAM Lite build from 3.80.0 (NAM A2 Lite 32.5% + NAM Pedal 7.5%), not stock 3.80. `ioreg` saw the
+Floor (3) each launch. Three sends were started; none reached the tool's writes, so **nothing was written to the Floor**
+(no `floor-sent.json`, no partial file). Settings changed with the owner's OK: `floorLiveJson`, first to the Downloads
+file, then to a byte-identical copy in the app's data folder (`firmware/`).
+
+| Check | What was done | Result |
+|---|---|---|
+| Send 1 (14:27) | Art packs › Send to your Floor › Close HX Edit and send | **Fail, found**: hand-over, HX Edit's own Quit and the window all worked, but no tool ran. An offline `floor_look.py plan` in the app's Python said `No module named 'PIL'`: Windows' setup.ps1 installs `pillow==13.0.0`, the Mac build did not. Fixed in cc71ac0 (test first, the build pins the same Pillow). With it the plan passes: 298 pieces, 81.3 MB, 520 pictures, 25 scenes, icons |
+| Send 2 (14:35) | the same, after the rebuild | **Fail**: hand-over 14:35:53, `editor-quit` `menu` 14:35:54, `handed-over-skip`; no tool process. The owner's Resume did nothing either; macOS asked the owner whether HX Edit Unbound may open Downloads (the `.live.json` was there: TCC guards ~/Downloads per app). Worked around by the copy in the app's data folder |
+| Send 3 (14:45) | the same, with the copy | **Fail, found**: the window (read through lldb in its own Python: title "Not finished") showed the tool's first line, `cannot claim interface 0 ([Errno 13] Access denied (insufficient permissions))`. The window had started the tool while HX Edit was still letting go of the link; the tool's first contact (the Look A peek, before its connect) says so without a busy flag, and the window retried only on `busy`. Fixed in the shared files (3c9a531, on mac-groundwork a7e4290, the owner chose it): `floor_send.link_held` names every way the tools say it, and the window waits up to `WAIT_FOR_LINK` on it. From the shell, with HX Edit closed, Look A (2.6 s), connect (0.9 s) and the probe (18 s) all passed |
+| The window | `floor_send_window.pyw` in the app's Python | **Pass** (hypothesis 1): opened while HX Edit ran, with its own Dock icon, at the screen's top left (behind other windows: the owner did not see it at first); its labels and buttons ("Resume", "Open HX Edit Unbound") fitted its 520x250 (192 px wanted); caffeinate `-w` its pid ended with it |
+| Left as found | the owner closed the window | HX Edit closed, no window or caffeinate left; settings `workbench` true; `floorLiveJson` names the copy |
+
+Still to check: the send itself (hypothesis 3: about as long as on Windows), then Apply now; hypothesis 2 (HX Edit's
+own Quit with unsaved changes) not yet exercised.
+
 **Phase 5 docs, scope (2026-12-11, the owner chose it; upstream documents, Mac branch only, not in the Windows
 manifest).** *Code read*: `setup.sh` (Apple Silicon, Command Line Tools, HX Edit 3.82 by `EDITOR_HASH`, Python 3.10+,
 Git, uv; builds `src/build/HX Edit NAM.app`; the key mode 600), `start.sh` (refuses while HX Edit is open),

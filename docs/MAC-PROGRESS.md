@@ -58,15 +58,17 @@ and what waits for the owner. Re-read both after every context compaction.
 
 - 4-8b2 Floor look's writes (code): Send to Floor / Apply now / Check the Floor again through Windows' send window in
   the app's Python, HX Edit's own Quit from inside, the Mac's relaunch and caffeinate, the look at start and close.
-  Floor check: waiting (see Next).
+  Floor checks: Check the Floor again passed (s61); Send to Floor found three gaps in s62 (Pillow cc71ac0; the
+  Downloads guard, so the `.live.json` copy in the app's data folder; the window's wait for the link, shared 3c9a531).
 
 ## Next
 - 4-8b2 Floor look's writes: code done (2ddb30e). Check the Floor again passed in s61 (`MAC-PLAN.md`; HX Edit closed by
-  its own Quit item, the send window read the Floor, the app opened again). Still to check, each asked first: Send to
-  Floor (about 40 min; restart the Floor after), then Apply now. Open: s61's first launch showed no Workbench page
-  (not seen again). The `.live.json` (`~/Downloads/Helix/NAM Firmware/HX Unbound Floor/`,
-  UNBOUND_SPMN) is named by the window's "Choose ..." or settings `floorLiveJson`. Hypotheses to record: the Tk window
-  opens while HX Edit runs; HX Edit's own Quit asks about unsaved changes; a send takes about as long as on Windows.
+  its own Quit item, the send window read the Floor, the app opened again). s62's sends stopped before any write
+  (Pillow, Downloads, the link still held: all fixed, `MAC-PLAN.md`). Still to check, each asked first: Send to Floor
+  again (about 40 min; restart the Floor after), then Apply now. Open: s61's first launch showed no Workbench page
+  (not seen again). Settings `floorLiveJson` names the copy in the app's data folder (`firmware/`; the Downloads
+  original needs the owner's Downloads permission). Hypotheses left: HX Edit's own Quit asks about unsaved changes; a
+  send takes about as long as on Windows (the Tk window opening while HX Edit runs held in s62).
 - Phase 5 packaging: a fresh-clone `./setup.sh` passed (32.6 s, no caches); finding: uv left `~/.local/bin/python3.13`; fixed with `--no-bin` (the old link is the owner's to remove).
 
 ## Waiting for the owner
