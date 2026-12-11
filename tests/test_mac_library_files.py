@@ -207,7 +207,7 @@ class TheClear(Base):
         self.assertEqual([p for p in self.posted if p[0] == 'focusCommand'], [])
 
     def test_the_rest_stays_not_on_the_mac(self):
-        self.assertEqual(workbench_macos.NOT_ON_MAC, {'save', 'export', 'tool', 'menuBar'})
+        self.assertEqual(workbench_macos.NOT_ON_MAC, {'tool', 'menuBar'})   # (save, export: slice 4-10)
 
 
 class ThePanel(unittest.TestCase):
@@ -216,7 +216,7 @@ class ThePanel(unittest.TestCase):
         listen = PANE_JS[PANE_JS.index('function listenChoose('):]
         self.assertIn("recv('choose'", listen)
         self.assertIn('onMain(() => choose(Memory.allocUtf8String(JSON.stringify(', listen)
-        self.assertIn('listenChoose();\n  return', PANE_JS)
+        self.assertIn('\n  listenChoose();\n', PANE_JS[PANE_JS.index('  listenPanes();\n'):])   # (called at install)
         events = PANE_JS[PANE_JS.index('const chooseEvents'):]
         self.assertIn("send({type: 'chosen'", events)
 

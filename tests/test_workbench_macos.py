@@ -267,12 +267,13 @@ class TheLayouts(unittest.TestCase):
     def test_what_the_mac_cannot_do_yet_says_so_on_the_page(self):
         self.layouts.menu('workbench')
         # (slice 4-7: 'pin' is kept now; 4-8b1: Floor look's 'look' and 'lookSave', tests/test_mac_floor_look.py;
-        # 4-9: the library's 'choose' and the slots' 'clear', tests/test_mac_library_files.py)
-        for name in ('save', 'export', 'tool'):
+        # 4-9: the library's 'choose' and the slots' 'clear', tests/test_mac_library_files.py; 4-10: 'save' and
+        # 'export', HX Edit's own File menu items, tests/test_mac_save_export.py)
+        for name in ('tool', 'menuBar'):
             self.layouts.workbench_action(name, {})
         self.layouts.workbench_action('menu', 'checkSlots')
         notices = self.calls(self.workbench, 'notice')
-        self.assertEqual(len(notices), 4)
+        self.assertEqual(len(notices), 3)
         self.assertTrue(all(text == (workbench_macos.NOT_HERE,) for text in notices))
         self.assertEqual([p for k, p in self.posted if k == 'focusCommand'], [])
 

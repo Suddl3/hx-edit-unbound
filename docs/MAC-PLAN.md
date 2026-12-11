@@ -4317,6 +4317,77 @@ saw the Floor (3). User IR 12 held the TS9's Pedal version (from s56), "Unused v
 
 Slice 4-9's Floor checks are done (s66, s67). User IR 12 stays empty (the owner's choice to clear it).
 
+**Slice 4-10, scope (2026-12-11, the owner chose it: the Workbench's own Save button and Export preset / Export
+setlist).** *Code read (Windows)*: the page's Save (`workbench.html` `savePreset`: refuses with a `stickyNote` while a
+preview plays from slot 128 in the session, or ends a library / tray preview first and saves once it has ended,
+`holdSave`; then `saveNow` keeps `savedMark` and asks `save`; "Save, then load" in the unsaved-changes question asks the
+same) and the Presets view's `exporter` (`ask('export', 'preset' | 'setlist')`). Windows' pane process answers both
+itself, never the `.pyw` (`focus_view.cs` `WebMessageReceived`): `save` → `PressInEditor(0x53)`, Ctrl+S typed into HX
+Edit's window (its File › Save Preset key, so HX Edit saves and undoes as for the player); `export` → `MenuInEditor`
+with its `Exports` table (HX Edit 3.82's menu resource: "Export Preset...", "Export Setlist..."), a `WM_COMMAND` posted
+to HX Edit's top window, as its menu sends it; HX Edit then opens its own save dialog. Anything else is not sent. Focus
+Mode's page asks neither. *Code read (Mac)*: `workbench_macos.NOT_ON_MAC` answers `save`, `export` (with `tool`,
+`menuBar`) with "not on the Mac yet"; the page-side save logic (the preview checks, `savedMark`) is the shared page's
+and runs on the Mac as it is. 4-8b2's `hx_editor_quit` is the model: HX Edit's own `NSMenuItem`, sent from the main run
+loop (`CFRunLoopPerformBlock`) once the main-queue block returns. The panes are subviews of HX Edit's own window
+(`pane_host_macos.m` `addSubview`), so an item whose target is nil reaches HX Edit's responder chain from a pane as it
+does from HX Edit's own views.
+
+*Evidence: HX Edit 3.82 Mac's File menu* (titles, the menu shipped and the one live in the copy; no offsets):
+
+| Source | What was read | Found |
+|---|---|---|
+| `Contents/Resources/Base.lproj/MainMenu.nib` (`strings`) | the File menus (one per device family, same order) | "Save Preset" (key `s`), "Save Preset As..." (`S`), "Import Preset..." (`i`), "Export Preset..." (`e`), "Import Setlist...", "Export Setlist..." (no key), "Import Bundle..." / "Export Bundle..." (`I` / `E`, one family only), "Extract Files From Backup..."; three ASCII dots. Their actions are not in the nib (set in code); the app menu's Quit is `terminate:` (4-8b2) |
+| `Contents/MacOS/HX Edit` (`strings`) | words near the commands | "Export Preset File", "Export Setlist File", "Save Preset File" (its save dialogs' titles, likely); "Failed to export preset." / "Failed to export setlist." |
+| Traced launch s68 (2026-12-11 20:57–21:02, a reading only, below) | `app_menu` list of File on the Floor's copy | "Save Preset", "Save Preset As...", "Import Preset...", "Export Preset...", "Import Setlist...", "Export Setlist...", "Import Bundle...", "Export Bundle...", "Create Backup...", "Restore From Backup...", "Extract Files From Backup..." |
+
+**Floor run s68 (2026-12-11 20:57–21:02; slice 4-10's menu reading, the owner asked for it).** The owner's Floor runs
+the third-party NAM Lite build from 3.80.0 (NAM A2 Lite 32.5% + NAM Pedal 7.5%), not stock 3.80. `ioreg` saw the Floor
+(3); launched traced from 042b4eb's build. The title said "HX Edit Unbound - Helix Floor"; the Workbench page showed
+(001 Manual Preset). Only the menu bar was read (File as in the table above; the top level: Apple, HX Edit Unbound, File,
+Edit, Snapshots, Window, Unbound, Help, Devices). Edit: Nothing to Undo. Closed with HX Edit's own Quit; settings
+`workbench` true. Nothing pressed in File, nothing written to the Floor.
+
+*Mac way (Mac-only files)*:
+1. `workbench_macos`: `save` and `export` ('preset' | 'setlist'; anything else nothing, as `Exports.TryGetValue`)
+   leave `NOT_ON_MAC`; shown, each posts `editorMenu` {item: 'save' | 'preset' | 'setlist'} to the script (Workbench
+   and, as on Windows where one pane process answers both, Focus Mode). Out of sight: nothing.
+2. `pane_macos.js` `listenEditorMenu`: on HX Edit's main thread (`onMain`), the pane host's new `hx_editor_menu(item)`;
+   its answer back as `editorMenu` {item, how: 'menu' | 'missing' | 'disabled'}.
+3. `pane_host_macos.m` `hx_editor_menu`: the menu bar's "File" menu, the item titled "Save Preset", "Export Preset..."
+   or "Export Setlist..." (the dots `...` or `…` both accepted); `[menu update]` first (HX Edit's validation), then: none
+   0, disabled or hidden -1, else sent as the menu sends it (`performActionForItemAtIndex:`) from the main run loop
+   once the main-queue block returns (as `hx_editor_quit`: HX Edit's save dialog runs its own modal loop, and our
+   queued pane commands must not wait behind it), 1. No Apple Events, no synthetic keys.
+4. The launcher traces `workbench` `editor-menu` {item, how}; on missing / disabled the page says "HX Edit's File ›
+   <title> is not available right now." (Windows says nothing: its key or command just does nothing then.)
+5. `NOT_ON_MAC` keeps `tool`, `menuBar`. README's "Not on macOS yet" loses Save and Export.
+No shared file changes.
+
+*Hypotheses, to check on the Floor and record*: (1) the items are enabled while a preset is loaded and HX Edit's
+validation says so through `[menu update]`; (2) Save Preset from inside saves as the player's Cmd-S does (the modified dot
+goes, Edit's undo list is not changed by the save itself); (3) Export Preset / Setlist open HX Edit's own save dialog
+(a sheet or a window) while the Workbench shows, and our panes keep working after it closes; (4) the save while a
+library preview plays is refused or held by the page as on Windows (shared page code; `previewOn` on the Mac).
+
+*Floor checks (each asked first)*: Export preset and Export setlist to a scratch folder (HX Edit's own dialog; nothing
+on the Floor changes); Save on a preset the owner names, saved unchanged (Edit's undo and the modified dot before and
+after); Save refused while a preview plays.
+
+**Slice 4-10, done (code; Mac-only).** `workbench_macos`: `save` and `export` ('preset' | 'setlist' only) leave
+`NOT_ON_MAC` (now `tool`, `menuBar`); shown (Workbench, or Focus Mode as one pane process answers both on Windows),
+`_editor_menu` posts `editorMenu` {item}; out of sight nothing. The script's answer (`receive` `editorMenu`) is traced
+`workbench` `editor-menu` {item, how}; `disabled` / `missing` says "HX Edit's File › <title> is not available right
+now." (`EDITOR_MENU`). `pane_macos.js` `listenEditorMenu`: only the three items, `hx_editor_menu` on the main thread
+(`onMain`), the answer `menu` | `disabled` | `missing`. `pane_host_macos.m` `hx_editor_menu`: the menu bar's File menu,
+the item by its title (`MenuWords`: three dots or an ellipsis), `[file update]`, disabled or hidden -1, else
+`performActionForItemAtIndex:` from the main run loop (`CFRunLoopPerformBlock`) once the call returns, 1. README's
+"Not on macOS yet" keeps only Show gear as. Tests: `tests/test_mac_save_export.py` (16; a probe app compiled against the
+pane host with `-Werror`: a decoy "Save Preset" outside File left alone, an "Export Setlist…" disabled by validation is
+-1, nothing sent before the run loop turns, then each item sent with itself as sender); `test_workbench_macos` and
+`test_mac_library_files` follow `NOT_ON_MAC`. Shared files: none. Full suite: 1988 passed. Floor checks: waiting (each
+asked first).
+
 **Phase 5 docs, scope (2026-12-11, the owner chose it; upstream documents, Mac branch only, not in the Windows
 manifest).** *Code read*: `setup.sh` (Apple Silicon, Command Line Tools, HX Edit 3.82 by `EDITOR_HASH`, Python 3.10+,
 Git, uv; builds `src/build/HX Edit NAM.app`; the key mode 600), `start.sh` (refuses while HX Edit is open),

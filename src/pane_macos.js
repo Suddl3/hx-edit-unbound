@@ -8,7 +8,9 @@
 // 4-8b2, hx_editor_quit): 'editorQuit' from the launcher once the send window has the Floor's link, how it was asked
 // back as 'editorQuit' {how: 'menu' | 'terminate'}. The library's file dialogs (slice 4-9, hx_choose): 'choose' {kind,
 // id} from the launcher, what was chosen back as 'chosen' {value: {kind, id, paths}} (nothing on Cancel) or {error}.
-// Mac-only. Functions only: the script's other files share its top level.
+// The page's Save and Export (slice 4-10, hx_editor_menu): 'editorMenu' {item: save | preset | setlist} from the
+// launcher, HX Edit's own File menu item sent from inside; how back as 'editorMenu' {item, how: menu | disabled |
+// missing}. Mac-only. Functions only: the script's other files share its top level.
 
 // focus_view.js's view of the library view on the Mac: everything nam_view.js gives, without the status strip's
 // colour write (statusStrip searches HX Edit's widget memory for Windows' colours and writes where it finds one; not
@@ -26,6 +28,7 @@ function installPaneHostMac() {
   const cover = new NativeFunction(library.getExportByName('hx_start_cover'), 'void', ['pointer', 'pointer']);
   const quit = new NativeFunction(library.getExportByName('hx_editor_quit'), 'long', []);
   const choose = new NativeFunction(library.getExportByName('hx_choose'), 'void', ['pointer', 'pointer']);
+  const editorMenu = new NativeFunction(library.getExportByName('hx_editor_menu'), 'long', ['pointer']);
   const read = json => { try { return JSON.parse(json.readUtf8String()); } catch (_) { return null; } };
   // (kept alive by the closures below: a collected callback would leave the host calling freed code)
   const paneEvents = new NativeCallback(json => {
@@ -102,6 +105,16 @@ function installPaneHostMac() {
       listenChoose();
     });
   }
+  function listenEditorMenu() {
+    recv('editorMenu', message => {
+      const item = (message.payload || {}).item;
+      if (['save', 'preset', 'setlist'].includes(item)) onMain(() => {
+        const sent = Number(editorMenu(Memory.allocUtf8String(item)));
+        send({type: 'editorMenu', item, how: sent === 1 ? 'menu' : sent === -1 ? 'disabled' : 'missing'});
+      });
+      listenEditorMenu();
+    });
+  }
   // (slice 4-5b: Level presets, as Windows' HX Unbound menu has it; never checked. Hidden until the launcher says
   // Level is on: Windows has the menu only when it is)
   menuCommand({items: [['workbench', 'Workbench'], ['focus', 'Focus Mode'], ['classic', 'Classic'],
@@ -111,5 +124,6 @@ function installPaneHostMac() {
   listenCover();
   listenQuit();
   listenChoose();
+  listenEditorMenu();
   return {paneCommand, menuCommand};
 }

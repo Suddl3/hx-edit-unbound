@@ -91,6 +91,48 @@ long hx_editor_quit(void) {
     return quit ? 1 : 2;
 }
 
+// The Workbench's Save and the Presets view's Export preset / Export setlist (slice 4-10), as focus_view.cs has them on
+// Windows (Ctrl+S, File > Export Preset / Export Setlist posted as the menu posts them): HX Edit's own File menu item,
+// found by its title (HX Edit 3.82 Mac's MainMenu.nib and its live File menu, read in Floor run s68: MAC-PLAN.md,
+// "Slice 4-10, scope"; three dots or an ellipsis), validated by HX Edit first ([menu update]), then sent as the menu sends
+// it, from the run loop once this returns (as hx_editor_quit: HX Edit's save dialog runs its own modal loop, and the
+// panes' queued commands must not wait behind it). No Apple Events, no keys. Called on the main thread. 1: sent;
+// -1: HX Edit does not offer it now (disabled or hidden); 0: no such item (or no File menu).
+static NSString *MenuWords(NSString *title) {
+    NSString *words = [title stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+    if ([words hasSuffix:@"..."]) words = [words substringToIndex:words.length - 3];
+    else if ([words hasSuffix:@"…"]) words = [words substringToIndex:words.length - 1];
+    return [words stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+}
+
+long hx_editor_menu(const char *item) {
+    @autoreleasepool {
+        if (!item) return 0;
+        NSDictionary<NSString *, NSString *> *titles = @{@"save": @"Save Preset", @"preset": @"Export Preset...",
+                                                         @"setlist": @"Export Setlist..."};
+        NSString *title = titles[[NSString stringWithUTF8String:item] ?: @""];
+        if (!title) return 0;
+        NSMenu *file = nil;
+        for (NSMenuItem *top in NSApp.mainMenu.itemArray) {
+            if (top.submenu && [MenuWords(top.title) isEqualToString:@"File"]) { file = top.submenu; break; }
+        }
+        if (!file) return 0;
+        [file update];
+        NSMenuItem *found = nil;
+        for (NSMenuItem *candidate in file.itemArray) {
+            if (!candidate.isSeparatorItem && [MenuWords(candidate.title) isEqualToString:MenuWords(title)]) { found = candidate; break; }
+        }
+        if (!found) return 0;
+        if (!found.isEnabled || found.isHidden) return -1;
+        CFRunLoopPerformBlock(CFRunLoopGetMain(), kCFRunLoopDefaultMode, ^{
+            NSInteger index = [file indexOfItem:found];
+            if (index >= 0) [file performActionForItemAtIndex:index];
+        });
+        CFRunLoopWakeUp(CFRunLoopGetMain());
+        return 1;
+    }
+}
+
 // HX Edit's main window: the window a pane opens over.
 NSInteger hx_pane_window(void) {
     NSWindow *window = NSApp.keyWindow ?: NSApp.mainWindow;

@@ -181,11 +181,16 @@ CHECKS = {'set': 'checked_set', 'snapshot': 'checked_snapshot', 'preset': 'check
           'moveSplit': 'checked_split', 'route': 'checked_route', 'assign': 'checked_assign',
           'endpoint': 'checked_endpoint', 'snapValue': 'checked_snap_value', 'splitType': 'checked_split_type',
           'ir': 'checked_ir', 'rename': 'checked_rename', 'setlist': 'checked_look'}
-# Asked on the page, not on the Mac yet (each says so): Save (HX Edit's own), HX Edit's File > Export Preset / Setlist
-# ("export"), the tools but TONE3000 (slice 3-6), the menu bar's own choice. (Setlists: slice 3-7b, checked as on
-# Windows. A preset load by Program Change: slice 4-2. Floor look's own choices and its file left in slice 4-8b1:
-# _look, _look_save. The library's file dialogs ("choose") and the Floor slots' Clear left in slice 4-9)
-NOT_ON_MAC = {'save', 'export', 'tool', 'menuBar'}
+# Asked on the page, not on the Mac yet (each says so): the tools but TONE3000 (slice 3-6), the menu bar's own choice.
+# (Setlists: slice 3-7b, checked as on Windows. A preset load by Program Change: slice 4-2. Floor look's own choices and
+# its file left in slice 4-8b1: _look, _look_save. The library's file dialogs ("choose") and the Floor slots' Clear left
+# in slice 4-9. Save and HX Edit's File > Export Preset / Setlist ("export") left in slice 4-10: _editor_menu)
+NOT_ON_MAC = {'tool', 'menuBar'}
+# Save and Export (slice 4-10): the page's asks and the HX Edit File menu item each names (pane_host_macos.m
+# hx_editor_menu finds the item by these titles: HX Edit 3.82 Mac's MainMenu.nib and Floor run s68, MAC-PLAN.md). As
+# focus_view.cs: "save" is its Ctrl+S (File > Save Preset), "export" only its Exports table's two.
+EDITOR_MENU = {'save': 'Save Preset', 'preset': 'Export Preset...', 'setlist': 'Export Setlist...'}
+EXPORTS = ('preset', 'setlist')
 # The page's own bookkeeping of what the Mac does not have: left quietly. ("toolFront": the banner's "Back to
 # TONE3000" for a popped-out window; the Mac's TONE3000 pane does not pop out. "floor" left it in slice 4-8a: Art packs'
 # state is read on the Mac, see _floor. "chosen": Windows' pane process says it; on the Mac only the script's own panel
@@ -624,6 +629,23 @@ class MacLayouts:
                     paths[0].unlink(missing_ok=True)
         self.run_apart(run)
 
+    def _editor_menu(self, shown, name, value):
+        """The page's Save and Export (slice 4-10): HX Edit's own File menu item, sent from inside by the script
+        (editorMenu, hx_editor_menu), as focus_view.cs presses Ctrl+S or posts File > Export Preset / Setlist. Only
+        those; out of sight nothing."""
+        item = 'save' if name == 'save' else value if isinstance(value, str) and value in EXPORTS else None
+        if shown and item:
+            self.post('editorMenu', {'item': item})
+
+    def _editor_menu_sent(self, payload):
+        """How the script sent it: 'menu'; or HX Edit did not offer the item now ('disabled', 'missing'), said on
+        the page (Windows' key or command then just does nothing)."""
+        item, how = payload.get('item'), payload.get('how')
+        self.trace({'type': 'workbench', 'event': 'editor-menu', 'item': str(item)[:16], 'how': str(how)[:16]})
+        if how in ('disabled', 'missing') and item in EDITOR_MENU:
+            view = self.focus if self.focus_on else self.workbench
+            view.notice(f"HX Edit's File › {EDITOR_MENU[item]} is not available right now.")
+
     def _not_here(self, view, shown, name):
         if shown:
             view.notice(NOT_HERE)
@@ -828,6 +850,8 @@ class MacLayouts:
             command = self.workbench.checked_clear(value) if shown else None
             if command:
                 self.post('focusCommand', command)
+        elif name in ('save', 'export'):
+            self._editor_menu(shown, name, value)
         elif name in QUIET:
             pass
         elif self._tool_request(name, value, shown):
@@ -851,6 +875,8 @@ class MacLayouts:
             self._look(self.focus, value, self.focus_on)
         elif name == 'lookSave':
             self._look_save(self.focus, self.focus_on)
+        elif name in ('save', 'export'):              # (Focus Mode's page asks neither; one pane process answers both)
+            self._editor_menu(self.focus_on, name, value)
         elif name in NOT_ON_MAC:
             self._not_here(self.focus, self.focus_on, name)
 
@@ -875,6 +901,9 @@ class MacLayouts:
             if page in ('library', 'catalog', 'level') and self.preview is not None:
                 self.trace({'type': 'workbench', 'event': 'session-freed', 'page': page})
                 self._preview_free(lambda: self.post('toneOpen', {'page': page}))
+            return True
+        if kind == 'editorMenu':
+            self._editor_menu_sent(payload)
             return True
         if kind == 'editorQuit':
             # (slice 4-8b2: how the script asked HX Edit to quit: its own Quit item, "menu", or "terminate")
