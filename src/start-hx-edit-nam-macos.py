@@ -121,11 +121,6 @@ def compose_script(scripts, profiles, sidebar, ir_parameters, options, slot_chec
             # The Unbound menu's Mark NAM slots (slice 4-13): optional, as the line above.
             "try { listenIrDotsMac(namView); } catch (error) { "
             "send({type: 'toneTrace', reason: 'ir-dots', stage: 'unavailable', error: String(error.message)}); }\n"
-            # The signal-chain pictures (slice 4-15a): optional, a throw leaves HX Edit's own.
-            "try { installChainMac(namView, "
-            f"{json.dumps({key: options[key] for key in ('chainArt', 'chainArtFiles') if key in options})}); }} "
-            "catch (error) { send({type: 'toneTrace', reason: 'chain-art', stage: 'unavailable', "
-            "error: String(error.message)}); }\n"
             # The layouts' panes and the Unbound menu (slice 3-5): optional, a throw leaves HX Edit as it was.
             "try { installPaneHostMac(); } catch (error) { "
             "send({type: 'toneTrace', reason: 'pane-host', stage: 'unavailable', error: String(error.message)}); }\n"
@@ -134,6 +129,13 @@ def compose_script(scripts, profiles, sidebar, ir_parameters, options, slot_chec
             f"{json.dumps({'supportedEngines': list(NAM_ENGINES)})}); }} catch (error) {{ "
             "send({type: 'toneTrace', reason: 'target-binding', stage: 'unavailable', error: String(error.message)}); }\n"
             f"toneView = installToneMac(toneNamFromView(namView), {json.dumps(tone_options or {})}, targetBinding);\n"
+            # The signal-chain pictures (slice 4-15a): optional, a throw leaves HX Edit's own. A NAM block's slot from
+            # the typed binding (the preset tree carries no Index: Floor run s79).
+            "try { installChainMac(namView, "
+            f"{json.dumps({key: options[key] for key in ('chainArt', 'chainArtFiles') if key in options})}, "
+            "(dsp, name) => targetBinding ? targetBinding.peekSlot(toneView.editor(), dsp, name) : null); } "
+            "catch (error) { send({type: 'toneTrace', reason: 'chain-art', stage: 'unavailable', "
+            "error: String(error.message)}); }\n"
             # The DSP meter (slice 3-7a): optional, as on Windows; the editor from the model controller.
             "try { installDspMeterMac({}, () => toneView.editor()); } catch (error) { "
             "send({type: 'dspMeter', event: 'unavailable', error: String(error.message)}); }\n"

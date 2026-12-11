@@ -53,14 +53,14 @@ function chainLabelMac(now, on, bypassed, seen) {
   return {write: seen ? base : null, seen: null};
 }
 
-// The slot of a NAM block, from the preset tree (nam_view.js presetTree: {dsp0: {block3: {'@model', Index, …}}}).
-function chainSlotMac(tree, dsp, name) {
-  const node = tree && tree[`dsp${dsp}`] && tree[`dsp${dsp}`][name];
-  const slot = node && node.Index;
-  return Number.isInteger(slot) && slot >= 1 && slot <= 128 ? slot : null;
+// The slot of a NAM block as read (target_binding_macos.js peekSlot: its Index in the edit buffer; Floor run s79: the
+// preset tree nam_view.js reads carries no Index), or null.
+function chainSlotMac(value) {
+  return Number.isInteger(value) && value >= 1 && value <= 128 ? value : null;
 }
 
-function installChainMac(view, options = {}) {
+// slotOf(dsp, name): a NAM block's slot (the launcher: targetBinding.peekSlot on toneView's editor), or null.
+function installChainMac(view, options = {}, slotOf = () => null) {
   const at = name => macSymbols.at(name);
   macSymbols.check(['__ZN9HXSFVItem6updateEb', '__ZN9HXSFVItem30updateTextColorAndImageOpacityEb',
     '__ZTV9HXSFVItem+0x10', '__ZN9XGImageDB11GetInstanceEv', '__ZN9XGImageDB13GetNamedImageEPKc',
@@ -78,7 +78,8 @@ function installChainMac(view, options = {}) {
   const images = new Map();          // file -> image, retained once
   const items = new Map();           // item -> {item, block}: blocks seen, to draw again when the choice changes
   const labels = new Map();          // item -> what chainLabelMac wrote
-  let reports = 8, tree = null, treeAt = 0;
+  let reports = 24;
+  const reported = new Set();        // block + file + bypassed traced once (a refresh calls look up to four times)
 
   const text = l6 => { const data = l6.add(8).readPointer(); return data.isNull() ? '' : data.add(0x10).readPointer().readUtf8String(); };
   function blockOf(item) {
@@ -98,14 +99,11 @@ function installChainMac(view, options = {}) {
     return images.get(file);
   }
   function capture(dsp, name) {
-    // (the preset tree read at most once a second: a refresh redraws every block at once)
-    if (!tree || Date.now() - treeAt > 1000) {
-      try { tree = view.presetTree(); } catch (_) { tree = null; }
-      treeAt = Date.now();
-    }
-    const slot = chainSlotMac(tree, dsp, name);
-    if (slot === null) return null;
-    try { return view.installedCaptures().find(entry => entry.slot === slot) || null; } catch (_) { return null; }
+    let slot = null;
+    try { slot = chainSlotMac(slotOf(dsp, name)); } catch (_) { slot = null; }
+    if (slot === null) return {slot: null, found: null};
+    try { return {slot, found: view.installedCaptures().find(entry => entry.slot === slot) || null}; }
+    catch (_) { return {slot, found: null}; }
   }
   function look(item) {
     // The block's picture and label, before HX Edit applies them (and again after its refresh). Never throws.
@@ -125,13 +123,17 @@ function installChainMac(view, options = {}) {
       if (model.isNull()) return;
       const record = model.add(0x30).readPointer();
       const id = text(model.add(0x40)), name = text(block.add(8)), dsp = block.add(0x18).readU32();
-      const found = CHAIN_NAM_ENGINES.includes(id) ? capture(dsp, name) : null;
+      const nam = CHAIN_NAM_ENGINES.includes(id) ? capture(dsp, name) : null;
       const file = chainPictureMac({id, picture: record.isNull() ? null : record.add(0x10).readPointer().readUtf8String(),
-        bypassed, capture: found}, files);
+        bypassed, capture: nam && nam.found}, files);
       const shown = file ? image(file) : NULL;
-      if (reports > 0 && (file || CHAIN_NAM_ENGINES.includes(id))) {
+      const seen = `${dsp}/${name}/${file}/${bypassed}`;
+      if (reports > 0 && !reported.has(seen)) {
         reports--;
-        send({type: 'toneTrace', reason: 'chain-art', block: name, dsp, id, file, bypassed, shown: !shown.isNull()});
+        reported.add(seen);
+        // (the launcher drops a "file" key from traces: "picture" is the CHAIN name, a file of the build)
+        send({type: 'toneTrace', reason: 'chain-art', block: name, dsp, id, picture: file, bypassed,
+          shown: !shown.isNull(), ...(nam ? {slot: nam.slot, capture: nam.found ? nam.found.icon || '' : null} : {})});
       }
       const widget = item.add(0xa8).readPointer();
       if (!shown.isNull() && !widget.isNull()) setImage(widget, shown, 1);

@@ -84,16 +84,11 @@ result.all = {first, again, kept, back, off, plain};
         self.assertEqual(result['off'], {'write': [245, 144, 30, 255], 'seen': None})
         self.assertEqual(result['plain'], {'write': None, 'seen': None})
 
-    def test_a_nam_blocks_slot_comes_from_the_preset_tree(self):
+    def test_a_nam_blocks_slot_is_a_read_slot_number(self):
         result = self.run_js(r'''
-const tree = {dsp0: {block4: {'@model': 'HD2_AmpNAMLite', Index: 3}, block1: {Index: 0}}, dsp1: {block0: {Index: 129}}};
-result.slot = chainSlotMac(tree, 0, 'block4');
-result.zero = chainSlotMac(tree, 0, 'block1');
-result.high = chainSlotMac(tree, 1, 'block0');
-result.none = chainSlotMac(null, 0, 'block4');
-result.missing = chainSlotMac(tree, 1, 'block4');
+result.all = [3, 0, 129, 2.5, null, '3', 128].map(chainSlotMac);
 ''')
-        self.assertEqual(result, {'slot': 3, 'zero': None, 'high': None, 'none': None, 'missing': None})
+        self.assertEqual(result['all'], [3, None, None, None, None, None, 128])
 
 
 class TheScript(unittest.TestCase):
@@ -157,8 +152,10 @@ class TheLauncher(unittest.TestCase):
         script = launcher.compose_script(scripts, {}, 0, {}, {'chainArt': True, 'chainArtFiles': ['CHAIN_A.png'],
                                                               'irDots': True})
         view = script.index('namView = installNamView(')
-        install = script.index('installChainMac(namView, {"chainArt": true, "chainArtFiles": ["CHAIN_A.png"]})')
+        install = script.index('installChainMac(namView, {"chainArt": true, "chainArtFiles": ["CHAIN_A.png"]}, '
+                               '(dsp, name) => targetBinding ? targetBinding.peekSlot(toneView.editor(), dsp, name) : null)')
         self.assertLess(view, install)
+        self.assertLess(script.index('toneView = installToneMac('), install)    # (s79: the slot from the binding)
         line = script[script.rindex('\n', 0, install) + 1:script.index('\n', install)]
         self.assertTrue(line.startswith('try {'), line)
         self.assertEqual(launcher.VIEW_SCRIPTS[-1], 'chain_macos.js')
