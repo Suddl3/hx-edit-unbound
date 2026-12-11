@@ -3851,6 +3851,29 @@ applied or saved.
 - *Open*: what started the scan during the first take. The page's Scan button sits far from the dialog's Record, and
   no click of mine was sent between the dialog's opening and 12:38:51.
 
+**Floor run s54 (2026-12-11 12:44–12:50; Record again, the owner playing harder, then a scan; the owner agreed).** The
+owner's Floor runs the third-party NAM Lite build from 3.80.0 (NAM A2 Lite 32.5% + NAM Pedal 7.5%), not stock 3.80.
+`ioreg` saw the Floor (3); launched through LaunchServices (`run-s54.log.launcher`); no "No device connected";
+inventory `verified` 11. 01B clean at the start (snapshot 1 as before, Nothing to Undo). Nothing applied or saved.
+
+| Step | What was done | Result |
+|---|---|---|
+| Record again… | the button (a plain click in the background), name kept "Strat Neck", Record pressed at once | **Pass**: "Getting ready…", then "Recorded "Strat Neck"… (it peaks at −14.7 dBFS)"; the old take replaced (one file) |
+| Scan | This preset, 1 to 4, Strat Neck | **Pass** (path): "Measured 1 different sound(s)…"; snapshots 1–4 alike, −28.7 LUFS, on target; nothing to Apply |
+| After | back to the chain | snapshot 1 current, its blocks as before; the scan's steps left in HX Edit's history, not stepped back |
+| Left as found | quit | settings.json `workbench` true; HX Edit closed, no save prompt |
+
+- *Observation* (offline, the new kept file): peak −28.3 dBFS, −40.8 LUFS, every 100 ms −38 to −42 dBFS: no hotter
+  than s53's (−40.2 LUFS) though the whole take peaked 2.5 dB higher. Its strongest partials are 294, 392, 440/444
+  and 494 Hz, changing every quarter second, nothing under 150 Hz: single notes (D, G, A, B), not strums. Level's
+  `typical_take` keeps the median-loud two seconds, which here are a single-note passage; the strums are the peaks.
+- *Observation*: the output followed the input: −0.6 dB in (−40.2 → −40.8 LUFS), −0.6 dB out (−28.1 → −28.7), the
+  same in every snapshot. So nothing in the chain levelled it (s53's gate / compression hypothesis does not fit),
+  yet at this input the four snapshots read alike, where s52's 10 dB hotter signal put snapshot 1 6.5 dB under the
+  others. *Hypothesis, not checked*: at this level the snapshots' differences (drives on, a delay) do not change the
+  loudness; or the recall has not taken effect when the take, which is short, is measured. A check would need a hot
+  take (strums all through the ten seconds), or NAM's file again for comparison in the same run.
+
 ### 5. Packaging (2–3 days)
 - `HX Edit Unbound.app` built from the owner's own HX Edit (never distributed), ad-hoc signed; `setup.sh` / `start.sh`
   with the same checks as `setup.ps1`; Gatekeeper and quarantine steps in the setup doc; README's firmware table gains
