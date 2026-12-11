@@ -56,6 +56,7 @@ and what waits for the owner. Re-read both after every context compaction.
 - Phase 5 packaging: a fresh-clone `./setup.sh` passed (32.6 s, no caches); finding: uv left `~/.local/bin/python3.13`; fixed with `--no-bin` (the old link is the owner's to remove).
 
 ## Waiting for the owner
+- **Hear done (s57 failed: the renderer was not bundled, fixed `37100df`; s58 passed)**: the TS9 original and its Pedal version played on the Mac's speakers from the owner's take.
 - Phase 5 docs done (2026-12-11, the owner chose them): README's macOS start and "Not on macOS yet" column,
   FLOOR-SETUP's Mac setup and Gatekeeper / quarantine steps (`MAC-PLAN.md`). `./setup.sh` run end to end (13:11, exit 0, with the build's caches; a clean-clone run not done). Was: run `./setup.sh` end to end once
   (it rebuilds the app).

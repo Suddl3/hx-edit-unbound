@@ -3940,6 +3940,20 @@ true. 01B clean at the start (snapshot 4 current, the owner's switch on the peda
 - *Observation*: the Pedal fit's error 3.3% sits between upstream's overdrive range (0.4–1.7%) and its fuzz (6%):
   "may sound different" is fair. Not heard: Hear of the version was not part of the agreed steps.
 
+**Floor runs s57 and s58 (2026-12-11 13:32–13:37; Hear, slice 4-3's last check; the owner agreed to play out loud
+on the Mac's speakers).** The owner's Floor runs the third-party NAM Lite build from 3.80.0 (NAM A2 Lite 32.5% + NAM
+Pedal 7.5%), not stock 3.80; the Floor is not used by Hear (connected, `ioreg` 3, inventory `verified` 12). Default
+output: MacBook Pro Speakers (`audio_macos.default_output()`), so the Floor refusal does not apply. Nothing on the
+Floor or in 01B changed (Edit: Nothing to Undo before and after).
+
+| Step | What was done | Result |
+|---|---|---|
+| s57 Hear, original | Library, the TS9, Original's Hear | **Fail**: "Listen failed: …/train-venv/bin/python: can't open file '…/HX Edit NAM.app/Contents/Resources/nam_ab_render.py' [Errno 2]"; nothing played. Quit |
+| Fix | `build-macos.py` ENTRY_MODULES gains `nam_ab_render.py` | *Cause* (code): `nam_ab.RENDERER` is run by path (`Path(__file__).with_name`), never imported, so `local_imports` left it out (as it would have `nam_level_measure_macos.py`, which is listed for that reason). Test first, `test_mac_training` `test_every_script_a_bundled_module_starts_by_path_is_bundled` (failed on `['nam_ab_render.py']`); build exit 0, signed; offline: the app's renderer in the training Python rendered the pair from Strat Neck in 3 s, matched at −18 LUFS, the Pedal 0.8 dB quieter before matching; full suite 1876 passed (`37100df`) |
+| s58 Hear, original | Original's Hear | **Pass**: "Playing the original on this PC (Strat Neck) through MacBook Pro Speakers."; the button became Stop |
+| s58 Hear, Pedal | the Pedal row's Hear | **Pass**: "Playing the Pedal version on this PC (Strat Neck) through MacBook Pro Speakers." |
+| Left | quit | settings.json `workbench` true; HX Edit closed |
+
 **Phase 5 docs, scope (2026-12-11, the owner chose it; upstream documents, Mac branch only, not in the Windows
 manifest).** *Code read*: `setup.sh` (Apple Silicon, Command Line Tools, HX Edit 3.82 by `EDITOR_HASH`, Python 3.10+,
 Git, uv; builds `src/build/HX Edit NAM.app`; the key mode 600), `start.sh` (refuses while HX Edit is open),
