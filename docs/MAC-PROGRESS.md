@@ -57,8 +57,9 @@ and what waits for the owner. Re-read both after every context compaction.
   Gear art for captures (36 MB) is now on this Mac.
 
 ## Next
-- 4-8b2 (the owner: later) Floor look's writes (Send to Floor, about 40 min; Apply now; Check the Floor again; the art downloads; Show
-  gear as). The checkout is at `../hx-unbound-floor` (9a20bfc); the `.live.json` is under
+- 4-8b2 (the owner: later) Floor look's writes (Send to Floor, about 40 min; Apply now; Check the Floor again; the
+  look applied at start and close; HX Edit closed from inside itself, the owner's choice). Show gear as stays off on the
+  Mac (its copy shows HX Edit's own names and pictures). The checkout is at `../hx-unbound-floor` (9a20bfc); the `.live.json` is under
   `~/Downloads/Helix/NAM Firmware/HX Unbound Floor/` (UNBOUND_SPMN, on the Floor): `live_json` looks only at the top
   of `~/Downloads`, so it must be named (settings `floorLiveJson`). The Floor holds no picture store yet (s59).
 - Phase 5 packaging: a fresh-clone `./setup.sh` passed (32.6 s, no caches); finding: uv left `~/.local/bin/python3.13`; fixed with `--no-bin` (the old link is the owner's to remove).
