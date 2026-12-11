@@ -71,11 +71,12 @@ and what waits for the owner. Re-read both after every context compaction.
 - 4-10 the Workbench's own Save and Export preset / Export setlist (code): HX Edit's own File menu items ("Save
   Preset", "Export Preset...", "Export Setlist...", read in s68) found by title, validated, sent from inside
   (`hx_editor_menu`, the script's `editorMenu`). s69: Export preset and Export setlist passed (HX Edit's own sheet,
-  files in a scratch folder). Still to check: Save on a named preset; Save while a preview plays.
+  files in a scratch folder). s70: Save on 001 Manual Preset (unchanged) passed. Still to check: Save while a
+  preview plays.
 
 ## Next
-- 4-10's Floor checks left (each asked first): Save on a preset the owner names, saved unchanged; Save refused while
-  a preview plays. (Export preset / setlist passed in s69.)
+- 4-10's Floor check left (asked first): Save refused while a preview plays. (Export preset / setlist passed in s69,
+  Save in s70.)
 - 4-8b2 Floor look's writes: code done (2ddb30e). Check the Floor again passed in s61 (`MAC-PLAN.md`; HX Edit closed by
   its own Quit item, the send window read the Floor, the app opened again). s62's sends stopped before any write
   (Pillow, Downloads, the link still held: all fixed, `MAC-PLAN.md`). Send to Floor passed in s63 (44 min), Apply now and

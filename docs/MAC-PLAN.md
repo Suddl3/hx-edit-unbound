@@ -4407,6 +4407,20 @@ what stock HX Edit writes there, and whether HX Edit reads the field on import.
 
 Still to check (each asked first): Save on a preset the owner names; Save refused while a preview plays.
 
+**Floor run s70 (2026-12-11 21:14–21:15; slice 4-10's check 2, Save on 001 Manual Preset unchanged, the owner agreed
+and named it).** The owner's Floor runs the third-party NAM Lite build from 3.80.0 (NAM A2 Lite 32.5% + NAM Pedal
+7.5%), not stock 3.80. `ioreg` saw the Floor (3); launched traced from 1719a98's build. This run saved 001 Manual Preset
+(Worship - Guitar) to the Floor with no change in it.
+
+| Check | What was done | Result |
+|---|---|---|
+| Before | launch; 001 Manual Preset loaded | No modified dot on the name; Edit: Nothing to Undo / Nothing to Redo |
+| Save | the Workbench's top-bar Save | **Pass** (hypotheses 1, 2): `workbench` `editor-menu` `save` `menu` (21:14:43); in the same second HX Edit's librarian said `Librarian_HelixPresetChanged`, `EditBuffer_PropChanged`, `Librarian_HelixPresetRenamed` (the hooks' slot checks invalidated and verified again, 11 slots, 21:14:45) and `versionRound` `save` (nothing cleared or kept): HX Edit's own Save Preset ran, as the player's Cmd-S |
+| After | name, Edit menu | No modified dot; Edit: Nothing to Undo / Nothing to Redo (the save added no undo step and cleared none) |
+| Left as found | Quit HX Edit | Closing read ok 21:15:03; settings unchanged (`workbench` true) |
+
+Still to check (asked first): Save refused while a preview plays (hypothesis 4).
+
 **Phase 5 docs, scope (2026-12-11, the owner chose it; upstream documents, Mac branch only, not in the Windows
 manifest).** *Code read*: `setup.sh` (Apple Silicon, Command Line Tools, HX Edit 3.82 by `EDITOR_HASH`, Python 3.10+,
 Git, uv; builds `src/build/HX Edit NAM.app`; the key mode 600), `start.sh` (refuses while HX Edit is open),
