@@ -364,7 +364,7 @@ class MacLayouts:
         row of HX Edit's)."""
         settings = self.load_settings()
         return {'level': bool(getattr(self.preview, 'level', False)), 'menuRow': False, 'menuBar': True, 'layout': workbench.layout_of(settings),
-                'firmwareNotice': self.firmware_note, 'realNames': False, 'scenePin': workbench.scene_pin_of(settings)}
+                'firmwareNotice': self.firmware_note, 'realNames': settings.get('realNames') is True, 'scenePin': workbench.scene_pin_of(settings)}
 
     def _checked(self):
         # (Level presets… is hidden unless Level is on: the menu is made at install, before the launcher knows)
@@ -511,23 +511,39 @@ class MacLayouts:
         """Art packs or its chip asking (focus_view.checked_floor_ask) in a pane that is shown: "refresh" (the page asks
         when it loads), the art downloads and their Stop, "restarted" (Done on "Restart your Floor"), then its state
         again. Send to Floor, Apply now and Check the Floor again hand the Floor's link to the send window and HX Edit
-        quits (slice 4-8b2, _hand_over); Show gear as changes HX Edit's own names and pictures, which the Mac's copy
-        does not (realNames false): not on the Mac."""
+        quits (slice 4-8b2, _hand_over). Show gear as (slice 4-11): FloorActions.use, the .pyw's floor_ask; the
+        settings it writes are read at the next start (the launcher's working_editor renames the copy's models, the
+        panes take the real-gear pictures, focus_view.art_folders), so the page's switch is told at once."""
         asked = focus_view.checked_floor_ask(value)
         if asked is None or not shown or self.library is None:
             return
         do, argument = asked
-        if do == 'use':
-            self._not_here(view, shown, 'floor-' + do)
-            return
         if do != 'refresh':
             try:
                 actions = self._floor_actions_for(self.library)
                 {'artGet': lambda: actions.art_get(argument), 'artStop': actions.art_stop,
                  'restarted': actions.restarted, 'send': lambda: self._hand_over(actions, do),
-                 'apply': lambda: self._hand_over(actions, do), 'check': lambda: self._hand_over(actions, do)}[do]()
+                 'apply': lambda: self._hand_over(actions, do), 'check': lambda: self._hand_over(actions, do),
+                 'use': lambda: self._use(actions, argument)}[do]()
             except Exception as error:
                 self.trace({'type': 'floorLook', 'event': 'packs-action-failed', 'do': do, 'error': str(error)[:200]})
+        self._floor_refresh()
+
+    def _use(self, actions, choice):
+        """Show gear as: names and pictures in one choice (nam_catalog.save_gear_choice, through FloorActions.use);
+        kept, the page's Real gear names switch follows (the .pyw's show_options(menu_options()))."""
+        kept = bool(actions.use(choice))
+        self.trace({'type': 'floorLook', 'event': 'use', 'choice': choice, 'kept': kept})
+        if kept:
+            self.workbench.show_options(self.options())
+
+    def _real_names(self):
+        """The Workbench menu's Real gear names (the .pyw's unbound_choice 'realNames'): realNames alone, from the next
+        start; with it off Show gear as is Helix names whatever showGearAs says (nam_catalog.gear_choice)."""
+        on = self.load_settings().get('realNames') is not True
+        self.save_setting('realNames', on)
+        self.trace({'type': 'workbench', 'event': 'real-names', 'on': on})
+        self.workbench.show_options(self.options())
         self._floor_refresh()
 
     def _hand_over(self, actions, kind):
@@ -810,6 +826,8 @@ class MacLayouts:
                 self._workbench_mode(False)
             elif choice == 'focus':
                 self._focus_mode(True)
+            elif choice == 'realNames':          # (a setting: the Workbench stays)
+                self._real_names()
             elif choice:
                 self._not_here(self.workbench, shown, choice)
         elif name == 'failed':

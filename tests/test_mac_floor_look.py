@@ -197,11 +197,12 @@ class ArtPacks(unittest.TestCase):
         self.layouts.workbench_action('floor', {'do': 'refresh'})
         self.assertEqual(len(self.made), 1)                         # (one FloorActions for the library)
 
-    def test_show_gear_as_is_not_on_the_mac_yet(self):
-        # (the Mac's copy shows HX Edit's own names and pictures: slice 4-8b2 leaves it off)
+    def test_show_gear_as_goes_to_floor_actions_then_its_state(self):
+        # (slice 4-11, test_mac_show_gear_as: kept as on Windows, shown from the next start)
         self.layouts.workbench_action('floor', {'do': 'use', 'choice': 'real-named'})
-        self.assertEqual(self.notices(), [workbench_macos.NOT_HERE])
-        self.assertEqual([a for actions in self.made for a in actions.asked if a[0] != 'state'], [])
+        self.assertEqual(self.notices(), [])
+        self.assertEqual([a for actions in self.made for a in actions.asked if a[0] != 'state'], [('use', 'real-named')])
+        self.assertEqual(len(self.shown()), 1)
 
     def test_downloads_and_the_restart_note_go_to_floor_actions_then_its_state(self):
         self.layouts.workbench_action('floor', {'do': 'artGet', 'variant': 'captures'})

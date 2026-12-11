@@ -4491,6 +4491,70 @@ Preview was pressed only after the library's slot check had settled (verified 21
 Not exercised: the plain refusal (`'session'`, a preview the page cannot end), which needs a preview HX Edit's script
 reports and neither the library nor the tray shows. Slice 4-10's Floor checks are done (s69, s70, s72).
 
+**Slice 4-11, scope (2026-12-11, the owner chose it: Floor look's Art packs "Show gear as" on the Mac).** *Code read
+(Windows)*: Art packs' `use` {choice} (`floor_packs.js` 487: the click shows at once, `send('use', ...)`, the hint "HX
+Edit shows the new names and pictures the next time it starts") reaches the `.pyw`'s `floor_ask` (596):
+`FloorActions.use(choice)` (`floor_send` 1500) → `nam_catalog.save_gear_choice`: `showGearAs`, `realNames` (`choice !=
+'helix-3d'`) and, for `real-named` / `real-plain`, `realGearArt` {folder (the download's when none), variant} in one
+write; kept → `meter.set_real_names` (the DSP meter window's Tools tick, `NamLibrary.cs` 1438) and
+`workbench.show_options(menu_options())` (the page's "Real gear names" switch, `options.realNames` =
+`real_names_on()`), then `floor_refresh()`. The page's Unbound menu switch "Real gear names" (`workbench.html` 3068,
+`ask('menu', 'realNames')`) flips `realNames` alone (`.pyw` 379: `save_setting`, the meter, `show_options`,
+`floor_refresh`; with it off `gear_choice` is `helix-3d` whatever `showGearAs` says). What reads the choice: (1) **HX
+Edit's names**, at the next launch only: `model_names` (real names when `realNames`, the player's `custom-names.csv` on
+top) → `rename_stock_models` rewrites the copy's `HelixModelDefs.bin` and `HX_ModelCatalog.bin` (msgpack resource
+files); (2) **HX Edit's own pictures**: `patch_model_art(res, real_gear_art())` puts the 3D renders, or the real-gear
+pictures where the folder has them, into the copy's `icons_models` and keeps `icons_models_stock` / `icons_models_3d`;
+then `choose_model_art(res, chainModelArt)` puts HX Edit's stock pictures back unless Classic's "Chain pictures" chose
+3D gear (only with `--nam-category`). So by default HX Edit's own block pictures stay Line 6's whatever Show gear as
+says; (3) **the panes' pictures**: `focus_view.art_folders(resources, settings)` adds `realgear` (`real_gear_art`) and
+`catalog` puts that picture first; the models folder is `icons_models_3d`; read once when the view is made (the next
+start); (4) **the Floor**: `floor_send.gear_folder` / `write_store` (`names`: helix or real, the real-gear overlay) and
+`packs_state`'s rows and headline (`names_off`: "Use real gear in HX Edit"). No hook script (`tone_view.js`,
+`nam_view.js`, `focus_view.js`) reads `realNames` or `showGearAs`: names and pictures are files of the copy, not code.
+
+*Code read (Mac)*: `start-hx-edit-nam-macos.py` `working_editor` (213) already calls `model_names(APP_SUPPORT /
+'custom-names.csv')` and, when it gives names, copies the bundled HX Edit (`ditto`, 95 MB), runs `rename_stock_models`
+on its Resources and re-signs it (`prepare_editor_macos.prepare_editor` does the same for a fresh copy); the build
+bundles `real_names.csv` (`build-macos.py` `DATA_FILES`). HX Edit 3.82 Mac ships both files in
+`Contents/Resources` (`HelixModelDefs.bin`, `HX_ModelCatalog.bin`) and an `icons_models` folder of 433 PNGs, the
+layout Windows patches. `mac_layouts` makes FocusView and WorkbenchView with the settings read at launch, so
+`art_folders` gives them `realgear` as on Windows. The Mac never calls `patch_model_art` / `choose_model_art` (no "Chain
+pictures" on the Mac), so HX Edit's own pictures stay Line 6's: Windows' default. The Floor side (send, Apply, the
+headline) is the shared `floor_send` and already follows `gear_choice`. What is missing is only the asking:
+`workbench_macos._floor_ask` answers `use` with "not on the Mac yet" (`floor-use`), `options()` says `realNames` False
+whatever the settings say, and the menu's `realNames` is `_not_here`. The Mac hooks (`focus_view.js`, `tone_macos.js`,
+`native_mac.js`, `nam_view.js`) read neither key, and need not.
+
+*Evidence*: no HX Edit offsets (names and pictures are resource files the launcher already rewrites; no Mac script
+changes). Not checked on the Mac: whether HX Edit 3.82 Mac shows the renamed `HelixModelDefs.bin` names (hypothesis 1).
+
+*Mac way (Mac-only files: `workbench_macos.py`)*:
+1. `_floor_ask` `use`: `FloorActions.use(choice)` (the shared `save_gear_choice`); kept → `workbench.show_options(
+   options())`; then Art packs' state again (`_floor_refresh`), as the `.pyw`. Traced `floorLook` `use` {choice, kept}.
+   Out of sight or without a library: nothing (as every other `floor` ask).
+2. `options()` `realNames`: `settings.get('realNames') is True` (`nam_catalog.real_names_on` on the launcher's settings).
+3. The menu's `realNames` (the Workbench's switch): flip `realNames` (`save_setting`), `show_options`, `_floor_refresh`,
+   as `.pyw` 379; no meter call (the Mac has no DSP meter window with that tick).
+4. Words: the page's own hint says "the next time it starts"; nothing new.
+5. README's "Not on macOS yet" column loses Show gear as (it was the last item). Not on the Mac and not new: HX Edit's
+   own block pictures as 3D or real gear (Windows' "Chain pictures", off by default there).
+No shared file changes; the pane host is not touched.
+
+*Hypotheses, to check on the Floor and record*: (1) after "Real names · 3D" and a restart, HX Edit 3.82 Mac shows the
+real names in its model list and block titles (from the copy's renamed resources), and the Workbench's chain and
+picker show the same; (2) the launch with names makes a copy (`ditto` and re-sign) and starts a few seconds later,
+with no Gatekeeper or signing prompt; (3) presets are unchanged by it (names are display only: a preset stores the
+models' symbolic ids), so 001 Manual Preset shows no modified dot; (4) Art packs says the Floor shows Helix names
+(its record from s63) and offers a send, which is not pressed; (5) back to "Helix names · 3D" and a restart puts HX
+Edit's own names back (the bundled copy, no rename).
+
+*Floor checks (each asked first; nothing written to the Floor, nothing saved)*: Show gear as → Real names · 3D, quit
+with HX Edit's own Quit, launch traced, read the names (HX Edit's model list, a block title, the Workbench) and Edit
+(Nothing to Undo), then back to Helix names · 3D and a restart, and settings `showGearAs` / `realNames` read before
+and after. The real-gear pictures (`real-named` / `real-plain`) need the 247 MB real-gear pack downloaded first: only if
+the owner asks.
+
 **Phase 5 docs, scope (2026-12-11, the owner chose it; upstream documents, Mac branch only, not in the Windows
 manifest).** *Code read*: `setup.sh` (Apple Silicon, Command Line Tools, HX Edit 3.82 by `EDITOR_HASH`, Python 3.10+,
 Git, uv; builds `src/build/HX Edit NAM.app`; the key mode 600), `start.sh` (refuses while HX Edit is open),
