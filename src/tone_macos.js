@@ -69,6 +69,17 @@ function toneNamFromView(view) {
   };
 }
 
+// The Workbench menu's "Check Floor slots" (slice 4-12), as nam_sidebar.js answers the .pyw's "checkSlots" on Windows
+// (the Mac does not load nam_sidebar.js): every permanent slot read back by the shared view, ignoring what this Mac
+// remembers (R8); its progress is the slot check's usual "Checking Floor slots… n of m". Listens again after each.
+function listenCheckSlotsMac(view) {
+  recv('checkSlots', () => {
+    const started = view.checkAllSlots?.() === true;
+    send({type: 'toneTrace', reason: 'slot-check', stage: started ? 'check-all' : 'check-all-unavailable'});
+    listenCheckSlotsMac(view);
+  });
+}
+
 // focus_view.js's toneView.cursorBlock on the Mac (slice 3-5; tone_view.js cursorBlock on Windows): the block HX Edit
 // has selected, as {editor, dsp, block}, from the model controller setupModelList last ran for; null with none (or
 // one that cannot be read now). Windows' cursorBlock gives {editor, dsp: -1, block: ''} with no cursor yet; the Mac has

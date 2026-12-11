@@ -268,10 +268,11 @@ class TheLayouts(unittest.TestCase):
         self.layouts.menu('workbench')
         # (slice 4-7: 'pin' is kept now; 4-8b1: Floor look's 'look' and 'lookSave', tests/test_mac_floor_look.py;
         # 4-9: the library's 'choose' and the slots' 'clear', tests/test_mac_library_files.py; 4-10: 'save' and
-        # 'export', HX Edit's own File menu items, tests/test_mac_save_export.py)
+        # 'export', HX Edit's own File menu items, tests/test_mac_save_export.py; 4-12: the menu's 'checkSlots',
+        # tests/test_mac_check_slots.py; the launcher menu's own tools, which the page does not show, stay)
         for name in ('tool', 'menuBar'):
             self.layouts.workbench_action(name, {})
-        self.layouts.workbench_action('menu', 'checkSlots')
+        self.layouts.workbench_action('menu', 'library')
         notices = self.calls(self.workbench, 'notice')
         self.assertEqual(len(notices), 3)
         self.assertTrue(all(text == (workbench_macos.NOT_HERE,) for text in notices))

@@ -828,6 +828,10 @@ class MacLayouts:
                 self._focus_mode(True)
             elif choice == 'realNames':          # (a setting: the Workbench stays)
                 self._real_names()
+            elif choice == 'checkSlots':         # (not a panel: the Workbench stays; slice 4-12)
+                if shown:
+                    self.trace({'type': 'workbench', 'event': 'check-slots'})
+                    self.post('checkSlots', {})
             elif choice:
                 self._not_here(self.workbench, shown, choice)
         elif name == 'failed':

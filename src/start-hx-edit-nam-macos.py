@@ -104,6 +104,9 @@ def compose_script(scripts, profiles, sidebar, ir_parameters, options, slot_chec
             f"{IMPORT_INSTALL}\n"
             f"namView = installNamView({json.dumps(profiles)}, {int(sidebar)}, {json.dumps(ir_parameters)}, "
             f"{json.dumps(options)}, createNamViewNativeMac());\n"
+            # The Workbench menu's Check Floor slots (slice 4-12): optional, a throw leaves the rest running.
+            "try { listenCheckSlotsMac(namView); } catch (error) { "
+            "send({type: 'toneTrace', reason: 'slot-check', stage: 'unavailable', error: String(error.message)}); }\n"
             # The layouts' panes and the Unbound menu (slice 3-5): optional, a throw leaves HX Edit as it was.
             "try { installPaneHostMac(); } catch (error) { "
             "send({type: 'toneTrace', reason: 'pane-host', stage: 'unavailable', error: String(error.message)}); }\n"

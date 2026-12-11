@@ -4591,6 +4591,37 @@ Floor's profile, slice 4-1b), so a launch with names cost no extra copy. In the 
 picture of the Klon Centaur is the 3D render (as chosen); the real-gear pictures (`real-named` / `real-plain`, the 247
 MB pack) were not tried. Slice 4-11's Floor check is done.
 
+**Slice 4-12, scope (2026-12-11, after 4-11, the owner said continue: the Workbench menu's "Check Floor slots").** Not
+in README's table, found while looking for what the Mac still answers "not on the Mac yet": the page's Unbound menu
+item "Check Floor slots" (`workbench.html` 3070, `ask('menu', 'checkSlots')`) reaches `MacLayouts.workbench_action`
+`menu` → `_not_here`. *Code read (Windows)*: `.pyw` 965 (`checkSlots`: "not a panel: the Workbench stays") →
+`unbound_choice` 375: while the script is attached, `script.post({'type': 'checkSlots', 'payload': {}})`; the script's
+`nam_sidebar.js` `checkSlots` listener (118): `namView.checkAllSlots()` (shared `nam_view.js` 2330:
+`discoveryControls.requestVerification({allowWhileBrowsing: true, fresh: true})`: every permanent slot read back,
+ignoring what this PC remembers, R8), traced `toneTrace` `slot-check` `check-all` | `check-all-unavailable`, and listens
+again. Its progress is the slot check's usual "Checking Floor slots… n of m". *Code read (Mac)*: the launcher does not
+load `nam_sidebar.js` (Windows' sidebar actions); `nam_view.js` and the slot check (`library_slot_state.js`,
+`automatic_slot_discovery.js`, `native_export_observer.js`, connected with the Mac observer and waker, slice 5e-2) run
+on the Mac, and `requestVerification` is the same code the automatic check uses at every start (`automaticSlotStatus`
+`complete`, checked 13, in s73). Nothing listens for `checkSlots`.
+
+*Mac way (Mac-only files)*:
+1. `workbench_macos`: the menu's `checkSlots`, shown → `post('checkSlots', {})`, traced `workbench` `check-slots`; the
+   Workbench stays (no `_not_here`). Out of sight: nothing.
+2. `tone_macos.js` `listenCheckSlotsMac(view)`: `recv('checkSlots')` → `view.checkAllSlots?.() === true`, traced as
+   `nam_sidebar.js` traces it, then listens again. The launcher's script calls it once `installNamView` has returned
+   (optional: a throw is traced `slot-check` `unavailable`, the rest runs).
+3. Not added: a "Check Floor slots" item in the Mac's own Unbound menu bar menu (Windows has it in Classic's HX Unbound
+   button); the Workbench's menu is the one the page shows.
+No offsets (the check is the shared view's), no shared file, the pane host not touched.
+
+*Hypotheses, to check on the Floor and record*: (1) the check runs while the Workbench shows (`allowWhileBrowsing`),
+traced `check-all` and then the slot check's `floorInventory` `refreshing` → `verified` with every used slot read back
+(11 on this Floor); (2) nothing changes on the Floor or in the preset (reads only; Edit: Nothing to Undo).
+
+*Floor check (asked first; reads only)*: Workbench › Unbound menu › Check Floor slots; the trace and Library ›
+Floor slots before and after; Edit menu.
+
 **Phase 5 docs, scope (2026-12-11, the owner chose it; upstream documents, Mac branch only, not in the Windows
 manifest).** *Code read*: `setup.sh` (Apple Silicon, Command Line Tools, HX Edit 3.82 by `EDITOR_HASH`, Python 3.10+,
 Git, uv; builds `src/build/HX Edit NAM.app`; the key mode 600), `start.sh` (refuses while HX Edit is open),
