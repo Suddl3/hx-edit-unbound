@@ -50,10 +50,14 @@ and what waits for the owner. Re-read both after every context compaction.
   unless Level is on; the resize cursor is no longer set while the pointer is on one of our panes (2c503ee). Floor
   check s51 passed (`MAC-PLAN.md`).
 
+- 4-8a Floor look's reads (824e668 shared `hx_edit_res`, 8cf490b): the Floor tools with HX Edit's libusb, the start
+  and closing reads, Art packs' state in the Workbench. Floor check s59 passed (`MAC-PLAN.md`).
+
 ## Next
-- 4-8 Floor look / Art packs / Send to Floor: the checkout is at `../hx-unbound-floor` (9a20bfc) and the
-  `.live.json` was found under `~/Downloads/Helix/NAM Firmware/HX Unbound Floor/` (UNBOUND_SPMN, matches its .hxf);
-  the owner confirmed that build is on the Floor. Next: 4-8a (reads only), then 4-8b (writes the Floor).
+- 4-8b Floor look's writes (Send to Floor, about 40 min; Apply now; Check the Floor again; the art downloads; Show
+  gear as). The checkout is at `../hx-unbound-floor` (9a20bfc); the `.live.json` is under
+  `~/Downloads/Helix/NAM Firmware/HX Unbound Floor/` (UNBOUND_SPMN, on the Floor): `live_json` looks only at the top
+  of `~/Downloads`, so it must be named (settings `floorLiveJson`). The Floor holds no picture store yet (s59).
 - Phase 5 packaging: a fresh-clone `./setup.sh` passed (32.6 s, no caches); finding: uv left `~/.local/bin/python3.13`; fixed with `--no-bin` (the old link is the owner's to remove).
 
 ## Waiting for the owner

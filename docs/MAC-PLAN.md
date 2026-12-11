@@ -4031,6 +4031,17 @@ stand-in and `floor-tools.txt`; `setup.sh` gets the Floor tools beside the repos
 `tests/test_mac_floor_look.py` (18). Built app: `can_read` true, `hx_edit_res` the copy's Resources, the stand-in
 names the copy's libusb. Full suite 1906 passed. Floor check: asked first.
 
+**Floor run s59 (2026-12-11 13:55–13:56; 4-8a's check, the owner agreed: reads only).** The owner's Floor runs the
+third-party NAM Lite build from 3.80.0 (NAM A2 Lite 32.5% + NAM Pedal 7.5%), not stock 3.80. `ioreg` saw the Floor (3);
+launched traced (`HX_UNBOUND_MAC_TRACE=1`, `--lt-nam`) from 8cf490b's build.
+
+| Check | What was done | Result |
+|---|---|---|
+| Start-up read | launch | **Pass**: `floorFirmware` at 13:55:14 (0.06 s), `floorLook` `read` ok true at 13:55:27 (beside the copy), then the profile scan found 12 (`startup` profiles 12, scanFailed false): the read left the USB link free. `NAM Library/floor-seen.json`: ok, via emmc, store false, manifest none, verified, artPacks true; no `floor-sent.json` made (no manifest to rebuild it from) |
+| Art packs | Floor look on the rail, its Art packs tab | **Pass**: the chip "Floor is behind"; the table "On your Floor: read from the Floor today at 13:55", every pack "Not on the Floor"; on this PC: 3D renders and 25 scenes built in, the real-gear packs and the capture art not downloaded; no "not on the Mac" notice for the page's own `refresh`, no `packs-state-failed` |
+| Closing read | Floor look's Close, then HX Edit › Quit HX Edit | **Pass**: `floor_look.py status` ran in the app's Python after HX Edit closed; `floorLook` `read` ok true at 13:56:19; the launcher ended |
+| Left as found | Edit menu, settings | Nothing to Undo; settings.json `workbench` true; nothing written to the Floor |
+
 **Phase 5 docs, scope (2026-12-11, the owner chose it; upstream documents, Mac branch only, not in the Windows
 manifest).** *Code read*: `setup.sh` (Apple Silicon, Command Line Tools, HX Edit 3.82 by `EDITOR_HASH`, Python 3.10+,
 Git, uv; builds `src/build/HX Edit NAM.app`; the key mode 600), `start.sh` (refuses while HX Edit is open),
