@@ -1641,5 +1641,84 @@ const chip = P.FloorChip((d, more) => asked.push(more ? [d, more] : [d]), {openP
             self.assertIn(f"case '{key}':", packs)
 
 
+class LinkHeldTests(unittest.TestCase):
+    """The Floor's USB link still held by HX Edit as it closes: the send window waits and tries again (up to
+    WAIT_FOR_LINK), whichever way the tool says it. Mac Floor run s62: the tool's first contact (the Look A peek, before
+    its own connect) said "cannot claim interface 0 ([Errno 13] Access denied ...)" with no busy flag, and the window
+    stopped at "Not finished" while HX Edit was still letting go."""
+    S62 = ('error: cannot claim interface 0 ([Errno 13] Access denied (insufficient permissions)). Quit HX Edit, Line 6 '
+           'Updater and anything else talking to the unit, then retry.')
+
+    def test_what_says_the_link_is_held(self):
+        held = floor_send.link_held
+        self.assertTrue(held({'event': 'error', 'busy': True, 'message': "The Floor's USB link is in use"}))
+        self.assertTrue(held({'event': 'error', 'code': 1, 'message': self.S62}))
+        self.assertTrue(held({'event': 'error', 'why': 'busy'}))
+        self.assertTrue(held({'event': 'error', 'message': 'USBError: [Errno 13] Access denied (insufficient permissions)'}))
+        self.assertTrue(held({'event': 'error', 'message': 'Cannot claim the interface'}))
+        for other in ({'event': 'error', 'message': 'No Floor on USB (not found)'}, {'event': 'error', 'message': 'checksum'},
+                      {'event': 'done', 'message': 'in use'}, {'event': 'cancelled'}, {}, None):
+            self.assertFalse(held(other), other)
+        # (a reading kept for Art packs says the same: busy, not an error)
+        self.assertEqual(floor_send.seen_from_status({'event': 'error', 'code': 1, 'message': self.S62}, 1)['why'], 'busy')
+
+    def window(self):
+        import importlib.util
+        from importlib.machinery import SourceFileLoader
+        import types
+        loader = SourceFileLoader('floor_send_window', str(ROOT / 'floor_send_window.pyw'))
+        module = importlib.util.module_from_spec(importlib.util.spec_from_loader('floor_send_window', loader))
+        # (the work loop never touches Tk: a stand-in where this Python has no _tkinter)
+        tk = types.ModuleType('tkinter')
+        tk.filedialog, tk.ttk = types.ModuleType('tkinter.filedialog'), types.ModuleType('tkinter.ttk')
+        with mock.patch.dict(sys.modules, {'tkinter': tk, 'tkinter.filedialog': tk.filedialog, 'tkinter.ttk': tk.ttk}):
+            loader.exec_module(module)
+        return module
+
+    def work(self, lines, check=False):
+        module = self.window()
+        import queue
+        import types
+        window = module.Window.__new__(module.Window)
+        folder = tempfile.mkdtemp()
+        window.args = types.SimpleNamespace(store=str(Path(folder) / 'floor-send.json'), record=str(Path(folder) / 'floor-sent.json'),
+                                            apply=False, check=check)
+        window.events, window.running, window.apply, window.check = queue.Queue(), True, check, check
+        lines, ran = list(lines), []
+
+        def run_tool(action, store, record, on_event=None, settings=None, timeout=None, command=None):
+            ran.append(action)
+            return lines.pop(0)
+        with mock.patch.object(floor_send, '_settings', return_value={}), \
+                mock.patch.object(floor_send, 'live_json', return_value=Path('x.live.json')), \
+                mock.patch.object(floor_send, 'run_tool', run_tool), \
+                mock.patch.object(floor_send, 'status_command', return_value=['status']), \
+                mock.patch.object(floor_send, 'keep_reading', return_value={}), \
+                mock.patch.object(floor_send, 'note_send'), mock.patch.object(module.time, 'sleep'):
+            window.work()
+        events = []
+        while not window.events.empty():
+            events.append(window.events.get())
+        return ran, events
+
+    def test_a_send_waits_while_hx_edit_still_holds_the_link(self):
+        ran, events = self.work([{'event': 'error', 'code': 1, 'message': self.S62},
+                                 {'event': 'error', 'busy': True, 'message': 'in use'}, {'event': 'done', 'pictures': 520}])
+        self.assertEqual(ran, ['send', 'send', 'send'])
+        self.assertEqual([e['event'] for e in events], ['waiting', 'waiting', 'finished'])
+        self.assertEqual(events[-1]['last']['event'], 'done')
+
+    def test_another_error_stops_at_once(self):
+        ran, events = self.work([{'event': 'error', 'message': 'No Floor on USB (not found)'}])
+        self.assertEqual(ran, ['send'])
+        self.assertEqual(events[-1], {'event': 'finished', 'last': {'event': 'error', 'message': 'No Floor on USB (not found)'}})
+
+    def test_check_the_floor_again_waits_too(self):
+        ran, events = self.work([{'event': 'error', 'code': 1, 'message': self.S62}, {'event': 'status', 'ok': True}],
+                                check=True)
+        self.assertEqual(ran, ['status', 'status'])
+        self.assertEqual(events[-1]['last'], {'event': 'look', 'message': 'Your Floor was read.'})
+
+
 if __name__ == '__main__':
     unittest.main()
