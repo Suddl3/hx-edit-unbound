@@ -101,6 +101,7 @@ Coming from an older clone (folder `hx-edit-nam`, or the `floor` / `floor-naviga
 ## Good to know
 
 - On a Mac, the folder is `~/Library/Application Support/HX Edit Unbound` (the library in `NAM Library`, the key in `tone3000-publishable-key`, the training tools in `train-venv`); `T3K_PUBLISHABLE_KEY` wins there too.
+- **Send to Floor on a Mac** needs the firmware's developer file (the `.live.json` that came with your HX Unbound Floor build), as on Windows. macOS guards your Downloads folder for each app: if the file is there, allow HX Edit Unbound when macOS asks, or move the file somewhere else (for example into the app's folder above) and choose it again. While it sends, HX Edit closes and a small "Send to Floor" window shows the progress; it may open behind other windows (look for its icon in the Dock). Sending all the pictures takes about 45 minutes; keep the Floor on and connected, then turn it off and on once.
 - **User IR 128 is the preview slot.** A preview puts the tone there and takes it away again. Do not keep an IR of your own there.
 - Your captures, recordings and settings live in `%LOCALAPPDATA%\HX Edit NAM` (the library in `NAM Library`, with `catalog.json`). Copy that folder to move your library to another PC.
 - A Floor slot used by the open preset cannot be cleared until you leave the preset (Clear is greyed out, "Used by: This preset").
