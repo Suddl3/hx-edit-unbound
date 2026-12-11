@@ -3949,6 +3949,14 @@ file is HX Edit NAM.app. Not checked: the ZIP and Open Anyway paths and the micr
 "may"). Tests that read the docs pass (test_mac_training, test_workbench_floor_send). Still open: one full
 `./setup.sh` run.
 
+**Phase 5, `./setup.sh` end to end (2026-12-11 13:11, the owner agreed; HX Edit closed, no Floor step).** Exit 0 in
+9.5 s: every check OK (macOS 27.0.1 on Apple Silicon, Command Line Tools, HX Edit 3.82 by digest, Python 3.13.0, Git,
+uv), the app rebuilt and re-signed, "A TONE3000 key is already saved" (the file not read). After it: `codesign
+--verify --deep --strict` passes, the app's only attribute is `com.apple.provenance` (no quarantine), `./start.sh
+--dry-run` names the new app. *Not a cold run*: the build reused its caches in `src/build` (uv's Python 3.13.7, the
+pip wheels, the Frida Gadget archive, the helix-lt-nam checkout), so the downloads were not exercised; a first run on
+a clean clone fetches them (the docs say "a few minutes").
+
 **Total:** roughly 4–6 weeks of calendar time, mostly set by Floor sessions. Phase 0 tells us whether that holds: if
 Frida or the re-signed HX Edit misbehaves on macOS 27, everything after it moves.
 

@@ -53,11 +53,11 @@ and what waits for the owner. Re-read both after every context compaction.
 ## Next
 - 4-8 Floor look / Art packs / Send to Floor: needs an hx-unbound-floor checkout and the firmware's `.live.json`
   (neither on this Mac).
-- Phase 5 packaging: one full `./setup.sh` run.
+- Phase 5 packaging: optionally a `./setup.sh` run on a clean clone (no caches).
 
 ## Waiting for the owner
 - Phase 5 docs done (2026-12-11, the owner chose them): README's macOS start and "Not on macOS yet" column,
-  FLOOR-SETUP's Mac setup and Gatekeeper / quarantine steps (`MAC-PLAN.md`). Still: run `./setup.sh` end to end once
+  FLOOR-SETUP's Mac setup and Gatekeeper / quarantine steps (`MAC-PLAN.md`). `./setup.sh` run end to end (13:11, exit 0, with the build's caches; a clean-clone run not done). Was: run `./setup.sh` end to end once
   (it rebuilds the app).
 - **Floor run s48 done (2026-12-11 morning, `MAC-PLAN.md`)**: s45b-1 and s47-1 pass. Found: (1) the Workbench Levels
   view's own Close does nothing (the rail button closes it); (2) after the Workbench, Classic's ALL CAPTURES opens
