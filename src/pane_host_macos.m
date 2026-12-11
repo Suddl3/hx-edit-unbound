@@ -856,12 +856,15 @@ void hx_start_cover(const char *json, PaneMessage message) {
 // the rest (Level presets… while Level is off; without "hidden" they stay as they are). A choice is {"type": "menu",
 // "name": name} to the hooks. HX Edit's own menus are never touched. Slice 4-13: ["-", ""] is a separator, and
 // [name, title, "tick"] an item ticked on its own ({"ticked": {name: true | false}}), which "checked" leaves alone.
+// The ticks are known by name, never by the item's tag: HX Edit 3.82 Mac answers a menu item by its tag (Floor run s75:
+// an item tagged 1 opened HX Edit's About window and its own action never ran), so every item keeps tag 0.
 
 @interface HXUnboundMenu : NSObject
 @property (assign) PaneMessage message;
 @property NSMenu *menu;
 @property NSMenuItem *top;
 @property NSTimer *keeper;
+@property NSMutableSet *ticks;
 @end
 
 @implementation HXUnboundMenu
@@ -886,6 +889,7 @@ void hx_start_cover(const char *json, PaneMessage message) {
 - (void)make:(NSArray *)items {
     if (self.menu) return;
     NSMenu *menu = [[NSMenu alloc] initWithTitle:@"Unbound"];
+    self.ticks = [NSMutableSet set];
     for (NSArray *pair in items) {
         if (![pair isKindOfClass:NSArray.class] || pair.count < 2 || pair.count > 3 || ![pair[0] isKindOfClass:NSString.class] ||
             ![pair[1] isKindOfClass:NSString.class]) continue;
@@ -896,7 +900,7 @@ void hx_start_cover(const char *json, PaneMessage message) {
         NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:pair[1] action:@selector(choose:) keyEquivalent:@""];
         item.target = self;
         item.representedObject = pair[0];
-        item.tag = pair.count == 3 && [pair[2] isEqual:@"tick"] ? 1 : 0;      // (1: a tick of its own)
+        if (pair.count == 3 && [pair[2] isEqual:@"tick"]) [self.ticks addObject:pair[0]];   // (a tick of its own)
         [menu addItem:item];
     }
     self.menu = menu;
@@ -928,13 +932,13 @@ void hx_unbound_menu(const char *json, PaneMessage message) {
         NSDictionary *ticked = command[@"ticked"];
         if ([ticked isKindOfClass:NSDictionary.class])
             for (NSMenuItem *item in unboundMenu.menu.itemArray) {
-                NSNumber *on = item.tag == 1 && item.representedObject ? ticked[item.representedObject] : nil;
+                NSNumber *on = [unboundMenu.ticks containsObject:item.representedObject] ? ticked[item.representedObject] : nil;
                 if ([on isKindOfClass:NSNumber.class]) item.state = on.boolValue ? NSControlStateValueOn : NSControlStateValueOff;
             }
         NSString *checked = command[@"checked"];
         if (![checked isKindOfClass:NSString.class]) return;
         for (NSMenuItem *item in unboundMenu.menu.itemArray)
-            if (!item.isSeparatorItem && item.tag == 0)
+            if (!item.isSeparatorItem && ![unboundMenu.ticks containsObject:item.representedObject])
                 item.state = [item.representedObject isEqual:checked] ? NSControlStateValueOn : NSControlStateValueOff;
     }
 }

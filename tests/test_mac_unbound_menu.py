@@ -192,7 +192,8 @@ static void Event(const char *json) { [events addObject:[NSString stringWithUTF8
 static NSArray *State(void) {
     NSMutableArray *out = [NSMutableArray array];
     for (NSMenuItem *item in [NSApp.mainMenu itemWithTitle:@"Unbound"].submenu.itemArray)
-        [out addObject:item.isSeparatorItem ? @"-" : [NSString stringWithFormat:@"%@=%ld", item.representedObject, (long)item.state]];
+        [out addObject:item.isSeparatorItem ? @"-" : [NSString stringWithFormat:@"%@=%ld%@", item.representedObject,
+                                                       (long)item.state, item.tag ? @" tagged" : @""]];
     return out;
 }
 int main(int argc, char **argv) {
@@ -257,6 +258,14 @@ class TheHostRuns(unittest.TestCase):
 
     def test_a_tick_is_chosen_as_any_item(self):
         self.assertEqual([json.loads(e) for e in self.result['events']], [{'type': 'menu', 'name': 'irDots'}])
+
+    def test_no_item_carries_a_tag(self):
+        # (Floor run s75: HX Edit 3.82 Mac answers a menu item by its tag; a tick tagged 1 opened HX Edit's About window
+        # and its own action never ran. Every item keeps tag 0; the ticks are known by name.)
+        for state in (self.result['made'], self.result['checked'], self.result['ticked']):
+            self.assertFalse([entry for entry in state if 'tagged' in entry], state)
+        body = HOST[HOST.index('@implementation HXUnboundMenu'):HOST.index('static HXUnboundMenu *unboundMenu;')]
+        self.assertNotIn('.tag', body)
 
     def test_hx_edits_own_menus_are_never_touched(self):
         body = HOST[HOST.index('@implementation HXUnboundMenu'):HOST.index('static HXUnboundMenu *unboundMenu;')]
