@@ -4421,6 +4421,26 @@ and named it).** The owner's Floor runs the third-party NAM Lite build from 3.80
 
 Still to check (asked first): Save refused while a preview plays (hypothesis 4).
 
+**Floor run s71 (2026-12-11 21:15–21:17; slice 4-10's check 3, Save while a library preview plays, the owner agreed;
+stopped before the preview, nothing written).** The owner's Floor runs the third-party NAM Lite build from 3.80.0 (NAM
+A2 Lite 32.5% + NAM Pedal 7.5%), not stock 3.80. `ioreg` saw the Floor (3) before and during the run; launched traced
+from 1719a98's build. The page's rule read first (`workbench_layout.js` `workbenchPreviewOn`): a library preview is
+`'library'`, so Save ends it first and saves once it has ended (`workbenchSaveHold`); the plain refusal is only for a
+preview the page cannot end (`'session'`).
+
+| Check | What was done | Result |
+|---|---|---|
+| Before | 001 Manual Preset, the NAM A2 Lite block (IR slot 3) selected | No modified dot; Edit: Nothing to Undo |
+| Preview | NAM library › Ibanez TS9 › Preview (21:16:1x) | **Stopped**: the page asked "Slot 128 is in use. Replace it to preview?", "Right now it holds **something**. HX Edit Unbound has no record of putting it there." (`tone_macos.js` `toneSlot128Plan`: not empty, no name, not ours). At the same moment HX Edit's own status bar said "Connection interrupted" (Reconnect) and the library read "0 of 128 slots used". Not in what the owner agreed (it would take an unknown IR off the Floor): **Don't preview**, nothing written |
+| The link | `ioreg`, trace, the library | The Floor stayed on USB (3). Trace: HX Edit's view read empty at 21:16:16–18 (`dsp-seen` without figures, `preset-names` `rows-0`, the slot check `workflow-paused`), then `EditBuffer_DevicePresetIrReport` 21:16:29 and the slots verified again (11); the bar showed "Helix Floor" again and the library 13 of 128 used |
+| Slot 128 | Library › Floor slots (a reading) | "128 Preview slot - empty": the question's "something" came from a reading taken while the link was interrupted (most likely; not proven) |
+| Left as found | Edit menu, Quit HX Edit | Nothing to Undo; closing read ok 21:17:00; settings unchanged (`workbench` true); nothing written to the Floor, nothing saved |
+
+**Finding (not fixed; the owner decides)**: a preview asked while HX Edit's link is interrupted can see slot 128 as "in
+use, no name" and offer to replace "something". Replacing would clear an empty slot (harmless) or, if the reading was
+wrong the other way, an unknown IR. Whether Windows' `tone_view.js` `floorPreviewPlan` has the same window not checked.
+Hypothesis 4 is still open; the check can run again once the link is steady.
+
 **Phase 5 docs, scope (2026-12-11, the owner chose it; upstream documents, Mac branch only, not in the Windows
 manifest).** *Code read*: `setup.sh` (Apple Silicon, Command Line Tools, HX Edit 3.82 by `EDITOR_HASH`, Python 3.10+,
 Git, uv; builds `src/build/HX Edit NAM.app`; the key mode 600), `start.sh` (refuses while HX Edit is open),

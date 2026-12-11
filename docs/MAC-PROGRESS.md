@@ -71,8 +71,9 @@ and what waits for the owner. Re-read both after every context compaction.
 - 4-10 the Workbench's own Save and Export preset / Export setlist (code): HX Edit's own File menu items ("Save
   Preset", "Export Preset...", "Export Setlist...", read in s68) found by title, validated, sent from inside
   (`hx_editor_menu`, the script's `editorMenu`). s69: Export preset and Export setlist passed (HX Edit's own sheet,
-  files in a scratch folder). s70: Save on 001 Manual Preset (unchanged) passed. Still to check: Save while a
-  preview plays.
+  files in a scratch folder). s70: Save on 001 Manual Preset (unchanged) passed. s71 (Save while a preview
+  plays) stopped before the preview: HX Edit's link was interrupted for a moment and the preview asked to replace
+  "something" in slot 128 (empty, read again); nothing written. Still to check: Save while a preview plays.
 
 ## Next
 - 4-10's Floor check left (asked first): Save refused while a preview plays. (Export preset / setlist passed in s69,
