@@ -915,6 +915,22 @@ def unsent(sent, store, settings=None):
 WHYS = ('not-connected', 'unsupported', 'busy', 'no-developer-file', 'error')
 
 
+# What the Floor tools say when another program (HX Edit, still closing) holds the Floor's USB link: their busy flag, or
+# pyusb's and hx_ctl's own words where a tool's first contact does not flag it (Mac Floor run s62: "cannot claim interface 0
+# ([Errno 13] Access denied (insufficient permissions))" from the Look A peek, before the send's own connect).
+LINK_HELD = ('cannot claim', 'in use', 'access denied', 'insufficient permissions', 'errno 13')
+
+
+def link_held(event):
+    """The tool stopped because the Floor's USB link is held by another program: wait and try again."""
+    if not isinstance(event, dict) or event.get('event') != 'error':
+        return False
+    if event.get('busy') or event.get('why') == 'busy' or str(event.get('code') or '') == 'busy':
+        return True
+    low = str(event.get('message') or '').lower()
+    return any(words in low for words in LINK_HELD)
+
+
 def seen_from_status(event, when=None):
     """THE one place that knows the Floor tool's answer (floor_look.py status --json, or a send's "done"; the shapes are in
     hx-unbound-floor #47 and its docs/PICTURE_STORE.md): a reading {at, ok: True, via, store (True | False | None: not
@@ -949,7 +965,7 @@ def seen_from_status(event, when=None):
         code, low = str(event.get('code') or ''), words.lower()
         if code == 'unsupported' or 'unsupported' in low or 'does not answer' in low:
             why = 'unsupported'
-        elif code == 'busy' or event.get('busy') or 'cannot claim' in low or 'in use' in low:
+        elif code == 'busy' or link_held(event):
             why = 'busy'
         elif code == 'not-connected' or any(w in low for w in ('no floor', 'not found', 'not connected', 'no device', 'no helix')):
             why = 'not-connected'
