@@ -4234,6 +4234,17 @@ This preset's background on 001 Manual Preset (a Floor look choice, kept in sett
 4-8b2's Floor checks are done (s61 Check the Floor again, s63 Send to Floor, s64 Apply now and the look at close).
 Hypothesis 2 (HX Edit's own Quit with unsaved changes) is still not exercised: every hand-over so far had nothing to save.
 
+**Floor run s65 (2026-12-11 18:37–19:07; hypothesis 2, HX Edit's own Quit with an unsaved change, the owner asked for
+it).** The owner's Floor runs the third-party NAM Lite build from 3.80.0 (NAM A2 Lite 32.5% + NAM Pedal 7.5%), not stock
+3.80. `ioreg` saw the Floor (3). The hand-over was Check the Floor again (a reading only).
+
+| Check | What was done | Result |
+|---|---|---|
+| An unsaved change | 001 Manual Preset, Volume block: Curve Linear → Logarithmic | The preset name showed its modified dot; Edit: "Undo Set Parameter" |
+| The quit | Art packs › Check the Floor again | **Hypothesis 2 does not hold**: `handed-over` `check` 19:02:30; `editor-quit` `menu` 19:02:31 (the "Quit HX Edit" item, as the player's own Cmd-Q); HX Edit closed at once, **no unsaved-changes question**. `handed-over-skip`; the window read the Floor (ok, emmc, store, 520 pictures, verified) and opened the app again (page 19:02:55) |
+| The change after the quit | Volume block after the relaunch | Still Logarithmic: HX Edit writes each change to the Floor's edit buffer as it is made, so the quit lost nothing; the preset name had no modified dot (HX Edit no longer knew the buffer differs from the saved preset). Art packs' confirmation already says "Save your preset first." |
+| Left as found | Curve back to Linear; Quit HX Edit | The buffer matches the saved preset again (the modified dot HX Edit showed for the flip back went with the quit; nothing saved); closing read ok 19:07:06; settings unchanged |
+
 **Phase 5 docs, scope (2026-12-11, the owner chose it; upstream documents, Mac branch only, not in the Windows
 manifest).** *Code read*: `setup.sh` (Apple Silicon, Command Line Tools, HX Edit 3.82 by `EDITOR_HASH`, Python 3.10+,
 Git, uv; builds `src/build/HX Edit NAM.app`; the key mode 600), `start.sh` (refuses while HX Edit is open),
