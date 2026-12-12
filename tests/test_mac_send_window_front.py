@@ -12,6 +12,8 @@ import tempfile
 import threading
 import types
 import unittest
+import unittest.mock
+import os
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / 'src'
@@ -232,3 +234,137 @@ class TheHost(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class ThePlace(unittest.TestCase):
+    """The send window on HX Edit's screen (the owner, after Floor run s84: it opened on the built-in display while HX
+    Edit was on the DELL). The shared .pyw sizes its window without a place; the Mac starts it through
+    floor_send_window_macos.py, which centres that size on HX Edit's window frame."""
+
+    PYW = str(SRC / 'floor_send_window.pyw')
+
+    def tearDown(self):
+        floor_tools_macos.place_window_near(None)
+        floor_tools_macos.bring_window_forward_with(None)
+
+    def test_the_window_is_centred_on_hx_edits_frame(self):
+        import floor_send_window_macos as boot
+        self.assertEqual(boot.centred_place((1728, 30, 1920, 1013), 520, 250), (2428, 411))
+        self.assertEqual(boot.centred_place((0, 33, 1728, 1013), 520, 250), (604, 414))
+        self.assertIsNone(boot.centred_place(None, 520, 250))
+
+    def test_the_largest_on_screen_window_of_the_pid_is_its_frame(self):
+        rows = [{'pid': 7, 'layer': 0, 'x': 1728, 'y': 30, 'w': 1920, 'h': 1013},
+                {'pid': 7, 'layer': 0, 'x': 1800, 'y': 60, 'w': 300, 'h': 30},
+                {'pid': 7, 'layer': 25, 'x': 0, 'y': 0, 'w': 4000, 'h': 2000},          # (a menu, a panel: not layer 0)
+                {'pid': 9, 'layer': 0, 'x': 0, 'y': 33, 'w': 1728, 'h': 1013}]
+        self.assertEqual(floor_tools_macos.largest_frame(rows, 7), (1728, 30, 1920, 1013))
+        self.assertIsNone(floor_tools_macos.largest_frame(rows, 8))
+        self.assertIsNone(floor_tools_macos.largest_frame([], 7))
+
+    def test_the_command_gets_the_bootstrap_only_for_the_send_window_with_a_frame(self):
+        boot = str(Path(floor_tools_macos.__file__).with_name('floor_send_window_macos.py'))
+        argv = ['/py', self.PYW, '--store', 's', '--check']
+        self.assertEqual(floor_tools_macos.placed_command(argv, (1728, 30, 1920, 1013)),
+                         ['/py', boot, '--place', '1728,30,1920,1013', self.PYW, '--store', 's', '--check'])
+        self.assertEqual(floor_tools_macos.placed_command(argv, None), argv)
+        self.assertEqual(floor_tools_macos.placed_command(['/py', 'other.py'], (0, 0, 9, 9)), ['/py', 'other.py'])
+
+    def wrapped(self, frame):
+        seen = []
+
+        def popen(argv, **options):
+            seen.append(argv)
+            return types.SimpleNamespace(pid=4242)
+        fake_subprocess = types.SimpleNamespace(Popen=popen, DETACHED_PROCESS=0)
+        fake = types.SimpleNamespace(subprocess=fake_subprocess)
+        fake.start_window = lambda *args, **options: fake.subprocess.Popen(['/py', self.PYW, '--check'], close_fds=True)
+        floor_tools_macos.keep_awake_during_sends(fake, run=lambda command, **options: None)
+        floor_tools_macos.place_window_near(31)
+        return fake, fake_subprocess, seen
+
+    def test_the_wrapper_starts_the_window_placed_and_puts_subprocess_back(self):
+        fake, original, seen = self.wrapped(None)
+        frames = []
+        with unittest.mock.patch.object(floor_tools_macos, 'window_frame',
+                                        lambda pid: frames.append(pid) or (1728, 30, 1920, 1013)):
+            self.assertEqual(fake.start_window('check').pid, 4242)
+        self.assertEqual(frames, [31])
+        self.assertEqual(seen[0][1:4], [str(Path(floor_tools_macos.__file__).with_name('floor_send_window_macos.py')),
+                                         '--place', '1728,30,1920,1013'])
+        self.assertIs(fake.subprocess, original)
+
+    def test_no_pid_no_frame_or_a_failing_read_leaves_the_command_as_it_was(self):
+        fake, original, seen = self.wrapped(None)
+        with unittest.mock.patch.object(floor_tools_macos, 'window_frame', lambda pid: None):
+            fake.start_window('check')
+        with unittest.mock.patch.object(floor_tools_macos, 'window_frame', lambda pid: 1 / 0):
+            fake.start_window('check')
+        floor_tools_macos.place_window_near(None)
+        fake.start_window('check')
+        self.assertEqual(seen, [['/py', self.PYW, '--check']] * 3)
+        self.assertIs(fake.subprocess, original)
+
+    def test_a_fake_floor_send_without_subprocess_still_starts(self):
+        process = types.SimpleNamespace(pid=5)
+        fake = types.SimpleNamespace(start_window=lambda *args, **options: process)
+        floor_tools_macos.keep_awake_during_sends(fake, run=lambda command, **options: None)
+        floor_tools_macos.place_window_near(31)
+        with unittest.mock.patch.object(floor_tools_macos, 'window_frame', lambda pid: (0, 0, 800, 600)):
+            self.assertIs(fake.start_window('send'), process)
+
+    def test_the_frame_reader_returns_none_or_a_frame_on_this_mac(self):
+        frame = floor_tools_macos.window_frame(os.getpid())    # (a test process has no window)
+        self.assertIsNone(frame)
+        self.assertIsNone(floor_tools_macos.window_frame(-1))
+
+    def run_bootstrap(self, argv):
+        """The bootstrap under a fake tkinter: what the .pyw's geometry calls became, and the arguments it ran with."""
+        import floor_send_window_macos as boot
+        calls = []
+
+        class Tk:
+            def geometry(self, value=None):
+                calls.append(value)
+            wm_geometry = geometry
+        fake_tk = types.SimpleNamespace(Tk=Tk)
+        ran = []
+
+        def run_path(path, run_name):
+            ran.append((path, run_name, list(sys.argv)))
+            window = fake_tk.Tk()
+            window.geometry('520x250')
+            window.geometry('600x300+5+6')
+            window.geometry()
+        boot.main(argv, tkinter=fake_tk, run_path=run_path)
+        return calls, ran
+
+    def test_the_bootstrap_places_a_size_given_without_a_place_and_runs_the_pyw(self):
+        saved = list(sys.argv)
+        try:
+            calls, ran = self.run_bootstrap(['--place', '1728,30,1920,1013', self.PYW, '--store', 's', '--check'])
+        finally:
+            sys.argv = saved
+        self.assertEqual(calls, ['520x250+2428+411', '600x300+5+6', None])
+        self.assertEqual(ran, [(self.PYW, '__main__', [self.PYW, '--store', 's', '--check'])])
+
+    def test_the_bootstrap_without_a_place_or_with_a_bad_one_changes_nothing(self):
+        saved = list(sys.argv)
+        try:
+            for argv in ([self.PYW, '--check'], ['--place', 'nonsense', self.PYW, '--check']):
+                calls, ran = self.run_bootstrap(argv)
+                self.assertEqual(calls, ['520x250', '600x300+5+6', None])
+                self.assertEqual(ran[0][2], [self.PYW, '--check'])
+        finally:
+            sys.argv = saved
+
+    def test_the_launcher_gives_hx_edits_pid_and_the_build_ships_the_bootstrap(self):
+        text = (SRC / 'start-hx-edit-nam-macos.py').read_text(encoding='utf-8')
+        self.assertIn('floor_tools_macos.place_window_near(process.pid)', text)
+        build = (SRC / 'build-macos.py').read_text(encoding='utf-8')
+        self.assertIn("'floor_send_window_macos.py'", build)
+
+    def test_the_shared_window_has_no_place_of_its_own(self):
+        window = (SRC / 'floor_send_window.pyw').read_text(encoding='utf-8')
+        self.assertIn("root.geometry('520x250')", window)
+        self.assertNotIn('--place', window)

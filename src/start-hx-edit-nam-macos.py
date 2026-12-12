@@ -391,6 +391,7 @@ def run_editor(editor, workspace, profiles, scan_failed, *, firmware=None):
             # (the send window to the front, asked 2026-12-12: its process id from floor_tools_macos' wrapper)
             import floor_tools_macos
             floor_tools_macos.bring_window_forward_with(layouts.window_started)
+            floor_tools_macos.place_window_near(process.pid)    # (the window on HX Edit's screen, after s84)
         options, slot_check, tone_options = {}, None, {}
         if floor is not None:
             options = floor.view_options()

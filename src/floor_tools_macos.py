@@ -140,11 +140,112 @@ def bring_window_forward_with(callback):
     _window_started[0] = callback
 
 
+# HX Edit's process id, for the send window's place (place_window_near), or None.
+_place_near = [None]
+CORE_GRAPHICS = '/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics'
+CORE_FOUNDATION = '/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation'
+BOOTSTRAP = Path(__file__).with_name('floor_send_window_macos.py')
+WINDOW_SCRIPT = 'floor_send_window.pyw'
+
+
+def place_window_near(pid):
+    """The send window on HX Edit's screen (the owner, 2026-12-12, after Floor run s84: it opened on the built-in
+    display while HX Edit was on the DELL). pid: HX Edit's process (the launcher's); the wrapper centres the window on
+    that process's window. None: the window opens where Tk puts it."""
+    _place_near[0] = pid
+
+
+def largest_frame(rows, pid):
+    """(x, y, w, h) of pid's largest layer-0 window among rows ({pid, layer, x, y, w, h}), or None."""
+    mine = [row for row in rows if row.get('pid') == pid and row.get('layer') == 0 and row.get('w', 0) > 0
+            and row.get('h', 0) > 0]
+    if not mine:
+        return None
+    row = max(mine, key=lambda row: row['w'] * row['h'])
+    return tuple(int(round(row[key])) for key in ('x', 'y', 'w', 'h'))
+
+
+def _on_screen_windows():
+    """The on-screen windows from CGWindowListCopyWindowInfo: [{pid, layer, x, y, w, h}] (global top-left points).
+    Owner, layer and bounds need no Screen Recording permission (window names would)."""
+    import ctypes
+
+    class Rect(ctypes.Structure):
+        _fields_ = [('x', ctypes.c_double), ('y', ctypes.c_double), ('w', ctypes.c_double), ('h', ctypes.c_double)]
+    cg, cf = ctypes.CDLL(CORE_GRAPHICS), ctypes.CDLL(CORE_FOUNDATION)
+    cg.CGWindowListCopyWindowInfo.restype = ctypes.c_void_p
+    cg.CGWindowListCopyWindowInfo.argtypes = [ctypes.c_uint32, ctypes.c_uint32]
+    cg.CGRectMakeWithDictionaryRepresentation.restype = ctypes.c_bool
+    cg.CGRectMakeWithDictionaryRepresentation.argtypes = [ctypes.c_void_p, ctypes.POINTER(Rect)]
+    cf.CFArrayGetCount.restype = ctypes.c_long
+    cf.CFArrayGetCount.argtypes = [ctypes.c_void_p]
+    cf.CFArrayGetValueAtIndex.restype = ctypes.c_void_p
+    cf.CFArrayGetValueAtIndex.argtypes = [ctypes.c_void_p, ctypes.c_long]
+    cf.CFDictionaryGetValue.restype = ctypes.c_void_p
+    cf.CFDictionaryGetValue.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    cf.CFNumberGetValue.restype = ctypes.c_bool
+    cf.CFNumberGetValue.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p]
+    cf.CFRelease.argtypes = [ctypes.c_void_p]
+    keys = {name: ctypes.c_void_p.in_dll(cg, name).value for name in ('kCGWindowOwnerPID', 'kCGWindowLayer',
+                                                                       'kCGWindowBounds')}
+
+    def number(entry, key):
+        value, out = cf.CFDictionaryGetValue(entry, keys[key]), ctypes.c_int64()
+        return out.value if value and cf.CFNumberGetValue(value, 4, ctypes.byref(out)) else None   # (kCFNumberSInt64Type)
+    windows = cg.CGWindowListCopyWindowInfo(1 | 16, 0)   # (kCGWindowListOptionOnScreenOnly | ExcludeDesktopElements)
+    if not windows:
+        return []
+    try:
+        rows = []
+        for index in range(cf.CFArrayGetCount(windows)):
+            entry = cf.CFArrayGetValueAtIndex(windows, index)
+            bounds, rect = cf.CFDictionaryGetValue(entry, keys['kCGWindowBounds']), Rect()
+            if not bounds or not cg.CGRectMakeWithDictionaryRepresentation(bounds, ctypes.byref(rect)):
+                continue
+            rows.append({'pid': number(entry, 'kCGWindowOwnerPID'), 'layer': number(entry, 'kCGWindowLayer'),
+                         'x': rect.x, 'y': rect.y, 'w': rect.w, 'h': rect.h})
+        return rows
+    finally:
+        cf.CFRelease(windows)
+
+
+def window_frame(pid):
+    """pid's largest on-screen window as (x, y, w, h), or None (no such window, not a Mac, any fault)."""
+    if not isinstance(pid, int) or pid <= 0:
+        return None
+    try:
+        return largest_frame(_on_screen_windows(), pid)
+    except Exception:
+        return None
+
+
+def placed_command(argv, frame):
+    """floor_send.start_window's command with the bootstrap and --place in front of the send window's script, so the
+    window opens centred on frame; any other command, or no frame, as it was."""
+    if not frame or len(argv) < 2 or Path(str(argv[1])).name != WINDOW_SCRIPT:
+        return list(argv)
+    return [argv[0], str(BOOTSTRAP), '--place', ','.join(str(int(part)) for part in frame), *argv[1:]]
+
+
+class _PlacingSubprocess:
+    """floor_send's subprocess for one start_window call: Popen places the send window; everything else is subprocess."""
+
+    def __init__(self, original, frame):
+        self._original, self._frame = original, frame
+
+    def __getattr__(self, name):
+        return getattr(self._original, name)
+
+    def Popen(self, argv, *args, **options):
+        return self._original.Popen(placed_command(argv, self._frame), *args, **options)
+
+
 def keep_awake_during_sends(floor_send=None, run=subprocess.Popen):
     """The Mac does not sleep while the send window runs (floor_send_window.pyw keeps Windows awake itself; off Windows
     its call does nothing): the window's process gets caffeinate -i -w <its pid>, which ends with it. FloorActions.
     hand_over starts the window through floor_send.start_window, so that function is wrapped, in this process only.
-    The same wrapper tells bring_window_forward_with's callback, so the window comes to the front."""
+    The same wrapper tells bring_window_forward_with's callback, so the window comes to the front, and starts the window
+    through floor_send_window_macos.py centred on HX Edit's window (place_window_near), for that call only."""
     if floor_send is None:
         import floor_send
     start = floor_send.start_window
@@ -152,7 +253,20 @@ def keep_awake_during_sends(floor_send=None, run=subprocess.Popen):
         return
 
     def start_window(*args, **options):
-        process = start(*args, **options)
+        original = getattr(floor_send, 'subprocess', None)
+        frame = None
+        if original is not None and _place_near[0] is not None:
+            try:
+                frame = window_frame(_place_near[0])
+            except Exception:
+                frame = None                     # (the window opens where Tk puts it)
+        if frame is not None:
+            floor_send.subprocess = _PlacingSubprocess(original, frame)
+        try:
+            process = start(*args, **options)
+        finally:
+            if frame is not None:
+                floor_send.subprocess = original
         try:
             run([CAFFEINATE, '-i', '-w', str(process.pid)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL, close_fds=True)

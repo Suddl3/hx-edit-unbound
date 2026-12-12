@@ -36,7 +36,9 @@ ENTRY_MODULES = ('start-hx-edit-nam-macos.py', 'prepare_editor_macos.py', 'tone_
                  # (slice 4-5a: Level's measurer, a child process nam_level.Meter starts; it imports the shared one)
                  'nam_level_measure_macos.py',
                  # (slice 4-3: Hear's renderer, run by path in the training Python, never imported: Floor run s57)
-                 'nam_ab_render.py')
+                 'nam_ab_render.py',
+                 # (after Floor run s84: the send window's Mac start, run by path, centred on HX Edit's window)
+                 'floor_send_window_macos.py')
 # (the launcher's VIEW_SCRIPTS, and what they read beside them)
 # The app's Info.plist, beside its executable, icon and version. NSMicrophoneUsageDescription (slice 4-5a): Level
 # presets records the Floor's USB input (nam_level_measure_macos.py, a child of the app); without it macOS refuses the

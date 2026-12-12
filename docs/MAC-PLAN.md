@@ -5366,6 +5366,34 @@ close read the Floor (09:18:42); settings unchanged (`chainModelArt` false, `wor
 Not covered: a rename of a preset with unsaved changes (Save then writes the edit buffer first; hypothesis (1)'s order
 under a real save), since 01C had none.
 
+**The send window on HX Edit's screen, scope (2026-12-12; the owner, after s84: "Yes, move it"; Mac-only).** *Code
+read*: `floor_send_window.pyw` (shared) sizes its window with `root.geometry('520x250')`, no position; Tk on macOS
+then puts it at the main display's top-left (s84: `@33,47` on the built-in display while HX Edit was on the DELL).
+`floor_send.start_window` starts it as `[python, …/floor_send_window.pyw, --store …]` through `floor_send.subprocess.
+Popen`; the Mac already wraps `start_window` (`floor_tools_macos.keep_awake_during_sends`). *Plan*:
+- `floor_send_window_macos.py` (new, Mac-only, a data file of the app beside the `.pyw`): takes `--place X,Y,W,H`
+  (HX Edit's window frame, global top-left points) off its arguments, makes Tk's `geometry` add `+x+y` to a size given
+  without a place (centred on the frame: pure `centred_place`), and runs the `.pyw` as `__main__` (`runpy`), its other
+  arguments unchanged. Tk's `+x+y` and CoreGraphics' window bounds share the global top-left space.
+- `floor_tools_macos`: `place_window_near(pid)` (the launcher gives HX Edit's process id); `window_frame(pid)` reads
+  the largest on-screen layer-0 window of that pid from `CGWindowListCopyWindowInfo` (ctypes, as `audio_macos.py`; pure
+  `largest_frame(rows, pid)`); `placed_command(argv, frame)` (pure) puts the bootstrap and `--place` in front of the
+  `.pyw` only when the command starts it and a frame is known. The wrapper gives `floor_send` a `subprocess` whose
+  `Popen` uses `placed_command`, for the one `start` call only (restored in a `finally`); no frame, any fault: the
+  command as it was (the window opens where it did).
+- Not in this change: HX Edit's own reopened window, which starts on the built-in display for ~5 s (HX Edit's own
+  start).
+- Tests first (`tests/test_mac_send_window_front.py`): `centred_place`, `largest_frame`, `placed_command`, the wrapper's
+  rewrite and restore, the bootstrap under a fake `tkinter` (a size gets the place; a size with a place, or no `--place`,
+  untouched; the `.pyw` runs with its own arguments), the launcher's call, the build's data file; the `.pyw` unchanged.
+
+**The send window on HX Edit's screen, done (code; Mac-only).** As scoped, with one change: the bootstrap is in the
+build's `ENTRY_MODULES` (run by path, as `nam_ab_render.py`: `test_mac_training`'s by-path rule), not a data file.
+11 new tests in `test_mac_send_window_front.py`. Offline with the app's Python and real Tk: a stand-in script sizing
+`520x250` through the bootstrap with `--place 1728,30,1920,1013` opened at x 2428 (the DELL; content top 439 = 411 + the
+28-point title bar); without `--place`, at 5, 66 on the built-in display as before. The reader on this Mac found the
+on-screen windows (e.g. Chrome `1728,30,1920,965`). Build signed; full suite 2125 passed. Floor check: s87.
+
 **Phase 5 docs, scope (2026-12-11, the owner chose it; upstream documents, Mac branch only, not in the Windows
 manifest).** *Code read*: `setup.sh` (Apple Silicon, Command Line Tools, HX Edit 3.82 by `EDITOR_HASH`, Python 3.10+,
 Git, uv; builds `src/build/HX Edit NAM.app`; the key mode 600), `start.sh` (refuses while HX Edit is open),
