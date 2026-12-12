@@ -93,6 +93,52 @@ long hx_editor_quit(void) {
     return quit ? 1 : 2;
 }
 
+static NSString *JSONText(id value);
+
+// The send window to the front (asked 2026-12-12; the owner chose the Mac-only way). Windows puts a newly started
+// program's window in front by itself; macOS does not for a background Python's Tk window, which came up behind HX Edit.
+// HX Edit is the active app when Send to Floor / Apply now / Check the Floor again is pressed, so it hands activation to
+// the window's process: NSRunningApplication activateFromApplication (macOS 14's cooperative activation: only the active
+// app may) or, before 14, activateWithOptions. The process registers as an app only once Tk is up (0.4 s warm, 2.6 s cold
+// measured on this Mac), so it is looked for every 0.2 s until {"ms"} (5 s) has passed. {"pid", "ms"}; the answer once:
+// {"pid", "how": "activated" | "refused" | "missing"}. Called on the main thread.
+void hx_bring_forward(const char *json, PaneMessage message) {
+    @autoreleasepool {
+        if (!json || !message) return;
+        NSData *data = [NSData dataWithBytes:json length:strlen(json)];
+        NSDictionary *command = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+        if (![command isKindOfClass:NSDictionary.class] || ![command[@"pid"] isKindOfClass:NSNumber.class]) return;
+        pid_t pid = [command[@"pid"] intValue];
+        if (pid <= 0 || pid == getpid()) return;
+        double limit = [command[@"ms"] isKindOfClass:NSNumber.class] ? MIN(MAX([command[@"ms"] doubleValue], 0), 30000) : 5000;
+        NSDate *until = [NSDate dateWithTimeIntervalSinceNow:limit / 1000.0];
+        __block void (^look)(void);
+        void (^answer)(NSString *) = ^(NSString *how) {
+            NSString *text = JSONText(@{@"pid": @(pid), @"how": how});
+            if (text) message(text.UTF8String);
+        };
+        look = ^{
+            NSRunningApplication *app = [NSRunningApplication runningApplicationWithProcessIdentifier:pid];
+            if (app && !app.terminated) {
+                BOOL done;
+                if (@available(macOS 14.0, *))
+                    done = [app activateFromApplication:NSRunningApplication.currentApplication options:0];
+                else
+                    done = [app activateWithOptions:NSApplicationActivateIgnoringOtherApps];
+                answer(done ? @"activated" : @"refused");
+                look = nil;
+            } else if (until.timeIntervalSinceNow <= 0) {
+                answer(@"missing");
+                look = nil;
+            } else {
+                void (^again)(void) = look;
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), again);
+            }
+        };
+        look();
+    }
+}
+
 // The Workbench's Save and the Presets view's Export preset / Export setlist (slice 4-10), as focus_view.cs has them on
 // Windows (Ctrl+S, File > Export Preset / Export Setlist posted as the menu posts them): HX Edit's own File menu item,
 // found by its title (HX Edit 3.82 Mac's MainMenu.nib and its live File menu, read in Floor run s68: MAC-PLAN.md,

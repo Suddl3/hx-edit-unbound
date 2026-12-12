@@ -10,7 +10,9 @@
 // id} from the launcher, what was chosen back as 'chosen' {value: {kind, id, paths}} (nothing on Cancel) or {error}.
 // The page's Save and Export (slice 4-10, hx_editor_menu): 'editorMenu' {item: save | preset | setlist} from the
 // launcher, HX Edit's own File menu item sent from inside; how back as 'editorMenu' {item, how: menu | disabled |
-// missing}. Mac-only. Functions only: the script's other files share its top level.
+// missing}. The send window to the front (asked 2026-12-12, hx_bring_forward): 'bringForward' {pid} from the launcher,
+// HX Edit (the active app) hands activation to the window's process; how back as 'bringForward' {pid, how}. Mac-only.
+// Functions only: the script's other files share its top level.
 
 // focus_view.js's view of the library view on the Mac: everything nam_view.js gives, without the status strip's
 // colour write (statusStrip searches HX Edit's widget memory for Windows' colours and writes where it finds one; not
@@ -29,6 +31,7 @@ function installPaneHostMac() {
   const quit = new NativeFunction(library.getExportByName('hx_editor_quit'), 'long', []);
   const choose = new NativeFunction(library.getExportByName('hx_choose'), 'void', ['pointer', 'pointer']);
   const editorMenu = new NativeFunction(library.getExportByName('hx_editor_menu'), 'long', ['pointer']);
+  const bringForward = new NativeFunction(library.getExportByName('hx_bring_forward'), 'void', ['pointer', 'pointer']);
   const read = json => { try { return JSON.parse(json.readUtf8String()); } catch (_) { return null; } };
   // (kept alive by the closures below: a collected callback would leave the host calling freed code)
   const paneEvents = new NativeCallback(json => {
@@ -49,6 +52,11 @@ function installPaneHostMac() {
     const event = read(json);
     if (event && typeof event.error === 'string') send({type: 'chosen', error: event.error});
     else if (event && Array.isArray(event.paths)) send({type: 'chosen', value: {kind: event.kind, id: event.id, paths: event.paths}});
+  }, 'void', ['pointer']);
+  // (the send window to the front: how it went, {pid, how})
+  const forwardEvents = new NativeCallback(json => {
+    const event = read(json);
+    if (event && Number.isInteger(event.pid) && typeof event.how === 'string') send({type: 'bringForward', pid: event.pid, how: event.how});
   }, 'void', ['pointer']);
   const queue = [];
   const drain = new NativeCallback(() => {
@@ -117,6 +125,13 @@ function installPaneHostMac() {
       listenEditorMenu();
     });
   }
+  function listenBringForward() {
+    recv('bringForward', message => {
+      const pid = (message.payload || {}).pid;
+      if (Number.isInteger(pid) && pid > 0) onMain(() => bringForward(Memory.allocUtf8String(JSON.stringify({pid, ms: 5000})), forwardEvents));
+      listenBringForward();
+    });
+  }
   // (slice 4-5b: Level presets, as Windows' HX Unbound menu has it; never checked. Hidden until the launcher says
   // Level is on: Windows has the menu only when it is)
   // (slice 4-13: what Windows' Classic HX Unbound button has and the Mac's shared code does; '-' a separator, 'tick' an
@@ -133,5 +148,6 @@ function installPaneHostMac() {
   listenQuit();
   listenChoose();
   listenEditorMenu();
+  listenBringForward();
   return {paneCommand, menuCommand};
 }

@@ -388,6 +388,9 @@ def run_editor(editor, workspace, profiles, scan_failed, *, firmware=None):
         if layouts is not None:
             layouts.on_classic = meter.set_classic
             meter.set_classic(layouts.classic_shown())
+            # (the send window to the front, asked 2026-12-12: its process id from floor_tools_macos' wrapper)
+            import floor_tools_macos
+            floor_tools_macos.bring_window_forward_with(layouts.window_started)
         options, slot_check, tone_options = {}, None, {}
         if floor is not None:
             options = floor.view_options()

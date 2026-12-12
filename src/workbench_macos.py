@@ -12,7 +12,7 @@ from queue import Queue
 import re
 import subprocess
 import tempfile
-from threading import Lock, Thread, Timer
+from threading import Event, Lock, Thread, Timer
 import time
 import uuid
 
@@ -211,6 +211,10 @@ PICTURE_SIDE = 256
 # Send to Floor / Apply now / Check the Floor again (slice 4-8b2): HX Edit is asked to quit this long after the send
 # window started (floor_send.FloorActions' close_after on Windows), from inside (the script's editorQuit)
 QUIT_AFTER = 1.5
+# The send window to the front (asked 2026-12-12): HX Edit, the active app, hands activation to the window's process
+# once it is an app (Tk up: 0.4 s warm, 2.6 s cold on this Mac); its Quit waits for that answer, at most this long after
+# the window started (the host itself gives up after 5 s)
+FORWARD_WAIT = 5.5
 # The tools that open over the Workbench's lower panel on the Mac (slice 3-6): TONE3000 only.
 TOOLS = {'tone'}
 # The tray's TONE3000 block choice (the Windows launcher's check)
@@ -300,6 +304,10 @@ class MacLayouts:
         # The Classic DSP meter (slice 4-17, classic_meter_macos.ClassicMeter.set_classic): told whenever what HX Edit's
         # window shows may have changed, or None
         self.on_classic = None
+        # The send window to the front: the process id asked for, and set once HX Edit answered (or none was asked)
+        self._forward_pid = None
+        self._forwarded = Event()
+        self._forwarded.set()
 
     def classic_shown(self):
         """Whether Classic is what HX Edit's window shows: no Workbench, no Focus Mode, no start-up cover; before
@@ -630,12 +638,27 @@ class MacLayouts:
         """The send window (FloorActions.hand_over: the store file, the window with the Mac's relaunch, HANDED_OVER),
         then, a moment later, HX Edit's own Quit from inside it (the script's editorQuit: it asks about unsaved changes
         itself). Nothing more when the window did not start: hand_over said why on the page's line."""
+        self._forwarded.set()                    # (set again by window_started while hand_over starts the window)
+        self._forward_pid = None
         if not actions.hand_over(kind):
             return
         self.trace({'type': 'floorLook', 'event': 'handed-over', 'do': kind})
-        later = self.timer(QUIT_AFTER, lambda: self.post('editorQuit', {}))
+        later = self.timer(QUIT_AFTER, self._quit_after_forward)
         later.daemon = True
         later.start()
+
+    def window_started(self, pid):
+        """floor_tools_macos.bring_window_forward_with's callback: the send window's process started; HX Edit is asked to
+        hand it activation before it quits."""
+        self._forward_pid = pid
+        self._forwarded.clear()
+        self.trace({'type': 'floorLook', 'event': 'window-forward', 'stage': 'asked'})
+        self.post('bringForward', {'pid': pid})
+
+    def _quit_after_forward(self):
+        # (HX Edit's Quit once the window is in front, or once FORWARD_WAIT has passed since it started)
+        self._forwarded.wait(max(0.0, FORWARD_WAIT - QUIT_AFTER))
+        self.post('editorQuit', {})
 
     def look_hand_over(self, kind):
         """Art packs' Send to Floor / Apply now / Check the Floor again on TonePreview's Floor look page (slice 4-14;
@@ -1017,6 +1040,12 @@ class MacLayouts:
             return True
         if kind == 'editorMenu':
             self._editor_menu_sent(payload)
+            return True
+        if kind == 'bringForward':
+            # (the send window to the front: how HX Edit's hand-over of activation went)
+            if payload.get('pid') == self._forward_pid:
+                self.trace({'type': 'floorLook', 'event': 'window-forward', 'stage': str(payload.get('how'))[:16]})
+                self._forwarded.set()
             return True
         if kind == 'editorQuit':
             # (slice 4-8b2: how the script asked HX Edit to quit: its own Quit item, "menu", or "terminate")

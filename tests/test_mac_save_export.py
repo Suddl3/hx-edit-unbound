@@ -113,7 +113,8 @@ class TheScript(unittest.TestCase):
         self.assertIn("recv('editorMenu'", listen)
         self.assertIn('onMain(() => ', listen)
         self.assertIn("send({type: 'editorMenu'", listen)
-        self.assertIn('listenEditorMenu();\n  return', PANE_JS)
+        tail = PANE_JS[PANE_JS.rindex('  listenPanes();\n'):PANE_JS.rindex('  return {paneCommand')]
+        self.assertIn('  listenEditorMenu();\n', tail)   # (started at install)
 
     @unittest.skipUnless(NODE, 'node is not installed')
     def test_only_the_three_items_are_asked_and_the_answer_says_how(self):

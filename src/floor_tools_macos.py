@@ -128,10 +128,23 @@ def relaunch_command(resources=ROOT):
     return ['/usr/bin/open', '-n', str(app), '--args', '--lt-nam']
 
 
+# What is told the send window's process id once it has started (bring_window_forward_with), or None.
+_window_started = [None]
+
+
+def bring_window_forward_with(callback):
+    """The send window to the front (asked 2026-12-12; the owner chose this Mac-only way, floor_send_window.pyw unchanged):
+    Windows puts a newly started program's window in front by itself; macOS leaves a background Python's Tk window behind
+    HX Edit. callback(pid) is called with the window's process id each time keep_awake_during_sends' wrapper starts one
+    (the launcher asks HX Edit, the active app, to hand it activation: MacLayouts.window_started). None: nothing."""
+    _window_started[0] = callback
+
+
 def keep_awake_during_sends(floor_send=None, run=subprocess.Popen):
     """The Mac does not sleep while the send window runs (floor_send_window.pyw keeps Windows awake itself; off Windows
     its call does nothing): the window's process gets caffeinate -i -w <its pid>, which ends with it. FloorActions.
-    hand_over starts the window through floor_send.start_window, so that function is wrapped, in this process only."""
+    hand_over starts the window through floor_send.start_window, so that function is wrapped, in this process only.
+    The same wrapper tells bring_window_forward_with's callback, so the window comes to the front."""
     if floor_send is None:
         import floor_send
     start = floor_send.start_window
@@ -145,6 +158,12 @@ def keep_awake_during_sends(floor_send=None, run=subprocess.Popen):
                 stderr=subprocess.DEVNULL, close_fds=True)
         except OSError:
             pass                                 # (a send goes on without it)
+        forward = _window_started[0]
+        if forward is not None:
+            try:
+                forward(process.pid)
+            except Exception:
+                pass                             # (the window still runs, behind HX Edit)
         return process
     start_window.keeps_mac_awake = True
     floor_send.start_window = start_window

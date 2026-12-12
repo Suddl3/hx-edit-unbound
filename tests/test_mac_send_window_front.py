@@ -1,0 +1,234 @@
+"""The send window to the front on the Mac (asked 2026-12-12; the owner chose the Mac-only way). Windows puts a newly
+started program's window in front by itself; macOS leaves the background Python's Tk window behind HX Edit. The window's
+process id comes from floor_tools_macos' wrapper of floor_send.start_window (the shared floor_send_window.pyw is left
+as it is); HX Edit, the active app, hands it activation (pane_host_macos.m hx_bring_forward) and quits once it has."""
+
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import types
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+SRC = ROOT / 'src'
+sys.path.insert(0, str(SRC))
+NODE = shutil.which('node')
+CLANG = Path('/usr/bin/clang')
+
+import floor_tools_macos  # noqa: E402
+import workbench_macos  # noqa: E402
+
+
+class TheWrapper(unittest.TestCase):
+    def tearDown(self):
+        floor_tools_macos.bring_window_forward_with(None)
+
+    def wrapped(self):
+        process = types.SimpleNamespace(pid=4242)
+        fake = types.SimpleNamespace(start_window=lambda *args, **options: process)
+        ran = []
+        floor_tools_macos.keep_awake_during_sends(fake, run=lambda command, **options: ran.append(command))
+        return fake, ran
+
+    def test_the_started_windows_pid_is_told_after_caffeinate(self):
+        told = []
+        floor_tools_macos.bring_window_forward_with(told.append)
+        fake, ran = self.wrapped()
+        self.assertEqual(fake.start_window('send').pid, 4242)
+        self.assertEqual(ran, [[floor_tools_macos.CAFFEINATE, '-i', '-w', '4242']])
+        self.assertEqual(told, [4242])
+
+    def test_without_a_callback_or_with_a_failing_one_the_window_still_starts(self):
+        fake, _ = self.wrapped()
+        self.assertEqual(fake.start_window('apply').pid, 4242)
+        floor_tools_macos.bring_window_forward_with(lambda pid: 1 / 0)
+        self.assertEqual(fake.start_window('check').pid, 4242)
+
+    def test_the_shared_window_is_not_changed_for_it(self):
+        window = (SRC / 'floor_send_window.pyw').read_text(encoding='utf-8')
+        for word in ('bring_window_forward', 'activateFromApplication', 'NSRunningApplication'):
+            self.assertNotIn(word, window)
+
+
+class FakeTimer:
+    made = []
+
+    def __init__(self, interval, function):
+        self.interval, self.function, self.started, self.daemon = interval, function, False, False
+        FakeTimer.made.append(self)
+
+    def start(self):
+        self.started = True
+
+
+class FakeView:
+    page_ready = True
+
+    def set_on(self, on):
+        pass
+
+    def show_look(self, settings):
+        pass
+
+    def receive(self, payload):
+        return False
+
+    def show_floor(self, state):
+        pass
+
+
+class TheQuit(unittest.TestCase):
+    def setUp(self):
+        FakeTimer.made = []
+        self.posted, self.traced = [], []
+        self.layouts = workbench_macos.MacLayouts(lambda kind, payload: self.posted.append((kind, payload)),
+                                                  FakeView(), FakeView(), trace=self.traced.append,
+                                                  load_settings=dict, save_setting=lambda *_: None, timer=FakeTimer)
+        layouts = self.layouts
+
+        class Actions:
+            def hand_over(self, kind):
+                layouts.window_started(777)            # (the wrapper, while hand_over starts the window)
+                return True
+        self.actions = Actions()
+
+    def quits(self):
+        return [p for p in self.posted if p[0] == 'editorQuit']
+
+    def test_hx_edit_is_asked_to_hand_over_activation_then_quits_once_it_has(self):
+        self.layouts._hand_over(self.actions, 'send')
+        self.assertEqual([p for p in self.posted if p[0] == 'bringForward'], [('bringForward', {'pid': 777})])
+        quit = [timer for timer in FakeTimer.made if timer.interval == workbench_macos.QUIT_AFTER][0]
+        waiting = threading.Thread(target=quit.function)
+        waiting.start()
+        waiting.join(0.2)
+        self.assertTrue(waiting.is_alive())                   # (no answer yet: HX Edit stays)
+        self.assertTrue(self.layouts.receive({'type': 'bringForward', 'pid': 1, 'how': 'activated'}))
+        waiting.join(0.2)
+        self.assertTrue(waiting.is_alive())                   # (another process's answer)
+        self.layouts.receive({'type': 'bringForward', 'pid': 777, 'how': 'activated'})
+        waiting.join(2)
+        self.assertFalse(waiting.is_alive())
+        self.assertEqual(self.quits(), [('editorQuit', {})])
+        self.assertIn({'type': 'floorLook', 'event': 'window-forward', 'stage': 'activated'}, self.traced)
+
+    def test_the_wait_is_capped(self):
+        self.assertEqual(workbench_macos.FORWARD_WAIT, 5.5)
+        self.assertGreater(workbench_macos.FORWARD_WAIT, workbench_macos.QUIT_AFTER + 2.6)   # (Tk's cold start here)
+
+    def test_no_window_asked_for_quits_at_once(self):
+        class Plain:
+            def hand_over(self, kind):
+                return True
+        self.layouts._hand_over(Plain(), 'apply')
+        quit = [timer for timer in FakeTimer.made if timer.interval == workbench_macos.QUIT_AFTER][0]
+        quit.function()
+        self.assertEqual(self.quits(), [('editorQuit', {})])
+
+    def test_the_launcher_hands_the_wrapper_the_layouts(self):
+        text = (SRC / 'start-hx-edit-nam-macos.py').read_text(encoding='utf-8')
+        self.assertIn('floor_tools_macos.bring_window_forward_with(layouts.window_started)', text)
+
+
+@unittest.skipUnless(NODE, 'Node is required')
+class TheScript(unittest.TestCase):
+    def test_the_pid_goes_to_the_host_on_the_main_thread_and_its_answer_comes_back(self):
+        code = (SRC / 'pane_macos.js').read_text(encoding='utf-8') + r"""
+const calls = [], handlers = {}, sent = [];
+const library = {getExportByName: name => name};
+globalThis.Process = {getModuleByName: () => library};
+globalThis.Memory = {allocUtf8String: text => ({text, readUtf8String: () => text})};
+globalThis.NativeCallback = function (fn) { return {fn}; };
+let onMain = 0;
+globalThis.NativeFunction = function (name) {
+  if (name === 'hx_nam_dispatch') return callback => { onMain += 1; callback.fn(); onMain -= 1; };
+  if (name === 'hx_bring_forward') return (json, events) => {
+    calls.push([JSON.parse(json.text), onMain]);
+    events.fn({readUtf8String: () => JSON.stringify({pid: JSON.parse(json.text).pid, how: 'activated'})});
+  };
+  return () => ({toNumber: () => 0});
+};
+globalThis.recv = (type, fn) => { handlers[type] = fn; return {wait() {}}; };
+globalThis.send = message => sent.push(message);
+installPaneHostMac();
+handlers.bringForward({payload: {pid: 4242}});
+handlers.bringForward({payload: {pid: 'x'}});
+handlers.bringForward({payload: {pid: -1}});
+console.log(JSON.stringify({calls, sent: sent.filter(m => m.type === 'bringForward')}));"""
+        result = subprocess.run([NODE, '-e', code], capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        found = json.loads(result.stdout)
+        self.assertEqual(found['calls'], [[{'pid': 4242, 'ms': 5000}, 1]])
+        self.assertEqual(found['sent'], [{'type': 'bringForward', 'pid': 4242, 'how': 'activated'}])
+
+
+PROBE = r'''#import <Cocoa/Cocoa.h>
+#include <dlfcn.h>
+#include <unistd.h>
+typedef void (*PaneMessage)(const char *);
+static NSMutableArray *answers;
+static void Answer(const char *json) { [answers addObject:@(json)]; }
+int main(int argc, char **argv) {
+    @autoreleasepool {
+        answers = [NSMutableArray array];
+        [NSApplication sharedApplication];
+        NSApp.activationPolicy = NSApplicationActivationPolicyProhibited;
+        void (*forward)(const char *, PaneMessage) = (void (*)(const char *, PaneMessage))dlsym(dlopen(argv[1], RTLD_NOW), "hx_bring_forward");
+        if (!forward) { printf("{\"error\": \"dlsym\"}\n"); return 1; }
+        NSString *own = [NSString stringWithFormat:@"{\"pid\": %d, \"ms\": 300}", getpid()];
+        forward(own.UTF8String, Answer);                                      // (never itself)
+        forward("not json", Answer);
+        forward("{\"ms\": 300}", Answer);
+        NSString *plain = [NSString stringWithFormat:@"{\"pid\": %s, \"ms\": 500}", argv[2]];   // (a process, never an app)
+        NSDate *started = [NSDate date];
+        forward(plain.UTF8String, Answer);
+        while (answers.count < 1 && started.timeIntervalSinceNow > -5)
+            [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
+        [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.3]];
+        NSDictionary *result = @{@"answers": answers, @"ms": @((int)(-started.timeIntervalSinceNow * 1000))};
+        printf("%s\n", [[NSString alloc] initWithData:[NSJSONSerialization dataWithJSONObject:result options:0 error:nil]
+                                             encoding:NSUTF8StringEncoding].UTF8String);
+        return 0;
+    }
+}
+'''
+
+
+@unittest.skipUnless(sys.platform == 'darwin' and CLANG.exists(), 'macOS compiler')
+class TheHost(unittest.TestCase):
+    def test_a_process_that_never_becomes_an_app_is_said_missing_once_after_its_limit(self):
+        with tempfile.TemporaryDirectory() as work:
+            work = Path(work)
+            dylib, probe, source = work / 'pane-host-macos.dylib', work / 'forward', work / 'forward.m'
+            source.write_text(PROBE, encoding='utf-8')
+            common = [str(CLANG), '-arch', 'arm64', '-mmacosx-version-min=11.0', '-fobjc-arc', '-Wall', '-Werror']
+            subprocess.run([*common, '-framework', 'Cocoa', '-framework', 'WebKit', '-framework', 'QuartzCore',
+                            '-dynamiclib', str(SRC / 'pane_host_macos.m'), str(SRC / 'window_host_macos.m'),
+                            '-o', str(dylib)], check=True, capture_output=True)
+            subprocess.run([*common, '-framework', 'Cocoa', str(source), '-o', str(probe)], check=True, capture_output=True)
+            sleeper = subprocess.Popen(['/bin/sleep', '10'])
+            try:
+                run = subprocess.run([str(probe), str(dylib), str(sleeper.pid)], capture_output=True, text=True, timeout=30)
+            finally:
+                sleeper.kill()
+                sleeper.wait()
+        result = json.loads(run.stdout.strip().splitlines()[-1])
+        self.assertEqual([json.loads(answer) for answer in result['answers']], [{'pid': sleeper.pid, 'how': 'missing'}])
+        self.assertGreaterEqual(result['ms'], 450)
+
+    def test_it_hands_activation_as_the_active_app_and_uses_no_apple_events(self):
+        host = (SRC / 'pane_host_macos.m').read_text(encoding='utf-8')
+        body = host[host.index('void hx_bring_forward('):]
+        body = body[:body.index('\n}\n')]
+        self.assertIn('activateFromApplication:NSRunningApplication.currentApplication', body)
+        self.assertIn('@available(macOS 14.0, *)', body)
+        for word in ('NSAppleScript', 'AppleEvent', 'System Events', 'osascript'):
+            self.assertNotIn(word, body)
+
+
+if __name__ == '__main__':
+    unittest.main()
