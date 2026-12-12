@@ -5344,6 +5344,28 @@ Deluxe Comp selected, then the NAM Amp block; names off, on, off, on; pictures o
 
 **Slice 4-15c passes.**
 
+**Floor run s86 (2026-12-12 09:12 – 09:18; slice 4-16's check, the owner chose 01C and the name "Unbound Test";
+the only save of the session).** Same Floor and build: the owner's Floor runs the third-party NAM Lite build from
+3.80.0 (NAM A2 Lite 32.5% + NAM Pedal 7.5%), not stock 3.80. Helix connected (3), the launch reopened by s84 c.
+Workbench › Presets: 002 (01C, "New Preset") loaded (a first click of mine landed one row low and loaded 003 / 01D:
+trace `presetUsage` preset 3; nothing edited, 002 loaded next).
+
+*Ways in, by the app_* tools*: the name box opened by the pencil (or a double-click) closes at once: the page closes it
+on blur (`startRename`'s `input.onblur`), and a background click never makes HX Edit the key window. Not a 4-16 fault
+(as s84 a); the owner renamed with HX Edit in front (the pencil shows on hover over the header's name, not in the list).
+
+| Hypothesis | Seen |
+|---|---|
+| (1) the rename after HX Edit's Save | **pass**: Save at 09:16:21 traced `editor-menu` `save` `disabled` (an unchanged preset: HX Edit's Save had nothing to write), then `preset-rename` setlist 2 number 2 (09:16:23), `preset-rename-ok` header "Unbound Test" (the trace's `row` still "New Preset" at that instant), `Librarian_HelixPresetRenamed` |
+| (2) HX Edit's Presets list and the Workbench show it | **pass**: the Workbench's header and list `002 Unbound Test`; Classic: HX Edit's list row and header `01C Unbound Test` |
+| (3) no Undo step | **pass**: Edit: Nothing to Undo, Nothing to Redo |
+| the old name back the same way | **pass**: 09:17:50 `save` `disabled`, 09:17:52 `preset-rename` 2 / 2, `preset-rename-ok` header and row "New Preset"; HX Edit's list `01C New Preset`; Nothing to Undo |
+
+Then 01B "Manual Preset" loaded again, Workbench on, Edit: Nothing to Undo; HX Edit's own Quit (09:18:37); the look at
+close read the Floor (09:18:42); settings unchanged (`chainModelArt` false, `workbench` true). **Slice 4-16 passes.**
+Not covered: a rename of a preset with unsaved changes (Save then writes the edit buffer first; hypothesis (1)'s order
+under a real save), since 01C had none.
+
 **Phase 5 docs, scope (2026-12-11, the owner chose it; upstream documents, Mac branch only, not in the Windows
 manifest).** *Code read*: `setup.sh` (Apple Silicon, Command Line Tools, HX Edit 3.82 by `EDITOR_HASH`, Python 3.10+,
 Git, uv; builds `src/build/HX Edit NAM.app`; the key mode 600), `start.sh` (refuses while HX Edit is open),

@@ -96,7 +96,7 @@ and what waits for the owner. Re-read both after every context compaction.
   s77: passed (from Classic and over the library pane; nothing changed).
 
 ## Next
-- 4-16's Floor check (the owner chooses the preset), then the next work that needs no pedal (ask the owner which).
+- Every waiting Floor check is done (s83–s86). Next: the work that needs no pedal (ask the owner which).
 - Asked first, from s84: the send window opens on the built-in display (x 33), not on the screen HX Edit is on, so it
   is easy to miss; HX Edit's reopened window starts there too for ~5 s. Mac-only if the owner wants it moved.
 - 4-15 the chain pictures: scope and offline evidence steps 1–2 done (`MAC-PLAN.md`): pictures registered at run time
@@ -121,7 +121,9 @@ and what waits for the owner. Re-read both after every context compaction.
 - 4-16 (a stored preset renamed at the next Save; left from 3-7b, Save on the Mac since 4-10) scoped and done in code
   (f5f47a5, `MAC-PLAN.md` "Slice 4-16"): `setlists_macos.js` `renamePreset` is HX Edit's own inline-box call
   (`L6HelixLibrarianWorker::renamePreset` with an `L6String`), `canRename` true once the controller is there, so the
-  Workbench's pencil keeps a pending name and sends it after Save as on Windows. Floor check: waiting for the owner.
+  Workbench's pencil keeps a pending name and sends it after Save as on Windows. Floor run s86
+  (01C, the owner's choice): renamed "Unbound Test" and back, HX Edit's list and the Workbench show each, no Undo step. **4-16 passes.** (The name box
+  needs HX Edit in front: a background click blurs it.) Not covered: a rename with unsaved changes.
 - 4-17 (the Classic DSP meter; the owner, 2026-12-12: "Add it") scoped with its first evidence (`MAC-PLAN.md`
   "Slice 4-17"): the meter on HX Edit's redo row (the editor view controller's `+0xe8` redo, `tmvw` tempo), a native
   `meter` pane in `pane_host_macos.m`, the launcher routing `dspLoad` / `dspMeterLayout` in Classic only. Evidence
@@ -165,10 +167,6 @@ and what waits for the owner. Re-read both after every context compaction.
 - Phase 5 packaging: a fresh-clone `./setup.sh` passed (32.6 s, no caches); finding: uv left `~/.local/bin/python3.13`; fixed with `--no-bin` (the old link is the owner's to remove).
 
 ## Waiting for the owner
-- **Floor check for 4-16 (the owner at the Floor, 2026-12-12: asked which preset)**: it renames and saves a stored preset, so
-  the owner chooses the preset. The check (`MAC-PLAN.md` "Slice 4-16", hypotheses (1)–(3)): ioreg, traced launch,
-  Workbench, the preset's pencil, a new name, Save; HX Edit's Presets list and the Workbench show it (`presetRename`
-  `done`, trace `focus-view preset-rename`); no Undo step from the rename; then the old name back the same way.
 - **Hear done (s57 failed: the renderer was not bundled, fixed `37100df`; s58 passed)**: the TS9 original and its Pedal version played on the Mac's speakers from the owner's take.
 - Phase 5 docs done (2026-12-11, the owner chose them): README's macOS start and "Not on macOS yet" column,
   FLOOR-SETUP's Mac setup and Gatekeeper / quarantine steps (`MAC-PLAN.md`). `./setup.sh` run end to end (13:11, exit 0, with the build's caches; a clean-clone run not done). Was: run `./setup.sh` end to end once
@@ -219,8 +217,8 @@ and what waits for the owner. Re-read both after every context compaction.
 >
 > The owner's standing words (2026-12-12): skip every Floor (pedal) check that needs them until they say they are
 > ready, note each one under "Waiting for the owner", automate any check you can, and carry on with the next work
-> that needs no pedal. Waiting now: the Floor checks for 4-15c, 4-16, 4-17 and the send window to the front
-> (done in code, the owner chose the Mac-only way).
+> that needs no pedal. Those four checks (4-15c, 4-16, 4-17, the send window to the front) passed in s83–s86
+> (2026-12-12); open, asked first: the send window opens on the built-in display, not HX Edit's.
 >
 > Rules in short: commits end with "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"; no hook bypass; nothing
 > from `src/build/`; remove every TEMP-TRACE. Shared (Windows-run) files (`tone_view.js`, `nam_catalog.py`, the `.pyw`,
