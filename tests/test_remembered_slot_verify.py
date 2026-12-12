@@ -11,6 +11,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import unittest
+from win_layout import WIN_LAYOUT
 
 ROOT = Path(__file__).resolve().parents[1] / 'src'
 
@@ -21,7 +22,7 @@ def _view_methods(*spans):
 
 
 def _run(code):
-    run = subprocess.run(['node'], input=code, capture_output=True, text=True, encoding='utf-8', timeout=15)
+    run = subprocess.run(['node'], input=WIN_LAYOUT + code, capture_output=True, text=True, encoding='utf-8', timeout=15)
     return run.returncode, run.stdout + run.stderr
 
 

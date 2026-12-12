@@ -17,6 +17,7 @@ the device.
 import json
 import os
 from pathlib import Path
+import user_data
 from queue import Empty, Queue
 import re
 import struct
@@ -140,7 +141,7 @@ PACK = ROOT.parent / 'art'
 LOCAL_ART = {'full': (ROOT / 'helix_model_icons' / 'full', PACK / 'helix-gear-art' / 'full'),
              # (and the capture pictures Art packs downloads: floor_send.CAPTURE_DIR)
              'capturesfull': (PACK / 'nam-gear-art' / 'full',
-                              Path(os.environ.get('LOCALAPPDATA', Path.home())) / 'HX Edit NAM' / 'art' / 'nam-gear-art' / 'full'),
+                              user_data.folder() / 'art' / 'nam-gear-art' / 'full'),
              'plates': (ROOT / 'focus_backgrounds' / 'plates', PACK / 'focus-backgrounds' / 'sources')}
 
 
@@ -1161,7 +1162,7 @@ class FocusView:
     # -- the worker: the only thread that touches the pane's process ---------------------------------------------
     def _start(self):
         exe = self.exe or prepare_focus()
-        profile = Path(os.environ.get('LOCALAPPDATA', Path.home())) / 'HX Edit NAM' / self.PROFILE
+        profile = user_data.folder() / self.PROFILE
         profile.mkdir(parents=True, exist_ok=True)
         command = pane_command(exe, self.window, profile, art_folders(self.resources, self.settings), self.PAGE_NAME)
         self.process = self.process_factory(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, encoding='utf-8',

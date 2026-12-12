@@ -786,8 +786,9 @@ class EditTabTests(unittest.TestCase):
         self.assertIn('findWidget(insp, 0x63617677, 1)', read)                               # cavw: the assign view
         click = between(view, 'showEditTab() {', '\n    },')
         self.assertIn('findWidget(insp, 0x656d7462, 1)', click)                              # emtb: the tab row
-        self.assertIn('chainPoint.readS32() + Math.round(size.w / 4)', click)               # (EDIT: its left half)
-        self.assertIn('postMessage(sidebarHost, 0x201, ptr(1), at);', click)
+        self.assertIn('ui.postClick(sidebarHost, at.x + Math.round(size.w / 4), at.y + Math.round(size.h / 2));', click)  # (EDIT: its left half)
+        post = between((ROOT / 'native_win.js').read_text(encoding='utf-8'), '    postClick(window, x, y) {', '\n    },')
+        self.assertIn('postMessage(window, 0x201, ptr(1), at);', post)                     # (Windows)
         res = Path(r'E:\Dev\HelixNam\research\hx-edit-nam-review\floor-port\navigation-build-20261112\live\app\res\editor.xml')
         if res.is_file():
             xml = res.read_text(encoding='utf-8', errors='replace')
@@ -1286,7 +1287,7 @@ class NickTryTests(unittest.TestCase):
         view = text('nam_view.js')
         strip = between(view, '    statusStrip(dark) {', '\n    },')
         self.assertIn('canonical(findWidget(main, 0x73746277, 1));', strip)              # stbw
-        self.assertIn('if (geometry.readU32() === 0x6d61696e) { main = widget; break; }', strip)   # main
+        self.assertIn('if (L.widgetId(widget) === 0x6d61696e) { main = widget; break; }', strip)   # main
         self.assertIn("const chosen = stripPick(hits);", strip)                              # (StatusStripPickTests)
         self.assertIn('const STRIP_STOCK = 0xff1d1d1d, STRIP_DARK = 0xff14161b;', view)
         script = text('focus_view.js')
@@ -1564,9 +1565,11 @@ class StartCoverShownTests(unittest.TestCase):
     def test_the_cover_is_never_taken_for_hx_edits_window(self):
         view = text('nam_view.js')
         pump = between(view, '  function pumpSidebarPresentation(hwnd = NULL) {', '\n  }\n')
-        self.assertIn('getWindowRelative(root, 4).isNull()', pump)                       # GW_OWNER: none, as HX Edit's own
-        self.assertLess(pump.index('getWindowRelative(root, 4).isNull()'), pump.index('sidebarHost = root;'))
-        self.assertIn("const getWindowRelative = winApi('GetWindow', 'pointer', ['pointer', 'uint']);", view)
+        self.assertLess(pump.index('ui.editorRoot(hwnd, '), pump.index('sidebarHost = root;'))
+        native = (ROOT / 'native_win.js').read_text(encoding='utf-8')                     # (Windows)
+        root = between(native, '    editorRoot(window, minimumWidth, minimumHeight) {', '\n    },')
+        self.assertIn('getWindowRelative(top, 4).isNull()', root)                          # GW_OWNER: none, as HX Edit's own
+        self.assertIn("const getWindowRelative = winApi('GetWindow', 'pointer', ['pointer', 'uint']);", native)
         keep = text('window_keep.js')
         self.assertIn('owner, NULL, instance, NULL);', keep)                              # (the cover is owned by HX Edit's window)
 
@@ -1968,12 +1971,15 @@ class StatusStripRepaintTests(unittest.TestCase):
         view = text('nam_view.js')
         repaint = between(view, '  function stripRepaint(strip) {', '\n  }\n')
         self.assertIn('redraw(strip);', repaint)                                   # HX Edit's own widget redraw (0x3baa40)
-        self.assertLess(repaint.index('redraw(strip);'), repaint.index('redrawWindow('))
-        self.assertIn("const redraw = method(0x3baa40, 'void', []);", view)
+        self.assertLess(repaint.index('redraw(strip);'), repaint.index('ui.repaintWindow(sidebarHost)'))
+        native = (ROOT / 'native_win.js').read_text(encoding='utf-8')         # (Windows: the RVA lives in native_win.js)
+        self.assertIn('repaintWindow: window => redrawWindow(root(window), NULL, NULL, 0x0001 | 0x0080 | 0x0100),', native)
+        self.assertIn("redraw: method(0x3baa40, 'void', []),", native)
+        self.assertIn('const { findWidget, setVisible, setEnabled, redraw,', view)
         strip = between(view, '    statusStrip(dark) {', '\n    },')
         write = strip[strip.index("if (stripAt.kind === 'argb') stripAt.at.writeU32(abgr(colour));"):]
         self.assertLess(write.index('stripRepaint(strip);'), write.index('const shown = stripOnScreen(strip, colour);'))
-        self.assertNotIn('redrawWindow(', strip)                                  # (only through stripRepaint)
+        self.assertNotIn('repaintWindow(', strip)                                 # (only through stripRepaint)
 
     def test_the_look_repaints_a_right_colour_the_screen_does_not_show_three_times_at_most(self):
         view = text('nam_view.js')
@@ -1991,8 +1997,10 @@ class StatusStripRepaintTests(unittest.TestCase):
           stripPixels([null, null, null, null, null], 0xff1d1d1d)]''')
         self.assertEqual(out, [True, False, True, None, None])
         screen = between(view, '  function stripOnScreen(strip, want) {', '\n  }\n')
-        self.assertIn('pixels.push(c === 0xffffffff ? null : [c & 0xff, (c >>> 8) & 0xff, (c >>> 16) & 0xff]);', screen)
-        self.assertIn('finally { stripGdi.releaseDC(sidebarHost, dc); }', screen)
+        self.assertIn('ui.pixels(sidebarHost, [0.05, 0.25, 0.5, 0.75, 0.95].map(', screen)
+        pixels = between((ROOT / 'native_win.js').read_text(encoding='utf-8'), '    pixels(window, points) {', '\n    },')
+        self.assertIn('return c === 0xffffffff ? null : [c & 0xff, (c >>> 8) & 0xff, (c >>> 16) & 0xff];', pixels)
+        self.assertIn('finally { stripGdi.releaseDC(window, dc); }', pixels)
 
     def test_the_trace_says_what_the_screen_showed(self):
         out = run_js(['focus_view.js'], '''(() => {

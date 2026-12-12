@@ -6,6 +6,7 @@ import json
 import os
 import re
 from pathlib import Path
+import user_data
 from queue import Empty, Full, Queue
 from string import Template
 from threading import Event, Lock, RLock, Thread, current_thread
@@ -30,7 +31,7 @@ KEY_HELP = ('Set T3K_PUBLISHABLE_KEY to the publishable key from TONE3000 → Se
             'and restart HX Edit Unbound.')
 # The key saved once (setup.ps1 asks for it), read when T3K_PUBLISHABLE_KEY is not set: as the macOS launcher reads its
 # own (start-hx-edit-nam-macos.py, Application Support).
-KEY_FILE = Path(os.environ.get('LOCALAPPDATA', Path.home())) / 'HX Edit NAM' / 'tone3000-publishable-key'
+KEY_FILE = user_data.folder() / 'tone3000-publishable-key'
 
 
 def publishable_key(environ=None, key_file=None):

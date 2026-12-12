@@ -163,7 +163,7 @@ class ChainTests(unittest.TestCase):
         # (HX Edit's answer and an undo made on this preset, both: test_undo_after_load)
         self.assertIn("$('redo').disabled = !can.redo;", page)
         script = (ROOT / 'focus_view.js').read_text(encoding='utf-8')
-        self.assertIn('state.undoAt = editor.add(0x294).readS32();', script)
+        self.assertIn('state.undoAt = native.undoIndex(editor);', script)          # (editor +0x294 on Windows: native_win.js)
 
     def pending(self, chain, change):
         return run_js(['workbench_layout.js'], f'workbenchPending({json.dumps(chain)}, {json.dumps(change)}, "HD2_AmpNAMLite")')
@@ -651,6 +651,33 @@ class LevelsTests(unittest.TestCase):
         out = self.plan({'metric': 'lufs', 'target': 'preset:7', 'offsets': {}, 'skipped': [6]})
         self.assertEqual(out['target']['value'], -14.2)                # Strat Work's main sound (the first, all of one size)
         self.assertNotIn('6', out['changes'])
+
+    @unittest.skipUnless(NODE, 'node is not installed')
+    def test_a_first_guitar_can_be_recorded_while_nams_input_file_is_the_signal(self):
+        # (Floor run s52: with NAM's input file found and no guitar recorded, the page chose the file and hid Record
+        # my guitar, and "No guitar recorded yet" cannot be chosen: no way to record. The library pane's own list ends
+        # with "Record a new guitar…"; the Workbench's does now too.)
+        page = (ROOT / 'workbench.html').read_text(encoding='utf-8')
+        start = page.index('  // the test signal\n')
+        end = page.index('  const guitar = guitars.find(g => g.id === signal);', start)
+        piece = page[start:end]
+        code = """const calls = [];
+function Option(text, value, _d, selected) { this.textContent = text; this.value = value; this.disabled = false; this.selected = !!selected; }
+const el = () => ({options: [], value: '', append(...items) { this.options.push(...items); }});
+const leveling = {guitars: [], nam: true}, running = '';
+const levelSignal = () => 'nam';
+const saveLevelPrefs = value => calls.push(['prefs', value]);
+const levelRecord = name => calls.push(['record', name]);
+""" + piece + """
+const listed = guitarPick.options.map(o => [o.value, o.textContent, o.disabled]);
+guitarPick.value = 'new'; guitarPick.onchange();
+const afterNew = guitarPick.value;
+guitarPick.value = 'nam'; guitarPick.onchange();"""
+        out = run_js([], '(() => {' + code + '\nreturn {listed, calls, afterNew}; })()')
+        self.assertEqual(out['listed'], [['', 'No guitar recorded yet', True], ['nam', 'NAM input file', False],
+                                         ['new', 'Record a new guitar\u2026', False]])
+        self.assertEqual(out['calls'], [['record', ''], ['prefs', {'signal': 'nam'}]])
+        self.assertEqual(out['afterNew'], 'nam')                  # (the list shows the signal in use again)
 
     def test_the_session_without_a_window_runs_the_level_page_and_hands_its_view_on(self):
         import tempfile
