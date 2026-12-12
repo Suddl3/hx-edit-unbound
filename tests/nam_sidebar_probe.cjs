@@ -84,7 +84,7 @@ const frame=vm.createContext({libraryReady:()=>true,sidebar:()=>({side:{w:360}})
   sidebarHost:window,tab:3,sidebarChildReady:false,sidebarChildFailed:true,namList:widget('list'),allCapturesButton:{isNull:()=>true},
   findWidget:(_p,id)=>widgets[id],isVisible:(w,ancestor)=>w.id==='panel'?true:!!seen.get(w.id),
   setVisible:(w,value)=>{changes.push([w.id,value]);seen.set(w.id,!!value);},
-  widgetOrigin(){},sidebarPoint:{readS32:()=>0,add:()=>({readS32:()=>75})},box:()=>({w:360,h:700}),
+  origin:()=>({x:0,y:75}),box:()=>({w:360,h:700}),
   chainBoxes:()=>[{x:300,y:100,w:900,h:120}],workflowBusy:false,discoveryLocked:false,exportPending:false,hasActiveModel:()=>true,discoveryStatus:'inactive',discoveryChecked:0,discoveryTotal:0,discoveryCountedAt:-1,slotLedger:null});
 frame.sidebarHost={isNull:()=>false};
 vm.runInContext(source.slice(begin,end),frame,{timeout:1000});

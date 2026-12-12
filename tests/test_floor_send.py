@@ -243,5 +243,49 @@ class FloorSendTests(unittest.TestCase):
         self.assertIn('git -C $FloorTools pull --quiet --ff-only', setup)
 
 
+
+class HxEditResTests(unittest.TestCase):
+    """Where HX Edit's own res folder (Helix.sym, for the Floor tools' HX_EDIT_RES) is: Windows' places, and on a Mac the
+    Resources folder of an HX Edit.app (it has no res folder: Helix.sym sits in Contents/Resources)."""
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+
+    def app(self, path):
+        resources = Path(path) / 'Contents' / 'Resources'
+        resources.mkdir(parents=True)
+        (resources / 'Helix.sym').write_text('[]', encoding='utf-8')
+        return resources
+
+    def test_on_a_mac_the_apps_own_copy_comes_first(self):
+        here = self.root / 'HX Edit NAM.app' / 'Contents' / 'Resources'
+        copy = self.app(here / 'HX Edit.app')
+        source = self.app(self.root / 'Applications' / 'HX Edit.app')
+        with mock.patch.object(floor_send, 'HERE', here), mock.patch.object(sys, 'platform', 'darwin'), \
+                mock.patch.dict('os.environ', {'HX_EDIT_SOURCE': str(source.parents[1])}):
+            self.assertEqual(floor_send.hx_edit_res(), copy)
+
+    def test_on_a_mac_the_installed_app_when_there_is_no_copy(self):
+        source = self.app(self.root / 'Applications' / 'HX Edit.app')
+        with mock.patch.object(floor_send, 'HERE', self.root / 'src'), mock.patch.object(sys, 'platform', 'darwin'), \
+                mock.patch.dict('os.environ', {'HX_EDIT_SOURCE': str(source.parents[1])}):
+            self.assertEqual(floor_send.hx_edit_res(), source)
+
+    def test_on_a_mac_none_without_helix_sym(self):
+        with mock.patch.object(floor_send, 'HERE', self.root / 'src'), mock.patch.object(sys, 'platform', 'darwin'), \
+                mock.patch.object(floor_send, 'MAC_HX_EDIT', self.root / 'nowhere' / 'HX Edit.app'), \
+                mock.patch.dict('os.environ', {'HX_EDIT_SOURCE': str(self.root / 'none.app')}):
+            self.assertIsNone(floor_send.hx_edit_res())
+
+    def test_windows_places_are_unchanged(self):
+        res = self.root / 'HX Edit' / 'res'
+        res.mkdir(parents=True)
+        (res / 'Helix.sym').write_text('[]', encoding='utf-8')
+        with mock.patch.object(sys, 'platform', 'win32'), \
+                mock.patch.dict('os.environ', {'HX_EDIT_SOURCE_DIRECTORY': str(self.root / 'HX Edit')}):
+            self.assertEqual(floor_send.hx_edit_res(), res)
+
+
 if __name__ == '__main__':
     unittest.main()

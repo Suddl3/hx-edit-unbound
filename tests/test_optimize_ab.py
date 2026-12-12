@@ -268,6 +268,28 @@ class PlayerTests(unittest.TestCase):
             sound.PlaySound.assert_called_with(None, 0)
 
 
+    def test_on_the_mac_the_refusal_names_the_macs_sound_settings(self):
+        # (Mac slice 4-3: macOS's default output, audio_macos; the Floor is "HELIX Audio" there)
+        with patch.object(sys, 'platform', 'darwin'), patch('nam_ab.subprocess.Popen') as popen:
+            with self.assertRaises(OSError) as refused:
+                nam_ab.Player(lambda: 'HELIX Audio').play('pair/pedal.wav')
+            self.assertIn('the Floor', str(refused.exception))
+            self.assertIn('Sound', str(refused.exception))
+            self.assertNotIn('Windows', str(refused.exception))
+            popen.assert_not_called()
+            nam_ab.Player(lambda: 'MacBook Pro Speakers').play('pair/pedal.wav')
+            popen.assert_called_once_with(['afplay', 'pair/pedal.wav'])
+
+    def test_the_macs_default_output_comes_from_audio_macos(self):
+        fake = Mock(default_output=Mock(return_value='HELIX Audio'))
+        with patch.object(sys, 'platform', 'darwin'), patch.dict(sys.modules, audio_macos=fake):
+            self.assertEqual(nam_ab.default_output(), 'HELIX Audio')
+        broken = Mock(default_output=Mock(side_effect=OSError('no CoreAudio')))
+        with patch.object(sys, 'platform', 'darwin'), patch.dict(sys.modules, audio_macos=broken):
+            self.assertIsNone(nam_ab.default_output())
+        with patch.object(sys, 'platform', 'linux'):
+            self.assertIsNone(nam_ab.default_output())
+
 FAKE_RENDERER = '''
 import json, sys
 from pathlib import Path

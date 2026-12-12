@@ -136,12 +136,13 @@ class Window:
             else:
                 last = floor_send.run_tool('look' if self.apply else 'send', self.args.store, self.args.record,
                                            on_event=self.events.put, settings=settings)
-            if last.get('event') == 'error' and last.get('busy') and time.time() < deadline and self.running:
+            # (HX Edit still letting go of the link: however the tool says so, floor_send.link_held)
+            if floor_send.link_held(last) and time.time() < deadline and self.running:
                 self.events.put({'event': 'waiting'})
                 time.sleep(3)
                 continue
             break
-        if self.check and not (last.get('event') == 'error' and last.get('busy')):
+        if self.check and not floor_send.link_held(last):
             floor_send.keep_reading(last, Path(self.args.record).parent)
             last = {'event': 'look', 'message': {'status': 'Your Floor was read.'}.get(last.get('event'),
                                                  last.get('message') or 'Your Floor could not be read.')}

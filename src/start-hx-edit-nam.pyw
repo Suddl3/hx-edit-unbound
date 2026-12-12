@@ -7,6 +7,9 @@ import json
 import os
 import re
 from pathlib import Path
+import user_data
+import launch_core
+from launch_core import ask_firmware, remembered_captures, startup_line
 import tempfile
 from threading import Event, Thread, Timer
 import time
@@ -19,7 +22,11 @@ CONVERTER = next((base / 'helix-lt-nam' / 'tools' / 'nam2ir.py' for base in (ROO
                   if (base / 'helix-lt-nam' / 'tools' / 'nam2ir.py').is_file()),
                  ROOT.parent.parent / 'helix-lt-nam' / 'tools' / 'nam2ir.py')
 TITLE = 'HX Edit Unbound'
-TRACE = Path(os.environ.get('LOCALAPPDATA', Path.home())) / 'HX Edit NAM' / 'trace.log'
+# nam_import.js installed with this build's import api (native_win.js), and the Windows names tone_view.js reads from the
+# script's top level (nam_import.js declared them before it was split, docs/MAC-PLAN.md slice 5d)
+IMPORT_INSTALL = ('installNamImport(createNamImportApiWin());\n'
+                  'const { base, user32, getActiveWindow, messageBox } = createToneViewNativesWin();')
+TRACE = user_data.folder() / 'trace.log'
 
 
 def editor_window():
@@ -101,67 +108,8 @@ def level_di(exe):
 
 
 def trace(payload):
-    """Append editor diagnostics to TRACE; they hold no capture or preset names."""
-    line = json.dumps({'time': datetime.now().isoformat(timespec='seconds'), **payload})
-    print(line)
-    try:
-        TRACE.parent.mkdir(parents=True, exist_ok=True)
-        with TRACE.open('a', encoding='utf-8') as log:
-            log.write(line + '\n')
-    except OSError:
-        pass
-
-
-def startup_line(firmware, library, primed, problem=None):
-    """The one "startup" line of trace.log, so a launch that went wrong can be told apart afterwards: the Floor firmware
-    for this launch (floor_firmware.detect) and where it came from (floor, remembered, configured or assumed), the
-    library folder and how many captures it lists, the library index's result (floor_inventory.prime_library: indexed,
-    how many refused, the first reason, timed out) and the library's trouble, if any (workbench.library_problem's kind).
-    No capture names."""
-    import floor_firmware
-    line = {'type': 'startup', 'firmware': None, 'firmwareSource': None, 'library': None, 'entries': None,
-            'primed': None, 'libraryProblem': None}
-    if firmware is not None:
-        line['firmware'] = firmware.describe()
-        line['firmwareSource'] = floor_firmware.origin(firmware)
-    try:
-        line['library'] = str(library.folder)
-        line['entries'] = len(library.entries())
-    except Exception as error:                  # (said, not raised: this line never stops a launch)
-        line['libraryError'] = str(error)[:200]
-    if isinstance(primed, dict):
-        refused = [item for item in primed.get('unsupported') or () if isinstance(item, dict)]
-        line['primed'] = {'indexed': primed.get('indexed'), 'unsupported': len(refused),
-                          'firstReason': str(refused[0].get('reason'))[:200] if refused else None,
-                          'timedOut': bool(primed.get('timedOut'))}
-    if isinstance(problem, dict):
-        line['libraryProblem'] = problem.get('kind')
-    return line
-
-
-def remembered_captures(memory):
-    """How many of the Floor's slots floor-memory.json last saw holding a capture (its content known), or 0."""
-    try:
-        return sum(1 for _, _, content in memory.slots() if content)
-    except Exception:
-        return 0
-
-
-def ask_firmware():
-    """Ask which NAM firmware the unit runs (Enter: the last answer) and keep it in settings.json: it sets
-    the NAM blocks of HX Edit's catalog and the import modes. Cancel keeps the last answer."""
-    import nam_modes
-    from nam_catalog import nam_layers, nam_pedal, save_setting
-    current = 'pedal' if nam_pedal() else 'layers' if nam_layers() else 'plain'
-    try:
-        key = nam_modes.choose_firmware(current)
-    except OSError as error:                      # no task dialog: keep the last answer
-        print(f'Could not ask for the firmware: {error}')
-        return current
-    key = key or current
-    save_setting('namPedal', key == 'pedal')
-    save_setting('namLayers', key in ('pedal', 'layers'))
-    return key
+    """Append editor diagnostics to TRACE; they hold no capture or preset names (launch_core.trace)."""
+    launch_core.trace(payload, TRACE)
 
 
 def choose_and_train(payload, workspace):
@@ -282,8 +230,10 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
         errors = []
         session.on('detached', lambda *_: detached.set())
         imports = (ROOT / 'nam_import.js').read_text(encoding='utf-8')
-        view = (ROOT / 'nam_view.js').read_text(encoding='utf-8')
-        tone = (ROOT / 'tone_view.js').read_text(encoding='utf-8')
+        # nam_view.js names what it calls and hooks by role; native_win.js is this build's (docs/MAC-PLAN.md)
+        view = (ROOT / 'native_win.js').read_text(encoding='utf-8') + '\n' + (ROOT / 'nam_view.js').read_text(encoding='utf-8')
+        # Level's logic (level_view.js, shared with macOS) before tone_view.js, which hands it Windows' natives
+        tone = '\n'.join((ROOT / name).read_text(encoding='utf-8') for name in ('level_view.js', 'tone_view.js'))
         options = dict(FLOOR_REFERENCE_OPTIONS) if floor_reference else {}
         before, initialize, after = '', '', ''
         if navigation:
@@ -374,7 +324,7 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
         from dsp_costs import NAM_ENGINES
         binding_options = {'supportedEngines': list(NAM_ENGINES)}
         script = session.create_script(
-            f"{before}{view}\n{imports}\n{tone}\n{initialize}const namView = installNamView({json.dumps(profiles)}, {sidebar_width()}, {json.dumps(ir_parameters(exe.parent / 'res'))}, {json.dumps(options)});"
+            f"{before}{view}\n{imports}\n{IMPORT_INSTALL}\n{tone}\n{initialize}const namView = installNamView({json.dumps(profiles)}, {sidebar_width()}, {json.dumps(ir_parameters(exe.parent / 'res'))}, {json.dumps(options)});"
             # Every NAM engine the firmware may have (A2 Lite, Pedal, Lite 16): a version put on its block is bound to it.
             f"\nconst targetBinding = {f'installTargetBinding({json.dumps(binding_options)})' if navigation else 'null'};"
             f"\nconst toneView = installToneView({json.dumps(nam_modes.tiles(firmware))}, {json.dumps(options)}, targetBinding);{after}\nsend({{ type: 'ready' }});"

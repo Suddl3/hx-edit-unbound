@@ -825,6 +825,24 @@ class LevelNativeTests(unittest.TestCase):
         self.assertIn('level native probe passed', result.stdout)
 
 
+    def test_levels_logic_is_shared_and_tone_view_keeps_only_windows_adapter(self):
+        # (Mac slice 4-4: Level's logic in level_view.js, the platform's natives in its adapter)
+        src = Path(__file__).resolve().parents[1] / 'src'
+        shared, tone = (src / 'level_view.js').read_text(encoding='utf-8'), (src / 'tone_view.js').read_text(encoding='utf-8')
+        import re
+        self.assertIsNone(re.search(r'0x[0-9a-f]{5,7}\b|NativeFunction|Memory\.|base\.add|Process\.', shared))
+        for name in ('levelRecord', 'levelRestoreSaved', 'levelState', 'levelOutputs', 'USB_78', 'levelUndo'):
+            self.assertNotIn(name, tone)
+        self.assertIn('createLevelView({', tone)
+
+    def test_the_windows_launcher_and_build_load_level_view_with_tone_view(self):
+        src = Path(__file__).resolve().parents[1] / 'src'
+        launcher = (src / 'start-hx-edit-nam.pyw').read_text(encoding='utf-8')
+        self.assertIn("tone = '\\n'.join((ROOT / name).read_text(encoding='utf-8') for name in ('level_view.js', 'tone_view.js'))",
+                      launcher)
+        build = (src / 'build-windows.py').read_text(encoding='utf-8')
+        self.assertIn("'level_view.js'", build)
+
 class LevelPageTests(unittest.TestCase):
     def page(self):
         return (Path(__file__).resolve().parents[1] / 'src').joinpath('library_card.html').read_text(encoding='utf-8')

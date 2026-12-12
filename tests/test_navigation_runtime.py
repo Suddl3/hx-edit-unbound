@@ -7,6 +7,7 @@ import shutil
 import subprocess
 from threading import Event
 import unittest
+from win_layout import WIN_LAYOUT
 from unittest.mock import Mock, patch
 
 from tone_preview import TonePreview
@@ -593,7 +594,7 @@ class NavigationNativeTests(unittest.TestCase):
         # HX Edit's IR list paints its rows itself; the marks recolour them.
         view = (Path(__file__).resolve().parents[1] / 'src' / 'nam_view.js').read_text(encoding='utf-8')
         body = view[view.index('  function irListRow('):view.index('  function installIrMarks(')]
-        result = json.loads(subprocess.run(['node', '-e', '''
+        result = json.loads(subprocess.run(['node', '-e', WIN_LAYOUT + '''
           const P = n => ({n, isNull: () => n === 0, equals: o => o.n === n,
             add: k => ({readU32: () => rows[n] && k === 0x10c ? 1 : 0, readS32: () => k === 0x100 ? rows[n] - 1 : 0,
                         readU8: () => selected[n] || 0})});

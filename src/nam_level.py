@@ -18,6 +18,7 @@ import json
 import math
 import os
 from pathlib import Path
+import user_data
 import subprocess
 from threading import Lock
 
@@ -30,7 +31,7 @@ SECONDS = 2.0            # of DI per snapshot
 # clean preset does not, so a signal played too hot makes clean presets read far louder than they sound
 # with a guitar (the first tests, at -6 dBFS). Hence the player's own recording, played as recorded.
 # The player's own guitar level (its peak), measured with their recording ("Record my guitar").
-GUITAR_FILE = Path(os.environ.get('LOCALAPPDATA', Path.home())) / 'HX Edit NAM' / 'level-guitar.json'
+GUITAR_FILE = user_data.folder() / 'level-guitar.json'
 # The test signal: two seconds of the player's own playing, kept from "Record my guitar" (on this PC
 # only; nothing is bundled). Played back as recorded, so it is at their guitar's own level.
 TAKE_FILE = GUITAR_FILE.with_name('level-take.wav')
@@ -146,7 +147,7 @@ def load_guitar(path=GUITAR_FILE, take=None):
     take = Path(take) if take else Path(path).with_name(TAKE_FILE.name)
     return dict(guitar, take=take.is_file())
 MEASURER = Path(__file__).with_name('nam_level_measure.py')
-FOLDER = Path(os.environ.get('LOCALAPPDATA', Path.home())) / 'HX Edit NAM'
+FOLDER = user_data.folder()
 # While measuring, the preset's inputs are on USB 7/8 and its outputs on USB 1/2 (unsaved). What they
 # were is kept here too, so a crash mid-measure is put right the next time the Level page opens.
 INTERRUPTED = FOLDER / 'level-restore.json'

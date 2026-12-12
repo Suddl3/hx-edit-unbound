@@ -10,13 +10,17 @@ from floor_inventory import FloorInventoryService
 
 
 class NavigationHost:
-    def __init__(self, script, workspace, library, detached, *, service=None, watch_factory=ConnectionWatch, on_floor_gone=None):
+    # presence: the platform's Floor check (Windows' PnP list here; device_watch_macos.floor_presence on macOS).
+    # tone_events: whether the TONE3000 view listens for toneDeviceChange (tone_view.js; tone_macos.js does not).
+    def __init__(self, script, workspace, library, detached, *, service=None, watch_factory=ConnectionWatch,
+                 presence=floor_presence, tone_events=True, on_floor_gone=None):
         self.script, self.library, self.detached = script, library, detached
         # (the Floor left USB: turned off. After a send, that is the restart that shows the new pictures: floor_send)
         self.on_floor_gone = on_floor_gone
         self.service = service or FloorInventoryService(Path(workspace) / 'slot-exports')
         self.closed = False
-        self.watch = watch_factory(self.connection_changed, presence=floor_presence)
+        self.tone_events = tone_events
+        self.watch = watch_factory(self.connection_changed, presence=presence)
         # The editor starts with this metadata (launch options). A type or name changed later in
         # the NAM tab or the library card reaches it through the library's change notice, so the
         # block selector's NAM categories and the path block icons follow without a restart.
@@ -35,7 +39,8 @@ class NavigationHost:
             except OSError:
                 pass
         self.service.connection_changed()
-        self.post('toneDeviceChange', value)
+        if self.tone_events:
+            self.post('toneDeviceChange', value)
         self.post('hostDeviceChange', value)
 
     def _metadata(self):

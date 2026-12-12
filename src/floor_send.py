@@ -20,6 +20,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import user_data
 import shutil
 import subprocess
 import sys
@@ -33,7 +34,7 @@ import floor_store
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
-DATA = Path(os.environ.get('LOCALAPPDATA', Path.home())) / 'HX Edit NAM'
+DATA = user_data.folder()
 STORE_FILE, SENT_FILE, LOOK_FILE = 'floor-send.json', 'floor-sent.json', 'floor-look.json'
 RESTART_FILE = 'floor-restart.json'     # a send (or a look) the Floor shows only after a restart, until it restarts
 
@@ -116,8 +117,18 @@ def live_json(settings=None):
     return found[0] if found else None
 
 
+MAC_HX_EDIT = Path('/Applications/Line6/HX Edit.app')     # (where the Mac installer puts HX Edit)
+
+
 def hx_edit_res():
-    """HX Edit's own res folder (its model list and pictures), as nam_catalog.prepare_copy finds HX Edit."""
+    """HX Edit's own res folder (its model list and pictures), as nam_catalog.prepare_copy finds HX Edit. On a Mac
+    HX Edit.app has no res folder: Helix.sym and the rest sit in its Contents/Resources, which stands in for it (the
+    Mac app's own copy beside this file first, then HX_EDIT_SOURCE as setup.sh uses it, then the usual place)."""
+    if sys.platform == 'darwin':
+        for app in (HERE / 'HX Edit.app', os.environ.get('HX_EDIT_SOURCE'), MAC_HX_EDIT):
+            if app and (Path(app) / 'Contents' / 'Resources' / 'Helix.sym').is_file():
+                return Path(app) / 'Contents' / 'Resources'
+        return None
     for base in (ROOT / 'build' / 'HX Edit', os.environ.get('HX_EDIT_SOURCE_DIRECTORY'),
                  Path(os.environ.get('ProgramFiles(x86)', r'C:\Program Files (x86)')) / 'Line6' / 'HX Edit'):
         if base and (Path(base) / 'res' / 'Helix.sym').is_file():
@@ -904,6 +915,22 @@ def unsent(sent, store, settings=None):
 WHYS = ('not-connected', 'unsupported', 'busy', 'no-developer-file', 'error')
 
 
+# What the Floor tools say when another program (HX Edit, still closing) holds the Floor's USB link: their busy flag, or
+# pyusb's and hx_ctl's own words where a tool's first contact does not flag it (Mac Floor run s62: "cannot claim interface 0
+# ([Errno 13] Access denied (insufficient permissions))" from the Look A peek, before the send's own connect).
+LINK_HELD = ('cannot claim', 'in use', 'access denied', 'insufficient permissions', 'errno 13')
+
+
+def link_held(event):
+    """The tool stopped because the Floor's USB link is held by another program: wait and try again."""
+    if not isinstance(event, dict) or event.get('event') != 'error':
+        return False
+    if event.get('busy') or event.get('why') == 'busy' or str(event.get('code') or '') == 'busy':
+        return True
+    low = str(event.get('message') or '').lower()
+    return any(words in low for words in LINK_HELD)
+
+
 def seen_from_status(event, when=None):
     """THE one place that knows the Floor tool's answer (floor_look.py status --json, or a send's "done"; the shapes are in
     hx-unbound-floor #47 and its docs/PICTURE_STORE.md): a reading {at, ok: True, via, store (True | False | None: not
@@ -938,7 +965,7 @@ def seen_from_status(event, when=None):
         code, low = str(event.get('code') or ''), words.lower()
         if code == 'unsupported' or 'unsupported' in low or 'does not answer' in low:
             why = 'unsupported'
-        elif code == 'busy' or event.get('busy') or 'cannot claim' in low or 'in use' in low:
+        elif code == 'busy' or link_held(event):
             why = 'busy'
         elif code == 'not-connected' or any(w in low for w in ('no floor', 'not found', 'not connected', 'no device', 'no helix')):
             why = 'not-connected'
