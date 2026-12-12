@@ -12,8 +12,10 @@
 //   worker +0x518, the device kind +0x530 (Windows: +0x40, +0x54, the model +0x29c, +0x2b0). No container hook: that is
 //   nam_view's, and the start-up hold has this hook in before HX Edit builds its window.
 // - The operations are the worker's, by name: requestPresetInfoSets (Windows' operation 2), requestSetlistNames (9),
-//   loadEditBufferFromDevice (29). Renaming a stored preset (3) is not here while Save is not on the Mac: canRename is
-//   false, so the Workbench never asks it.
+//   loadEditBufferFromDevice (29), renamePreset (3; slice 4-16, with Save on the Mac since 4-10). A rename is the list's
+//   inline box's own call (OnWidgetNotify's "cbl!"): an L6String made from the text (its vtable, a null rep, then
+//   operator=), renamePreset(setlist, row, &string), the String dropped after with L6String's destructor, which does
+//   what HX Edit inlines there. Not the edit buffer, no undo: the Workbench asks it only right after HX Edit's Save.
 // - The chooser's items: the chooser's popup menu (+0x180), its item array (+0xa0: the items at +0x8, 8 bytes each, the
 //   count at +0x10); each item 0x158 zeroed bytes beginning with the name, copied with strncpy(item, name, 0xff) and
 //   byte 0xff zeroed, so Windows' setlistText reads its first 256 bytes as it is.
@@ -28,6 +30,10 @@ const MAC_SETLIST_SYMBOLS = Object.freeze({
   setlistNames: '__ZN22L6HelixLibrarianWorker19requestSetlistNamesEjj',
   loadPreset: '__ZN22L6HelixLibrarianWorker24loadEditBufferFromDeviceEjj',
   setVal: '__ZN8XGWidget6SetValEibb',
+  renamePreset: '__ZN22L6HelixLibrarianWorker12renamePresetEjjRK8L6String',
+  string: '__ZTV8L6String+0x10',
+  assignString: '__ZN8L6StringaSEPKc',
+  destroyString: '__ZN8L6StringD1Ev',
 });
 const MAC_SETLIST_LAYOUT = Object.freeze({
   controller: {chooser: 0x78, shown: 0xa0, worker: 0x518, kind: 0x530},
@@ -35,6 +41,7 @@ const MAC_SETLIST_LAYOUT = Object.freeze({
   menu: {items: 0xa0},
   items: {data: 0x8, count: 0x10, stride: 8},
   item: {bytes: 0x100},
+  string: {size: 16, rep: 0x8},
 });
 // Where each number above comes from: [symbol(+offset), the instruction, its word]. tests/test_mac_setlists.py checks
 // the words in the installed HX Edit when it is the pinned build.
@@ -114,6 +121,25 @@ const MAC_SETLIST_EVIDENCE = Object.freeze({
     ['__ZN8XGWidget6SetValEibb+0x10', 'cmp w3, #0x0', '7100007f'],
     ['__ZN8XGWidget6SetValEibb+0x14', "csel w2, w9, w10, ne ('cva!' only when told)", '1a8a1122'],
   ]},
+  rename: {sure: 'disassembly', at: [
+    ['__ZN22HXPresetViewController14OnWidgetNotifyEjP8XGWidgetPvS2_+0x64', "mov w8, #0x6263 ('cbl!': the inline box ends)", '528c4c68'],
+    ['__ZN22HXPresetViewController14OnWidgetNotifyEjP8XGWidgetPvS2_+0x68', 'movk w8, #0x216c, lsl #16', '72a42d88'],
+    ['__ZN22HXPresetViewController14OnWidgetNotifyEjP8XGWidgetPvS2_+0x70', 'b.eq (the rename)', '540002a0'],
+    ['__ZN22HXPresetViewController14OnWidgetNotifyEjP8XGWidgetPvS2_+0xc4', 'ldr x24, [x23, #0x518] (the worker)', 'f9428ef8'],
+    ['__ZN22HXPresetViewController14OnWidgetNotifyEjP8XGWidgetPvS2_+0xc8', 'ldr w25, [x23, #0xa0] (the shown setlist)', 'b940a2f9'],
+    ['__ZN22HXPresetViewController14OnWidgetNotifyEjP8XGWidgetPvS2_+0xcc', "ldr w26, [x20, #0x100] (the row's preset)", 'b941029a'],
+    ['__ZN22HXPresetViewController14OnWidgetNotifyEjP8XGWidgetPvS2_+0xd0', 'adrp x27, (the L6String vtable page)', 'b0001d3b'],
+    ['__ZN22HXPresetViewController14OnWidgetNotifyEjP8XGWidgetPvS2_+0xd4', 'add x27, x27, #0x650 (__ZTV8L6String+0x10)', '9119437b'],
+    ['__ZN22HXPresetViewController14OnWidgetNotifyEjP8XGWidgetPvS2_+0xd8', 'stp x27, xzr, [sp, #0x20] (vtable, null rep)', 'a9027ffb'],
+    ['__ZN22HXPresetViewController14OnWidgetNotifyEjP8XGWidgetPvS2_+0xe0', "mov x1, x20 (the row's text)", 'aa1403e1'],
+    ['__ZN22HXPresetViewController14OnWidgetNotifyEjP8XGWidgetPvS2_+0xe4', 'bl L6String::operator=(char const*)', '97e5108d'],
+    ['__ZN22HXPresetViewController14OnWidgetNotifyEjP8XGWidgetPvS2_+0xe8', 'add x3, sp, #0x20 (the String)', '910083e3'],
+    ['__ZN22HXPresetViewController14OnWidgetNotifyEjP8XGWidgetPvS2_+0xf8', 'bl L6HelixLibrarianWorker::renamePreset', '97fdd522'],
+    ['__ZN22HXPresetViewController14OnWidgetNotifyEjP8XGWidgetPvS2_+0xfc', 'str x27, [sp, #0x20] (the String dropped, inlined)', 'f90013fb'],
+    ['__ZN8L6StringD1Ev+0x14', 'add x8, x8, #0x650 (the destructor: the same vtable)', '91194108'],
+    ['__ZN8L6StringD1Ev+0x18', 'str x8, [x0]', 'f9000008'],
+    ['__ZN8L6StringD1Ev+0x1c', 'ldr x0, [x0, #0x8] (the rep)', 'f9400400'],
+  ]},
 });
 
 function installSetlistsMac(symbols = macSymbols) {
@@ -124,6 +150,10 @@ function installSetlistsMac(symbols = macSymbols) {
   const askSetlistNames = new NativeFunction(at(S.setlistNames), 'void', ['pointer', 'uint', 'uint']);
   const loadPreset = new NativeFunction(at(S.loadPreset), 'void', ['pointer', 'uint', 'uint']);
   const setVal = new NativeFunction(at(S.setVal), 'void', ['pointer', 'int', 'bool', 'bool']);
+  const renameStored = new NativeFunction(at(S.renamePreset), 'void', ['pointer', 'uint', 'uint', 'pointer']);
+  const assignString = new NativeFunction(at(S.assignString), 'pointer', ['pointer', 'pointer']);
+  const destroyString = new NativeFunction(at(S.destroyString), 'void', ['pointer']);
+  const stringTable = at(S.string);
   const table = at(S.controllerTable);
   let controller = NULL, via = '', asks = 0, askedAt = 0;
   const usable = object => { try { return !object.isNull() && object.readPointer().equals(table); } catch (_) { return false; } };
@@ -225,7 +255,24 @@ function installSetlistsMac(symbols = macSymbols) {
     loadPreset(found.worker, setlist, number);
     return true;
   }
-  return {names, shown, look, load, explain, askNames, canRename: () => false, ready: () => !!parts().chooser,
+  function renamePreset(setlist, number, name) {
+    // The copy of a preset stored on the Floor renamed, as HX Edit's list's inline box renames it: setlists.js's checks,
+    // the worker's renamePreset with a String made and dropped as HX Edit's own. Only a name the Floor keeps (16
+    // printable characters). Main thread only; the caller reads the result back.
+    const found = parts();
+    if (!found.worker) throw new Error('HX Edit\'s Presets list is not ready');
+    if (!Number.isInteger(setlist) || setlist < 0 || setlist > 7 || !Number.isInteger(number) || number < 0 || number > 127) throw new Error('no such preset');
+    if (typeof name !== 'string' || !/^[\x20-\x7e]{1,16}$/.test(name)) throw new Error('not a name the Floor keeps');
+    const string = Memory.alloc(L.string.size);
+    string.writePointer(stringTable);
+    string.add(L.string.rep).writePointer(NULL);
+    try {
+      assignString(string, Memory.allocUtf8String(name));
+      renameStored(found.worker, setlist, number, string);
+    } finally { destroyString(string); }
+    return true;
+  }
+  return {names, shown, look, load, explain, askNames, renamePreset, canRename: () => !!parts().worker, ready: () => !!parts().chooser,
     dispose() { hook.detach(); }};
 }
 

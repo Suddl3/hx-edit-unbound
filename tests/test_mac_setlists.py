@@ -46,11 +46,13 @@ class P {
   writeU32(v) { mem.setUint32(this.a, v >>> 0, true); return this; }
   writeS32(v) { mem.setInt32(this.a, v, true); return this; }
   writePointer(p) { mem.setBigUint64(this.a, BigInt(p.a), true); return this; }
+  readText() { let s = ''; for (let i = this.a; mem.getUint8(i); i++) s += String.fromCharCode(mem.getUint8(i)); return s; }
   writeText(s) { for (let i = 0; i < s.length; i++) mem.setUint8(this.a + i, s.charCodeAt(i)); mem.setUint8(this.a + s.length, 0); return this; }
 }
 const alloc = n => { const p = new P(top); top += (n + 15) & ~15; return p; };
 globalThis.NULL = new P(0);
 globalThis.Process = {arch: 'arm64', pointerSize: 8};
+globalThis.Memory = {alloc: n => alloc(n), allocUtf8String: s => alloc(s.length + 1).writeText(s)};
 const sent = [], calls = [], hooks = {};
 globalThis.send = message => sent.push(message);
 globalThis.macAttach = (target, callbacks) => { (hooks[target.a] = hooks[target.a] || []).push(callbacks); return {detach() { hooks[target.a] = hooks[target.a].filter(c => c !== callbacks); }}; };
@@ -65,13 +67,24 @@ const SIGNATURES = {
   '__ZN22L6HelixLibrarianWorker19requestSetlistNamesEjj': ['setlistNames', 'void', ['pointer', 'uint', 'uint']],
   '__ZN22L6HelixLibrarianWorker24loadEditBufferFromDeviceEjj': ['loadPreset', 'void', ['pointer', 'uint', 'uint']],
   '__ZN8XGWidget6SetValEibb': ['setVal', 'void', ['pointer', 'int', 'bool', 'bool']],
+  '__ZN22L6HelixLibrarianWorker12renamePresetEjjRK8L6String': ['rename', 'void', ['pointer', 'uint', 'uint', 'pointer']],
+  '__ZN8L6StringaSEPKc': ['assign', 'pointer', ['pointer', 'pointer']],
+  '__ZN8L6StringD1Ev': ['destroy', 'void', ['pointer']],
 };
+// The String as HX Edit's L6String: vtable +0x0, rep +0x8 (here the rep is the text, so the call sees the name).
+const stringTable = () => symbols.at('__ZTV8L6String+0x10');
+const stringSeen = object => ({table: object.readPointer().equals(stringTable()), name: object.add(8).isNull() || object.add(8).readPointer().isNull() ? null : object.add(8).readPointer().readText()});
 globalThis.NativeFunction = function (address, ret, args) {
   const name = Object.keys(named).find(key => named[key].equals(address));
   const known = SIGNATURES[name];
   if (!known) throw new Error('unexpected native ' + name);
   if (ret !== known[1] || JSON.stringify(args) !== JSON.stringify(known[2])) throw new Error('signature of ' + name + ': ' + ret + ' ' + args);
-  return (self, ...rest) => { calls.push([known[0], self.a, ...rest.map(Number)]); };
+  return (self, ...rest) => {
+    if (known[0] === 'assign') { calls.push(['assign', stringSeen(self).table, rest[0].readText()]); self.add(8).writePointer(rest[0]); return self; }
+    if (known[0] === 'rename') { calls.push(['rename', self.a, Number(rest[0]), Number(rest[1]), stringSeen(rest[2])]); return; }
+    if (known[0] === 'destroy') { calls.push(['destroy', stringSeen(self)]); self.add(8).writePointer(NULL); return; }
+    calls.push([known[0], self.a, ...rest.map(Number)]);
+  };
 };
 const table = symbols.at('__ZTV22HXPresetViewController+0x10');
 const controller = alloc(0x538), worker = alloc(64), chooser = alloc(0x200), array = alloc(0x20);
@@ -232,12 +245,41 @@ console.log(JSON.stringify({calls, filled}));''')
         self.assertEqual(out['calls'][0][2:], [0, 0])
         self.assertFalse(out['filled'])
 
-    def test_no_rename_while_save_is_not_on_the_mac(self):
+    def test_a_rename_is_the_inline_boxs_own_worker_call_with_a_string_made_and_dropped(self):
+        # (OnWidgetNotify cbl!: an L6String on the stack (vtable, null rep, operator=), the worker's renamePreset(setlist,
+        # row, &string), the String dropped after; slice 4-16)
         out = run_js(r'''
 const setlists = installSetlistsMac(symbols);
 fill(EIGHT); construct(controller);
-console.log(JSON.stringify({canRename: setlists.canRename(), has: 'renamePreset' in setlists}));''')
-        self.assertEqual(out, {'canRename': False, 'has': False})
+const canRename = setlists.canRename();
+const done = setlists.renamePreset(2, 5, 'Clean Verb');
+console.log(JSON.stringify({canRename, done, calls, worker: worker.a}));''')
+        self.assertTrue(out['canRename'])
+        self.assertTrue(out['done'])
+        self.assertEqual(out['calls'], [
+            ['assign', True, 'Clean Verb'],
+            ['rename', out['worker'], 2, 5, {'table': True, 'name': 'Clean Verb'}],
+            ['destroy', {'table': True, 'name': 'Clean Verb'}]])
+
+    def test_a_rename_needs_the_controller_and_a_name_the_floor_keeps(self):
+        out = run_js(r'''
+const setlists = installSetlistsMac(symbols);
+fill(EIGHT);
+const attempt = f => { try { f(); return 'ok'; } catch (error) { return error.message; } };
+const before = {canRename: setlists.canRename(), rename: attempt(() => setlists.renamePreset(0, 0, 'Name'))};
+construct(controller);
+const refused = [[8, 0, 'Name'], [-1, 0, 'Name'], [0, 128, 'Name'], [0, -1, 'Name'], [1.5, 0, 'Name'], [0, 0, ''],
+  [0, 0, 'Seventeen chars!!'], [0, 0, 'Caf\u00e9'], [0, 0, 'tab\there'], [0, 0, null]].map(a => attempt(() => setlists.renamePreset(...a)));
+const sixteen = attempt(() => setlists.renamePreset(7, 127, 'Sixteen chars!!!'));
+controller.writePointer(NULL);
+const gone = {canRename: setlists.canRename(), rename: attempt(() => setlists.renamePreset(0, 0, 'Name'))};
+console.log(JSON.stringify({before, refused, sixteen, gone, calls}));''')
+        self.assertEqual(out['before'], {'canRename': False, 'rename': "HX Edit's Presets list is not ready"})
+        self.assertEqual(out['refused'], ['no such preset'] * 5 + ['not a name the Floor keeps'] * 5)
+        self.assertEqual(out['sixteen'], 'ok')
+        self.assertEqual(out['gone'], {'canRename': False, 'rename': "HX Edit's Presets list is not ready"})
+        self.assertEqual([call[0] for call in out['calls']], ['assign', 'rename', 'destroy'])
+        self.assertEqual(out['calls'][1][2:4], [7, 127])
 
     def test_it_needs_hx_edit_arm64_and_checks_its_names_first(self):
         out = run_js(r'''
@@ -247,14 +289,16 @@ console.log(JSON.stringify({names, threw}));''')
         self.assertEqual(set(out['names']), {
             '__ZN22HXPresetViewControllerC2ER14L6HelixEditAppP8XGWidget', '__ZTV22HXPresetViewController+0x10',
             '__ZN22L6HelixLibrarianWorker21requestPresetInfoSetsEjjj', '__ZN22L6HelixLibrarianWorker19requestSetlistNamesEjj',
-            '__ZN22L6HelixLibrarianWorker24loadEditBufferFromDeviceEjj', '__ZN8XGWidget6SetValEibb'})
+            '__ZN22L6HelixLibrarianWorker24loadEditBufferFromDeviceEjj', '__ZN8XGWidget6SetValEibb',
+            '__ZN22L6HelixLibrarianWorker12renamePresetEjjRK8L6String', '__ZTV8L6String+0x10', '__ZN8L6StringaSEPKc',
+            '__ZN8L6StringD1Ev'})
         self.assertEqual(out['threw'], 'Setlists on the Mac require HX Edit arm64')
 
 
 class TheScript(unittest.TestCase):
     def test_it_reuses_windows_pure_parts_and_rules(self):
         for name in ('function setlistRead', 'function setlistText', 'SETLIST_DEVICE_LAST =', 'SETLIST_DEVICE_COUNT =',
-                     'SETLIST_ASKS =', 'Interceptor', 'renamePreset('):
+                     'SETLIST_ASKS =', 'Interceptor', 'method(0x', 'makeString('):
             self.assertNotIn(name, MAC)
         for name in ('setlistRead(', 'setlistText(', 'setlistHex(', 'SETLIST_DEVICE_LAST[', 'SETLIST_DEVICE_COUNT[',
                      'SETLIST_ASKS', 'SETLIST_ASK_MS', 'macAttach('):
@@ -276,7 +320,7 @@ console.log(JSON.stringify(kinds.map(k => [(SETLIST_DEVICE_LAST[k] ?? 0x7f), (SE
 class TheEvidence(unittest.TestCase):
     def test_each_group_is_disassembly_and_names_hx_edits_symbols(self):
         groups = evidence()
-        self.assertEqual(set(groups), {'controller', 'look', 'load', 'names', 'items', 'show'})
+        self.assertEqual(set(groups), {'controller', 'look', 'load', 'names', 'items', 'show', 'rename'})
         table = symbols()
         for name, (sure, rows) in groups.items():
             self.assertEqual(sure, 'disassembly', name)
@@ -309,6 +353,7 @@ class TheEvidence(unittest.TestCase):
         self.assertIn('menu: {items: 0xa0}', MAC)
         self.assertIn('items: {data: 0x8, count: 0x10, stride: 8}', MAC)
         self.assertIn('item: {bytes: 0x100}', MAC)
+        self.assertIn('string: {size: 16, rep: 0x8}', MAC)
 
 
 def launcher():
