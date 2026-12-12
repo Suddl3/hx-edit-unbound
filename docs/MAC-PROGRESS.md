@@ -209,38 +209,45 @@ and what waits for the owner. Re-read both after every context compaction.
 ## Decisions made overnight
 - (none yet)
 
-## Handoff prompt for the next session (written 2026-12-12, after slice 4-17's code)
+## Handoff prompt for the next session (written 2026-12-12, after Floor runs s83–s89)
 
 > Continue the HX Edit Unbound macOS port in `/Users/tish/Claude Projects/hx-edit-unbound`, branch `mac-support`
-> (local only, nothing pushed; last commits: 4-17's code `a107462`, then its docs). First read this file's
-> "Rules kept", "Next" and "Waiting for the owner", and in `docs/MAC-PLAN.md` "Slice 4-15c", "Slice 4-16" and
-> "Slice 4-17, evidence and code".
+> (local only, nothing pushed; last commits: 50085aa HX Edit opens on its screen, 8288d14 / 590a16a the send window
+> centred on HX Edit and in front). First read this file's "Rules kept", "Done", "Next" and "Waiting for the owner",
+> and in `docs/MAC-PLAN.md` the last sections (Floor runs s83–s89 and the two window fixes). Also read the memory note
+> on the upstream plan (groundwork PR first, then the Mac PR).
 >
-> The task: the owner's Floor checks when they say they are ready (4-15c, 4-16, 4-17, each as noted under "Waiting
-> for the owner"), and otherwise the next work that needs no pedal (ask the owner which). Keep going without stopping for questions you can settle yourself.
+> State: every planned Floor check has passed (4-15c, 4-16, 4-17, the send window, HX Edit's opening place); README's
+> "Not on macOS yet" column is empty; nothing waits for the owner at the Floor.
 >
-> The owner's standing words (2026-12-12): skip every Floor (pedal) check that needs them until they say they are
-> ready, note each one under "Waiting for the owner", automate any check you can, and carry on with the next work
-> that needs no pedal. Those four checks (4-15c, 4-16, 4-17, the send window to the front) passed in s83–s86
-> (2026-12-12); the send window now opens centred on HX Edit's window (s88).
+> Ask the owner which of these to do, recommending the first:
+> 1. Upstream prep (no push, no PR without the owner's OK): fetch upstream `main`; rebuild local `mac-groundwork`
+>    from `mac-support`'s shared (Windows-run) files where they moved since 2026-12-09; run the suite there and fix
+>    upstream's address-map test (`tests/test_hxedit_addresses.py`: the moved RVAs are used from `native_win.js`);
+>    rewrite `docs/PR-DRAFT-mac-support.md` for a Mac-only PR (it still describes the old single PR) and bring
+>    `docs/PR-DRAFT-mac-groundwork.md` up to date. Both drafts stay uncommitted. Leave Suddl3/hx-edit-unbound#52 alone.
+> 2. The Workbench's two "not on the Mac" asks (`workbench_macos.NOT_ON_MAC`): `tool` (Windows opens a Workbench tool
+>    as its own window; the Mac opens it on HX Edit's screen) and `menuBar` (Windows' "Show HX Edit's menu bar"; may
+>    not apply on a Mac). Scope first, from the Windows code.
+> 3. Floor checks not yet covered: 4-16's rename on a preset with unsaved changes; the real-gear picture packs
+>    (247 MB, only if asked); a cold-start send window.
 >
-> Rules in short: commits end with "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"; no hook bypass; nothing
-> from `src/build/`; remove every TEMP-TRACE. Shared (Windows-run) files (`tone_view.js`, `nam_catalog.py`, the `.pyw`,
-> `floor_send.py`, `workbench.html`, `focus_view.*`, `setlists.js`, ...): ask the owner first; such a change gets its
-> own commit, `tests/test_windows_untouched.py --update`, and a cherry-pick onto `mac-groundwork` in a temporary
-> worktree (manifest left out: `git rm --cached` it on the conflict). No pushes, forks or PRs; leave
-> `docs/PR-DRAFT-*.md`, Suddl3/hx-edit-unbound#52 and `.claude/worktrees/intelligent-cartwright-eb93cf` alone. Never
-> read or show the TONE3000 key file. Every Mac offset cites its instruction in an evidence table; no 5–7 digit hex in
-> Mac scripts: addresses by symbol (`macSymbols.at('__Z…')`, small field offsets), each new symbol in
-> `tests/fixtures/hx-edit-3.82-macos-arm64.symbols` (offset from nm minus 0x100000000), names checked with
-> `macSymbols.check` first. Build: `python3 src/build-macos.py "/Applications/Line6/HX Edit.app"`, then
-> `codesign --verify --deep --strict "src/build/HX Edit NAM.app"`. Full suite:
-> `.venv/bin/python -m pytest -q -x --deselect tests/test_workbench_floor_send.py::SeenTests::test_a_send_says_how_long_from_what_it_writes`
-> (about 2 min; 2114 passed after the send window fix).
+> Rules in short: read the Windows code first; scope in MAC-PLAN.md before code; tests first; build
+> (`python3 src/build-macos.py "/Applications/Line6/HX Edit.app"`), then
+> `codesign --verify --deep --strict "src/build/HX Edit NAM.app"`; full suite in the background
+> (`.venv/bin/python -m pytest -q -x --deselect tests/test_workbench_floor_send.py::SeenTests::test_a_send_says_how_long_from_what_it_writes`,
+> 2135 passed last); commit after each fix and each record, messages ending "Co-Authored-By: Claude Opus 5.5
+> <noreply@anthropic.com>"; nothing from `src/build/`. Mac work in Mac-only files; a shared (Windows-run) file only with
+> the owner's OK, its own commit, `tests/test_windows_untouched.py --update`, and a cherry-pick onto `mac-groundwork`
+> in a temporary worktree. Never read the TONE3000 key file. Every Mac offset cites its instruction; addresses by symbol.
 >
-> Floor runs, only once the owner says ready and agrees to each step: `ioreg -p IOUSB -l | grep -c HELIX` (3 =
+> Floor runs, only when the owner says ready and agrees to each changing step: `ioreg -p IOUSB -l | grep -c HELIX` (3 =
 > connected); `open -n --env HX_UNBOUND_MAC_TRACE=1 "src/build/HX Edit NAM.app" --args --lt-nam`; trace at
-> `~/Library/Application Support/HX Edit Unbound/trace.log`; drive HX Edit (`com.andreidevs.hxeditnam.editor`) with
-> the app_* tools; on "(No device connected)": stop, write nothing, quit, ask to replug; undo every edit (on screen and
-> in the Edit menu); save nothing unless named; Workbench on before quitting; HX Edit's own Quit. Every Floor log says
-> the Floor runs the third-party NAM Lite build from 3.80.0 (NAM A2 Lite 32.5% + NAM Pedal 7.5%), not stock 3.80.
+> `~/Library/Application Support/HX Edit Unbound/trace.log`; drive HX Edit (`com.andreidevs.hxeditnam.editor`, granted
+> as "HX Edit Unbound") with the app_* tools. Background clicks never make HX Edit the active app: anything needing
+> that (the send window's activation, typing in a Workbench name box) is the owner's press with HX Edit in front. A
+> window-order watcher (`CGWindowListCopyWindowInfo`, a small Swift tool in the scratchpad) is the evidence for where
+> windows show; the shell has no Screen Recording permission. On "(No device connected)": stop, write nothing, quit,
+> ask to replug. Undo every edit (on screen and in the Edit menu); save nothing unless named; Workbench on before
+> quitting; HX Edit's own Quit. Every Floor log says the Floor runs the third-party NAM Lite build from 3.80.0 (NAM A2
+> Lite 32.5% + NAM Pedal 7.5%), not stock 3.80. Number runs from s90.
