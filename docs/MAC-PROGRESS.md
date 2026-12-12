@@ -97,6 +97,17 @@ and what waits for the owner. Re-read both after every context compaction.
 
 ## Next
 - Every waiting Floor check is done (s83–s86). Next: the work that needs no pedal (ask the owner which).
+- **Upstream prep (2026-12-12, the owner chose it; no push, no PR).** `origin/main` (Suddl3) unchanged since `736ee7c`
+  (v0.8.2): no rebase. Every Windows-run `src` file in the manifest is byte-identical on `mac-groundwork` and
+  `mac-support`: nothing shared moved since the last cherry-pick (`bc402a5`). The only shared test that differs,
+  `test_focus_view_native.py`, differs by the Mac adapter's cases (Mac PR). `test_hxedit_addresses.py` already passes
+  on `mac-groundwork` (the map moved to `native_win.js` in `56c19cb` / `6131330`; the memory note's "fix it" was
+  stale). Suite there: 1,259 passed, 53 skipped, none failed. A dry `git merge-tree mac-support mac-groundwork`: one
+  add/add conflict (`test_focus_view_native.py`, take `mac-support`'s), otherwise exactly `mac-support`'s tree. Both
+  PR drafts rewritten (uncommitted): the groundwork body names all nine commits and six Windows behaviour changes;
+  the Mac body is Mac-only. Found: the fork has `mac-groundwork` at `a7e4290` (`bc402a5` unpushed) and `mac-support`
+  at `042b4eb` (54 behind), so "nothing pushed" was not quite right. Next (the owner's call): push and open the
+  groundwork PR.
 - 4-15 the chain pictures: scope and offline evidence steps 1–2 done (`MAC-PLAN.md`): pictures registered at run time
   from a folder of the copy (`XGImageDB::AddNamedImage`), no `main.imb` rebuild; the picture widget is item `+0xa8`.
   s78 (the trace-only probe) and the offline reading after it: HX Edit registers every PNG in its `Resources` at start,
