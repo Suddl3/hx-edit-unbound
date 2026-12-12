@@ -5465,6 +5465,21 @@ the owner pressed with HX Edit in front; a read only).** The owner's Floor runs 
 
 **HX Edit opening on its screen passes.**
 
+**Floor run s90 (2026-12-12 10:11 – 10:15; the Mac PR's screenshots; the owner gave the Claude app Screen Recording;
+nothing edited, nothing saved).** The owner's Floor runs the third-party NAM Lite build from 3.80.0 (NAM A2 Lite 32.5% +
+NAM Pedal 7.5%), not stock 3.80. Helix connected (3); a traced launch of 50085aa's build (`startupHold` released in
+691 ms, `windowPlace` `already`, HX Edit on the DELL). Preset 01B (the Floor's current one: no preset loaded), block
+IR slot 3 selected. Shots by `screencapture -o -l <window>` (1920×1013, no shadow, no cursor) into the git-ignored
+`build/pr-screenshots-mac/`: the Workbench, Levels, the Workbench's NAM library, TONE3000 (the site's banner naming
+the owner's account blanked with its own background colour before saving), Classic+, Rig on stage, Classic with the
+DSP meter (`DSP 1 69.1/75`). Edit menu "Nothing to Undo"; the Workbench layout put back (the Unbound menu's
+"Workbench" item reopens the last Unbound layout, Rig on stage, so the layout menu's Workbench row was used); HX Edit's
+own Quit; no error in the trace. Not taken: the send window (needs the owner's press of Check the Floor again).
+- *Finding*: before the launch, `codesign --verify --deep --strict` on the build failed: 16 `__pycache__/*.pyc` added
+  under `Resources/runtime/lib/python3.13` (tkinter and its imports: the send window's Python in s88 / s89 wrote
+  bytecode into the signed bundle). Nothing modified; the app launched as before. Open: the bundled Python should not
+  write there (e.g. `PYTHONDONTWRITEBYTECODE` / `-B` for the send window, or the build's own compiled caches).
+
 **Phase 5 docs, scope (2026-12-11, the owner chose it; upstream documents, Mac branch only, not in the Windows
 manifest).** *Code read*: `setup.sh` (Apple Silicon, Command Line Tools, HX Edit 3.82 by `EDITOR_HASH`, Python 3.10+,
 Git, uv; builds `src/build/HX Edit NAM.app`; the key mode 600), `start.sh` (refuses while HX Edit is open),
