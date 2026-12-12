@@ -146,7 +146,10 @@ and what waits for the owner. Re-read both after every context compaction.
   move it"): 590a16a starts the window through `floor_send_window_macos.py`, centred on HX Edit's window (its frame from
   CoreGraphics by pid; the shared `.pyw` unchanged); s87 found a refused activation never asked again, fixed 8288d14 (a
   refusal retried until the limit). Floor run s88: `activated`, the window centred over HX Edit on the DELL, the owner
-  saw it. **Passes.** Left: the reopened HX Edit starts ~5 s on the built-in display (HX Edit's own start).
+  saw it. **Passes.** HX Edit's own start on the built-in display (the
+  owner: fix it too): `hx_window_place_macos.py` gives HX Edit's prefs the Floor's window place as the one it opens at,
+  with the Floor on USB, before each start; Floor run s89: a fresh launch and the relaunch both open on the DELL at once.
+  **Passes.**
 - 4-8 is not blocked (corrected 2026-12-12; the old handoff said so): the hx-unbound-floor checkout is at
   `../hx-unbound-floor`, settings `floorLiveJson` names the `.live.json` copy, and 4-8a, 4-8b1, 4-8b2 passed on the
   Floor (s61–s64).

@@ -335,6 +335,9 @@ def run_editor(editor, workspace, profiles, scan_failed, *, firmware=None):
     manager = frida.get_device_manager()
     endpoint = f'{address}:{port}'
     browser = ROOT / 'pane-host-macos.dylib'
+    # (after Floor run s88: HX Edit opens where it was with the Floor, not ~5 s on the built-in display first)
+    import hx_window_place_macos
+    hx_window_place_macos.open_where_the_floor_was(launch_core.trace)
     process = subprocess.Popen([str(editor)], cwd=editor.parent,
                                env={**os.environ, 'DYLD_INSERT_LIBRARIES': f'{gadget}:{browser}',
                                     'HX_UNBOUND_HOLD_MS': str(HOLD_MS)})

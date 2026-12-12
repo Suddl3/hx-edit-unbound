@@ -5428,6 +5428,43 @@ Floor again, the owner pressed with HX Edit in front; a read only).** Same Floor
 **The send window on HX Edit's screen passes.** Left as it is (HX Edit's own start, not asked): the reopened HX Edit
 shows for ~5 s small on the built-in display before going back to the DELL.
 
+**HX Edit opening on its screen at once, scope (2026-12-12; the owner: "fix the HX Edit reopen on the built-in display
+too"; Mac-only).** *Seen* (s84 c, s87, s88 watcher): every start, HX Edit's window shows `1034×684 @694,123` on the
+built-in display, then ~5 s later `1920×1013 @1728,30` on the DELL. *Data*: HX Edit's own prefs (the copy's,
+`~/Library/Application Support/Line 6/HX Edit Unbound/HX Edit Unbound.prefs`, JSON) keep a place twice: top-level
+`WindowPosX 694, WindowPosY 90, UIWidth 1034, UIHeight 656` (the window before a device is there) and one per device
+(`"0x00210001": {WindowPosX 1728, WindowPosY 3, UIWidth 1920, UIHeight 985, …}`, this Floor). HX Edit opens at the
+top-level place and moves to the device's once the Floor connects. The launcher starts a fresh launch and every
+send window relaunch, with HX Edit closed. *Plan*:
+- `hx_window_place_macos.py` (new): pure `device_places(prefs)` (the entries holding all four keys as numbers),
+  `opening_prefs(prefs, displays)` (with exactly one device place whose centre is on an attached display, the prefs
+  with the top-level four set to it; else None and why: `no-device-place`, `several`, `off-screen`, `already`),
+  `attached_displays()` (CoreGraphics `CGGetActiveDisplayList` / `CGDisplayBounds`, ctypes), and
+  `open_where_the_floor_was(record)`: only with a Floor on USB (`device_watch_macos.iokit_count`), reads the file,
+  writes the change by a temporary file and `os.replace` (other keys kept, in order), traces `windowPlace`. Any fault:
+  nothing written, HX Edit as before.
+- `start-hx-edit-nam-macos.py` `run_editor`: called just before HX Edit is started.
+- Kept as it is: with several device places (no evidence which key is which device) and without the Floor connected
+  (HX Edit then stays at the top-level place all session).
+- Tests first (`tests/test_mac_window_place.py`): the pure rules, the file write (other keys kept, nothing written
+  for each refusal or a broken file), the Floor-only rule, the launcher's call before `Popen`.
+
+**HX Edit opening on its screen at once, done (code; Mac-only).** As scoped: `hx_window_place_macos.py`, called in
+`run_editor` just before HX Edit starts. 9 tests (`tests/test_mac_window_place.py`). Build signed; full suite 2135
+passed. HX Edit's prefs file kept in the scratchpad before the Floor check.
+
+**Floor run s89 (2026-12-12 09:47 – 09:49; HX Edit opening on its screen; a fresh launch, then Check the Floor again,
+the owner pressed with HX Edit in front; a read only).** The owner's Floor runs the third-party NAM Lite build from
+3.80.0 (NAM A2 Lite 32.5% + NAM Pedal 7.5%), not stock 3.80. Helix connected (3), the window-order watcher running.
+
+| Hypothesis | Seen |
+|---|---|
+| a fresh launch opens on the DELL | **pass**: 09:48:04 trace `windowPlace` `placed`, place `[1728, 3, 1920, 985]`, was `[694, 90, 1034, 656]`; 09:48:07.56 HX Edit's first window `1896×1001 @1740,42` (opening), `1920×1013 @1728,36` 0.4 s later: the DELL from the first instant, no step on the built-in display |
+| the send window's relaunch too | **pass**: `asked`, `activated` (09:48:48), the send window `@2428,414` in front of HX Edit; read ok 09:49:01; 09:49:02 `windowPlace` `already` (HX Edit had not put the old place back); 09:49:04.96 the reopened window `1920×1015 @1728,35`, the DELL at once |
+| other windows | a `cover` window (900×732 → 1200×832 @160,33, built-in display, ~2 s) at 09:48:51; not this app's: it also showed at 09:31:55 with nothing of this app starting, and no file of the repository or the Floor tools is named so. Left alone |
+
+**HX Edit opening on its screen passes.**
+
 **Phase 5 docs, scope (2026-12-11, the owner chose it; upstream documents, Mac branch only, not in the Windows
 manifest).** *Code read*: `setup.sh` (Apple Silicon, Command Line Tools, HX Edit 3.82 by `EDITOR_HASH`, Python 3.10+,
 Git, uv; builds `src/build/HX Edit NAM.app`; the key mode 600), `start.sh` (refuses while HX Edit is open),
