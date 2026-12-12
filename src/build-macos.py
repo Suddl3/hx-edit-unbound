@@ -32,7 +32,7 @@ FIRMWARE_FILES = (
 # The launcher's entry points; every local module they import (at any depth) is bundled with them, so a module the
 # shared code starts importing never leaves the app failing with "No module named ...".
 ENTRY_MODULES = ('start-hx-edit-nam-macos.py', 'prepare_editor_macos.py', 'tone_browser_macos.py',
-                 'nam_inventory_macos.py', 'workbench_macos.py',
+                 'nam_inventory_macos.py', 'workbench_macos.py', 'classic_meter_macos.py',
                  # (slice 4-5a: Level's measurer, a child process nam_level.Meter starts; it imports the shared one)
                  'nam_level_measure_macos.py',
                  # (slice 4-3: Hear's renderer, run by path in the training Python, never imported: Floor run s57)

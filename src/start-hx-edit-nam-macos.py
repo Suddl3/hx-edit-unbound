@@ -143,6 +143,10 @@ def compose_script(scripts, profiles, sidebar, ir_parameters, options, slot_chec
             # The DSP meter (slice 3-7a): optional, as on Windows; the editor from the model controller.
             "try { installDspMeterMac({}, () => toneView.editor()); } catch (error) { "
             "send({type: 'dspMeter', event: 'unavailable', error: String(error.message)}); }\n"
+            # The meter's place in Classic (slice 4-17): optional; the controller from its constructor, so installed
+            # before HX Edit builds its window (the start-up hold).
+            "try { installDspMeterPlaceMac(); } catch (error) { "
+            "send({type: 'dspMeter', event: 'place-unavailable', error: String(error.message)}); }\n"
             # The Workbench's setlists (slice 3-7b): optional, as on Windows; the controller from its constructor, so
             # installed before HX Edit builds its window (the start-up hold).
             "try { setlists = installSetlistsMac(); } catch (error) { "
@@ -334,7 +338,7 @@ def run_editor(editor, workspace, profiles, scan_failed, *, firmware=None):
     process = subprocess.Popen([str(editor)], cwd=editor.parent,
                                env={**os.environ, 'DYLD_INSERT_LIBRARIES': f'{gadget}:{browser}',
                                     'HX_UNBOUND_HOLD_MS': str(HOLD_MS)})
-    device = floor = layouts = None
+    device = floor = layouts = meter = None
     try:
         device = manager.add_remote_device(endpoint, token=token)
         deadline = monotonic() + 10
@@ -377,6 +381,13 @@ def run_editor(editor, workspace, profiles, scan_failed, *, firmware=None):
             focus_options = workbench_macos.frida_options(layouts)
         except Exception as error:
             record({'type': 'focusView', 'event': 'unavailable', 'error': str(error)[:300]})
+        # The DSP meter in Classic (slice 4-17): pane_host_macos.m's meter pane on HX Edit's redo row, hidden while the
+        # Workbench or Focus Mode covers Classic (their own meters show).
+        from classic_meter_macos import ClassicMeter
+        meter = ClassicMeter(lambda command: post('paneCommand', command), record)
+        if layouts is not None:
+            layouts.on_classic = meter.set_classic
+            meter.set_classic(layouts.classic_shown())
         options, slot_check, tone_options = {}, None, {}
         if floor is not None:
             options = floor.view_options()
@@ -433,6 +444,8 @@ def run_editor(editor, workspace, profiles, scan_failed, *, firmware=None):
                 return
             payload = event.get('payload', {})
             kind = payload.get('type')
+            if meter.receive(payload):
+                return
             if floor is not None and floor.receive(payload) and kind not in TRACED:
                 return
             if layouts is not None and layouts.receive(payload):
@@ -491,6 +504,8 @@ def run_editor(editor, workspace, profiles, scan_failed, *, firmware=None):
                 process.wait()
         if floor is not None:
             floor.close()
+        if meter is not None:
+            meter.close()
         if layouts is not None:
             layouts.close()
         if device is not None:

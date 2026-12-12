@@ -297,6 +297,20 @@ class MacLayouts:
         self.floor_actions = lambda library, say, post: __import__('floor_send').FloorActions(
             library, say=say, post=post, relaunch=self.relaunch, close_after=None)
         self._floor = None
+        # The Classic DSP meter (slice 4-17, classic_meter_macos.ClassicMeter.set_classic): told whenever what HX Edit's
+        # window shows may have changed, or None
+        self.on_classic = None
+
+    def classic_shown(self):
+        """Whether Classic is what HX Edit's window shows: no Workbench, no Focus Mode, no start-up cover; before
+        start() has run, only when the Workbench is not the layout kept (it would cover the window)."""
+        if self.workbench_on or self.focus_on or self._cover in ('armed', 'shown'):
+            return False
+        return self._cover is not None or not workbench.setting_on(self.load_settings())
+
+    def _classic_said(self):
+        if self.on_classic is not None:
+            self.on_classic(self.classic_shown())
 
     def attach_preview(self, preview):
         """The launcher's TonePreview: what its session shows while it sits in the Workbench goes to the page (the
@@ -386,6 +400,7 @@ class MacLayouts:
                                              'realNames': settings.get('realNames') is True,
                                              'chainArt': settings.get('chainModelArt') is True,
                                              **chain_choices(settings)}})
+        self._classic_said()
 
     def _workbench_show(self):
         shown = self.workbench_on and not self.focus_on
@@ -502,6 +517,7 @@ class MacLayouts:
             return False
         self._cover = 'armed'
         self.post('startCover', {'on': True})
+        self._classic_said()
         return True
 
     def _uncover(self, why):
@@ -509,6 +525,7 @@ class MacLayouts:
             self._cover = 'off'
             self.trace({'type': 'workbench', 'event': 'cover-release', 'why': why})
             self.post('startCover', {'on': False, 'why': why})
+            self._classic_said()
 
     def _cover_event(self, event):
         self.trace({'type': 'workbench', 'event': 'cover', 'cover': event})
@@ -524,6 +541,7 @@ class MacLayouts:
             later.start()
         elif event.get('event') == 'off':
             self._cover = 'off'
+            self._classic_said()
 
     # -- Floor look (slices 4-8a, 4-8b1, 4-8b2) ----------------------------------------------------------------------
     def _floor_panes(self):

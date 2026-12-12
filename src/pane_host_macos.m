@@ -7,6 +7,8 @@
 //         JSON {name, value} up to 4096 bytes; messages to it wait until it has loaded.
 //   workbench, focus  the layouts' pages (slice 3-5: the Workbench with Classic+ and Rig on stage, Focus Mode), page
 //         panes as focus_view.cs's window: dark, told when shown, the keyboard given back when hidden.
+//   meter  the DSP meter on Classic's redo row (slice 4-17; Windows: NamLibrary.exe --dsp-meter): a plain view that
+//         only draws, never takes a click.
 // One pane of each kind at a time: opening a kind again closes its last pane, never another kind's.
 // The Unbound menu (hx_unbound_menu) in HX Edit's menu bar is the way to the layouts.
 // Commands and events are JSON. Every call runs on the main thread (hx_nam_dispatch).
@@ -204,9 +206,10 @@ void hx_choose(const char *json, PaneMessage message) {
 // (window_host_macos.m hx_ui_through_panes); the user's own clicks reach the pane as before.
 int hx_ui_through_panes(void);
 @interface HXPaneView : NSView
+@property BOOL passThrough;   // (the meter: every click goes to HX Edit)
 @end
 @implementation HXPaneView
-- (NSView *)hitTest:(NSPoint)point { return hx_ui_through_panes() ? nil : [super hitTest:point]; }
+- (NSView *)hitTest:(NSPoint)point { return self.passThrough || hx_ui_through_panes() ? nil : [super hitTest:point]; }
 @end
 
 @interface HXPane : NSObject
@@ -218,6 +221,7 @@ int hx_ui_through_panes(void);
 @property (assign) PaneMessage message;
 - (BOOL)build:(NSDictionary *)command;
 - (void)arrange:(NSSize)size;
+- (CGFloat)smallest;
 - (void)receive:(NSDictionary *)command;
 - (void)stop;
 @end
@@ -249,6 +253,8 @@ int hx_ui_through_panes(void);
 
 - (BOOL)build:(NSDictionary *)command { return YES; }
 - (void)arrange:(NSSize)size {}
+// A page pane under 60 points a side is hidden; the meter is a row ~29 points tall.
+- (CGFloat)smallest { return 60; }
 - (void)stop {}
 
 - (void)close {
@@ -270,7 +276,7 @@ int hx_ui_through_panes(void);
     [self raise];
     CGFloat x = [self.bounds[@"x"] doubleValue], y = [self.bounds[@"y"] doubleValue];
     CGFloat w = [self.bounds[@"w"] doubleValue], h = [self.bounds[@"h"] doubleValue];
-    self.view.hidden = ![self.bounds[@"visible"] boolValue] || w < 60 || h < 60;
+    self.view.hidden = ![self.bounds[@"visible"] boolValue] || w < self.smallest || h < self.smallest;
     if (self.view.hidden) return;
     CGFloat bottom = self.host.isFlipped ? y : NSHeight(self.host.bounds) - y - h;
     self.view.frame = NSMakeRect(x, bottom, w, h);
@@ -677,11 +683,150 @@ static NSString *ContentType(NSString *extension) {
 
 // ---------------------------------------------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------------------------------------------
+// The DSP meter (slice 4-17): NamLibrary.cs DspMeter's drawing. Two labelled bars, "DSP 1  27/75" (used of the 75 a
+// DSP's blocks may use, as the Floor reports it), coloured by level; the compact form "DSP1 36%" in narrower rows
+// ("compact" in its bounds); a notice in its place for 6 s. Commands: open {bounds, dsp}, bounds, dsp {dsp}, notice
+// {text}, close. A view (dsp_meter.js dspMeterView) is {used, budget, level}; null: not reported.
+
+static NSColor *MeterRGB(int r, int g, int b) { return [NSColor colorWithSRGBRed:r / 255.0 green:g / 255.0 blue:b / 255.0 alpha:1]; }
+
+static NSString *MeterNumber(double value) {
+    return fabs(value - round(value)) < 0.05 ? [NSString stringWithFormat:@"%.0f", round(value)]
+                                             : [NSString stringWithFormat:@"%.1f", value];
+}
+
+static NSDictionary *MeterView(id item) {
+    if (![item isKindOfClass:NSDictionary.class]) return nil;
+    id used = item[@"used"], budget = item[@"budget"];
+    if (![used isKindOfClass:NSNumber.class] || ![budget isKindOfClass:NSNumber.class] || [budget doubleValue] <= 0) return nil;
+    return item;
+}
+
+NSString *hx_meter_label(id item, int index) {
+    NSDictionary *view = MeterView(item);
+    if (!view) return [NSString stringWithFormat:@"DSP %d  —", index + 1];
+    return [NSString stringWithFormat:@"DSP %d  %@/%@", index + 1, MeterNumber([view[@"used"] doubleValue]),
+            MeterNumber([view[@"budget"] doubleValue])];
+}
+
+NSString *hx_meter_compact_label(id item, int index) {
+    NSDictionary *view = MeterView(item);
+    if (!view) return [NSString stringWithFormat:@"DSP%d —", index + 1];
+    return [NSString stringWithFormat:@"DSP%d %.0f%%", index + 1, round(100 * [view[@"used"] doubleValue] / [view[@"budget"] doubleValue])];
+}
+
+static NSColor *MeterLevel(id item) {
+    NSDictionary *view = MeterView(item);
+    NSString *level = view[@"level"];
+    if (![level isKindOfClass:NSString.class]) return MeterRGB(130, 130, 130);
+    return [level isEqual:@"red"] ? MeterRGB(214, 72, 72) : [level isEqual:@"yellow"] ? MeterRGB(222, 182, 64) : MeterRGB(92, 184, 92);
+}
+
+@interface HXMeterView : NSView
+@property NSArray *dsp;
+@property BOOL compact;
+@property NSString *notice;
+@property NSDate *noticeUntil;
+@end
+
+@implementation HXMeterView
+- (BOOL)isFlipped { return YES; }
+- (NSView *)hitTest:(NSPoint)point { return nil; }
+
+- (void)text:(NSString *)text in:(NSRect)box colour:(NSColor *)colour right:(BOOL)right {
+    NSMutableParagraphStyle *style = [[NSMutableParagraphStyle alloc] init];
+    style.alignment = right ? NSTextAlignmentRight : NSTextAlignmentLeft;
+    style.lineBreakMode = NSLineBreakByTruncatingTail;
+    NSFont *font = [NSFont systemFontOfSize:11];
+    NSDictionary *look = @{NSFontAttributeName: font, NSForegroundColorAttributeName: colour, NSParagraphStyleAttributeName: style};
+    CGFloat height = ceil(font.ascender - font.descender);
+    [text drawInRect:NSMakeRect(box.origin.x, box.origin.y + (box.size.height - height) / 2, box.size.width, height)
+      withAttributes:look];
+}
+
+- (void)drawRect:(NSRect)dirty {
+    NSRect all = self.bounds;
+    [MeterRGB(29, 29, 29) setFill];
+    NSRectFill(all);
+    if (self.notice && self.noticeUntil.timeIntervalSinceNow > 0) {
+        [MeterRGB(120, 52, 30) setFill];
+        NSRectFill(all);
+        [self text:self.notice in:NSInsetRect(all, 6, 0) colour:NSColor.whiteColor right:NO];
+        return;
+    }
+    self.notice = nil;
+    CGFloat half = floor(NSWidth(all) / 2), bar = MAX(40, half - 96), barHeight = 6;
+    for (int index = 0; index < 2; index++) {
+        id item = index < (int)self.dsp.count ? self.dsp[index] : nil;
+        if (self.compact) {
+            [self text:hx_meter_compact_label(item, index) in:NSMakeRect(index * half, 0, half, NSHeight(all))
+                colour:MeterLevel(item) right:YES];
+            continue;
+        }
+        CGFloat x = index * half + 2, middle = floor(NSHeight(all) / 2);
+        NSDictionary *view = MeterView(item);
+        [self text:hx_meter_label(item, index) in:NSMakeRect(x, 0, 90, NSHeight(all))
+            colour:view ? MeterRGB(200, 200, 200) : MeterRGB(130, 130, 130) right:NO];
+        NSRect track = NSMakeRect(x + 90, middle - barHeight / 2, bar, barHeight);
+        [MeterRGB(58, 58, 58) setFill];
+        NSRectFill(track);
+        if (view) {
+            double share = MAX(0, MIN(1, [view[@"used"] doubleValue] / [view[@"budget"] doubleValue]));
+            [MeterLevel(view) setFill];
+            NSRectFill(NSMakeRect(track.origin.x, track.origin.y, round(track.size.width * share), track.size.height));
+        }
+    }
+}
+@end
+
+@interface HXMeterPane : HXPane
+@property HXMeterView *meter;
+@end
+
+@implementation HXMeterPane
+- (CGFloat)smallest { return 1; }
+
+- (BOOL)build:(NSDictionary *)command {
+    ((HXPaneView *)self.view).passThrough = YES;
+    self.meter = [[HXMeterView alloc] initWithFrame:NSZeroRect];
+    self.meter.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    self.meter.dsp = [command[@"dsp"] isKindOfClass:NSArray.class] ? command[@"dsp"] : @[];
+    [self.view addSubview:self.meter];
+    return YES;
+}
+
+- (void)arrange:(NSSize)size {
+    self.meter.frame = NSMakeRect(0, 0, size.width, size.height);
+    self.meter.compact = [self.bounds[@"compact"] boolValue];
+    self.meter.needsDisplay = YES;
+}
+
+- (void)receive:(NSDictionary *)command {
+    NSString *type = command[@"type"];
+    if ([type isEqual:@"dsp"] && [command[@"dsp"] isKindOfClass:NSArray.class]) {
+        self.meter.dsp = command[@"dsp"];
+    } else if ([type isEqual:@"notice"] && [command[@"text"] isKindOfClass:NSString.class] && [command[@"text"] length]) {
+        NSString *text = command[@"text"];
+        self.meter.notice = text.length > 120 ? [text substringToIndex:120] : text;
+        self.meter.noticeUntil = [NSDate dateWithTimeIntervalSinceNow:6];
+        __weak HXMeterView *meter = self.meter;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(6.05 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            meter.needsDisplay = YES;
+        });
+    } else {
+        return;
+    }
+    self.meter.needsDisplay = YES;
+}
+@end
+
 static NSMutableDictionary<NSString *, HXPane *> *panes;
 
 static HXPane *NewPane(NSString *kind) {
     if ([kind isEqual:@"tone"]) return [[HXTonePane alloc] init];
     if ([kind isEqual:@"page"] || [kind isEqual:@"workbench"] || [kind isEqual:@"focus"]) return [[HXPagePane alloc] init];
+    if ([kind isEqual:@"meter"]) return [[HXMeterPane alloc] init];
     return nil;
 }
 
