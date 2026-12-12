@@ -106,8 +106,10 @@ and what waits for the owner. Re-read both after every context compaction.
   add/add conflict (`test_focus_view_native.py`, take `mac-support`'s), otherwise exactly `mac-support`'s tree. Both
   PR drafts rewritten (uncommitted): the groundwork body names all nine commits and six Windows behaviour changes;
   the Mac body is Mac-only. Found: the fork has `mac-groundwork` at `a7e4290` (`bc402a5` unpushed) and `mac-support`
-  at `042b4eb` (54 behind), so "nothing pushed" was not quite right. Next (the owner's call): push and open the
-  groundwork PR.
+  at `042b4eb` (54 behind), so "nothing pushed" was not quite right. Then (the owner: "I wanna push"): `bc402a5`
+  pushed to the fork (fast-forward) and **Suddl3/hx-edit-unbound#62 opened** from `casuallite:mac-groundwork`, the
+  draft as its body. The Mac PR's draft has a Screenshots table; the owner takes the eight shots listed in
+  `build/pr-screenshots-mac/SHOT-LIST.md` (git-ignored) and drags them in on GitHub when that PR opens.
 - 4-15 the chain pictures: scope and offline evidence steps 1–2 done (`MAC-PLAN.md`): pictures registered at run time
   from a folder of the copy (`XGImageDB::AddNamedImage`), no `main.imb` rebuild; the picture widget is item `+0xa8`.
   s78 (the trace-only probe) and the offline reading after it: HX Edit registers every PNG in its `Resources` at start,
