@@ -96,6 +96,9 @@ and what waits for the owner. Re-read both after every context compaction.
   s77: passed (from Classic and over the library pane; nothing changed).
 
 ## Next
+- 4-16's Floor check (the owner chooses the preset), then the next work that needs no pedal (ask the owner which).
+- Asked first, from s84: the send window opens on the built-in display (x 33), not on the screen HX Edit is on, so it
+  is easy to miss; HX Edit's reopened window starts there too for ~5 s. Mac-only if the owner wants it moved.
 - 4-15 the chain pictures: scope and offline evidence steps 1–2 done (`MAC-PLAN.md`): pictures registered at run time
   from a folder of the copy (`XGImageDB::AddNamedImage`), no `main.imb` rebuild; the picture widget is item `+0xa8`.
   s78 (the trace-only probe) and the offline reading after it: HX Edit registers every PNG in its `Resources` at start,
@@ -112,7 +115,9 @@ and what waits for the owner. Re-read both after every context compaction.
 - 4-15c (the selected large block's outline, the hover buttons beside the large picture) scoped (offline evidence,
   `MAC-PLAN.md` "Slice 4-15c, scope") and done in code: `drawAmpFxBlock` replaced for large blocks (no tile; a thin
   half-white outline when selected), `getIconRect` widened at `showButtonsForItem`'s two button sites, an opacity
-  trace for the s82 brightness question. Mac `setHighlighted` is the hover, nothing to do. Floor check: asked first.
+  trace for the s82 brightness question. Mac `setHighlighted` is the hover, nothing to do. Floor run s85: no tile,
+  the outline, the buttons beside the picture, pictures off all pass; the s82 brightness settled (opacity 0.66 with
+  names on and off, the same look: it was HX Edit's tile, now gone). **4-15c passes.**
 - 4-16 (a stored preset renamed at the next Save; left from 3-7b, Save on the Mac since 4-10) scoped and done in code
   (f5f47a5, `MAC-PLAN.md` "Slice 4-16"): `setlists_macos.js` `renamePreset` is HX Edit's own inline-box call
   (`L6HelixLibrarianWorker::renamePreset` with an `L6String`), `canRename` true once the controller is there, so the
@@ -123,7 +128,9 @@ and what waits for the owner. Re-read both after every context compaction.
   finished and code done (Session 1, `MAC-PLAN.md` "Slice 4-17, evidence and code"): the place read from memory
   (redo `+0xe8`, the tempo group as the tempo controller `+0x90`'s root; the tuner is never shown on the Mac),
   `installDspMeterPlaceMac` in `dsp_meter_macos.js`, the `meter` pane, `classic_meter_macos.py`, the layouts'
-  `classic_shown`. 31 new tests; build signed. Floor check: waiting for the owner.
+  `classic_shown`. 31 new tests; build signed. Floor run s83: on the redo row clear of every
+  control, `69.1/75` as the Workbench's 92 %, compact at 1052 points, hidden at 941, hidden under the Workbench,
+  hidden while unplugged and back on replug (`place` `placed`). **4-17 passes.**
 - The send window to the front (asked 2026-12-12; the owner chose the Mac-only way): done in code. Windows'
   `floor_send_window.pyw` does not raise itself (Windows fronts a new program by itself; macOS leaves a background
   Python's Tk window behind HX Edit). `floor_tools_macos.keep_awake_during_sends`' wrapper now also tells the window's
@@ -133,7 +140,10 @@ and what waits for the owner. Re-read both after every context compaction.
   measured here); HX Edit's Quit waits for that answer, at most `FORWARD_WAIT` 5.5 s after the window started. No Apple
   Events, no new permission. The shared `.pyw` is unchanged. 10 new tests (a probe checks a process that never becomes
   an app is said `missing` once). Floor check: with the next Send / Apply / Check the owner agrees to (trace
-  `floorLook` `window-forward`, stage `activated`; the window in front of HX Edit before it quits).
+  `floorLook` `window-forward`, stage `activated`; the window in front of HX Edit before it quits). Floor run s84:
+  the owner's press `activated`, and a window-order watcher saw the window in front of HX Edit before HX Edit quit.
+  **Passes.** (A press from the app_* tools is `refused`: HX Edit is not the active app then.) Open, asked first: the
+  window opens on the built-in display, not on HX Edit's.
 - 4-8 is not blocked (corrected 2026-12-12; the old handoff said so): the hx-unbound-floor checkout is at
   `../hx-unbound-floor`, settings `floorLiveJson` names the `.live.json` copy, and 4-8a, 4-8b1, 4-8b2 passed on the
   Floor (s61–s64).
@@ -155,24 +165,10 @@ and what waits for the owner. Re-read both after every context compaction.
 - Phase 5 packaging: a fresh-clone `./setup.sh` passed (32.6 s, no caches); finding: uv left `~/.local/bin/python3.13`; fixed with `--no-bin` (the old link is the owner's to remove).
 
 ## Waiting for the owner
-- **Floor check for 4-17 (skipped, waiting for the owner, 2026-12-12)**: needs HX Edit on screen with the Floor
-  connected. The check (`MAC-PLAN.md` "Slice 4-17", its Floor check): ioreg, traced launch, Classic on 01B: the meter
-  on the redo row, over no control, its figures as the Workbench's "Room on DSP" (trace `dsp-meter` `place` word
-  `placed`); the window narrowed: compact, then hidden; the Workbench on: hidden; Classic again: back; the Floor off:
-  hidden (no reading), back on: it returns; Workbench on before quitting; HX Edit's own Quit. Nothing edited or saved.
-- **Floor check for the send window to the front (skipped, waiting for the owner, 2026-12-12)**: needs a Send to
-  Floor, Apply now or Check the Floor again (Check writes nothing). The window should come in front of HX Edit before
-  HX Edit quits; trace `floorLook` `window-forward` `asked`, then `activated`.
-- **Floor check for 4-16 (skipped, waiting for the owner, 2026-12-12)**: it renames and saves a stored preset, so
+- **Floor check for 4-16 (the owner at the Floor, 2026-12-12: asked which preset)**: it renames and saves a stored preset, so
   the owner chooses the preset. The check (`MAC-PLAN.md` "Slice 4-16", hypotheses (1)–(3)): ioreg, traced launch,
   Workbench, the preset's pencil, a new name, Save; HX Edit's Presets list and the Workbench show it (`presetRename`
   `done`, trace `focus-view preset-rename`); no Undo step from the rename; then the old name back the same way.
-- **Floor check for 4-15c (skipped, waiting for the owner, 2026-12-12)**: the owner asked that Floor checks needing a
-  human wait until they say they are ready, and each one is noted. The check (`MAC-PLAN.md` "Slice 4-15c", its
-  hypotheses (1)–(4)): ioreg, traced launch, Classic, pictures on (large): no tile behind large pictures, the selected
-  block's half-white outline (round the name; the picture alone with names off), the hover buttons beside the picture's
-  top corners; names off/on with the `chain-art stage: opacity` trace for the s82 brightness question; pictures off;
-  Nothing to Undo; Workbench; HX Edit's own Quit. Nothing pressed on the buttons, nothing edited or saved.
 - **Hear done (s57 failed: the renderer was not bundled, fixed `37100df`; s58 passed)**: the TS9 original and its Pedal version played on the Mac's speakers from the owner's take.
 - Phase 5 docs done (2026-12-11, the owner chose them): README's macOS start and "Not on macOS yet" column,
   FLOOR-SETUP's Mac setup and Gatekeeper / quarantine steps (`MAC-PLAN.md`). `./setup.sh` run end to end (13:11, exit 0, with the build's caches; a clean-clone run not done). Was: run `./setup.sh` end to end once

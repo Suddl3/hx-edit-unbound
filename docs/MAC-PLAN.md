@@ -5300,6 +5300,50 @@ offscreen capture converts colour spaces). Six new symbols in the fixture.
 *Floor check for 4-17* (waits for the owner; nothing edited, nothing saved): as the scope says, plus the trace's
 `dsp-meter` `place` word `placed`, and the meter's figures beside the Workbench's "Room on DSP" for the same preset.
 
+**Floor run s83 (2026-12-12 08:44 – 08:48; slice 4-17's check, the owner at the Floor; nothing edited, nothing
+saved).** The owner's Floor runs the third-party NAM Lite build from 3.80.0 (NAM A2 Lite 32.5% + NAM Pedal 7.5%), not
+stock 3.80. Helix connected (3), traced launch (Workbench kept), inventory verified (11 slots). Classic on 01B "Manual
+Preset"; the window narrowed twice and zoomed back; Workbench, Classic; the owner unplugged and replugged the Floor.
+
+| Hypothesis | Seen |
+|---|---|
+| Classic: the meter on the redo row, over no control | **pass**: `DSP 1  69.1/75` (red bar), `DSP 2  —` at the row's right end, left of the tempo group (its list button and `120.0`), clear of both and of undo / redo. Trace `dsp-meter` `place` `placed` (08:44:44, still under the Workbench), `dspMeter` `pane-open` when Classic showed (08:45:08) |
+| figures as the Workbench's | **pass**: the Workbench's Path 1 says `DSP 1 · 92%`; 69.1 / 75 = 92.1 %. DSP 2 `—`: path 2 holds no block, the Workbench shows no figure for it either |
+| narrowed: compact, then hidden | **pass**: at 1052 points wide `DSP1 92%  DSP2 —` (the compact form), clear of the list button; at 941 nothing. Window ▸ Zoom (the background drag cannot widen past the window): the full form again. No trace word for these (the place word changes only with its why) |
+| Workbench on: hidden; Classic: back | **pass**: no meter over the Workbench; Classic again `DSP 1  69.1/75` |
+| the Floor off: hidden; on: returns | **pass**: unplugged (USB count 0): "No device connected", no meter (trace `connection-change` present false 08:47:05, `place` `not-shown` 08:47:07); replugged: `connection-change` present (08:47:32), `place` `placed` (08:47:37), 11 slots verified, the meter as before |
+
+Edit: Nothing to Undo. The replug step kept HX Edit open (the check's own step; the stop-and-quit rule is for an
+unplanned "No device connected"); nothing was written while unplugged. **Slice 4-17 passes.**
+
+**Floor run s84 (2026-12-12 08:48 – 09:04; the send window to the front, Check the Floor again three times, the owner
+agreed; reads only, nothing written to the Floor).** Same Floor and build. Workbench on before each press (HX Edit
+quits for it); Workbench › Floor look › Art packs › Check the Floor again.
+
+| Press | Seen |
+|---|---|
+| a, 08:48:39, mine (the app_* tools click in the background: HX Edit was **not** the active app) | trace `window-forward` `asked`, 1 s later **`refused`**; `editor-quit` `how` `menu` (08:48:41); the read ok (08:48:53); HX Edit reopened by itself (08:48:56). `activateFromApplication` only lets the active app hand activation over: a test artefact, not the code |
+| b, 08:54:33, the owner's (HX Edit in front) | `asked`, **`activated`** (08:54:34); quit 08:54:35; read ok 08:54:47; reopened 08:54:48. The owner saw no window (not watching the built-in display) |
+| c, 09:03:51, the owner's, with a window-order watcher (`CGWindowListCopyWindowInfo`, on-screen layer-0 windows front to back, every 0.2 s; scratchpad, not in the repository) | `asked`, `activated` (09:03:51); 09:03:52.17 the order is `python3.13 522×278 @33,47` **>** `HX Edit Unbound 1920×1013 @1728,30` (HX Edit's window still up; `editor-quit` 09:03:52, its window gone 09:03:54.6); the send window gone 09:04:01; read ok 09:04:04; HX Edit reopened 09:04:09 (first 1032×684 on the built-in display, then its own place on the DELL at 09:04:14) |
+
+**The send window to the front passes** (press c: in front of HX Edit before HX Edit quit). Found, not changed
+(asked first): the window opens on the **built-in display** (x 33), not on the DELL where HX Edit is, and stays about
+9 s for a check, so an owner looking at HX Edit's screen does not see it; HX Edit's reopened window starts small on
+the built-in display for ~5 s before going back to the DELL.
+
+**Floor run s85 (2026-12-12 09:04 – 09:06; slice 4-15c's check; nothing edited, nothing saved).** Same Floor and build
+(the launch reopened by s84 c). Classic on 01B; pictures on (large and names on, glow off: settings as left by s82);
+Deluxe Comp selected, then the NAM Amp block; names off, on, off, on; pictures off.
+
+| Hypothesis | Seen |
+|---|---|
+| (1) no tile; the selected block's outline | **pass**: no dark tile behind any large picture; Deluxe Comp selected: a thin light outline round its picture and its `Dyn` name; selecting the NAM block moved the selection (that block keeps HX Edit's own small picture and red outline: no Index for its capture, as s80) |
+| (2) the hover buttons | **pass**: on Deluxe Comp the bypass button beside the picture's top-left corner and the delete ✕ beside its top-right, level with its top, not over the row above; on the small NAM block above the icon, where HX Edit puts them. Not pressed |
+| (3) bypassed brightness, names off / on | **settled**: trace `chain-art` `opacity` per block, at 09:04:44 (names on) and 09:05:10 (names off): bypassed `block1`, `block2`, `block5` 0.66, the others 1, the same both ways; and at the same zoom the bypassed Minotaur and Teemah look the same with names on and off. s82's brighter look came from HX Edit's tile behind the picture, which 4-15c removes: closed |
+| (4) pictures off | **pass**: HX Edit's own icons and buttons; Edit: Nothing to Undo; settings `chainModelArt` false, `chainLarge` true, `chainNames` true |
+
+**Slice 4-15c passes.**
+
 **Phase 5 docs, scope (2026-12-11, the owner chose it; upstream documents, Mac branch only, not in the Windows
 manifest).** *Code read*: `setup.sh` (Apple Silicon, Command Line Tools, HX Edit 3.82 by `EDITOR_HASH`, Python 3.10+,
 Git, uv; builds `src/build/HX Edit NAM.app`; the key mode 600), `start.sh` (refuses while HX Edit is open),
