@@ -124,11 +124,16 @@ and what waits for the owner. Re-read both after every context compaction.
   (redo `+0xe8`, the tempo group as the tempo controller `+0x90`'s root; the tuner is never shown on the Mac),
   `installDspMeterPlaceMac` in `dsp_meter_macos.js`, the `meter` pane, `classic_meter_macos.py`, the layouts'
   `classic_shown`. 31 new tests; build signed. Floor check: waiting for the owner.
-- The send window to the front (asked 2026-12-12): Windows' `floor_send_window.pyw` does not raise itself either (no
-  `lift` / `topmost` / `focus_force`); Windows puts a newly started program's window in front by itself, macOS does not
-  for a background Python. A Mac-only way exists: `floor_tools_macos.keep_awake_during_sends` already wraps the
-  window's start (it adds caffeinate), so it could also bring the new process forward, leaving the shared `.pyw`
-  untouched. Not done: the owner decides.
+- The send window to the front (asked 2026-12-12; the owner chose the Mac-only way): done in code. Windows'
+  `floor_send_window.pyw` does not raise itself (Windows fronts a new program by itself; macOS leaves a background
+  Python's Tk window behind HX Edit). `floor_tools_macos.keep_awake_during_sends`' wrapper now also tells the window's
+  pid (`bring_window_forward_with`, set by the launcher to `MacLayouts.window_started`); HX Edit, the active app when
+  Send / Apply / Check is pressed, hands it activation (`pane_host_macos.m` `hx_bring_forward`: macOS 14's
+  `activateFromApplication`, retried every 0.2 s for 5 s until Tk has made the process an app: 0.45 s warm, 2.6 s cold
+  measured here); HX Edit's Quit waits for that answer, at most `FORWARD_WAIT` 5.5 s after the window started. No Apple
+  Events, no new permission. The shared `.pyw` is unchanged. 10 new tests (a probe checks a process that never becomes
+  an app is said `missing` once). Floor check: with the next Send / Apply / Check the owner agrees to (trace
+  `floorLook` `window-forward`, stage `activated`; the window in front of HX Edit before it quits).
 - 4-8 is not blocked (corrected 2026-12-12; the old handoff said so): the hx-unbound-floor checkout is at
   `../hx-unbound-floor`, settings `floorLiveJson` names the `.live.json` copy, and 4-8a, 4-8b1, 4-8b2 passed on the
   Floor (s61–s64).
@@ -155,6 +160,9 @@ and what waits for the owner. Re-read both after every context compaction.
   on the redo row, over no control, its figures as the Workbench's "Room on DSP" (trace `dsp-meter` `place` word
   `placed`); the window narrowed: compact, then hidden; the Workbench on: hidden; Classic again: back; the Floor off:
   hidden (no reading), back on: it returns; Workbench on before quitting; HX Edit's own Quit. Nothing edited or saved.
+- **Floor check for the send window to the front (skipped, waiting for the owner, 2026-12-12)**: needs a Send to
+  Floor, Apply now or Check the Floor again (Check writes nothing). The window should come in front of HX Edit before
+  HX Edit quits; trace `floorLook` `window-forward` `asked`, then `activated`.
 - **Floor check for 4-16 (skipped, waiting for the owner, 2026-12-12)**: it renames and saves a stored preset, so
   the owner chooses the preset. The check (`MAC-PLAN.md` "Slice 4-16", hypotheses (1)–(3)): ioreg, traced launch,
   Workbench, the preset's pencil, a new name, Save; HX Edit's Presets list and the Workbench show it (`presetRename`
@@ -197,7 +205,7 @@ and what waits for the owner. Re-read both after every context compaction.
   `levelState` on one preset, `levelPrepare` and `levelRestore`; check the input routing goes to USB and comes back,
   on screen and in the Edit menu; no save. Best run together with 4-5's check, since Level is what sends them.
 - 4-3: Hear end to end needs a pedal capture in the library (none now), and playing audio needs the owner's OK.
-- Open questions from before: Classic DSP meter beside TONE3000; HX Edit to the front on each reconnect; s37c-1's
+- Open questions from before (the Classic meter: done in 4-17's code): HX Edit to the front on each reconnect; s37c-1's
   click at 22:03:46 and Spaces; 4-8's checkout and `.live.json`.
 
 ## Decisions made overnight
@@ -211,13 +219,12 @@ and what waits for the owner. Re-read both after every context compaction.
 > "Slice 4-17, evidence and code".
 >
 > The task: the owner's Floor checks when they say they are ready (4-15c, 4-16, 4-17, each as noted under "Waiting
-> for the owner"), and otherwise the next work that needs no pedal (ask the owner which; the send window to the front
-> is theirs to decide). Keep going without stopping for questions you can settle yourself.
+> for the owner"), and otherwise the next work that needs no pedal (ask the owner which). Keep going without stopping for questions you can settle yourself.
 >
 > The owner's standing words (2026-12-12): skip every Floor (pedal) check that needs them until they say they are
 > ready, note each one under "Waiting for the owner", automate any check you can, and carry on with the next work
-> that needs no pedal. Waiting now: the Floor checks for 4-15c, 4-16 and 4-17; the send window to the front (a
-> Mac-only way is noted under "Next"; the owner decides).
+> that needs no pedal. Waiting now: the Floor checks for 4-15c, 4-16, 4-17 and the send window to the front
+> (done in code, the owner chose the Mac-only way).
 >
 > Rules in short: commits end with "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"; no hook bypass; nothing
 > from `src/build/`; remove every TEMP-TRACE. Shared (Windows-run) files (`tone_view.js`, `nam_catalog.py`, the `.pyw`,
@@ -231,7 +238,7 @@ and what waits for the owner. Re-read both after every context compaction.
 > `macSymbols.check` first. Build: `python3 src/build-macos.py "/Applications/Line6/HX Edit.app"`, then
 > `codesign --verify --deep --strict "src/build/HX Edit NAM.app"`. Full suite:
 > `.venv/bin/python -m pytest -q -x --deselect tests/test_workbench_floor_send.py::SeenTests::test_a_send_says_how_long_from_what_it_writes`
-> (about 2 min; 2104 passed after 4-17).
+> (about 2 min; 2114 passed after the send window fix).
 >
 > Floor runs, only once the owner says ready and agrees to each step: `ioreg -p IOUSB -l | grep -c HELIX` (3 =
 > connected); `open -n --env HX_UNBOUND_MAC_TRACE=1 "src/build/HX Edit NAM.app" --args --lt-nam`; trace at
