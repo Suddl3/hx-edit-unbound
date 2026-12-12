@@ -706,7 +706,8 @@ class TheWindowInTheApp(unittest.TestCase):
     @unittest.skipUnless((APP / 'runtime' / 'bin' / 'python3.13').is_file(), 'the app is not built')
     def test_the_apps_python_has_tk(self):
         import subprocess
-        run = subprocess.run([str(self.APP / 'runtime' / 'bin' / 'python3.13'), '-I', '-c',
+        # (-B: -I ignores PYTHONDONTWRITEBYTECODE, and this import wrote __pycache__ into the signed app: s90's finding)
+        run = subprocess.run([str(self.APP / 'runtime' / 'bin' / 'python3.13'), '-I', '-B', '-c',
                               "import tkinter; print(tkinter.Tcl().eval('info patchlevel'))"],
                              capture_output=True, text=True, timeout=30)
         self.assertEqual(run.returncode, 0, run.stderr)

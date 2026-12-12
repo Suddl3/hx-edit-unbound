@@ -344,6 +344,49 @@ class ThePlace(unittest.TestCase):
         self.assertEqual(seen, [['/py', self.PYW, '--check']] * 3)
         self.assertIs(fake.subprocess, original)
 
+    def wrapped_with_options(self, start=None):
+        seen = []
+
+        def popen(argv, **options):
+            seen.append((argv, options))
+            return types.SimpleNamespace(pid=4242)
+        fake_subprocess = types.SimpleNamespace(Popen=popen, DETACHED_PROCESS=0)
+        fake = types.SimpleNamespace(subprocess=fake_subprocess)
+        fake.start_window = start(fake) if start else \
+            (lambda *args, **options: fake.subprocess.Popen(['/py', self.PYW, '--check'], close_fds=True))
+        floor_tools_macos.keep_awake_during_sends(fake, run=lambda command, **options: None)
+        floor_tools_macos.place_window_near(31)
+        return fake, fake_subprocess, seen
+
+    def test_the_window_writes_no_bytecode_with_or_without_a_frame(self):
+        # (s90: the window's Python wrote __pycache__ into the signed app; the launcher's own runs with -B)
+        fake, original, seen = self.wrapped_with_options()
+        for frame in ((1728, 30, 1920, 1013), None, lambda pid: 1 / 0):
+            reader = frame if callable(frame) else (lambda pid, frame=frame: frame)
+            with unittest.mock.patch.object(floor_tools_macos, 'window_frame', reader):
+                fake.start_window('check')
+        floor_tools_macos.place_window_near(None)
+        fake.start_window('check')
+        self.assertEqual(len(seen), 4)
+        for argv, options in seen:
+            self.assertEqual(options['env'].get('PYTHONDONTWRITEBYTECODE'), '1')
+            self.assertEqual(options['env'].get('PATH'), os.environ.get('PATH'))     # (the rest kept)
+            self.assertTrue(options['close_fds'])
+        self.assertEqual([argv for argv, _ in seen[1:]], [['/py', self.PYW, '--check']] * 3)
+        self.assertIs(fake.subprocess, original)
+
+    def test_an_env_given_is_kept_and_other_commands_are_left_alone(self):
+        command = {'argv': ['/py', self.PYW], 'options': {'env': {'A': 'b'}}}
+        fake, original, seen = self.wrapped_with_options(
+            lambda fake: lambda *args, **options: fake.subprocess.Popen(list(command['argv']), **command['options']))
+        with unittest.mock.patch.object(floor_tools_macos, 'window_frame', lambda pid: None):
+            fake.start_window('send')
+            self.assertEqual(seen[-1][1]['env'], {'A': 'b', 'PYTHONDONTWRITEBYTECODE': '1'})
+            command.update(argv=['/py', 'other.py'], options={'close_fds': True})
+            fake.start_window('send')
+        self.assertEqual(seen[-1], (['/py', 'other.py'], {'close_fds': True}))
+        self.assertIs(fake.subprocess, original)
+
     def test_a_fake_floor_send_without_subprocess_still_starts(self):
         process = types.SimpleNamespace(pid=5)
         fake = types.SimpleNamespace(start_window=lambda *args, **options: process)

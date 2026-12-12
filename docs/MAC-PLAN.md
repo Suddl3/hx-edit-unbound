@@ -5479,6 +5479,37 @@ own Quit; no error in the trace. Not taken: the send window (needs the owner's p
   under `Resources/runtime/lib/python3.13` (tkinter and its imports: the send window's Python in s88 / s89 wrote
   bytecode into the signed bundle). Nothing modified; the app launched as before. Open: the bundled Python should not
   write there (e.g. `PYTHONDONTWRITEBYTECODE` / `-B` for the send window, or the build's own compiled caches).
+  (Corrected after: the suite's `test_the_apps_python_has_tk` wrote them, not the send window; both fixed, see "The
+  send window writes no bytecode into the app".)
+
+**The send window writes no bytecode into the app, scope (2026-12-12, after s90; the owner: "Yes, fix it"; Mac-only).**
+*Code read*: `macos-launcher.m` runs the launcher's Python with `-E -s -B` (no bytecode written). The send window is a
+second process: shared `floor_send.start_window` does `subprocess.Popen([sys.executable (the bundle's python3.13),
+floor_send_window.pyw, ...])` with no `env`, so it inherits the launcher's environment and has no `-B`. Its imports
+(tkinter, re, enum, ...) then write `__pycache__/*.pyc` beside the stdlib inside `Resources/runtime`, which breaks the
+signature seal (s90: 16 files added; `codesign --verify --strict` fails). The Floor tools the window runs start from
+it and inherit the same environment.
+- Fix in `floor_tools_macos.py`'s wrapper of `start_window` (already Mac-only, already around this one `Popen` for
+  `--place`): the send window's command gets `PYTHONDONTWRITEBYTECODE=1` in its environment (the caller's `env`, or
+  this process's, with the other keys kept). Its children inherit it. Other commands, and the window's arguments, are
+  unchanged. The shared `floor_send.py` and `.pyw` are untouched.
+- Tests first (`test_mac_send_window_front.py`): the variable with and without a frame (none, a failing read, no pid),
+  an `env` given by the caller kept, another command left alone, `floor_send.subprocess` put back. Then the real thing:
+  the built app's Python started as the wrapper starts it, importing tkinter, leaves the seal valid.
+
+**The send window writes no bytecode into the app, record (2026-12-12).** Done as scoped: `floor_tools_macos.py`
+`without_bytecode` / `is_window_command`, `_WindowSubprocess` (was `_PlacingSubprocess`) used for every
+`start_window` call; 2 new tests. Build signed. Real path, outside this shell's own `PYTHONDONTWRITEBYTECODE=1`
+(`env -u`; an app opened by `open` or Finder has no such variable): the app's Python starting a stand-in
+`floor_send_window.pyw` (tkinter, re, enum, json, ...) on a copy of the app added 20 `.pyc` and broke the seal without
+the wrapper, and added none (still signed) with it.
+- *Correction to s90's finding*: the 16 files were not written by the send window. The full suite after the build
+  wrote them: `test_mac_floor_look.py` `test_the_apps_python_has_tk` runs the app's Python with `-I` (which ignores
+  `PYTHONDONTWRITEBYTECODE`) and `import tkinter`; the suite's first run after this fix re-added the same 19 files at
+  10:18:33, 27 s in, and s90's list is that one import's (no argparse, json, pathlib, queue, threading or ttk, which
+  the real window imports). Fixed: that test passes `-B`. After the fix the test leaves the app signed. The window's
+  fix stays: without it, a window started outside this shell does write there (above). Full suite 2137 passed, and
+  the app still signed after it.
 
 **Phase 5 docs, scope (2026-12-11, the owner chose it; upstream documents, Mac branch only, not in the Windows
 manifest).** *Code read*: `setup.sh` (Apple Silicon, Command Line Tools, HX Edit 3.82 by `EDITOR_HASH`, Python 3.10+,
