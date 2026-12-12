@@ -5198,6 +5198,59 @@ call sees; nothing before the controller or after it goes; ten bad setlists, num
 native call; the names checked). Build signed; full suite 2073 passed. Floor check: waiting for the owner
 (MAC-PROGRESS).
 
+### Slice 4-17, scope: the Classic DSP meter (2026-12-12; the owner: "Add it")
+
+Left from 3-7a ("the Classic meter beside the TONE3000 button ... asked of the owner before any work on it"); the
+owner chose it. Mac-only files (`pane_host_macos.m`, a Mac script, the Mac launcher); no shared file.
+
+*What Windows does* (*code*): `nav_banner.js` places its TONE3000 button right of HX Edit's redo button (`redb`), on
+that row, and the meter in the rest of the row: from the button's end + 14 to the first of the tempo (`tmvw`) and
+tuner (`tunb`) controls − 12 (`dspMeterLayout`: at most 300 px, none under 220; NamLibrary.cs's `DspMeter` also has a
+compact "DSP1 36%" form for 124..219 px, at most 150). It sends `dspMeterLayout` (window pixels) when the place
+changes; `dsp_meter.py` passes it with `dspLoad` (`dsp_meter.js`'s views: used of a 75 budget, level) to
+`NamLibrary.exe --dsp-meter`, a child window that only draws (two labelled bars coloured by level; a `dspNotice`
+shown in its place for `NoticeMs` 6 s). The same helper also draws the HX Unbound menu button and the picker's drag
+ghost: on the Mac the menu is HX Edit's own "Unbound" menu (4-13) and the ghost is not in this slice.
+
+*On the Mac today*: `dsp_meter_macos.js` sends `dspLoad` every 2 s with Windows' views (3-7a, Floor-checked s36);
+only the Workbench and Focus panes show it ("Room on DSP n"). Classic shows no meter. The Mac has no TONE3000 banner
+button (difference 9: the TONE3000 row in the model list is the way in), so the meter's row starts after redo.
+
+*Evidence so far* (*disassembly*, HX Edit 3.82 arm64; words to be added to the script's evidence table and checked
+against the pinned build when coding):
+- `HXEditorViewController::HXEditorViewController(L6HelixEditApp&, XGWidget*)` (C2): its root widget at `+0x20`;
+  `FindChild('redb', 1)` at C2 `+0x22c..+0x238` (0x100162980: `mov w1, #0x6462`, `movk w1, #0x7265, lsl #16`,
+  `mov w2, #0x1`, `bl XGWidget::FindChild`), dynamic-cast and kept at `+0xe8` (`str x0, [x19, #0xe8]`, 0x1001629ac);
+  `FindChild('tmvw', 1)` on the same root (0x100162754..0x100162760) handed to `HXTempoViewController`, kept at `+0x90`.
+- `tunb` is found only in `HXMainViewController::OnWidgetNotify` (0x100743b3c), the main view's tuner button: on the
+  Mac it may not be on the editor's row; to settle when coding (`FindChild('tunb')` from the editor's root, or the
+  main view's).
+- A widget's place: `native_mac.js` `widgetOrigin` (GetAbsPos read, evidence `widgetOrigin`) and `layout.widgetBox`,
+  as the panes use for `PRVW`; `XGWidget::GetRect` (+0x4) in `tone_macos.js`.
+
+*The plan*:
+1. *The place* (a Mac script, likely beside `dsp_meter_macos.js` or in `pane_macos.js`): the editor view controller
+   taken at its C2 (`macAttach`, as `setlists_macos.js` takes its controller), checked by its vtable at each use; its
+   root `+0x20`, redo `+0xe8`, tempo / tuner by `FindChild` on the root. Every 2 s (with the meter's poll) and on the
+   layout events the panes already get: the row from redo's right + 14 to min(tempo, tuner) − 12, in window points;
+   Windows' `dspMeterLayout` widths (300 max, 220 min) and the compact form (124..150), else hidden. Sends
+   `dspMeterLayout` {visible, x, y, w, h} only when it changes. Pure layout function tested under Node.
+2. *The view* (`pane_host_macos.m`): a pane kind `meter` (`HXMeterPane`, a plain NSView that draws, no web view):
+   two labelled bars (DSP1 / DSP2, used of 75, coloured by level as NamLibrary.cs's `DspMeter`: `Back` 29,29,29,
+   `Track` 58,58,58, `Ink` 200,200,200), the compact text form, a notice in its place for 6 s; clicks pass through
+   (`hitTest` nil); its own minimum size (the 60×60 rule of `layout` is for the page panes: the meter is ~20 px tall).
+   Commands: `open` (window, bounds), `bounds`, `dsp` {dsp}, `notice` {text}, `close`.
+3. *The launcher* (`start-hx-edit-nam-macos.py`): routes `dspMeterLayout`, `dspLoad` and `dspNotice` to the meter pane
+   (`hx_pane`, pane `meter`), opens it once a layout says where, hides it while the Workbench or Focus Mode covers
+   Classic (their own meters show), closes it at quit. The probe app (as `test_mac_save_export.py`'s) checks the
+   pane draws, passes clicks and follows bounds.
+4. *Tests first*: the layout function (widths, compact, hidden, tuner absent); the controller taken only by its C2 and
+   vtable; the evidence words; the launcher's routing and Classic-only rule; the host kind under the probe.
+
+*Floor check* (needs the owner; nothing edited): Classic on 01B: the meter on the redo row, not over any control, its
+figures as the Workbench's "Room on DSP"; the window narrowed: compact, then hidden; the Workbench on: the meter
+hidden; the Floor off: the bars empty (`null`), back on: they return.
+
 **Phase 5 docs, scope (2026-12-11, the owner chose it; upstream documents, Mac branch only, not in the Windows
 manifest).** *Code read*: `setup.sh` (Apple Silicon, Command Line Tools, HX Edit 3.82 by `EDITOR_HASH`, Python 3.10+,
 Git, uv; builds `src/build/HX Edit NAM.app`; the key mode 600), `start.sh` (refuses while HX Edit is open),

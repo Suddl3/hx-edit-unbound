@@ -117,6 +117,18 @@ and what waits for the owner. Re-read both after every context compaction.
   (f5f47a5, `MAC-PLAN.md` "Slice 4-16"): `setlists_macos.js` `renamePreset` is HX Edit's own inline-box call
   (`L6HelixLibrarianWorker::renamePreset` with an `L6String`), `canRename` true once the controller is there, so the
   Workbench's pencil keeps a pending name and sends it after Save as on Windows. Floor check: waiting for the owner.
+- 4-17 (the Classic DSP meter; the owner, 2026-12-12: "Add it") scoped with its first evidence (`MAC-PLAN.md`
+  "Slice 4-17"): the meter on HX Edit's redo row (the editor view controller's `+0xe8` redo, `tmvw` tempo), a native
+  `meter` pane in `pane_host_macos.m`, the launcher routing `dspLoad` / `dspMeterLayout` in Classic only. Code: next
+  (Session 1).
+- The send window to the front (asked 2026-12-12): Windows' `floor_send_window.pyw` does not raise itself either (no
+  `lift` / `topmost` / `focus_force`); Windows puts a newly started program's window in front by itself, macOS does not
+  for a background Python. A Mac-only way exists: `floor_tools_macos.keep_awake_during_sends` already wraps the
+  window's start (it adds caffeinate), so it could also bring the new process forward, leaving the shared `.pyw`
+  untouched. Not done: the owner decides.
+- 4-8 is not blocked (corrected 2026-12-12; the old handoff said so): the hx-unbound-floor checkout is at
+  `../hx-unbound-floor`, settings `floorLiveJson` names the `.live.json` copy, and 4-8a, 4-8b1, 4-8b2 passed on the
+  Floor (s61–s64).
 - 4-11 done (s73). Not tried: the real-gear pictures (`real-named` / `real-plain`, the 247 MB pack): only if the
   owner asks. Art packs compares names only when the Floor's firmware says them (`firmware.names`, None on this Floor).
 - 4-10's Floor checks done (s69, s70, s72). Open from s71: a preview asked during a link drop can offer to replace
@@ -183,40 +195,41 @@ and what waits for the owner. Re-read both after every context compaction.
 ## Decisions made overnight
 - (none yet)
 
-## Handoff prompt for the next session (written 2026-12-11 09:15, after Floor run s50)
+## Handoff prompt for the next session (written 2026-12-12, for "Session 1", after slice 4-16)
 
 > Continue the HX Edit Unbound macOS port in `/Users/tish/Claude Projects/hx-edit-unbound`, branch `mac-support`
-> (unpushed; last commit "Mac Floor run s50"). First read `docs/MAC-PROGRESS.md` (rules, done, waiting for the owner)
-> and in `docs/MAC-PLAN.md` the phase 4 part from "Slice 4-4" to "### 5. Packaging", including Floor runs s48, s49,
-> s50 and "Fixes after s48". Keep every rule in "Rules kept"; the overnight no-computer-control rule no longer
-> applies (the owner is here), but ask the owner before any Floor step: putting anything on the Floor, auditioning,
-> playing audio, editing, loading a preset, saving, Apply.
+> (local only, nothing pushed; last commits: 4-16 `f5f47a5`, its docs, then the 4-17 scope). First read this file's
+> "Rules kept", "Next" and "Waiting for the owner", and in `docs/MAC-PLAN.md` "Slice 4-15c", "Slice 4-16" and
+> "Slice 4-17, scope".
 >
-> Rules in short: read the Windows code first; scope and findings in MAC-PLAN.md before coding; tests first, then
-> code, then build (`python3 src/build-macos.py "/Applications/Line6/HX Edit.app"`), then the full suite
-> (`.venv/bin/python -m pytest -q -x --deselect tests/test_workbench_floor_send.py::SeenTests::test_a_send_says_how_long_from_what_it_writes`,
-> about 2 min; `tests/test_mac_startup_hold.py` can error on an import race: rerun it alone); commit with
-> "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"; no hook bypass; nothing from `src/build/`; remove every
-> TEMP-TRACE. Shared (Windows-run) files: ask the owner first, own commit, `tests/test_windows_untouched.py --update`,
-> cherry-pick onto `mac-groundwork` in a temporary worktree. No pushes, forks or PRs; leave `docs/PR-DRAFT-*.md` and
-> Suddl3/hx-edit-unbound#52 alone. Never read or show the TONE3000 key file. Every Mac offset cites its instruction in
-> an evidence table; no 5–7 digit hex in Mac scripts.
+> The task: slice 4-17, the Classic DSP meter (the owner said "Add it"). Finish its evidence offline (`otool -arch
+> arm64 -tV` / `nm` on `/Applications/Line6/HX Edit.app`, no running app): the editor view controller's C2 words, where
+> `tunb` sits on the Mac, the words for `+0x20` / `+0xe8`; then tests first, the code (a Mac script for the place, the
+> `meter` pane kind in `pane_host_macos.m`, the launcher's routing), build, full suite, commits, the MAC-PLAN /
+> MAC-PROGRESS record. Keep going without stopping for questions you can settle yourself.
 >
-> Floor runs: `ioreg -p IOUSB -l | grep -c HELIX` first; launch traced with
-> `src/build/mac-trace/launch-traced.sh "$PWD/src/build/mac-trace/run-sNN.log"`; drive HX Edit (bundle id
-> `com.andreidevs.hxeditnam.editor`) with the app_* tools; the page's dropdowns, pins and real clicks need
-> full-screen control (Window > Fill if HX Edit's window is off the display). On "No device connected": stop, write
-> nothing, quit, ask the owner to replug. Undo every edit, check it on screen and in Edit's menu; change no preset
-> content, save nothing; switch back to the Workbench before quitting (settings.json "workbench" true); close HX Edit.
-> Every Floor log says the Floor runs the third-party NAM Lite build from 3.80.0, not stock 3.80. User IR 11 now holds
-> AmpgSVTClassic_SweetSpot_FullRig (put there with the owner's agreement in s50).
+> The owner's standing words (2026-12-12): skip every Floor (pedal) check that needs them until they say they are
+> ready, note each one under "Waiting for the owner", automate any check you can, and carry on with the next work
+> that needs no pedal. Waiting now: the Floor checks for 4-15c and 4-16; the send window to the front (a Mac-only way
+> is noted under "Next"; the owner decides).
 >
-> State: phase 4 is code-complete except 4-8 (blocked: an hx-unbound-floor checkout and the firmware's `.live.json`).
-> Floor checks passed: s45b-1, s46-1 (Use), s47-1; the two s48 findings are fixed and checked (8231ea1, d9831a1).
-> Waiting for the owner (see "Waiting for the owner"): Level's guitar recording, a scan and Apply/Undo (also s44-1's
-> levelPrepare/levelRestore, and whose name macOS's microphone prompt shows); a version put on the NAM Pedal block
-> (the library has no versions yet: a Light/Pedal version must be made first, which trains for hours on CPU); Hear;
-> phase 5 docs (README's macOS column, FLOOR-SETUP's Gatekeeper steps: upstream files, ask first) and one full
-> `./setup.sh` run. The two known gaps (Level presets… with Level off, the resize cursor under the Workbench) are fixed
-> (2c503ee, Floor run s51). Ask the owner which of these to do
-> next.
+> Rules in short: commits end with "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"; no hook bypass; nothing
+> from `src/build/`; remove every TEMP-TRACE. Shared (Windows-run) files (`tone_view.js`, `nam_catalog.py`, the `.pyw`,
+> `floor_send.py`, `workbench.html`, `focus_view.*`, `setlists.js`, ...): ask the owner first; such a change gets its
+> own commit, `tests/test_windows_untouched.py --update`, and a cherry-pick onto `mac-groundwork` in a temporary
+> worktree (manifest left out: `git rm --cached` it on the conflict). No pushes, forks or PRs; leave
+> `docs/PR-DRAFT-*.md`, Suddl3/hx-edit-unbound#52 and `.claude/worktrees/intelligent-cartwright-eb93cf` alone. Never
+> read or show the TONE3000 key file. Every Mac offset cites its instruction in an evidence table; no 5–7 digit hex in
+> Mac scripts: addresses by symbol (`macSymbols.at('__Z…')`, small field offsets), each new symbol in
+> `tests/fixtures/hx-edit-3.82-macos-arm64.symbols` (offset from nm minus 0x100000000), names checked with
+> `macSymbols.check` first. Build: `python3 src/build-macos.py "/Applications/Line6/HX Edit.app"`, then
+> `codesign --verify --deep --strict "src/build/HX Edit NAM.app"`. Full suite:
+> `.venv/bin/python -m pytest -q -x --deselect tests/test_workbench_floor_send.py::SeenTests::test_a_send_says_how_long_from_what_it_writes`
+> (about 2 min; 2073 passed after 4-16).
+>
+> Floor runs, only once the owner says ready and agrees to each step: `ioreg -p IOUSB -l | grep -c HELIX` (3 =
+> connected); `open -n --env HX_UNBOUND_MAC_TRACE=1 "src/build/HX Edit NAM.app" --args --lt-nam`; trace at
+> `~/Library/Application Support/HX Edit Unbound/trace.log`; drive HX Edit (`com.andreidevs.hxeditnam.editor`) with
+> the app_* tools; on "(No device connected)": stop, write nothing, quit, ask to replug; undo every edit (on screen and
+> in the Edit menu); save nothing unless named; Workbench on before quitting; HX Edit's own Quit. Every Floor log says
+> the Floor runs the third-party NAM Lite build from 3.80.0 (NAM A2 Lite 32.5% + NAM Pedal 7.5%), not stock 3.80.
