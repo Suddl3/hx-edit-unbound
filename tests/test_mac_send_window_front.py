@@ -200,6 +200,21 @@ int main(int argc, char **argv) {
 '''
 
 
+# An app (NSApplication, so macOS lists it as a running application) whose activation is prohibited.
+HOLDER = r'''#import <Cocoa/Cocoa.h>
+int main(void) {
+    @autoreleasepool {
+        [NSApplication sharedApplication];
+        NSApp.activationPolicy = NSApplicationActivationPolicyProhibited;
+        printf("ready\n");
+        fflush(stdout);
+        [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:20]];
+    }
+    return 0;
+}
+'''
+
+
 @unittest.skipUnless(sys.platform == 'darwin' and CLANG.exists(), 'macOS compiler')
 class TheHost(unittest.TestCase):
     def test_a_process_that_never_becomes_an_app_is_said_missing_once_after_its_limit(self):
@@ -222,6 +237,34 @@ class TheHost(unittest.TestCase):
         self.assertEqual([json.loads(answer) for answer in result['answers']], [{'pid': sleeper.pid, 'how': 'missing'}])
         self.assertGreaterEqual(result['ms'], 450)
 
+    def test_a_refusal_is_tried_again_until_the_limit_and_said_once(self):
+        # (Floor run s87: asked as the Python process appeared, macOS refused at once and the host never asked again. A
+        # process that is an app with activation prohibited, as Python is until Tk makes it a regular app, is refused
+        # each time: one answer, after the limit)
+        with tempfile.TemporaryDirectory() as work:
+            work = Path(work)
+            dylib, probe, source = work / 'pane-host-macos.dylib', work / 'forward', work / 'forward.m'
+            holder, holder_source = work / 'holder', work / 'holder.m'
+            source.write_text(PROBE, encoding='utf-8')
+            holder_source.write_text(HOLDER, encoding='utf-8')
+            common = [str(CLANG), '-arch', 'arm64', '-mmacosx-version-min=11.0', '-fobjc-arc', '-Wall', '-Werror']
+            subprocess.run([*common, '-framework', 'Cocoa', '-framework', 'WebKit', '-framework', 'QuartzCore',
+                            '-dynamiclib', str(SRC / 'pane_host_macos.m'), str(SRC / 'window_host_macos.m'),
+                            '-o', str(dylib)], check=True, capture_output=True)
+            subprocess.run([*common, '-framework', 'Cocoa', str(source), '-o', str(probe)], check=True, capture_output=True)
+            subprocess.run([*common, '-framework', 'Cocoa', str(holder_source), '-o', str(holder)], check=True,
+                           capture_output=True)
+            held = subprocess.Popen([str(holder)], stdout=subprocess.PIPE, text=True)
+            try:
+                self.assertEqual(held.stdout.readline().strip(), 'ready')
+                run = subprocess.run([str(probe), str(dylib), str(held.pid)], capture_output=True, text=True, timeout=30)
+            finally:
+                held.kill()
+                held.wait()
+        result = json.loads(run.stdout.strip().splitlines()[-1])
+        self.assertEqual([json.loads(answer) for answer in result['answers']], [{'pid': held.pid, 'how': 'refused'}])
+        self.assertGreaterEqual(result['ms'], 450)
+
     def test_it_hands_activation_as_the_active_app_and_uses_no_apple_events(self):
         host = (SRC / 'pane_host_macos.m').read_text(encoding='utf-8')
         body = host[host.index('void hx_bring_forward('):]
@@ -230,10 +273,6 @@ class TheHost(unittest.TestCase):
         self.assertIn('@available(macOS 14.0, *)', body)
         for word in ('NSAppleScript', 'AppleEvent', 'System Events', 'osascript'):
             self.assertNotIn(word, body)
-
-
-if __name__ == '__main__':
-    unittest.main()
 
 
 class ThePlace(unittest.TestCase):
@@ -368,3 +407,6 @@ class ThePlace(unittest.TestCase):
         window = (SRC / 'floor_send_window.pyw').read_text(encoding='utf-8')
         self.assertIn("root.geometry('520x250')", window)
         self.assertNotIn('--place', window)
+
+if __name__ == '__main__':
+    unittest.main()

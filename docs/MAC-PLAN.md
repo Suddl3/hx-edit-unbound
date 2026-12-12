@@ -5394,6 +5394,26 @@ build's `ENTRY_MODULES` (run by path, as `nam_ab_render.py`: `test_mac_training`
 28-point title bar); without `--place`, at 5, 66 on the built-in display as before. The reader on this Mac found the
 on-screen windows (e.g. Chrome `1728,30,1920,965`). Build signed; full suite 2125 passed. Floor check: s87.
 
+**Floor run s87 (2026-12-12 09:25 – 09:28; the send window on HX Edit's screen, on 590a16a's build; Check the Floor
+again, the owner pressed with HX Edit in front; a read only).** The owner's Floor runs the third-party NAM Lite build
+from 3.80.0 (NAM A2 Lite 32.5% + NAM Pedal 7.5%), not stock 3.80. Helix connected (3), traced launch, the window-order
+watcher running. (A first "done" was the launch's own opening: HX Edit starts small on the built-in display, then
+moves to the DELL, 09:26:10 → 09:26:15; no press in the trace.)
+
+| Hypothesis | Seen |
+|---|---|
+| the window on HX Edit's screen | **pass**: 09:27:56.16 the order is `python3.13 520×278 @2428,411` **>** `HX Edit Unbound 1920×1013 @1728,30`: centred on HX Edit's window on the DELL (the place `centred_place` gives), in front of it; gone 09:28:05; read ok 09:28:09; HX Edit reopened 09:28:12 |
+| activated | **fail**: `window-forward` `asked` and **`refused`** in the same second (09:27:55), HX Edit the active app (frontmost from 09:27:50). At 09:27:58, HX Edit gone, Claude became the active app (the window stayed in front on the DELL: Claude is on the other display). The owner did not see the window |
+
+*Cause* (the host's code): `hx_bring_forward` answered on its first try. The process was already a running application
+(`NSRunningApplication` found) but not yet a regular one (Tk still starting), so macOS refused, and it was never asked
+again. s84 c asked a second later and was `activated`. *Fix* (Mac-only, `pane_host_macos.m`): a refusal is asked again
+every 0.2 s until the limit, as a process not yet an app is; `refused` is said once at the limit. Test first
+(`TheHost.test_a_refusal_is_tried_again_until_the_limit_and_said_once`: a helper app with activation prohibited, refused
+at once before the fix, 309 ms). Found while writing it: `activateFromApplication` answered `activated` for Finder asked
+from a background probe, so the answer says the request was taken, not that the app came to the front. Build signed;
+full suite 2126 passed.
+
 **Phase 5 docs, scope (2026-12-11, the owner chose it; upstream documents, Mac branch only, not in the Windows
 manifest).** *Code read*: `setup.sh` (Apple Silicon, Command Line Tools, HX Edit 3.82 by `EDITOR_HASH`, Python 3.10+,
 Git, uv; builds `src/build/HX Edit NAM.app`; the key mode 600), `start.sh` (refuses while HX Edit is open),

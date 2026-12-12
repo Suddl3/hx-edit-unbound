@@ -100,8 +100,8 @@ static NSString *JSONText(id value);
 // HX Edit is the active app when Send to Floor / Apply now / Check the Floor again is pressed, so it hands activation to
 // the window's process: NSRunningApplication activateFromApplication (macOS 14's cooperative activation: only the active
 // app may) or, before 14, activateWithOptions. The process registers as an app only once Tk is up (0.4 s warm, 2.6 s cold
-// measured on this Mac), so it is looked for every 0.2 s until {"ms"} (5 s) has passed. {"pid", "ms"}; the answer once:
-// {"pid", "how": "activated" | "refused" | "missing"}. Called on the main thread.
+// measured on this Mac), so it is looked for, and a refusal asked again, every 0.2 s until {"ms"} (5 s) has passed.
+// {"pid", "ms"}; the answer once: {"pid", "how": "activated" | "refused" | "missing"}. Called on the main thread.
 void hx_bring_forward(const char *json, PaneMessage message) {
     @autoreleasepool {
         if (!json || !message) return;
@@ -117,18 +117,24 @@ void hx_bring_forward(const char *json, PaneMessage message) {
             NSString *text = JSONText(@{@"pid": @(pid), @"how": how});
             if (text) message(text.UTF8String);
         };
+        __block BOOL found = NO;
         look = ^{
             NSRunningApplication *app = [NSRunningApplication runningApplicationWithProcessIdentifier:pid];
+            BOOL done = NO;
             if (app && !app.terminated) {
-                BOOL done;
+                found = YES;
                 if (@available(macOS 14.0, *))
                     done = [app activateFromApplication:NSRunningApplication.currentApplication options:0];
                 else
                     done = [app activateWithOptions:NSApplicationActivateIgnoringOtherApps];
-                answer(done ? @"activated" : @"refused");
+            }
+            // (Floor run s87: found as Tk was still making it a regular app, refused, never asked again; a refusal is
+            // asked again until the limit, as a process not yet an app is)
+            if (done) {
+                answer(@"activated");
                 look = nil;
             } else if (until.timeIntervalSinceNow <= 0) {
-                answer(@"missing");
+                answer(found ? @"refused" : @"missing");
                 look = nil;
             } else {
                 void (^again)(void) = look;
