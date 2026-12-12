@@ -97,6 +97,15 @@ and what waits for the owner. Re-read both after every context compaction.
 
 ## Next
 - Every waiting Floor check is done (s83–s86). Next: the work that needs no pedal (ask the owner which).
+- **To do, after #62 and #63 are merged (the owner, 2026-12-12): the Captures drawer lists the Floor's own captures.**
+  Found while the owner tested the Mac build: the Workbench's Captures drawer listed none of the Floor's 11 captures
+  (converted to `.wav` and imported outside HX Edit Unbound), and the IRs drawer leaves capture slots out by design.
+  Not a Mac bug: shared code, so Windows does the same for captures its library lacks. `workbench.html` `DRAWERS.captures`
+  lists `state.captures` (`focus_view.js` from `nam_view.js` `installedCaptures()`, this computer's library only);
+  the Floor's other captures are `nam_view.js` `otherCaptures()` (`state.otherCaptures`), used only for the slot count
+  and the library's Floor slots tab (TONE3000 rightly took slot 12). Idea: list them in the drawer too (the Floor's
+  name, a plain NAM picture, kind "Other"), usable by drag and click. Open: the engine (NAM A2 Lite or Pedal) such a
+  capture loads with. A shared (Windows-run) change: scope first, the owner's OK, its own commit.
 - **Upstream prep (2026-12-12, the owner chose it; no push, no PR).** `origin/main` (Suddl3) unchanged since `736ee7c`
   (v0.8.2): no rebase. Every Windows-run `src` file in the manifest is byte-identical on `mac-groundwork` and
   `mac-support`: nothing shared moved since the last cherry-pick (`bc402a5`). The only shared test that differs,
