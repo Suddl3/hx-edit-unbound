@@ -5251,6 +5251,55 @@ against the pinned build when coding):
 figures as the Workbench's "Room on DSP"; the window narrowed: compact, then hidden; the Workbench on: the meter
 hidden; the Floor off: the bars empty (`null`), back on: they return.
 
+**Slice 4-17, evidence and code (2026-12-12, Session 1; offline, no running app, no Floor).**
+
+*Evidence* (*disassembly* of the pinned 3.82 arm64, `otool -arch arm64 -tV`, `nm`; *resource*: the copy's
+`editor.xml`). Every word below is in `dsp_meter_macos.js` `MAC_DSP_PLACE_EVIDENCE` and checked against the installed
+build by `tests/test_mac_classic_meter.py`.
+- The controller: `HXEditorViewController::HXEditorViewController(L6HelixEditApp&, XGWidget*)` C2 (0x100162620)
+  stores its vtable as `__ZTV22HXEditorViewController+0x10` (C2 +0x2c..+0x44); `L6ViewController`'s C2 keeps the
+  widget it is given at `+0x20` (+0x30 `str x2, [x0, #0x20]`): the editor's root, `edvw`.
+- Redo: C2 +0x354..+0x38c, `FindChild('redb', 1)` on `+0x20`, dynamic-cast, kept at `+0xe8` (the scope's 0x100162980).
+- Tempo: C2 +0x130..+0x154, `FindChild('tmvw', 1)` on the root handed (x2) to `HXTempoViewController`'s C1, kept at
+  `+0x90`; C1 passes x2 on to `L6ViewController`'s C2 untouched (+0x18) and stores `__ZTV21HXTempoViewController+0x10`
+  (+0x1c..+0x28): the tempo group is the tempo controller's `+0x20`. So no `FindChild` call is needed at run time.
+- The tuner (`tunb`): settled. `editor.xml` puts it on the editor's root, left of the tempo group (`anchor_pos
+  right="104"`), `<visible>no</visible>`; HX Edit for Mac never shows it: `HXEditorViewController::showTuner` is a bare
+  `ret`, `tunerVisible` is `mov w0, #0x0; ret`. Only `HXMainViewController::OnWidgetNotify` names it (its click). The
+  meter is bounded by the tempo group and the editor's right edge − 10, as Windows when its tuner is hidden.
+- Shown: `XGWidget::IsVisible(true)` follows the data block's (`+0x68`) proxy (`+0x100`), then needs `+0x82` non-zero
+  up every parent (`+0x18`). Box: as `native_mac.js` `widgetOrigin` (GetAbsPos) and the rect at data `+4..+0x10`
+  (GetRect +0x10).
+- The row in `editor.xml`: undo/redo in `udpl` at left 513, top 8 (redo at +36, 35 wide, 29 high); the tempo group
+  100 wide, right-anchored at 0, top 8. In a 1200-point editor the meter gets its full 300 (Windows' widths).
+
+*Code*:
+- `dsp_meter_macos.js` (no new script file, so `VIEW_SCRIPTS` is unchanged): `macDspMeterPlace` (pure: Windows'
+  14 / 12 / 10 gaps, 220..300 full, 124..150 compact, else hidden; at least 16 high), the memory readers, and
+  `installDspMeterPlaceMac`: the controller from its C2 entry (`macAttach`), every read by vtable, no call into HX Edit,
+  on Frida's thread every 500 ms; `dspMeterLayout` {visible, x, y, w, h, compact} sent only on a change; a trace word
+  (`toneTrace` reason `dsp-meter`, stage `place`) on each change of why. Installed before the hold is released.
+- `pane_host_macos.m`: pane kind `meter` (`HXMeterPane`, `HXMeterView`): NamLibrary.cs DspMeter's drawing (Back /
+  Track / Ink / Dim, the level colours, `DSP 1  27/75`, compact `DSP1 36%`, the notice for 6 s); the pane view passes
+  every click (`passThrough`); a pane's smallest side is now per kind (60 for pages, 1 for the meter).
+- `classic_meter_macos.py` (new, Mac-only): `ClassicMeter`, dsp_meter.py's twin: opens the pane once a place and a
+  reading are both there (nothing over "No device connected"), then `bounds` / `dsp` / `notice`; hidden unless
+  Classic shows; a pane error (no window yet) opens it again with the next message; closed at quit.
+- `workbench_macos.py` (Mac-only): `MacLayouts.classic_shown()` and `on_classic`, said after every menu change, the
+  start-up cover's arm and release; before `start()`, Classic counts as shown only when the Workbench is not the
+  layout kept. The launcher makes the meter, routes the script's messages to it first (`dspLoad` and `dspNotice` go on
+  to the layouts too), and closes it.
+- Not on the Mac: the meter's tooltip (Windows' `Describe`): the meter takes no clicks or hover, so there is none.
+
+*Tests*: `tests/test_mac_classic_meter.py` (31): the place function, the reader on a model of HX Edit's memory
+(constructor, vtables, proxies, hidden rows, a failing read), the evidence words and symbols, `editor.xml`'s row, the
+launcher side and the layouts' Classic rule, the pane under a probe app (`tests/pane_meter_probe.m`: where it opens at
+29 points, clicks passing, bars by level, compact, notice, hidden, closed; colours compared by their relations, since the
+offscreen capture converts colour spaces). Six new symbols in the fixture.
+
+*Floor check for 4-17* (waits for the owner; nothing edited, nothing saved): as the scope says, plus the trace's
+`dsp-meter` `place` word `placed`, and the meter's figures beside the Workbench's "Room on DSP" for the same preset.
+
 **Phase 5 docs, scope (2026-12-11, the owner chose it; upstream documents, Mac branch only, not in the Windows
 manifest).** *Code read*: `setup.sh` (Apple Silicon, Command Line Tools, HX Edit 3.82 by `EDITOR_HASH`, Python 3.10+,
 Git, uv; builds `src/build/HX Edit NAM.app`; the key mode 600), `start.sh` (refuses while HX Edit is open),

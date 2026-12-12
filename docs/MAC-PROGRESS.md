@@ -119,8 +119,11 @@ and what waits for the owner. Re-read both after every context compaction.
   Workbench's pencil keeps a pending name and sends it after Save as on Windows. Floor check: waiting for the owner.
 - 4-17 (the Classic DSP meter; the owner, 2026-12-12: "Add it") scoped with its first evidence (`MAC-PLAN.md`
   "Slice 4-17"): the meter on HX Edit's redo row (the editor view controller's `+0xe8` redo, `tmvw` tempo), a native
-  `meter` pane in `pane_host_macos.m`, the launcher routing `dspLoad` / `dspMeterLayout` in Classic only. Code: next
-  (Session 1).
+  `meter` pane in `pane_host_macos.m`, the launcher routing `dspLoad` / `dspMeterLayout` in Classic only. Evidence
+  finished and code done (Session 1, `MAC-PLAN.md` "Slice 4-17, evidence and code"): the place read from memory
+  (redo `+0xe8`, the tempo group as the tempo controller `+0x90`'s root; the tuner is never shown on the Mac),
+  `installDspMeterPlaceMac` in `dsp_meter_macos.js`, the `meter` pane, `classic_meter_macos.py`, the layouts'
+  `classic_shown`. 31 new tests; build signed. Floor check: waiting for the owner.
 - The send window to the front (asked 2026-12-12): Windows' `floor_send_window.pyw` does not raise itself either (no
   `lift` / `topmost` / `focus_force`); Windows puts a newly started program's window in front by itself, macOS does not
   for a background Python. A Mac-only way exists: `floor_tools_macos.keep_awake_during_sends` already wraps the
@@ -147,6 +150,11 @@ and what waits for the owner. Re-read both after every context compaction.
 - Phase 5 packaging: a fresh-clone `./setup.sh` passed (32.6 s, no caches); finding: uv left `~/.local/bin/python3.13`; fixed with `--no-bin` (the old link is the owner's to remove).
 
 ## Waiting for the owner
+- **Floor check for 4-17 (skipped, waiting for the owner, 2026-12-12)**: needs HX Edit on screen with the Floor
+  connected. The check (`MAC-PLAN.md` "Slice 4-17", its Floor check): ioreg, traced launch, Classic on 01B: the meter
+  on the redo row, over no control, its figures as the Workbench's "Room on DSP" (trace `dsp-meter` `place` word
+  `placed`); the window narrowed: compact, then hidden; the Workbench on: hidden; Classic again: back; the Floor off:
+  hidden (no reading), back on: it returns; Workbench on before quitting; HX Edit's own Quit. Nothing edited or saved.
 - **Floor check for 4-16 (skipped, waiting for the owner, 2026-12-12)**: it renames and saves a stored preset, so
   the owner chooses the preset. The check (`MAC-PLAN.md` "Slice 4-16", hypotheses (1)–(3)): ioreg, traced launch,
   Workbench, the preset's pencil, a new name, Save; HX Edit's Presets list and the Workbench show it (`presetRename`
@@ -195,23 +203,21 @@ and what waits for the owner. Re-read both after every context compaction.
 ## Decisions made overnight
 - (none yet)
 
-## Handoff prompt for the next session (written 2026-12-12, for "Session 1", after slice 4-16)
+## Handoff prompt for the next session (written 2026-12-12, after slice 4-17's code)
 
 > Continue the HX Edit Unbound macOS port in `/Users/tish/Claude Projects/hx-edit-unbound`, branch `mac-support`
-> (local only, nothing pushed; last commits: 4-16 `f5f47a5`, its docs, then the 4-17 scope). First read this file's
+> (local only, nothing pushed; last commits: 4-17's code `a107462`, then its docs). First read this file's
 > "Rules kept", "Next" and "Waiting for the owner", and in `docs/MAC-PLAN.md` "Slice 4-15c", "Slice 4-16" and
-> "Slice 4-17, scope".
+> "Slice 4-17, evidence and code".
 >
-> The task: slice 4-17, the Classic DSP meter (the owner said "Add it"). Finish its evidence offline (`otool -arch
-> arm64 -tV` / `nm` on `/Applications/Line6/HX Edit.app`, no running app): the editor view controller's C2 words, where
-> `tunb` sits on the Mac, the words for `+0x20` / `+0xe8`; then tests first, the code (a Mac script for the place, the
-> `meter` pane kind in `pane_host_macos.m`, the launcher's routing), build, full suite, commits, the MAC-PLAN /
-> MAC-PROGRESS record. Keep going without stopping for questions you can settle yourself.
+> The task: the owner's Floor checks when they say they are ready (4-15c, 4-16, 4-17, each as noted under "Waiting
+> for the owner"), and otherwise the next work that needs no pedal (ask the owner which; the send window to the front
+> is theirs to decide). Keep going without stopping for questions you can settle yourself.
 >
 > The owner's standing words (2026-12-12): skip every Floor (pedal) check that needs them until they say they are
 > ready, note each one under "Waiting for the owner", automate any check you can, and carry on with the next work
-> that needs no pedal. Waiting now: the Floor checks for 4-15c and 4-16; the send window to the front (a Mac-only way
-> is noted under "Next"; the owner decides).
+> that needs no pedal. Waiting now: the Floor checks for 4-15c, 4-16 and 4-17; the send window to the front (a
+> Mac-only way is noted under "Next"; the owner decides).
 >
 > Rules in short: commits end with "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"; no hook bypass; nothing
 > from `src/build/`; remove every TEMP-TRACE. Shared (Windows-run) files (`tone_view.js`, `nam_catalog.py`, the `.pyw`,
@@ -225,7 +231,7 @@ and what waits for the owner. Re-read both after every context compaction.
 > `macSymbols.check` first. Build: `python3 src/build-macos.py "/Applications/Line6/HX Edit.app"`, then
 > `codesign --verify --deep --strict "src/build/HX Edit NAM.app"`. Full suite:
 > `.venv/bin/python -m pytest -q -x --deselect tests/test_workbench_floor_send.py::SeenTests::test_a_send_says_how_long_from_what_it_writes`
-> (about 2 min; 2073 passed after 4-16).
+> (about 2 min; 2104 passed after 4-17).
 >
 > Floor runs, only once the owner says ready and agrees to each step: `ioreg -p IOUSB -l | grep -c HELIX` (3 =
 > connected); `open -n --env HX_UNBOUND_MAC_TRACE=1 "src/build/HX Edit NAM.app" --args --lt-nam`; trace at
