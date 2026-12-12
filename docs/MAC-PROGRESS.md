@@ -97,8 +97,6 @@ and what waits for the owner. Re-read both after every context compaction.
 
 ## Next
 - Every waiting Floor check is done (s83–s86). Next: the work that needs no pedal (ask the owner which).
-- Asked first, from s84: the send window opens on the built-in display (x 33), not on the screen HX Edit is on, so it
-  is easy to miss; HX Edit's reopened window starts there too for ~5 s. Mac-only if the owner wants it moved.
 - 4-15 the chain pictures: scope and offline evidence steps 1–2 done (`MAC-PLAN.md`): pictures registered at run time
   from a folder of the copy (`XGImageDB::AddNamedImage`), no `main.imb` rebuild; the picture widget is item `+0xa8`.
   s78 (the trace-only probe) and the offline reading after it: HX Edit registers every PNG in its `Resources` at start,
@@ -144,8 +142,11 @@ and what waits for the owner. Re-read both after every context compaction.
   an app is said `missing` once). Floor check: with the next Send / Apply / Check the owner agrees to (trace
   `floorLook` `window-forward`, stage `activated`; the window in front of HX Edit before it quits). Floor run s84:
   the owner's press `activated`, and a window-order watcher saw the window in front of HX Edit before HX Edit quit.
-  **Passes.** (A press from the app_* tools is `refused`: HX Edit is not the active app then.) Open, asked first: the
-  window opens on the built-in display, not on HX Edit's.
+  **Passes.** (A press from the app_* tools is `refused`: HX Edit is not the active app then.) Moved (the owner: "Yes,
+  move it"): 590a16a starts the window through `floor_send_window_macos.py`, centred on HX Edit's window (its frame from
+  CoreGraphics by pid; the shared `.pyw` unchanged); s87 found a refused activation never asked again, fixed 8288d14 (a
+  refusal retried until the limit). Floor run s88: `activated`, the window centred over HX Edit on the DELL, the owner
+  saw it. **Passes.** Left: the reopened HX Edit starts ~5 s on the built-in display (HX Edit's own start).
 - 4-8 is not blocked (corrected 2026-12-12; the old handoff said so): the hx-unbound-floor checkout is at
   `../hx-unbound-floor`, settings `floorLiveJson` names the `.live.json` copy, and 4-8a, 4-8b1, 4-8b2 passed on the
   Floor (s61–s64).
@@ -218,7 +219,7 @@ and what waits for the owner. Re-read both after every context compaction.
 > The owner's standing words (2026-12-12): skip every Floor (pedal) check that needs them until they say they are
 > ready, note each one under "Waiting for the owner", automate any check you can, and carry on with the next work
 > that needs no pedal. Those four checks (4-15c, 4-16, 4-17, the send window to the front) passed in s83–s86
-> (2026-12-12); open, asked first: the send window opens on the built-in display, not HX Edit's.
+> (2026-12-12); the send window now opens centred on HX Edit's window (s88).
 >
 > Rules in short: commits end with "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"; no hook bypass; nothing
 > from `src/build/`; remove every TEMP-TRACE. Shared (Windows-run) files (`tone_view.js`, `nam_catalog.py`, the `.pyw`,

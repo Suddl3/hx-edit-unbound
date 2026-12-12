@@ -5414,6 +5414,20 @@ at once before the fix, 309 ms). Found while writing it: `activateFromApplicatio
 from a background probe, so the answer says the request was taken, not that the app came to the front. Build signed;
 full suite 2126 passed.
 
+**Floor run s88 (2026-12-12 09:33 – 09:34; the send window on HX Edit's screen and in front, on 8288d14's build; Check the
+Floor again, the owner pressed with HX Edit in front; a read only).** Same Floor (the third-party NAM Lite build from
+3.80.0, NAM A2 Lite 32.5% + NAM Pedal 7.5%, not stock 3.80) and setup; the old launch closed by HX Edit's own Quit
+(Workbench on, Nothing to Undo), Helix connected (3), a new traced launch; the watcher now records each window's alpha.
+
+| Hypothesis | Seen |
+|---|---|
+| activated | **pass**: `window-forward` `asked` 09:34:14, **`activated`** 09:34:15; `editor-quit` `menu` 09:34:16 |
+| on HX Edit's screen, in front, visible | **pass**: 09:34:15.43 `python3.13 a1.0 520×278 @2428,414` **>** `HX Edit Unbound 1920×1013 @1728,33` (centred on HX Edit's window on the DELL, opaque); after HX Edit closed nothing on the DELL over it, until ~09:34:30. **The owner saw it** over the middle of HX Edit |
+| the rest | read ok 09:34:28; HX Edit reopened by itself 09:34:31 |
+
+**The send window on HX Edit's screen passes.** Left as it is (HX Edit's own start, not asked): the reopened HX Edit
+shows for ~5 s small on the built-in display before going back to the DELL.
+
 **Phase 5 docs, scope (2026-12-11, the owner chose it; upstream documents, Mac branch only, not in the Windows
 manifest).** *Code read*: `setup.sh` (Apple Silicon, Command Line Tools, HX Edit 3.82 by `EDITOR_HASH`, Python 3.10+,
 Git, uv; builds `src/build/HX Edit NAM.app`; the key mode 600), `start.sh` (refuses while HX Edit is open),
