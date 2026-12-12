@@ -113,6 +113,10 @@ and what waits for the owner. Re-read both after every context compaction.
   `MAC-PLAN.md` "Slice 4-15c, scope") and done in code: `drawAmpFxBlock` replaced for large blocks (no tile; a thin
   half-white outline when selected), `getIconRect` widened at `showButtonsForItem`'s two button sites, an opacity
   trace for the s82 brightness question. Mac `setHighlighted` is the hover, nothing to do. Floor check: asked first.
+- 4-16 (a stored preset renamed at the next Save; left from 3-7b, Save on the Mac since 4-10) scoped and done in code
+  (f5f47a5, `MAC-PLAN.md` "Slice 4-16"): `setlists_macos.js` `renamePreset` is HX Edit's own inline-box call
+  (`L6HelixLibrarianWorker::renamePreset` with an `L6String`), `canRename` true once the controller is there, so the
+  Workbench's pencil keeps a pending name and sends it after Save as on Windows. Floor check: waiting for the owner.
 - 4-11 done (s73). Not tried: the real-gear pictures (`real-named` / `real-plain`, the 247 MB pack): only if the
   owner asks. Art packs compares names only when the Floor's firmware says them (`firmware.names`, None on this Floor).
 - 4-10's Floor checks done (s69, s70, s72). Open from s71: a preview asked during a link drop can offer to replace
@@ -131,6 +135,10 @@ and what waits for the owner. Re-read both after every context compaction.
 - Phase 5 packaging: a fresh-clone `./setup.sh` passed (32.6 s, no caches); finding: uv left `~/.local/bin/python3.13`; fixed with `--no-bin` (the old link is the owner's to remove).
 
 ## Waiting for the owner
+- **Floor check for 4-16 (skipped, waiting for the owner, 2026-12-12)**: it renames and saves a stored preset, so
+  the owner chooses the preset. The check (`MAC-PLAN.md` "Slice 4-16", hypotheses (1)–(3)): ioreg, traced launch,
+  Workbench, the preset's pencil, a new name, Save; HX Edit's Presets list and the Workbench show it (`presetRename`
+  `done`, trace `focus-view preset-rename`); no Undo step from the rename; then the old name back the same way.
 - **Floor check for 4-15c (skipped, waiting for the owner, 2026-12-12)**: the owner asked that Floor checks needing a
   human wait until they say they are ready, and each one is noted. The check (`MAC-PLAN.md` "Slice 4-15c", its
   hypotheses (1)–(4)): ioreg, traced launch, Classic, pictures on (large): no tile behind large pictures, the selected

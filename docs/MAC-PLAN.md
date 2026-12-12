@@ -5138,6 +5138,66 @@ question. No `setHighlighted` hook (the hover; evidence above). Three symbols ad
 `test_mac_chain_pictures.py` 20 (the button arithmetic and sites, the outline rect, the one replacement, the evidenced
 fields). Build signed; full suite 2072 passed. Floor check: waiting for the owner (MAC-PROGRESS).
 
+### Slice 4-16, scope: a stored preset renamed at the next Save (2026-12-12; the owner: "carry on with the next work that doesn't need one")
+
+Left from 3-7b ("renaming a stored preset (needs Save on the Mac)"); Save is on the Mac since 4-10. Mac-only
+(`setlists_macos.js`); no shared file changes.
+
+*What Windows does* (*code*, `setlists.js` and `workbench.html`'s `saveNow`): the Workbench's preset name box keeps a
+new name pending (Nick, 2026-11-24: "rename at the next Save"); the Workbench's Save runs HX Edit's Save, then
+`SAVE_WAIT_MS` (2 s) later asks `rename {what: 'preset', setlist, number, name}`; `focus_view.py`
+`_checked_preset_rename` lets it through only while the state says `presetRenameReady` (the script's `canRename()`);
+`focus_view.js` calls `setlists.renamePreset(setlist, number, name)` on HX Edit's UI thread and reads it back
+(`presetRename`, `RENAME_PRESET_MS`). `renamePreset` checks setlist 0–7, number 0–127 and a name of 1–16 printable
+characters, makes a String from the text, calls the model's "rename preset" (operation 3) and drops the String.
+
+*On the Mac today*: `setlists_macos.js` has no `renamePreset` and `canRename: () => false`, so the page's box says
+"This copy cannot rename a preset" and keeps nothing. Everything else (the route `rename` → `checked_rename`, the
+page, `focus_view.js`) is shared and already there.
+
+*Evidence* (*disassembly*, HX Edit 3.82 arm64, `otool -arch arm64 -tV`; the words are checked by
+`tests/test_mac_setlists.py` against the pinned build):
+
+| What | Where | Instruction |
+|---|---|---|
+| the list's inline box ends (`plst`, `cbl!`) | `HXPresetViewController::OnWidgetNotify` +0x64 / +0x68, +0x70 | `mov w8, #0x6263`; `movk w8, #0x216c, lsl #16`; `b.eq` (the rename branch) |
+| the worker, the shown setlist, the row's preset | same +0xc4, +0xc8, +0xcc | `ldr x24, [x23, #0x518]`; `ldr w25, [x23, #0xa0]`; `ldr w26, [x20, #0x100]` |
+| an `L6String` on the stack: vtable, null rep | same +0xd0, +0xd4, +0xd8 | `adrp x27`; `add x27, x27, #0x650` (`__ZTV8L6String+0x10`); `stp x27, xzr, [sp, #0x20]` |
+| the row's text assigned | same +0xe0, +0xe4 | `mov x1, x20`; `bl L6String::operator=(const char*)` |
+| the rename itself | same +0xe8, +0xf8 | `add x3, sp, #0x20`; `bl L6HelixLibrarianWorker::renamePreset(unsigned, unsigned, L6String const&)` |
+| the String dropped after the call | same +0xfc; `L6String::~L6String` (D1) +0x14, +0x18 | `str x27, [sp, #0x20]` (the inlined destructor); D1's own `add x8, x8, #0x650`; `str x8, [x0]` |
+
+So HX Edit's own rename is the worker's `renamePreset(setlist, number, &string)` with a 16-byte `L6String` (vtable
+`+0x0`, rep `+0x8`) made exactly as `target_binding_macos.js` already makes one (vtable, null rep, `operator=`), and
+ended with `L6String::~L6String` (D1), which does what HX Edit inlines. The worker copies what it needs (HX Edit
+drops its String right after the call). `DoRenamePreset` only opens the inline box (`EngageEditBoxForItem`).
+
+*The plan*: `setlists_macos.js` gains `renamePreset(setlist, number, name)`, Windows' checks and order: refused
+unless the controller's parts are there and the setlist, number and name are ones the Floor keeps (Windows' rules,
+unchanged); a String in the script's memory, `renamePreset(worker, setlist, number, string)`, the String destroyed
+in a `finally`. `canRename: () => !!parts().worker`. New symbol: `__ZN22L6HelixLibrarianWorker12renamePresetEjjRK8L6String`
+(0x64cd14); the String's three are already in the fixture. Main thread only (focus_view.js runs its commands there).
+
+*Tests first* (`tests/test_mac_setlists.py`): the rename makes the String (vtable, the name) before the call, calls
+the worker with the setlist and number, and destroys the String after; nothing before the controller (canRename
+false, a rename refused); every bad setlist, number and name refused with no native call; the names checked; the
+evidence group `rename` with its words.
+
+*Floor check* (needs the owner; noted in MAC-PROGRESS, not run): on a preset the owner chooses (it renames the
+Floor's stored copy and saves it): the Workbench's pencil, a new name, Save; hypotheses: (1) the rename lands after
+HX Edit's Save (the worker runs its operations in order), (2) HX Edit's Presets list and the Workbench show the new
+name within `RENAME_PRESET_MS` (`presetRename` `done`), (3) the edit buffer has no Undo step from it. Then the old
+name back the same way.
+
+**Slice 4-16, done (code; Mac-only, f5f47a5).** `setlists_macos.js`: `renamePreset(setlist, number, name)` as
+scoped (setlists.js's checks; a 16-byte String in the script's memory: `__ZTV8L6String+0x10`, null rep, `operator=`;
+the worker's `renamePreset`; `L6String::~L6String` in a `finally`), `canRename: () => !!parts().worker`; the
+evidence group `rename` (17 words, checked against the pinned build); `L6HelixLibrarianWorker::renamePreset` added
+to the fixture. Tests: `test_mac_setlists.py` (the String made before the call and dropped after, with the name the
+call sees; nothing before the controller or after it goes; ten bad setlists, numbers and names refused with no
+native call; the names checked). Build signed; full suite 2073 passed. Floor check: waiting for the owner
+(MAC-PROGRESS).
+
 **Phase 5 docs, scope (2026-12-11, the owner chose it; upstream documents, Mac branch only, not in the Windows
 manifest).** *Code read*: `setup.sh` (Apple Silicon, Command Line Tools, HX Edit 3.82 by `EDITOR_HASH`, Python 3.10+,
 Git, uv; builds `src/build/HX Edit NAM.app`; the key mode 600), `start.sh` (refuses while HX Edit is open),
