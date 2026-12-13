@@ -22,6 +22,8 @@ cd hx-edit-unbound
 
 If Windows says scripts are disabled, run them this way instead: `powershell -ExecutionPolicy Bypass -File .\setup.ps1` (and the same for `start.ps1`).
 
+If the editor stops at its first start with "...NamLibrary.cs returned a non zero exit status 1", your antivirus (Bitdefender, for one) has most likely quarantined `src\NamLibrary.exe`, the NAM library sidebar. It comes with the clone, and the editor compiles it again from `src\NamLibrary.cs` at a start where the two do not match (after an update that changes the source, or when the file is missing). Restore the file from the antivirus's quarantine, add an exception for the clone's `src` folder (or for `NamLibrary.exe`), and start the editor again.
+
 More: [Setup in detail](docs/FLOOR-SETUP.md), including updating an existing clone and the TONE3000 key.
 
 ## Four layouts
@@ -61,7 +63,7 @@ Off by default. In the HX Unbound menu, **Real gear names** shows amps and effec
 
 ### Your NAM captures, with pictures
 
-The **Library** holds every capture you have, on the Floor or only on this PC: a gear picture for each, sorted into amps, amp + cab, pedals and more, marked guitar or bass. Put one on the Floor, preview it on the selected NAM block, import `.nam` files, or see what is in each of the Floor's 128 slots.
+The **Library** holds every capture you have, on the Floor or only on this PC: a gear picture for each, sorted into amps, amp + cab, pedals and more, marked guitar or bass. Put one on the Floor, preview it on the selected NAM block, import `.nam` files, or see what is in each of the Floor's 128 slots. On firmware with the Floor's capture store, **Put on Floor** puts a capture in the store as the version you choose, and the editor offers to move NAM Lite captures that are still in IR slots into it.
 
 ![The NAM library](docs/screenshots/library.png)
 <p align="center"><em>The NAM library: every capture with its gear picture, which slot it is in, and what it is.</em></p>
@@ -102,6 +104,8 @@ The **DSP meter** shows how full each DSP is, as the Floor reports it, and a NAM
 | Anything with a NAM block: the NAM library and its slots, TONE3000 previews and loads, NAM captures in the picker, the capture pictures on the Floor | The four layouts, editing stock blocks, Focus Mode, Level presets, the DSP meter |
 
 On a stock Floor, do not add a NAM block: the stock firmware has none. Your captures, recordings and settings stay on this PC in `%LOCALAPPDATA%\HX Edit NAM`. Nothing here changes the Floor's firmware; for that, see [HX Unbound Floor](https://github.com/Suddl3/hx-unbound-floor).
+
+**The capture store.** Putting captures in the Floor's own capture store, and moving NAM Lite captures into it, needs a build of HX Unbound Floor with **the NAM store**: every build from its builder has one. Each capture plays from the store in the blocks the build has: NAM A2 Lite in every build, NAM Pedal, NAM Lite 16 and NAM Lite 14 in the builds with those blocks, NAM Full in the builds with NAM Full. The editor reads what the Floor says about itself when it starts and keeps using User IR slots where there is no store, so there is nothing to set. On a build with the store, captures go on the Floor through HX Edit Unbound: a NAM block there plays from the store, which stock HX Edit's IR import does not write, so a capture imported as an IR with stock HX Edit is not playable in a NAM block. How Put on Floor and Remove from Floor choose, how the move works and when to clear the old IR slots: [the Floor's capture store](docs/FLOOR-WORKFLOW.md#the-floors-capture-store-nam-full-and-nam-lite).
 
 ## Documents
 
