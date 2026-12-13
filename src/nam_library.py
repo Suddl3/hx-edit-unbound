@@ -10,6 +10,8 @@ import re
 import shutil
 from string import Template
 from threading import Lock
+import time
+import uuid
 
 import base64
 import capture_icons
@@ -20,6 +22,8 @@ from nam_convert import IR_NAME_LIMIT, ascii_file_stem, keep_end
 FOLDER = Path(os.environ.get('LOCALAPPDATA', Path.home())) / 'HX Edit NAM' / 'NAM Library'
 PAGE = Path(__file__).with_name('library_card.html')
 FLOOR_PACKS = Path(__file__).with_name('floor_packs.js')
+ENGINE_BADGE = Path(__file__).with_name('engine_badge.js')
+GENERIC_PICTURES = Path(__file__).with_name('generic_pictures.js')
 GEARS = {'amp': 'Amp', 'amp-cab': 'Amp + cab', 'pedal': 'Pedal', 'preamp': 'Preamp',
          'cab': 'Cab capture', 'studio': 'Studio', 'outboard': 'Outboard', 'experimental': 'Experimental',
          'space': 'Space', 'pedal-amp': 'Pedal + amp', 'amp-pedal-cab': 'Pedal + amp + cab', '': 'Unsorted'}
@@ -40,6 +44,227 @@ AMP_GEARS = {'amp', 'amp-cab', 'preamp', 'cab', 'pedal-amp', 'amp-pedal-cab', ''
 # words only, so a Fender Bassman or Bassbreaker (guitar amps) stays guitar.
 BASS_NAME = re.compile(r'(?<![a-z0-9])(bass|svt|darkglass|aguilar|markbass|gallien[- ]?krueger|b7k)(?![a-z0-9])',
                        re.IGNORECASE)
+
+
+# The Floor's own-captures store (floor_capture_store.py): what the catalog remembers per capture, as
+# entry['floorStore'] = {state, idx, crc, queued, queuedAt, message}.
+#   state: pending (a send is queued, nothing on the Floor yet), on-floor, needs-resend (the Floor holds it for another
+#          firmware's value map), damaged. idx: the Floor's store number. crc: of the values it was sent as.
+#   queued: the action the next start of HX Edit Unbound runs: send, remove, or play (test firmware: SELECT).
+#   message: the last result worth saying, shown instead of the waiting text until the action goes through.
+# Nothing here talks to the Floor: the launcher's store session does (floor_capture_store.run_store_session).
+FLOOR_ACTIONS = ('send', 'remove', 'play')
+FLOOR_STATES = ('pending', 'on-floor', 'needs-resend', 'damaged')
+FLOOR_WAITING = {'send': 'Waiting: goes to the Floor when HX Edit Unbound closes, or at its next start',
+                 'remove': 'Waiting: comes off the Floor when HX Edit Unbound closes, or at its next start',
+                 'play': 'Waiting: plays on the Floor from the next start of HX Edit Unbound'}
+FLOOR_NOT_A2_FULL = 'Not an A2 Full capture (8 channels needed)'
+FLOOR_NEEDS_RESEND = 'Made for another firmware: will be re-sent'
+FLOOR_DAMAGED = 'Damaged on the Floor: remove it, then send it again'
+FLOOR_OLDER = 'Model {idx} holds an older version: remove it, or put this version on the Floor to replace it'
+
+
+def floor_cid(identity):
+    """The capture's id on the Floor: the first 16 bytes of the SHA-256 of its .nam (the library's identity)."""
+    return bytes.fromhex(identity)[:16]
+
+
+# NAM Lite captures in the Floor's store (a Floor whose 0x4f store table lists the Lite kinds: floor_firmware.lite_store).
+# Each Lite variant of a capture is its own store file with its own number and its own record, beside the Full's
+# floorStore (which stays as it is, so a catalog shared with older builds keeps its Full marks):
+#   entry['floorLite'] = {variant: {state, idx, crc, cid, queued, queuedAt, message}}
+#   variant: 'original' (the capture itself, as A2 Lite), 'light16', 'light14', 'pedal' (floor_store_contract.LITE_VARIANTS)
+#   cid: the store file's id (32 hex digits; floor_lite_store.lite_cid of the payload it was sent as)
+#   stale: True when the version was made again (other bytes) or removed after it was stored: the Floor's copy is an older
+#          version, never this variant's number for a block (tone_preview.stored_number); a LIST that lists it keeps it
+#          stale (it can be removed); a send takes it off first (floor_capture_store._run_item), then sends the new one
+# A queued action, its progress and its result are keyed by a store key: the identity for the Full, "<identity>:<variant>"
+# for a Lite variant (store_key / split_store_key).
+# (written once: the variants in floor_store_contract, their words in floor_lite_store; named here for this module's users)
+from floor_store_contract import LITE_VARIANTS  # noqa: E402
+# A version's name on a Floor whose store holds its captures: the block that plays it (engine_badge.js ENGINE_STORE_NAMES)
+# (a Floor without the store: the words it always had)
+IR_BUILD_NAMES = {'full': 'Full', 'original': 'Lite', 'light16': 'Light 16', 'light14': 'Lighter 14', 'pedal': 'Pedal'}
+from floor_lite_store import VARIANT_NAMES as STORE_NAMES  # noqa: E402  (a store Floor: each by its block's name)
+
+
+def store_key(identity, variant='full'):
+    """The store key of a capture's variant ('full': the identity itself)."""
+    return identity if variant in (None, 'full') else f'{identity}:{variant}'
+
+
+def split_store_key(key):
+    """(identity, variant) of a store key; ValueError for a variant this editor does not know."""
+    if not isinstance(key, str):
+        raise ValueError('Not a capture')
+    identity, _, variant = key.partition(':')
+    if not variant:
+        return identity, 'full'
+    if variant not in LITE_VARIANTS:
+        raise ValueError(f'Unknown capture version: {variant}')
+    return identity, variant
+
+
+def _wav_store_cid(path):
+    """The Lite store id of a converted capture WAV's payload (floor_lite_store.wav_cid), or None."""
+    import floor_lite_store
+    return floor_lite_store.wav_cid(path)
+
+
+def _cid_from_hex(value):
+    """A store id kept in a record (32 hex digits) as 16 bytes, or None."""
+    if isinstance(value, str) and re.fullmatch('[0-9a-f]{32}', value):
+        return bytes.fromhex(value)
+    return None
+
+
+def _record_of(entry, variant):
+    """The catalog's record for one variant of an entry (a dict), or None."""
+    if not isinstance(entry, dict):
+        return None
+    if variant == 'full':
+        store = entry.get('floorStore')
+    else:
+        lite = entry.get('floorLite')
+        store = lite.get(variant) if isinstance(lite, dict) else None
+    return store if isinstance(store, dict) else None
+
+
+def _set_record(entry, variant, store):
+    """Put (store: a dict) or drop (None) one variant's record."""
+    if variant == 'full':
+        if store is None:
+            entry.pop('floorStore', None)
+        else:
+            entry['floorStore'] = store
+        return
+    lite = dict(entry.get('floorLite')) if isinstance(entry.get('floorLite'), dict) else {}
+    if store is None:
+        lite.pop(variant, None)
+    else:
+        lite[variant] = store
+    if lite:
+        entry['floorLite'] = lite
+    else:
+        entry.pop('floorLite', None)
+
+
+def _mark_older(entry, key):
+    """A version made again or removed: its variant's record of a copy already in the store (one with a store id) is
+    marked stale (the module's floorLite note); a send still only waiting converts the new file when it goes."""
+    if key not in LITE_VARIANTS:
+        return
+    record = _record_of(entry, key)
+    if record is not None and record.get('cid') and record.get('state') in ('on-floor', 'needs-resend', 'damaged'):
+        _set_record(entry, key, dict(record, stale=True))
+
+
+def floor_store_text(store):
+    """The words on a capture's row for its Floor store state ('' when there is nothing to say). A stored capture is
+    "Model N": the number it plays on the Floor's Model knob (the store's user number)."""
+    if not isinstance(store, dict):
+        return ''
+    if store.get('live'):                       # being sent or removed now (Library.set_floor_progress)
+        return str(store['live'])
+    if store.get('message'):
+        return str(store['message'])
+    if store.get('queued') in FLOOR_WAITING:
+        return FLOOR_WAITING[store['queued']]
+    state, idx = store.get('state'), store.get('idx')
+    if store.get('stale') and isinstance(idx, int):
+        return FLOOR_OLDER.format(idx=idx)
+    if state == 'on-floor' and isinstance(idx, int):
+        return f'Model {idx}'
+    if state == 'needs-resend':
+        return FLOOR_NEEDS_RESEND
+    if state == 'damaged':
+        return FLOOR_DAMAGED
+    return ''
+
+
+# The two ways a capture plays on the Floor, as the library's "On the Floor" section names them: Lite in a User IR slot
+# (the NAM Lite block reads it there), Full in the Floor's own capture store (the NAM Full block's Model knob).
+FLOOR_LITE_ACTION = 'Put on Floor as Lite (IR slot)'
+FLOOR_FULL_ACTION = 'Put on Floor as Full (store slot)'
+FLOOR_FULL_REMOVE = 'Remove Full from Floor'
+FLOOR_NOWHERE = 'Not on the Floor'
+
+
+def floor_where(entry, lite_store=False):
+    """Where a capture is on the Floor, in one line: "Lite: IR 12 · Full: Model 3", "Lite: IR 12, 40", "Full: Model 3
+    (to re-send)", or "Not on the Floor". entry: a library entry as Library.entries() decorates it (irSlots: the User IR
+    slots read back or remembered; floorStore: the capture store; floorLite: its Lite variants in the store, "Light 16:
+    Model 40"). lite_store: the Floor keeps Lite captures in its store (floor_firmware.lite_store), so a capture still in a
+    User IR slot is there from before and is said so ("IR 12 (old: move it)")."""
+    if not isinstance(entry, dict):
+        return FLOOR_NOWHERE
+    parts = []
+    slots = [slot for slot in entry.get('irSlots') or [] if isinstance(slot, int)]
+    if slots:
+        parts.append('Lite: IR ' + ', '.join(str(slot) for slot in sorted(slots)) + (' (old: move it)' if lite_store else ''))
+    marks = {'needs-resend': ' (to re-send)', 'damaged': ' (damaged)'}
+    # (a store build: in the badges' one order, A2 Lite, Lite 16, Lite 14, Pedal, Full; elsewhere the Full first, as before)
+    for variant in (LITE_VARIANTS + ('full',) if lite_store else ('full',) + LITE_VARIANTS):
+        store = _record_of(entry, variant) or {}
+        idx, state = store.get('idx'), store.get('state')
+        if isinstance(idx, int) and state in ('on-floor', 'needs-resend', 'damaged'):
+            parts.append(f'{(STORE_NAMES if lite_store else IR_BUILD_NAMES)[variant]}: Model {idx}' + (' (older version)' if store.get('stale')
+                                                                      else marks.get(state, '')))
+    return ' · '.join(parts) or FLOOR_NOWHERE
+
+
+def floor_models(entry):
+    """{variant: store number} of the copies the Floor's capture store holds of a capture ('full', and each Lite variant:
+    floor_store_contract.LITE_VARIANTS), from its records (brought in line with each whole LIST: reconcile_floor_list).
+    Each version is a store file of its own at its own number; one waiting to go has none yet."""
+    models = {}
+    for variant in ('full',) + LITE_VARIANTS:
+        store = _record_of(entry, variant) or {}
+        if isinstance(store.get('idx'), int) and store.get('state') in ('on-floor', 'needs-resend', 'damaged'):
+            models[variant] = store['idx']
+    return models
+
+
+_FULL_CAPABLE = {}
+
+
+def full_capable(path):
+    """Whether the NAM A2 Full can play a .nam, at a quick look: it holds an A2 8-channel WaveNet (the first WaveNet, or
+    SlimmableContainer submodel, whose first layer array has 8 channels: one layer array, bottleneck 8, input and
+    condition size 1, the 16-tap biased 1-channel head). True / False (also for a file that cannot be read; None when it
+    is not there). The converter still
+    decides at Put on Floor (FLOOR_NOT_A2_FULL). Remembered per file, its size and time."""
+    try:
+        stat = Path(path).stat()
+    except (OSError, TypeError):
+        return None
+    key = (str(path), stat.st_size, stat.st_mtime_ns)
+    if key not in _FULL_CAPABLE:
+        try:
+            model = json.loads(Path(path).read_bytes().decode('utf-8-sig'))
+        except (OSError, UnicodeDecodeError, ValueError):
+            model = None                    # (unreadable: not offered as a Full, and not read again until it changes)
+        _FULL_CAPABLE[key] = _a2_full_model(model)
+    return _FULL_CAPABLE[key]
+
+
+def _a2_full_model(model):
+    if not isinstance(model, dict):
+        return False
+    subs = ([s.get('model') if isinstance(s, dict) else None for s in (model.get('config') or {}).get('submodels') or []]
+            if model.get('architecture') == 'SlimmableContainer' else [model])
+    for sub in subs:
+        try:
+            layers = sub['config']['layers']
+            if sub.get('architecture') != 'WaveNet' or layers[0]['channels'] != 8:
+                continue
+        except (KeyError, IndexError, TypeError, AttributeError):
+            continue
+        first, head = layers[0], layers[0].get('head') or {}
+        return (len(layers) == 1 and first.get('bottleneck') == 8 and first.get('input_size') == 1
+                and first.get('condition_size') == 1 and head.get('kernel_size') == 16 and head.get('bias') is True
+                and head.get('out_channels') == 1)
+    return False
 
 
 def version_quality(error):
@@ -137,6 +362,22 @@ class CatalogError(ValueError):
     caller that reports library failures to the user already handles."""
 
 
+_FOLDER_LOCKS = {}
+_FOLDER_LOCKS_GUARD = Lock()
+
+
+def folder_lock(folder):
+    """The one lock for a catalog folder in this process: every Library on it shares it, so a read-modify-write of
+    catalog.json is never interleaved with another instance's (the launcher's close session builds its own Library while a
+    click's background thread may still hold the editor's)."""
+    try:
+        key = os.path.normcase(str(Path(folder).resolve()))
+    except OSError:
+        key = os.path.normcase(os.path.abspath(str(folder)))
+    with _FOLDER_LOCKS_GUARD:
+        return _FOLDER_LOCKS.setdefault(key, Lock())
+
+
 class Library:
     def __init__(self, folder=FOLDER):
         self.folder = Path(folder)
@@ -144,10 +385,14 @@ class Library:
         self.pictures = self.folder / 'pictures'   # uploaded gear pictures, u_<hash>.png
         self.editor_pictures = None   # the running HX Edit copy's res/icons_models (publish_pictures)
         self.backup = self.folder / 'catalog.json.bak'
-        self.lock = Lock()
+        self.lock = folder_lock(self.folder)      # shared by every Library on this folder (the close session's, a click's)
         self._slot_inventory = {'entries': [], 'state': 'unverified', 'generation': -1, 'remembered': set()}
         self._payload_index = {}
+        self._store_cids = {}           # {Lite store id (16 bytes): (identity, None)} of the conversions registered
+        self._content_cids = {}         # {payload content id: Lite store id (16 bytes)} of the same conversions
+        self._checked_cids = {}         # {payload content id: (store id, variant)} from bytes read back this launch
         self._pending_slots = {}
+        self._floor_progress = {}      # a capture being sent to or removed from the Floor now: its row's words
         self._listeners = set()
         self._view = dict(selected=None, query='', filter='*', instrument='*', layout='list', sortKey='name',
                           sortDirection=1, revision=0)
@@ -281,8 +526,12 @@ class Library:
             payload_index = {identity: set(payloads) for identity, payloads in self._payload_index.items()}
             slot_inventory = dict(self._slot_inventory)
             pending_slots = dict(self._pending_slots)
+            floor_progress = dict(self._floor_progress)
         for identity, entry in entries.items():
-            entry['canTrain'] = entry.get('format', '.nam') == '.nam' or self.original_path(identity, entry) is not None
+            original = self.original_path(identity, entry)
+            entry['canTrain'] = entry.get('format', '.nam') == '.nam' or original is not None
+            # (whether the NAM A2 Full can play it: its original .nam at a quick look, full_capable)
+            entry['fullCapable'] = full_capable(original) if original is not None else False
             versions = entry.get('versions')
             entry['versions'] = {key: dict(value, quality=version_quality(value.get('error')))
                                  for key, value in (versions.items() if isinstance(versions, dict) else ())
@@ -297,7 +546,31 @@ class Library:
             # Slots shown from this PC's memory, not read back on this connection (R8): read again before Use on Floor.
             entry['rememberedSlots'] = [slot for slot in entry['irSlots'] if slot in slot_inventory['remembered']]
             entry['pendingSlots'] = sorted(slot for slot, capture in pending_slots.items() if capture == identity)
+            if identity in floor_progress and isinstance(entry.get('floorStore'), dict):
+                entry['floorStore'] = dict(entry['floorStore'], live=floor_progress[identity])
+            for variant in LITE_VARIANTS:
+                record = _record_of(entry, variant)
+                if record is not None and store_key(identity, variant) in floor_progress:
+                    _set_record(entry, variant, dict(record, live=floor_progress[store_key(identity, variant)]))
         return entries
+
+    def floor_record(self, key):
+        """The catalog's record of one store key (entries(): with its progress while it is being sent), or None."""
+        try:
+            identity, variant = split_store_key(key)
+        except ValueError:
+            return None
+        return _record_of(self.entries().get(identity), variant)
+
+    def set_floor_progress(self, identity, words):
+        """A capture going to the Floor (or coming off it) while HX Edit is open (floor_store_live): its row says `words`
+        until this is called again with None. Kept in memory only: the catalog says what is queued and what is stored."""
+        with self.lock:
+            if words:
+                self._floor_progress[identity] = str(words)
+            else:
+                self._floor_progress.pop(identity, None)
+        self._changed()
 
     def mark_pending(self, identity, slot):
         """Acknowledge a successful permanent import; amber is not readback proof."""
@@ -381,6 +654,10 @@ class Library:
             raise ValueError('Converted capture is not a NAM payload')
         with self.lock:
             self._payload_index.setdefault(identity, set()).add(found['contentId'])
+            cid = _wav_store_cid(wav)
+            if cid is not None:                 # (its id as a Lite store file: floor_lite_store.lite_cid)
+                self._store_cids[cid] = (identity, None)
+                self._content_cids[found['contentId']] = cid
         self._changed()
         return found['contentId']
 
@@ -399,8 +676,11 @@ class Library:
             versions = (entries.get(identity) or {}).get('versions')
             if not isinstance(versions, dict) or not isinstance(versions.get(key), dict):
                 raise ValueError('This capture has no such version')
-            if versions[key].get('payload') != found['contentId']:
+            cid = _wav_store_cid(wav)
+            if versions[key].get('payload') != found['contentId'] or (cid and versions[key].get('storeCid') != cid.hex()):
                 versions[key]['payload'] = found['contentId']
+                if cid is not None:             # (and its id as a Lite store file)
+                    versions[key]['storeCid'] = cid.hex()
                 self._write(entries)
         self._changed()
         return found['contentId']
@@ -421,6 +701,20 @@ class Library:
             metadata.setdefault(payload, dict(id=identity, version=key, name=f"{entry.get('name', '')} ({VERSIONS[key][0]})",
                                               gear=entry.get('gear', ''), instrument=instrument_of(entry),
                                               icon=icon_for(entry, self.pictures)))
+        # A Floor whose store holds its Lite captures (a catalog with floorLite records; none on every other Floor, whose
+        # metadata is exactly as before): a payload's store number, when the catalog's record from the store's last LIST
+        # holds the same store id and kind at it (its version's record, on-floor). HX Edit's own drags and picker rows of
+        # a User IR slot put that number on a block, never the IR slot's (nam_view liteStoreDrop).
+        if any(isinstance(entry, dict) and entry.get('floorLite') for entry in entries.values()):
+            ids = self.content_store_ids()
+            for payload, meta in metadata.items():
+                known = ids.get(payload)
+                if known is None or known[1] != (meta.get('version') or 'original'):
+                    continue
+                record = _record_of(entries.get(meta['id']), known[1])
+                if (record and record.get('state') == 'on-floor' and type(record.get('idx')) is int
+                        and _cid_from_hex(record.get('cid')) == known[0]):
+                    meta['store'] = record['idx']
         return metadata
 
     def version_payloads(self, entries=None):
@@ -462,17 +756,30 @@ class Library:
                 or value['epoch'] < 0
                 or value.get('state') not in ('verified', 'refreshing', 'unverified', 'partial')):
             return False
-        rows = value.get('entries')
-        if not isinstance(rows, list):
+        def rows_of(rows):
+            if not isinstance(rows, list):
+                return None
+            clean = []
+            for row in rows:
+                if (not isinstance(row, (list, tuple)) or len(row) != 2 or type(row[0]) is not int
+                        or not 1 <= row[0] <= 127 or not isinstance(row[1], str)
+                        or len(row[1]) != 64 or any(c not in '0123456789abcdef' for c in row[1])
+                        or any(slot == row[0] for slot, _ in clean)):
+                    return None
+                clean.append(list(row))
+            return clean
+        clean = rows_of(value.get('entries'))
+        if clean is None:
             return False
-        clean = []
-        for row in rows:
-            if (not isinstance(row, (list, tuple)) or len(row) != 2 or type(row[0]) is not int
-                    or not 1 <= row[0] <= 127 or not isinstance(row[1], str)
-                    or len(row[1]) != 64 or any(c not in '0123456789abcdef' for c in row[1])
-                    or any(slot == row[0] for slot, _ in clean)):
+        # What still holds of them (nam_view: the ledger's confirmedEntries, read back on this connection since the last
+        # invalidate). After a full invalidate the page keeps showing the earlier reads (entries) until its refresh commits,
+        # while none of them holds any more: slot_contents trusts only these. Optional (absent: entries as they are).
+        held = None
+        if 'verified' in value:
+            held = rows_of(value['verified'])
+            if held is None:
                 return False
-            clean.append(list(row))
+            held = dict(held)
         # The slots of entries shown from memory only (nam_view: recalled, not read on this connection). Optional.
         remembered = value.get('remembered', [])
         if not isinstance(remembered, list) or any(type(slot) is not int for slot in remembered):
@@ -481,7 +788,7 @@ class Library:
             if value['epoch'] < self._slot_inventory['generation']:
                 return False
             self._slot_inventory = {'generation': value['epoch'], 'state': value['state'], 'entries': clean,
-                                    'remembered': set(remembered)}
+                                    'remembered': set(remembered), 'held': held}
             if value['state'] in ('verified', 'partial', 'unverified'):
                 self._pending_slots.clear()
         self._changed()
@@ -493,7 +800,7 @@ class Library:
         Callers hold self.lock and read with for_write=True first, so the file being backed up is one
         that parsed a moment ago."""
         self.folder.mkdir(parents=True, exist_ok=True)
-        temporary = self.catalog.with_name(f'catalog.{os.getpid()}.tmp')
+        temporary = self.catalog.with_name(f'catalog.{os.getpid()}.{uuid.uuid4().hex}.tmp')     # (one of its own per write)
         try:
             with open(temporary, 'w', encoding='utf-8') as handle:
                 handle.write(json.dumps(entries, indent=1, ensure_ascii=False) + '\n')
@@ -668,6 +975,442 @@ class Library:
         key = entry.get('defaultVersion')
         return key if key in VERSIONS and key in (entry.get('versions') or {}) else 'original'
 
+    # -- the Floor's store: the catalog's side (the launcher's session does the talking)
+
+    def _floor_entry(self, entries, identity):
+        entry = entries.get(identity)
+        if not isinstance(entry, dict):
+            raise KeyError(identity)
+        return entry
+
+    def queue_floor_action(self, identity, action, *, check=None):
+        """Queue 'send', 'remove' or 'play' for the next start. check(path): for a send, raises ValueError when the
+        converter refuses the capture (it is then refused at once: FLOOR_NOT_A2_FULL); nothing is queued. Returns the row's
+        words. A queued action replaces an earlier one. A send of a capture that is already on the Floor, a remove of one
+        that is not, and a play of one that is not stored are refused (ValueError)."""
+        if action not in FLOOR_ACTIONS:
+            raise ValueError(f'Unknown Floor action: {action}')
+        key = identity
+        identity, variant = split_store_key(key)
+        if variant != 'full':
+            return self._queue_lite_action(identity, variant, action, check)
+        path = self.original_path(identity) if action == 'send' else None
+        if action == 'send':
+            if path is None:
+                raise ValueError('Only a capture with its original .nam can be sent to the Floor')
+            if check is not None:
+                try:
+                    check(path)
+                except ValueError as error:
+                    raise ValueError(FLOOR_NOT_A2_FULL) from error
+        with self.lock:
+            entries = self._read(for_write=True)
+            entry = self._floor_entry(entries, identity)
+            store = dict(entry.get('floorStore') or {})
+            state = store.get('state')
+            if action == 'send':
+                if state == 'on-floor':
+                    raise ValueError('Already on the Floor')
+                store['state'] = state if state in ('needs-resend', 'damaged') else 'pending'
+            elif action == 'remove':
+                if state not in ('on-floor', 'needs-resend', 'damaged'):
+                    if state == 'pending':                  # still only waiting to go: taking it back is just that
+                        entry.pop('floorStore', None)
+                        self._write(entries)
+                        store = None
+                    else:
+                        raise ValueError('Not on the Floor')
+            elif state != 'on-floor' or not isinstance(store.get('idx'), int):
+                raise ValueError('Not on the Floor')
+            if store is not None:
+                store.pop('message', None)
+                store['queued'], store['queuedAt'] = action, time.time()
+                entry['floorStore'] = store
+                self._write(entries)
+        self._changed()
+        return floor_store_text(store)
+
+    def _lite_source(self, identity, variant):
+        import floor_lite_store
+        return floor_lite_store.source_path(self, identity, variant)
+
+    def _queue_lite_action(self, identity, variant, action, check):
+        """queue_floor_action for a Lite variant: 'send' (its source file must be there; check(path) raises ValueError
+        with the converter's own words when the variant cannot be a store file) or 'remove'. Not 'play'."""
+        if action == 'play':
+            raise ValueError('Only a Full capture plays from the store this way')
+        if action == 'send':
+            path = self._lite_source(identity, variant)          # (LiteStoreError is a ValueError: the words say why)
+            if check is not None:
+                check(path)
+        with self.lock:
+            entries = self._read(for_write=True)
+            entry = self._floor_entry(entries, identity)
+            store = dict(_record_of(entry, variant) or {})
+            state = store.get('state')
+            if action == 'send':
+                if state == 'on-floor' and not store.get('stale'):
+                    raise ValueError('Already on the Floor')
+                # (an older version's copy keeps its state and number: the send takes it off first)
+                store['state'] = state if state in ('needs-resend', 'damaged') or store.get('stale') else 'pending'
+            elif state not in ('on-floor', 'needs-resend', 'damaged'):
+                if state != 'pending':
+                    raise ValueError('Not on the Floor')
+                _set_record(entry, variant, None)                # still only waiting to go: taken back
+                self._write(entries)
+                store = None
+            if store is not None:
+                store.pop('message', None)
+                store['queued'], store['queuedAt'] = action, time.time()
+                _set_record(entry, variant, store)
+                self._write(entries)
+        self._changed()
+        return floor_store_text(store)
+
+    def floor_queue(self):
+        """What the next start has to do: [{id, action, state, idx, crc, path}] oldest first. path: the original .nam
+        (for a send; None when it is gone). A Lite variant's item has id = its store key ("<identity>:<variant>") and
+        also identity, variant and cid (its store id, 32 hex digits, once it was stored); path is its source file."""
+        queue = []
+        for identity, entry in self._read().items():
+            store = entry.get('floorStore') if isinstance(entry, dict) else None
+            if isinstance(store, dict) and store.get('queued') in FLOOR_ACTIONS:
+                try:
+                    path = self.original_path(identity, entry) if store['queued'] == 'send' else None
+                except (ValueError, OSError):
+                    path = None
+                queue.append(dict(id=identity, action=store['queued'], state=store.get('state'), idx=store.get('idx'),
+                                  crc=store.get('crc'), path=path, at=store.get('queuedAt') or 0))
+            for variant in LITE_VARIANTS:
+                record = _record_of(entry, variant)
+                if record is None or record.get('queued') not in ('send', 'remove'):
+                    continue
+                try:
+                    path = self._lite_source(identity, variant) if record['queued'] == 'send' else None
+                except (ValueError, OSError):
+                    path = None
+                queue.append(dict(id=store_key(identity, variant), identity=identity, variant=variant,
+                                  action=record['queued'], state=record.get('state'), idx=record.get('idx'),
+                                  crc=record.get('crc'), cid=record.get('cid'), path=path,
+                                  at=record.get('queuedAt') or 0, stale=bool(record.get('stale')),
+                                  **({'keepAt': record['keepAt']} if isinstance(record.get('keepAt'), int) else {})))
+        return sorted(queue, key=lambda item: (item['at'], item['id']))
+
+    def record_floor_result(self, identity, outcome, *, state=None, idx=None, crc=None, message='', cid=None, keep_at=None):
+        """What a queued action came to. outcome: 'done' (the action is over: state / idx / crc are the capture's new
+        state; state None means it is no longer on the Floor), 'keep' (it stays queued; message says why) or 'drop' (it is
+        given up; message says why). identity: a store key (a Lite variant's "<identity>:<variant>"); cid: a Lite
+        variant's store id as sent (16 bytes or 32 hex digits), kept with its record. keep_at: the number a send that stays
+        queued must go to (keepAt: its old copy was deleted from there; kept until it is done; False: given up, that number
+        is taken)."""
+        if outcome not in ('done', 'keep', 'drop'):
+            raise ValueError(f'Unknown outcome: {outcome}')
+        identity, variant = split_store_key(identity)
+        with self.lock:
+            entries = self._read(for_write=True)
+            entry = entries.get(identity)
+            if not isinstance(entry, dict):
+                return False
+            store = dict(_record_of(entry, variant) or {})
+            if outcome == 'done':
+                if state is None:
+                    store = None
+                else:
+                    store.update(state=state, idx=idx if idx is not None else store.get('idx'),
+                                 crc=crc if crc is not None else store.get('crc'))
+                    if variant != 'full' and cid is not None:
+                        store['cid'] = cid.hex() if isinstance(cid, (bytes, bytearray)) else str(cid)
+                    for key in ('queued', 'queuedAt', 'message', 'stale', 'keepAt'):
+                        store.pop(key, None)
+            else:
+                if outcome == 'drop':
+                    for key in ('queued', 'queuedAt'):
+                        store.pop(key, None)
+                store.setdefault('state', 'pending')
+                if keep_at is False:
+                    store.pop('keepAt', None)
+                elif keep_at is not None:
+                    store['keepAt'] = keep_at
+                if message:
+                    store['message'] = message
+                else:
+                    store.pop('message', None)
+                if store['state'] == 'pending' and not store.get('queued') and not message:
+                    store = None                           # a dropped send: nothing on the Floor, nothing waiting
+            _set_record(entry, variant, store)
+            self._write(entries)
+        self._changed()
+        return True
+
+    def reconcile_floor_list(self, listed, *, requeue=True):
+        """Bring the catalog in line with what the Floor's store holds ([floor_capture_store.StoreEntry]: cid, idx, crc,
+        state). A capture it holds is on-floor, needs-resend (a send is queued for it at its number, so it is re-sent by
+        itself) or damaged; one the catalog thought was there and is not loses its mark (a queued send stays pending, a
+        queued remove is done). Returns how many captures changed.
+        A list that is not whole changes nothing (returns 0): fewer entries than the Floor's total (listed.total, a
+        floor_capture_store.Listing), or an entry without a 16-byte id or a number. Taking a short list as the store's
+        whole content would clear on-floor marks and finish queued removes for captures that are still there.
+        requeue: a capture that needs re-sending is queued to be sent by itself (the start and close sessions); False
+        while HX Edit is open (floor_store_live), where nothing goes to the Floor unless it was clicked."""
+        if listed is None:
+            return 0
+        total = getattr(listed, 'total', None)
+        listed = list(listed)
+        if isinstance(total, int) and len(listed) != total:
+            return 0
+        for entry in listed:
+            cid, idx = getattr(entry, 'cid', None), getattr(entry, 'idx', None)
+            if not isinstance(cid, (bytes, bytearray)) or len(cid) != 16 or not isinstance(idx, int):
+                return 0
+        # the Full is matched by its .nam's id among the Full files only (a Full and a Lite are different files: the
+        # Floor's own rule compares the id and the kind)
+        found = {bytes(entry.cid): entry for entry in listed if getattr(entry, 'kind', 1) in (None, 1)}
+        lite_found = {bytes(entry.cid): entry for entry in listed if getattr(entry, 'kind', 1) not in (None, 1)}
+        known = self._lite_contents() if lite_found else {}         # (read before the lock: it reads the catalog)
+        changed = 0
+        with self.lock:
+            entries = self._read(for_write=True)
+            changed += self._reconcile_lite(entries, lite_found, known, requeue)
+            for identity, entry in entries.items():
+                if not isinstance(entry, dict) or not re.fullmatch('[0-9a-f]{64}', identity):
+                    continue
+                old = entry.get('floorStore') if isinstance(entry.get('floorStore'), dict) else None
+                store = dict(old) if old else None
+                on = found.get(floor_cid(identity))
+                if on is not None:
+                    state = {'ok': 'on-floor', 'needs-resend': 'needs-resend'}.get(on.state, 'damaged')
+                    arrived = (store or {}).get('state') != 'on-floor'
+                    store = dict(store or {}, state=state, idx=on.idx)
+                    if on.crc is not None:
+                        store['crc'] = on.crc
+                    if state == 'on-floor' and store.get('queued') == 'send':
+                        store.pop('queued'), store.pop('queuedAt', None)          # it is there: the send is over
+                    if state == 'on-floor' and arrived and not store.get('queued'):
+                        store.pop('message', None)                                 # (an old failure's words end here)
+                    if state == 'needs-resend' and not store.get('queued') and requeue:
+                        store['queued'], store['queuedAt'] = 'send', time.time()  # re-sent by itself (REPLACE)
+                elif store is not None and store.get('state') != 'pending':
+                    if store.get('queued') == 'send':
+                        kept = dict(state='pending', queued='send', queuedAt=store.get('queuedAt'))
+                        if store.get('message'):                                          # (why it is back in the queue)
+                            kept['message'] = store['message']
+                        store = kept
+                    else:
+                        store = None                                              # no longer on the Floor
+                if store != old:
+                    changed += 1
+                    if store is None:
+                        entry.pop('floorStore', None)
+                    else:
+                        entry['floorStore'] = store
+            if changed:
+                self._write(entries)
+        if changed:
+            self._changed()
+        return changed
+
+    def slot_contents(self, *, remembered=False):
+        """{User IR slot: payload content id} of the slots HX Edit read back on this connection (the native observer's last
+        view, set_slot_inventory); a slot shown from memory only is left out, unless remembered (the Lite migration's
+        banner, which counts it: lite_migration_ui.detect). So is a slot whose read no longer holds (the page's verified
+        list: after a full invalidate, until its refresh commits, the earlier reads are still shown but none holds)."""
+        with self.lock:
+            inventory = self._slot_inventory
+            held = inventory.get('held')
+            if remembered:
+                return {slot: content for slot, content in inventory['entries']}
+            return {slot: content for slot, content in inventory['entries']
+                    if slot not in inventory['remembered'] and (held is None or held.get(slot) == content)}
+
+    def remembered_slots(self):
+        """The User IR slots shown from this PC's memory only (the native observer's last view): not read back on this
+        connection."""
+        with self.lock:
+            return set(self._slot_inventory['remembered'])
+
+    def content_store_ids(self):
+        """{payload content id: (Lite store id (16 bytes), variant)}: what a NAM payload in a User IR slot is as a store file,
+        for the payloads whose store id is known on this PC: this library's conversions registered this launch, its kept
+        WAVs, its versions (a Light / Lighter one's storeCid, a Pedal one's file), and the rows of the migration's mapping
+        beside the library (lite-to-store.json in the Migration folder: each row's content and cid, read from the IR slot's
+        own bytes). The Workbench's Clear of an old IR-slot Lite asks the store's LIST for exactly that id and kind."""
+        found = {}
+        mapping = self.folder.parent / 'Migration' / 'lite-to-store.json'
+        try:
+            rows = json.loads(mapping.read_text(encoding='utf-8')).get('rows', [])
+        except (OSError, ValueError, AttributeError):
+            rows = []
+        for row in rows if isinstance(rows, list) else ():
+            if not isinstance(row, dict):
+                continue
+            content, cid, variant = row.get('content'), _cid_from_hex(row.get('cid')), row.get('variant')
+            if (isinstance(content, str) and re.fullmatch('[0-9a-f]{64}', content) and cid is not None
+                    and variant in LITE_VARIANTS):
+                found[content] = (cid, variant)
+        with self.lock:
+            registered, checked = dict(self._content_cids), dict(self._checked_cids)
+        found.update({content: (cid, 'original') for content, cid in registered.items()})
+        files = self._lite_files()
+        # (the Pedal versions last, as their own payloads: a kept WAV with the same payload is that Pedal)
+        for pedal in (False, True):
+            for identity, key, content, cid in files:
+                if content is not None and (key is not None and VERSIONS[key][1] == '.wav') == pedal:
+                    found[content] = (cid, key or 'original')
+        found.update(checked)                                   # (worked out from the slot's own bytes: note_checked_ids)
+        return found
+
+    def note_checked_ids(self, ids):
+        """Note {payload content id: (Lite store id (16 bytes), variant)} worked out from a User IR slot's own bytes read
+        back this launch, each checked against its content id (lite_migration_ui): content_store_ids gives them too, so the
+        Clear of an old IR-slot Lite is judged on the slot's bytes even when no file of this PC knows its store id. Memory
+        only."""
+        clean = {content: (cid, variant) for content, (cid, variant) in (ids or {}).items()
+                 if isinstance(content, str) and re.fullmatch('[0-9a-f]{64}', content)
+                 and isinstance(cid, bytes) and len(cid) == 16 and variant in LITE_VARIANTS}
+        with self.lock:
+            self._checked_cids.update(clean)
+
+    def store_owner(self, cid, kind=1):
+        """The library row (identity) whose capture the Floor's store holds with this store id and kind, or None: a Full by
+        its .nam's id, a Lite or Pedal by its store record or a payload this library knows (as the Floor view matches
+        them, workbench.store_slots_view). One this library remembers but no longer lists (deleted) is None."""
+        cid, entries = bytes(cid), self.entries()
+        if (kind or 1) == 1:
+            return next((identity for identity in entries if re.fullmatch('[0-9a-f]{64}', identity)
+                         and floor_cid(identity) == cid), None)
+        found = (self._lite_contents().get(cid) or (None,))[0]
+        if found in entries:
+            return found
+        for identity, value in entries.items():
+            for record in (value.get('floorLite') or {}).values() if isinstance(value, dict) else ():
+                if isinstance(record, dict) and record.get('cid') == cid.hex():
+                    return identity
+        return None
+
+    def _lite_contents(self):
+        """{store id (16 bytes): (identity, version key or None)} of every Lite payload this library knows: its registered
+        conversions, its kept WAVs, its Pedal versions (their files) and its Light / Lighter versions (the store id kept when
+        they were converted: register_version_payload). So a Lite the Floor holds is found although this PC did not send
+        it (the migration from the IR slots sends what it reads back)."""
+        with self.lock:
+            known = dict(self._store_cids)
+        for identity, key, _, cid in self._lite_files():
+            known[cid] = (identity, key)
+        return known
+
+    def _lite_files(self):
+        """[(identity, version key or None, payload content id or None, store id (16 bytes))] of the Lite payloads kept in
+        this library, in catalog order: each kept WAV (its identity is its content id), each Pedal version (its file; its
+        content id from version_payloads), each Light / Lighter version converted for the Floor (its storeCid and payload,
+        register_version_payload). The one walk of content_store_ids and _lite_contents; files read once per size and
+        modification time."""
+        cache = self.__dict__.setdefault('_wav_cids', {})
+
+        def cid_of(path):
+            try:
+                status = path.stat()
+            except (OSError, ValueError):
+                return None
+            stamp = (str(path), status.st_size, status.st_mtime_ns)
+            if stamp not in cache:
+                cache[stamp] = _wav_store_cid(path)
+            return cache[stamp]
+        entries = self._read()
+        pedal_contents = {(identity, key): content for content, (identity, key) in self.version_payloads(entries).items()
+                          if VERSIONS[key][1] == '.wav'}
+        files = []
+        for identity, entry in entries.items():
+            if not isinstance(entry, dict) or not re.fullmatch('[0-9a-f]{64}', identity):
+                continue
+            if entry.get('format') == '.wav':
+                cid = cid_of(self.folder / f'{identity}.wav')
+                if cid is not None:
+                    files.append((identity, None, identity, cid))
+            versions = entry.get('versions') if isinstance(entry.get('versions'), dict) else {}
+            for key, value in versions.items():
+                if key not in VERSIONS:
+                    continue
+                if VERSIONS[key][1] == '.wav':
+                    cid, content = cid_of(self.version_path(identity, key)), pedal_contents.get((identity, key))
+                else:
+                    cid = _cid_from_hex(value.get('storeCid')) if isinstance(value, dict) else None
+                    content = value.get('payload') if isinstance(value, dict) and isinstance(value.get('payload'), str) else None
+                if cid is not None:
+                    files.append((identity, key, content, cid))
+        return files
+
+    def _reconcile_lite(self, entries, found, known, requeue):
+        """reconcile_floor_list for the Lite variants: a record whose store id the Floor lists is on-floor / needs-resend
+        / damaged at its number; one the Floor no longer lists loses its mark (a queued send stays pending); a Lite file
+        the library knows by its content (known) and has no record for gets one. Returns how many records changed."""
+        import floor_lite_store
+        changed = 0
+        claimed = set()
+        for identity, entry in entries.items():
+            if not isinstance(entry, dict) or not re.fullmatch('[0-9a-f]{64}', identity):
+                continue
+            for variant in LITE_VARIANTS:
+                old = _record_of(entry, variant)
+                store = dict(old) if old else None
+                cid = _cid_from_hex((store or {}).get('cid'))
+                on = found.get(cid) if cid is not None else None
+                if on is not None:
+                    claimed.add(cid)
+                    store = self._on_floor(store, on, requeue)
+                elif store is not None and store.get('state') != 'pending':
+                    if store.get('queued') == 'send':
+                        kept = dict(state='pending', queued='send', queuedAt=store.get('queuedAt'))
+                        if store.get('message'):
+                            kept['message'] = store['message']
+                        if isinstance(store.get('keepAt'), int):     # (the number its send must go to)
+                            kept['keepAt'] = store['keepAt']
+                        store = kept
+                    elif isinstance(store.get('keepAt'), int) and store.get('queued') != 'remove':
+                        # (a send whose old copy was deleted from that number and that is no longer queued: the link
+                        # dropped after the DELETE. The next Put on Floor still goes there)
+                        store = dict(state='pending', keepAt=store['keepAt'],
+                                     **({'message': store['message']} if store.get('message') else {}))
+                    else:
+                        store = None
+                if store != old:
+                    changed += 1
+                    _set_record(entry, variant, store)
+        for cid, on in found.items():                  # Lite files on the Floor this library knows by their content
+            if cid in claimed or cid not in known:
+                continue
+            identity, key = known[cid]
+            entry = entries.get(identity)
+            variant = floor_lite_store.variant_of_entry(getattr(on, 'kind', None), getattr(on, 'layers', None))
+            if key is not None:
+                variant = key if key in LITE_VARIANTS else variant
+            if not isinstance(entry, dict) or variant not in LITE_VARIANTS:
+                continue
+            old = _record_of(entry, variant)
+            if old is not None and old.get('state') == 'on-floor':
+                continue                                # (this variant is already on the Floor under another id)
+            store = self._on_floor(dict(old or {}, cid=cid.hex()), on, requeue)
+            if store != old:
+                changed += 1
+                _set_record(entry, variant, store)
+        return changed
+
+    @staticmethod
+    def _on_floor(store, on, requeue):
+        """A record brought in line with the LIST entry that holds it (as the Full's are)."""
+        state = {'ok': 'on-floor', 'needs-resend': 'needs-resend'}.get(on.state, 'damaged')
+        arrived = (store or {}).get('state') != 'on-floor'
+        store = dict(store or {}, state=state, idx=on.idx)
+        if on.crc is not None:
+            store['crc'] = on.crc
+        stale = bool(store.get('stale'))                # (an older version's copy: its send is the new one, still to go)
+        if state == 'on-floor' and store.get('queued') == 'send' and not stale:
+            store.pop('queued'), store.pop('queuedAt', None)
+        if state == 'on-floor' and arrived and not store.get('queued'):
+            store.pop('message', None)
+        if state == 'needs-resend' and not store.get('queued') and requeue and not stale:
+            store['queued'], store['queuedAt'] = 'send', time.time()
+        return store
+
     def reset_gear(self, identity):
         with self.lock:
             entries = self._read(for_write=True)
@@ -698,6 +1441,12 @@ class Library:
                 raise KeyError(identity)
             if self.original_path(identity, entry) is None:
                 raise ValueError('Only a capture with its original .nam can be optimized')
+            try:
+                remade = target.read_bytes() != data      # (made again with other bytes: another capture on the Floor)
+            except OSError:
+                remade = True
+            if remade:
+                _mark_older(entry, key)
             self.folder.mkdir(parents=True, exist_ok=True)
             temporary = target.with_name(target.name + '.part')
             temporary.write_bytes(data)
@@ -721,6 +1470,7 @@ class Library:
             if key not in versions:
                 return False
             versions.pop(key)
+            _mark_older(entry, key)                    # (a copy in the store is no longer a version of this capture)
             if entry.get('defaultVersion') == key:     # a deleted default: back to the original
                 entry.pop('defaultVersion', None)
             if versions:
@@ -822,8 +1572,24 @@ def uploaded_data_uri(path):
         return ''
 
 
-def library_row(key, value, pictures=None):
-    """One capture of the library as its pages show it (the library window's and the Workbench's)."""
+def floor_store_row(store):
+    """The Floor store state a page may show: {state, idx, queued} (None for a capture the Floor store has not met), and
+    live: true while it is being sent or removed now (the buttons wait)."""
+    if not isinstance(store, dict) or store.get('state') not in FLOOR_STATES:
+        return None
+    row = dict(state=store['state'], idx=store.get('idx'),
+               queued=store.get('queued') if store.get('queued') in FLOOR_ACTIONS else None)
+    if store.get('stale'):                  # an older version's copy: to the pages one to send again (Put on Floor is
+        row.update(state='needs-resend', stale=True)    # offered; never a number for a block: those take on-floor only)
+    if store.get('live'):
+        row['live'] = True
+    return row
+
+
+def library_row(key, value, pictures=None, lite_store=False):
+    """One capture of the library as its pages show it (the library window's and the Workbench's). lite_store: this
+    launch's Floor keeps Lite captures in its store (floor_firmware.lite_store); floorLite: {variant: {state, idx,
+    queued, live, text}} of the variants in (or on their way to) the store."""
     icon = icon_for(value, pictures)
     return dict(id=key, name=value.get('name', ''), gear=value.get('gear', ''),
                 gearLabel=GEARS.get(value.get('gear', ''), 'Unsorted'), aliases=[value.get('irName', '')],
@@ -832,10 +1598,19 @@ def library_row(key, value, pictures=None):
                 slotState=value.get('slotState', 'unverified'),
                 rememberedSlots=value.get('rememberedSlots', []),
                 canTrain=value.get('canTrain', True), pendingSlots=value.get('pendingSlots', []),
+                fullCapable=value.get('fullCapable'),
                 icon=icon, iconChosen=icon == value.get('icon'),
                 iconAuto=pick_icon(value.get('name', ''), value.get('gear') or None),
                 instrument=instrument_of(value),
                 instrumentChosen=value.get('instrument') in INSTRUMENTS,
+                floorStore=floor_store_row(value.get('floorStore')),
+                floorStoreText=floor_store_text(value.get('floorStore')),
+                floorWhere=floor_where(value, lite_store),
+                # (on the Floor: in a User IR slot or in its capture store, as floorWhere says it)
+                floorModels=floor_models(value),
+                onFloor=bool(value.get('irSlots')) or bool(floor_models(value)),
+                floorLite={variant: dict(floor_store_row(record) or {}, text=floor_store_text(record))
+                           for variant in LITE_VARIANTS if (record := _record_of(value, variant)) is not None},
                 versions=[dict(key=k, label=VERSIONS[k][0], block=VERSIONS[k][2],
                                quality=v.get('quality', 'unknown'), error=v.get('error'))
                           for k, v in sorted((value.get('versions') or {}).items()) if k in VERSIONS],
@@ -843,10 +1618,11 @@ def library_row(key, value, pictures=None):
                 (value.get('versions') or {}) else 'original')
 
 
-def render_library(entries, view_state=None, pictures=None):
-    """The library page. pictures: the library's folder of uploaded pictures, if any."""
+def render_library(entries, view_state=None, pictures=None, lite_store=False):
+    """The library page. pictures: the library's folder of uploaded pictures, if any. lite_store: this launch's Floor
+    keeps its Lite captures in its store (library_row: the where-line marks a Lite still in an IR slot as old)."""
     uploaded = uploaded_pictures(pictures) if pictures else []
-    rows = [library_row(key, value, pictures) for key, value in entries.items()]
+    rows = [library_row(key, value, pictures, lite_store=lite_store) for key, value in entries.items()]
     # Every gear picture once, as a small data: URI (the picker shows them all); rows refer to them by id.
     icons = {ident: small_data_uri(ident) for ident in known_icons()}
     icons.update({ident: uploaded_data_uri(Path(pictures) / f'{ident}.png') for ident in uploaded})
@@ -859,5 +1635,8 @@ def render_library(entries, view_state=None, pictures=None):
     groups = json.dumps(groups)   # fixed labels and [a-z0-9_] ids: nothing to escape
     # (the Floor look's "On your Floor" strip: the same script as the Workbench's and Focus Mode's, inline here)
     packs = FLOOR_PACKS.read_text(encoding='utf-8').replace('</', r'<\/')
+    badges = ENGINE_BADGE.read_text(encoding='utf-8').replace('</', r'<\/')   # (the store's block badges, inline too)
+    generic = GENERIC_PICTURES.read_text(encoding='utf-8').replace('</', r'<\/')   # (the drawing of a capture with no picture, inline too)
     return Template(PAGE.read_text(encoding='utf-8')).substitute(rows=data, gears=options, view=view, icons=pictures,
-                                                                 iconGroups=groups, floorPacks=packs)
+                                                                 iconGroups=groups, floorPacks=packs, engineBadge=badges,
+                                                                 genericPictures=generic)

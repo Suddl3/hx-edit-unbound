@@ -1258,7 +1258,7 @@ class WiringTests(unittest.TestCase):
 
     def test_a_waiting_look_goes_on_when_the_editor_closes_unless_the_send_window_has_the_link(self):
         launcher = (ROOT / 'start-hx-edit-nam.pyw').read_text(encoding='utf-8')
-        self.assertIn('    if args.floor_reference:\n        apply_floor_look(closing=True)\n', launcher.replace('\r\n', '\n'))
+        self.assertIn('    if args.floor_reference:\n        close_floor_jobs()\n', launcher.replace('\r\n', '\n'))
         actions = floor_send.FloorActions(FakeLibrary('.'), memory_of=FakeMemory, relaunch=[], settings={}, close_after=None)
         with mock.patch.object(floor_send, 'start_window'), mock.patch.object(floor_send, 'HANDED_OVER', False):
             actions.hand_over('apply')

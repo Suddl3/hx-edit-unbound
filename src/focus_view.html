@@ -11,6 +11,8 @@
     {type: "state", state}      whenever something changes: the preset's blocks, the selected one and its values,
                                 the preset's number and name, its snapshots and the one that is on
     {type: "dsp", dsp}          each DSP's load as the Floor reports it ({used, budget, level}), for the bar's meters
+    {type: "store", store}      whether the Floor's capture store holds its NAM captures, and what it holds as the NAM
+                                library sees it ({lite, storeSlots, rows, variants}: focus_view.show_store)
   It asks for things with {name, value} messages: "exit" (back to the normal editor), "select" (a block of the
   chain strip), "set" (a value of the selected block: {dsp, id, key, value, phase}; a drag is "begin",
   "move"..., "end", so that HX Edit keeps it as one step of its undo; anything else is "single"), "model"
@@ -502,6 +504,8 @@
 </div>
 
 <script src="pane_controls.js"></script>
+<script src="workbench_layout.js"></script>
+<script src="generic_pictures.js"></script>
 <script src="floor_packs.js"></script>
 <script>
 'use strict';
@@ -552,6 +556,55 @@ function paint(target, source) {
   if (source) target.getContext('2d').drawImage(source.canvas, 0, 0);
 }
 
+// ---- the capture store: a Floor whose store holds its NAM captures ({type: "store"}: focus_view.show_store) ----
+// There a NAM block's Model is a store number, never a User IR slot: a capture of the Floor's IR slots (state.captures)
+// sent by its slot would put the store's capture at that number on the block, so none is offered. The store's own are
+// named, pictured and offered as the Workbench does, with its helpers (workbench_layout.js) and the NAM library's view.
+let store = null;                                            // {lite, pedal, storeSlots, rows, variants}
+// lite: the store holds the Lite captures (and the Full's); pedal: it holds only the Pedal's (floor_firmware.pedal_store),
+// a NAM Pedal block's Model is a store number there, its Lite blocks still play User IR slots (fillPicker).
+const liteStore = () => !!(store && store.lite === true);
+const storeBuild = () => liteStore() || !!(store && store.pedal === true);
+// The store message: the controls are drawn again only when what they show changes (the Full's Model knob and the
+// engine's, liteStore), never for a library change alone: a knob held in a drag would be taken away under the pointer,
+// its 'end' never sent (HX Edit's undo step left open).
+function takeStore(next) {
+  const was = liteStore();
+  store = next && typeof next === 'object' ? next : null;
+  if (liteStore() !== was) shownKey = '';
+}
+const STORE_PICK_WORDS = 'Pick captures in the Workbench\u2019s Captures panel.';
+// The store's LIST with each number's capture (workbenchStoreCaptures); null on an IR-slot build. Before the library has
+// said what the store holds: as not read yet (no capture is claimed).
+const storeCaptures = () => liteStore() ? workbenchStoreCaptures({...(store.storeSlots || {}), lite: true}, store.rows) : null;
+// The NAM A2 Full block on a store build: its Model is a store number, shown as its capture (no Model knob)
+const storeFull = block => liteStore() && block.model === WORKBENCH_FULL;
+// The Full's engine on path 2 on a store build (the Floor puts it there with the Full): read-only, as in the Workbench:
+// no controls, no bypass, no picker
+const isFullEngine = block => liteStore() && !!block && block.model === WORKBENCH_FULL_ENGINE;
+// The picker's captures on a store build (workbenchPickerCaptures, {items, read, empty}): a NAM A2 Full block's are the
+// store's Full captures (workbenchFullCaptures), any other block's those a Lite-family block plays (a Full has its own).
+function storePickerCaptures(block) {
+  if (!liteStore() || !store.storeSlots) return {items: [], read: false, empty: STORE_PICK_WORDS};   // (a Pedal-only store: none here)
+  const found = workbenchPickerCaptures({...store.storeSlots, lite: true}, store.rows, []);
+  return block.model === WORKBENCH_FULL ? workbenchFullCaptures(found) : {...found, items: found.items.filter(c => c.variant !== 'full')};
+}
+// A store capture clicked for a block (workbench.html storeCaptureVersion and putFull): an entry no block plays says why;
+// a Full becomes the Full block's Model (workbenchFullDrop); another goes on the block that plays it, the block's own
+// model when it does (workbenchStoreEngine), always with that engine.
+function pickStoreCapture(block, c) {
+  const refused = workbenchStoreRowRefusal(c);
+  if (refused) { toast(refused); return; }
+  if (c.variant === 'full') {
+    const drop = workbenchFullDrop(c, block, state.blocks, catalog.models);
+    if (drop && drop.action === 'set') ask('set', drop.value); else toast(workbenchFullCaptureWords(c));
+    return;
+  }
+  const engine = workbenchStoreEngine(store.variants, c.variant, block.model);
+  if (!engine) { toast('This Floor offers no block for ' + (c.kindName || workbenchStoreEngineName(c.variant) || c.variant) + ' captures.'); return; }
+  ask('capture', {dsp: block.dsp, id: block.id, slot: c.slot, engine});
+}
+
 // ---- which block, and what it is ----------------------------------------------------------------
 const model = block => (catalog.models[block.model]) || {name: block.model, category: '', key: '', tint: [152, 152, 152], pictures: [], scene: null, params: []};
 const isNam = block => catalog.nam.includes(block.model);
@@ -562,12 +615,18 @@ function namKind(taken) {                                    // 'NAM Amp + cab',
 }
 const kindOf = block => { const taken = capture(block); return taken && taken.name && 'gear' in taken ? namKind(taken) : model(block).category; };
 function capture(block) {
+  const listed = storeCaptures();                            // (a store build: by store number, as the Workbench names it)
+  if (listed) return workbenchStoreBlockCapture(block, listed, store.rows, catalog.nam);
+  // (a Pedal-only store: a NAM Pedal block's Model is a store number, named by it alone)
+  if (storeBuild() && block.model === WORKBENCH_VERSION_ENGINES.pedal && Number.isInteger(block.slot)) return {slot: block.slot, name: 'Model ' + block.slot, icon: ''};
   if (!isNam(block) || !Number.isInteger(block.slot)) return null;
   return (state.captures || []).find(c => c.slot === block.slot) || {slot: block.slot, name: 'IR slot ' + block.slot, icon: ''};
 }
+// A capture's pictures: its own (the art pack's, by its icon) and, last, the generic drawing of its kind (generic_pictures.js)
+const captureUrls = c => genericCapturePictures(!!c, c && c.icon ? catalog.captures.pictures.map(url => url.replace('{icon}', encodeURIComponent(c.icon))) : [], namKind(c));
 function ownPictures(block) {
   const taken = capture(block);
-  if (taken && taken.icon) return catalog.captures.pictures.map(url => url.replace('{icon}', encodeURIComponent(taken.icon))).concat(model(block).pictures);
+  if (taken) return genericPicturesLast(captureUrls(taken).concat(taken.icon ? model(block).pictures : []));
   return model(block).pictures;
 }
 
@@ -646,7 +705,7 @@ function drawChain() {
       item.style.setProperty('--c', m.tint.join(' '));
       item.title = m.name + (taken ? ', ' + taken.name : '') + (b.enabled ? '' : ' (bypassed)');
       item.innerHTML = '<span class="pic"><img alt=""></span><span class="nm"></span>';
-      const img = item.querySelector('img'), urls = pictures(b).slice().reverse();   // the small picture is plenty here
+      const img = item.querySelector('img'), urls = genericPicturesLast(pictures(b).slice().reverse());   // the small picture is plenty here
       img.onerror = () => { if (urls.length) img.src = urls.shift(); else img.style.visibility = 'hidden'; };
       if (urls.length) img.src = urls.shift(); else img.style.visibility = 'hidden';
       item.querySelector('.nm').textContent = taken ? taken.name : m.name;
@@ -716,8 +775,10 @@ async function showGear(block) {
 // ---- the deck -----------------------------------------------------------------------------------
 const ARC = 'M18.2 81.8 A45 45 0 1 1 81.8 81.8';
 function controlsOf(block) {
-  // On a NAM block the capture is the line under the title, not a control.
-  return model(block).params.filter(p => !(isNam(block) && p.id === 'Index'));
+  // On a NAM block the capture is the line under the title, not a control (the NAM A2 Full's too, on a store build);
+  // the Full's engine has none (read-only, as in the Workbench).
+  if (isFullEngine(block)) return [];
+  return model(block).params.filter(p => !((isNam(block) || storeFull(block)) && p.id === 'Index'));
 }
 function wire(el, p, block) {
   // The page's own controls change the block as HX Edit's sliders do (pane_controls.js).
@@ -767,7 +828,7 @@ function drawDeck(block) {
   }
   list.forEach((p, i) => fill(box.children[i], p));
   // Bypass: only what HX Edit can bypass (not an input or an output).
-  $('bypass').hidden = model(block).bypass !== true;
+  $('bypass').hidden = model(block).bypass !== true || isFullEngine(block);      // (the Full's engine: read-only)
   $('stomp').setAttribute('aria-pressed', block.enabled);
   $('stomp').onclick = () => ask('set', {dsp: block.dsp, id: block.id, key: '@enabled', value: !block.enabled, phase: 'single'});
   $('stompText').textContent = block.enabled ? 'On' : 'Bypassed';
@@ -779,7 +840,7 @@ function drawFloor(block) {
   const small = sc ? (sc.small ? sc.small.picture : sc.pictures[sc.pictures.length - 1]) : '';
   if ($('lcdBg').getAttribute('src') !== small) { if (small) $('lcdBg').src = small; else $('lcdBg').removeAttribute('src'); }
   $('lcdCat').textContent = m.category; $('lcdModel').textContent = m.name;
-  const page = m.params.map(p => ({name: p.name, text: isNam(block) && p.id === 'Index' ? (capture(block) || {}).name || '' : text(p)}));
+  const page = m.params.map(p => ({name: p.name, text: (isNam(block) || storeFull(block)) && p.id === 'Index' ? (capture(block) || {}).name || '' : text(p)}));
   const cols = $('lcdCols');
   while (cols.children.length < Math.min(6, page.length)) cols.insertAdjacentHTML('beforeend', '<div><u></u><s></s></div>');
   while (cols.children.length > Math.min(6, page.length)) cols.lastChild.remove();
@@ -790,7 +851,7 @@ function drawFloor(block) {
 // ---- the list you open on purpose: another model, or another capture ------------------------------------
 let picking = null, pickedKind = '';                         // 'model' | 'capture'; the category shown
 function openPicker(kind) {
-  const block = current(); if (!block) return;
+  const block = current(); if (!block || isFullEngine(block)) return;
   picking = kind;
   const ampCab = block.cab ? (catalog.lists || []).find(group => group.cab) : null;   // (an amp with its cab: Amp+Cab)
   pickedKind = kind === 'capture' || isNam(block) ? 'NAM' : ampCab ? ampCab.name : model(block).category;
@@ -820,7 +881,16 @@ function row(name, urls, note, isCurrent, choose) {
 function fillPicker() {
   const block = current(), rows = $('pickerRows'), kinds = $('pickerKinds');
   if (!block || !picking) return;
-  const lists = catalog.lists || [], captures = state.captures || [];
+  if (isFullEngine(block)) { closePicker(); return; }        // (a picker left open when the Full's engine is picked)
+  // (a Lite store: the store's, never an IR slot's; a Pedal-only store: none for a NAM Pedal block, whose Model is a store
+  // number there, and the IR slots for any other block, its Lite blocks still play them)
+  const found = liteStore() ? storePickerCaptures(block)
+    : storeBuild() && block.model === WORKBENCH_VERSION_ENGINES.pedal ? {items: [], read: false, empty: STORE_PICK_WORDS} : null;
+  // (a store build: no bare NAM A2 Full in the model lists, its Model would be HX Edit's default number: a Full comes
+  // from a Full capture, the Workbench's Captures panel)
+  const offered = symbol => !(storeBuild() && symbol === WORKBENCH_FULL);
+  const lists = (catalog.lists || []).map(g => storeBuild() ? {...g, folders: g.folders.map(f => ({...f, models: f.models.filter(offered)}))} : g)
+    .filter(g => g.folders.some(f => f.models.length)), captures = found ? found.items : state.captures || [];
   const query = picking === 'capture' ? '' : $('pickerSearch').value.trim().toLowerCase();
   $('pickerTitle').textContent = picking === 'capture' ? 'Captures on the Floor' : 'Change the model';
   kinds.textContent = '';
@@ -835,7 +905,11 @@ function fillPicker() {
   }
   rows.textContent = '';
   const taken = capture(block);
-  const captureRow = c => row(c.name, catalog.captures.pictures.map(url => url.replace('{icon}', encodeURIComponent(c.icon || ''))), query ? namKind(c) : 'slot ' + c.slot,
+  const urls = captureUrls;
+  // (a store's: its Model number and the block that plays it, "Model 7 \u00b7 Lite 16")
+  const captureRow = found ? c => row(c.name || 'Model ' + c.slot, urls(c), (query ? namKind(c) + ' \u00b7 ' : '') + 'Model ' + c.slot + ' \u00b7 ' + workbenchStoreEngineName(c.variant),
+        !!taken && taken.slot === c.slot, () => { pickStoreCapture(block, c); closePicker(); })
+    : c => row(c.name, urls(c), query ? namKind(c) : 'slot ' + c.slot,
         !!taken && taken.slot === c.slot, () => { ask('capture', {dsp: block.dsp, id: block.id, slot: c.slot}); closePicker(); });
   const captureRows = () => captures.filter(c => !query || c.name.toLowerCase().includes(query)).map(captureRow);
   // The captures on the Floor under their kinds, as the block picker's NAM categories have them (a kind with none is left out).
@@ -860,7 +934,7 @@ function fillPicker() {
   } else if (picking === 'capture' || pickedKind === 'NAM') {
     const list = capturesByKind();
     rows.append(...list);
-    if (!list.length) rows.innerHTML = '<p>No capture on the Floor yet. Put one there from the NAM tab.</p>';
+    if (!list.length) rows.innerHTML = '<p>' + (found ? found.empty : 'No capture on the Floor yet. Put one there from the NAM tab.') + '</p>';
   } else {
     const group = lists.find(g => g.name === pickedKind) || lists[0];
     for (const folder of group ? group.folders : []) {
@@ -878,7 +952,7 @@ const sceneThumb = name => { const sc = catalog.scenes[name]; return sc ? (sc.sm
 const presetRef = () => ({setlist: state.preset.setlist, number: state.preset.number});
 const presetTitle = () => String(state.preset.number).padStart(3, '0') + ' ' + (state.preset.name || '');
 function thumb(urls, cls) {                                  // the smallest picture that loads
-  const img = el('img', cls), list = (urls || []).slice().reverse();
+  const img = el('img', cls), list = genericPicturesLast((urls || []).slice().reverse());
   img.alt = ''; img.loading = 'lazy';
   img.onerror = () => { if (list.length) img.src = list.shift(); else img.style.visibility = 'hidden'; };
   if (list.length) img.src = list.shift(); else img.style.visibility = 'hidden';
@@ -1161,11 +1235,12 @@ function render() {
   app.classList.toggle('off', !block.enabled);
   $('cat').textContent = kindOf(block) || 'Block';              // a NAM block says which kind of capture it plays
   $('modelName').textContent = m.name;
-  $('captureButton').hidden = !taken; $('captureName').textContent = taken ? taken.name : '';
+  // (the NAM A2 Full on a store build: its button also while its Model is not read, to pick one)
+  $('captureButton').hidden = !taken && !storeFull(block); $('captureName').textContent = taken ? taken.name : storeFull(block) ? 'Model not read yet' : '';
   const title = $('cat').parentElement;                       // a NAM block: its capture's name is the big line
   title.classList.toggle('named', !!taken);
   title.style.setProperty('--fit', taken ? Math.max(.52, Math.min(1, 20 / taken.name.length)).toFixed(3) : 1);
-  $('modelButton').disabled = !/^block/.test(block.id);          // an input or an output is not a model to change
+  $('modelButton').disabled = !/^block/.test(block.id) || isFullEngine(block);   // an input or an output is not a model to change (nor the Full's engine)
   if (picking) fillPicker();
   showScene(sceneOf(block).name); showGear(block); drawDeck(block); drawFloor(block);
   drawLook();
@@ -1175,6 +1250,7 @@ function receive(message) {
   if (message.type === 'catalog') { catalog = message.catalog; shownKey = ''; shownPicture = ''; shownChain = ''; }
   else if (message.type === 'state') state = message.state;
   else if (message.type === 'dsp') { dsp = message.dsp; drawDsp(); return; }
+  else if (message.type === 'store') takeStore(message.store);
   else if (message.type === 'floor') { floorState(message.floor); return; }
   else if (message.type === 'look') look = message.look;      // (the scene, the gear and the strip each know when they differ)
   else if (message.type === 'notice') { toast(message.text); return; }

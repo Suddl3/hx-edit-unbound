@@ -30,6 +30,7 @@
   .tile[aria-selected="true"] { background: #4a2425; border-color: #b54545; }
   .tile img { width: 72px; height: 72px; object-fit: contain; }
   .tile .label { width: 100%; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tile .engs { display: flex; justify-content: center; flex-wrap: wrap; max-width: 100%; } .tile .engs .eng:last-child { margin-right: 0; }
   .tile .meta { color: #9a9a9a; font-size: 11px; }
   .tile .meta .slot { color: #9edb9c; }
   td { padding: 3px 8px; border-bottom: 1px solid #262626; white-space: nowrap; }
@@ -161,6 +162,7 @@
   body.levelMode > header, body.levelMode .rows, body.levelMode #optimizePanel, body.levelMode #light,
   body.levelMode footer > :not(#status):not(#finish) { display: none !important; }
   body.levelMode #levelPanel { flex: 1 1 auto; overflow: auto; border-top: 0; }
+  body.levelMode #floorWhere, body.lookMode #floorWhere { display: none !important; }   /* (the capture's Floor line: the library page's only) */
   .levelHead { align-items: end; }
   .levelHead small { display: block; text-transform: none; letter-spacing: 0; font-size: 10.5px; color: #747474; }
   .levelHead { color: #8a8a8a; font-size: 11px; text-transform: uppercase; letter-spacing: .5px; }
@@ -232,9 +234,10 @@
   .vrow[data-on="true"] { background: #241f2b; box-shadow: inset 3px 0 0 #9a6bd0; }
   /* Where the version lives, under its row: "On the Floor: slot 11 · 3 presets" or "Only on this PC", and Remove from Floor. */
   .vrow { grid-template-areas: "def name meta verdict hear use del" ". place place place place floor floor"; }
-  .vplace { grid-area: place; color: #8f8f8f; font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .vplace { grid-area: place; color: #8f8f8f; font-size: 11.5px; }
   .vplace[data-floor="true"] { color: #c9b3e6; }
   .vfloorcell { grid-area: floor; text-align: right; }
+  .vfloorcell .vstore { margin-left: 6px; } .vfloorcell .vwhy { display: block; color: #8f8f8f; font-size: 11px; }
   .vhead { min-height: 0; padding: 0 6px 0 9px; color: #7d7d7d; font-size: 10.5px; text-transform: uppercase; letter-spacing: .4px; }
   .vhead .vdefhead { grid-column: 1 / span 2; }
   .vdef { grid-area: def; display: flex; align-items: center; }
@@ -407,6 +410,9 @@
   <button role="menuitem" data-for="optimize"><svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M2 11h10M4 8.5h6M6 6h2"/></svg><span>Make a lighter version…</span></button>
   <button role="menuitem" data-for="changeIcon"><svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect x="1.5" y="2.5" width="11" height="9" rx="1.5"/><path d="M3 10l3-3 2 2 1.5-1.5L11 10"/></svg><span>Change icon…</span></button>
   <hr>
+  <button role="menuitem" data-for="storeSend"><svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 11V3M4 6l3-3 3 3M2.5 12h9"/></svg><span>Put on Floor as Full (store slot)</span></button>
+  <button role="menuitem" data-for="storeRemove"><svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3v8M4 8l3 3 3-3M2.5 2h9"/></svg><span>Remove Full from Floor</span></button>
+  <hr>
   <button role="menuitem" data-for="remove" class="danger"><svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" aria-hidden="true"><path d="M2.5 4h9M5.5 4V2.5h3V4M3.8 4l.6 8h5.2l.6-8"/></svg><span>Remove from library…</span></button>
 </div>
 <section id="levelPanel" hidden aria-label="Level presets">
@@ -481,8 +487,8 @@
   <label>Layers <select id="layers">
     <option value="23">23 · ~48% DSP · refine</option>
     <option value="20">20 · ~44% DSP</option>
-    <option value="16" selected>16 · ~39% DSP</option>
-    <option value="14">14 · ~37% DSP</option>
+    <option value="16" selected>16 · ~37% DSP</option>
+    <option value="14">14 · ~34% DSP</option>
   </select></label>
   <label>Training <select id="quality">
     <option value="quick">Quick · ~1.5 min</option>
@@ -497,6 +503,8 @@
   <p id="lightInfo" role="status"></p>
   <p class="note">Trains a copy that uses only the first layers of the capture's A2 Lite, against the capture's own bigger model, so the file must hold one (a TONE3000 A2 or a standard capture). DSP shares are measured for one NAM block on a Helix LT, and the saving needs firmware that skips the unused layers (NAM4_LAYERS: pick the NAM Lite block of the same size). Error is ESR against that model on held-out audio.</p>
 </section>
+<p id="floorWhere" class="note" role="status" hidden></p>   <!-- where the selected capture is on the Floor: Lite (IR slot) and Full (store) -->
+<p id="storeNote" class="note" role="status" hidden></p>   <!-- the Floor's capture store needs an update (floor_firmware.store_status) -->
 <footer>
   <span id="target" title="The NAM block this pane loads into and how the capture is converted" hidden></span>
   <p id="status" role="status"></p>
@@ -504,18 +512,23 @@
     <button id="lighter" disabled>Lighter…</button>
     <button id="optimize" hidden disabled>Make lighter…</button>
     <button id="changeIcon" disabled title="Choose the icon shown for the selected capture">Change icon…</button>
+    <button id="storeRemove" disabled>Remove Full from Floor</button>
     <button id="remove" disabled>Remove</button>
   </div>
   <button id="more" aria-haspopup="menu" aria-expanded="false" title="More for this capture" aria-label="More for this capture">⋯</button>
   <button id="audition" disabled>Preview</button>
-  <button id="install" disabled>Load on Floor</button>
+  <button id="install" disabled>Put on Floor as Lite (IR slot)</button>
+  <button id="storeSend" disabled>Put on Floor as Full (store slot)</button>
+  <!-- (a Floor whose store holds its NAM Lite captures, floorStore.lite: one Put on Floor, the version chosen beside it) -->
+  <select id="storeVariant" hidden aria-label="Which version goes to the Floor's capture store"></select>
+  <button id="storePut" hidden disabled>Put on Floor</button>
   <div class="destination" hidden>
     <select id="replace" aria-label="User IR slot to replace"></select>
     <button id="replaceGo" title="Deletes the profile in that slot and auditions this capture there">Replace</button>
   </div>
   <div class="destination" hidden>
     <select id="destination" aria-label="Free User IR slot"></select>
-    <button id="save">Load on Floor</button>
+    <button id="save">Put on Floor as Lite (IR slot)</button>
   </div>
   <button id="lookSave" title="Write the pictures and backgrounds to the file the Floor's picture tool reads. Nothing changes on the Floor now.">Save for the Floor</button>
   <button id="finish">Close</button>
@@ -524,9 +537,15 @@
 <script>
 // (floor_packs.js, inline: nam_library.render_library)
 $floorPacks
+// (engine_badge.js, inline: the badges of the blocks a stored copy plays in, as the Workbench shows them)
+$engineBadge
+// (generic_pictures.js, inline: the drawing of a capture that has no picture of its own)
+$genericPictures
 
   const rows = $rows;
   const icons = $icons;   // gear picture id -> data: URI (capture_icons.py)
+  // a capture's picture: its own, else the generic drawing of its gear (a picture id with no file never leaves a blank tile)
+  const rowPicture = row => icons[row && row.icon] || genericPictureUrl(row && row.gear);
   const iconGroups = $iconGroups;   // [{label, ids}] for the picture picker
   const initialView = $view;
   const host = window.chrome?.webview;
@@ -539,6 +558,143 @@ $floorPacks
   let selected = null, trial = null, busy = false, light = null, lightShown = false, canInstall = false, canTrain = true;
   let optimizing = null, canOptimize = false, pedalBlock = false;   // pedalBlock: the Floor's firmware has NAM Pedal
   let lite16Block = false;      // the Floor's firmware has NAM Lite 16 (it skips layers): a Light version plays there
+  // The Floor's own capture store (floor_firmware.store_status): 'ready' lets a capture be sent to it or taken off it
+  let floorStore = { state: 'unknown', words: '' };
+  function renderStoreActions(capture) {
+    const send = q('#storeSend'), remove = q('#storeRemove'), held = capture?.floorStore || null;
+    const ready = floorStore.state === 'ready', stored = !!held && ['on-floor', 'needs-resend', 'damaged'].includes(held.state);
+    const waiting = held?.queued || '', now = !!held?.live, live = floorStore.live === true;
+    const where = capture?.floorWhere || '';
+    q('#floorWhere').textContent = !capture ? '' : where && where !== 'Not on the Floor' ? 'On the Floor: ' + where : 'Not on the Floor';
+    q('#floorWhere').hidden = !capture;
+    q('#storeNote').textContent = floorStore.state.startsWith('update') ? floorStore.words : '';
+    q('#storeNote').hidden = !q('#storeNote').textContent;
+    const cancels = waiting === 'send' && !stored;      // taking a waiting send back touches nothing: always allowed
+    // (a copy to re-send that is not queued: a send through HX Edit that did not go, clicked again to retry)
+    const resend = !!held && ['needs-resend', 'damaged'].includes(held.state) && !waiting;
+    send.disabled = !capture || now || !ready || (stored && !resend) || waiting === 'send';
+    remove.disabled = !capture || now || !(ready || cancels) || !(stored || waiting === 'send') || waiting === 'remove';
+    send.title = now ? 'Going to the Floor now.' : !ready ? floorStore.words : resend ? 'Send it again: the Floor holds an older or damaged copy of it' + (held.idx ? ' (Model ' + held.idx + ')' : '') + '.' : stored ? 'It is already on the Floor.' : waiting === 'send' ? 'It is waiting to go.' :
+      live ? 'Put this capture in the Floor’s capture store now, for the NAM Full block’s Model knob (an A2 Full capture).' :
+      'Put this capture in the Floor’s capture store, for the NAM Full block’s Model knob (an A2 Full capture). It goes when HX Edit Unbound closes, or at its next start.';
+    remove.title = now ? 'Wait for it to finish.' : !(ready || cancels) ? floorStore.words : waiting === 'remove' ? 'It is waiting to come off.' : stored ?
+      'Take this capture out of the Floor’s capture store. It stays on this PC.' : waiting === 'send' ? 'Cancel the send.' : 'It is not on the Floor.';
+  }
+  q('#storeSend').onclick = () => { if (selected) host?.postMessage('storeSend:' + selected); };
+  q('#storeRemove').onclick = () => {
+    if (!selected) return;
+    const variant = floorStore.lite ? q('#storeVariant').value : '';   // (a Lite-store Floor: the chosen version)
+    if (variant && variant !== 'full') host?.postMessage('storeRemove:' + selected + ':' + variant);
+    else host?.postMessage('storeRemove:' + selected);
+  };
+  // A Floor whose capture store holds its NAM Lite captures too (floorStore.lite: the Floor's own 0x4f kinds marker):
+  // one "Put on Floor" per capture, the version it goes as chosen beside it (A2 Lite, Lite 16, Lite 14, Pedal, Full),
+  // each with the store number it lands on (floorStore.nextFree: the lowest free one) or the one it has, as the
+  // Workbench library has it. What this Floor or this capture cannot do is greyed out with why (floorStore.variants:
+  // floor_firmware.lite_store_status per version). With a NAM block selected in HX Edit a Lite version also goes on it
+  // (its Model to the store number: "load:<id>:<variant>", TonePreview install_store); else, and for the Full, it goes
+  // to the store only ("storeSend:<id>[:<variant>]"). Every other Floor: #install and #storeSend as before.
+  const PREVIEW_NOT_ON_STORE = 'This Floor’s NAM Lite blocks play from its capture store, not from User IR slots, so a preview through User IR 128 would be silent. Put it on the Floor to hear it.';
+  const STORE_VARIANTS = [['original', 'A2 Lite'], ['light16', 'Lite 16'], ['light14', 'Lite 14'], ['pedal', 'Pedal'], ['full', 'Full']];   // (named by their block: ENGINE_STORE_NAMES)
+  const STORE_BLOCKS = {original: 'NAM A2 Lite', light16: 'NAM Lite 16', light14: 'NAM Lite 14', pedal: 'NAM Pedal', full: 'NAM Full'};
+  const BLOCK_NAMES = {HD2_AmpNAMLite: 'NAM A2 Lite', HD2_AmpNAMLite16: 'NAM Lite 16', HD2_AmpNAMLite14: 'NAM Lite 14', HD2_AmpNAMPedal: 'NAM Pedal'};
+  // The blocks of this Floor that play a version from the store (floorStore.variants[key].blocks, smallest first:
+  // floor_firmware.store_blocks), as words. onBlock: the one Put on block sets, the selected block when it plays the
+  // version (blockModel), else the first. A version with none listed: its own block.
+  // Whether Put on block keeps the selected block's model (blockModel plays the version), so words name it as it is,
+  // rather than as the block it becomes.
+  function storeBlockKept(key) {
+    const listed = ((floorStore.variants || {})[key] || {}).blocks;
+    return Array.isArray(listed) && listed.includes(blockModel);
+  }
+  function storeBlockWords(key, onBlock) {
+    const listed = ((floorStore.variants || {})[key] || {}).blocks;
+    const names = (Array.isArray(listed) ? listed : []).filter(b => Object.hasOwn(BLOCK_NAMES, b));
+    if (!names.length) return STORE_BLOCKS[key];
+    if (onBlock) return BLOCK_NAMES[names.includes(blockModel) ? blockModel : names[0]];
+    const words = names.map(b => BLOCK_NAMES[b]);
+    return words.length === 1 ? words[0] : words.slice(0, -1).join(', ') + ' or ' + words[words.length - 1];
+  }
+  const storeChosen = {};
+  function storeHeld(capture, key) { return key === 'full' ? capture.floorStore || null : (capture.floorLite || {})[key] || null; }
+  function storeVariantFacts(capture) {
+    const variants = floorStore.variants || {}, versions = (capture.versions || []).map(v => v.key);
+    // (the numbers this capture's versions hold: a LIST read before one of them was sent still names one of those as
+    // the next free one, and "-> Model 8" beside "Model 8" read as both versions being there)
+    const mine = new Set(STORE_VARIANTS.map(([key]) => storeHeld(capture, key)).filter(h => h && Number.isInteger(h.idx) && ['on-floor', 'needs-resend', 'damaged'].includes(h.state)).map(h => h.idx));
+    const next = n => !mine.has(n) ? '\u2192 Model ' + n : '\u2192 next free Model';
+    return STORE_VARIANTS.map(([key, name]) => {
+      const held = storeHeld(capture, key), stored = !!held && ['on-floor', 'needs-resend', 'damaged'].includes(held.state);
+      const has = key === 'original' || key === 'full' || versions.includes(key);
+      const ready = key === 'full' ? floorStore.state === 'ready' : (variants[key] || {}).state === 'ready';
+      // (a stored copy of a version this Floor does not offer can still come off: it takes a number)
+      const removable = ready || (key !== 'full' && stored && (variants[key] || {}).state === 'no-block');
+      const why = !has ? 'This capture has no ' + name + ' version yet (Versions: make one).' : !ready ? (key === 'full' ? floorStore.words : (variants[key] || {}).words) || 'Not on this Floor' : '';
+      const lands = stored && Number.isInteger(held.idx) ? 'Model ' + held.idx : held && held.queued === 'send' ? 'waiting'
+        : Number.isInteger((floorStore.ownFree || {})[capture.id + ':' + key]) ? next(floorStore.ownFree[capture.id + ':' + key])
+        : Number.isInteger(floorStore.nextFree) ? next(floorStore.nextFree) : floorStore.listRead ? (floorStore.keptFree ? 'free numbers kept for the migration' : 'store full') : '\u2192 first free Model';
+      return {key, name, held, stored, has, ready, removable, why, lands};
+    });
+  }
+  // A store Floor's words for the ⋯ menu's version tools: "Make another version…" (Pedal, Lite 16, Lite 14) and
+  // "Fewer layers…" (the layer trainer); elsewhere their words as before
+  function storeBuildWords() {
+    const lite = !!floorStore.lite, words = {optimize: 'Make another version…', lighter: 'Fewer layers…'};
+    for (const [id, text] of Object.entries(words)) {
+      for (const node of [q('#' + id), q('#moreMenu [data-for="' + id + '"] span')].filter(Boolean)) {
+        node.dataset.words ??= node.textContent;          // (its own words, for every other Floor)
+        node.textContent = lite ? text : node.dataset.words;
+      }
+    }
+    q('#light').setAttribute('aria-label', lite ? 'Fewer layers' : 'Lighter version');
+  }
+  function renderLiteStore(capture) {
+    const lite = !!floorStore.lite, pick = q('#storeVariant'), put = q('#storePut'), remove = q('#storeRemove');
+    // (a store Floor: no picker in the footer; each version row has its own Put on Floor / Remove from Floor, storeRowCell)
+    pick.hidden = put.hidden = true;
+    q('#install').hidden = q('#storeSend').hidden = lite;
+    remove.textContent = 'Remove Full from Floor';
+    const item = q('#moreMenu [data-for="storeRemove"]');
+    if (item) item.hidden = lite;
+    if (!lite) return;
+    remove.disabled = true; remove.title = 'Each version has its own Remove from Floor (Versions).';
+    return;
+    if (!capture) { pick.replaceChildren(); put.disabled = remove.disabled = true; put.title = remove.title = 'Select a capture first.'; return; }
+    const facts = storeVariantFacts(capture);
+    pick.replaceChildren(...facts.map(f => {
+      const option = document.createElement('option');
+      option.value = f.key; option.textContent = f.name + ' \u00b7 ' + f.lands;
+      option.disabled = !f.has || (!f.ready && !f.stored && !(f.held && f.held.queued));
+      if (f.why) option.title = f.why;
+      return option;
+    }));
+    const wanted = storeChosen[capture.id] || capture.defaultVersion || 'original';
+    const first = facts.find(f => f.key === wanted && f.has && (f.ready || f.stored)) || facts.find(f => f.has && f.ready) || facts[0];
+    pick.value = first.key;
+    pick.title = 'Which version goes to the Floor’s capture store, each at its own Model number.' +
+      (['light16', 'light14'].some(k => ((floorStore.variants || {})[k] || {}).state === 'ready') ? ' A Lite 16 or Lite 14 version also plays in a larger NAM Lite block.' : '');
+    const f = facts.find(x => x.key === pick.value), held = f.held, waiting = held && held.queued ? held.queued : '', now = !!(held && held.live);
+    const resend = !!held && ['needs-resend', 'damaged'].includes(held.state) && !waiting, cancels = waiting === 'send' && !f.stored;
+    const onBlock = f.key !== 'full' && canInstall;      // (a NAM block selected in HX Edit: it goes on that block too)
+    put.disabled = busy || now || !f.has || !f.ready || (f.stored && !resend && !onBlock) || waiting === 'send';
+    remove.disabled = now || !(f.removable || cancels) || !(f.stored || waiting === 'send') || waiting === 'remove';
+    const where = f.lands.replace('\u2192 ', '');
+    put.title = now ? 'Going to the Floor now.' : f.why ? f.why : waiting === 'send' ? 'It is waiting to go.'
+      : onBlock ? (f.stored ? 'It is ' + where + ' in the Floor’s capture store: put it on the selected ' + (storeBlockKept(f.key) ? storeBlockWords(f.key, true) + ' block.' : 'block, which becomes a ' + storeBlockWords(f.key, true) + ' block.')
+                            : 'Put the ' + f.name + ' version in the Floor’s capture store (' + where + ') and on the selected NAM block' + (storeBlockKept(f.key) ? ' (' + storeBlockWords(f.key, true) + ').' : ', which becomes a ' + storeBlockWords(f.key, true) + ' block.'))
+      : resend ? 'Send it again: the Floor holds an older or damaged copy of it (' + where + ').' : f.stored ? 'It is already on the Floor (' + where + ').'
+      : 'Put the ' + f.name + ' version in the Floor’s capture store (' + where + '), for a ' + storeBlockWords(f.key, false) + ' block’s Model knob.'
+        + (floorStore.live === true ? '' : ' It goes when HX Edit Unbound closes, or at its next start.');
+    remove.title = now ? 'Wait for it to finish.' : waiting === 'remove' ? 'It is waiting to come off.' : f.stored ? 'Take the ' + f.name + ' version out of the Floor’s capture store. It stays on this PC.'
+      : waiting === 'send' ? 'Cancel the send.' : f.why || 'It is not on the Floor.';
+  }
+  q('#storeVariant').onchange = () => { if (selected) storeChosen[selected] = q('#storeVariant').value; renderLiteStore(rows.find(row => row.id === selected)); };
+  q('#storePut').onclick = () => {
+    const capture = rows.find(row => row.id === selected), variant = q('#storeVariant').value;
+    if (!capture || q('#storePut').disabled || !variant) return;
+    if (variant !== 'full' && canInstall) host?.postMessage('load:' + selected + ':' + variant);
+    else host?.postMessage('storeSend:' + selected + (variant === 'full' ? '' : ':' + variant));
+  };
   let lite14Block = false;      // ... and NAM Lite 14: a Lighter version (14 layers) plays there
   let listenSource = null, blockModel = null, blockSlot = null;   // the guitar Hear on this PC plays; the bound block
   let listening = null;   // Optimize A/B on this PC: {id, which, running, playing, match, source, error}
@@ -564,8 +720,9 @@ $floorPacks
       const chip = document.createElement('span');
       chip.className = 'chip'; chip.dataset.quality = version.quality;
       chip.dataset.active = onBlock === version.key ? 'true' : 'false';
-      chip.textContent = version.label;
-      chip.title = version.label + ' version: ' + qualityText(version) +
+      const label = floorStore.lite ? vname(version.key) : version.label;     // (a store Floor: named by its block)
+      chip.textContent = label;
+      chip.title = label + ' version: ' + qualityText(version) +
         (version.error != null ? ' (' + pct(version.error) + ' error)' : '') + '. Plays in a ' + version.block + ' block' +
         (onBlock === version.key ? '; on the selected block.' : '.');
       target.append(chip);
@@ -583,6 +740,7 @@ $floorPacks
   // toggle, on this PC), Put on block (or "On the block") and a quiet delete cross. What the Floor cannot play yet
   // is said once under the rows, not on each row.
   const VERSION_INFO = {
+    full: {name: 'Full', detail: 'The capture as it is, in a NAM A2 Full block on path 1. The Floor puts its engine on path 2.'},
     original: {name: 'Original', detail: 'The capture as it is. Plays in a NAM A2 Lite block.'},
     pedal: {name: 'Pedal', detail: 'A small model of the capture. Plays in a NAM Pedal block (pedal firmware).'},
     light16: {name: 'Light', detail: 'The same NAM model with 16 of its 23 layers. Plays in a NAM Lite 16 block, which ' +
@@ -590,19 +748,31 @@ $floorPacks
     light14: {name: 'Lighter', detail: 'The same NAM model with 14 of its 23 layers. Plays in a NAM Lite 14 block, which ' +
               'needs a Floor firmware with that block (about a quarter less than the full one).'},
   };
-  // DSP shares from the Floor's firmware profile: its declared costs in units of a DSP's 75 (nam_load, pedal_load;
-  // 3250 -> 32.5), shown as the picker and the Floor show them: units / 75 * 100 (43%; 3600 -> 48%, the pedal's 7.5 ->
-  // 10%; floor_firmware.share). A Light version's is the NAM Lite 16 block's (lite16_load) when the firmware has it,
-  // else an estimate: the LT's 29-of-36 ratio applied to this NAM block.
-  let namLoad = 36, pedalLoad = 7.5, lite16Load = 27.5, lite14Load = 25.5;
+  // A version's name: on a store Floor the block that plays it (ENGINE_STORE_NAMES: A2 Lite, Lite 16, Lite 14, Pedal,
+  // Full), elsewhere Original / Light / Lighter / Pedal
+  const vname = key => floorStore.lite ? ENGINE_STORE_NAMES[key] || key : VERSION_INFO[key]?.name || key;
+  // A store Floor's versions, in the badges' one order, with the Full where this Floor has the NAM A2 Full and the capture
+  // can be one (capture.fullCapable not false) or its Full is stored (engine_badge.js engineBadgeVersions)
+  const storeVersionKeys = capture => engineBadgeVersions(capture, floorStore.state === 'ready').map(b => b.key);
+  // DSP shares from the Floor's firmware profile: each NAM block's cost / 100 (nam_load, pedal_load; 3600 -> 36), shown
+  // as the Floor's meter shows it: a DSP is 75 of those (7,500 cost), so 36 -> 48% (floor_firmware.share). A Light version's is the NAM Lite 16 block's (lite16_load) when the firmware has it,
+  // else what that block costs on the Floor (2800, lite16_load), as after a firmware update that brings it; the Lighter
+  // version's likewise (the NAM Lite 14 block's 2575, lite14_load).
+  let namLoad = 36, pedalLoad = 7.5, lite16Load = 28, lite14Load = 25.75;
   const unitShare = units => Math.round(units / 75 * 100);
   const share = units => unitShare(units) + '% DSP';
   function versionMeta(key) {
-    if (key === 'light14') return lite14Block ? share(lite14Load) : '~' + unitShare(namLoad * 27.7 / 36) + '% DSP after a firmware update';
+    if (key === 'full') return Number.isFinite(fullLoad) && Number.isFinite(engineLoad) ? Math.max(1, Math.round(fullLoad / 75 * 100)) + '% of DSP 1 + ' +
+      (Math.round(engineLoad / 75 * 100) >= 100 ? 'all' : Math.round(engineLoad / 75 * 100) + '%') + ' of DSP 2' : '';
+    if (key === 'light14') return lite14Block ? share(lite14Load) : '~' + unitShare(lite14Load) + '% DSP after a firmware update';
     return key === 'original' ? share(namLoad) : key === 'pedal' ? share(pedalLoad) : lite16Block ? share(lite16Load) :
-      '~' + unitShare(namLoad * 29 / 36) + '% DSP after a firmware update';
+      '~' + unitShare(lite16Load) + '% DSP after a firmware update';
   }
   function notYet(key) {      // why the Floor cannot use this version ('' when it can)
+    // (a Floor whose store holds its Lite captures: a version plays in any block of it that plays the version,
+    // floorStore.variants: floor_firmware.lite_store_status)
+    const stored = key !== 'original' && floorStore.lite ? (floorStore.variants || {})[key] : null;
+    if (stored) return stored.state === 'ready' ? '' : stored.words || 'Not on this Floor';
     return key === 'pedal' && !pedalBlock ? 'Needs the pedal firmware' :
       key === 'light16' && !lite16Block ? 'Needs a firmware that skips layers' :
       key === 'light14' && !lite14Block ? 'Needs a firmware with the NAM Lite 14 block' : '';
@@ -613,6 +783,10 @@ $floorPacks
   }
   function blockOn(capture) {   // the version the selected block plays, when it plays this capture
     if (blockSlot == null || !capture) return null;
+    if (liteStore()) {     // (a store number is one file of one version: the one at the block's Model number)
+      const held = Object.entries(capture.floorModels || {}).find(([key, n]) => key !== 'full' && n === blockSlot);
+      return held ? held[0] : null;
+    }
     // (a Pedal version is a payload of its own, in its own slot: versionSlots.pedal)
     if (blockModel === 'HD2_AmpNAMPedal') return (capture.versionSlots?.pedal || []).includes(blockSlot) ? 'pedal' : null;
     if (blockModel === 'HD2_AmpNAMLite16') return (capture.versionSlots?.light16 || []).includes(blockSlot) ? 'light16' : null;
@@ -623,7 +797,20 @@ $floorPacks
   // how many presets this editor has seen use one of them (slotUsage: the status's usage, floor_memory's record of the
   // presets opened here, the loaded one with them). {slots, presets, text}.
   let slotUsage = [], floorConnected = false;   // (floorConnected: the status's navigation, HX Edit Unbound on the Floor)
+  // On a Floor whose store holds its captures (floorStore.lite) a version is its own file in the store, at its own Model
+  // number (capture.floorModels: nam_library.floor_models); a copy still in a User IR slot is from before the store and
+  // no block plays it there (the Workbench's workbenchStoreVersionPlace, the same words).
+  function storeVersionPlace(capture, key) {
+    const models = capture?.floorModels && typeof capture.floorModels === 'object' ? capture.floorModels : {};
+    const own = Number.isInteger(models[key]) ? [models[key]] : [], parts = own.map(n => 'Model ' + n);
+    const held = key === 'original' ? capture?.irSlots : capture?.versionSlots?.[key];
+    const old = [...new Set((Array.isArray(held) ? held : []).filter(slot => Number.isInteger(slot) && slot >= 1 && slot <= 127))].sort((a, b) => a - b);
+    const text = (parts.length ? 'On the Floor: ' + parts.join(' \u00b7 ') : 'Only on this PC') +
+      (old.length ? ' \u00b7 old copy in IR ' + (old.length === 1 ? 'slot ' : 'slots ') + old.join(', ') + ' (no block plays it there)' : '');
+    return {slots: [], models: own, presets: 0, text};
+  }
   function versionPlace(capture, key) {
+    if (typeof floorStore !== 'undefined' && floorStore.lite) return storeVersionPlace(capture, key);
     const held = key === 'original' ? capture?.irSlots : capture?.versionSlots?.[key];
     const slots = [...new Set((Array.isArray(held) ? held : []).filter(slot => Number.isInteger(slot) && slot >= 1 && slot <= 127))].sort((a, b) => a - b);
     if (!slots.length) return {slots, presets: 0, text: 'Only on this PC'};
@@ -637,8 +824,53 @@ $floorPacks
     span.className = className; span.append(...content);
     return span;
   }
+  // The block a version plays in, named on its row (the original in NAM A2 Lite, and in NAM A2 Full too where this Floor
+  // has the Full and this capture's Full is in its store)
+  let fullLoad = null, engineLoad = null;
+  function versionBlock(key, capture) {
+    const name = {original: 'NAM A2 Lite', light16: 'NAM Lite 16', light14: 'NAM Lite 14', pedal: 'NAM Pedal', full: 'NAM A2 Full'}[key] || '';
+    // (a store Floor: the Full is a row of its own)
+    return key === 'original' && !floorStore.lite && Number.isFinite(fullLoad) && Number.isInteger(capture?.floorModels?.full) ? name + ' or NAM A2 Full' : name;
+  }
+  // A store Floor's own action for a version row, as the Workbench's: only on this PC, Put on Floor at the number it lands
+  // on; on the Floor, Remove from Floor; waiting, going or an older copy, said so. A greyed button says why on the row.
+  // A row's Remove from Floor goes through the launcher's guarded remove (not while a preset or the edit buffer plays its
+  // number); its answer comes back as the status line, and while the version is still on the Floor it is said on that
+  // row too. storeRowAsked: the row asked last, with the status line then; storeRowSaid: its words.
+  let storeRowAsked = null;
+  const storeRowSaid = {};
+  function storeRowCell(capture, key, floorCell) {
+    const f = storeVariantFacts(capture).find(x => x.key === key);
+    if (!f) return;
+    const held = f.held, waiting = held && held.queued ? held.queued : '', now = !!(held && held.live), why = [];
+    const button = (text, act, reason) => {
+      const b = document.createElement('button');
+      b.className = 'vstore'; b.dataset.key = key; b.dataset.act = act; b.textContent = text;
+      b.disabled = !!reason || busy; b.title = reason || '';
+      if (reason) why.push(reason);
+      floorCell.append(b);
+      return b;
+    };
+    const say = words => { const n = document.createElement('small'); n.className = 'vwhy'; n.textContent = words; floorCell.append(n); };
+    if (now) { say(waiting === 'remove' ? 'Coming off the Floor now\u2026' : 'Going to the Floor now\u2026'); return; }
+    if (waiting === 'remove') { say('Waiting to come off the Floor.'); return; }
+    if (waiting === 'send' && !f.stored) { button('Cancel', 'remove', '').title = 'Take the send back.'; say('Waiting to go to the Floor.'); return; }
+    if (!f.stored) {
+      const unnumbered = {'store full': 'The Floor\u2019s capture store is full.', 'free numbers kept for the migration': 'The free numbers are kept for the migration.',
+                          '\u2192 first free Model': 'The Floor\u2019s capture store is not read yet.'}[f.lands] || '';
+      const reason = !f.has ? f.why : !f.ready ? f.why || 'This Floor has no block for it.' : unnumbered;
+      button(reason || !f.lands.startsWith('\u2192') ? 'Put on Floor' : 'Put on Floor ' + f.lands, 'send', reason).title = reason ||
+        'Put the ' + f.name + ' version in the Floor\u2019s capture store (' + f.lands + ').' + (floorStore.live === true ? '' : ' It goes when HX Edit Unbound closes, or at its next start.');
+    } else {
+      if (['needs-resend', 'damaged'].includes(held.state) && !waiting) { button('Put on Floor again', 'send', '').title = 'The Floor holds an older or damaged copy (' + f.lands + '): send it again.'; }
+      button('Remove from Floor', 'remove', f.removable ? '' : f.why || 'This Floor cannot take it off.').title ||=
+        'Take the ' + f.name + ' version out of the Floor\u2019s capture store. It stays on this PC.';
+      if (storeRowSaid[capture.id + ':' + key]) why.push(storeRowSaid[capture.id + ':' + key]);   // (its Remove refused: why)
+    }
+    for (const reason of why) say(reason);
+  }
   function versionRow(capture, key, version, onBlock, mine) {
-    const info = VERSION_INFO[key];
+    const info = VERSION_INFO[key], name = vname(key);
     const row = document.createElement('div');
     row.className = 'vrow'; row.setAttribute('role', 'listitem');
     row.dataset.key = key; row.dataset.on = onBlock === key ? 'true' : 'false';
@@ -651,7 +883,7 @@ $floorPacks
         version.quality === 'different' ? 'may sound different' : 'not compared';
     }
     const hearCell = cell('vhearcell');
-    if (listenSource) {
+    if (listenSource && key !== 'full') {
       const now = mine && (mine.running ? mine.which : mine.playing);
       const active = !!mine && (key === 'original' ? now === 'original' : mine.key === key && now === 'pedal');
       const hear = document.createElement('button');
@@ -659,17 +891,20 @@ $floorPacks
       hear.setAttribute('aria-pressed', active ? 'true' : 'false');
       hear.textContent = active ? '■ Stop' : '▶ Hear';
       hear.title = active ? 'Stop playing' : 'Play your ' + listenSource + ' recording through the ' +
-        (key === 'original' ? 'original' : info.name + ' version') + ' on this PC, not the Floor.';
+        (key === 'original' && !floorStore.lite ? 'original' : name + ' version') + ' on this PC, not the Floor.';
       hearCell.append(hear);
     }
     const useCell = cell('vusecell');
     if (onBlock === key) useCell.append(cell('von', 'On the block'));
+    else if (key === 'full') { /* (a Full goes on a block from the Workbench's Captures drawer or library) */ }
     else if (key !== 'original' || capture.versions?.some(version => VERSION_INFO[version.key] && !notYet(version.key))) {
       const reason = notYet(key);
       const use = document.createElement('button');
       use.className = 'vuse'; use.dataset.key = key; use.textContent = 'Put on block';
       use.disabled = !!reason || q('#install').disabled;
-      use.title = reason ? reason + '.' : key === 'pedal' ?
+      use.title = reason ? (reason.endsWith('.') ? reason : reason + '.') : key !== 'original' && floorStore.lite ?
+        'Put the ' + name + ' version on the selected block' + (storeBlockKept(key) ? ' (a ' + storeBlockWords(key, true) + ' block)' : ', which becomes a ' + storeBlockWords(key, true) + ' block') + '. The preset is not saved.' :
+        key === 'pedal' ?
         'Put the Pedal version on the selected block (HX Edit changes it to a NAM Pedal block). The preset is not saved.' :
         key === 'light16' ?
         'Put the Light version on the selected block (HX Edit changes it to a NAM Lite 16 block). The preset is not saved.' :
@@ -680,18 +915,24 @@ $floorPacks
       useCell.append(use);
     }
     const deleteCell = cell('vdelcell');
-    if (key !== 'original') {
+    if (key !== 'original' && key !== 'full') {
       const remove = document.createElement('button');
-      remove.className = 'vdelete'; remove.dataset.key = key; remove.textContent = '✕';
-      remove.title = 'Delete this ' + info.name + ' version…';
-      remove.setAttribute('aria-label', 'Delete the ' + info.name + ' version');
+      // (a store Floor: said in words, beside the row's Remove from Floor)
+      remove.className = 'vdelete'; remove.dataset.key = key; remove.textContent = floorStore.lite ? 'Delete from PC' : '✕';
+      remove.title = 'Delete this ' + name + ' version…';
+      remove.setAttribute('aria-label', 'Delete the ' + name + ' version');
       deleteCell.append(remove);
     }
-    const place = versionPlace(capture, key), placeCell = cell('vplace', place.text), floorCell = cell('vfloorcell');
-    placeCell.dataset.floor = place.slots.length ? 'true' : 'false';
-    placeCell.title = place.slots.length ? 'Presets opened in this editor that use ' + (place.slots.length === 1 ? 'this slot' : 'these slots') +
+    // (the block it plays in leads the line under the row, which is wide: in the narrow name column it took a word a line)
+    // (a store Floor: its block's badge in front, the Full's too where the original's Full is stored: engine_badge.js)
+    // (its own badge, solid on the Floor, outlined only on this PC)
+    const badges = liteStore() ? [engineBadgeNodeAt(key, Number.isInteger(capture?.floorModels?.[key]), badgeEl)] : [];
+    const place = versionPlace(capture, key), placeCell = cell('vplace', ...badges, versionBlock(key, capture) + ' \u00b7 ' + place.text), floorCell = cell('vfloorcell');
+    placeCell.dataset.floor = place.slots.length || (place.models || []).length ? 'true' : 'false';
+    placeCell.title = floorStore.lite ? 'Each version is its own file in the Floor\u2019s capture store, at its own Model number: Put on Floor puts the chosen one there.' : place.slots.length ? 'Presets opened in this editor that use ' + (place.slots.length === 1 ? 'this slot' : 'these slots') +
       '; presets not opened here are not known.' : 'Kept in the library on this PC. Put on block puts it on the Floor.';
-    if (place.slots.length && !place.presets && onBlock !== key && floorConnected) {
+    if (floorStore.lite) storeRowCell(capture, key, floorCell);
+    else if (place.slots.length && !place.presets && onBlock !== key && floorConnected) {
       // (on the Floor and no preset seen using it: its slot emptied, the version kept on this PC)
       const off = document.createElement('button');
       off.className = 'vfloor'; off.dataset.key = key; off.textContent = 'Remove from Floor';
@@ -705,13 +946,14 @@ $floorPacks
     const reason = notYet(key);
     pick.type = 'radio'; pick.name = 'versionDefault'; pick.value = key; pick.className = 'vdefault';
     pick.checked = effectiveDefault(capture) === key;
-    pick.disabled = !!reason;
-    pick.setAttribute('aria-label', 'Load the ' + info.name + ' version by default');
-    pick.title = reason || 'Default: Load on Floor puts the ' + (key === 'original' ? 'original' : info.name + ' version') +
-      ' on the block.';
+    pick.disabled = !!reason || key === 'full';
+    pick.setAttribute('aria-label', 'Load the ' + name + ' version by default');
+    pick.title = key === 'full' ? 'A Full goes on a block from the Workbench\u2019s Captures drawer.' : reason || (floorStore.lite ? 'Default: drags use the ' + name + ' version.'
+      : 'Default: Put on Floor as Lite (IR slot) puts the ' + (key === 'original' ? 'original' : info.name + ' version') + ' on the block.');
     def.title = pick.title;            // a disabled control shows no tooltip of its own in every case
+    if (key === 'full') { pick.style.visibility = 'hidden'; verdict.textContent = 'Drag the Full from the Captures panel.'; }   // (no tick on the Full row)
     def.append(pick);
-    row.append(def, cell('vname', info.name), meta, verdict, hearCell, useCell, deleteCell, placeCell, floorCell);
+    row.append(def, cell('vname', name), meta, verdict, hearCell, useCell, deleteCell, placeCell, floorCell);
     return row;
   }
 
@@ -724,15 +966,17 @@ $floorPacks
     optimizeButton.disabled = !canOptimize || !capture || running || busy;
     optimizeButton.title = !capture ? 'Select a capture' : capture.canTrain === false ?
       'This kept capture is a converted WAV. Its original .nam file is needed.' :
+      floorStore.lite ? 'Make another version of this capture: Pedal, Lite 16 or Lite 14. The original is kept.' :
       'Make a lighter version of this capture: a Pedal version or a Light version. The original is kept.';
-    panel.hidden = !canOptimize || !capture || !(running || versions.length || optimizing?.error);
+    // (a store Floor: always, open: each version's Put on Floor is on its row)
+    panel.hidden = !capture || (!floorStore.lite && (!canOptimize || !(running || versions.length || optimizing?.error)));
     if (panel.hidden) return;
     const mine = listening && listening.id === capture.id ? listening : null;
     // One line until opened ("Versions Original · Light · Pedal"); open while one plays or renders.
-    const open = versionsOpen || !!(mine && (mine.running || mine.playing));
+    const open = versionsOpen || floorStore.lite || !!(mine && (mine.running || mine.playing));
     panel.classList.toggle('collapsed', !open);
     q('#versionsToggle').setAttribute('aria-expanded', String(open));
-    q('#versionsToggle .names').textContent = ['Original', ...versions.map(version => VERSION_INFO[version.key].name)].join(' · ');
+    q('#versionsToggle .names').textContent = (floorStore.lite ? storeVersionKeys(capture) : ['original', ...versions.map(version => version.key)]).map(vname).join(' · ');
     q('#versionsToggle .count').textContent = String(versions.length + 1);
     q('#versionsToggle .dot').hidden = !versions.some(version => version.quality === 'different');
     q('#versionsToggle').title = open ? 'Hide the versions' : 'Show the versions: hear, compare and choose the default';
@@ -741,8 +985,10 @@ $floorPacks
     const head = document.createElement('div');
     head.className = 'vhead'; head.setAttribute('aria-hidden', 'true');
     head.append(cell('vdefhead', 'Default'));
-    const rowsShown = [head, versionRow(capture, 'original', null, onBlock, mine)];
-    for (const version of versions) {
+    // (a store Floor: every version in the badges' one order, the Full with them)
+    const rowsShown = [head, ...(floorStore.lite ? storeVersionKeys(capture).map(key => versionRow(capture, key, versions.find(v => v.key === key) || null, onBlock, mine))
+      : [versionRow(capture, 'original', null, onBlock, mine)])];
+    for (const version of floorStore.lite ? [] : versions) {
       rowsShown.push(versionRow(capture, version.key, version, onBlock, mine));
       if (version.key === 'pedal' && version.quality === 'different' && !light && !running && capture.canTrain !== false) {
         // The pedal model cannot follow this one (fuzz, octave): say so under its row, with the way out.
@@ -773,7 +1019,7 @@ $floorPacks
     if (fetching) q('#optimizeBar').value = (tools.step || 0) / Math.max(1, tools.steps || 1);
     else if (running) q('#optimizeBar').value = (optimizing.step || 0) / Math.max(1, optimizing.steps || 400);
     const info = q('#optimizeInfo');
-    info.textContent = fetching ? 'Training tools: ' + (tools.text || 'downloading') + '…' : running ? 'Making a ' + (VERSION_INFO[optimizing.key]?.name || 'Pedal') + ' version… step ' +
+    info.textContent = fetching ? 'Training tools: ' + (tools.text || 'downloading') + '…' : running ? 'Making a ' + (VERSION_INFO[optimizing.key] ? vname(optimizing.key) : 'Pedal') + ' version… step ' +
       (optimizing.step || 0) + ' of ' + (optimizing.steps || 400) :
       optimizing?.error && optimizing.id === capture.id ? 'Could not make the version: ' + optimizing.error : '';
     info.hidden = !info.textContent;
@@ -789,15 +1035,18 @@ $floorPacks
     q('#choosePedalText').textContent = 'About 30 seconds. ' + share(pedalLoad).replace(' DSP', '') + ' of a DSP instead of ' +
       full + '. Very close for boosts and overdrives, not for fuzz. ' +
       (pedalBlock ? 'Plays in the NAM Pedal block on your Floor.' : 'Plays once the Floor has the pedal firmware.');
+    // (a store Floor: each named by its block)
+    q('#chooseLight b').firstChild.textContent = floorStore.lite ? 'Lite 16 version' : 'Light version';
+    q('#chooseLighter b').firstChild.textContent = floorStore.lite ? 'Lite 14 version' : 'Lighter version';
     q('#chooseLightText').textContent = 'About 10 minutes. Works for any capture, fuzz and amps too. ' + (lite16Block ?
       share(lite16Load).replace(' DSP', '') + ' of a DSP instead of ' + full + '. Plays in the NAM Lite 16 block on your Floor.' :
-      'Saves nothing on the Floor until a firmware update; then about ' + unitShare(namLoad * 29 / 36) + '% of a DSP instead of ' + full + '.');
+      'Saves nothing on the Floor until a firmware update; then about ' + unitShare(lite16Load) + '% of a DSP instead of ' + full + '.');
     // (the Lighter one only where the Floor has the NAM Lite 14 block)
     const lighter = capture.versions?.find(version => version.key === 'light14');
     q('#chooseLighter').hidden = !lite14Block;
-    q('#chooseLighterText').textContent = 'About 10 minutes, like Light, with 2 layers fewer. ' +
+    q('#chooseLighterText').textContent = 'About 10 minutes, like ' + (floorStore.lite ? 'Lite 16' : 'Light') + ', with 2 layers fewer. ' +
       share(lite14Load).replace(' DSP', '') + ' of a DSP instead of ' + full + '. Plays in the NAM Lite 14 block on your Floor.';
-    q('#chooseTitle').textContent = 'Make a lighter version of “' + capture.name + '”. The original is kept.';
+    q('#chooseTitle').textContent = (floorStore.lite ? 'Make another version of “' : 'Make a lighter version of “') + capture.name + '”. The original is kept.';
     q('#choosePedal').disabled = !pedalSuits;
     const span = (className, text) => { const s = document.createElement('span'); s.className = className; s.textContent = text; return s; };
     const made = version => [span('badge made', '✓ Made'),
@@ -833,6 +1082,36 @@ $floorPacks
   function slotText(row) {
     return [...new Set([...(row.irSlots || []), ...(row.pendingSlots || [])])].sort((a, b) => a - b).join(', ');
   }
+  // A Floor whose store holds its Lite captures (floorStore.lite): a capture is on the Floor at its store numbers
+  // (row.floorModels, said in row.floorWhere); a copy still in a User IR slot is from before the store and no block
+  // plays it there. A Floor without that store: its User IR slots, as before.
+  const liteStore = () => !!(floorStore && floorStore.lite);
+  const badgeEl = (tag, className, text) => { const node = document.createElement(tag); node.className = className; node.textContent = text; return node; };
+  engineBadgeStyle(document);
+  // (a store Floor: the blocks a capture's stored copies play in, as badges in front of its name: engine_badge.js)
+  // (every version it has, solid on the Floor, outlined only on this PC, in the one badge order: engineBadgeVersions)
+  const storeBadges = row => liteStore() ? engineBadgeVersions(row, floorStore.state === 'ready').map(b => engineBadgeNodeAt(b.key, b.onFloor, badgeEl)) : [];
+  function storeModels(row) {
+    return [...new Set(Object.values(row?.floorModels || {}).filter(Number.isInteger))].sort((a, b) => a - b);
+  }
+  const slotHeader = () => liteStore() ? 'On the Floor' : 'IR slot';
+  // (the table's cell on a store Floor: where it is, "Lite: Model 3 · Full: Model 4"; '' elsewhere, where the IR slots
+  // are drawn with their pending marks)
+  const floorCellText = row => liteStore() && row?.floorWhere && row.floorWhere !== 'Not on the Floor' ? row.floorWhere : '';
+  function tileFloorText(row) {        // a tile's short line: "Model 3, 8", or "IR 12"
+    if (liteStore()) { const models = storeModels(row); return models.length ? 'Model ' + models.join(', ') : ''; }
+    const slots = slotText(row);
+    return slots ? 'IR ' + slots : '';
+  }
+  function keepWords(row) {            // the Delete question's line on what the Floor keeps
+    if (liteStore()) {
+      const models = storeModels(row);
+      return models.length ? 'It stays on the Floor in its capture store as Model ' + models.join(', ') +
+        ', so presets that use it keep working. To take it off, use Remove from Floor first, or later on its Model number in the Workbench’s Floor slots.' : '';
+    }
+    const slots = slotText(row);
+    return slots ? 'It stays on the Floor in User IR ' + slots + ', so presets that use it keep working.' : '';
+  }
   // Drag a row or tile onto HX Edit's signal chain: past a few pixels with the button down, the
   // window's host takes over (it shows the capture's picture at the pointer and sends the drop).
   function draggable(element, row) {
@@ -846,7 +1125,7 @@ $floorPacks
         stop();
         getSelection()?.removeAllRanges();
         selected = row.id; render(); publishView();
-        host?.postMessage('dragStart:' + JSON.stringify({ id: row.id, name: row.name, icon: icons[row.icon] || '',
+        host?.postMessage('dragStart:' + JSON.stringify({ id: row.id, name: row.name, icon: rowPicture(row),
           installed: (row.irSlots || []).length > 0 }));
       };
       const stop = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', stop); };
@@ -862,15 +1141,17 @@ $floorPacks
       tile.setAttribute('aria-selected', String(row.id === selected));
       tile.title = row.name;
       const picture = document.createElement('img');
-      picture.alt = ''; picture.src = icons[row.icon] || '';
+      picture.alt = ''; picture.src = rowPicture(row);
       const label = document.createElement('span');
-      label.className = 'label'; label.textContent = row.name;
+      label.className = 'label'; label.textContent = row.name; label.title = row.name;      // (the badges have a line of their own above it)
+      const versions = storeBadges(row), badges = document.createElement('span');
+      badges.className = 'engs'; badges.append(...versions);
       const meta = document.createElement('span');
       meta.className = 'meta';
-      const slots = slotText(row);
-      if (slots) { const slot = document.createElement('span'); slot.className = 'slot'; slot.textContent = 'IR ' + slots; meta.append(slot, ' · '); }
+      const slots = tileFloorText(row);
+      if (slots) { const slot = document.createElement('span'); slot.className = 'slot'; slot.textContent = slots; meta.append(slot, ' · '); }
       meta.append((row.gearLabel || 'Unsorted') + (row.instrument === 'bass' ? ' · Bass' : ''));   // guitar/any: no tag
-      tile.append(picture, label, meta);
+      tile.append(picture, ...(versions.length ? [badges] : []), label, meta);
       tile.onclick = () => { selected = row.id; render(); publishView(); };
       tile.ondblclick = () => { selected = row.id; publishView(); pick(); };
       draggable(tile, row);
@@ -883,19 +1164,22 @@ $floorPacks
     const shown = rows.filter(row => (filter.value === '*' || row.gear === filter.value) &&
       (instrument.value === '*' || row.instrument === instrument.value || row.instrument === 'any') &&
       words.every(word => [row.name, row.gearLabel || row.gear, ...(row.aliases || [])].join(' ').toLowerCase().includes(word)));
-    shown.sort((a, b) => sort.direction * String(a[sort.key]).localeCompare(String(b[sort.key]), undefined, { numeric: true }));
+    // (on a store Floor the Floor column sorts by store number)
+    const sortValue = row => sort.key === 'irSlots' && liteStore() ? storeModels(row).join(', ') : String(row[sort.key]);
+    shown.sort((a, b) => sort.direction * sortValue(a).localeCompare(sortValue(b), undefined, { numeric: true }));
+    q('th button[data-key="irSlots"]').textContent = slotHeader();
     body.replaceChildren(...shown.map(row => {
       const tr = document.createElement('tr');
       tr.setAttribute('aria-selected', String(row.id === selected));
       const name = tr.insertCell();
       name.className = 'name';
       name.title = row.name;
-      if (icons[row.icon]) {
+      {
         const picture = document.createElement('img');
-        picture.className = 'gear-icon'; picture.alt = ''; picture.src = icons[row.icon];
+        picture.className = 'gear-icon'; picture.alt = ''; picture.src = rowPicture(row);
         name.append(picture);
       }
-      name.append(row.name);
+      name.append(...storeBadges(row), row.name);
       appendVersionChips(name, row);
       const gear = document.createElement('select');
       gear.innerHTML = q('#gears').innerHTML;
@@ -918,22 +1202,34 @@ $floorPacks
       tr.insertCell().append(kind);
       const installed = tr.insertCell();
       installed.className = 'slots';
-      installed.dataset.state = row.slotState || 'unverified';
-      const pendingSlots = row.pendingSlots || [];
-      const slotNumbers = [...new Set([...(row.irSlots || []), ...pendingSlots])].sort((a,b) => a-b);
-      for (const [index, slot] of slotNumbers.entries()) {
-        if (index) installed.append(document.createTextNode(', '));
-        const label = document.createElement('span');
-        label.textContent = slot;
-        if (pendingSlots.includes(slot)) {
-          label.className = 'slot-pending';
-          label.title = 'Loaded into User IR ' + slot + '; verifying capture content';
+      if (liteStore()) {        // (a Floor whose store holds its Lite captures: its store numbers, not an old IR slot)
+        installed.dataset.state = 'store';
+        installed.textContent = floorCellText(row);
+        installed.title = floorCellText(row) || 'Not in the Floor’s capture store';
+      } else {
+        installed.dataset.state = row.slotState || 'unverified';
+        const pendingSlots = row.pendingSlots || [];
+        const slotNumbers = [...new Set([...(row.irSlots || []), ...pendingSlots])].sort((a,b) => a-b);
+        for (const [index, slot] of slotNumbers.entries()) {
+          if (index) installed.append(document.createTextNode(', '));
+          const label = document.createElement('span');
+          label.textContent = slot;
+          if (pendingSlots.includes(slot)) {
+            label.className = 'slot-pending';
+            label.title = 'Loaded into User IR ' + slot + '; verifying capture content';
+          }
+          installed.append(label);
         }
-        installed.append(label);
+        if (row.floorStoreText) {      // the Floor's own capture store: "Model 3", or what is waiting (floor_capture_store)
+          const store = document.createElement('span');
+          store.className = 'note'; store.textContent = (slotNumbers.length ? ' · ' : '') + row.floorStoreText;
+          store.title = row.floorStoreText;
+          installed.append(store);
+        }
+        installed.title = row.slotState === 'refreshing' ? 'Previous verified slots; checking in the background' :
+          (row.irSlots?.length ? 'Capture content verified on this connection' :
+            row.slotState === 'verified' ? 'Not found in the verified slots' : 'Not verified on this connection');
       }
-      installed.title = row.slotState === 'refreshing' ? 'Previous verified slots; checking in the background' :
-        (row.irSlots?.length ? 'Capture content verified on this connection' :
-          row.slotState === 'verified' ? 'Not found in the verified slots' : 'Not verified on this connection');
       tr.insertCell().textContent = row.added;
       tr.onclick = () => { selected = row.id; render(); publishView(); };
       tr.ondblclick = () => { selected = row.id; publishView(); pick(); };
@@ -949,14 +1245,21 @@ $floorPacks
     q('.empty').textContent = rows.length ? 'No captures match this search and these filters.' :
       'No captures kept on this PC. Import your .nam files (Import, or drop files or a folder here), or browse TONE3000 and choose Save to PC.';
     audition.disabled = busy || !selected;
+    // (a Floor whose store holds its Lite captures: its Lite blocks do not read User IR 128, the preview slot, so a
+    // preview there would be silent; it waits for a firmware preview path for the store. Put on Floor to hear it.)
+    if (floorStore.lite) { audition.disabled = true; audition.title = PREVIEW_NOT_ON_STORE; } else audition.title = '';
     const capture = rows.find(row => row.id === selected);
     const verified = capture && ['verified', 'partial'].includes(capture.slotState) && capture.irSlots?.length;
-    q('#install').textContent = verified ? 'Use on Floor' : 'Load on Floor';
+    // (Use and Load stay told apart: a capture already in a slot is used from it, else it is loaded into a free one)
+    q('#install').textContent = verified ? 'Put on Floor as Lite (IR slot) · use slot ' + capture.irSlots[0] : 'Put on Floor as Lite (IR slot)';
     q('#install').disabled = busy || !canInstall || !capture || capture.slotState === 'refreshing' || !!capture.pendingSlots?.length;
-    q('#install').title = verified ? 'Use the content-verified installed capture on the selected NAM block' :
-      'Install in the lowest empty permanent IR slot and use it on the selected NAM block';
+    q('#install').title = verified ? 'It is already in IR slot ' + capture.irSlots.join(', ') + ': use it on the selected NAM block (NAM Lite)' :
+      'Install in the lowest empty permanent User IR slot and use it on the selected NAM block (NAM Lite)';
     remove.disabled = busy || !selected;
     q('#changeIcon').disabled = !capture;   // only the icon: never touches the Floor
+    renderStoreActions(capture);
+    renderLiteStore(capture);
+    storeBuildWords();
     lighter.hidden = !canTrain;
     if (!canTrain) lightPanel.hidden = true;
     lighter.disabled = !canTrain || !selected || rows.find(row => row.id === selected)?.canTrain === false || !!light?.running;
@@ -1403,13 +1706,20 @@ $floorPacks
   });
   q('#versionRows').addEventListener('click', async event => {
     const button = event.target.closest('button'), id = selected;
+    if (button && !button.disabled && id && button.classList.contains('vstore')) {    // (a store Floor's own row action)
+      const key = button.dataset.key, tail = key === 'full' ? '' : ':' + key;
+      delete storeRowSaid[id + ':' + key];
+      storeRowAsked = button.dataset.act === 'remove' ? {id, key, at: Date.now(), text: q('#status').textContent} : null;
+      host?.postMessage((button.dataset.act === 'send' ? 'storeSend:' : 'storeRemove:') + id + tail);
+      return;
+    }
     if (!button || button.disabled || !id || !canOptimize) return;
     if (button.id === 'suggestLight') { host?.postMessage('optimize:' + id + ':light16'); return; }
     const key = button.dataset.key;
     if (button.classList.contains('vhear')) {
       if (button.getAttribute('aria-pressed') === 'true') host?.postMessage('listenStop');
       else host?.postMessage('listen:' + id + ':' + key);
-    } else if (button.classList.contains('vuse') && (pedalBlock || lite16Block || lite14Block)) host?.postMessage('useVersion:' + id + ':' + key);
+    } else if (button.classList.contains('vuse') && (pedalBlock || lite16Block || lite14Block || floorStore.lite)) host?.postMessage('useVersion:' + id + ':' + key);
     else if (button.classList.contains('vfloor')) {
       const name = key === 'original' ? 'the original' : 'the ' + (VERSION_INFO[key]?.name || 'this') + ' version';
       const slots = button.dataset.slots || '', many = slots.includes(',');
@@ -1419,7 +1729,7 @@ $floorPacks
         host?.postMessage('floorRemove:' + id + ':' + key);
     }
     else if (button.classList.contains('vdelete')) {
-      const name = VERSION_INFO[key]?.name || 'this';
+      const name = VERSION_INFO[key] ? vname(key) : 'this';
       if (await ask('Delete the ' + name + ' version from this PC? The original capture stays, and you can make it again.',
                     'Delete version') && id === selected)
         host?.postMessage('versionRemove:' + id + ':' + key);
@@ -1460,9 +1770,9 @@ $floorPacks
   // Picture picker: a capture's own choice, or Automatic (picked from its name by capture_icons.py).
   const picker = q('#picker'), pickerBody = q('#pickerBody');
   let pickerReturn = null;
-  function pictureOf(ident) {
+  function pictureOf(ident, row) {
     const picture = document.createElement('img');
-    picture.alt = ''; picture.src = icons[ident] || '';
+    picture.alt = ''; picture.src = icons[ident] || (row ? genericPictureUrl(row.gear) : '');
     return picture;
   }
   function openPicker(row) {
@@ -1477,7 +1787,7 @@ $floorPacks
     auto.className = 'pick auto';
     auto.title = 'Picked from the capture name';
     auto.setAttribute('aria-pressed', String(!row.iconChosen));
-    auto.append(pictureOf(row.iconAuto), 'Automatic');
+    auto.append(pictureOf(row.iconAuto, row), 'Automatic');
     auto.onclick = () => choose('');
     const upload = document.createElement('button');
     upload.className = 'upload';
@@ -1606,7 +1916,7 @@ $floorPacks
   function renderLight() {
     const running = !!light?.running;
     const source = rows.find(row => row.id === (running ? light.id : selected));
-    q('#lightTitle').textContent = q('#lightTitle').title = running ? light.name : source ? 'Lighter version of ' + source.name : '';
+    q('#lightTitle').textContent = q('#lightTitle').title = running ? light.name : source ? (floorStore.lite ? 'Fewer layers of ' : 'Lighter version of ') + source.name : '';
     q('#lightStart').disabled = q('#lightPedal').disabled = running || !selected;
     q('#layers').disabled = q('#quality').disabled = running;
     q('#lightCancel').hidden = !running;
@@ -1690,10 +2000,10 @@ $floorPacks
   q('#changeIcon').onclick = () => { const capture = rows.find(row => row.id === selected); if (capture) openPicker(capture); };
   remove.onclick = async () => {
     const index = rows.findIndex(row => row.id === selected);
-    const onFloor = index < 0 ? '' : slotText(rows[index]);
+    const onFloor = index < 0 ? '' : keepWords(rows[index]);
     // Only the PC copy goes: the Floor keeps the capture, so presets that use it keep working.
     if (index < 0 || !await ask('Remove "' + rows[index].name + '" from the library on this PC?' +
-        (onFloor ? '\n\nIt stays on the Floor in User IR ' + onFloor + ', so presets that use it keep working.' : ''),
+        (onFloor ? '\n\n' + onFloor : ''),
         'Remove')) return;
     if (rows[index]?.id !== selected) return;     // the selection changed while asking
     host.postMessage('remove:' + selected);
@@ -1894,6 +2204,7 @@ $floorPacks
     pedalBlock = data.pedal_block === true;
     lite16Block = data.lite16_block === true;
     lite14Block = data.lite14_block === true;
+    floorStore = data.floor_store && typeof data.floor_store === 'object' ? data.floor_store : { state: 'unknown', words: '' };
     canLevel = data.can_level === true;
     leveling = data.level || null;
     levelPage = data.levelPage === true;
@@ -1909,8 +2220,14 @@ $floorPacks
     if (typeof data.pedal_load === 'number') pedalLoad = data.pedal_load;
     if (typeof data.lite16_load === 'number') lite16Load = data.lite16_load;
     if (typeof data.lite14_load === 'number') lite14Load = data.lite14_load;
+    fullLoad = typeof data.full_load === 'number' ? data.full_load : null;
+    engineLoad = typeof data.engine_load === 'number' ? data.engine_load : null;
     blockSlot = Number.isInteger(data.block_slot) ? data.block_slot : null;
     q('#status').textContent = q('#status').title = data.text || '';
+    // (the answer to a version row's Remove from Floor: on that row too, while it is still on the Floor)
+    if (storeRowAsked && data.text && data.text !== storeRowAsked.text && Date.now() - storeRowAsked.at < 30000) {
+      storeRowSaid[storeRowAsked.id + ':' + storeRowAsked.key] = data.text; storeRowAsked = null;
+    }
     q('#target').textContent = data.target || '';
     q('#target').hidden = !data.target || !!data.navigation;
     // Every User IR slot taken: pick one to replace with the audition (128 first, the old audition slot).
@@ -1949,7 +2266,7 @@ $floorPacks
       where.className = 'where'; where.textContent = 'User IR ' + slot.slot + (slot.version === 'pedal' ? ' · Pedal' : '');
       const name = document.createElement('span');
       name.className = 'name'; name.textContent = row ? row.name : slot.name;
-      tile.append(pictureOf(row ? row.icon : slot.icon), where, name);
+      tile.append(pictureOf(row ? row.icon : slot.icon, row || slot), where, name);
       tile.disabled = !row || busy;
       tile.title = row ? 'Change the picture of ' + row.name : slot.name + ': not in your NAM library on this PC, so its ' +
         'picture is picked from its name. Save it to your library to choose one.';

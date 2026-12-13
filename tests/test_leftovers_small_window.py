@@ -28,7 +28,7 @@ def rooms():
     stage_drawer_left, = px(r'\.lay-stage\.with-drawer > \.board \{ padding-left: (\d+)px; \}')
     stage_tag, = px(r'TILE_W: Math\.round\(Math\.max\(76, H \* 1\.15\)\), TAG: (\d+)\}')
     rail, = px(r'\.app \{ height: 100%; display: grid; grid-template: 58px auto minmax\(0, 1fr\) / (\d+)px auto')
-    drawer, = px(r'  \.drawer \{ grid-column: 2; grid-row: 2 / 4; width: (\d+)px; border-right: 1px')
+    drawer, = px(r'  \.drawer \{ grid-column: 2; grid-row: 2 / 4; width: var\(--drawer-w, (\d+)px\); border-right: 1px')
     board_x, = px(r'  \.board \{ position: relative; padding: 12px (\d+)px 10px;')
     work_tag, = px(r'workbench: \{[^}]*TAG: (\d+)\}')
     classic_side, = px(r'\.app\.lay-classicplus \{ grid-template: 58px auto minmax\(0, 1fr\) / (\d+)px')

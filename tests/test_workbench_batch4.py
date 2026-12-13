@@ -334,7 +334,7 @@ class StageTests(unittest.TestCase):
         self.assertIn("layout === 'stage' ? [stageHead()]", chain)
         path = between(text, 'function drawPath(p, g, now) {', '// ---- moving a block')
         self.assertIn("if (layout === 'stage') button.classList.add(...gearClass(block));", path)
-        self.assertIn("layout === 'stage' ? image(stagePictures(block), 'pic', false, true) : image(pictures(block), 'pic', true)", path)
+        self.assertIn("layout === 'stage' ? image(stagePictures(block), 'pic', false, true) : image(smallPictures(block), 'pic')", path)
         for kept in ('button.onclick = () => { if (!dragDone) pickBlock(real); };', 'button.onpointerdown = event => liftBlock(event, real, button);',
                      'plus.onclick = () => openPlacePicker(p.dsp, lane, place);', "node.onpointerdown = event => liftNode(event, p, 'split', node, g);",
                      "node.onpointerdown = event => liftNode(event, p, 'join', node, g);", 'out.push(io(p.inputB, YB, false));', 'out.push(io(p.outputB, YB, true));'):
@@ -571,7 +571,7 @@ class AddPicksTheNewBlockTests(unittest.TestCase):
     def test_one_place_in_the_page_for_every_way_to_add_and_layout(self):
         text = page().replace('\r\n', '\n')
         # every add goes through chainAsk (the picker, Classic+'s lists, the drawers' drops), none asks "add" itself
-        self.assertEqual(text.count("chainAsk('add'"), 4)
+        self.assertEqual(text.count("chainAsk('add'"), 5)            # (5: a Full row of the Captures drawer, putFull)
         self.assertNotIn("ask('add'", text)
         chain_ask = between(text, 'function chainAsk(', 'function shownBlocks(')
         self.assertIn("addFollow = action === 'add' ? workbenchAddFollow(value, state, Date.now()) : null;", chain_ask)

@@ -7,7 +7,7 @@
 <!-- The popped-out TONE3000 window's side panel (tone_browser.cs SideUrl): the same Plays on row and tone card as the
      Workbench's tray beside the docked window (workbench.html drawTray), fed with the same data (tone_preview
      tray_out, pictures as data: URIs). Its buttons send the window's own actions: target:<dsp>:<block>, end,
-     keep:<trial>, save:<trial>:<slot>, model:<id>. -->
+     keep:<trial>, full:<trial>, save:<trial>:<slot>, model:<id>. -->
 <style>
   :root { color-scheme: dark; --bg: #121419; --panel: #1b1e25; --line: #2a2e38; --ink: #eceef2; --dim: #9aa0ab; --faint: #6b717c;
           --purple: 176 112 224; font: 13px 'Segoe UI', sans-serif; background: var(--bg); color: var(--ink); }
@@ -61,6 +61,7 @@
   .ti .ok { color: #3fc56b; font-size: 12px; grid-row: span 2; }
   .wait { color: #f0c94a; }
   .bad { color: #ff8a80; }
+  .acts .note2 { grid-column: 1 / -1; color: var(--dim); font-size: 11.5px; }
 </style>
 <body>
 <section id="plays"></section>
@@ -68,6 +69,34 @@
 <section id="said"></section>
 <section id="list"></section>
 <script>
+// A Floor whose store holds its Lite captures (offer.lite): TONE3000's Put on Floor, one button a version (A2 Lite,
+// Lite 16, Lite 14, Pedal, Full), named by its block.
+const TONE_PUT = [['original', 'A2 Lite'], ['light16', 'Lite 16'], ['light14', 'Lite 14'], ['pedal', 'Pedal'], ['full', 'Full']];
+
+// One Put on Floor per version, as the Workbench's TONE3000 tray has it (the same function, kept the same by a test);
+// keptRow: the library's row of the kept capture (tone_preview kept_row), for what is on the Floor already.
+function toneStoreButtons(offer, versions, libRow) {
+  const have = versions || [], variants = offer.variants || {}, own = offer.ownFree || {};
+  const keys = ['original', ...['light16', 'light14', 'pedal'].filter(k => have.includes(k)), ...(offer.state === 'ready' ? ['full'] : [])];
+  return keys.map(key => {
+    const name = TONE_PUT.find(p => p[0] === key)[1], status = key === 'full' ? offer : variants[key] || (key === 'original' ? offer.lite : null) || {};
+    const held = libRow ? (key === 'full' ? libRow.floorStore : (libRow.floorLite || {})[key]) || null : null;
+    const stored = !!held && ['on-floor', 'needs-resend', 'damaged'].includes(held.state) && Number.isInteger(held.idx);
+    const going = !!held && !stored && (!!held.live || held.queued === 'send');
+    // (an older or damaged copy on the Floor: sent again, as on the capture page)
+    const again = stored && ['needs-resend', 'damaged'].includes(held.state) && !held.live && !held.queued;
+    const next = libRow && Number.isInteger(own[libRow.id + ':' + key]) ? own[libRow.id + ':' + key] : offer.nextFree;
+    const why = status.state !== 'ready' ? status.words || 'Not on this Floor'
+      : Number.isInteger(next) || !offer.listRead ? '' : offer.keptFree ? 'The free numbers are kept for the migration.' : 'The Floor\u2019s capture store is full.';
+    const text = key === 'full' ? libRow && libRow.floorStoreText : held && held.text;
+    if (again) return {key, name, label: 'Put on Floor again', ok: status.state === 'ready', why: status.state === 'ready' ? '' : status.words || 'Not on this Floor', on: '',
+                       note: 'The Floor holds an older or damaged copy of the ' + name + ' version (Model ' + held.idx + ').'};
+    return {key, name, label: 'Put on Floor as ' + name + (!why && Number.isInteger(next) ? ' \u2192 Model ' + next : ''), ok: !why && !stored && !going, why,
+            on: stored ? 'On the Floor: Model ' + held.idx + ' (' + name + ')' : going ? 'Going to the Floor\u2026' : '',
+            note: held && !stored && !going && text ? text : ''};
+  });
+}
+
   const host = window.chrome?.webview;
   const say = action => host?.postMessage(action);
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -79,6 +108,7 @@
   // block said so. Clicking another tile moves a playing preview there (tone_preview: End preview, then the same tone).
   function drawPlays(t) {
     const box = document.querySelector('#plays'), parts = [el('h5', '', 'Plays on')];
+    if (t.storeBuild) { box.replaceChildren(); return; }   // (a Lite-store Floor: no preview there yet, nothing plays)
     const choices = Array.isArray(t.choices) ? t.choices : [];
     if (t.none || !choices.length) {
       parts.push(el('div', 'note', 'This preset has no NAM block: add one to hear a tone here.'));
@@ -102,7 +132,8 @@
     box.replaceChildren(...parts);
   }
 
-  // The tone's card: playing (what, where, Stop / Load on Floor / Keep on this PC), or picked with its Profile list.
+  // The tone's card: playing (what, where, Stop / Put on Floor as Lite (IR slot) / Put on Floor as Full (store slot) /
+  // Keep on this PC), or picked with its Profile list.
   function drawCard(t) {
     const box = document.querySelector('#card'), all = t.tray || [], free = Array.isArray(t.free_slots) ? t.free_slots : [];
     const playing = all.find(i => i.state === 'ready' && i.trial === t.trial) || null;
@@ -113,11 +144,13 @@
     if (playing) {
       words.append(el('b', '', playing.name));
       const line = el('small');
-      line.append('▶ Playing on ', el('em', '', aim ? (aim.name || 'the NAM block') + ', ' + where(aim) : 'the NAM block'), '. Nothing is saved.');
+      // (a Lite-store Floor: no preview there yet, so the tone is kept in the NAM library at Select and nothing plays)
+      if (playing.noPreview) line.append('In your NAM library on this PC. Preview on this Floor comes later: choose a version and Put on Floor.');
+      else line.append('▶ Playing on ', el('em', '', aim ? (aim.name || 'the NAM block') + ', ' + where(aim) : 'the NAM block'), '. Nothing is saved.');
       words.append(line);
       row.append(pic(playing.pic), words);
     } else {
-      words.append(el('b', '', tone.title), el('small', '', 'Pick a profile to hear it.'));
+      words.append(el('b', '', tone.title), el('small', '', t.storeBuild ? 'Pick a profile to add it to your NAM library.' : 'Pick a profile to hear it.'));
       row.append(pic(''), words);
     }
     card.append(row);
@@ -134,11 +167,35 @@
       const acts = el('div', 'acts'), stop = el('button', 'btn', 'Stop');
       stop.title = 'End the preview: the block plays its own capture again';
       stop.onclick = () => say('end');
-      const load = el('button', 'btn pri', free.length ? 'Load on Floor · slot ' + free[0] : 'Load on Floor');
-      load.disabled = !free.length;
-      load.title = free.length ? 'Load it into slot ' + free[0] + ' (the lowest free one) and keep it on this block. The preset is not saved.' : 'No free slot on the Floor: free one in the NAM library first.';
-      load.onclick = () => say('save:' + t.trial + ':' + free[0]);
-      acts.append(stop, load);
+      const lite = (t.full || {}).lite;   // (a Floor whose store holds Lite captures: the Lite goes there, not to an IR slot)
+      const load = el('button', 'btn pri', lite ? 'Put on Floor · A2 Lite' : free.length ? 'Put on Floor as Lite (IR slot) · slot ' + free[0] : 'Put on Floor as Lite (IR slot)');
+      load.disabled = lite ? lite.state !== 'ready' : !free.length;
+      load.title = lite ? (lite.state !== 'ready' ? lite.words : 'Keep it on this PC and put it in the Floor’s capture store as an A2 Lite capture, for a NAM A2 Lite block’s Model knob.')
+        : free.length ? 'Load it into slot ' + free[0] + ' (the lowest free one) and keep it on this block. The preset is not saved.' : 'No free slot on the Floor: free one in the NAM library first.';
+      load.onclick = () => lite ? say('put:' + t.trial + ':original') : say('save:' + t.trial + ':' + free[0]);
+      const store = t.full || {state: 'unknown', words: ''}, full = el('button', 'btn', 'Put on Floor as Full (store slot)');
+      full.disabled = store.state !== 'ready';
+      full.title = store.state !== 'ready' ? (store.words || 'The Floor has no capture store this editor writes.') :
+        'Keep it on this PC and put it in the Floor’s capture store, for the NAM Full block’s Model knob (an A2 Full capture).' +
+        (store.live ? ' It goes now.' : ' It goes when HX Edit Unbound closes, or at its next start.');
+      full.onclick = () => say('full:' + t.trial);
+      acts.append(stop, load, full);
+      if (lite) {                 // (a Lite-store Floor: one Put on Floor per version, as the Workbench's tray)
+        const notes = [];
+        acts.replaceChildren(...(playing.noPreview ? [] : [stop]));
+        for (const b of toneStoreButtons(store, t.keptVersions, t.keptRow || null)) {
+          if (b.on) { notes.push(b.on); continue; }
+          const put = el('button', 'btn pri', b.label);
+          put.disabled = !b.ok;
+          put.title = b.why || 'Keep it on this PC and put its ' + b.name + ' version in the Floor\u2019s capture store.' + (store.live ? ' It goes now.' : ' It goes when HX Edit Unbound closes, or at its next start.');
+          put.onclick = () => say('put:' + t.trial + ':' + b.key);
+          acts.append(put);
+          if (b.why) notes.push(b.why);
+          if (b.note) notes.push(b.note);
+        }
+        notes.push('Lite 16, Lite 14 and Pedal versions are made in the NAM library (Versions).');
+        for (const words of notes) acts.append(el('small', 'note2', words));
+      }
       if (!playing.kept) { const keep = el('button', 'btn wide', 'Keep on this PC'); keep.title = 'Add it to your library on this PC. Nothing changes on the Floor.'; keep.onclick = () => say('keep:' + t.trial); acts.append(keep); }
       card.append(acts);
     }
@@ -164,7 +221,8 @@
       parts.push(row);
     }
     if (!all.length && !(t.tone && (t.tone.profiles || []).length > 1)) {
-      parts.push(el('div', 'note', 'Click a tone on the site to hear it. Nothing changes for good until you say so.'));
+      parts.push(el('div', 'note', t.storeBuild ? 'Click a tone on the site to add it to your NAM library. Then choose a version and Put on Floor.' :
+        'Click a tone on the site to hear it. Nothing changes for good until you say so.'));
     }
     box.replaceChildren(...parts);
   }
@@ -186,7 +244,7 @@
     }
     const row = el('div', 'row2'), all = t.tray || [], playing = all.some(i => i.state === 'ready' && i.trial === t.trial);
     if (t.can_retry) { const retry = el('button', 'btn', 'Try again'); retry.onclick = () => say('retry'); row.append(retry); }
-    if (t.tone && !playing && t.bound && !t.busy) { const again = el('button', 'btn', 'Preview'); again.title = 'Hear the tone picked on the block again'; again.onclick = () => say('auditionSelected'); row.append(again); }
+    if (t.tone && !playing && t.bound && !t.busy && !t.storeBuild) { const again = el('button', 'btn', 'Preview'); again.title = 'Hear the tone picked on the block again'; again.onclick = () => say('auditionSelected'); row.append(again); }
     if (t.tone) { const page = el('button', 'link', 'View on TONE3000'); page.title = "Open this tone's page on TONE3000"; page.onclick = () => say('source'); row.append(page); }
     if (row.children.length) parts.push(row);
     box.replaceChildren(...parts);

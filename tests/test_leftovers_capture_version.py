@@ -66,11 +66,11 @@ class PageChoiceTests(unittest.TestCase):
     def test_the_drawer_and_the_picker_both_ask_with_the_version(self):
         page = (ROOT / 'workbench.html').read_text(encoding='utf-8')
         picker = page[page.index('function pickCapture('):page.index('// After a model or a capture is clicked for a "+"')]
-        self.assertIn('const v = captureVersion(c);', picker)
+        self.assertIn('const v = captureVersion(c, block.isPlace ? null : block.model);', picker)
         self.assertIn('slot: v.slot, engine: v.engine', picker)
         self.assertNotIn('slot: c.slot', picker)
         drawer = page[page.index('const DRAWERS = {'):page.index('  irs: {')]
-        self.assertEqual(drawer.count('const v = captureVersion(c);'), 2)
+        self.assertEqual(drawer.count('const v = captureVersion(c);') + drawer.count('const v = captureVersion(c, block.model);'), 2)
         self.assertNotIn('slot: c.slot', drawer)
 
 

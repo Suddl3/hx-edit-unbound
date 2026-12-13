@@ -173,6 +173,42 @@ class CatalogTests(unittest.TestCase):
         # (the lists must not disturb the pictures' addresses: a capture's picture comes from these)
         self.assertEqual(focus_view.catalog(self.res, {})['captures']['pictures'], ['https://captures.focus.example/{icon}.png'])
 
+    def with_full(self):
+        """This copy's files as a Floor with the NAM A2 Full gets them under --nam-category (nam_catalog.patch_nam_category):
+        the Full as a plain row of a "NAM Full" category on All / Guitar / Bass, the engine's "-" row on All only."""
+        tree = msgpack.unpackb((self.res / 'HX_ModelCatalog.bin').read_bytes())
+        rows = [{'id': 'HD2_AmpNAMA2Full', 'name': 'NAM A2 Full', 'image': 'X.png', 'params': [{'Index': 'Model'}]},
+                {'id': 'HD2_AmpNAMEngine', 'name': '-', 'image': 'X.png', 'params': [{'Index': 'Model'}]}]
+        tree[nul('categories')].append(nul({'name': 'NAM Full', 'id': 29, 'color': '0xB070E0',
+                                            'subcategories': [{'name': name, 'id': ident, 'models': rows if name == 'All' else rows[:1]}   # (the engine's row on All only, as nam_catalog has it)
+                              for name, ident in (('All', 99), ('Guitar', 1), ('Bass', 2))]}))
+        (self.res / 'HX_ModelCatalog.bin').write_bytes(msgpack.packb(tree, use_single_float=True))
+        definitions = msgpack.unpackb((self.res / 'HelixModelDefs.bin').read_bytes())
+        definitions += [nul({'symbolicID': 'HD2_AmpNAMA2Full', 'name': 'NAM A2 Full', 'load': 1.0, 'params': []}),
+                        nul({'symbolicID': 'HD2_AmpNAMEngine', 'name': '-', 'load': 75.0, 'params': []})]
+        (self.res / 'HelixModelDefs.bin').write_bytes(msgpack.packb(definitions, use_single_float=True))
+
+    def test_the_nam_a2_full_is_a_list_of_the_picker_the_engine_and_the_capture_categories_are_not(self):
+        # (the default Workbench layout's picker is built from these lists: with the Full in none of them it could not be picked)
+        self.with_full()
+        catalog = focus_view.catalog(self.res, {})
+        lists = catalog['lists']
+        self.assertEqual([group['name'] for group in lists], ['Delay', 'NAM Full'])      # NAM Amp (captures) stays out
+        full = lists[1]
+        self.assertEqual(full['tint'], [0xB0, 0x70, 0xE0])
+        self.assertEqual(full['folders'], [{'name': 'All', 'models': ['HD2_AmpNAMA2Full']}])   # the engine is never offered
+        model = catalog['models']['HD2_AmpNAMA2Full']
+        self.assertEqual((model['name'], model['category'], model['key'], model['tint']),
+                         ('NAM A2 Full', 'NAM Full', 'amp', [0xB0, 0x70, 0xE0]))
+        self.assertNotIn('HD2_AmpNAMA2Full', catalog['nam'])                              # a block, not a capture engine
+
+    def test_a_pick_of_the_full_is_offered_only_with_the_full_in_the_catalog(self):
+        offered = lambda: {s for g in focus_view.catalog(self.res, {})['lists'] for f in g['folders'] for s in f['models']}
+        self.assertNotIn('HD2_AmpNAMA2Full', offered())
+        self.with_full()
+        self.assertIn('HD2_AmpNAMA2Full', offered())
+        self.assertNotIn('HD2_AmpNAMEngine', offered())
+
     def test_the_stock_input_strip_is_never_a_picture(self):
         self.assertEqual(focus_view.catalog(self.res, {})['models']['HD2_In']['pictures'], [])
 
@@ -508,9 +544,10 @@ class PaneDriverTests(unittest.TestCase):
         time.sleep(.1)
         self.assertEqual(self.lines('P'), [])                           # nothing before the page has loaded
         self.panes[0].say({'type': 'ready'})
-        self.assertTrue(self.wait(lambda: len(self.lines('P')) >= 3))
-        first, looks, second = self.lines('P')[:3]
+        self.assertTrue(self.wait(lambda: len(self.lines('P')) >= 4))
+        first, looks, stored, second = self.lines('P')[:4]
         self.assertEqual(first['type'], 'catalog')
+        self.assertEqual(stored['type'], 'store')                       # (whether the store holds the captures: before the state)
         self.assertIn('HD2_DelayTest', first['catalog']['models'])
         self.assertEqual(looks['type'], 'look')                         # the looks come before the first state is drawn
         self.assertEqual(second, {'type': 'state', 'state': {'blocks': [], 'selected': None, 'values': {}}})

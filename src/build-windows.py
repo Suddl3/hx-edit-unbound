@@ -25,14 +25,18 @@ APP_FILES = (
     'nam_view.js', 'nam_library.py', 'library_card.html', 'tone3000.py', 'tone_browser.py', 'tone_card.html', 'tone_side.html',
     'tone_preview.py', 'tone_view.js', 'nam_light.py', 'nam_modes.py', 'nam_optimize.py', 'nam_level.py', 'nam_level_flow.py',
     'nam_level_measure.py', 'nam_ab.py', 'nam_ab_render.py',
-    'floor_reference.py', 'floor_capture.py', 'floor_firmware.py', 'nam_navigation.py',
+    'floor_reference.py', 'floor_capture.py', 'floor_firmware.py', 'floor_store_contract.py', 'floor_lite_store.py', 'floor_capture_store.py',
+    'floor_store_live.py', 'floor_store_live.js',
+    'floor_raw_converter.py', 'nam_navigation.py',
     'navigation_host.py', 'floor_inventory.py', 'device_connection_watch.py',
     'library_slot_state.js', 'automatic_slot_discovery.js', 'native_export_observer.js',
     'nav_resources.py', 'nav_banner.js', 'target_binding.js',
     'nam_sidebar.py', 'nam_sidebar.js', 'NamLibrary.cs', 'floor_memory.py', 'capture_icons.py',
     'dsp_meter.py', 'dsp_meter.js', 'window_keep.js', 'menu_row.js', 'menu_dark.js', 'setlists.js', 'floor_store.py',
     'focus_view.py', 'focus_view.js', 'focus_view.cs', 'focus_view.html',
-    'pane_controls.js', 'floor_packs.js', 'workbench.py', 'workbench.html', 'workbench_layout.js', 'dsp_costs.py', 'window_frame.py',
+    'pane_controls.js', 'floor_packs.js', 'workbench.py', 'workbench.html', 'workbench_layout.js', 'engine_badge.js', 'generic_pictures.js', 'dsp_costs.py', 'window_frame.py',
+    # (what the launcher imports, followed through: tests/test_macos_library_files.py)
+    'floor_lite_migration.py', 'lite_migration_ui.py', 'floor_send.py', 'nam_tools.py',
 )
 # Pictures the app's patches and the library read at run time (capture_icons, nam_catalog, nav_resources).
 ASSET_FOLDERS = ('nam_capture_icons', 'nam_category_icons', 'nav_images')

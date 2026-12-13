@@ -38,7 +38,8 @@ class ToneCardContractTests(unittest.TestCase):
                 card = CardParser()
                 card.feed(render_card(tone, [{'id':2,'name':'Clean'}], library=True))
                 expected = {'back':'Browse TONE3000', 'retry':'Browse TONE3000', 'library':'NAM library',
-                            'keep':'Save to PC', 'auditionSelected':'Preview', 'save':'Save to PC + Floor', 'finish':'Close'}
+                            'keep':'Save to PC', 'auditionSelected':'Preview', 'save':'Save + Put on Floor as Lite (IR slot)',
+                            'full':'Save + Put on Floor as Full (store slot)', 'finish':'Close'}
                 self.assertEqual({key:card.buttons[key]['label'] for key in expected}, expected)
                 self.assertIn('preset Save is separate',card.buttons['save']['title'])
                 self.assertIn('without installing',card.buttons['keep']['title'])
