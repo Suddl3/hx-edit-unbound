@@ -358,7 +358,7 @@ class PageAndNativeTests(unittest.TestCase):
             self.assertIn("key === 'light16' && !lite16Block ? 'Needs a firmware that skips layers'", page)
             self.assertIn('Plays in the NAM Lite 16 block on your Floor.', page)
         self.assertIn('lite16Block = data.lite16_block === true;', card)
-        self.assertIn("(pedalBlock || lite16Block || lite14Block)) host?.postMessage('useVersion:'", card)
+        self.assertIn("(pedalBlock || lite16Block || lite14Block || floorStore.lite)) host?.postMessage('useVersion:'", card)
         self.assertIn("lite16Block = fs.lite16_block === true", bench)
 
     def test_the_target_binding_takes_every_nam_block(self):

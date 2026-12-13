@@ -118,7 +118,12 @@ def import_name(source):
     return stem + source.suffix
 
 
-def convert_batch(files, workspace, converter):
+class ConversionTimeout(ValueError):
+    """nam2ir did not finish in time: a ValueError like every other failed conversion (what every caller catches), told
+    apart by the Floor store's queued Lite sends, which keep the send for the next start (floor_lite_store)."""
+
+
+def convert_batch(files, workspace, converter, timeout=30):
     sources = [Path(file).resolve(strict=True) for file in files]
     names = set()
     for source in sources:
@@ -147,13 +152,13 @@ def convert_batch(files, workspace, converter):
             try:
                 completed = subprocess.run(
                     [sys.executable, '-B', '-X', 'utf8', str(converter), str(capture), '-o', str(destination)],
-                    capture_output=True, encoding='utf-8', errors='replace', timeout=30,
+                    capture_output=True, encoding='utf-8', errors='replace', timeout=timeout,
                     creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0,
                 )
             except subprocess.TimeoutExpired:
                 # A ValueError like every other unsupported capture: callers report it for this one
                 # capture instead of ending the browser session or stopping the launch.
-                raise ValueError(f'{source.name}\n\nThe conversion did not finish in 30 seconds.') from None
+                raise ConversionTimeout(f'{source.name}\n\nThe conversion did not finish in {timeout:g} seconds.') from None
             finally:
                 capture.unlink(missing_ok=True)
             if completed.returncode:
