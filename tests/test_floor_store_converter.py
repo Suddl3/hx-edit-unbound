@@ -107,9 +107,9 @@ class LookupTests(unittest.TestCase):
             auto.mkdir()
             (auto / 'floor_look.py').write_text('', encoding='utf-8')
             with mock.patch.dict(os.environ, {'HX_UNBOUND_FLOOR': folder}):
-                self.assertEqual(converter.converter_folder({}), floor)
+                self.assertEqual(Path(converter.converter_folder({})).resolve(), floor.resolve())
             with mock.patch.dict(os.environ, {'HX_UNBOUND_FLOOR': ''}):
-                self.assertEqual(converter.converter_folder({'floorTools': folder}), floor)
+                self.assertEqual(Path(converter.converter_folder({'floorTools': folder})).resolve(), floor.resolve())
 
     def test_no_checkout_is_a_converter_missing_error_with_a_message_for_the_user(self):
         with tempfile.TemporaryDirectory() as folder:
