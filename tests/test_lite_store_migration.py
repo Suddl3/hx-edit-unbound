@@ -67,6 +67,16 @@ class PlanTests(Base):
         self.assertIn('Presets with a NAM Full block on Model 9 must be set to 2', text)
         self.assertIn('4 to send, 1 Full to move, 1 blocked', text)
 
+    def test_a_copy_at_its_number_that_is_not_ok_is_not_already_there(self):
+        for state in (1, 3, 4):                                                   # damaged, needs-resend, needs-fix
+            with self.subTest(state=state):
+                self.floor.files[7]['state'] = state
+                row = next(r for r in self.plan().rows if r.slot == 7)
+                self.assertEqual(row.action, 'blocked')
+                self.assertIn('holds this capture, but', row.why)
+        self.floor.files[7]['state'] = 0
+        self.assertEqual(next(r for r in self.plan().rows if r.slot == 7).action, 'done')
+
     def test_reading_and_planning_writes_nothing(self):
         self.plan()
         self.assertFalse(WRITES & set(self.floor.all_ops()))

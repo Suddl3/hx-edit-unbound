@@ -154,8 +154,12 @@ def plan(slots, listing, *, store=None, firmware=None, library=None, unreadable=
             continue
         same = by_cid.get((bytes.fromhex(row.cid), kind))
         there = by_idx.get(slot)
-        if same is not None and same.idx == slot:
+        if same is not None and same.idx == slot and same.state == 'ok':
             row.action, row.why = 'done', 'already in the store at its number'
+        elif same is not None and same.idx == slot:
+            # (its copy there is damaged or to re-send: never counted as moved, and the migration does not replace it)
+            row.action, row.why = 'blocked', (f'Model {slot} holds this capture, but {same.state}: re-send it from the '
+                                              'library or remove it, then run the migration again')
         elif same is not None:
             row.action, row.why = 'blocked', (f'already in the store at Model {same.idx}: set presets that use Model '
                                               f'{slot} to Model {same.idx}')
