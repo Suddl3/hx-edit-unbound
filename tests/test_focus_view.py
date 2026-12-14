@@ -595,7 +595,8 @@ def run_js_source(source, expression):
     with tempfile.TemporaryDirectory() as folder:
         script = Path(folder) / 'piece.cjs'
         script.write_text(source + f'\nprocess.stdout.write(JSON.stringify({expression}));', encoding='utf-8')
-        return json.loads(subprocess.run(['node', str(script)], capture_output=True, text=True, check=True, timeout=30).stdout)
+        return json.loads(subprocess.run(['node', str(script)], capture_output=True, text=True, encoding='utf-8',
+                                         check=True, timeout=30).stdout)
 
 
 def run_js(files, expression):
@@ -605,7 +606,7 @@ def run_js(files, expression):
     with tempfile.TemporaryDirectory() as folder:
         script = Path(folder, 'run.cjs')
         script.write_text(source + f'\nprocess.stdout.write(JSON.stringify({expression}));', encoding='utf-8')
-        result = subprocess.run([NODE, str(script)], capture_output=True, text=True, timeout=30)
+        result = subprocess.run([NODE, str(script)], capture_output=True, text=True, encoding='utf-8', timeout=30)
     if result.returncode:
         raise AssertionError(result.stderr)
     return json.loads(result.stdout)
