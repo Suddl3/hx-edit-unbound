@@ -1,5 +1,5 @@
 """No test names a machine path, a home-relative path or a third-party capture, and no test reads a .nam file from
-outside the temp folder. The scan covers every file under tests/; the self-tests show that each spelling is caught."""
+outside the temp folder. The scan covers every text file under tests/; the self-tests show that each spelling is caught."""
 import os
 from pathlib import Path
 import tempfile
@@ -17,10 +17,19 @@ def spelled(*pieces):
 
 class ScanTests(unittest.TestCase):
     def test_no_test_file_names_a_local_capture_or_a_machine_path(self):
-        files = sorted(p for p in TESTS.rglob('*.py') if '__pycache__' not in p.parts)
+        files = guard.text_files(TESTS)
         self.assertGreater(len(files), 50)
-        found = {path.name: guard.hits(path.read_text(encoding='utf-8')) for path in files}
+        self.assertTrue(any(not name.endswith('.py') for name in files))      # the probes and fixtures too, not only .py
+        found = {name: guard.hits(text) for name, text in files.items()}
         self.assertEqual({name: words for name, words in found.items() if words}, {})
+
+    def test_every_text_file_is_listed_and_a_binary_one_is_not(self):
+        with tempfile.TemporaryDirectory() as folder:
+            Path(folder, 'sub').mkdir()
+            Path(folder, 'sub', 'probe.cjs').write_text('x', encoding='utf-8')
+            Path(folder, 'data.jsonl').write_text('{}', encoding='utf-8')
+            Path(folder, 'blob.bin').write_bytes(bytes([0xff, 0xfe, 0x00, 0x80]))
+            self.assertEqual(sorted(guard.text_files(folder)), ['data.jsonl', 'sub/probe.cjs'])
 
 
 class EachSpellingIsCaughtTests(unittest.TestCase):

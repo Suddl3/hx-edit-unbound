@@ -1,6 +1,7 @@
 """What keeps a machine path or a third-party capture out of the tests. `hits(text)` names every banned spelling in one
-test file's text (any file under tests/ is scanned by test_no_local_paths.py); `guard_open` is the run-time half: a .nam file
-is only ever read from the system temp folder (a test's own, made by the test), never from anywhere else on the PC.
+file's text (`text_files` lists every text file under tests/, which test_no_local_paths.py scans); `guard_open` is the
+run-time half: a .nam file is only ever read from the system temp folder (a test's own, made by the test), never from
+anywhere else on the PC.
 
 The words are written in pieces so that this file passes its own scan."""
 import os
@@ -37,6 +38,20 @@ def inside_temp(path):
     except (OSError, ValueError, TypeError):
         return False
     return target == root or root in target.parents
+
+
+def text_files(root):
+    """{path relative to root, with slashes: text} for every file under root that reads as UTF-8 (a binary file does
+    not, and is left out), outside __pycache__."""
+    found = {}
+    for path in sorted(Path(root).rglob('*')):
+        if not path.is_file() or '__pycache__' in path.parts:
+            continue
+        try:
+            found[path.relative_to(root).as_posix()] = path.read_bytes().decode('utf-8')
+        except UnicodeDecodeError:
+            continue
+    return found
 
 
 def guard_open(real):

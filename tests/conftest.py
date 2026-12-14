@@ -34,6 +34,8 @@ def no_local_captures(monkeypatch):
     import local_path_guard
     monkeypatch.setattr(builtins, 'open', local_path_guard.guard_open(builtins.open))
     monkeypatch.setattr(io, 'open', local_path_guard.guard_open(io.open))
+    # Path.open too: on Python 3.10 it opens through an io.open pathlib took when it loaded, which the line above misses
+    monkeypatch.setattr(Path, 'open', local_path_guard.guard_open(Path.open))
     yield
 
 
