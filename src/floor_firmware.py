@@ -488,6 +488,7 @@ def ask_floor(firmware_tools, *, find=None, opener=None, timeout=1.5):
 
 
 SEEN = 'floorFirmwareSeen'      # settings.json: what the Floor answered last time ({namCost, pedal, pedalCost, ...})
+STORE_SEEN = 'floorStoreSeen'   # settings.json: whether the last Floor that answered reported a capture store (true / false)
 
 
 def remembered(settings=None):
@@ -511,6 +512,30 @@ def remember(firmware):
     if firmware.lite14:
         data.update(lite14=True, lite14Cost=firmware.lite14_cost)
     save_setting(SEEN, data)
+    save_setting(STORE_SEEN, store_reported(firmware))
+
+
+def store_reported(firmware):
+    """Whether the Floor's own answer at this launch carried a capture store table: one this editor writes, or one of
+    another version (store_update). A store is told by that table alone."""
+    return (getattr(firmware, 'source', None) == 'floor'
+            and (getattr(firmware, 'store', None) is not None or getattr(firmware, 'store_update', None) is not None))
+
+
+def store_shown(firmware, settings=None):
+    """Whether the pages show the capture store's parts (its buttons, menu items, notes and words): the Floor answered at
+    this launch with a store table (store_reported); or it did not answer, and the last Floor that did had one
+    (STORE_SEEN, written by remember). Every other Floor sees the library as it was before the store: no store parts,
+    and "Load on Floor" / "Use on Floor"."""
+    if getattr(firmware, 'source', None) == 'floor':
+        return store_reported(firmware)
+    if settings is None:
+        try:
+            from nam_catalog import load_settings
+            settings = load_settings()
+        except Exception:
+            return False
+    return settings.get(STORE_SEEN) is True
 
 
 def asking(settings):

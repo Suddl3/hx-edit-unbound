@@ -459,6 +459,17 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                  'nav_banner.js', 'target_binding.js', 'nam_sidebar.js', 'dsp_meter.js', 'window_keep.js', 'menu_row.js', 'menu_dark.js',
                  'setlists.js', 'focus_view.js')) + '\n'
             config = dict(request=uuid4().hex, repeat=True, automatic=True, requireHostMonitor=True)
+            # The Floor's capture store while HX Edit is open (floor_store_live.js): optional; a failed guard or a missing
+            # object leaves Send / Remove capture to Floor queued for the close, as before. Its hook on HX Edit's request
+            # function goes in only on a Floor that reported a store this editor writes; on any other the script is loaded
+            # but nothing is hooked (its exports answer "unavailable").
+            if getattr(FLOOR_SEEN, 'source', None) == 'floor' and getattr(FLOOR_SEEN, 'store', None) is not None:
+                live_js = ("\nlet floorStoreLive = null; try { floorStoreLive = installFloorStoreLive({editors: () => namView.floorStoreEditors(),"
+                           " busy: () => namView.floorStoreBusy(), pause: (on, seconds) => namView.setFloorStorePause(on, seconds)});"
+                           " send({type: 'floorStoreLive', event: 'ready'}); }"
+                           " catch (error) { send({type: 'floorStoreLive', event: 'unavailable', error: String(error.message)}); }")
+            else:
+                live_js = "\nlet floorStoreLive = null; send({type: 'floorStoreLive', event: 'unavailable', error: 'no capture store on this Floor'});"
             # Validate original native bytes before namView attaches to shared
             # entry points. The callback runs only after toneView exists and the
             # suspended editor resumes; installing it does not open the browser.
@@ -480,12 +491,7 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                      # Focus Mode is optional: a failed byte guard leaves the editor as it was.
                      f"\ntry {{ installFocusView({json.dumps(focus_options)}, {{targetBinding, namView, toneView, setlists}}); }}"
                      " catch (error) { send({type: 'toneTrace', reason: 'focus-view', stage: 'unavailable', error: String(error.message)}); }"
-                     # The Floor's capture store while HX Edit is open (floor_store_live.js): optional; a failed guard or a
-                     # missing object leaves Send / Remove capture to Floor queued for the close, as before.
-                     "\nlet floorStoreLive = null; try { floorStoreLive = installFloorStoreLive({editors: () => namView.floorStoreEditors(),"
-                     " busy: () => namView.floorStoreBusy(), pause: (on, seconds) => namView.setFloorStorePause(on, seconds)});"
-                     " send({type: 'floorStoreLive', event: 'ready'}); }"
-                     " catch (error) { send({type: 'floorStoreLive', event: 'unavailable', error: String(error.message)}); }"
+                     + live_js +
                      "\nif (typeof rpc !== 'undefined') rpc.exports = floorStoreLiveExports(() => floorStoreLive,"
                      # (a Remove from Floor of a store number: the presets that play it, and the edit buffer's blocks on
                      # it now, unsaved, as the Workbench reads them)

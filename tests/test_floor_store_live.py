@@ -539,6 +539,12 @@ class WiringTests(unittest.TestCase):
         source = (ROOT / 'start-hx-edit-nam.pyw').read_text(encoding='utf-8')
         self.assertIn("'floor_store_live.js'", source)
         self.assertIn('installFloorStoreLive({editors: () => namView.floorStoreEditors(),', source)
+        # (the hook on HX Edit's request function only on a Floor that reported a store; the exports answer without one)
+        self.assertIn("if getattr(FLOOR_SEEN, 'source', None) == 'floor' and getattr(FLOOR_SEEN, 'store', None) is not None:\n"
+                      '                live_js = ("\\nlet floorStoreLive = null; try { floorStoreLive = installFloorStoreLive(', source)
+        self.assertIn('''live_js = "\\nlet floorStoreLive = null; send({type: 'floorStoreLive', event: 'unavailable', error: 'no '''
+                      "capture store on this Floor'});\"", source)
+        self.assertIn('+ live_js +\n', source)
         self.assertIn("rpc.exports = floorStoreLiveExports(() => floorStoreLive,\"", source)
         self.assertIn('" (number, variant) => namView.storeUsers(number, variant, (dsp, place, key) => targetBinding.peekValue("\n'
                       '                     "namView.editBuffer(), dsp, place, key)));")', source)

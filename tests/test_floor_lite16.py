@@ -82,7 +82,8 @@ class Lite16ProfileTests(unittest.TestCase):
         saved = {}
         with patch('nam_catalog.save_setting', side_effect=saved.__setitem__):
             floor_firmware.remember(FloorFirmware(nam_cost=3250, lite16=True, lite16_cost=2700, source='floor'))
-        self.assertEqual(saved, {'floorFirmwareSeen': {'namCost': 3250, 'pedal': False, 'lite16': True, 'lite16Cost': 2700}})
+        self.assertEqual(saved, {'floorFirmwareSeen': {'namCost': 3250, 'pedal': False, 'lite16': True, 'lite16Cost': 2700},
+                                 'floorStoreSeen': False})
         back = floor_firmware.remembered(saved)
         self.assertEqual((back.lite16, back.lite16_cost, back.source), (True, 2700, 'remembered'))
         with tempfile.TemporaryDirectory() as temp:

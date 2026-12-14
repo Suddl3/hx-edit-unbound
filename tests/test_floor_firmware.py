@@ -123,7 +123,7 @@ class FloorStoreIdentityTests(unittest.TestCase):
         saved = {}
         with patch('nam_catalog.save_setting', lambda k, v: saved.update({k: v})):
             floor_firmware.remember(firmware)
-        self.assertEqual(saved, {'floorFirmwareSeen': {'namCost': 3600, 'pedal': False}})
+        self.assertEqual(saved, {'floorFirmwareSeen': {'namCost': 3600, 'pedal': False}, 'floorStoreSeen': True})
         self.assertIsNone(floor_firmware.from_dict(saved['floorFirmwareSeen'], 'remembered').store)
         with tempfile.TemporaryDirectory() as temp:
             floor_firmware.record(temp, firmware)
@@ -176,6 +176,22 @@ class FloorStoreIdentityTests(unittest.TestCase):
             floor_firmware.record(temp, firmware)
             data = json.loads(Path(temp, floor_firmware.RECORD).read_text(encoding='utf-8'))
             self.assertFalse({'ver', 'store_update', 'store'} & set(data))
+
+    def test_whether_the_store_parts_are_shown(self):
+        # (the Floor's answer now; without one, whether the last Floor that answered had a store)
+        saved = {}
+        with patch('nam_catalog.save_setting', lambda k, v: saved.update({k: v})):
+            for table, shown in ((STORE_TABLE, True), ({**STORE_TABLE, 'fmt': 1}, True), ({**STORE_TABLE, 'fmt': 3}, True),
+                                 (None, False), ('store', False)):
+                with self.subTest(table=table):
+                    firmware = self.identity(table) if table is not None else self.identity()
+                    self.assertEqual(floor_firmware.store_shown(firmware, {'floorStoreSeen': not shown}), shown)
+                    floor_firmware.remember(firmware)
+                    self.assertIs(saved['floorStoreSeen'], shown)
+        for firmware in (None, FloorFirmware(source='remembered'), FloorFirmware(source='assumed')):
+            self.assertTrue(floor_firmware.store_shown(firmware, {'floorStoreSeen': True}))
+            self.assertFalse(floor_firmware.store_shown(firmware, {'floorStoreSeen': False}))
+            self.assertFalse(floor_firmware.store_shown(firmware, {}))
 
     def test_a_reply_without_ver_still_has_its_store(self):
         firmware = floor_firmware.from_identity({'fmt': 1, 'blocks': [[380, 3600]], 'feat': ['store'], 'store': STORE_TABLE})
