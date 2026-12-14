@@ -582,7 +582,7 @@ function installFocusView(options, parts, native = createFocusViewNativeWin()) {
     try { can.undo = targetBinding.canUndo(editor); can.redo = targetBinding.canRedo(editor); } catch (_) { /* unread: HX Edit's own */ }
     const way = focusLookSilent(lookMark, what, at, can);
     if (!way) return false;
-    const position = () => { try { return editor.add(0x294).readS32(); } catch (_) { return null; } };
+    const position = () => { try { return native.undoIndex(editor); } catch (_) { return null; } };
     const mark = {at: lookMark.at, from: lookMark.from, parked: lookMark.parked === true};
     if (way === 'clear') {
       try { targetBinding.clearUndo(editor); } catch (error) {
@@ -611,36 +611,33 @@ function installFocusView(options, parts, native = createFocusViewNativeWin()) {
     return true;
   }
   function followUndo() {
-    // HX Edit's own Undo (vtbl+0xdc = 0x51aaf0) and Redo (+0xe0 = 0x514bb0), however asked (its menu, keys, toolbar,
-    // the Workbench): the undo position before and after each, against the look mark (focusLookFollow). Hooked at the
-    // first mark only, so with "lookMarksPreset" off nothing is.
+    // HX Edit's own Undo and Redo, however asked (its menu, keys, toolbar, the Workbench; the platform's adapter:
+    // native.onUndoRedo): the undo position before and after each, against the look mark (focusLookFollow). Hooked at
+    // the first mark only, so with "lookMarksPreset" off nothing is.
     if (lookFollowHooked) return;
     lookFollowHooked = true;
-    for (const [what, rva] of [['undo', 0x51aaf0], ['redo', 0x514bb0]]) {
-      Interceptor.attach(base.add(rva), {
-        onEnter() {
-          this.from = null;
-          if (!lookMark || editor.isNull()) return;
-          if (!this.context.ecx.equals(editor)) {
-            send({type: 'toneTrace', reason: 'focus-view', stage: 'look-follow', event: 'none', what, via: 'hook-other-editor', key: lookMark.key});
-            return;
-          }
-          try { this.from = editor.add(0x294).readS32(); } catch (_) { this.from = null; }
-        },
-        onLeave() {
-          if (this.from === null || !lookMark) return;
-          let to = null;
-          try { to = editor.add(0x294).readS32(); } catch (_) { to = null; }
-          followMove(what, this.from, to, 'hook');
-        },
-      });
-    }
+    native.onUndoRedo({
+      onEnter(what, self) {
+        if (!lookMark || editor.isNull()) return null;
+        if (!self.equals(editor)) {
+          send({type: 'toneTrace', reason: 'focus-view', stage: 'look-follow', event: 'none', what, via: 'hook-other-editor', key: lookMark.key});
+          return null;
+        }
+        try { return native.undoIndex(editor); } catch (_) { return null; }
+      },
+      onLeave(what, from) {
+        if (from === null || from === undefined || !lookMark) return;
+        let to = null;
+        try { to = native.undoIndex(editor); } catch (_) { to = null; }
+        followMove(what, from, to, 'hook');
+      },
+    });
   }
   function lookMarkCommand(command) {
     // Look sync, "lookMarksPreset" (target_binding markChanged): a look draft marks the preset changed in HX Edit with
     // one empty undo step (nothing written); the draft gone on the same preset takes it back by HX Edit's undo clear
     // when the mark is its whole history (focusLookClear), else leaves it.
-    const undoIndex = () => { try { return editor.add(0x294).readS32(); } catch (_) { return null; } };
+    const undoIndex = () => { try { return native.undoIndex(editor); } catch (_) { return null; } };
     if (editor.isNull()) { send({type: 'toneTrace', reason: 'focus-view', stage: 'look-mark-skipped', action: command.action}); return; }
     if (command.action === 'markLook') {
       endDrag('a look mark');
@@ -914,7 +911,7 @@ function installFocusView(options, parts, native = createFocusViewNativeWin()) {
       // step back and left the block on the emptied slot 128 (live 2026-11-25 15:49:50).
       const began = Date.now(), undoing = command.action === 'undo';
       // (look sync: the script's own call never reaches the Undo / Redo hooks, so the look mark is followed here)
-      const position = () => { try { return editor.add(0x294).readS32(); } catch (_) { return null; } };
+      const position = () => { try { return native.undoIndex(editor); } catch (_) { return null; } };
       const before = lookMark ? position() : null;
       const step = () => { if (undoing) targetBinding.undo(editor); else targetBinding.redo(editor); };
       // (an alone look mark: taken back by the clear, or made again, without HX Edit's Undo / Redo: lookSilent)
@@ -1632,29 +1629,26 @@ function installFocusView(options, parts, native = createFocusViewNativeWin()) {
   }
   // Ctrl+Y and Ctrl+Shift+Z in HX Edit's own window (focusRedoKey): seen where HX Edit's loop translates its
   // accelerators (TranslateAcceleratorW, which took Ctrl+Shift+Z) and, for a loop that does not, where it dispatches
-  // (Ctrl+Y was seen there). A key taken here is not written over (the script writes no memory of HX Edit's): the call
-  // is given an empty message instead (nothing to translate or dispatch), and TranslateAcceleratorW answers 1, so HX
-  // Edit's loop takes the key as translated and neither dispatches it nor runs its own accelerator.
+  // (Ctrl+Y was seen there): the platform's adapter, native.onKeyMessages. A key taken here is not written over (the
+  // script writes no memory of HX Edit's): HX Edit's loop takes it as translated and neither dispatches it nor runs its
+  // own accelerator.
   // Only while a pane is on: in Classic HX Edit's own Ctrl+Shift+Z, as before. Ctrl+Z stays HX Edit's own (its Undo,
   // followed by the hooks: followUndo). UI thread, in HX Edit's message loop: the Redo itself runs on the next reading.
   const redoKeyHooks = [];
-  const noMessage = Memory.alloc(64);        // (an empty MSG: all zero, hwnd NULL, WM_NULL)
   let redoKeyReports = 20, paneKeyReports = 20, redoKeySeen = '';
   try {
-    const user = Process.getModuleByName('user32.dll');
-    const keyState = new NativeFunction(user.getExportByName('GetKeyState'), 'int16', ['int'], 'stdcall');
     const redoKey = (message, via) => {
       if (!on || message.isNull()) return false;
-      if (message.add(4).readU32() !== 0x100) return false;
-      const key = message.add(8).readU32();
+      const down = message.down();
+      if (!down) return false;
+      const key = down.key;
       if (key !== 0x59 && key !== 0x5a) return false;
-      const held = code => (keyState(code) & 0x8000) !== 0;
-      const keys = {ctrl: held(0x11), shift: held(0x10), alt: held(0x12)};
-      const seen = {event: 0x100, key, lParam: message.add(12).readU32()};
+      const keys = message.held();
+      const seen = {event: 0x100, key, lParam: down.lParam};
       // (a plain y or z, Ctrl+Z, a repeat: no reading of HX Edit's redo)
       if (!focusRedoKey(seen, keys, null)) return false;
       // (one press, seen at both hooks when HX Edit's accelerator leaves it: decided and traced once; MSG.time)
-      const stamp = message.add(16).readU32() + ':' + key + ':' + seen.lParam;
+      const stamp = down.time + ':' + key + ':' + seen.lParam;
       if (stamp === redoKeySeen) return false;
       redoKeySeen = stamp;
       const can = {redo: null, lookRedo: !!lookMark && lookMark.parked === true && lookMark.cleared === true};
@@ -1669,17 +1663,7 @@ function installFocusView(options, parts, native = createFocusViewNativeWin()) {
       }
       return taken;
     };
-    for (const [name, at] of [['TranslateAcceleratorW', 2], ['DispatchMessageW', 0]]) {
-      const accelerator = name === 'TranslateAcceleratorW';
-      redoKeyHooks.push(Interceptor.attach(user.getExportByName(name), {
-        onEnter(args) {
-          this.taken = false;
-          try { this.taken = redoKey(args[at], accelerator ? 'accelerator' : 'dispatch'); } catch (_) { this.taken = false; }
-          if (this.taken) args[at] = noMessage;
-        },
-        onLeave(result) { if (this.taken && accelerator) result.replace(ptr(1)); },
-      }));
-    }
+    redoKeyHooks.push(...native.onKeyMessages(redoKey));
   } catch (error) {
     send({type: 'toneTrace', reason: 'focus-view', stage: 'redo-key-unavailable', error: String(error.message)});
   }
