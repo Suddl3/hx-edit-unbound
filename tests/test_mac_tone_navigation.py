@@ -29,7 +29,7 @@ const AUDITION_SLOT = 128;
 const calls = [];
 const view = new Proxy({}, {get: (_, name) => (...args) => { calls.push([name, ...args]); return 'answer'; }});
 ''' + bridge + piece + '\nconst result = {};\n' + body + '\nconsole.log(JSON.stringify(result));'
-        output = subprocess.run([NODE, '-e', script], capture_output=True, text=True, timeout=30)
+        output = subprocess.run([NODE], input=script, capture_output=True, text=True, encoding='utf-8', timeout=30)
         self.assertEqual(output.returncode, 0, output.stderr)
         return json.loads(output.stdout)
 

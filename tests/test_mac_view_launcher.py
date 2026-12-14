@@ -228,7 +228,7 @@ const view = new Proxy({}, {get: (_, name) => (...args) => { calls.push([name, .
 const nam = toneNamFromView(view);
 const result = {};
 ''' + body + '\nconsole.log(JSON.stringify(result));'
-        output = subprocess.run([NODE, '-e', script], capture_output=True, text=True, timeout=30)
+        output = subprocess.run([NODE], input=script, capture_output=True, text=True, encoding='utf-8', timeout=30)
         self.assertEqual(output.returncode, 0, output.stderr)
         return json.loads(output.stdout)
 

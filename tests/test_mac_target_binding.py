@@ -4,6 +4,7 @@ Variant built as HX Edit builds one inline. The replays run the binding against 
 of those two entries (docs/MAC-PLAN.md, slice 3-1's mapping)."""
 
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -215,7 +216,9 @@ class TheBinding(unittest.TestCase):
     def run_js(self, body):
         script = HARNESS + body + '\nconsole.log(JSON.stringify({result, counts, writes, undoLog, chainLog}));'
         env = {'WIN': str(SRC / 'target_binding.js'), 'MAC': str(SRC / 'target_binding_macos.js'), 'PATH': '/usr/bin:/bin'}
-        output = subprocess.run([NODE, '-e', script], capture_output=True, text=True, timeout=30, env=env)
+        # (Node on Windows aborts without SystemRoot: its random source needs it)
+        env.update({name: os.environ[name] for name in ('SYSTEMROOT',) if name in os.environ})
+        output = subprocess.run([NODE], input=script, capture_output=True, text=True, encoding='utf-8', timeout=30, env=env)
         self.assertEqual(output.returncode, 0, output.stderr)
         return json.loads(output.stdout)
 

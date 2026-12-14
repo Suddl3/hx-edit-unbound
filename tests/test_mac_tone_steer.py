@@ -48,7 +48,7 @@ const steer = createToneSteer(host);
 const nam = (dsp, id, slot, extra = {}) => ({dsp, id, slot, model: 'HD2_AmpNAMLite', path: 0, position: 1, ...extra});
 const stages = () => sent.filter(m => m.reason === 'preview-target').map(m => m.stage);
 ''' + piece + '\nconst result = {};\n' + body + '\nconsole.log(JSON.stringify(result));'
-        output = subprocess.run([NODE, '-e', script], capture_output=True, text=True, timeout=30)
+        output = subprocess.run([NODE], input=script, capture_output=True, text=True, encoding='utf-8', timeout=30)
         self.assertEqual(output.returncode, 0, output.stderr)
         return json.loads(output.stdout)
 
@@ -235,7 +235,7 @@ class ThePieces(unittest.TestCase):
         piece = TONE[TONE.index('function toneLibraryOpen('):TONE.index('// HX Edit 3.82 arm64.')]
         script = 'const AUDITION_SLOT = 128;\n' + piece + '\nconst result = {};\n' + body + \
             '\nconsole.log(JSON.stringify(result));'
-        output = subprocess.run([NODE, '-e', script], capture_output=True, text=True, timeout=30)
+        output = subprocess.run([NODE], input=script, capture_output=True, text=True, encoding='utf-8', timeout=30)
         self.assertEqual(output.returncode, 0, output.stderr)
         return json.loads(output.stdout)
 
