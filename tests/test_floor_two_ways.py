@@ -114,6 +114,40 @@ function storeShown() { return !!(lib && lib.floorStore && lib.floorStore.shown 
         self.assertIsNone(run_with({"state": "update-floor", "words": words}))
 
     @unittest.skipUnless(NODE, 'node is not installed')
+    def test_the_ir_slot_panel_has_no_store_parts_on_a_floor_without_a_store(self):
+        # Floor slots > an IR slot holding a library capture (floorTwoWays): a Floor without a store keeps the words from
+        # before the store and gets no Full button; a Floor with one gets both store words.
+        page = (ROOT / 'workbench.html').read_text(encoding='utf-8')
+        piece = page[page.index('function floorTwoWays(libRow)'):page.index('function drawFloorSlots() {')]
+        dom = '''const made = [];
+function el(tag, cls, text) { const node = {tag, cls, text, children: [], style: {}, dataset: {}, disabled: false, title: '',
+  append(...items) { this.children.push(...items); }}; made.push(node); return node; }
+const libAsk = () => {}, ask = () => {};
+function storeShown() { return !!(lib && lib.floorStore && lib.floorStore.shown === true); }
+let floorStatus = {navigation: true, can_install: true, busy: false}, levelSession = 'open';
+'''
+
+        def texts(floor_store, row):
+            source = dom + f'let lib = {json.dumps({"floorStore": floor_store})};\n' + piece
+            source += f"\nprocess.stdout.write(JSON.stringify(floorTwoWays({json.dumps(row)}).map(b => [b.text, b.title])));"
+            with tempfile.TemporaryDirectory() as folder:
+                script = Path(folder, 'piece.cjs')
+                script.write_text(source, encoding='utf-8')
+                run = subprocess.run([NODE, str(script)], capture_output=True, text=True, encoding='utf-8', timeout=30)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            return json.loads(run.stdout)
+        no_store = 'This Floor firmware has no capture store.'
+        loose = {'id': 'x', 'slotState': 'unverified', 'irSlots': [], 'floorStore': None}
+        in_slot = {'id': 'x', 'slotState': 'verified', 'irSlots': [9], 'floorStore': None}
+        for floor_store in ({"state": "no-store", "words": no_store, "shown": False}, {"state": "unknown", "words": no_store}):
+            loose_two, slot_two = texts(floor_store, loose), texts(floor_store, in_slot)
+            self.assertEqual([t for t, _ in loose_two], ['Put on the Floor'])
+            self.assertEqual([t for t, _ in slot_two], ['Use on the selected block'])
+            self.assertFalse(any('store' in t.lower() or 'store' in w.lower() for t, w in loose_two + slot_two))
+        shown = texts({"state": "ready", "words": "", "live": True, "shown": True}, in_slot)
+        self.assertEqual([t for t, _ in shown], ['Put on Floor as Lite (IR slot)', 'Put on Floor as Full (store slot)'])
+
+    @unittest.skipUnless(NODE, 'node is not installed')
     def test_a_send_that_did_not_go_can_be_clicked_again(self):
         # A live failure leaves {state: pending, message} (a new send) or {state: on-floor | needs-resend | damaged, message} with
         # nothing queued: the row says "Click again to retry", so the button must be there to click.

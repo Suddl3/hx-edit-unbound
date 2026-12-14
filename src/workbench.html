@@ -5569,9 +5569,12 @@ function floorTwoWays(libRow) {
     put.onclick = () => libAsk('storeSend', libRow, f.key === 'full' ? null : f.key);
     return [put];
   }
-  const lite = el('button', 'btn', 'Put on Floor as Lite (IR slot)'), full = el('button', 'btn', 'Put on Floor as Full (store slot)');
-  if (!libRow) { lite.disabled = full.disabled = true; lite.title = full.title = 'Not a capture of the library on this PC'; return [lite, full]; }
-  const fs = floorStatus || {}, verified = ['verified', 'partial'].includes(libRow.slotState) && (libRow.irSlots || []).length;
+  // (a Floor without a store: the IR-slot Put with the words from before the store, and no Full button: floor_firmware.store_shown)
+  const shown = storeShown(), verified = !!libRow && ['verified', 'partial'].includes(libRow.slotState) && (libRow.irSlots || []).length;
+  const lite = el('button', 'btn', shown ? 'Put on Floor as Lite (IR slot)' : verified ? 'Use on the selected block' : 'Put on the Floor');
+  const full = shown ? el('button', 'btn', 'Put on Floor as Full (store slot)') : null, two = full ? [lite, full] : [lite];
+  if (!libRow) { for (const b of two) { b.disabled = true; b.title = 'Not a capture of the library on this PC'; } return two; }
+  const fs = floorStatus || {};
   const connected = fs.navigation || levelSession === 'open', pending = (libRow.pendingSlots || []).length > 0;
   lite.disabled = !connected || !!fs.busy || !fs.can_install || pending;
   lite.title = !connected ? 'Not connected to HX Edit.' : pending ? 'It is still being checked on the Floor.'
@@ -5579,6 +5582,7 @@ function floorTwoWays(libRow) {
     : verified ? 'It is already in IR slot ' + libRow.irSlots.join(', ') + ': put it on the selected NAM block (NAM Lite). The preset is not saved.'
     : 'Load it into the lowest empty User IR slot of the Floor and put it on the selected NAM block (NAM Lite). The preset is not saved.';
   lite.onclick = () => ask('levels', {do: verified ? 'use' : 'load', arg: libRow.id});
+  if (!full) return two;
   const store = (lib && lib.floorStore) || {state: 'unknown', words: ''}, held = libRow.floorStore || null;
   const stored = !!held && ['on-floor', 'needs-resend', 'damaged'].includes(held.state);
   const resend = !!held && ['needs-resend', 'damaged'].includes(held.state) && !held.queued;    // (clicked again to retry)
