@@ -24,6 +24,7 @@ WINDOWS_NOT_LISTED = {
     'tone_browser.cs': 'built into build/tone-browser-*/ToneBrowser.exe when the package is made (prepare_browser); '
                        'the app uses that build and needs no source',
     'build': 'the work folder each launch makes (the TONE3000 window\'s build is copied into it)',
+    'audio_macos.py': 'macOS only: nam_ab.default_output imports it when sys.platform is darwin',
 }
 
 

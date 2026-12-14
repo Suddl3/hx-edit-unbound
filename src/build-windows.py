@@ -36,6 +36,8 @@ APP_FILES = (
     # Send to Floor, its window, the live look, look sync and the link bridge (main() imports link_proxy at every start),
     # and the training tools' finder (nam_light). tests/test_package_files.py checks the list is complete.
     'floor_send.py', 'floor_send_window.pyw', 'floor_live.py', 'gear_follow.py', 'link_proxy.py', 'nam_tools.py',
+    # The user's data folder and the launch steps both launchers share (start-hx-edit-nam.pyw imports them as it loads)
+    'user_data.py', 'launch_core.py',
 )
 # Pictures the app's patches and the library read at run time (capture_icons, nam_catalog, nav_resources), and the
 # gear renders and Focus View scenes Focus View, the Workbench and the Floor look read (focus_view, floor_store, floor_send).
