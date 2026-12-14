@@ -738,7 +738,7 @@ class StageCaptureArtTests(unittest.TestCase):
 class UndoAtOnceTests(unittest.TestCase):
     def test_s5_where_an_undos_time_goes_is_traced(self):
         script = text('focus_view.js')
-        self.assertIn("undoAsked = {action: value.action, at: Date.now(), from: lastUndoAt, call: null};", script)
+        self.assertIn("undoAsked = {action, at: Date.now(), from: lastUndoAt, call: null};", script)   # (askUndo: the buttons and the redo keys)
         self.assertIn('if (undoAsked) undoAsked.call = Date.now() - began;', script)
         self.assertIn("stage: 'undo-shown', action: undoAsked.action, ms: Date.now() - undoAsked.at, call: undoAsked.call,", script)
 
@@ -746,11 +746,11 @@ class UndoAtOnceTests(unittest.TestCase):
         page = text('workbench.html')
         self.assertIn("$('undo').onclick = () => askUndo('undo');", page)
         self.assertIn("$('redo').onclick = () => askUndo('redo');", page)
-        ask = between(page, 'function askUndo(action) {', '\n}')
+        ask = between(page, 'function askUndo(action, key) {', '\n}')
         # the page's own last Replace, still HX Edit's last step: shown undone at once, Redo lit
         self.assertIn("if (action === 'undo' && lastStep && lastStep.at !== undefined && state && state.undoAt === lastStep.at) {", ask)
         self.assertIn('Object.assign(b, lastStep.before); state.redo = true; state.values = {};', ask)
-        self.assertLess(ask.index('Object.assign(b, lastStep.before)'), ask.index('ask(action);'))
+        self.assertLess(ask.index('Object.assign(b, lastStep.before)'), ask.index('ask(action, key ? {key} : undefined);'))
         settle = between(page, 'function settleUndo() {', '\n}')
         self.assertIn('if (state.undoAt !== undoShow.from || Date.now() > undoShow.until) { undoShow = null; return; }', settle)
         # what the Replace and the input/output chooser note as the last step
@@ -1071,7 +1071,7 @@ class PreviewLiveFixTests(unittest.TestCase):
             True, False, True, False])
         script = text('focus_view.js')
         undo = between(script, "} else if (command.action === 'redo' || command.action === 'undo') {", "} else if (command.action === 'splitType') {")
-        self.assertIn('const over = previewStepsAt(undoing);', undo)
+        self.assertIn('const over = silent ? null : previewStepsAt(undoing);', undo)   # (look sync: an alone look mark goes without HX Edit's Undo)
         self.assertIn('for (let i = 0; i < over.count; i++) step();', undo)
         self.assertIn('if (!over.tainted)', undo)
         self.assertIn("stage: 'undo-preview-steps'", undo)
@@ -1327,7 +1327,7 @@ class NickTryTests(unittest.TestCase):
 
     def test_u5_the_top_bars_menus_put_the_docked_window_aside(self):
         page = text('workbench.html')
-        self.assertIn("const topMenuOpen = () => !$('presetList').hidden || !$('menu').hidden || !!document.querySelector('body > .modal, body > .sticky');", page)
+        self.assertIn("const topMenuOpen = () => !$('presetList').hidden || !$('menu').hidden || !$('snapColors').hidden || !!document.querySelector('body > .modal, body > .sticky');", page)
         sync = between(page, 'function syncTool() {', '\nfunction toolPresentation(')
         self.assertIn("const hide = topMenuOpen(), place = hide ? {...rect, hide: true} : rect, placed = JSON.stringify(place);", sync)
         for opener in ('function openPresets() {', 'function closePresets(keepLook) {', 'function openMenu() {'):

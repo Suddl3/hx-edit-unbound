@@ -84,7 +84,7 @@ class OwnStepsTests(unittest.TestCase):
 
     def test_the_page_and_the_script_use_them(self):
         page = (ROOT / 'workbench.html').read_text(encoding='utf-8')
-        self.assertIn('const can = workbenchUndoRedo(state.undo, state.redo, ownSteps, redoTrack);', page)
+        self.assertIn('const can = workbenchUndoRedo(state.undo, state.lookRedo === true ? true : state.redo, ownSteps, redoTrack);', page)
         self.assertIn("$('undo').disabled = !can.undo;", page)
         self.assertIn("$('redo').disabled = !can.redo;", page)
         self.assertIn('ownSteps = workbenchOwnSteps(ownSteps, state.undoAt, preset, state.undoSize);', page)

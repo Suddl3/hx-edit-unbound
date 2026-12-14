@@ -392,6 +392,73 @@ function focusPresetNames(names, preset) {
 // usable after FOCUS_LOOK_GIVE_UP_MS: failed. Never another setlist's names under this one's.
 // A slow first answer is not a failure (live check 2026-11-24 10:13: the first look after a launch took ~2.7 s, the
 // later ones 0.6-0.9 s): FOCUS_LOOK_SAME_MS is 6 s, and a look called failed that way keeps being watched (watch) until
+// Look sync (docs/LIVE_LOOK.md section 11, settings.json "lookMarksPreset", on unless false): the undo step that marked
+// the preset changed for a look draft (mark: {key, at}, HX Edit's undo position right after it) is undone only on the
+// same preset and only while nothing came after it: the position still exactly there. Anything else leaves it.
+function focusLookUnmark(mark, key, at) {
+  return !!mark && typeof key === 'string' && mark.key === key && Number.isInteger(at) && at === mark.at;
+}
+// ... and taken back only by HX Edit's undo clear (target_binding clearUndo: an Undo of the step would send the whole
+// preset to the Floor), so only while the mark is HX Edit's whole history: nothing to undo before it (alone), nothing to
+// redo after it, and its step the one to undo now. Otherwise the preset stays marked: the user saves it or leaves it.
+function focusLookClear(mark, key, at, can) {
+  return focusLookUnmark(mark, key, at) && mark.alone === true && !!can && can.undo === true && can.redo === false;
+}
+// HX Edit's Undo and Redo drive the look: an Undo (what 'undo') that starts at the mark (mark.at) takes it back, so
+// the draft is parked ('park': the saved look shown again); a Redo from just before it (mark.from) back to it brings
+// the draft back ('restore'). from / to: HX Edit's undo position before and after the call. One mark covers every
+// look change since the saved look, so one Undo takes all of them back.
+function focusLookFollow(mark, what, from, to) {
+  if (!mark || !Number.isInteger(from) || !Number.isInteger(to) || from === to) return null;
+  if (what === 'undo' && mark.parked !== true && from === mark.at) return 'park';
+  if (what === 'redo' && mark.parked === true && from === mark.from && to === mark.at) return 'restore';
+  return null;
+}
+// ... and, at each reading: the mark is forgotten when another preset is loaded (key), its parked draft dropped then
+// ('drop'), and also when HX Edit can redo nothing any more (a new edit, a save or a load ended what it could redo):
+// 'forget' for a mark not parked.
+// The position seen crossing the mark downwards (prev at or above mark.at, now below it) with something to redo after
+// it: an Undo took the mark back however it was asked. A backstop for the polls: the hooks see HX Edit's own Undo, the
+// page's Undo is followed where it runs (live 2026-12-11 00:14: the page's Undo, run by the script itself, never
+// reached the hooks: Frida does not run hooks for the script's own calls). Only downwards: a move up to mark.at is a
+// Redo or a new edit, which the position can't tell apart. (redo true: a new edit after the ring came round is not one)
+function focusLookCrossed(mark, prev, now, redo) {
+  return !!mark && mark.parked !== true && Number.isInteger(mark.at) && Number.isInteger(prev) && Number.isInteger(now) &&
+    prev >= mark.at && now < mark.at && redo === true;
+}
+// The page's Undo and Redo of a look mark that is HX Edit's whole history, without HX Edit's Undo or Redo (each sends
+// the whole preset to the Floor, 1.3 to 4 s: live 2026-12-11 12:56). Undo at the mark (alone, nothing to redo):
+// 'clear', the mark taken back by the undo clear (sends nothing) and the draft parked (mark.cleared, mark.clearedAt: the
+// position the clear left). Redo of such a parked draft, the position still there and nothing to redo in HX Edit:
+// 'remark', a new mark and the draft back. Anything else (a mark with other steps, unread answers): null, HX Edit's own.
+function focusLookSilent(mark, what, at, can) {
+  if (!mark || !can || !Number.isInteger(at)) return null;
+  if (what === 'undo' && mark.parked !== true && at === mark.at && mark.alone === true && can.undo === true && can.redo === false) return 'clear';
+  if (what === 'redo' && mark.parked === true && mark.cleared === true && at === mark.clearedAt && can.redo === false) return 'remark';
+  return null;
+}
+// Ctrl+Y and Ctrl+Shift+Z in HX Edit's own window while a pane is on: the page's Redo, whenever its button is lit
+// (live 2026-12-13: Ctrl+Y did nothing, HX Edit's accelerator table, resource 110, has no Ctrl+Y; its Ctrl+Shift+Z,
+// command 0x808a, was taken by TranslateAccelerator and never reached HX Edit's Redo, so a draft that Ctrl+Z parked
+// came back only with the Redo button). seen: the key message, {event, key, lParam}; keys: {ctrl, shift, alt} held;
+// can: {redo: HX Edit's canRedo, lookRedo: a draft parked by the clear}. 'redo': ours (the message is taken from HX
+// Edit); 'unlit': a redo key with nothing to redo (left to HX Edit); null: another message. A held key's repeats
+// (lParam bit 30) are left alone, so one press is one Redo.
+function focusRedoKey(seen, keys, can) {
+  if (!seen || seen.event !== 0x100 || !keys || !keys.ctrl || keys.alt) return null;
+  if (!((seen.key === 0x59 && !keys.shift) || (seen.key === 0x5a && keys.shift))) return null;
+  if (((seen.lParam >>> 30) & 1) === 1) return null;
+  return can && (can.redo === true || can.lookRedo === true) ? 'redo' : 'unlit';
+}
+function focusLookForget(mark, key, redo, at) {
+  if (!mark) return null;
+  if (typeof key === 'string' && key !== mark.key) return mark.parked === true ? 'drop' : 'forget';
+  // (parked by the clear: HX Edit has nothing to redo by then; a new edit moves the position)
+  if (mark.parked === true && mark.cleared === true) return Number.isInteger(at) && at !== mark.clearedAt ? 'drop' : null;
+  if (mark.parked === true && redo === false) return 'drop';
+  return null;
+}
+
 // FOCUS_LOOK_LATE_MS: rows that then change from what the list showed before, and settle, turn it into ok by itself.
 // look: {setlist, at, before, last, lastAt, same, state: 'reading'}; names: the list's rows now (namView.presetNames).
 const FOCUS_LOOK_SETTLE_MS = 500, FOCUS_LOOK_SAME_MS = 6000, FOCUS_LOOK_GIVE_UP_MS = 8000, FOCUS_LOOK_LATE_MS = 30000;
@@ -472,7 +539,7 @@ function installFocusView(options, parts, native = createFocusViewNativeWin()) {
     }
   }
   let known = null, knownAt = 0, changed = true, wanted = null, onFloor = [], assign = null, assignTraced = '';
-  let header = {preset: null, snapshots: [], presets: null, tempo: null, topology: [null, null], setlists: null};   // the top bar's preset, snapshot names and preset list (full readings)
+  let header = {preset: null, snapshots: [], snapshotColors: [], presets: null, tempo: null, topology: [null, null], setlists: null};   // the top bar's preset, snapshot names and preset list (full readings)
   // The Workbench's look at another setlist (focusLookStep), and a preset of another setlist asked of HX Edit's list.
   let looking = null, loadingIn = null;
   const LOAD_IN_MS = 5000;
@@ -483,6 +550,136 @@ function installFocusView(options, parts, native = createFocusViewNativeWin()) {
   // the name (the loaded preset's header, or its row in HX Edit's list) or RENAME_PRESET_MS has passed: the outcome stays
   // in the state ("presetRename") for the page until the next one.
   let renaming = null;
+  let lookMark = null;        // the look draft's mark (focusLookUnmark): {key, at, from, alone, parked}
+  let lookFollowHooked = false;
+  // (the Workbench's unsaved dot, workbench_layout workbenchLookMarks / workbenchLookOnly: state.lookMarks, null until
+  // the first look mark of the session, so with "lookMarksPreset" off it stays null. lookSaved: HX Edit's last save of
+  // the loaded preset since then, {key, at: its undo position, n}; lookUnmarked: the mark's last un-mark by the clear,
+  // {key, from, to, n}; savedSeen: tone_view's savedAt as last read)
+  let lookSeenAt = null;      // the undo position at the last reading while a look mark stood (focusLookCrossed)
+  let lookMarksUsed = false, lookSaved = null, lookUnmarked = null, lookCount = 0, savedSeen = null;
+  function lookFollow(event, seen) {
+    // (to the launcher, follow_look: the draft parked, back, or dropped; seen: what followMove saw, for the trace)
+    send({type: 'lookFollow', event, key: lookMark.key});
+    send({type: 'toneTrace', reason: 'focus-view', stage: 'look-follow', event, key: lookMark.key, at: lookMark.at, ...(seen || {})});
+  }
+  // An Undo or Redo seen (what), from one undo position to another, against the look mark (focusLookFollow). Every
+  // decision is traced, "none" too, with how it was seen (via: hook, page, position) and the mark as it stood.
+  function followMove(what, from, to, via) {
+    if (!lookMark) return;
+    const mark = {at: lookMark.at, from: lookMark.from, parked: lookMark.parked === true};
+    const event = focusLookFollow(lookMark, what, from, to);
+    if (!event) {
+      send({type: 'toneTrace', reason: 'focus-view', stage: 'look-follow', event: 'none', key: lookMark.key, what, via, from, to, mark});
+      return;
+    }
+    lookMark.parked = event === 'park';
+    lookFollow(event, {what, via, from, to, mark});
+  }
+  // The page's Undo / Redo of an alone mark, done without HX Edit's (focusLookSilent). true: done here (or tried).
+  function lookSilent(what, at) {
+    const can = {undo: null, redo: null};
+    try { can.undo = targetBinding.canUndo(editor); can.redo = targetBinding.canRedo(editor); } catch (_) { /* unread: HX Edit's own */ }
+    const way = focusLookSilent(lookMark, what, at, can);
+    if (!way) return false;
+    const position = () => { try { return editor.add(0x294).readS32(); } catch (_) { return null; } };
+    const mark = {at: lookMark.at, from: lookMark.from, parked: lookMark.parked === true};
+    if (way === 'clear') {
+      try { targetBinding.clearUndo(editor); } catch (error) {
+        send({type: 'toneTrace', reason: 'focus-view', stage: 'look-follow', event: 'none', key: lookMark.key, what, via: 'page-clear', error: String(error.message)});
+        return false;                                       // (nothing done: HX Edit's own Undo, as before)
+      }
+      const to = position();
+      // (the Workbench's mark follows the clear, as after an un-mark: workbenchLookMarks)
+      lookUnmarked = {key: lookMark.key, from: lookMark.from, to, n: ++lookCount};
+      lookMark.parked = true; lookMark.cleared = true; lookMark.clearedAt = to;
+      lookFollow('park', {what, via: 'page-clear', from: at, to, mark});
+      return true;
+    }
+    let undo = [null, null];
+    try { undo = targetBinding.markChanged(editor); } catch (error) {
+      send({type: 'toneTrace', reason: 'focus-view', stage: 'look-follow', event: 'none', key: lookMark.key, what, via: 'page-remark', error: String(error.message)});
+      return true;                                          // (HX Edit has nothing to redo either: the draft stays parked)
+    }
+    if (!Number.isInteger(undo[0]) || !Number.isInteger(undo[1]) || undo[1] === undo[0]) {
+      send({type: 'toneTrace', reason: 'focus-view', stage: 'look-follow', event: 'none', key: lookMark.key, what, via: 'page-remark', undo, mark});
+      return true;
+    }
+    lookMark = {key: lookMark.key, at: undo[1], from: undo[0], alone: can.undo === false, parked: false};
+    lookSeenAt = lookMark.at;
+    lookFollow('restore', {what, via: 'page-remark', from: undo[0], to: undo[1], mark});
+    return true;
+  }
+  function followUndo() {
+    // HX Edit's own Undo (vtbl+0xdc = 0x51aaf0) and Redo (+0xe0 = 0x514bb0), however asked (its menu, keys, toolbar,
+    // the Workbench): the undo position before and after each, against the look mark (focusLookFollow). Hooked at the
+    // first mark only, so with "lookMarksPreset" off nothing is.
+    if (lookFollowHooked) return;
+    lookFollowHooked = true;
+    for (const [what, rva] of [['undo', 0x51aaf0], ['redo', 0x514bb0]]) {
+      Interceptor.attach(base.add(rva), {
+        onEnter() {
+          this.from = null;
+          if (!lookMark || editor.isNull()) return;
+          if (!this.context.ecx.equals(editor)) {
+            send({type: 'toneTrace', reason: 'focus-view', stage: 'look-follow', event: 'none', what, via: 'hook-other-editor', key: lookMark.key});
+            return;
+          }
+          try { this.from = editor.add(0x294).readS32(); } catch (_) { this.from = null; }
+        },
+        onLeave() {
+          if (this.from === null || !lookMark) return;
+          let to = null;
+          try { to = editor.add(0x294).readS32(); } catch (_) { to = null; }
+          followMove(what, this.from, to, 'hook');
+        },
+      });
+    }
+  }
+  function lookMarkCommand(command) {
+    // Look sync, "lookMarksPreset" (target_binding markChanged): a look draft marks the preset changed in HX Edit with
+    // one empty undo step (nothing written); the draft gone on the same preset takes it back by HX Edit's undo clear
+    // when the mark is its whole history (focusLookClear), else leaves it.
+    const undoIndex = () => { try { return editor.add(0x294).readS32(); } catch (_) { return null; } };
+    if (editor.isNull()) { send({type: 'toneTrace', reason: 'focus-view', stage: 'look-mark-skipped', action: command.action}); return; }
+    if (command.action === 'markLook') {
+      endDrag('a look mark');
+      let alone = null;
+      try { alone = targetBinding.canUndo(editor) === false; } catch (_) { alone = null; }
+      const undo = targetBinding.markChanged(editor);
+      // (kept only when the position moved: else there is no step of ours to take back. alone: nothing to undo before
+      // it, so the mark is HX Edit's whole history)
+      lookMark = Number.isInteger(undo[0]) && Number.isInteger(undo[1]) && undo[1] !== undo[0] ?
+        {key: command.key, at: undo[1], from: undo[0], alone, parked: false} : null;
+      lookSeenAt = lookMark ? lookMark.at : null;
+      if (lookMark) {
+        lookMarksUsed = true;
+        try { followUndo(); } catch (error) { send({type: 'toneTrace', reason: 'focus-view', stage: 'look-follow-unavailable', error: String(error.message)}); }
+      }
+      let can = null;
+      try { can = targetBinding.canUndo(editor); } catch (_) { can = null; }
+      send({type: 'toneTrace', reason: 'focus-view', stage: 'look-mark', key: command.key, undo, canUndo: can, alone});
+      return;
+    }
+    const mark = lookMark, at = undoIndex();
+    lookMark = null;
+    const can = {undo: null, redo: null};
+    try { can.undo = targetBinding.canUndo(editor); can.redo = targetBinding.canRedo(editor); } catch (_) { /* unread: kept */ }
+    if (!focusLookClear(mark, command.key, at, can)) {
+      send({type: 'toneTrace', reason: 'focus-view', stage: 'look-unmark-skipped', key: command.key, at, mark, can});
+      return;
+    }
+    try {
+      targetBinding.clearUndo(editor);
+      // (the clear keeps HX Edit's position: the Workbench's mark follows it, workbenchLookMarks)
+      lookUnmarked = {key: command.key, from: mark.from, to: undoIndex(), n: ++lookCount};
+      let after = null;
+      try { after = targetBinding.canUndo(editor); } catch (_) { after = null; }
+      send({type: 'toneTrace', reason: 'focus-view', stage: 'look-unmark', key: command.key, undo: [at, undoIndex()], canUndo: after});
+    } catch (error) {
+      send({type: 'toneTrace', reason: 'focus-view', stage: 'look-unmark-failed', error: String(error.message)});
+    }
+  }
   const RENAME_PRESET_MS = 8000;
   const CLEAR_MS = 8000;
   const CLEAR_REFUSED = {
@@ -500,7 +697,7 @@ function installFocusView(options, parts, native = createFocusViewNativeWin()) {
     // The loaded preset's number and name (nam_view reads HX Edit's own header) and its snapshots' names.
     let preset = null;
     try { const read = namView.presetHeader?.(); if (read) preset = {setlist: read.setlist, number: read.preset, name: read.name}; } catch (_) { preset = null; }
-    const snapshots = [];
+    const snapshots = [], snapshotColors = [];
     const tempo = targetBinding.peekGlobal(editor, 'global', '@tempo');
     // Each path's routing as HX Edit keeps it: "A" one lane, "SABJ" split and mixer, "SAB" two outputs, "ABJ" two
     // inputs, "AB" two separate lanes (the Workbench draws the chain from it).
@@ -509,6 +706,9 @@ function installFocusView(options, parts, native = createFocusViewNativeWin()) {
       const name = targetBinding.peekGlobal(editor, 'snapshot' + index, '@name');
       if (typeof name !== 'string') break;
       snapshots.push(name);
+      // (its LED colour: the place in HX Edit's colour list, 0 Auto ... 11 Off; null when it is not a whole number there)
+      const color = targetBinding.peekGlobal(editor, 'snapshot' + index, '@ledcolor');
+      snapshotColors.push(Number.isInteger(color) && color >= 0 && color <= 11 ? color : null);
     }
     // The setlist's names, from HX Edit's own preset list (nam_view), when that list is this preset's setlist.
     let names = null;
@@ -537,7 +737,7 @@ function installFocusView(options, parts, native = createFocusViewNativeWin()) {
     // (a preset's name can be renamed only when HX Edit's Librarian model is there and its guards held: setlists.js)
     let renameReady = false;
     try { renameReady = !!(setlists && setlists.canRename()); } catch (_) { renameReady = false; }
-    return {preset, snapshots, presets, tempo: typeof tempo === 'number' && Number.isFinite(tempo) ? tempo : null, topology, setlists: lists, renameReady};
+    return {preset, snapshots, snapshotColors, presets, tempo: typeof tempo === 'number' && Number.isFinite(tempo) ? tempo : null, topology, setlists: lists, renameReady};
   }
   // Value writes from the pane, and the drag HX Edit has been told has begun (ended by us if the pane never does).
   const writes = [];
@@ -703,21 +903,32 @@ function installFocusView(options, parts, native = createFocusViewNativeWin()) {
       // The Workbench's name box in a snapshot's button: the snapshot's name in the edit buffer (target_binding
       // renameSnapshot: one undo step; Save keeps it, as any other change). A preset's name is not renamed here.
       targetBinding.renameSnapshot(editor, command.index, command.name);
+    } else if (command.action === 'snapColor') {
+      // The Workbench's colour list on a snapshot's button: the snapshot's LED colour in the edit buffer, as HX Edit's
+      // own Set Snapshot Color writes it (target_binding setSnapshotColor: one undo step; Save keeps it).
+      targetBinding.setSnapshotColor(editor, command.index, command.color);
     } else if (command.action === 'redo' || command.action === 'undo') {
       // HX Edit's own Undo / Redo (target_binding undo, redo: the Edit menu's entries), as the page's buttons ask.
       // Right after a preview (or right before it, for Redo) its own steps (to slot 128 and back) are stepped over as
       // one, with the change before them when nothing else was changed during the preview: one Undo undid only the
       // step back and left the block on the emptied slot 128 (live 2026-11-25 15:49:50).
       const began = Date.now(), undoing = command.action === 'undo';
+      // (look sync: the script's own call never reaches the Undo / Redo hooks, so the look mark is followed here)
+      const position = () => { try { return editor.add(0x294).readS32(); } catch (_) { return null; } };
+      const before = lookMark ? position() : null;
       const step = () => { if (undoing) targetBinding.undo(editor); else targetBinding.redo(editor); };
-      const over = previewStepsAt(undoing);
-      if (over) {
+      // (an alone look mark: taken back by the clear, or made again, without HX Edit's Undo / Redo: lookSilent)
+      const silent = !!lookMark && lookSilent(command.action, before);
+      const over = silent ? null : previewStepsAt(undoing);
+      if (silent) { /* done: nothing sent to the Floor */ }
+      else if (over) {
         for (let i = 0; i < over.count; i++) step();
         let more = false;
         if (!over.tainted) { try { more = !!(undoing ? targetBinding.canUndo(editor) : targetBinding.canRedo(editor)); } catch (_) { more = false; } }
         if (more) step();
         send({type: 'toneTrace', reason: 'focus-view', stage: 'undo-preview-steps', action: command.action, count: over.count, chain: over.chain, tainted: over.tainted, more});
       } else step();
+      if (lookMark && !silent) followMove(command.action, before, position(), 'page');
       if (undoAsked) undoAsked.call = Date.now() - began;
     } else if (command.action === 'splitType') {
       // The split's type (Split Y, A/B, Crossover, Dynamic): its model, written as HX Edit's panel writes a model.
@@ -948,6 +1159,8 @@ function installFocusView(options, parts, native = createFocusViewNativeWin()) {
           if (result.refused) clearNote = {text: (CLEAR_REFUSED[result.refused] || CLEAR_REFUSED.bad)(result.slots || []), at: Date.now()};
           else clearing = {slots: result.cleared, until: Date.now() + CLEAR_MS};
           changed = true;
+        } else if (command.action === 'markLook' || command.action === 'unmarkLook') {
+          lookMarkCommand(command);
         } else if (command.action === 'preset') {
           // Another preset: a drag left open is closed on this preset first, then the launcher asks the Floor
           // for it (a Program Change, as a footswitch; HX Edit follows on its own).
@@ -955,7 +1168,7 @@ function installFocusView(options, parts, native = createFocusViewNativeWin()) {
           changed = true;
           send({type: 'focusPreset', number: command.number});
           send({type: 'toneTrace', reason: 'focus-view', stage: 'preset', number: command.number});
-        } else if (['add', 'remove', 'move', 'moveSplit', 'route', 'endpoint', 'assign', 'snapValue', 'splitType', 'redo', 'ir', 'undo', 'rename'].includes(command.action)) change(command);
+        } else if (['add', 'remove', 'move', 'moveSplit', 'route', 'endpoint', 'assign', 'snapValue', 'splitType', 'redo', 'ir', 'undo', 'rename', 'snapColor'].includes(command.action)) change(command);
         else if (command.action) swap(command); else write(command);
       }
       catch (error) {
@@ -964,7 +1177,7 @@ function installFocusView(options, parts, native = createFocusViewNativeWin()) {
         // (HX Edit's -8611, no room by its own count: said plainly, focusRefusal)
         const refused = ['add', 'capture', 'model'].includes(command.action) ? focusRefusal(error, command.dsp) : null;
         if (refused) send({type: 'dspNotice', text: refused});
-        else if (['add', 'remove', 'move', 'moveSplit', 'route', 'endpoint', 'assign', 'snapValue', 'splitType', 'redo', 'ir', 'undo', 'rename'].includes(command.action)) send({type: 'dspNotice', text: 'HX Edit did not make that change.'});
+        else if (['add', 'remove', 'move', 'moveSplit', 'route', 'endpoint', 'assign', 'snapValue', 'splitType', 'redo', 'ir', 'undo', 'rename', 'snapColor'].includes(command.action)) send({type: 'dspNotice', text: 'HX Edit did not make that change.'});
         // (a look that could not be asked: the page says that setlist could not be read; a load: said at once)
         if (command.action === 'look') looking = {setlist: command.setlist, at: Date.now(), state: 'failed'};
         if (command.action === 'presetIn') { loadingIn = null; send({type: 'dspNotice', text: 'HX Edit did not load that preset: ' + String(error.message)}); }
@@ -986,7 +1199,7 @@ function installFocusView(options, parts, native = createFocusViewNativeWin()) {
       if (place !== lastBounds) { lastBounds = place; send({type: 'focusBounds', window: window.toUInt32(), bounds}); }
       const panelCursor = toneView.cursorBlock();
       if (panelCursor && !panelCursor.editor.isNull()) editor = panelCursor.editor;
-      if (editor.isNull()) { publish({blocks: [], selected: null, values: {}, captures: [], preset: null, presets: null, snapshots: [], snapshot: null, undo: null}); return; }
+      if (editor.isNull()) { publish({blocks: [], selected: null, values: {}, captures: [], preset: null, presets: null, snapshots: [], snapshotColors: [], snapshot: null, undo: null}); return; }
       // (the selection as the preset itself keeps it, which follows every click on HX Edit's chain; the edit panel's
       // own, which the Workbench read before, stands still while HX Edit's Bypass/Controller Assign tab is open)
       const cursor = focusCursor(panelCursor, targetBinding.peekGlobal(editor, 'global', '@cursor_dsp'), targetBinding.peekGlobal(editor, 'global', '@cursor_group'));
@@ -1013,7 +1226,7 @@ function installFocusView(options, parts, native = createFocusViewNativeWin()) {
       state.irs = plainIrs;
       state.otherCaptures = otherCaptures;
       state.versionCaptures = versionCaptures;
-      state.preset = header.preset; state.presets = header.presets; state.snapshots = header.snapshots; state.tempo = header.tempo; state.topology = header.topology;
+      state.preset = header.preset; state.presets = header.presets; state.snapshots = header.snapshots; state.snapshotColors = header.snapshotColors; state.tempo = header.tempo; state.topology = header.topology;
       state.setlists = header.setlists;
       state.slot128 = slot128 ? {name: slot128} : null;
       state.presetRenameReady = header.renameReady === true;
@@ -1098,6 +1311,40 @@ function installFocusView(options, parts, native = createFocusViewNativeWin()) {
       } catch (_) { /* nothing to forget */ }
       // (what HX Edit's Edit menu would offer, on each change: after a preset load it says whether HX Edit cleared its
       // history; one line per change)
+      // (look sync, "lookMarksPreset": the look mark forgotten, its parked draft dropped, focusLookForget)
+      // (look sync: an Undo that took the mark back unseen by the hook and the page, from the position: focusLookCrossed)
+      if (lookMark && state.preset && state.preset.setlist + ':' + state.preset.number === lookMark.key &&
+          focusLookCrossed(lookMark, lookSeenAt, state.undoAt, state.redo)) followMove('undo', lookMark.at, state.undoAt, 'position');
+      lookSeenAt = lookMark && Number.isInteger(state.undoAt) ? state.undoAt : null;
+      if (lookMark) {
+        const gone = focusLookForget(lookMark, state.preset ? state.preset.setlist + ':' + state.preset.number : null, state.redo, state.undoAt);
+        if (gone === 'drop') lookFollow('drop');
+        if (gone) {
+          send({type: 'toneTrace', reason: 'focus-view', stage: 'look-mark-forgotten', key: lookMark.key, why: gone});
+          lookMark = null;
+        }
+      }
+      // (look sync, "lookMarksPreset": a save in HX Edit keeps its undo position, so the Workbench is told the position
+      // it saved at (lookSaved); the first reading only records tone_view's savedAt)
+      let savedAt = null;
+      try { savedAt = toneView.savedAt ? toneView.savedAt() : null; } catch (_) { savedAt = null; }
+      if (savedSeen === null) savedSeen = savedAt;
+      else if (savedAt !== savedSeen) {
+        savedSeen = savedAt;
+        if (lookMarksUsed && state.preset && Number.isInteger(state.undoAt)) {
+          lookSaved = {key: state.preset.setlist + ':' + state.preset.number, at: state.undoAt, n: ++lookCount};
+          send({type: 'toneTrace', reason: 'focus-view', stage: 'look-saved-at', key: lookSaved.key, at: lookSaved.at});
+        }
+        // (a save drops a parked draft, focus_view.draft_round: its mark goes with it, so no Redo brings back nothing)
+        if (lookMark && lookMark.parked === true) {
+          send({type: 'toneTrace', reason: 'focus-view', stage: 'look-mark-forgotten', key: lookMark.key, why: 'saved'});
+          lookMark = null;
+        }
+      }
+      // (Redo offered while a draft parked by the clear waits: HX Edit itself has nothing to redo then)
+      state.lookRedo = !!lookMark && lookMark.parked === true && lookMark.cleared === true;
+      state.lookMarks = lookMarksUsed ? {mark: lookMark ? {key: lookMark.key, at: lookMark.at, from: lookMark.from} : null,
+                                         saved: lookSaved, unmarked: lookUnmarked} : null;
       const canWord = state.undo + '/' + state.redo;
       if (canWord !== lastCanWord) { lastCanWord = canWord; send({type: 'toneTrace', reason: 'focus-view', stage: 'undo-can', undo: state.undo, redo: state.redo, at: undoWord}); }
       // The selected block's controllers, footswitch and snapshot values (focusAssign), read with each full reading
@@ -1224,7 +1471,7 @@ function installFocusView(options, parts, native = createFocusViewNativeWin()) {
     if (timer) { clearInterval(timer); timer = null; }
     lastState = ''; lastBounds = ''; queued = false; known = null; changed = true; wanted = null; onFloor = []; addFollow = null; downFollow = null;
     pickKey = null; pickTries = 0;
-    header = {preset: null, snapshots: [], presets: null, tempo: null, topology: [null, null], setlists: null};
+    header = {preset: null, snapshots: [], snapshotColors: [], presets: null, tempo: null, topology: [null, null], setlists: null};
     looking = null; loadingIn = null; slot128 = ''; clearing = null; renaming = null;
     if (on) { timer = setInterval(ask, POLL_MS); ask(); }
     send({type: 'toneTrace', reason: 'focus-view', stage: on ? 'on' : 'off'});
@@ -1340,10 +1587,22 @@ function installFocusView(options, parts, native = createFocusViewNativeWin()) {
                  typeof value.name === 'string' && /^[\x20-\x7e]{1,10}$/.test(value.name) && writes.length < 32) {
         writes.push({action: 'rename', index: value.index, name: value.name});
         queued = false; ask();
-      } else if (on && ['undo', 'redo'].includes(value.action) && writes.length < 32) {
-        writes.push({action: value.action});
-        undoAsked = {action: value.action, at: Date.now(), from: lastUndoAt, call: null};
+      } else if (on && ['markLook', 'unmarkLook'].includes(value.action) && typeof value.key === 'string' && /^\d{1,2}:\d{1,3}$/.test(value.key) &&
+                 writes.length < 32) {
+        // (look sync, "lookMarksPreset": the look draft's mark, lookMarkCommand)
+        writes.push({action: value.action, key: value.key});
         queued = false; ask();
+      } else if (on && value.action === 'snapColor' && Number.isInteger(value.index) && value.index >= 0 && value.index <= 7 &&
+                 Number.isInteger(value.color) && value.color >= 0 && value.color <= 11 && writes.length < 32) {
+        writes.push({action: 'snapColor', index: value.index, color: value.color});
+        queued = false; ask();
+      } else if (on && ['undo', 'redo'].includes(value.action) && writes.length < 32) {
+        askUndo(value.action);
+        // (a pane's key, not its button: which one, at most 20 a launch; HX Edit's own window: 'redo-key')
+        if (['ctrl+z', 'ctrl+y', 'ctrl+shift+z'].includes(value.key) && paneKeyReports > 0) {
+          paneKeyReports--;
+          send({type: 'toneTrace', reason: 'focus-view', stage: 'pane-key', action: value.action, key: value.key});
+        }
       } else if (on && value.action === 'splitType' && [0, 1].includes(value.dsp) && typeof value.symbol === 'string' &&
                  /^HD2_AppDSPFlowSplit(Y|AB|XOver|Dyn)$/.test(value.symbol) && writes.length < 32) {
         writes.push({action: 'splitType', dsp: value.dsp, symbol: value.symbol});
@@ -1365,10 +1624,69 @@ function installFocusView(options, parts, native = createFocusViewNativeWin()) {
       commands();
     });
   }
+  // The page's Undo / Redo (its buttons, its keys), and HX Edit's own redo keys while a pane is on (redoKeys).
+  function askUndo(action) {
+    writes.push({action});
+    undoAsked = {action, at: Date.now(), from: lastUndoAt, call: null};
+    queued = false; ask();
+  }
+  // Ctrl+Y and Ctrl+Shift+Z in HX Edit's own window (focusRedoKey): seen where HX Edit's loop translates its
+  // accelerators (TranslateAcceleratorW, which took Ctrl+Shift+Z) and, for a loop that does not, where it dispatches
+  // (Ctrl+Y was seen there). A key taken here is not written over (the script writes no memory of HX Edit's): the call
+  // is given an empty message instead (nothing to translate or dispatch), and TranslateAcceleratorW answers 1, so HX
+  // Edit's loop takes the key as translated and neither dispatches it nor runs its own accelerator.
+  // Only while a pane is on: in Classic HX Edit's own Ctrl+Shift+Z, as before. Ctrl+Z stays HX Edit's own (its Undo,
+  // followed by the hooks: followUndo). UI thread, in HX Edit's message loop: the Redo itself runs on the next reading.
+  const redoKeyHooks = [];
+  const noMessage = Memory.alloc(64);        // (an empty MSG: all zero, hwnd NULL, WM_NULL)
+  let redoKeyReports = 20, paneKeyReports = 20, redoKeySeen = '';
+  try {
+    const user = Process.getModuleByName('user32.dll');
+    const keyState = new NativeFunction(user.getExportByName('GetKeyState'), 'int16', ['int'], 'stdcall');
+    const redoKey = (message, via) => {
+      if (!on || message.isNull()) return false;
+      if (message.add(4).readU32() !== 0x100) return false;
+      const key = message.add(8).readU32();
+      if (key !== 0x59 && key !== 0x5a) return false;
+      const held = code => (keyState(code) & 0x8000) !== 0;
+      const keys = {ctrl: held(0x11), shift: held(0x10), alt: held(0x12)};
+      const seen = {event: 0x100, key, lParam: message.add(12).readU32()};
+      // (a plain y or z, Ctrl+Z, a repeat: no reading of HX Edit's redo)
+      if (!focusRedoKey(seen, keys, null)) return false;
+      // (one press, seen at both hooks when HX Edit's accelerator leaves it: decided and traced once; MSG.time)
+      const stamp = message.add(16).readU32() + ':' + key + ':' + seen.lParam;
+      if (stamp === redoKeySeen) return false;
+      redoKeySeen = stamp;
+      const can = {redo: null, lookRedo: !!lookMark && lookMark.parked === true && lookMark.cleared === true};
+      try { can.redo = editor.isNull() ? null : targetBinding.canRedo(editor); } catch (_) { can.redo = null; }
+      const done = focusRedoKey(seen, keys, can);
+      if (!done) return false;
+      const taken = done === 'redo' && writes.length < 32;
+      if (taken) askUndo('redo');
+      if (redoKeyReports > 0) {
+        redoKeyReports--;
+        send({type: 'toneTrace', reason: 'focus-view', stage: 'redo-key', key: key === 0x59 ? 'ctrl+y' : 'ctrl+shift+z', via, can, taken});
+      }
+      return taken;
+    };
+    for (const [name, at] of [['TranslateAcceleratorW', 2], ['DispatchMessageW', 0]]) {
+      const accelerator = name === 'TranslateAcceleratorW';
+      redoKeyHooks.push(Interceptor.attach(user.getExportByName(name), {
+        onEnter(args) {
+          this.taken = false;
+          try { this.taken = redoKey(args[at], accelerator ? 'accelerator' : 'dispatch'); } catch (_) { this.taken = false; }
+          if (this.taken) args[at] = noMessage;
+        },
+        onLeave(result) { if (this.taken && accelerator) result.replace(ptr(1)); },
+      }));
+    }
+  } catch (error) {
+    send({type: 'toneTrace', reason: 'focus-view', stage: 'redo-key-unavailable', error: String(error.message)});
+  }
   listen(); commands();
-  return { set, dispose() { set(false); if (stripWatch) clearInterval(stripWatch); hook.detach(); } };
+  return { set, dispose() { set(false); if (stripWatch) clearInterval(stripWatch); hook.detach(); for (const one of redoKeyHooks) one.detach(); } };
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { focusGridStep, focusSameValue, focusStepsGone, focusPreviewSteps, focusPreviewChain, focusSnapshot, focusValues, focusChainPoint, focusFirstBlock, focusPaneBounds, focusPresetNames, focusLookStep, focusQueue, focusRoom, focusMeasured, focusCostKey, focusAssign, focusCursor, focusCaptures, focusAddMade, focusRefusal, focusStripDue, focusStripTrace, FOCUS_STRIP_CHECK_MS, installFocusView };
+  module.exports = { focusGridStep, focusSameValue, focusStepsGone, focusPreviewSteps, focusPreviewChain, focusSnapshot, focusValues, focusChainPoint, focusFirstBlock, focusPaneBounds, focusPresetNames, focusLookStep, focusLookCrossed, focusLookSilent, focusRedoKey, focusQueue, focusRoom, focusMeasured, focusCostKey, focusAssign, focusCursor, focusCaptures, focusAddMade, focusRefusal, focusStripDue, focusStripTrace, FOCUS_STRIP_CHECK_MS, installFocusView };
 }

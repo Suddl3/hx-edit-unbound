@@ -18,3 +18,10 @@ __pycache__/
 
 # The Python environment setup.ps1 makes
 /.venv/
+
+# The link bridge build (python src/link_bridge/build.py)
+/src/link_bridge/out/
+/link-step1-*.log
+
+# The link bridge proxy for settings.json "linkBridge" (the pinned link-bridge CI artifact: src/link_proxy.py PINNED)
+/link-bridge/

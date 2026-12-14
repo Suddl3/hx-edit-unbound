@@ -76,7 +76,7 @@ class RenameTests(unittest.TestCase):
         self.assertIn('/^[\\x20-\\x7e]{1,10}$/.test(value.name)', script)
         self.assertIn('targetBinding.renameSnapshot(editor, command.index, command.name);', script)
         # (a failure says so in the pane, as for any other change of the chain)
-        self.assertIn("'redo', 'ir', 'undo', 'rename'].includes(command.action)) send({type: 'dspNotice'", script)
+        self.assertIn("'redo', 'ir', 'undo', 'rename', 'snapColor'].includes(command.action)) send({type: 'dspNotice'", script)
 
     def test_the_name_boxes_are_the_mock_ups(self):
         source = page()

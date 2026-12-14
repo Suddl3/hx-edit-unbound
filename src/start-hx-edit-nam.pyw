@@ -18,6 +18,10 @@ import time
 ROOT = Path(__file__).resolve().parent
 # helix-lt-nam's converter: inside a built package (beside src), else beside the repository folder
 FLOOR_SEEN = None   # the Floor's firmware profile for this launch (floor_firmware.detect), set by the launcher
+SHOWN = None        # what this launch's copy shows of the gear: gear_follow.follow's answer (name_gear), or None
+# (look sync's two lines, gear_follow: the panes show them for a moment; Art packs keeps the first while it is true)
+NEXT_START = 'HX Edit will match your Floor at its next start.'
+NAMES_FROM_FLOOR = 'Names follow your Floor. They come with its firmware.'
 CONVERTER = next((base / 'helix-lt-nam' / 'tools' / 'nam2ir.py' for base in (ROOT.parent, ROOT.parent.parent)
                   if (base / 'helix-lt-nam' / 'tools' / 'nam2ir.py').is_file()),
                  ROOT.parent.parent / 'helix-lt-nam' / 'tools' / 'nam2ir.py')
@@ -214,6 +218,16 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
     workbench = None
     frame = None
     after_resume = []           # what runs once HX Edit is running (the Workbench, when it was left on)
+    # Look sync (gear_follow, docs/LIVE_LOOK.md): what HX Edit shows of the gear now, gear_follow.follow's answer. The copy
+    # holds SHOWN until its next start; the Workbench and Focus Mode follow a newer reading at once (follow_floor).
+    gear_now = [SHOWN]
+
+    def names_real():
+        # (the Real gear names tick: the names HX Edit shows, the Floor's while its firmware says them)
+        return gear_now[0]['names'] == 'real' if gear_now[0] else nam_catalog.real_names_on()
+
+    def names_from_floor():
+        return bool(gear_now[0] and (gear_now[0].get('follows') or {}).get('names'))
     if navigation:
         # Classic's "Chain pictures" (Reveal B12): HX Edit's own model pictures unless "3D gear" was chosen, put in place
         # before HX Edit reads them (both sets are kept in the copy: nam_catalog.patch_model_art); the trial build's
@@ -223,6 +237,7 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
         except OSError as error:
             print(f'Chain pictures not changed: {error}')
     pid = device.spawn([str(exe)], cwd=str(exe.parent))
+    live_stop = Event()                 # the live look's watcher (floor_live.LiveLook.watch) ends with the session
     try:
         session = device.attach(pid)
         detached = Event()
@@ -272,7 +287,7 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
             focus_options = {}
             try:
                 from focus_view import FocusView
-                focus = FocusView(exe.parent / 'res', settings=nam_catalog.load_settings(), trace=trace)
+                focus = FocusView(exe.parent / 'res', settings=nam_catalog.load_settings(), trace=trace, shown=SHOWN)
                 focus_options = focus.frida_options()
                 # Research only (a copy prepared with this marker file): HX Edit's own chain changes go to the trace.
                 focus_options['chainProbe'] = (exe.parent / 'res' / 'chain-probe.flag').is_file()
@@ -287,7 +302,7 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     from workbench import WorkbenchView, setting_on
                     import dsp_costs
                     # (the DSP costs it measured are dropped when the Floor answers with another firmware)
-                    workbench = WorkbenchView(exe.parent / 'res', settings=nam_catalog.load_settings(), trace=trace,
+                    workbench = WorkbenchView(exe.parent / 'res', settings=nam_catalog.load_settings(), trace=trace, shown=SHOWN,
                                               firmware=dsp_costs.firmware_of(FLOOR_SEEN))
                     workbench_start = setting_on(nam_catalog.load_settings())
                 except Exception as error:
@@ -376,6 +391,15 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     # Every permanent slot read back, ignoring what this PC remembers (nam_view checkAllSlots, R8).
                     if not detached.is_set():
                         script.post({'type': 'checkSlots', 'payload': {}})
+                elif name == 'realNames' and names_from_floor():
+                    # (look sync: HX Edit shows the names the Floor's firmware has; the switch would only contradict them.
+                    # Show gear as in Art packs keeps the library's own choice, shown as waiting)
+                    meter.set_real_names(names_real())
+                    for view in (workbench, focus):
+                        if view is not None:
+                            view.notice(NAMES_FROM_FLOOR)
+                    if workbench is not None:
+                        workbench.show_options(menu_options())
                 elif name == 'realNames':
                     # The catalog is renamed when the copy is prepared, so the choice applies from the next launch.
                     on = not nam_catalog.real_names_on()
@@ -468,7 +492,7 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
             def menu_options():
                 # (firmwareNotice: the Floor did not say which firmware it runs this launch; one line on the page until OK)
                 return {'level': bool(preview.level), 'menuRow': frame.menu_ok, 'menuBar': menu_bar_kept(), 'layout': layout_kept(),
-                        'firmwareNotice': firmware_note, 'realNames': nam_catalog.real_names_on(),
+                        'firmwareNotice': firmware_note, 'realNames': names_real(), 'namesFromFloor': names_from_floor(),
                         'scenePin': scene_pin_kept()}
             def frame_show():
                 try:
@@ -563,12 +587,111 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     def post(art):
                         actions.art_event(art)
                         shown = dict(actions.state(fresh=not art.get('running')), said=dict(said))
+                        follow_floor(shown)
                         for view in floor_panes():
                             view.show_floor(shown)
                     actions = floor_send.FloorActions(library, say=say, post=post)
                     actions.said = said
+                    # The live look (docs/LIVE_LOOK.md, settings.json "linkBridge"): once HX Edit holds the Floor with
+                    # the link bridge, a look change goes to the Floor at once and is saved on it just after
+                    import floor_live
+                    actions.live = floor_live.LiveLook(library, actions.memory_of, on_change=lambda: floor_refresh(),
+                                                       trace=trace)
+                    Thread(target=actions.live.watch, args=(live_stop,), daemon=True).start()
                     floor_actions[0] = actions
                 return floor_actions[0]
+            def floor_live_change():
+                # A look change saved here goes to the Floor now when the live look can run (else it waits for Apply
+                # now or the close, as before)
+                actions = floor_packs()
+                if actions is not None and actions.live is not None:
+                    Thread(target=actions.live.change, daemon=True).start()
+            look_loaded = [None]                         # the preset loaded, as nam_view.js's look round says it
+            def preset_round(payload):
+                # Look sync, stage 2 (docs/LIVE_LOOK.md section 11): a preset's own look is a draft until the preset is
+                # saved. nam_view.js's look round (noteLookRound / lookSaved, apart from the version slots' round, so
+                # it follows presets whose slots can't be read) says which preset is loaded ("loaded"), when HX Edit
+                # saved it ("save", key: where it was saved, so Save As keeps it at the new place; from: the preset
+                # loaded) or left it unsaved ("discard": another preset loaded, from HX Edit or the Floor's switches).
+                # focus_view.draft_round keeps the draft only for a save of the draft's own preset, as both the save and
+                # look_loaded say; anything else drops it. The live look then puts the saved look on the card, or back
+                # on the Floor's screen.
+                import focus_view
+                settings = nam_catalog.load_settings()
+                draft = focus_view.look_draft(settings)
+                changed, look_loaded[0] = focus_view.draft_round(settings, payload, look_loaded[0])
+                if not changed:
+                    return
+                for key, kept in changed.items():
+                    nam_catalog.save_setting(key, kept)
+                trace({'type': 'lookDraft', 'event': 'saved' if focus_view.LOOKS_KEY in changed else
+                       'dropped' if focus_view.DRAFT_KEY in changed else 'unparked',
+                       'round': payload.get('kind'), 'key': draft[0] if draft else None,
+                       'to': payload.get('key') or payload.get('to'), 'from': payload.get('from')})
+                for view in (focus, workbench):
+                    if view is not None:
+                        view.show_look(nam_catalog.load_settings())
+                floor_refresh()
+                floor_live_change()
+            def follow_look(payload):
+                # Look sync, "lookMarksPreset" (docs/LIVE_LOOK.md section 11): HX Edit's Undo and Redo drive the look.
+                # focus_view.js's lookFollow says what they did to the look mark: undone ("park": the draft is parked,
+                # the saved look shown again, on the Floor's screen too), redone ("restore": the parked draft back) or
+                # gone from what HX Edit can redo ("drop"). No mark is made or taken back here (mark_look is not run).
+                import focus_view
+                event = payload.get('event')
+                changed = focus_view.look_follow(nam_catalog.load_settings(), event, payload.get('key'))
+                trace({'type': 'lookDraft', 'event': 'follow', 'follow': event, 'key': payload.get('key'), 'done': bool(changed)})
+                if not changed:
+                    return
+                for key, kept in changed.items():
+                    nam_catalog.save_setting(key, kept)
+                if focus_view.DRAFT_KEY in changed:
+                    for view in (focus, workbench):
+                        if view is not None:
+                            view.show_look(nam_catalog.load_settings())
+                    floor_refresh()
+                    floor_live_change()
+            def mark_look(view, before):
+                # Look sync (settings.json "lookMarksPreset", on unless false: focus_view.look_marks_on; LIVE_LOOK.md section
+                # 11): a look draft made marks the preset changed in HX Edit (one undo step that changes nothing), a
+                # draft gone on the same preset takes that step back (focus_view.look_mark_step, focus_view.js
+                # lookMarkCommand).
+                import focus_view
+                command = focus_view.look_mark_step(before, nam_catalog.load_settings(), view.state)
+                if command and not detached.is_set():
+                    script.post({'type': 'focusCommand', 'payload': command})
+                    trace({'type': 'lookDraft', 'event': 'mark', **command})
+            told_next = [False]
+            def follow_floor(state):
+                # Look sync (gear_follow, docs/LIVE_LOOK.md): a reading may say the Floor's gear differs from what HX Edit
+                # shows. The Workbench and Focus Mode follow at once (their catalog again, the Floor's names over the
+                # copy's); HX Edit's own block list, names and pictures only at its next start, said once, quietly.
+                follow = state.get('follow') if isinstance(state, dict) else None
+                if not isinstance(follow, dict) or SHOWN is None:
+                    return
+                import gear_follow
+                now = {part: follow.get(part) for part in ('names', 'pictures')}
+                before = gear_now[0] or {}
+                gear_now[0] = follow
+                if now != {part: before.get(part) for part in ('names', 'pictures')}:
+                    overlay = nam_catalog.names_overlay(exe.parent / 'res', now['names'])
+                    for view in floor_panes():
+                        view.show_gear(now, overlay)
+                    trace({'type': 'gear', 'event': 'follow', **now})
+                if now['names'] != before.get('names') or names_from_floor() != bool((before.get('follows') or {}).get('names')):
+                    if meter is not None:
+                        meter.set_real_names(names_real())
+                    if workbench is not None:
+                        workbench.show_options(menu_options())
+                # (only what differs because HX Edit follows the Floor; a new Show gear as with no Floor known says
+                # so in Art packs itself)
+                later = [part for part in gear_follow.differs(now, SHOWN) if (follow.get('follows') or {}).get(part)]
+                state['follow'] = dict(follow, next_start=later)
+                if later and not told_next[0]:
+                    told_next[0] = True
+                    for view in floor_panes():
+                        view.notice(NEXT_START)
             def floor_refresh():
                 # Art packs' state again (a look change may now be waiting: floor-look.json's hash), off this thread
                 actions = floor_packs()
@@ -577,6 +700,7 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                 def run():
                     try:
                         shown = dict(actions.state(), said=dict(actions.said))
+                        follow_floor(shown)
                         for view in floor_panes():
                             view.show_floor(shown)
                     except Exception as error:           # (Art packs only: never the launcher)
@@ -598,7 +722,7 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     # its next start); the menu's Real gear names switch follows
                     if actions.use(argument):
                         if meter is not None:
-                            meter.set_real_names(nam_catalog.real_names_on())
+                            meter.set_real_names(names_real())
                         if workbench is not None:
                             workbench.show_options(menu_options())
                 elif do == 'artGet':
@@ -608,20 +732,6 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                 elif do == 'restarted':
                     actions.restarted()
                 floor_refresh()
-            def focus_look_save(view=None):
-                view = view or focus                     # the pane that asked (Focus Mode or the Workbench)
-                try:
-                    import floor_store
-                    from floor_memory import FloorMemory
-                    path, store = floor_store.write_for(library, FloorMemory(library.folder),
-                                                        nam_catalog.load_settings().get('floorLook'))
-                except Exception as error:               # no library folder, a picture folder that has gone
-                    trace({'type': 'focusView', 'event': 'look-save-failed', 'error': str(error)})
-                    view.notice(f'The file for the Floor was not saved. {error}')
-                    return
-                trace({'type': 'focusView', 'event': 'look-saved', 'slots': len(store['nam']['slots'])})
-                view.notice(f"Saved for the Floor: the default backgrounds and {len(store['nam']['slots'])} capture pictures. "
-                             "It goes onto the Floor with its next picture update.")
             def pane_request(view, shown, name, value):
                 # What either pane asks of HX Edit, each request checked by the pane's driver (focus_view.FocusView)
                 # and only while that pane is shown. True when it was one of these.
@@ -629,7 +739,7 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     # A block clicked in the pane's chain: HX Edit selects it, and the pane follows.
                     if shown and not detached.is_set():
                         script.post({'type': 'focusCommand', 'payload': {'action': 'select', 'dsp': value['dsp'], 'id': value['id'][:16]}})
-                elif name in ('set', 'snapshot', 'preset', 'model', 'capture', 'add', 'remove', 'move', 'moveSplit', 'route', 'endpoint', 'assign', 'snapValue', 'splitType', 'ir', 'rename', 'setlist'):
+                elif name in ('set', 'snapshot', 'preset', 'model', 'capture', 'add', 'remove', 'move', 'moveSplit', 'route', 'endpoint', 'assign', 'snapValue', 'splitType', 'ir', 'rename', 'snapColor', 'setlist'):
                     # A knob, a switch or the bypass (inside the model's own range: view.checked_set), another snapshot,
                     # another preset of the loaded setlist (focus_view.js first closes a drag left open, then asks back:
                     # 'load'), or another model or a capture for the block the pane shows.
@@ -643,6 +753,8 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                              'ir': view.checked_ir,
                              # the Workbench's name box: a snapshot's name in the edit buffer (one undo step)
                              'rename': view.checked_rename,
+                             # its colour list: a snapshot's LED colour in the edit buffer (one undo step)
+                             'snapColor': view.checked_snapshot_color,
                              # the Workbench's setlists: another setlist looked at (HX Edit's list asked for its names)
                              'setlist': view.checked_look}[name]
                     command = check(value) if shown else None
@@ -650,8 +762,12 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                         script.post({'type': 'focusCommand', 'payload': command})
                 elif name in ('undo', 'redo'):
                     # HX Edit's own Undo / Redo (its Edit menu's entries, focus_view.js), as the pane's buttons ask them.
+                    # (key: the pane's key that asked it, Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z, for the script's trace)
                     if shown and not detached.is_set():
-                        script.post({'type': 'focusCommand', 'payload': {'action': name}})
+                        payload = {'action': name}
+                        if isinstance(value, dict) and value.get('key') in ('ctrl+z', 'ctrl+y', 'ctrl+shift+z'):
+                            payload['key'] = value['key']
+                        script.post({'type': 'focusCommand', 'payload': payload})
                 elif name == 'load':
                     # The preset is loaded as a footswitch or the Level tool loads it (a MIDI Program Change over
                     # USB); HX Edit follows on its own. Nothing is saved; what was not saved in the preset left
@@ -672,16 +788,15 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     # Change look in the pane: a block's or a preset's own look (settings.json presetLooks), or a
                     # default (floorLook.assign, the same one the Floor look page edits). Checked by focus_view.
                     if focus is not None and focus_on[0]:
-                        changed = focus.changed_look(value, nam_catalog.load_settings())
+                        before = nam_catalog.load_settings()
+                        changed = focus.changed_look(value, before)
                         for key, kept in changed.items():
                             nam_catalog.save_setting(key, kept)
                         if changed:
+                            mark_look(focus, before)
                             focus.show_look(nam_catalog.load_settings())
                             floor_refresh()
-                elif name == 'lookSave':
-                    # "Save for the Floor": the file the Floor's picture tool reads, as Save on the Floor look page.
-                    if focus is not None and focus_on[0]:
-                        Thread(target=focus_look_save, daemon=True).start()
+                            floor_live_change()         # (on the Floor at once, with the live look)
                 elif name == 'floor':
                     floor_ask(value, focus is not None and focus_on[0])   # (Change look's Art packs)
             def workbench_panel(value):
@@ -886,21 +1001,20 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     # The Workbench's Floor look: the same looks and checks as Focus Mode's Change look (focus_view
                     # .look_change): a default (floorLook.assign, what the Floor shows) or this preset's own.
                     if workbench_on[0] and not focus_on[0]:
-                        changed = workbench.changed_look(value, nam_catalog.load_settings())
+                        before = nam_catalog.load_settings()
+                        changed = workbench.changed_look(value, before)
                         for key, kept in changed.items():
                             nam_catalog.save_setting(key, kept)
                         if changed:
+                            mark_look(workbench, before)
                             workbench.show_look(nam_catalog.load_settings())
-                            floor_refresh()              # (a change of what the Floor shows waits for Apply now)
+                            floor_refresh()
+                            # (on the Floor at once with the live look; else it waits for Apply now or the close)
+                            floor_live_change()
                     return
                 if name == 'floor':
                     # Floor look's Art packs (the Workbench, Classic+ and Rig on stage draw it alike)
                     floor_ask(value, workbench_on[0] and not focus_on[0])
-                    return
-                if name == 'lookSave':
-                    # "Save for the Floor": the file the Floor's picture tool reads, as Focus Mode's and the old page's Save.
-                    if workbench_on[0] and not focus_on[0]:
-                        Thread(target=focus_look_save, args=(workbench,), daemon=True).start()
                     return
                 if name == 'toolClose':
                     # The Workbench closed the frame a tool sat in (Close, Back to the chain, Esc, another tool's
@@ -1028,7 +1142,7 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
             meter = DspMeter(trace=trace, on_choice=unbound_choice, icons=exe.parent / 'res' / 'icons_models')
             meter.set_ir_dots(ir_dots[0])
             meter.set_chain_art(chain_art[0])
-            meter.set_real_names(nam_catalog.real_names_on())
+            meter.set_real_names(names_real())
             for name, on in chain_options.items():
                 meter.set_chain_option(name, on)
             meter.set_chain_option('focusMode', False)
@@ -1074,6 +1188,18 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     preview.inventory_changed()
             if payload.get('type') == 'ready':
                 ready.set()
+            if navigation and payload.get('type') == 'presetRound':
+                # (a save or a discard of the loaded preset: its look not saved yet is kept or dropped, preset_round)
+                try:
+                    preset_round(payload)
+                except Exception as error:      # (the look only: never the session)
+                    trace({'type': 'lookDraft', 'event': 'failed', 'error': str(error)[:200]})
+            if navigation and payload.get('type') == 'lookFollow':
+                # (HX Edit's Undo or Redo of a look mark: the draft parked, back, or dropped, follow_look)
+                try:
+                    follow_look(payload)
+                except Exception as error:      # (the look only: never the session)
+                    trace({'type': 'lookDraft', 'event': 'failed', 'error': str(error)[:200]})
             if payload.get('type') == 'versionRound':
                 # (version slots at save time: what a save or a discard cleared, or kept and why, said on the page)
                 trace({key: payload.get(key) for key in ('type', 'stage', 'kind', 'cleared', 'kept', 'slot', 'round', 'error')})
@@ -1153,6 +1279,7 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
             pass
         raise
     finally:
+        live_stop.set()
         try:
             if host:
                 host.close()
@@ -1194,7 +1321,7 @@ def apply_floor_look(closing=False):
     Check the Floor again handed the link to the send window."""
     try:
         import floor_send
-        if closing and floor_send.HANDED_OVER:
+        if closing and (floor_send.HANDED_OVER or floor_send.window_running()):
             return
         if closing:
             time.sleep(1.5)                         # (HX Edit's process lets the USB interface go as it ends)
@@ -1218,6 +1345,57 @@ def read_floor(floor_send, library, cap):
     seen = floor_send.read_floor(library.folder, timeout=cap)
     trace({'type': 'floorLook', 'event': 'read', 'ok': None if seen is None else seen.get('ok'),
            'why': None if seen is None else seen.get('why')})
+
+
+def drop_look_draft(why):
+    """A preset's look not saved yet (focus_view.DRAFT_KEY) never outlives the session that made it: at the close HX Edit
+    has let the preset go unsaved (a discard), and at the start one left by a crash is not mistaken for saved."""
+    try:
+        import focus_view
+        import nam_catalog
+        settings = nam_catalog.load_settings()
+        if focus_view.look_draft(settings) is not None:
+            nam_catalog.save_setting(focus_view.DRAFT_KEY, None)
+            trace({'type': 'lookDraft', 'event': 'dropped', 'round': why})
+        if focus_view.look_draft(settings, focus_view.PARKED_KEY) is not None:     # (one parked by HX Edit's Undo)
+            nam_catalog.save_setting(focus_view.PARKED_KEY, None)
+            trace({'type': 'lookDraft', 'event': 'unparked', 'round': why})
+    except Exception as error:                  # (a convenience: never a failed launch)
+        trace({'type': 'lookDraft', 'event': 'failed', 'error': str(error)[:200]})
+
+
+def start_gear(floor_reference):
+    """What HX Edit shows of the gear at this start (gear_follow): with a Floor, its names and pictures as the last
+    reading for this library says them (floor_send.gear_shown), else Show gear as. None when it can't be worked out:
+    the copy is then made from Show gear as alone, as before."""
+    try:
+        import floor_send
+        import nam_catalog
+        return floor_send.gear_shown(nam_catalog.load_settings(), floor=floor_reference)
+    except Exception as error:                  # (a convenience: never a failed launch)
+        trace({'type': 'gear', 'event': 'follow-failed', 'error': str(error)[:200]})
+        return None
+
+
+def gear_pictures(shown):
+    """The real-gear pictures for the copy, or None for the 3D renders."""
+    import floor_send
+    import nam_catalog
+    if shown is None:
+        return nam_catalog.real_gear_art(nam_catalog.load_settings())
+    return floor_send.shown_folder(shown['pictures'], nam_catalog.load_settings())
+
+
+def name_gear(resources, shown):
+    """The copy's model names as shown (nam_catalog.name_copy). Returns what the copy shows (SHOWN), or None."""
+    import nam_catalog
+    nam_catalog.name_copy(resources, nam_catalog.real_names_on() if shown is None else shown['names'] == 'real')
+    if shown is None:
+        return None
+    trace({'type': 'gear', 'event': 'shown', 'names': shown['names'], 'pictures': shown['pictures'],
+           'follows': shown.get('follows'), 'waiting': [w['what'] for w in shown.get('waiting') or []],
+           'missing': shown.get('missing')})
+    return dict(shown)
 
 
 def floor_start_work():
@@ -1249,11 +1427,12 @@ def prepared_workspace():
 
 
 def main():
-    global FLOOR_SEEN
+    global FLOOR_SEEN, SHOWN
     if not claim_launch():
         # A second start while one is running or still starting: show that one instead of starting another.
         show_running_editor()
         return
+    drop_look_draft('start')                    # (left by a session that ended without its close: not saved)
     import frida
     from nam_catalog import prepare_copy
     from nam_inventory import HX_NAM_DEVICES, scan_profiles
@@ -1283,6 +1462,17 @@ def main():
     if args.navigation and not args.no_nam_category:
         args.nam_category = True
 
+    # The link bridge's proxy WinUSB.dll, for test launches only (link_proxy: refused unless HX_EDIT_COPY_DIR and the
+    # DLL's expected SHA-256 are set too); checked first, so a refused setting stops the launch before anything happens.
+    # The everyday switch, settings.json "linkBridge" (off unless true): this editor's own pinned link-bridge/WinUSB.dll
+    # goes into this launch's copy, so the Floor tools can share HX Edit's link (docs/LINK_SHARING.md). Without the
+    # right file the launch goes on as always, with no proxy; the test setting above wins when both are there.
+    import link_proxy
+    proxy, proxy_by, proxy_skipped = link_proxy.requested(), 'test', None
+    if proxy is None:
+        from nam_catalog import load_settings
+        proxy, proxy_skipped = link_proxy.from_setting(load_settings())
+        proxy_by = 'setting'
     if args.navigation and not args.floor_reference:
         parser.error('--navigation requires --floor-reference')
     if args.nam_category and not args.navigation:
@@ -1297,6 +1487,10 @@ def main():
     device = frida.get_local_device()
     if any(p.name.lower() in {'hx edit.exe', 'hx edit nam.exe'} for p in device.enumerate_processes()):
         raise RuntimeError('Close the open HX Edit window, then start HX Edit Unbound again.')
+    # (no HX Edit runs, so no proxy has its log open: the log is tidied now and after HX Edit closes, link_proxy.tidy_log)
+    tidied = link_proxy.tidy_log()
+    if tidied:
+        trace(tidied)
     if not CONVERTER.is_file():
         raise FileNotFoundError('Keep the helix-lt-nam checkout next to this editor\'s folder for the built-in converter.')
 
@@ -1318,27 +1512,52 @@ def main():
             print(f'Floor firmware: {floor.describe()} ({floor.source})')
             # (after that question, which uses the same link: the Floor read for Art packs and a waiting look change)
             floor_work = floor_start_work()
-        exe = prepare_copy(workspace, scan_error, hx_nam=args.hx_nam, floor=floor)
+        exe = prepare_copy(workspace, scan_error, hx_nam=args.hx_nam, floor=floor, names=False)
+        if proxy:
+            placed = link_proxy.place(exe.parent, proxy)
+            print(f'Link bridge proxy ({"test launch" if proxy_by == "test" else "Share the Floor link"}): {placed} ({proxy[1]})')
+            trace(link_proxy.describe(placed, proxy[1], by=proxy_by))
+        else:
+            link_proxy.check_clean(exe.parent)
+            if proxy_skipped:
+                trace({'type': 'startup', 'event': 'winusb-proxy-skipped', 'why': proxy_skipped})
         if args.navigation:
             from nav_resources import patch_navigation_resources, patch_library_navigation
             patch_navigation_resources(exe.parent)
             patch_library_navigation(exe.parent)
+        # Look sync (gear_follow, docs/LIVE_LOOK.md): HX Edit shows gear the way the Floor has it, its names from its
+        # firmware and its pictures from its manifest, as the last reading for this library says (floor-seen.json); the
+        # library's Show gear as where the Floor's side is not known. The pictures go in now, from the last reading, and
+        # again only if this start's reading (on its own thread) says otherwise; the names once it is in (a quick rename).
+        shown = start_gear(args.floor_reference)
         if args.nam_category:
-            from nam_catalog import choose_model_art, load_settings, patch_model_art, patch_nam_category, real_gear_art
+            from nam_catalog import choose_model_art, load_settings, patch_model_art, patch_nam_category
             patch_nam_category(exe.parent / 'res')
             # "Chain pictures" (Classic's chooser, Reveal B12): HX Edit's own icons unless "3D gear" was chosen
             # (settings.json "chainModelArt": true). HX Edit's block list and grid show the same set: it reads them from
             # its own picture files, so the chosen set goes into this launch's copy (both are kept there,
             # patch_model_art); a choice made while HX Edit runs changes the signal chain at once and the block list at
-            # the next start. The Workbench and Focus Mode keep the 3D set either way (icons_models_3d). With "Real gear
-            # names" on and a real-gear art folder on this PC (nam_catalog.real_gear_art), its pictures stand in for the
-            # renders it has, made at HX Edit's sizes in this copy only.
-            patch_model_art(exe.parent / 'res', real_gear_art(load_settings()))
+            # the next start. The Workbench and Focus Mode keep the 3D set either way (icons_models_3d). With real-gear
+            # pictures shown (start_gear) and their pack on this PC, they stand in for the renders they have, made at HX
+            # Edit's sizes in this copy only.
+            patch_model_art(exe.parent / 'res', gear_pictures(shown))
             choose_model_art(exe.parent / 'res', load_settings().get('chainModelArt') is True)
         if args.floor_reference:
             floor_work.join()                       # (the read is capped; a look change takes seconds)
+            fresh = start_gear(True)
+            if args.nam_category and fresh is not None and shown is not None and fresh['pictures'] != shown['pictures']:
+                patch_model_art(exe.parent / 'res', gear_pictures(fresh))
+                choose_model_art(exe.parent / 'res', load_settings().get('chainModelArt') is True)
+            shown = fresh if fresh is not None else shown
+        SHOWN = name_gear(exe.parent / 'res', shown)
         run_editor(exe, workspace, device, profiles, firmware, floor_reference=args.floor_reference,
                    tone_window=args.tone_window, navigation=args.navigation)
+    tidied = link_proxy.tidy_log()          # (the proxy's log, as at the start: HX Edit has closed)
+    if tidied:
+        trace(tidied)
+    # (HX Edit closed: a preset left unsaved is a discard. The close's look then puts the saved look back on the Floor's
+    # screen when the live look had put a draft there: floor_send.note_draft)
+    drop_look_draft('close')
     if args.floor_reference:
         apply_floor_look(closing=True)
 

@@ -176,7 +176,9 @@ class RealGearArtTests(unittest.TestCase):
 
     def test_the_launch_passes_the_choice_and_builds_never_carry_the_pack(self):
         launcher = (ROOT / 'start-hx-edit-nam.pyw').read_text(encoding='utf-8')
-        self.assertIn("patch_model_art(exe.parent / 'res', real_gear_art(load_settings()))", launcher)
+        # (look sync: the pictures HX Edit shows, the Floor's where it follows them; Show gear as's own without it)
+        self.assertIn("patch_model_art(exe.parent / 'res', gear_pictures(shown))", launcher)
+        self.assertIn('return nam_catalog.real_gear_art(nam_catalog.load_settings())', launcher)
         for build in ('build-windows.py', 'build-macos.py'):
             self.assertNotIn('real-gear-art', (ROOT / build).read_text(encoding='utf-8'), build)
 
