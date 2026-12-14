@@ -236,11 +236,12 @@ class FloorSendTests(unittest.TestCase):
         self.assertEqual(floor_send.tools_contract(self.root / 'nothing here'), 0)
 
     def test_setup_updates_floor_tools_older_than_this_editor(self):
-        """setup.ps1 used to skip an existing hx-unbound-floor checkout: now it pulls one older than the contract."""
+        """setup.ps1 used to skip an existing hx-unbound-floor checkout: now it brings one older than the commit this
+        editor was tested with ($FloorToolsCommit) up to it (tests/test_setup_floor_tools.py runs it)."""
         setup = (floor_send.ROOT / 'setup.ps1').read_text(encoding='utf-8')
-        self.assertIn(f'$FloorToolsContract = {floor_send.TOOLS_CONTRACT}', setup)
-        self.assertIn("(Get-FloorToolsContract) -ge $FloorToolsContract", setup)
-        self.assertIn('git -C $FloorTools pull --quiet --ff-only', setup)
+        self.assertRegex(setup, r"(?m)^\$FloorToolsCommit = '[0-9a-f]{40}'$")
+        self.assertIn('merge-base --is-ancestor $FloorToolsCommit HEAD', setup)
+        self.assertIn('git -C $FloorTools merge --quiet --ff-only $FloorToolsCommit', setup)
 
 
 if __name__ == '__main__':

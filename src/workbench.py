@@ -593,7 +593,7 @@ class WorkbenchView(focus_view.FocusView):
 
     def catalog(self):
         if self._catalog is None:
-            self._catalog = {**focus_view.catalog(self.resources, self.settings), **extras(self.resources)}
+            self._catalog = {**focus_view.catalog(self.resources, self.settings, self.shown, self.names), **extras(self.resources)}
         return self._catalog
 
     def show_options(self, options):

@@ -6,6 +6,8 @@
   Checks Windows (64-bit), the official HX Edit 3.82, Python 3.10+ (64-bit) and Git; puts the converter
   (andreidevs/helix-lt-nam, a fixed commit) next to this folder; makes the Python environment (.venv) with the
   packages the editor needs; offers the sharper gear pictures; asks once for your TONE3000 Publishable Key.
+  Puts the Floor tools (Suddl3/hx-unbound-floor, the commit this editor was tested with) next to this folder, and
+  the link bridge file for the live look in link-bridge\ (used only when the live look is turned on).
   HX Edit itself is never copied or changed here: each launch makes its own copy from your install.
 
 .PARAMETER Art
@@ -14,6 +16,9 @@
   The release the art pack comes from. Default: gear-art-2026-11-22.
 .PARAMETER Key
   Your TONE3000 Publishable Key (starts with t3k_pub_), saved without asking. "skip" leaves it out. Default: ask.
+.PARAMETER LinkBridge
+  yes / no: download the link bridge file (WinUSB.dll, about 80 KB) for the live look. It is used only when the
+  live look is turned on (docs\FLOOR-SETUP.md, "Live look"). Default: yes.
 
 .EXAMPLE
   .\setup.ps1
@@ -24,7 +29,8 @@
 param(
   [ValidateSet('ask', 'yes', 'no')][string]$Art = 'ask',
   [string]$ArtTag = 'gear-art-2026-11-22',
-  [string]$Key = ''
+  [string]$Key = '',
+  [ValidateSet('yes', 'no')][string]$LinkBridge = 'yes'
 )
 
 # (each step checks its own outcome: with 'Stop', Windows PowerShell 5.1 turns anything a program writes to its error
@@ -37,6 +43,11 @@ $ConverterCommit = 'c94834768546393420692794fdbb27c9cc31d718'
 $Packages = @('frida==17.5.2', 'msgpack==1.2.4', 'numpy', 'pillow==13.0.0', 'sounddevice==0.5.6', 'soundfile==0.14.0',
               'pyusb==1.3.1', 'libusb-package==1.0.30.1')
 $FloorToolsRepo = 'https://github.com/Suddl3/hx-unbound-floor.git'   # Send to Floor's tools (helix-floor/floor/auto)
+# The Floor tools this editor was tested with: a commit on hx-unbound-floor main. A release changes only this line.
+# A new checkout is put on it, an older one is brought up to it, a newer one is left as it is (step 5b).
+$FloorToolsCommit = 'f4e512c8d64dd4cba53e164af655b4538422c58e'
+# The release whose WinUSB.dll is the link bridge (step 5c); the file must have src\link_proxy.py's PINNED SHA-256.
+$LinkBridgeTag = 'link-bridge-2026-12-07'
 $ArtRepo = 'https://github.com/Suddl3/hx-edit-unbound'
 $ArtPacks = @('helix-gear-art', 'nam-gear-art', 'focus-backgrounds')
 $ArtFolders = @('helix-gear-art\full', 'nam-gear-art\full', 'focus-backgrounds\sources')
@@ -51,6 +62,16 @@ function Stop-Setup([string]$text) {
   Write-Host $text -ForegroundColor Yellow
   Write-Host 'Nothing else was changed. Run .\setup.ps1 again once that is done.'
   exit 1
+}
+# A file's SHA-256, through .NET rather than Get-FileHash: Windows PowerShell started from PowerShell 7 inherits 7's
+# PSModulePath, whose first Microsoft.PowerShell.Utility is 7's own, and Get-FileHash (a function of 5.1's copy of that
+# module) is then not found.
+function Get-Sha256([string]$path) {
+  $full = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($path)
+  $sha = [System.Security.Cryptography.SHA256]::Create()
+  $stream = [System.IO.File]::OpenRead($full)
+  try { return [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-', '').ToLowerInvariant() }
+  finally { $stream.Dispose(); $sha.Dispose() }
 }
 function Ask-YesNo([string]$question) {
   $answer = Read-Host "$question [y/N]"
@@ -76,7 +97,7 @@ if (-not (Test-Path -LiteralPath $HxEditExe)) {
   Stop-Setup ("HX Edit was not found in $HxEditFolder. Install the official Line 6 HX Edit 3.82 " +
               '(line6.com/software) in its default folder, then run setup again.')
 }
-$found = (Get-FileHash -Algorithm SHA256 -LiteralPath $HxEditExe).Hash.ToLowerInvariant()
+$found = Get-Sha256 $HxEditExe
 if ($found -ne $HxEditHash) {
   Stop-Setup ("The HX Edit in $HxEditFolder is not version 3.82. HX Edit Unbound works only with HX Edit 3.82: " +
               'install that version from line6.com/software, then run setup again.')
@@ -127,35 +148,101 @@ if (Test-Path -LiteralPath (Join-Path $Converter '.git')) {
   Done "The converter is in $Converter (commit $($ConverterCommit.Substring(0, 7)))"
 }
 
-# 5b. The Floor tools: Suddl3/hx-unbound-floor next to this folder (Send to Floor; floor_send.py finds it there)
+# 5b. The Floor tools: Suddl3/hx-unbound-floor next to this folder (Send to Floor and the live look; floor_send.py finds
+# it there), at $FloorToolsCommit or newer. (The editor asks the tools' own contract, helix-floor/floor/store_input.py
+# CONTRACT, before each use and leaves out what older tools can't do, so a checkout that can't be brought up to date
+# still works as far as it can.)
 $FloorTools = Join-Path (Split-Path -Parent $Here) 'hx-unbound-floor'
-# (the contract this editor's send and look files need: helix-floor/floor/store_input.py CONTRACT, src/floor_send.py
-# TOOLS_CONTRACT; tools from before it would send no capture pictures, so an existing checkout is brought up to date)
-$FloorToolsContract = 2
+$FloorToolsShort = $FloorToolsCommit.Substring(0, 7)
+$FloorToolsContract = 7          # the highest store_input.py CONTRACT this editor uses (src/floor_send.py BLOCKS_CONTRACT)
+function Test-FloorToolsPin {
+  & git -C $FloorTools merge-base --is-ancestor $FloorToolsCommit HEAD 2>$null
+  return $LASTEXITCODE -eq 0
+}
+function Test-FloorToolsHavePin {
+  & git -C $FloorTools cat-file -e "$FloorToolsCommit^{commit}" 2>$null
+  return $LASTEXITCODE -eq 0
+}
 function Get-FloorToolsContract {
   $file = Join-Path $FloorTools 'helix-floor\floor\store_input.py'
-  if (-not (Test-Path -LiteralPath $file)) { return 0 }
-  $found = Select-String -LiteralPath $file -Pattern '^CONTRACT = (\d+)' | Select-Object -First 1
+  $found = Select-String -LiteralPath $file -Pattern '^CONTRACT = (\d+)' -ErrorAction SilentlyContinue | Select-Object -First 1
   if ($found) { return [int]$found.Matches[0].Groups[1].Value }
   return 0
 }
-if ((Test-Path -LiteralPath (Join-Path $FloorTools 'helix-floor\floor\auto\floor_look.py')) -and
-    (Get-FloorToolsContract) -ge $FloorToolsContract) {
-  Skip "The Floor tools are already there ($FloorTools)"
-} elseif (Test-Path -LiteralPath (Join-Path $FloorTools '.git')) {
-  Say "  ..  Updating the Floor tools in $FloorTools"
-  & git -C $FloorTools pull --quiet --ff-only
-  if ($LASTEXITCODE -ne 0 -or (Get-FloorToolsContract) -lt $FloorToolsContract) {
-    Say "  !!  Could not update $FloorTools; Send to Floor needs the Floor tools from hx-unbound-floor main (contract $FloorToolsContract or later)."
+if (Test-Path -LiteralPath (Join-Path $FloorTools '.git')) {
+  # (setup before v0.9.0 cloned with --depth 1. A shallow checkout lacks the history between its tip and the pin, so it
+  # can't tell older from newer until that history is fetched)
+  if (-not (Test-FloorToolsPin) -and (& git -C $FloorTools rev-parse --is-shallow-repository 2>$null) -eq 'true') {
+    Say "  ..  Getting the history of the Floor tools in $FloorTools, to compare them with commit $FloorToolsShort"
+    & git -C $FloorTools fetch --quiet --unshallow origin 2>$null
   }
-  else { Done "The Floor tools are up to date ($FloorTools)" }
+  if (Test-FloorToolsPin) {
+    $at = (& git -C $FloorTools rev-parse HEAD 2>$null)
+    if ($at -eq $FloorToolsCommit) { Skip "The Floor tools are already there ($FloorTools, commit $FloorToolsShort)" }
+    else {
+      Skip ("The Floor tools are already there ($FloorTools) on commit $($at.Substring(0, 7)), newer than this " +
+            "editor's $FloorToolsShort; left as they are.")
+    }
+  } else {
+    Say "  ..  Bringing the Floor tools in $FloorTools up to commit $FloorToolsShort"
+    & git -C $FloorTools fetch --quiet origin 2>$null
+    if (-not (Test-FloorToolsHavePin)) {
+      Say ("  !!  Could not get commit $FloorToolsShort of the Floor tools from GitHub (no internet?), so $FloorTools " +
+           "was left as it is. Its tools are contract $(Get-FloorToolsContract); this editor uses up to " +
+           "$FloorToolsContract and leaves out what they can't do. Run setup again when online.")
+    } else {
+      $branch = (& git -C $FloorTools symbolic-ref --quiet --short HEAD 2>$null)
+      if ($branch) { & git -C $FloorTools merge --quiet --ff-only $FloorToolsCommit 2>$null }
+      else { & git -C $FloorTools -c advice.detachedHead=false checkout --quiet $FloorToolsCommit 2>$null }
+      if ($LASTEXITCODE -eq 0 -and (Test-FloorToolsPin)) {
+        Done "The Floor tools are up to date ($FloorTools, commit $FloorToolsShort)"
+      } else {
+        Say ("  !!  Could not bring $FloorTools to commit ${FloorToolsShort}: it has commits or changes of its own, or " +
+             "is on another branch. It was left as it is. Its tools are contract $(Get-FloorToolsContract); this " +
+             "editor uses up to $FloorToolsContract and leaves out what they can't do.")
+      }
+    }
+  }
 } elseif (Test-Path -LiteralPath $FloorTools) {
   Say "  !!  There is a folder $FloorTools that is not a Git checkout; Send to Floor will not find its tools there."
 } else {
   Say "  ..  Getting the Floor tools (hx-unbound-floor) into $FloorTools"
-  & git clone --quiet --depth 1 $FloorToolsRepo $FloorTools
+  & git clone --quiet --filter=blob:none $FloorToolsRepo $FloorTools 2>$null
+  if ($LASTEXITCODE -eq 0) { & git -C $FloorTools -c advice.detachedHead=false checkout --quiet $FloorToolsCommit 2>$null }
   if ($LASTEXITCODE -ne 0) { Say '  !!  Getting hx-unbound-floor failed: Send to Floor will not work until setup runs again.' }
-  else { Done "The Floor tools are in $FloorTools" }
+  else { Done "The Floor tools are in $FloorTools (commit $FloorToolsShort)" }
+}
+
+# 5c. The link bridge file, link-bridge\WinUSB.dll, for the live look (docs\FLOOR-SETUP.md, "Live look"). A launch uses
+# it only when settings.json "linkBridge" is true, and only this exact build: its SHA-256 must be src\link_proxy.py's
+# PINNED, checked here and again at each launch. Without it everything else works as before.
+$LinkBridgeFile = Join-Path $Here 'link-bridge\WinUSB.dll'
+$LinkBridgeHash = $null
+$pinned = Select-String -LiteralPath (Join-Path $Here 'src\link_proxy.py') -Pattern "^PINNED = '([0-9a-f]{64})'" -ErrorAction SilentlyContinue |
+  Select-Object -First 1
+if ($pinned) { $LinkBridgeHash = $pinned.Matches[0].Groups[1].Value }
+if ($LinkBridge -eq 'no') { Skip 'No link bridge file (-LinkBridge no): the live look stays off' }
+elseif (-not $LinkBridgeHash) { Say '  !!  src\link_proxy.py names no link bridge build: the live look stays off.' }
+elseif ((Test-Path -LiteralPath $LinkBridgeFile) -and (Get-Sha256 $LinkBridgeFile) -eq $LinkBridgeHash) {
+  Skip 'The link bridge file is already there'
+} else {
+  New-Item -ItemType Directory -Force -Path (Split-Path -Parent $LinkBridgeFile) | Out-Null
+  $download = "$LinkBridgeFile.download"
+  $previous = $ProgressPreference; $ProgressPreference = 'SilentlyContinue'
+  try {
+    Say "  ..  Downloading the link bridge file (WinUSB.dll, $LinkBridgeTag)"
+    Invoke-WebRequest -UseBasicParsing "$ArtRepo/releases/download/$LinkBridgeTag/WinUSB.dll" -OutFile $download -ErrorAction Stop
+    $got = Get-Sha256 $download
+    if ($got -ne $LinkBridgeHash) { throw "its SHA-256 is $got, not the expected $LinkBridgeHash" }
+    Move-Item -Force -LiteralPath $download -Destination $LinkBridgeFile -ErrorAction Stop
+    Done "The link bridge file is in $LinkBridgeFile (used only when the live look is turned on)"
+  } catch {
+    Say ("  !!  The link bridge file was not kept ($($_.Exception.Message)). Everything else works; the live look " +
+         'stays off until setup runs again.')
+  } finally {
+    $ProgressPreference = $previous
+    Remove-Item -LiteralPath $download -Force -ErrorAction SilentlyContinue
+  }
 }
 
 # 6. The Python environment (.venv) and its packages

@@ -162,10 +162,59 @@ def real_gear_picture(folder, render):
     return picture if picture.is_file() else None
 
 
-def model_names(custom_path):
-    """The names to show instead of HX Edit's own: the real gear names when chosen, and on top of them the player's own
-    file (read_custom_names), which wins for the models it lists."""
-    return {**(read_names(REAL_NAMES) if real_names_on() else {}), **read_custom_names(custom_path)}
+def model_names(custom_path, real=None):
+    """The names to show instead of HX Edit's own: the real gear names when chosen (real: True / False; None: the "Real
+    gear names" setting), and on top of them the player's own file (read_custom_names), which wins for the models it
+    lists."""
+    real = real_names_on() if real is None else real
+    return {**(read_names(REAL_NAMES) if real else {}), **read_custom_names(custom_path)}
+
+
+# What names a prepared copy holds (res/gear-names.json, name_copy): {"names": "real" | "helix", "stock": {symbol: HX
+# Edit's own name}} for the models the real gear names renamed, so the Workbench and Focus Mode can show the other names
+# when the Floor's differ, without a new copy (names_overlay). HX Edit's own lists change only at its next start.
+NAMES_RECORD = 'gear-names.json'
+
+
+def name_copy(resources, real, custom_path=None):
+    """HX Edit's model names in a prepared copy: the real gear names when real, the player's own (custom-names.csv) on
+    top; kept in res/gear-names.json. Returns the record."""
+    resources = Path(resources)
+    real_names = read_names(REAL_NAMES) if real else {}
+    custom = read_custom_names(custom_path or ROOT / 'custom-names.csv')
+    names = {**real_names, **custom}
+    before = rename_stock_models(resources, names) if names else {}
+    record = {'names': 'real' if real else 'helix',
+              'stock': {symbol.rstrip('\0'): name.rstrip('\0') for symbol, name in before.items()
+                        if symbol in real_names and symbol not in custom}}
+    (resources / NAMES_RECORD).write_text(json.dumps(record, indent=1) + '\n', encoding='utf-8')
+    return record
+
+
+def copy_names(resources):
+    """The names a prepared copy holds: "real" or "helix" (res/gear-names.json; a copy without one: "helix")."""
+    try:
+        record = json.loads((Path(resources) / NAMES_RECORD).read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return 'helix'
+    return record.get('names') if isinstance(record, dict) and record.get('names') in ('real', 'helix') else 'helix'
+
+
+def names_overlay(resources, names, custom_path=None):
+    """{symbol: name} the Workbench and Focus Mode put over the copy's own names so they show `names` ("real" or "helix")
+    while HX Edit's own lists keep the copy's until its next start; {} when the copy already holds them. The player's own
+    names (custom-names.csv) always stay."""
+    try:
+        record = json.loads((Path(resources) / NAMES_RECORD).read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        record = {'names': 'helix', 'stock': {}}
+    if not isinstance(record, dict) or names not in ('real', 'helix') or record.get('names', 'helix') == names:
+        return {}
+    if names == 'helix':
+        stock = record.get('stock')
+        return dict(stock) if isinstance(stock, dict) else {}
+    custom = read_custom_names(custom_path or ROOT / 'custom-names.csv')
+    return {symbol.rstrip('\0'): name.rstrip('\0') for symbol, name in read_names(REAL_NAMES).items() if symbol not in custom}
 
 
 def read_custom_names(default_path):
@@ -198,21 +247,29 @@ def read_names(path):
 
 
 def rename_stock_models(resources, names):
+    """Renames the models in a copy's model files; returns {symbol: its name before} for the ones it renamed (the block
+    list's name where it has one, as the Workbench and Focus Mode show it)."""
+    resources = Path(resources)
     definitions_path = resources / 'HelixModelDefs.bin'
     catalog_path = resources / 'HX_ModelCatalog.bin'
     definitions = msgpack.unpackb(definitions_path.read_bytes())
     catalog = msgpack.unpackb(catalog_path.read_bytes())
+    before = {}
     for model in definitions:
         symbol = model['symbolicID\0']
         if symbol in names:
+            before[symbol] = model.get('name\0', symbol)
             model['name\0'] = names[symbol]
     for category in catalog['categories\0']:
         for folder in [category, *category.get('subcategories\0', [])]:
             for model in folder.get('models\0', []):
                 if 'name\0' in model and model['id\0'] in names:
+                    if model['name\0'] != names[model['id\0']]:
+                        before[model['id\0']] = model['name\0']
                     model['name\0'] = names[model['id\0']]
     definitions_path.write_bytes(msgpack.packb(definitions, use_single_float=True))
     catalog_path.write_bytes(msgpack.packb(catalog, use_single_float=True))
+    return before
 
 
 def nam_pedal():
@@ -894,8 +951,9 @@ def floor_catalog_loads(floor):
     return loads
 
 
-def prepare_copy(working_directory, scan_error=False, *, hx_nam=None, floor=None):
-    """floor: a floor_firmware.FloorFirmware for a Floor launch (its blocks and costs, recorded in res)."""
+def prepare_copy(working_directory, scan_error=False, *, hx_nam=None, floor=None, names=True):
+    """floor: a floor_firmware.FloorFirmware for a Floor launch (its blocks and costs, recorded in res). names: False
+    leaves the model names to the caller (name_copy: the launcher names them once it knows the Floor's, gear_follow)."""
     baseline = ROOT / 'build' / 'HX Edit'
     if not (baseline / 'HX Edit.exe').is_file():
         program_files = Path(os.environ.get('ProgramFiles(x86)', r'C:\Program Files (x86)'))
@@ -920,8 +978,8 @@ def prepare_copy(working_directory, scan_error=False, *, hx_nam=None, floor=None
         patch_catalog(resources, nam_layers(), nam_pedal())
     if hx_nam:
         patch_hx_catalog(resources, hx_nam)
-    if names := model_names(ROOT / 'custom-names.csv'):
-        rename_stock_models(resources, names)
+    if names:
+        name_copy(resources, real_names_on())
     patch_library(resources, scan_error)
     patch_sidebar(resources, sidebar_width())
     return exe

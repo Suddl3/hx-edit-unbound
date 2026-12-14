@@ -76,7 +76,7 @@ class RenameTests(unittest.TestCase):
         self.assertIn('/^[\\x20-\\x7e]{1,10}$/.test(value.name)', script)
         self.assertIn('targetBinding.renameSnapshot(editor, command.index, command.name);', script)
         # (a failure says so in the pane, as for any other change of the chain)
-        self.assertIn("'redo', 'ir', 'undo', 'rename'];", script[script.index('const FOCUS_CHANGE_ACTIONS = '):])
+        self.assertIn("'redo', 'ir', 'undo', 'rename', 'snapColor'];", script[script.index('const FOCUS_CHANGE_ACTIONS = '):])
         self.assertIn("return FOCUS_CHANGE_ACTIONS.includes(command.action) ? 'HX Edit did not make that change.' : null;", script)
 
     def test_the_name_boxes_are_the_mock_ups(self):

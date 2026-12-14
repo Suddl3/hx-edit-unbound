@@ -183,8 +183,42 @@
   .flstage .cap b { font-size: 17px; font-weight: 600; font-stretch: 86%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .flstage .cap small { color: #ffb37a; font-size: 11.5px; white-space: nowrap; }
   .flstage.big { border-radius: 14px; } .flstage.big .cap { left: 20px; bottom: 16px; } .flstage.big .cap b { font-size: 26px; } .flstage.big .cap small { font-size: 13px; }
-  .flpanel { padding: 12px 18px 0; display: grid; grid-template-rows: auto auto auto minmax(0, 1fr) auto; gap: 10px; min-width: 0; min-height: 0; height: 100%; }
-  .flpanel.packs { grid-template-rows: auto minmax(0, 1fr); }
+  .flpanel { padding: 12px 18px 0; display: flex; flex-direction: column; gap: 12px; min-width: 0; min-height: 0; height: 100%; }
+  .flpanel > * { flex: none; }
+  .flpanel > .flscope { align-self: flex-start; }
+  .flpanel > .flgrid, .flpanel > .flpics { flex: 0 1 auto; }
+  .flpanel > .flpacks { flex: 1 1 0; }
+  .flpanel > .flfoot { margin-top: auto; }
+  /* the header: the block, kind and preset; the Floor's one status line and the one Art packs button */
+  .flhd { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; }
+  .flwho { display: grid; min-width: 0; flex: 1 1 220px; line-height: 1.3; }
+  .flwho b { font-size: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .flwho small { color: var(--dim); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .flside { display: flex; align-items: center; gap: 8px; flex: 0 1 auto; min-width: 0; max-width: 100%; margin-left: auto; }
+  .flside .fchip { min-width: 0; }
+  .flside .btn { flex: none; white-space: nowrap; }
+  .flside .btn.on { border-color: var(--ink); }
+  /* Apply to: three levels side by side, each with its value */
+  .flapply { display: grid; gap: 6px; }
+  .fllabel { color: var(--dim); font-size: 12px; }
+  .fllevels { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .fllevels.one { grid-template-columns: minmax(0, 340px); }
+  .fllevels button { display: grid; gap: 2px; padding: 8px 12px; border-radius: 9px; background: var(--panel); border: 1px solid var(--line); text-align: left; min-width: 0; }
+  .fllevels button:hover { border-color: #5a606c; }
+  .fllevels button.on { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
+  .fllevels button b, .fllevels button small { display: flex; align-items: center; gap: 6px; min-width: 0; line-height: 1.3; white-space: nowrap; }
+  .fllevels button b { font-weight: 600; }
+  .fllevels button .lvl, .fllevels button .val { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .fllevels button .showing { flex: none; color: #8fd18f; }
+  .fllevels button .dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: #8fd18f; }
+  .fllevels button small { color: var(--dim); font-size: 12px; }
+  .flhint { margin: 0; color: var(--dim); line-height: 1.45; }
+  .flclear { align-self: flex-start; }
+  /* under the preview: what the block shows, and where it comes from */
+  .flfacts { display: grid; gap: 8px; align-content: start; }
+  .flfacts p, .card .flfacts p { margin: 0; display: grid; grid-auto-flow: row; justify-items: start; gap: 0; line-height: 1.35; color: inherit; }
+  .flfacts p span { color: var(--dim); } .flfacts p b { color: var(--ink); font-weight: 600; }
+  .flfacts small { color: var(--dim); font-size: 11.5px; }
   .flpacks { overflow-y: auto; min-height: 0; padding: 2px 2px 14px; scrollbar-width: thin; scrollbar-color: #444 transparent; }
   .fltop { display: flex; align-items: center; gap: 10px; min-width: 0; }
   .fltop .sp { flex: 1; }
@@ -193,23 +227,6 @@
   .flscope button:hover { color: var(--ink); }
   .flscope button.on { background: var(--raise2); color: var(--ink); }
   .flscope .div { width: 1px; margin: 5px 4px; background: var(--line); }
-  .flsay { color: var(--dim); line-height: 1.45; }
-  .flsay b { color: var(--ink); font-weight: 600; }
-  .flwhat { display: flex; gap: 10px; flex-wrap: wrap; }
-  .flwhat button { display: grid; grid-template-columns: 54px auto; gap: 0 10px; align-items: center; padding: 6px 14px 6px 6px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line); text-align: left; min-width: 190px; position: relative; }
-  .flwhat button:hover { border-color: #5a606c; }
-  .flwhat button.on { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
-  .flwhat button.changed::after { content: ''; position: absolute; right: 8px; top: 8px; width: 7px; height: 7px; border-radius: 50%; background: #f0c94a; }
-  .flwhat button > i, .flwhat button > img { width: 54px; height: 34px; border-radius: 6px; background: #000 center / cover no-repeat; display: block; object-fit: contain; }
-  .flwhat button > img { background: #0e1014; }
-  .flwhat button span { display: grid; line-height: 1.25; min-width: 0; }
-  .flwhat button b { font-weight: 600; }
-  .flwhat button small { color: var(--dim); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 200px; }
-  .flkinds { display: flex; gap: 6px; flex-wrap: wrap; }
-  .flkinds button { height: 26px; padding: 0 11px; border-radius: 13px; background: var(--panel); border: 1px solid var(--line); color: var(--dim); display: flex; align-items: center; gap: 7px; white-space: nowrap; font-size: 12px; }
-  .flkinds button:hover { color: var(--ink); }
-  .flkinds button.on { color: var(--ink); border-color: #b070e0; background: rgb(176 112 224 / .14); }
-  .flkinds button i { width: 6px; height: 6px; border-radius: 50%; background: #f0c94a; flex: none; }
   .flgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); gap: 8px; align-content: start; overflow-y: auto; min-height: 0; padding: 2px; scrollbar-width: thin; scrollbar-color: #444 transparent; }
   .flgrid button { position: relative; height: 62px; border-radius: 8px; overflow: hidden; background: #000 center / cover no-repeat; text-align: left; box-shadow: 0 0 0 1px var(--line); }
   .flgrid button::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 35%, rgb(0 0 0 / .8)); }
@@ -500,6 +517,26 @@
   .snaps button.naming { padding: 0 4px 0 10px; max-width: none; background: var(--raise2); }
   .snaps button.naming input { height: 22px; width: 104px; border-radius: 5px; background: #0e1014; border: 1px solid #b070e0; box-shadow: 0 0 0 3px rgb(176 112 224 / .22); color: var(--ink); font: inherit; padding: 0 6px; outline: none; user-select: text; -webkit-user-select: text; }
   .snaps button.naming em { font-style: normal; font-size: 11px; color: var(--faint); margin: 0 4px 0 2px; }
+  /* a snapshot's colour (its LED on the Floor): a dot before the number; a click on it opens the colour list. Auto is HX
+     Edit's own choice per snapshot: a muted rainbow; Off: the dark grey of a block's light that is off. The button
+     grows by the dot's room, so the name keeps its own. The dot stands on the text's baseline (the row's items are
+     baseline-aligned, the padding keeping the text where centring put it) and is lifted by half the capitals' height
+     (Bahnschrift: .69em) less half its own: its centre is on the centre of the digit's ink at any scale (Nick,
+     2026-12-14: centred on the box, it sat 2.5 px below the text at 100%). */
+  .snaps button:not(.grp):not(.naming) { padding-left: 10px; max-width: 163px; align-items: baseline; padding-top: calc((28px - 1.25em) / 2); }
+  .snapled { width: 8px; height: 8px; border-radius: 50%; flex: none; position: relative; cursor: pointer; transform: translateY(calc(4px - .345em)); }
+  .snapled::after { content: ''; position: absolute; inset: -6px; border-radius: 50%; }          /* (a bigger target) */
+  .snapled.lit { background: var(--led); box-shadow: 0 0 4px color-mix(in srgb, var(--led) 55%, transparent); }
+  .snapled.auto { background: conic-gradient(from 200deg, #f62600, #fbcd30, #28ff1b, #3c95fd, #bd10e0, #f62600); opacity: .8; }
+  .snapled.off { background: #3a3e48; }
+  .snaps .snapled { margin-right: -1px; }
+  .snaps .snapled:hover { outline: 2px solid rgb(255 255 255 / .28); outline-offset: 2px; }
+  .drop.colors { min-width: 190px; }
+  .drop.colors h6 { margin: 0; padding: 5px 8px 6px; font-size: 11.5px; font-weight: 500; color: var(--faint); }
+  .drop.colors button { grid-template-columns: 24px 1fr; }
+  .drop.colors button { align-items: baseline; padding-top: calc((29px - 1.25em) / 2); }   /* (the dot on the name's capitals, as above) */
+  .drop.colors .snapled { margin: 0; }
+  .drop.colors p { margin: 4px 8px 3px; font-size: 11.5px; color: var(--faint); }
   .pair { display: flex; gap: 6px; }
   .grow { flex: 1; }
   .tempo { height: 34px; padding: 0 10px; border-radius: 8px; background: var(--raise); border: 1px solid var(--line); display: grid; place-items: center; line-height: 1; font-size: 15px; }
@@ -1125,6 +1162,7 @@
     <div class="view" role="group" aria-label="View"><button class="on" aria-pressed="true">Editor</button><button id="toFocus" aria-pressed="false" title="Focus Mode: the selected block, large, in its scene">Focus</button></div>
     <div class="drop" id="presetList" hidden></div>
     <div class="drop menu" id="menu" hidden></div>
+    <div class="drop colors" id="snapColors" hidden></div>
     <div class="toast" id="toast" role="status" hidden></div>
   </header>
 
@@ -1204,11 +1242,17 @@ const el = (tag, cls, words) => { const node = document.createElement(tag); if (
 // look changed: Apply now, behind). The same in every Floor look (Focus Mode's Change look and the classic Floor look
 // page too). One state from the launcher, {type: "floor"}; clicks go back as "floor" {do, variant?, choice?}.
 const floorAsk = (doing, more) => ask('floor', {do: doing, ...(more || {})});
-const packsBox = FloorPacks.ArtPacks(floorAsk), floorChip = FloorPacks.FloorChip(floorAsk, {openPacks: () => { lookScope = 'packs'; shownLook = ''; drawLook(); }});
+const packsBox = FloorPacks.ArtPacks(floorAsk), floorChip = FloorPacks.FloorChip(floorAsk, {ownPacks: true});   // (the page's one Art packs button)
 const packsDot = el('span', 'ap-tabdot'); packsDot.hidden = true;
+let floorNow = null;                                           // (the last Art packs state: whether the live look runs)
 function floorState(floor) {
+  const notes = f => ['live', 'drafts', 'draft'].map(k => !!(f && f[k])).join();
+  const before = notes(floorNow);
+  floorNow = floor;
   packsBox.set(floor); floorChip.set(floor);
   packsDot.hidden = !FloorPacks.tabDot(floor);
+  // (the tabs' notes: at once or at close, and whether a preset's look waits for Save preset)
+  if (before !== notes(floor)) { shownLook = ''; drawLook(); }
 }
 const svg = inner => '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">' + inner + '</svg>';
 const ICON = {
@@ -2653,8 +2697,9 @@ function settleStep() {
   }
   if (!holdsAll(b, lastStep.after) || state.undoAt !== lastStep.at) lastStep = null;
 }
-function askUndo(action) {
-  undoBusy = {action, from: state ? state.undoAt : null, until: Date.now() + 3000};
+function askUndo(action, key) {
+  // (key: the pane's key that asked it, for the trace: undoKey)
+  undoBusy = {action, from: state ? state.undoAt : null, look: !!(state && state.lookRedo), until: Date.now() + 3000};
   // (a knob keeps showing its own value for 600 ms after its last write, pane_controls held, so it does not jump back
   // while HX Edit catches up; an Undo within that time showed the changed value until it ran out: HX Edit's own
   // answer wins at once now)
@@ -2668,11 +2713,12 @@ function askUndo(action) {
     }
   }
   if (action === 'redo') redoAskedAt = Date.now();
-  ask(action);
+  ask(action, key ? {key} : undefined);
   if (catalog && state) render();
 }
 function settleUndo() {
-  if (undoBusy && (!state || state.undoAt !== undoBusy.from || Date.now() > undoBusy.until)) undoBusy = null;
+  // (an Undo by HX Edit's undo clear leaves the position where it was: its look draft parked ends the wait too)
+  if (undoBusy && (!state || state.undoAt !== undoBusy.from || !!state.lookRedo !== undoBusy.look || Date.now() > undoBusy.until)) undoBusy = null;
   if (!undoShow || !state) return;
   if (state.undoAt !== undoShow.from || Date.now() > undoShow.until) { undoShow = null; return; }
   const b = state.blocks.find(x => same(x, undoShow));
@@ -2931,7 +2977,9 @@ function drawBar() {
   // HX Edit empties its history on a preset load, so no other preset's step is offered, and the steps made on this
   // preset before the Workbench first saw it (in Classic, Focus Mode) stay undoable. The steps seen made here
   // (ownSteps, redoTrack) only where HX Edit's answer could not be read (workbenchUndoRedo).
-  const can = workbenchUndoRedo(state.undo, state.redo, ownSteps, redoTrack);
+  // (look sync: a look draft parked by Undo, its mark taken back by HX Edit's undo clear, is brought back by Redo though
+  // HX Edit itself has nothing to redo: state.lookRedo, focus_view.js lookSilent)
+  const can = workbenchUndoRedo(state.undo, state.lookRedo === true ? true : state.redo, ownSteps, redoTrack);
   $('undo').disabled = !can.undo;
   $('redo').disabled = !can.redo;
   // (an Undo or Redo asked: its button shows it until HX Edit's reading moves, S5)
@@ -2942,12 +2990,22 @@ function drawBar() {
   // the snapshots as buttons: four at a time, the other four behind one more
   const names = state.snapshots || [], on = Number.isInteger(state.snapshot) ? state.snapshot : -1;
   $('snaps').hidden = !names.length;
+  // (a colour list open on a preset or a snapshot that is gone, or one whose colour is no longer read: it closes)
+  if (colorsFor && (colorsFor.preset !== presetWord() || !snapshotLed(snapshotColorShown(colorsFor.index)))) closeSnapColors();
   if (naming && naming.what === 'snapshot') return;              // (the name box stays as it is while it is open)
   const group = snapGroup ?? (on >= 4 ? 1 : 0), first = group * 4;
   const buttons = names.slice(first, first + 4).map((saved, i) => {
     const index = first + i, button = el('button', index === on ? 'on' : ''), name = snapshotShown(index, saved);
     const pen = el('i', 'pen'); pen.innerHTML = PEN; pen.title = 'Rename this snapshot';
     pen.onclick = e => { e.stopPropagation(); startRename('snapshot', index); };
+    // (its colour, when HX Edit's reading has one and the colour names are known: a click on the dot chooses another)
+    const color = snapshotColorShown(index), led = snapshotLed(color);
+    if (led) {
+      led.title = 'Snapshot colour: ' + snapshotColorName(color) + ' (click to change)';
+      led.onclick = e => { e.stopPropagation(); openSnapColors(index); };
+      led.ondblclick = e => e.stopPropagation();
+      button.append(led);
+    }
     button.append(el('b', 'num', String(index + 1)), el('span', '', name || 'Snapshot ' + (index + 1)), pen);
     button.dataset.index = index;
     button.title = 'Snapshot ' + (index + 1) + (name ? ': ' + name : '') + ' (double-click to rename)';
@@ -3115,6 +3173,62 @@ function snapshotShown(index, name) {
   if (Date.now() > renamed.until) { toast('HX Edit did not rename snapshot ' + (renamed.index + 1) + '. Its name is as it was.'); renamed = null; return name; }
   return renamed.index === index ? renamed.name : name;
 }
+// ---- a snapshot's colour: its LED on the Floor ----------------------------------------------------------------------
+// A dot at the start of a snapshot's button shows the colour HX Edit keeps for it (state.snapshotColors: "@ledcolor",
+// 0 Auto ... 11 Off); a click opens the list of HX Edit's colours (catalog.ledColors, the names the footswitch colour
+// uses). A choice is the edit buffer's (focus_view checked_snapshot_color -> target_binding setSnapshotColor), as
+// HX Edit's own Set Snapshot Color: one undo step, the unsaved dot shows, Save keeps it. The page shows the new colour
+// until HX Edit's reading has it (or says it could not, after RENAME_WAIT_MS), as for a name.
+let recolored = null, colorsFor = null;
+const snapshotColorName = color => String((catalog && catalog.ledColors || [])[color] || '');
+function snapshotLed(color) {
+  const look = workbenchSnapshotLed(color);
+  if (!look || (catalog && catalog.ledColors || []).length !== WORKBENCH_SNAPSHOT_RGB.length) return null;
+  const led = el('i', 'snapled ' + look.kind);
+  if (look.rgb) led.style.setProperty('--led', look.rgb);
+  return led;
+}
+function snapshotColorShown(index) {
+  const colors = (state && state.snapshotColors) || [], now = colors[index];
+  if (!recolored) return now;
+  if (recolored.preset !== presetWord() || colors[recolored.index] === recolored.color) { recolored = null; return now; }
+  if (Date.now() > recolored.until) { toast('HX Edit did not change snapshot ' + (recolored.index + 1) + '’s colour. It is as it was.'); recolored = null; return now; }
+  return recolored.index === index ? recolored.color : now;
+}
+function openSnapColors(index) {
+  if (!visible || !state || !state.preset || naming || leaving) return;
+  const now = snapshotColorShown(index), button = $('snaps').querySelector('button[data-index="' + index + '"]');
+  if (!button || !snapshotLed(now)) return;
+  if (colorsFor && colorsFor.index === index) { closeSnapColors(); return; }
+  closePresets(); closeMenu();
+  const list = $('snapColors'), rows = catalog.ledColors.map((name, color) => {
+    const row = el('button', color === now ? 'cur' : '');
+    row.append(snapshotLed(color), el('span', '', name));
+    row.onclick = () => { closeSnapColors(); pickSnapColor(index, color); };
+    return row;
+  });
+  list.replaceChildren(el('h6', '', 'Snapshot ' + (index + 1) + ' colour'), ...rows, el('p', '', 'Saved with the preset. Undo takes it back.'));
+  list.style.left = Math.max(8, button.getBoundingClientRect().left - $('top').getBoundingClientRect().left) + 'px';
+  list.hidden = false; colorsFor = {index, preset: presetWord()};
+  syncTool();
+}
+function closeSnapColors() {
+  if ($('snapColors').hidden && !colorsFor) return;
+  $('snapColors').hidden = true; colorsFor = null;
+  syncTool();
+}
+function pickSnapColor(index, color) {
+  if (!state || color === snapshotColorShown(index)) return;
+  recolored = {index, color, preset: presetWord(), until: Date.now() + RENAME_WAIT_MS};
+  ask('snapColor', {index, color});
+  setTimeout(() => { if (state) drawBar(); }, RENAME_WAIT_MS + 100);
+  drawBar();
+}
+// (a click elsewhere closes the list; Esc closes it and nothing else)
+addEventListener('pointerdown', e => { if (!$('snapColors').hidden && !e.target.closest('#snapColors, #snaps .snapled')) closeSnapColors(); });
+addEventListener('keydown', e => {
+  if (e.key === 'Escape' && !$('snapColors').hidden) { e.preventDefault(); e.stopImmediatePropagation(); closeSnapColors(); }
+}, true);
 // ---- leaving a preset with changes that are not saved ---------------------------------------------------------------
 // "Changed" is HX Edit's own undo position (state.undoAt) against where it stood when this preset was loaded, or
 // when a Save was last asked for here (savedMark). HX Edit keeps that position through a preset load and through a
@@ -3127,9 +3241,15 @@ let savedMark = {key: '', at: null}, leaving = false;
 // once, at the first reading with a preset (workbenchCarriedMark); then kept up to date (noteUnsaved))
 let carriedNote, carryChecked = false, noteSent = null, carryFirst = 0;
 const CARRY_WAIT = 8000;
+// (look sync, "lookMarksPreset": HX Edit's own saves and the look mark's un-mark, as focus_view.js says them; null until
+// the first state.lookMarks, which is only recorded: workbenchLookMarks)
+let lookSeen = null;
 function noteUnsaved() {
   if (!carryChecked || !state || !state.preset) return;
-  const note = unsaved() ? {key: presetWord(), word: workbenchChainWord(state)} : null, text = JSON.stringify(note);
+  // (a preset whose only unsaved change is the look mark gets no note: the look draft is gone at the next start,
+  // workbenchLookOnly)
+  const note = unsaved() && !workbenchLookOnly(savedMark, presetWord(), state.undoAt, state.lookMarks) ?
+    {key: presetWord(), word: workbenchChainWord(state)} : null, text = JSON.stringify(note);
   if (text !== noteSent) { noteSent = text; ask('unsavedNote', note || {}); }
 }
 const presetWord = () => state && state.preset ? state.preset.setlist + ':' + state.preset.number : '';
@@ -3279,7 +3399,8 @@ function openMenu() {
     // working without it: options.menuRow. It stays by default, drawn dark; window_frame.py keeps the window's height
     // right from one launch to the next when it is away.)
     ...(options.menuRow ? [el('hr'), item("Show HX Edit's menu bar", 'File, Edit, Snapshots, Window, Help, Devices', '<i class="sw' + (options.menuBar ? ' on' : '') + '"></i>', () => ask('menuBar', !options.menuBar))] : []),
-    el('hr'), item('Real gear names', 'Amps and effects by the gear they model. Applies the next time you start the editor.', '<i class="sw' + (options.realNames ? ' on' : '') + '"></i>', () => ask('menu', 'realNames')),
+    // (look sync: while the Floor's firmware says its names, HX Edit shows those and the switch says so instead of changing)
+    el('hr'), item('Real gear names', options.namesFromFloor ? 'As your Floor has them: they come with its firmware.' : 'Amps and effects by the gear they model. Applies the next time you start the editor.', '<i class="sw' + (options.realNames ? ' on' : '') + '"></i>', () => ask('menu', 'realNames')),
     // (R8: slots this PC remembers are shown at once but read back before Use on Floor; this reads every one now)
     el('hr'), item('Check Floor slots', 'Read every slot back from the Floor, ignoring what this PC remembers', '', () => ask('menu', 'checkSlots')));
   menu.hidden = false; $('menuButton').setAttribute('aria-expanded', 'true');
@@ -3657,7 +3778,7 @@ function commitView(next, relaid) {
   syncStage();
   syncTool(); syncLevels();
   // (Floor look opened, in any layout: Art packs and the chip ask what the Floor has now)
-  if ([view.half, view.full].includes('look') && ![before.half, before.full].includes('look')) packsBox.refresh();
+  if ([view.half, view.full].includes('look') && ![before.half, before.full].includes('look')) { packsBox.refresh(); lookScope = 'block'; lookLevel = 'block'; }
   letLookGo();                                                    // (the Presets drawer or view left: HX Edit's list goes back)
 }
 // A block picked in the chain: HX Edit selects it (its own click on the chain); Levels in the lower half gives way to
@@ -3813,7 +3934,7 @@ function send2page(why, said) {
 // dialogs or notices (the "has unsaved changes" question, Save, a confirmation, a notice to OK: ".modal", ".sticky"):
 // the docked tool's window would cover it (a window cannot go under the page), so it steps aside until it closes (U5,
 // V2: live 2026-11-25 the unsaved question opened under docked TONE3000 and could not be answered).
-const topMenuOpen = () => !$('presetList').hidden || !$('menu').hidden || !!document.querySelector('body > .modal, body > .sticky');
+const topMenuOpen = () => !$('presetList').hidden || !$('menu').hidden || !$('snapColors').hidden || !!document.querySelector('body > .modal, body > .sticky');
 new MutationObserver(() => { if (toolShown && !toolPopped) syncTool(); }).observe(document.body, {childList: true});
 function frameRect() {
   const body = view.full ? $('vbody').querySelector('.t3web') || $('vbody') : $('toolBody'), r = body.getBoundingClientRect(), k = window.devicePixelRatio || 1;
@@ -4214,9 +4335,11 @@ function drawPresetGrid() {
 // the look is for, Background | Picture, and the scenes by name.
 // The same looks as Focus Mode's (focus_view.look_view / look_change; settings.json floorLook.assign for the defaults,
 // presetLooks for a preset and its blocks): nothing is changed here, each choice is asked of the launcher, which checks
-// it, keeps it and sends the looks back ({type: "look"}). "Save for the Floor" writes the file the Floor's picture
-// tool reads (the defaults and the capture pictures). The Floor cannot read a preset's own look yet.
-let look = null, lookScope = 'block', lookPart = 'scene', lookKind = 'amp', lookFind = '', lookFollowed = '', shownLook = '';
+// it, keeps it and sends the looks back ({type: "look"}). The defaults reach the Floor with the look (its header: at once
+// with the live look, else when HX Edit closes). A preset's own look is kept only when the preset is saved (look sync,
+// focus_view.DRAFT_KEY): until then its background shows on the Floor's screen with the live look and never reaches the
+// card; one block's own look has no place on the Floor yet. floor_packs.js tabNote says so under each tab.
+let look = null, lookScope = 'block', lookPart = 'scene', lookLevel = 'block', lookKind = 'amp', lookFind = '', lookFollowed = '', shownLook = '';
 const sceneThumb = name => { const sc = catalog.scenes[name]; return sc ? (sc.small ? sc.small.picture : sc.pictures[sc.pictures.length - 1]) : ''; };
 const sceneName = name => catalog.scenes[name] ? catalog.scenes[name].name : '';
 const usableScene = name => name && catalog.scenes[name] ? name : null;
@@ -4241,6 +4364,7 @@ const blocksOfKind = key => state.blocks.filter(b => isChain(b) && kindFor(b) ==
 function blockScene(block) {
   const mine = presetLook(), whole = mine && usableScene(mine.scene), own = usableScene(mine && (mine.blocks[lookBlockKey(block)] || {}).scene);
   const under = whole || defaultSceneOf(kindKeyOf(block));
+  if (mine && (mine.blocks[lookBlockKey(block)] || {}).default) return {name: defaultSceneOf(kindKeyOf(block)), from: 'default'};   // (its kind's, even in a preset with one)
   return own && own !== under ? {name: own, from: 'own'} : {name: under, from: whole ? 'preset' : 'default'};
 }
 // A block's own look in this preset ({scene, picture}); a picture given to it there; the picture it has by itself
@@ -4266,7 +4390,7 @@ function followBlock() {
   const now = current(), at = now ? now.dsp + ':' + now.id + ':' + now.model : '';
   if (at === lookFollowed) return;
   lookFollowed = at;
-  lookPart = 'scene'; lookFind = '';
+  lookPart = 'scene'; lookLevel = 'block'; lookFind = '';          // ("This block" again for every block picked)
   if (now && isChain(now) && look) lookKind = kindFor(now);
 }
 // The scenes by name; marked: the one these blocks would have anyway; none: a first cell for "no scene of its own"
@@ -4285,10 +4409,9 @@ function sceneGrid(now, pick, {marked = null, mark = 'Default', none = null} = {
 }
 // The block on its scene, as the Floor's Focus View and Focus Mode show it
 function lookStage(big) {
-  const block = lookBlock(), byKind = lookScope === 'defaults', mine = presetLook();
-  const fits = block && (!byKind || kindFor(block) === lookKind);
-  const scene = byKind ? defaultSceneOf(lookKind) : block ? blockScene(block).name : (mine && usableScene(mine.scene)) || defaultSceneOf('default');
-  const pic = fits ? {urls: lookPictures(block), name: title(block)} : byKind ? kindPicture(lookKind) : {urls: [], name: ''};
+  const block = lookBlock(), mine = presetLook(), fits = !!block;
+  const scene = block ? blockScene(block).name : (mine && usableScene(mine.scene)) || defaultSceneOf('default');
+  const pic = fits ? {urls: lookPictures(block), name: title(block)} : {urls: [], name: ''};
   const stage = el('div', 'flstage' + (big ? ' big' : '')), sc = catalog.scenes[scene], cap = el('div', 'cap');
   stage.style.backgroundImage = sc ? `url("${big ? sc.pictures[sc.pictures.length - 1] : sceneThumb(scene)}")` : '';
   if (pic.urls.length) stage.append(image(pic.urls, ''));
@@ -4297,109 +4420,119 @@ function lookStage(big) {
   return stage;
 }
 // Who the look is for (this block, this preset, the defaults), what to change, and the choices: Focus Mode's Change look
+// The look panel: one question ("Apply to" which level), one grid. Header: the block, the Floor's status, Art packs.
+const LW = FloorPacks.lookWords;
+const kindWordOf = block => { const key = kindFor(block); return LW.kindWord(key, kindLabel(key)); };
+// What a block shows, and where it comes from: {scene: {name, from}, picture: {name, from}}
+function lookFacts(block) {
+  const now = blockScene(block), given = givenPicture(block), taken = capture(block);
+  return {scene: {name: sceneName(now.name), from: LW.from(now.from, kindWordOf(block))},
+          picture: {name: given ? catalog.pictures[given].name : title(block), from: LW.from(given ? 'own' : taken && taken.icon ? 'capture' : 'model')}};
+}
+function lookFactsEl(block) {
+  const box = el('div', 'flfacts');
+  if (!block) return box;
+  const facts = lookFacts(block);
+  for (const [words, fact] of [['Background', facts.scene], ['Picture', facts.picture]]) {
+    const row = el('p'), line = el('span');
+    line.append(words + ': ', el('b', '', fact.name));
+    row.append(line, el('small', '', fact.from));
+    box.append(row);
+  }
+  return box;
+}
 function lookPanel() {
-  const block = lookBlock(), top = el('div', 'fltop'), seg = el('div', 'flscope'), say = el('div', 'flsay'), foot = el('div', 'flfoot');
-  for (const [scope, words] of [['block', 'This block'], ['preset', 'This preset'], ['defaults', 'Defaults'], ['packs', 'Art packs']]) {
-    const b = el('button', lookScope === scope ? 'on' : '', words);
-    b.onclick = () => { lookScope = scope; lookPart = 'scene'; shownLook = ''; drawLook(); };
-    if (scope === 'packs') { seg.append(el('span', 'div')); b.append(packsDot); }
-    seg.append(b);
-  }
-  top.append(seg, el('span', 'sp'));
-  if (lookScope === 'packs') { const box = el('div', 'flpacks'); box.append(packsBox.el); return [top, box]; }
-  const button = (words, onclick) => { const b = el('button', 'btn', words); b.onclick = onclick; return b; };
-  const perPreset = 'Focus Mode shows this at once. The Floor takes this preset’s background when HX Edit closes.';
-  const perBlock = 'Focus Mode shows this at once. The Floor can’t show one block’s own look yet: it shows the preset’s or the default.';
+  const block = lookBlock(), head = el('div', 'flhd'), who = el('div', 'flwho'), side = el('div', 'flside'), foot = el('div', 'flfoot');
+  const packs = el('button', 'btn' + (lookScope === 'packs' ? ' on' : ''), lookScope === 'packs' ? 'Back to the look' : 'Art packs');
+  packs.onclick = () => { lookScope = lookScope === 'packs' ? 'block' : 'packs'; shownLook = ''; drawLook(); };
+  if (lookScope !== 'packs') packs.append(packsDot);
+  side.append(floorChip.el, packs);
   const presetWords = () => number3(state.preset.number) + ' ' + (state.preset.name || '');
-  let what = el('div'), grid = el('div');
-  if (lookScope === 'defaults') {
-    const label = kindLabel(lookKind), now = defaultSceneOf(lookKind), starting = factoryOf(lookKind);
-    say.append(el('b', '', lookKind === 'default' ? 'Every other kind of block' : 'Every ' + label + ' block'),
-      ', in every preset, unless a preset or a block has a look of its own. These are what the Floor shows.');
-    what = el('div', 'flkinds');
-    let moved = 0;                                             // how many kinds are not on the background they start with
-    for (const [key, words] of lookKinds()) {
-      const changed = !!usableScene(factoryOf(key)) && defaultSceneOf(key) !== factoryOf(key);
-      if (changed) moved++;
-      const b = el('button', key === lookKind ? 'on' : '', words);
-      if (changed) { b.append(el('i')); b.title = 'Changed from ' + sceneName(factoryOf(key)); }
-      b.onclick = () => { lookKind = key; shownLook = ''; drawLook(); };
-      what.append(b);
-    }
-    grid = sceneGrid(now, name => ask('look', {scope: 'default', category: lookKind, scene: name}), {marked: usableScene(starting)});
-    const save = el('button', 'btn pri'); save.style.setProperty('--c', '176 112 224');
-    save.innerHTML = $('save').innerHTML; save.append('Save for the Floor');
-    save.title = 'Writes the file the Floor’s picture tool reads: the default backgrounds and the capture pictures';
-    save.onclick = () => ask('lookSave');
-    top.append(save);
-    foot.append(el('span', '', 'Save for the Floor writes these to a file. The Floor takes them when HX Edit closes; Art packs says what it has.'), el('span', 'sp'));
-    if (moved) { const back = el('button', 'linkish', 'Put every default back'); back.onclick = () => ask('look', {scope: 'default', reset: true}); foot.append(back); }
-  } else if (!presetKey()) {
-    say.textContent = 'HX Edit has not said which preset this is yet.';
-  } else if (lookScope === 'preset') {
-    const mine = presetLook(), kept = keptLook(), whole = mine && usableScene(mine.scene);
-    say.append(el('b', '', presetWords()), '. Every block in this preset that has no look of its own.');
-    if (kept && !mine) {                                       // a look is kept at this number under another name
-      say.append(' A look was kept at this number for “' + kept.name + '”. ');
-      const take = el('button', 'linkish', 'Use it for this preset'); take.onclick = () => ask('look', {scope: 'preset', preset: presetRef(), adopt: true});
-      say.append(take);
-    }
-    what = el('div', 'flwhat');
-    const card = el('button', 'on' + (whole ? ' changed' : '')), bg = el('i'), text = el('span');
-    bg.style.backgroundImage = whole ? `url("${sceneThumb(whole)}")` : '';
-    text.append(el('b', '', 'Background'), el('small', '', whole ? sceneName(whole) : 'By kind of block'));
-    card.append(bg, text); what.append(card);
-    grid = sceneGrid(whole, name => ask('look', {scope: 'preset', preset: presetRef(), scene: name}), {none: 'By kind of block'});
-    if (mine) top.append(button('Put this preset back on the defaults', () => ask('look', {scope: 'preset', preset: presetRef(), clear: true})));
-    foot.textContent = perPreset;
-  } else if (!block) {
-    say.textContent = 'Click a block in the chain to change its look.';
-  } else {
-    const m = model(block), from = blockScene(block), mine = presetLook(), whole = mine && usableScene(mine.scene);
-    const under = whole || defaultSceneOf(kindKeyOf(block)), given = givenPicture(block), shownId = given || ownPictureId(block);
-    const change = more => ask('look', {scope: 'block', preset: presetRef(), key: lookBlockKey(block), ...more});
-    say.append(el('b', '', title(block)), ' in ' + presetWords() + '. Only this block, only in this preset. Everything else keeps its look.');
-    what = el('div', 'flwhat');
-    const part = (id, words, picture, now, changed) => {
-      const b = el('button', (lookPart === id ? 'on' : '') + (changed ? ' changed' : '')), text = el('span');
-      text.append(el('b', '', words), el('small', '', now));
-      b.append(picture, text);
-      b.onclick = () => { lookPart = id; shownLook = ''; drawLook(); };
-      what.append(b);
-    };
-    const bg = el('i'); bg.style.backgroundImage = `url("${sceneThumb(from.name)}")`;
-    part('scene', 'Background', bg, sceneName(from.name), from.from === 'own');
-    part('picture', 'Picture', image(lookPictures(block), '', true, true), given ? catalog.pictures[given].name : title(block), !!given);
-    if (lookPart === 'scene') {
-      grid = sceneGrid(from.name, name => change({scene: name}), {marked: under, mark: whole ? 'Preset' : 'Default'});
-      if (from.from === 'own') top.append(button(whole ? 'Use the preset’s' : 'Use the default', () => change({scene: null})));
-    } else {
-      // its own kind's pictures first; a search looks through all of them
-      grid = el('div', 'flpics');
-      const search = el('label', 'search'); search.innerHTML = ICON.search;
-      const input = el('input'); input.id = 'lookSearch'; input.type = 'search'; input.placeholder = 'Search the pictures'; input.value = lookFind; input.spellcheck = false; input.autocomplete = 'off';
-      const cells = el('div', 'cells'), group = isNam(block) ? 'NAM' : m.category;
-      const fill = () => {
-        const query = input.value.trim().toLowerCase();
-        lookFind = input.value;
-        const all = Object.entries(catalog.pictures || {}).filter(([, p]) => !query || p.name.toLowerCase().includes(query));
-        const list = (query ? all : all.filter(([id, p]) => p.group === group || id === shownId)).slice(0, 80);
-        cells.replaceChildren(...list.map(([id, p]) => {
-          const cell = el('button', id === shownId ? 'on' : ''); cell.title = p.name;
-          cell.append(image(p.urls, '', true, true));
-          cell.onclick = () => change({picture: id === ownPictureId(block) ? null : id});
-          return cell;
-        }));
-        if (!list.length) cells.append(el('p', '', 'Nothing matches that search.'));
-      };
-      input.oninput = fill; fill();
-      search.append(input); grid.append(search, cells);
-      if (given) top.append(button('Use its own', () => change({picture: null})));
-    }
-    foot.textContent = perBlock;
+  head.append(who, side);
+  if (lookScope === 'packs') {
+    who.append(el('b', '', 'Art packs'), el('small', '', 'Pictures for every model'));
+    const box = el('div', 'flpacks'); box.append(packsBox.el); return [head, box];
   }
-  top.append(floorChip.el);
-  return [top, say, what, grid, foot];
+  if (!presetKey() || !block) {
+    who.append(el('b', '', 'Floor look'), el('small', '', !presetKey() ? 'HX Edit has not said which preset this is yet.' : 'Click a block in the chain to change its look.'));
+    return [head];
+  }
+  const word = kindWordOf(block), key = kindFor(block), mine = presetLook(), whole = mine && usableScene(mine.scene), kept = keptLook();
+  const now = blockScene(block), own = ownLook(block), ownScene = usableScene(own.scene) && now.from === 'own' ? now.name : null;
+  const given = givenPicture(block), shownId = given || ownPictureId(block), taken = capture(block);
+  const change = more => ask('look', {scope: 'block', preset: presetRef(), key: lookBlockKey(block), ...more});
+  who.append(el('b', '', title(block)), el('small', '', kindLabel(kindFor(block)) + ' · in ' + presetWords()));
+  const levels = LW.levels(lookPart);
+  if (!levels.includes(lookLevel)) lookLevel = levels[0];
+  // 1. what is being changed
+  const part = el('div', 'flscope');
+  for (const [id, words] of [['scene', 'Background'], ['picture', 'Picture']]) {
+    const b = el('button', lookPart === id ? 'on' : '', words);
+    b.setAttribute('aria-pressed', lookPart === id);
+    b.onclick = () => { lookPart = id; shownLook = ''; drawLook(); };
+    part.append(b);
+  }
+  // 2. Apply to: the levels, each with its own value; the one the Floor shows marked
+  const apply = el('div', 'flapply'), row = el('div', 'fllevels' + (levels.length === 1 ? ' one' : ''));
+  const value = level => lookPart === 'picture' ? (given ? catalog.pictures[given].name : LW.from(taken && taken.icon ? 'capture' : 'model'))
+    : level === 'block' ? (ownScene ? sceneName(ownScene) : LW.follows(whole, word))
+    : level === 'preset' ? (whole ? sceneName(whole) : LW.none) : sceneName(defaultSceneOf(key));
+  const showing = lookPart === 'picture' ? 'block' : {own: 'block', preset: 'preset', default: 'kind'}[now.from];
+  for (const level of levels) {
+    // (label, then value: each one line; the level the Floor shows: a dot before the label, "· showing" after the value)
+    const b = el('button', lookLevel === level ? 'on' : ''), name = el('b'), line = el('small');
+    const shown = levels.length > 1 && level === showing;
+    if (shown) name.append(el('i', 'dot'));
+    name.append(el('span', 'lvl', LW.level(level, word)));
+    line.append(el('span', 'val', value(level)));
+    if (shown) line.append(el('span', 'showing', LW.showing));
+    b.setAttribute('aria-pressed', lookLevel === level);
+    b.append(name, line);
+    b.onclick = () => { lookLevel = level; shownLook = ''; drawLook(); };
+    row.append(b);
+  }
+  apply.append(el('span', 'fllabel', 'Apply to'), row);
+  // 3. the hint, and a look kept at this number under another name
+  const hint = el('p', 'flhint', LW.hint(lookLevel, lookPart, word));
+  if (kept && !mine) {
+    const take = el('button', 'linkish', 'Use it for this preset'); take.onclick = () => ask('look', {scope: 'preset', preset: presetRef(), adopt: true});
+    hint.append(el('br'), 'A look was kept at this number for “' + kept.name + '”. ', take);
+  }
+  // 4. one grid: the chosen level's value marked; a click sets it at that level
+  let grid, under = null;
+  if (lookPart === 'scene') {
+    if (lookLevel === 'block') grid = sceneGrid(ownScene, name => change({scene: name}), {none: LW.clear('block', whole, word)});
+    else if (lookLevel === 'preset') grid = sceneGrid(whole, name => ask('look', {scope: 'preset', preset: presetRef(), scene: name}), {none: LW.clear('preset')});
+    else grid = sceneGrid(defaultSceneOf(key), name => ask('look', {scope: 'default', category: key, scene: name}));
+    // 5. only for the whole preset with block looks in it
+    if (lookLevel === 'preset' && mine && Object.keys(mine.blocks || {}).length) {
+      under = el('button', 'linkish flclear', LW.clearPreset);
+      under.onclick = () => ask('look', {scope: 'preset', preset: presetRef(), clear: true});
+    }
+  } else {
+    // its own picture first, then its kind's; a search looks through all of them
+    grid = el('div', 'flpics');
+    const search = el('label', 'search'); search.innerHTML = ICON.search;
+    const input = el('input'); input.id = 'lookSearch'; input.type = 'search'; input.placeholder = 'Search the pictures'; input.value = lookFind; input.spellcheck = false; input.autocomplete = 'off';
+    const cells = el('div', 'cells'), group = isNam(block) ? 'NAM' : model(block).category, mineId = ownPictureId(block);
+    const fill = () => {
+      const query = input.value.trim().toLowerCase();
+      lookFind = input.value;
+      const all = Object.entries(catalog.pictures || {}).filter(([, p]) => !query || p.name.toLowerCase().includes(query));
+      const list = (query ? all : all.filter(([id, p]) => p.group === group || id === shownId || id === mineId)).sort(([a], [b]) => (b === mineId) - (a === mineId)).slice(0, 80);
+      cells.replaceChildren(...list.map(([id, p]) => {
+        const cell = el('button', id === shownId ? 'on' : ''); cell.title = id === mineId ? p.name + ' (its own)' : p.name;
+        cell.append(image(p.urls, '', true, true));
+        cell.onclick = () => change({picture: id === mineId ? null : id});
+        return cell;
+      }));
+      if (!list.length) cells.append(el('p', '', 'Nothing matches that search.'));
+    };
+    input.oninput = fill; fill();
+    search.append(input); grid.append(search, cells);
+  }
+  foot.textContent = LW.note(lookLevel, floorNow);
+  return [head, part, apply, hint, grid, ...(under ? [under] : []), foot];
 }
 function drawLook() {
   const full = view.full === 'look', half = !view.full && view.half === 'look';
@@ -4408,7 +4541,7 @@ function drawLook() {
   if (!look) { if (!body.querySelector('.waiting')) body.replaceChildren(el('div', 'waiting', 'Reading the looks…')); return; }
   followBlock();
   const now = current();
-  const key = JSON.stringify([full, lookScope, lookPart, lookKind, look, presetKey(), state.preset && state.preset.name, state.blocks.map(b => [b.dsp, b.id, b.model, b.slot]),
+  const key = JSON.stringify([full, lookScope, lookPart, lookLevel, look, presetKey(), state.preset && state.preset.name, state.blocks.map(b => [b.dsp, b.id, b.model, b.slot]),
                               now && [now.dsp, now.id], (state.captures || []).map(c => [c.slot, c.icon])]);
   if (key === shownLook && body.firstChild && !body.querySelector('.waiting')) return;
   shownLook = key;
@@ -4423,7 +4556,7 @@ function drawLook() {
     row.append(big, close);
     head.append(el('span', '', 'Floor look'), el('span', '', 'On the Floor and in Focus Mode'));
     reusable = gather(card);
-    try { card.replaceChildren(head, lookStage(false), el('span', 'hint', 'Click a block in the chain to see it here on its scene.'), row); } finally { reusable = null; }
+    try { card.replaceChildren(head, lookStage(false), lookBlock() ? lookFactsEl(lookBlock()) : el('span', 'hint', 'Click a block in the chain to see it here on its scene.'), row); } finally { reusable = null; }
     reusable = gather(body);
     try { panel.append(...lookPanel()); body.replaceChildren(panel); } finally { reusable = null; }
   } else {
@@ -4434,7 +4567,7 @@ function drawLook() {
     reusable = gather(body);
     try {
       strip.append(words, ...caps.slice(0, 10).map(c => { const img = image(captureUrls(c), '', true, true); img.title = c.name + ' (slot ' + c.slot + ')'; return img; }));
-      left.append(lookStage(true), el('span', 'note2', 'A small tile in the header goes back to the chain with that block.'), strip);
+      left.append(lookStage(true), lookFactsEl(lookBlock()), el('span', 'note2', 'A small tile in the header goes back to the chain with that block.'), strip);
       panel.append(...lookPanel());
       lk.append(left, panel);
       body.replaceChildren(lk);
@@ -6284,6 +6417,15 @@ function receive(message) {
     // (a preview that ended with its block back on its own capture: its own two steps are not a change; live check
     // 2026-11-24 11:47, 032 kept the dot after End preview. A change made during it keeps the dot.)
     savedMark = workbenchPreviewMark(savedMark, after, state.undoAt, state.previewEnded, Date.now());
+    // (look sync, "lookMarksPreset": a Save made in HX Edit itself, and the look mark taken back by HX Edit's undo clear,
+    // leave HX Edit's position where it was: the mark follows them, workbenchLookMarks. live try 2026-12-10: 3:2 kept
+    // the dot after a look-only Save, and its note brought the dot back at the next start)
+    const looks = state.lookMarks && typeof state.lookMarks === 'object' ? state.lookMarks : null;
+    if (looks) {
+      const n = {saved: looks.saved ? looks.saved.n : null, unmarked: looks.unmarked ? looks.unmarked.n : null};
+      if (lookSeen) savedMark = workbenchLookMarks(savedMark, after, state.undoAt, looks, lookSeen);
+      lookSeen = n;
+    }
     // (a preset left unsaved before HX Edit restarted: its dot back, and the question before it is left)
     // Checked until a reading shows the noted preset with the noted chain, or for CARRY_WAIT ms after the first reading
     // with a preset: the first one can be a passing preset or a chain still being read (review 2026-12-06), and the
@@ -6377,6 +6519,13 @@ addEventListener('pointerdown', e => {
   if (!$('presetList').hidden && !e.target.closest('#presetList, #presetButton')) closePresets();
   if (!$('menu').hidden && !e.target.closest('#menu, #menuButton')) closeMenu();
 });
+// Ctrl+Z: Undo; Ctrl+Y or Ctrl+Shift+Z: Redo (Windows' and HX Edit's own). {action, key} or null
+function undoKey(e) {
+  const key = String(e.key).toLowerCase();
+  if (!(e.ctrlKey || e.metaKey) || e.altKey) return null;
+  if (key === 'z') return e.shiftKey ? {action: 'redo', key: 'ctrl+shift+z'} : {action: 'undo', key: 'ctrl+z'};
+  return key === 'y' && !e.shiftKey ? {action: 'redo', key: 'ctrl+y'} : null;
+}
 addEventListener('keydown', e => {
   if ((e.key === 'Delete' || e.key === 'Backspace') && visible && !e.target.closest('input')) {
     const block = current();
@@ -6389,6 +6538,11 @@ addEventListener('keydown', e => {
   // Ctrl+S in the pane: the Workbench's own Save (HX Edit's Save, then a pending preset name; the pane's browser keys are
   // off, so nothing else takes it). HX Edit's own Ctrl+S and File > Save Preset do not rename a pending name.
   if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && String(e.key).toLowerCase() === 's' && visible && !naming && !leaving) { e.preventDefault(); savePreset(); return; }
+  // Ctrl+Z, Ctrl+Y and Ctrl+Shift+Z in the pane: its Undo / Redo whenever that button is lit, a draft parked by Undo too
+  // (the pane's browser keys are off, so nothing else takes them; the redo keys in HX Edit's own window: focus_view.js
+  // redoKey, its Ctrl+Z HX Edit's own). One press, one step. A text box keeps its own.
+  const step = undoKey(e);
+  if (step && visible && !e.target.closest('input, textarea')) { e.preventDefault(); if (!e.repeat && !$(step.action).disabled) askUndo(step.action, step.key); return; }
   if (e.key !== 'Escape' || !visible) return;
   if (!$('presetList').hidden) closePresets(); else if (!$('menu').hidden) closeMenu(); else if (picking && !view.full) closePicker();
   else if (view.full || view.half) setView('escape');

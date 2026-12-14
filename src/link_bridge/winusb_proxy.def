@@ -1,0 +1,40 @@
+; The 37 functions of the real winusb.dll. The wrapped ones by name; the rest jump straight to the real ones.
+LIBRARY WinUSB
+EXPORTS
+    WinUsb_AbortPipe
+    WinUsb_AbortPipeAsync = fwd_WinUsb_AbortPipeAsync
+    WinUsb_ControlTransfer = fwd_WinUsb_ControlTransfer
+    WinUsb_FlushPipe
+    WinUsb_Free
+    WinUsb_GetAdjustedFrameNumber = fwd_WinUsb_GetAdjustedFrameNumber
+    WinUsb_GetAssociatedInterface = fwd_WinUsb_GetAssociatedInterface
+    WinUsb_GetCurrentAlternateSetting = fwd_WinUsb_GetCurrentAlternateSetting
+    WinUsb_GetCurrentFrameNumber = fwd_WinUsb_GetCurrentFrameNumber
+    WinUsb_GetCurrentFrameNumberAndQpc = fwd_WinUsb_GetCurrentFrameNumberAndQpc
+    WinUsb_GetDescriptor = fwd_WinUsb_GetDescriptor
+    WinUsb_GetOverlappedResult
+    WinUsb_GetPipePolicy = fwd_WinUsb_GetPipePolicy
+    WinUsb_GetPowerPolicy = fwd_WinUsb_GetPowerPolicy
+    WinUsb_Initialize
+    WinUsb_ParseConfigurationDescriptor = fwd_WinUsb_ParseConfigurationDescriptor
+    WinUsb_ParseDescriptors = fwd_WinUsb_ParseDescriptors
+    WinUsb_QueryDeviceInformation = fwd_WinUsb_QueryDeviceInformation
+    WinUsb_QueryInterfaceSettings = fwd_WinUsb_QueryInterfaceSettings
+    WinUsb_QueryPipe = fwd_WinUsb_QueryPipe
+    WinUsb_QueryPipeEx = fwd_WinUsb_QueryPipeEx
+    WinUsb_ReadIsochPipe = fwd_WinUsb_ReadIsochPipe
+    WinUsb_ReadIsochPipeAsap = fwd_WinUsb_ReadIsochPipeAsap
+    WinUsb_ReadPipe
+    WinUsb_RegisterIsochBuffer = fwd_WinUsb_RegisterIsochBuffer
+    WinUsb_ResetPipe
+    WinUsb_ResetPipeAsync = fwd_WinUsb_ResetPipeAsync
+    WinUsb_SetCurrentAlternateSetting = fwd_WinUsb_SetCurrentAlternateSetting
+    WinUsb_SetCurrentAlternateSettingAsync = fwd_WinUsb_SetCurrentAlternateSettingAsync
+    WinUsb_SetPipePolicy
+    WinUsb_SetPowerPolicy = fwd_WinUsb_SetPowerPolicy
+    WinUsb_StartTrackingForTimeSync = fwd_WinUsb_StartTrackingForTimeSync
+    WinUsb_StopTrackingForTimeSync = fwd_WinUsb_StopTrackingForTimeSync
+    WinUsb_UnregisterIsochBuffer = fwd_WinUsb_UnregisterIsochBuffer
+    WinUsb_WriteIsochPipe = fwd_WinUsb_WriteIsochPipe
+    WinUsb_WriteIsochPipeAsap = fwd_WinUsb_WriteIsochPipeAsap
+    WinUsb_WritePipe

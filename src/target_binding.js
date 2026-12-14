@@ -459,6 +459,77 @@ function installTargetBinding(options = {}) {
   // The last fresh block's Index that read right only the second time (setIndex), for the caller's trace (lastReread)
   let indexReread = null;
   function lastReread() { const found = indexReread; indexReread = null; return found; }
+  function markChanged(editor) {
+    // Look sync (docs/LIVE_LOOK.md section 11, settings.json "lookMarksPreset", on unless false): a look
+    // change alone leaves the preset unchanged in HX Edit, whose Save, yellow dot and Undo follow its undo history
+    // (live 2026-12-10: undo position 0 greyed, 1 after a knob nudge lit, Ctrl+Z back to 0 greyed again). One EMPTY
+    // undo step: HX Edit's own undo open (+0xd4, 0x4ffa80, as setValues uses it: with the top bit it puts a group
+    // record in the undo buffer, 0x291700) and close (+0xd8, 0x5044b0) with nothing written between. The close's
+    // commit (0x291dc0) keeps a group even when it holds nothing (it drops only a single write that changed nothing, as
+    // a same-value write was: 2026-12-10 undo [0, 0]), so HX Edit's undo position moves on by one. No value is written,
+    // so nothing reaches the Floor's edit buffer (live 2026-12-10). Its Undo or Redo, though, sends the whole preset
+    // to the Floor (clearUndo). Returns the undo position before and after.
+    if (!editorReady(editor)) fail('no editor');
+    const at = () => { try { return editor.add(0x294).readS32(); } catch (_) { return null; } };
+    const open = new NativeFunction(editorEntry(editor, 0xd4, 0x4ffa80, 'undo-open'), 'int', ['pointer', 'uint'], 'thiscall');
+    const close = new NativeFunction(editorEntry(editor, 0xd8, 0x5044b0, 'undo-close'), 'int', ['pointer', 'int'], 'thiscall');
+    const before = at();
+    open(editor, 0x80000000);
+    close(editor, 0);
+    return [before, at()];
+  }
+  function clearUndo(editor) {
+    // Look sync (docs/LIVE_LOOK.md section 11, "lookMarksPreset"): takes the look mark back WITHOUT HX Edit's Undo. An
+    // Undo or Redo of the mark's empty step makes HX Edit send the whole preset to the Floor's edit buffer (live
+    // 2026-12-10: 33-38 frames, 16 of them full-size, at each; a knob step's Undo sent one 39-byte frame), which then
+    // shows it changed. HX Edit's own undo clear (0x291b20 on its undo buffer, editor+0x270, as a preset load calls
+    // it: 0x50255d, 0x50449b) empties the records and keeps the position; it sends nothing to the Floor and posts the
+    // undo buffer's change, as the mark's close did. It forgets EVERY step, so the caller uses it only when the mark
+    // is the whole history (focusLookClear).
+    if (!editorReady(editor)) fail('no editor');
+    const buffer = editor.add(0x270);
+    if (!buffer.readPointer().equals(base.add(0x8fa0a4))) fail('not HX Edit\'s undo buffer');
+    const entry = base.add(0x291b20);
+    const head = Array.from(new Uint8Array(entry.readByteArray(5)), b => b.toString(16).padStart(2, '0')).join('');
+    if (head !== '558bec6aff') fail('undo clear not found');
+    new NativeFunction(entry, 'void', ['pointer'], 'thiscall')(buffer);
+    return true;
+  }
+  // The Workbench's colour list on a snapshot's button: the snapshot's LED colour in the edit buffer. HX Edit's own
+  // "Set Snapshot Color" (0x26fd3d, static study of HX Edit.exe 3.82, 2026-12-14) writes exactly this value: +0x80
+  // (= +0x7c with flags 0) with dsp -1, "snapshot<n>", "@ledcolor", Variant(5, n): an unsigned whole number, the
+  // place in its colour table (0xe48920: 0 Auto, 1 White ... 10 Pink, 11 Off), the order of HelixControls.json
+  // footswitchLED. Written as renameSnapshot writes a name: the single-change flag (one undo step), then the refresh
+  // flag (HX Edit's own views), and read back. Only a whole number 0..11 that is there now is replaced. Nothing is saved.
+  const SNAPSHOT_COLORS = 12;
+  function setSnapshotColor(editor, index, color) {
+    if (!editorReady(editor) || !Number.isInteger(index) || index < 0 || index > 7 || !Number.isInteger(color) ||
+        color < 0 || color >= SNAPSHOT_COLORS) fail('unsupported snapshot colour');
+    const group = 'snapshot' + index;
+    const before = parameter({editor, dsp: -1, blockName: group}, '@ledcolor');
+    // (HX Edit's own menu reads any whole-number kind there: 1, 4, 5, 6, 7; a float, a text or a switch is not one)
+    if (![1, 4, 5, 6, 7].includes(before.type) || !Number.isInteger(before.value) || before.value < 0 || before.value >= SNAPSHOT_COLORS) {
+      fail('unexpected snapshot colour');
+    }
+    if (before.value === color) return true;
+    for (const flags of [WRITE_FLAGS.single, WRITE_FLAGS.refresh]) {
+      let groupName = null, keyName = null;
+      const variant = emptyVariant();
+      try {
+        groupName = string(group); keyName = string('@ledcolor');
+        variant.writeU32(5); variant.add(8).writeU32(color);
+        const result = writeValue(editor, -1, groupName, keyName, variant, flags);
+        if (result < 0) fail(`HX Edit refused the snapshot's colour (${result})`);
+      } finally {
+        destroyVariant(variant);
+        if (keyName) destroyVariant(keyName);
+        if (groupName) destroyVariant(groupName);
+      }
+    }
+    const after = parameter({editor, dsp: -1, blockName: group}, '@ledcolor');
+    if (![1, 4, 5, 6, 7].includes(after.type) || after.value !== color) fail('the snapshot kept its old colour');
+    return true;
+  }
   // HX Edit's IR blocks (IR 1024, IR 2048...): their IR is a slot of the same IR store, the same Index as a NAM block's
   const IR_MODEL = /^HD2_ImpulseResponse\d{3,4}[A-Za-z]*$/;
   function setIndex(editor, dsp, blockName, slot, flags = 0x80000000, fresh = false) {
@@ -913,7 +984,7 @@ function installTargetBinding(options = {}) {
     }
     return true;
   }
-  return { capture, read, restore, release, peekSlot, peekModel, peekValue, peekGlobal, peekTree, writeTree, recallSnapshot, renameSnapshot, setValue, setValues, setIndex, setModel, setModelCapture, addModel, addCapture, lastReread, insertBlock, undo, redo, canRedo, canUndo,
+  return { capture, read, restore, release, peekSlot, peekModel, peekValue, peekGlobal, peekTree, writeTree, recallSnapshot, renameSnapshot, setSnapshotColor, markChanged, clearUndo, setValue, setValues, setIndex, setModel, setModelCapture, addModel, addCapture, lastReread, insertBlock, undo, redo, canRedo, canUndo,
            removeBlock, dropEngine, moveBlock, moveAcross, moveSplit, selectNode, removeNode, restoreNode, fullRefusal, fullBlock };
 }
 

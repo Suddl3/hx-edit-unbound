@@ -294,8 +294,7 @@
   #lightBar { flex: 1; min-width: 80px; }
   /* The Floor look page (HX Unbound menu): its own view, like Level. */
   body.lookMode > header, body.lookMode .rows, body.lookMode #optimizePanel, body.lookMode #light, body.lookMode #levelPanel,
-  body.lookMode footer > :not(#status):not(#finish):not(#lookSave) { display: none !important; }
-  body:not(.lookMode) #lookSave { display: none; }
+  body.lookMode footer > :not(#status):not(#finish) { display: none !important; }
   body.lookMode #lookPanel { flex: 1 1 auto; overflow: auto; }
   #lookPanel { padding: 10px 14px 14px; }
   #lookPanel h2 { margin: 0 0 4px; font-size: 15px; font-weight: 600; }
@@ -460,7 +459,8 @@
   <div id="lookPacks"></div>
   <div id="lookMain">
   <p class="note">What Focus View shows on the Floor: the picture of each NAM capture and the background behind each
-    kind of block. Art packs says what your Floor has now; a background change goes to the Floor when HX Edit closes.</p>
+    kind of block. Art packs says what your Floor has now. A background change goes to your Floor at once while HX Edit
+    shares its Floor link, else when HX Edit closes.</p>
   <h3>Your captures on the Floor</h3>
   <p class="note" id="lookSlotsNote"></p>
   <div id="lookSlots"></div>
@@ -531,7 +531,6 @@
     <select id="destination" aria-label="Free User IR slot"></select>
     <button id="save">Load on Floor</button>
   </div>
-  <button id="lookSave" title="Write the pictures and backgrounds to the file the Floor's picture tool reads. Nothing changes on the Floor now.">Save for the Floor</button>
   <button id="finish">Close</button>
 </footer>
 <template id="gears">$gears</template>
@@ -2286,7 +2285,6 @@ $genericPictures
     renderFloor(look.floor || {});
     q('#lookBgNote').textContent = look.chosen ? 'Your choices.' : "The Floor tool's defaults.";
     q('#lookReset').disabled = !look.chosen || busy;
-    q('#lookSave').disabled = busy;
     const shown = JSON.stringify([look.assign, look.scenes.map(scene => scene.id)]);
     if (shown === lookShown) return;          // don't rebuild the menus under the pointer
     lookShown = shown;
@@ -2401,7 +2399,6 @@ $genericPictures
     packsDot.hidden = !FloorPacks.tabDot(floor);
   }
   q('#lookReset').onclick = () => { lookShown = ''; host?.postMessage('lookAssign:'); };
-  q('#lookSave').onclick = () => host?.postMessage('lookSave');
   host?.addEventListener?.('message', ({data}) => window.hxToneStatus(data));
   applyView(initialView);
   render();

@@ -1,6 +1,6 @@
 # Setup
 
-Updated November 26, 2026.
+Updated December 14, 2026.
 
 ## What you need
 
@@ -32,8 +32,10 @@ cd hx-edit-unbound
 2. makes the Python environment (`.venv`) with the packages the editor needs;
 3. offers the art pack: the sharper gear pictures and scenes (about 210 MB, from [this release](https://github.com/Suddl3/hx-edit-unbound/releases/tag/gear-art-2026-11-22)), unzipped into `art\`;
 4. asks once for your TONE3000 Publishable Key (it starts with `t3k_pub_`; never paste a Secret Key). Press Enter to skip.
+5. puts the Floor tools ([Suddl3/hx-unbound-floor](https://github.com/Suddl3/hx-unbound-floor), at the commit this editor was tested with) next to the editor folder, for Send to Floor and Art packs. A checkout that is already newer is left as it is.
+6. downloads the link bridge file for the [live look](#live-look-preview) (`link-bridge\WinUSB.dll`, about 80 KB, from [this release](https://github.com/Suddl3/hx-edit-unbound/releases/tag/link-bridge-2026-12-07)) and keeps it only if its SHA-256 is the one this editor names. Nothing uses it until you turn the live look on.
 
-Run it again any time: it skips what is done. Options: `-Art yes|no`, `-Key <key>|skip`.
+Run it again any time: it skips what is done. Options: `-Art yes|no`, `-Key <key>|skip`, `-LinkBridge yes|no`.
 
 If Windows says running scripts is disabled: `powershell -ExecutionPolicy Bypass -File .\setup.ps1`.
 
@@ -61,6 +63,30 @@ git pull
 
 Coming from an older clone (folder `hx-edit-nam`, or the `floor` / `floor-navigation` branches): `git remote set-url origin https://github.com/Suddl3/hx-edit-unbound.git`, `git fetch`, `git checkout main`, then the three lines above. Your library and settings in `%LOCALAPPDATA%\HX Edit NAM` are kept.
 
+## Live look (preview)
+
+With the live look on, a look you change in Focus Mode or the Workbench goes to your Floor while HX Edit stays open: no Apply now, no window. It is off unless you turn it on, and it has run on one Floor so far.
+
+You need:
+- HX Unbound Floor firmware built in the [firmware builder](https://suddl3.github.io/hx-unbound-floor/floor-web/) with **DSP meter and Focus View** and **Live look (preview)** ticked, and that build's **Developer file (.live.json)**;
+- `setup.ps1` run once with this version, for the Floor tools and the link bridge file.
+
+To turn it on, close HX Edit Unbound, then in the editor folder:
+
+```powershell
+.\.venv\Scripts\python.exe -c "import sys; sys.path.insert(0, 'src'); import nam_catalog; nam_catalog.save_setting('linkBridge', True)"
+```
+
+Then `.\start.ps1`. To turn it off again, close HX Edit Unbound and run the same line with `False` in place of `True`. There is no switch in the app yet.
+
+What changes with it on:
+- Each launch puts the link bridge file into that launch's own copy of HX Edit, so the Floor tools can share HX Edit's USB link. Your installed HX Edit is never changed.
+- About 10 to 20 seconds after HX Edit connects, a look change goes to the Floor at once. Art packs says **On your Floor · saving**, then **Floor up to date**. The Floor's screen redraws by itself after each change. (To leave the redraw to the Floor, run the command above with `nam_catalog.save_setting('livePaint', 'off')`: a change then shows when you select another block, turn a knob or change preset.)
+- A preset's own look waits for Save preset, as without the live look. A block's own look reaches the Floor too.
+- Send to Floor, Apply now and Check the Floor again run with HX Edit open. A full send takes about twice as long that way, and its window offers **Close HX Edit for a faster send**.
+
+On firmware built without Live look (preview), nothing goes through HX Edit's link: looks wait for Apply now or the close, as before. If the link bridge file is missing or isn't the expected build, HX Edit starts without it, as before, and `trace.log` in `%LOCALAPPDATA%\HX Edit NAM` says why (`winusb-proxy-skipped`).
+
 ## Good to know
 
 - **User IR 128 is the preview slot.** A preview puts the tone there and takes it away again. Do not keep an IR of your own there.
@@ -84,5 +110,7 @@ Coming from an older clone (folder `hx-edit-nam`, or the `floor` / `floor-naviga
 | Floor capture store (optional) | A HX Unbound Floor build with the NAM store (every build from its builder). Without it, captures stay in User IR slots |
 | Desktop | Windows HX Edit 3.82 (`HX Edit.exe` SHA-256 `f7faac4996164f9039c9ae3ca8d85cd135c5bceae8a511c8921a1244046cab66`) |
 | Converter | andreidevs/helix-lt-nam at `c94834768546393420692794fdbb27c9cc31d718` (tools only; never flash LT firmware onto a Floor) |
+| Floor tools | Suddl3/hx-unbound-floor at `setup.ps1`'s `$FloorToolsCommit` or newer |
+| Link bridge file | `WinUSB.dll` from the release `link-bridge-2026-12-07`, SHA-256 `59a385dbc4f2f3b4378a1bc0bdf1ab1265ded81f8343382a23c02fca341785df` (`src\link_proxy.py` `PINNED`) |
 | Python packages | frida 17.5.2, msgpack 1.2.4, numpy, sounddevice 0.5.6, soundfile 0.14.0 |
 | Training tools (first use) | `requirements-train.txt` (torch 2.15.0 CPU, neural-amp-modeler 0.13.0); helper scripts andreidevs/helix-lt-nam at `9688e64debf3d667a98ad6cb438346255fc4b0fe` |

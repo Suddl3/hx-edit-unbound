@@ -1984,6 +1984,7 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
     presetUses.set(key, entry);
     if (!previous || JSON.stringify(previous) !== JSON.stringify(entry))
       send({type: 'presetUsage', ...entry, reason: slots === null ? String(preset?.reason || 'unknown') : ''});
+    noteLookRound(key);
     if (slots !== null) { noteRound(key, slots); versionRound.live = slots; }
   }
 
@@ -2024,6 +2025,26 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
     }
   }
 
+  // --- Look sync (docs/LIVE_LOOK.md section 11): the loaded preset, for the launcher's preset_round ---
+  // lookRound: {key, since}, the preset loaded and when its round began. Apart from the version slots' round: it follows
+  // the header alone, so a preset whose slots can't be read (slots null) still ends its round when another loads, and
+  // a later save says the preset that was really loaded ("from"), never a stale round's.
+  let lookRound = null;
+  function noteLookRound(key) {
+    if (lookRound && lookRound.key === key) return;                   // an edit, or the same preset again
+    if (roundSaveTimer !== null) return;                              // a save being read settles the round (lookSaved)
+    const ended = lookRound;
+    lookRound = {key, since: Date.now()};
+    if (ended && roundSavedAt <= ended.since)                         // left unsaved: its look not saved goes with it
+      send({type: 'presetRound', kind: 'discard', from: ended.key, to: key});
+    else send({type: 'presetRound', kind: 'loaded', key});
+  }
+  function lookSaved(key, name) {
+    // HX Edit saved the loaded preset, at key (null: its place not read): its look not saved yet is kept there.
+    send({type: 'presetRound', kind: 'save', key, name, from: lookRound ? lookRound.key : null});
+    if (key) lookRound = {key, since: Date.now()};
+  }
+
   // --- Version slots at save time (versionRoundPlan): the loaded preset's round ---
   // versionRound: {key, saved: slots it used when loaded or last saved, filled: Map slot -> {id, version} (Put on block
   // of a version, since), since}. roundWork: a save or discard to settle on HX Edit's UI thread (runRoundWork).
@@ -2055,12 +2076,17 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
     try { header = currentPresetHeader(); preset = readCurrentPreset(true); } catch (_) { preset = null; }
     if (!header || !(preset?.slots instanceof Set)) {
       if (tries < 6) roundSaveTimer = setTimeout(() => roundSaveRead(tries + 1), 500);
-      else send({type: 'versionRound', stage: 'save-unread'});
+      else {
+        send({type: 'versionRound', stage: 'save-unread'});
+        // (look sync: the header alone says where it was saved, even when the slots can't be read)
+        lookSaved(header ? header.setlist + ':' + header.preset : null, header ? String(header.name || '') : '');
+      }
       return;
     }
     const key = header.setlist + ':' + header.preset, slots = [...preset.slots].filter(slot => slot >= 1 && slot <= 127).sort((a, b) => a - b);
     storeSaveRead(key);
     const ended = versionRound;
+    lookSaved(key, String(header.name || ''));          // (look sync: kept at the place it was saved; preset_round)
     versionRound = {key, saved: slots, live: slots, filled: new Map(), since: Date.now()};
     const entry = presetUses.get(key);
     if (entry && JSON.stringify(entry.slots) !== JSON.stringify(slots)) {

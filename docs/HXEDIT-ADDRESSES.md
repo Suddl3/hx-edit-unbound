@@ -64,7 +64,7 @@ routine does: that comes from the code that uses it and the notes in `what`.
 | `0x26c440` | sliderRowActivate | The row's double-click / Enter: inline edit or popup. | nam_view.js (hook) | high | called directly; bytes `566a018bf1e8a6db` |
 | `0x26e680` | HXSliderParamView::rebuildModelMenu | Rebuilds the row's popup menu (the NAM capture list). | nam_view.js (hook/call) | high | called directly; bytes `558bec6aff68d99c` |
 | `0x26f870` | HXSnapshotsViewController::onEvent | Snapshot control handler, incl. rename (comment only). | target_binding.js (comment) | medium | slot +0x4 of `HXSnapshotsViewController`; bytes `558bec6aff688d9e` |
-| `0x291b20` | undoHistoryClear | Editor history clear (comment only). | workbench_layout.js (comment) | medium | called directly; bytes `558bec6aff682dcb` |
+| `0x291b20` | undoHistoryClear | The undo buffer's clear (this = editor+0x270), as a preset load calls it: empties the records, keeps the position, posts the buffer's change; takes a look mark back with nothing sent (lookMarksPreset). | target_binding.js (call/guard), workbench_layout.js (comment) | medium | called directly; bytes `558bec6aff682dcb` |
 | `0x2929d0` | undoRecordAtPosition | The undo record at the undo position (comment only). | target_binding.js (comment) | medium | called directly; bytes `568bf1578d7e088b` |
 | `0x35e800` | appCommand | Application command entry (menu commands); used to run HX Edit's own commands. | tone_view.js (ref) | high | called directly; bytes `558bec568bf1807e` |
 | `0x363f00` | librarianCtorHelper | Called by the library container constructor; hooked for the call returning to 0x214de1. | nam_view.js (hook) | high | called directly; bytes `558bec83ec14568b` |
@@ -175,11 +175,11 @@ routine does: that comes from the code that uses it and the notes in `what`.
 | `0x504f50` | HelixEditorLibrarian::readValue | Editor: read a value (dsp, group, key, out Variant) (vtable +0x88). | target_binding.js (call/class-check/guard), tone_view.js (ref) | high | slot +0x88 of `HelixEditorLibrarian`; bytes `558bec6aff684c14` |
 | `0x5123c0` | HelixEditorLibrarian::moveBlock | Editor: move a block (vtable +0xa0). | focus_view.js (ref), target_binding.js (call) | high | slot +0xa0 of `HelixEditorLibrarian`; bytes `558bec6aff684828` |
 | `0x513620` | HelixEditorLibrarian::paste | Editor: paste a store at a cell (vtable +0xc4). | focus_view.js (ref), target_binding.js (call), tone_view.js (hook/guard) | high | slot +0xc4 of `HelixEditorLibrarian`; bytes `558bec6aff688d29` |
-| `0x514bb0` | HelixEditorLibrarian::redo | Editor: redo (vtable +0xe0). | target_binding.js (call) | high | slot +0xe0 of `HelixEditorLibrarian`; bytes `5181c170020000e8` |
+| `0x514bb0` | HelixEditorLibrarian::redo | Editor: redo (vtable +0xe0). | focus_view.js (hook), target_binding.js (call) | high | slot +0xe0 of `HelixEditorLibrarian`; bytes `5181c170020000e8` |
 | `0x514bc0` | HelixEditorLibrarian::removeBlock | Editor: remove a block (vtable +0xb0). | focus_view.js (ref), target_binding.js (call) | high | slot +0xb0 of `HelixEditorLibrarian`; bytes `558bec6aff68852b` |
 | `0x5159b0` | HelixEditorLibrarian::savePreset | Editor: store the edit buffer at a preset address (vtable +0x118). | tone_view.js (ref) | high | slot +0x118 of `HelixEditorLibrarian`; bytes `558bec6aff68e52c` |
 | `0x5178c0` | HelixEditorLibrarian::writeValue | Editor: write a value (dsp, group, key, Variant, flags) (vtable +0x7c). | focus_view.js (ref), target_binding.js (call/class-check/guard), tone_view.js (ref) | high | slot +0x7c of `HelixEditorLibrarian`; bytes `558bec6aff686630` |
-| `0x51aaf0` | HelixEditorLibrarian::undo | Editor: undo (vtable +0xdc). | target_binding.js (call/class-check), tone_view.js (class-check) | high | slot +0xdc of `HelixEditorLibrarian`; bytes `5181c170020000e8` |
+| `0x51aaf0` | HelixEditorLibrarian::undo | Editor: undo (vtable +0xdc). | focus_view.js (hook), target_binding.js (call/class-check), tone_view.js (class-check) | high | slot +0xdc of `HelixEditorLibrarian`; bytes `5181c170020000e8` |
 | `0x54fac0` | blockTypeFromCategory | Derives a block's "@type" from the model definition's category (comment in nam_catalog.py). | nam_catalog.py (comment) | medium | called directly; bytes `558bec8b450883f8` |
 | `0x554010` | HelixServiceBase::isOfflineDevice | Is the service's device the legacy offline one (a struct path, not msgpack)? | floor_store_live.js (call) | high | called directly |
 | `0x554020` | HelixServiceBase::isReady | Connected, open and with a transport (thiscall, argument 0: a non-zero one returns with the service's lock held). | floor_store_live.js (call) | high | called directly |
@@ -220,6 +220,7 @@ routine does: that comes from the code that uses it and the notes in `what`.
 | `0x8d948c` | HXModelSelectViewController::vtable | Class table of the block picker controller. | nam_view.js (class-check), target_binding.js (class-check) | high | class name `HXModelSelectViewController` |
 | `0x8e0b24` | HXPresetViewController::vtable | Class table of the Presets list controller. | setlists.js (ref) | high | class name `HXPresetViewController` |
 | `0x8e942c` | HXSliderParamView::vtable | Class table of a parameter slider row. | target_binding.js (class-check) | high | class name `HXSliderParamView` |
+| `0x8fa0a4` | L6EdLib_UndoMgr::vtable | Class table of the editor's undo buffer (editor+0x270); checked before its clear. | target_binding.js (class-check) | high | class name `L6EdLib_UndoMgr` |
 | `0x915358` | XGRadioWidget::vtable | Class table of a radio group. | nam_view.js (class-check) | high | class name `XGRadioWidget` |
 | `0x9176e8` | XGTextMenuWidget::vtable | Class table of a text menu button (the Guitar / Bass menu). | tone_view.js (class-check) | high | class name `XGTextMenuWidget` |
 | `0x919304` | HXModelCatalog::FavoriteObj::vtable | Class table of a favorite record. | nam_view.js (class-check), tone_view.js (ref) | high | class name `HXModelCatalog::FavoriteObj` |
