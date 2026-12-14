@@ -134,7 +134,7 @@ handlers.unboundMenu({payload: {checked: 'classic'}});
 handlers.unboundMenu({payload: {checked: 'workbench', hidden: []}});
 handlers.unboundMenu({payload: {hidden: ['level']}});
 console.log(JSON.stringify(calls));"""
-        result = subprocess.run([NODE, '-e', code], capture_output=True, text=True, timeout=30)
+        result = subprocess.run([NODE], input=code, capture_output=True, text=True, encoding='utf-8', timeout=30)
         self.assertEqual(result.returncode, 0, result.stderr)
         calls = json.loads(result.stdout)
         # (the menu is made at install with its items, Classic checked; Level presets since slice 4-5b, hidden until the

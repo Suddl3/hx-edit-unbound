@@ -146,6 +146,7 @@ class TheBuild(unittest.TestCase):
         self.assertIn("add_fit_tools(resources / 'helix-lt-nam-fit'", body)
 
 
+@unittest.skipIf(os.name == 'nt', 'fcntl')
 class TheLauncher(unittest.TestCase):
     def setUp(self):
         self.launcher = load('mac_launcher_43', SRC / 'start-hx-edit-nam-macos.py')

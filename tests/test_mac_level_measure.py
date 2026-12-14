@@ -73,6 +73,7 @@ class TheDevice(unittest.TestCase):
         self.assertIn("if __name__ == '__main__':", text)
 
 
+@unittest.skipIf(os.name == 'nt', 'fcntl')
 class TheLauncher(unittest.TestCase):
     def setUp(self):
         self.launcher = load('launcher_45', SRC / 'start-hx-edit-nam-macos.py')

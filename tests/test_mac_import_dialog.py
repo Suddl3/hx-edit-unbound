@@ -124,7 +124,7 @@ const result = {};
 def node(body, scripts=(MAC, SHARED)):
     source = '\n'.join(script.replace('const macSymbols = createMacSymbols();', '') for script in scripts)
     out = subprocess.run([NODE], input=PRELUDE + source + HARNESS + body + '\nconsole.log(JSON.stringify(result));\n',
-                         capture_output=True, text=True, timeout=30)
+                         capture_output=True, text=True, encoding='utf-8', timeout=30)
     if out.returncode:
         raise AssertionError(out.stderr)
     return json.loads(out.stdout.strip().splitlines()[-1])

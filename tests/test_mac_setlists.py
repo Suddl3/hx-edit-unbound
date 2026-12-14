@@ -9,6 +9,7 @@ small model of HX Edit's memory, with setlists.js's pure part loaded first as th
 import hashlib
 import importlib.util
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -366,6 +367,7 @@ def launcher():
 class TheLauncher(unittest.TestCase):
     FOCUS = {'focusParameters': {}, 'focusNamEngines': [], 'focusWriteNotify': True, 'focusLoads': {}}
 
+    @unittest.skipIf(os.name == 'nt', 'fcntl')
     def test_windows_pure_part_then_the_macs_and_the_workbench_gets_it(self):
         module = launcher()
         self.assertEqual(module.VIEW_SCRIPTS[-3:-1], ('setlists.js', 'setlists_macos.js'))

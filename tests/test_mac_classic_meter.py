@@ -6,6 +6,7 @@ dspMeterLayout, dsp_meter.py, NamLibrary.cs DspMeter (docs/MAC-PLAN.md "Slice 4-
 import hashlib
 import importlib.util
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -386,6 +387,7 @@ class TheLauncherSide(unittest.TestCase):
         spec.loader.exec_module(module)
         return module
 
+    @unittest.skipIf(os.name == 'nt', 'fcntl')
     def test_the_reader_is_installed_optionally_before_the_hold_is_released(self):
         launcher = self.launcher()
         scripts = [(SRC / name).read_text(encoding='utf-8') for name in launcher.VIEW_SCRIPTS]

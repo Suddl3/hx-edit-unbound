@@ -3,6 +3,7 @@ already does (docs/MAC-PLAN.md, "Slice 4-13, scope"): NAM library…, Check Floo
 "irNamDots", nam_view setIrDots) and Real gear names (a tick, 4-11). Not in it: the chain pictures (tone_view.js's drawing hooks:
 new offsets). Floor look… over Classic came in slice 4-14 (tests/test_mac_floor_look_page.py)."""
 
+import os
 from pathlib import Path
 import json
 import re
@@ -132,7 +133,7 @@ installPaneHostMac();
 handlers.unboundMenu({payload: {checked: 'classic', ticked: {irDots: true, realNames: false}}});
 handlers.unboundMenu({payload: {ticked: {irDots: 'yes', realNames: false}}});
 console.log(JSON.stringify(calls.filter(call => call[0] === 'hx_unbound_menu').map(call => call[1])));"""
-        result = subprocess.run([NODE, '-e', code], capture_output=True, text=True, timeout=30)
+        result = subprocess.run([NODE], input=code, capture_output=True, text=True, encoding='utf-8', timeout=30)
         self.assertEqual(result.returncode, 0, result.stderr)
         calls = json.loads(result.stdout)
         self.assertEqual(calls[0]['items'], ITEMS)
@@ -173,6 +174,7 @@ console.log(JSON.stringify({set, sent}));"""
         scripts = [(SRC / name).read_text(encoding='utf-8') for name in launcher.VIEW_SCRIPTS]
         return launcher.compose_script(scripts, {}, 0, {}, launcher.view_options({}, settings))
 
+    @unittest.skipIf(os.name == 'nt', 'fcntl')
     def test_the_launchers_script_listens_and_passes_the_setting(self):
         script = self.compose({})
         view, listen = script.index('namView = installNamView('), script.index('listenIrDotsMac(namView)')
@@ -181,6 +183,7 @@ console.log(JSON.stringify({set, sent}));"""
         self.assertIn('"irDots": true', script[view:listen])
         self.assertIn('"irDots": false', self.compose({'irNamDots': False})[view - 200:])
 
+    @unittest.skipIf(os.name == 'nt', 'fcntl')
     def test_the_view_options_keep_the_floors(self):
         launcher = mac_launcher()
         self.assertEqual(launcher.view_options({'nativeDiscovery': True}, {'irNamDots': False}),

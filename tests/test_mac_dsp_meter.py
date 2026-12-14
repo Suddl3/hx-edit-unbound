@@ -8,6 +8,7 @@ HelixEditBufferContext::getDspLoad applies before asking it), and shows the Floo
 import hashlib
 import importlib.util
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -216,6 +217,7 @@ class TheLauncher(unittest.TestCase):
         spec.loader.exec_module(module)
         return module
 
+    @unittest.skipIf(os.name == 'nt', 'fcntl')
     def test_the_meter_is_loaded_after_windows_pure_part_and_is_optional(self):
         launcher = self.launcher()
         self.assertEqual(launcher.VIEW_SCRIPTS[-5:-3], ('dsp_meter.js', 'dsp_meter_macos.js'))   # (then setlists, 3-7b)

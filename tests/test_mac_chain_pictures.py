@@ -3,6 +3,7 @@ steps and Floor run s78). The pictures are copied into the copy (nam_catalog.pat
 registers them itself; chain_macos.js puts them on each model block after HX Edit's refresh, the Unbound menu's tick
 turns them on and off (settings "chainModelArt")."""
 
+import os
 from pathlib import Path
 import json
 import re
@@ -230,6 +231,7 @@ class TheSizeMenu(Base):
 
 
 class TheLauncher(unittest.TestCase):
+    @unittest.skipIf(os.name == 'nt', 'fcntl')
     def test_the_options_carry_the_choice_and_the_copys_pictures(self):
         launcher = mac_launcher()
         import tempfile
@@ -246,6 +248,7 @@ class TheLauncher(unittest.TestCase):
                           for key in ('chainLarge', 'chainNames', 'chainGlow')},
                          {'chainLarge': False, 'chainNames': True, 'chainGlow': True})
 
+    @unittest.skipIf(os.name == 'nt', 'fcntl')
     def test_the_script_installs_it_optionally_after_the_view(self):
         launcher = mac_launcher()
         scripts = [(SRC / name).read_text(encoding='utf-8') for name in launcher.VIEW_SCRIPTS]

@@ -4,6 +4,7 @@ Windows: the .pyw posts "checkSlots" to the script (unbound_choice), nam_sidebar
 checkAllSlots (every permanent slot read back, ignoring what this PC remembers, R8) and traces it. The Mac does not load
 nam_sidebar.js: MacLayouts posts the same message and tone_macos.js listenCheckSlotsMac answers it the same way."""
 
+import os
 from pathlib import Path
 import json
 import shutil
@@ -96,6 +97,7 @@ console.log(JSON.stringify({asked, sent}));"""
         self.assertEqual([m['stage'] for m in found['sent']], ['check-all', 'check-all-unavailable', 'check-all-unavailable'])
         self.assertTrue(all(m == {'type': 'toneTrace', 'reason': 'slot-check', 'stage': m['stage']} for m in found['sent']))
 
+    @unittest.skipIf(os.name == 'nt', 'fcntl')
     def test_the_launchers_script_listens_once_the_view_is_installed(self):
         launcher = mac_launcher()
         scripts = [(SRC / name).read_text(encoding='utf-8') for name in launcher.VIEW_SCRIPTS]

@@ -52,6 +52,7 @@ class TheRules(unittest.TestCase):
         self.assertEqual(place.opening_prefs(same, DISPLAYS), (None, 'already'))
         self.assertEqual(place.opening_prefs([], DISPLAYS), (None, 'no-device-place'))
 
+    @unittest.skipIf(os.name == 'nt', 'CoreGraphics')
     def test_the_displays_are_read_on_this_mac(self):
         displays = place.attached_displays()
         self.assertTrue(displays)

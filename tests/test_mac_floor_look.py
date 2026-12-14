@@ -86,6 +86,7 @@ class TheToolsAndTheirLibusb(unittest.TestCase):
         with mock.patch.dict('os.environ', {floor_tools_macos.LIBUSB: str(self.tmp / 'none.dylib')}):
             self.assertIsNone(package.find_library('usb-1.0'))
 
+    @unittest.skipIf(os.name == 'nt', 'macOS home folder')
     def test_then_the_floor_can_be_read(self):
         settings = {'floorTools': None}
         self.prepare(settings)
@@ -441,6 +442,7 @@ class HandOver(unittest.TestCase):
 
 
 class TheMacsRelaunch(unittest.TestCase):
+    @unittest.skipIf(os.name == 'nt', 'macOS paths')
     def test_the_app_opens_again_without_the_firmware_question(self):
         resources = Path('/Apps/HX Edit NAM.app/Contents/Resources')
         self.assertEqual(floor_tools_macos.relaunch_command(resources),

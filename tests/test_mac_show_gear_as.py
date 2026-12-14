@@ -165,6 +165,7 @@ class TheMenusSwitch(Base):
 class WhatReadsTheChoice(unittest.TestCase):
     """The rest is already the Mac's: HX Edit's names from the launcher's copy, the panes' pictures from the settings."""
 
+    @unittest.skipIf(os.name == 'nt', 'fcntl')
     def test_the_launcher_renames_the_copy_from_the_settings(self):
         launcher = mac_launcher()
         with tempfile.TemporaryDirectory() as folder:

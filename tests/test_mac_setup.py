@@ -22,6 +22,7 @@ def run(script, *args, env=None):
 
 
 class TheScripts(unittest.TestCase):
+    @unittest.skipIf(os.name == 'nt', 'bash scripts')
     def test_they_parse_and_are_executable(self):
         for script in (SETUP, START):
             self.assertEqual(subprocess.run(['/bin/bash', '-n', str(script)]).returncode, 0, script.name)
@@ -94,6 +95,7 @@ class TheBuildsPython(unittest.TestCase):
 
 
 class TheStart(unittest.TestCase):
+    @unittest.skipIf(os.name == 'nt', 'bash scripts')
     def test_dry_run_names_the_app_and_starts_nothing(self):
         result = run(START, '--dry-run')
         if (ROOT / 'src' / 'build' / 'HX Edit NAM.app').is_dir():
