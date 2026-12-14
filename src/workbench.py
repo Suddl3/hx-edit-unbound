@@ -465,7 +465,10 @@ def import_files(library, paths, limit=2000):
         except (OSError, ValueError):
             stats['bad'].append(path.name)
             continue
-        new = library.add_data(data, path.name, source='file', notify=False)[1]
+        try:
+            new = library.add_data(data, path.name, source='file', notify=False)[1]
+        except ValueError:          # (already in the library: a kept WAV's original, add_data)
+            new = False
         stats['added' if new else 'same'] += 1
     library.changed()
     return stats

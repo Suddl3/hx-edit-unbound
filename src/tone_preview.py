@@ -2356,7 +2356,10 @@ class TonePreview:
                         except ValueError:
                             stats['bad'].append(file_name)
                         else:
-                            new = self.library.add_data(data, file_name, source='file', notify=False)[1]
+                            try:
+                                new = self.library.add_data(data, file_name, source='file', notify=False)[1]
+                            except ValueError:      # (already in the library: a kept WAV's original, add_data)
+                                new = False
                             stats['added' if new else 'same'] += 1
                     elif command == 'importDone':
                         stats, self.import_stats = self.import_stats, {'added': 0, 'same': 0, 'bad': []}

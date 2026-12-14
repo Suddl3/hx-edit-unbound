@@ -833,6 +833,10 @@ class Library:
         with self.lock:
             entries = self._read(for_write=True)
             new = identity not in entries
+            # (a kept WAV's attached original is this capture already: a row of its own would claim the same Full, full_cid)
+            if new and any(isinstance(other, dict) and other.get('format', '.nam') == '.wav' and other.get('original') == identity
+                           for other in entries.values()):
+                raise ValueError('That .nam is already in the library')
             entry = entries.setdefault(identity, {'added': date.today().isoformat()})
             entry.setdefault('name', name or stem)
             entry.setdefault('irName', ir_name)
