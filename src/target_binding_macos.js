@@ -811,10 +811,17 @@ function installTargetBindingMac(options = {}, symbols = macSymbols) {
       return save(editor, text.object);
     } finally { endString(text); }
   }
+  // (after upstream #67, v0.9.0: the look sync's empty undo step and its clear, and a snapshot's colour. Windows' use
+  // HX Edit 3.82's undo open/close and undo-buffer clear and its Set Snapshot Color; the Mac's are not found yet, so
+  // here they refuse, and focus_view.js's callers fall back as they do on a Windows refusal: docs/MAC-PROGRESS.md)
+  function markChanged() { fail('look sync\'s undo step is not on the Mac yet'); }
+  function clearUndo() { fail('look sync\'s undo clear is not on the Mac yet'); }
+  function setSnapshotColor() { fail('snapshot colours are not on the Mac yet'); }
+
   return {capture, read, restore, release, peekSlot, peekModel, peekValue, peekGlobal, peekTree, writeTree, recallSnapshot,
     renameSnapshot, setValue, setValues, setIndex, setModel, setModelCapture, addModel, addCapture, insertBlock, undo, redo,
     canRedo, canUndo, removeBlock, moveBlock, moveAcross, moveSplit, selectNode, removeNode, restoreNode,
-    editorReady, editBufferRead, editBufferWrite, saveEditBufferTo};
+    markChanged, clearUndo, setSnapshotColor, editorReady, editBufferRead, editBufferWrite, saveEditBufferTo};
 }
 
 if (typeof module !== 'undefined' && module.exports) {

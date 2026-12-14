@@ -501,7 +501,8 @@ class KeepingTheMacAwake(unittest.TestCase):
         # (FloorActions.hand_over calls the module's start_window: the wrap reaches it without a shared change)
         text = (SRC / 'floor_send.py').read_text(encoding='utf-8')
         hand_over = text[text.index('    def hand_over(self, kind):'):text.index('    def restarted(self):')]
-        self.assertIn('            start_window(kind,', hand_over)
+        # (upstream #67 keeps the window it starts: `window = start_window(kind, ...`, still the module's own)
+        self.assertRegex(hand_over, r'\n            (?:window = )?start_window\(kind,')
 
     def test_the_launcher_wraps_it_on_a_floor_launch(self):
         text = (SRC / 'start-hx-edit-nam-macos.py').read_text(encoding='utf-8')

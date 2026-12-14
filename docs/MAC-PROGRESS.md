@@ -96,6 +96,12 @@ and what waits for the owner. Re-read both after every context compaction.
   s77: passed (from Classic and over the library pane; nothing changed).
 
 ## Next
+- **Upstream #67 (v0.9.0, `2424dd3`) on the Mac: not yet (2026-12-14, merging main into `mac-support`).** Its look sync
+  (`target_binding.js` `markChanged` / `clearUndo`: HX Edit's undo open/close and undo-buffer clear at Windows
+  addresses) and the Workbench's snapshot colours (`setSnapshotColor`) have no Mac addresses found yet:
+  `target_binding_macos.js` refuses all three ("not on the Mac yet"), so on the Mac a look draft does not mark the
+  preset changed and a snapshot's colour list does nothing. To do: find HX Edit 3.82 for Mac's undo open/close, undo
+  clear and Set Snapshot Color (Floor checks for each), then replace the refusals.
 - Every waiting Floor check is done (s83–s86). Next: the work that needs no pedal (ask the owner which).
 - **To do, after #62 and #63 are merged (the owner, 2026-12-12): the Captures drawer lists the Floor's own captures.**
   Found while the owner tested the Mac build: the Workbench's Captures drawer listed none of the Floor's 11 captures
