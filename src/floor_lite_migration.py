@@ -520,11 +520,15 @@ def restore(client, copy, *, folder=None, say=print, ask=None):
 
 
 def _not_ready(client):
-    """Why the store cannot take a write now (INFO: not mounted, the uptime wait, no answer), or None."""
+    """Why the store cannot take a write now (INFO: not mounted, the uptime wait, no answer), or None. A blank store (never
+    formatted) takes the write: the Floor formats it on the first one."""
     info = client.info()
     if not info.ok:
         return info.message or info.status
-    if info.data.get('mounted') == 0:
+    state = info.data.get('store')
+    if state == 'pending':
+        return 'the Floor has not read its capture store yet (just switched on): run it again in a minute'
+    if state not in ('mounted', 'blank'):
         return 'the Floor\'s capture store is not mounted'
     if info.data.get('uptime_ok') == 0:
         return 'the Floor is not ready for writes yet (switched on less than two minutes ago): run it again in a minute'

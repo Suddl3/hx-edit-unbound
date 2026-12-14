@@ -288,6 +288,19 @@ class ReadListTests(Harness):
         line = next(line for line in self.traces if line.get('event') == 'list')
         self.assertEqual((line['ok'], line['status']), (False, 'list-incomplete'))
 
+    def test_an_unmounted_store_changes_nothing_and_is_said(self):
+        # (a card read error: LIST answers no entries; INFO says mounted 0, not blank)
+        self.click(self.store())                                               # Model 1, marked on the Floor
+        self.floor.mount = 'foreign'
+        store = self.store()
+        store.read_list(self.library, READY).join(10)
+        self.assertIsNone(store.listed)
+        self.assertEqual(store.list_problem, 'live list not read: the Floor could not read its capture store (not mounted)')
+        self.assertEqual(self.library.entries()[self.a]['floorStore']['state'], 'on-floor')
+        report = fcs.run_store_session(READY, self.library, firmware_tools=None, transport=self.floor, read_anyway=True)
+        self.assertEqual((report.listed, report.list_status), (None, 'not-mounted'))
+        self.assertEqual(self.library.entries()[self.a]['floorStore']['state'], 'on-floor')
+
     def test_the_self_check_compares_the_live_list_with_the_start_list(self):
         self.click(self.store())
         start = StoreClient(self.floor, STORE).list().data
@@ -312,7 +325,7 @@ class ReadListTests(Harness):
         self.assertIsNone(fcs.run_store_session(READY, self.library, firmware_tools=None, transport=floor))
         report = fcs.run_store_session(READY, self.library, firmware_tools=None, transport=floor, read_anyway=True)
         self.assertEqual((report.listed, report.list_status), ([], 'ok'))
-        self.assertEqual([op for op in floor.all_ops() if op != 'LIST'], [])
+        self.assertEqual([op for op in floor.all_ops() if op != 'LIST'], ['INFO'])     # (an empty LIST: is it mounted?)
 
     def test_the_launcher_offers_the_self_check(self):
         source = (ROOT / 'start-hx-edit-nam.pyw').read_text(encoding='utf-8')

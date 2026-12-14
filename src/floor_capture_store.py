@@ -4,7 +4,9 @@ A firmware build with the store says so in its 0x4f answer (floor_firmware.Floor
 0x13 request is ever sent. StoreClient does the work over one seam, transport.request(cmd, params) -> result:
 
   info()                               the store's run-time state (the write gate `armed`, mounted, free places)
-  list()                               what is stored (user numbers 8..71 on the firmware that has it)
+  list()                               what is stored (user numbers 1..128). An empty LIST is taken as "nothing
+                                       stored" only when INFO says the store is mounted or blank (never formatted):
+                                       an unmounted store answers an empty LIST too
   upload(raw, meta, replace_idx=None)  BEGIN, PUTs of put_max bytes, COMMIT, then LIST to confirm. Any error: ABORT and
                                        one full retry, then report. replace_idx re-sends to a number the capture
                                        already has (COMMIT with REPLACE), so presets that point at it keep working
@@ -56,7 +58,7 @@ import floor_raw_converter
 from floor_store_contract import (  # noqa: F401  (the wire's names, re-exported: callers and tests read them here)
     COMMAND, OP, DEBUG_OPS, ARM_MAGIC, GATE_OPEN, GATE_LOCKED, P, R, FLAG_REPLACE, FLAG_DAMAGED, KIND_FULL, PAGE, STATES,
     BAD_PARAMS, BUSY, BAD_INDEX, NOT_MOUNTED, STORE_FULL, OUT_OF_STEP, CRC_MISMATCH, REFUSED, WRITE_FAILED, READBACK,
-    OCCUPIED, LOCKED, ERROR_TEXT, KIND_LITE, KIND_PEDAL, KINDS, LITE_PLEN, LITE_LAYOUT, LITE_VMAP, VARIANTS, kind_word,
+    OCCUPIED, LOCKED, ERROR_TEXT, IDLE_PENDING, IDLE_BLANK, IDLE_STATE_MASK, KIND_LITE, KIND_PEDAL, KINDS, LITE_PLEN, LITE_LAYOUT, LITE_VMAP, VARIANTS, kind_word,
     split_kind)
 
 # The wire is one table, floor_store_contract: the firmware side (hx-unbound-floor's 0x13) is built to the same one.
@@ -88,6 +90,8 @@ REMOVE_FAILED_MESSAGE = 'Could not remove it from the Floor: will retry next sta
 REMOVE_REFUSED_MESSAGE = 'The Floor will not remove this damaged file: it needs a newer Floor firmware'
 # A LIST that came back with fewer entries than its total, or with entries that have no id or name (HX Edit's own link
 # may not carry the Floor's binary fields): never used to change anything, never taken to mean "not there".
+NOT_MOUNTED_MESSAGE = ('The Floor could not read its capture store (not mounted): nothing was changed from its list; '
+                       'will try again at the next start')
 LIST_INCOMPLETE_MESSAGE = 'Live list incomplete: the Floor\'s list came back short or unreadable, nothing was changed from it'
 STORED_LIST_UNREADABLE = 'stored, list unreadable through HX Edit'
 UNREADABLE_MESSAGE = "The Floor's answer could not be read through HX Edit"
@@ -103,7 +107,8 @@ UPDATE_MESSAGES = {'floor': 'Update your Floor firmware: its capture store is an
 @dataclass(frozen=True)
 class StoreResult:
     """What a store call came to. status: ok, locked, busy, full, mismatch, failed, unsupported, time-cap, no-store,
-    absent (delete of a capture that is not there: nothing to do)."""
+    not-mounted (list: the Floor has not mounted its store, so its empty LIST says nothing), absent (delete of a capture
+    that is not there: nothing to do)."""
     ok: bool
     status: str
     message: str = ''
@@ -315,6 +320,18 @@ class Listing(list):
     total = None
 
 
+def mount_state(info):
+    """What INFO's data says of the store's mount: 'mounted'; 'blank' (a range that was never formatted: nothing is
+    stored, and the first write formats it); 'pending' (the Floor has not looked at its card yet); 'unmounted' (a card it
+    could not read, a store of another format, or an INFO that does not say)."""
+    if _int(info.get('mounted')):
+        return 'mounted'
+    idle = _int(info.get('idle_st'))
+    if info.get('mounted') != 0 or idle is None:
+        return 'unmounted'
+    return {IDLE_BLANK: 'blank', IDLE_PENDING: 'pending'}.get(idle & IDLE_STATE_MASK, 'unmounted')
+
+
 def _entry(item):
     """A LIST entry, or None when it has no number, no 16-byte id or no name (an empty name is a name: a damaged
     file's)."""
@@ -513,11 +530,28 @@ class StoreClient:
         data.update({name: _get(result, name) for name in INFO_EXTRAS})
         for name in ('uptime_ok', 'armed'):
             data[name] = _flag(data[name])
+        data['idle_st'] = _int(_get(result, 'idle_st'))
+        data['store'] = mount_state(data)
         return StoreResult(True, 'ok', data=data)
 
     def list(self):
-        """Every stored capture: data = [StoreEntry] in the Floor's order."""
-        return self._guard(lambda: StoreResult(True, 'ok', data=self._list_all()))
+        """Every stored capture: data = [StoreEntry] in the Floor's order. An unmounted store answers LIST with no
+        entries, so an empty LIST is checked with INFO: a mounted store is listed again (its mount may be INFO's own, made
+        after the LIST); a blank one (never formatted) is empty; one the Floor has not looked at yet is busy; anything else
+        is not-mounted, never "nothing on the Floor"."""
+        return self._guard(self._list_checked)
+
+    def _list_checked(self):
+        entries = self._list_all()
+        if not entries:
+            state = self._info().data['store']
+            if state == 'mounted':
+                entries = self._list_all()
+            elif state == 'pending':
+                return StoreResult(False, 'busy', BUSY_MESSAGE)
+            elif state != 'blank':
+                return StoreResult(False, 'not-mounted', NOT_MOUNTED_MESSAGE)
+        return StoreResult(True, 'ok', data=entries)
 
     def _list_all(self):
         """The whole LIST (a Listing), or _Fail('incomplete') when an entry has no id or name or fewer entries came

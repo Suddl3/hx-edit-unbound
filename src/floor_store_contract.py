@@ -35,7 +35,13 @@ R = dict(fmt=1, n=2, file_max=3, put_max=4, mounted=5, free=6, staging=7, uptime
          # INFO's run-time words on the test firmware (its reply map); None where a build lacks them
          sel=16, sel_staged=17, staged_len=18, flip_req=19, commit_mode=20, afb_state=21, afb_reason=22, cap=23,
          template_ok=24, have=25, push_us=26, pushes=27, push_fails=28, repairs_refused=29,
-         phase=30, written=31, result=32, commit_idx=33, gen=34)     # phase: 0 idle, 1 running, 2 done, 3 failed
+         phase=30, written=31, result=32, commit_idx=33, gen=34,     # phase: 0 idle, 1 running, 2 done, 3 failed
+         idle_st=35)                                    # INFO: the idle mount's state (IDLE_*), in every store build
+# INFO key 35's low byte: what the Floor's own (unarmed) mount of the store came to. An unarmed mount never formats:
+# a store that was never formatted reads BLANK (mounted 0) until the first armed operation formats it. A card read
+# error or a store of another format ends FOREIGN, then GIVEN_UP; never BLANK. Bits 8..15: how many tries said "not ours".
+IDLE_PENDING, IDLE_MOUNTED, IDLE_BLANK, IDLE_FOREIGN, IDLE_GIVEN_UP, IDLE_HOST = 0, 1, 2, 3, 4, 5
+IDLE_STATE_MASK = 0xFF
 FLAG_REPLACE = 1                                        # COMMIT (and BEGIN) flag 13 = 1 re-sends to an occupied number
 FLAG_DAMAGED = 1                                        # DELETE flag 13 = 1: a file listed damaged (it has no cid)
 KIND_FULL = 1                                           # "raw values v1": the Full's table values

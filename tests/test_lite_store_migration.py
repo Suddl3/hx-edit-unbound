@@ -170,6 +170,33 @@ class MigrateTests(Base):
         self.assertTrue(said[0].startswith('Nothing sent: the Floor is not ready for writes yet'))
         self.assertTrue(all(r.result.startswith(('not sent', 'not done')) for r in result.rows if r.action == 'send'))
 
+    def test_a_blank_store_is_moved_to_and_formatted_by_its_first_write(self):
+        # (a Floor with a fresh store build: never formatted, INFO says mounted 0 and key 35 BLANK)
+        self.floor = LiteFloor(mount='blank')
+        self.client = StoreClient(self.floor, LITE, token=iter(range(1, 999)).__next__, time_cap=None)
+        listed = self.client.list()
+        self.assertEqual((listed.ok, listed.data), (True, []))
+        said = []
+        result = mig.migrate(self.plan(), self.client, self.slots, folder=self.folder, say=said.append)
+        self.assertFalse(any(line.startswith('Nothing sent') for line in said), said)
+        self.assertEqual(self.floor.mount, 'mounted')
+        sent = {r.slot for r in result.rows if r.action == 'send'}
+        self.assertEqual(sent, {3, 4, 5, 7, 9})
+        self.assertEqual(sent, set(self.floor.files))
+        self.assertTrue(all(self.floor.files[n]['data'] == self.slots[n][1] for n in sent))
+
+    def test_an_unmounted_store_gets_nothing(self):
+        for mount in ('foreign', 'given-up', 'unsaid', 'pending'):
+            with self.subTest(mount=mount):
+                floor = LiteFloor(mount=mount)
+                client = StoreClient(floor, LITE, token=iter(range(1, 999)).__next__, time_cap=None)
+                plan = mig.plan(self.slots, [], store=LITE, firmware=LITE_READY)
+                said = []
+                mig.migrate(plan, client, self.slots, folder=self.folder, say=said.append)
+                self.assertFalse({'ARM_WRITES', 'DELETE', 'BEGIN'} & set(floor.all_ops()))
+                self.assertTrue(said[0].startswith('Nothing sent: the Floor'), said[0])
+                self.assertIn('read its capture store yet' if mount == 'pending' else 'is not mounted', said[0])
+
     def test_a_full_that_can_go_nowhere_keeps_its_copy_and_its_number_gets_no_lite(self):
         self.floor.fail.update({('BEGIN', n): fcs.BAD_PARAMS for n in (1, 2, 3, 4)})
         said = []

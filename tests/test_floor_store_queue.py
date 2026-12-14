@@ -376,7 +376,7 @@ class SessionTests(unittest.TestCase):
         for launch in range(2):                                                # two launches: each asks once
             floor = RecordingFloor(arm_refuses=fcs.BAD_PARAMS)
             report = self.run_session(floor)
-            self.assertEqual(floor.all_ops(), ['INFO', 'ARM_WRITES', 'ARM_WRITES', 'LIST'])    # arm, lock; no BEGIN at all
+            self.assertEqual(floor.all_ops(), ['INFO', 'ARM_WRITES', 'ARM_WRITES', 'LIST', 'INFO', 'LIST'])    # arm, lock; no BEGIN at all
             self.assertEqual((report.arms, report.lock_unconfirmed), (1, 0))
             self.assertEqual(len(report.results), 3)
             self.assertEqual({r[2] for r in report.results}, {'locked', 'stopped'})
@@ -414,7 +414,7 @@ class SessionTests(unittest.TestCase):
             self.library.queue_floor_action(identity, 'send')
         floor = RecordingFloor(uptime_ok=0)
         report = self.run_session(floor)
-        self.assertEqual(floor.ops(), ['INFO', 'LIST'])
+        self.assertEqual(floor.ops(), ['INFO', 'LIST', 'INFO', 'LIST'])     # (the empty LIST checked: mounted, listed again)
         self.assertEqual(report.results[0][2], 'busy')
         self.assertEqual(len(self.library.floor_queue()), 3)
         self.assertEqual(floor_store_text(self.store(self.c)), fcs.BUSY_MESSAGE)

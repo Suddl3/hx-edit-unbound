@@ -88,6 +88,7 @@ WHY_WORDS = {
     'decode': 'HX Edit could not read the request',
     'HX Edit could not write to the Floor': 'HX Edit could not write to the Floor',
     'the link closed': "the Floor's link closed (unplugged or switched off?)",
+    'not-mounted': 'the Floor could not read its capture store (not mounted)',
 }
 WHY_PREFIXES = (('HX Edit did not answer', 'a request never came back from HX Edit'),
                 ('HX Edit script gone', 'HX Edit closed, or its script went away'),
@@ -108,6 +109,7 @@ STATUS_WORDS = {
     'list-incomplete': "the Floor's list came back short or unreadable through HX Edit (live list incomplete), so "
                        "whether it is there is not known",
     'no-store': 'this Floor firmware has no capture store',
+    'not-mounted': 'the Floor could not read its capture store (not mounted)',
     'refused': 'it would have changed its Model number (see the row)',
 }
 

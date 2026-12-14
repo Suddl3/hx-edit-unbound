@@ -10,7 +10,7 @@ import zlib
 
 import floor_capture_store as fcs
 from floor_capture_store import (P, R, StoreClient, StoreEntry, TransportError, PrelaunchTransport, LOCKED_MESSAGE,
-                                 BUSY_MESSAGE, FULL_MESSAGE, MISMATCH_MESSAGE)
+                                 BUSY_MESSAGE, FULL_MESSAGE, MISMATCH_MESSAGE, NOT_MOUNTED_MESSAGE)
 import floor_firmware
 from floor_firmware import FloorStore
 
@@ -32,10 +32,16 @@ class FakeFloor:
     'lost'}: the n-th (1-based) request of that op fails that way ('lost': done, then no reply).
     The write gate is `armed`: locked at boot (0), opened by ARM_WRITES with the "WRIT" word, and locked again by the
     firmware itself after a COMMIT or DELETE (auto_relock, as the release firmware does); drop_gate = {(op, n)}: the
-    gate falls (the firmware's timeout) just before that request. COMMIT and DELETE answer -68 while it is locked."""
+    gate falls (the firmware's timeout) just before that request. COMMIT and DELETE answer -68 while it is locked.
+    mount: 'mounted', or the store not mounted, as INFO's key 35 says it: 'blank' (never formatted: the first arm formats
+    it), 'pending', 'foreign', 'given-up', 'unsaid' (mounted 0 and no key 35), 'late' (the LIST does not mount it, the
+    INFO after it does). Not mounted, LIST answers no entries whatever the files hold."""
+
+    IDLE_ST = {'pending': 0, 'blank': 2, 'foreign': 3 | 2 << 8, 'given-up': 4 | 4 << 8}    # (bits 8..15: the tries)
 
     def __init__(self, armed=0, put_max=960, store=None, fail=None, uptime_ok=1, auto_relock=True, drop_gate=(),
-                 arm_refuses=None):
+                 arm_refuses=None, mount='mounted'):
+        self.mount = mount
         self.armed, self.put_max, self.uptime_ok = armed, put_max, uptime_ok
         self.auto_relock, self.drop_gate, self.arm_refuses = auto_relock, set(drop_gate), arm_refuses
         self.files = {}                     # idx -> dict(cid, name, crc, data, state)
@@ -82,9 +88,18 @@ class FakeFloor:
         return result
 
     def do_info(self, params):
-        return {R['fmt']: STORE.fmt, R['n']: STORE.n, R['file_max']: 48556, R['put_max']: self.put_max, R['mounted']: 1,
+        if self.mount == 'late':
+            self.mount = 'mounted'
+        info = {R['fmt']: STORE.fmt, R['n']: STORE.n, R['file_max']: 48556, R['put_max']: self.put_max, R['mounted']: 1,
                 R['free']: STORE.n - len(self.files), R['uptime_ok']: self.uptime_ok, R['layout']: STORE.layout,
                 R['vmap']: STORE.vmap, R['armed']: self.armed}
+        if self.mount != 'mounted':
+            info.update({R['mounted']: 0, R['fmt']: None, R['free']: 0})
+            if self.mount in self.IDLE_ST:
+                info[R['idle_st']] = self.IDLE_ST[self.mount]
+        else:
+            info[R['idle_st']] = 5                                  # (HOST: mounted by an operation)
+        return info
 
     def do_arm_writes(self, params):
         if params.get(P['magic']) != fcs.ARM_MAGIC or params.get(P['flag']) not in (0, 1):
@@ -92,11 +107,15 @@ class FakeFloor:
         if params[P['flag']] and self.arm_refuses is not None:
             raise TransportError(self.arm_refuses)
         self.armed = params[P['flag']]
+        if self.armed and self.mount == 'blank':
+            self.mount = 'mounted'                                  # (the armed mount formats a blank store)
         return {R['armed']: self.armed}
 
     def do_list(self, params):
         start, count = params[P['start']], params[P['count']]
         assert 0 < count <= 16
+        if self.mount != 'mounted':
+            return {R['total']: 0, R['entries']: []}
         items = [{R['idx']: i, R['kind']: 1, R['name']: f['name'].encode(), R['cid']: f['cid'], R['length']: len(f['data']),
                   R['crc']: f['crc'], R['layout']: STORE.layout, R['state']: f['state']}
                  for i, f in sorted(self.files.items())]
@@ -400,6 +419,56 @@ class ErrorTests(unittest.TestCase):
         c, _ = client()
         result = c.list()
         self.assertEqual((result.ok, result.data), (True, []))
+
+    def test_an_empty_list_is_checked_with_info_and_a_full_one_is_not(self):
+        c, floor = client()
+        self.assertEqual((c.list().ok, floor.ops()), (True, ['LIST', 'INFO', 'LIST']))
+        raw, meta = capture()
+        c.upload(raw, meta)
+        floor.log.clear()
+        self.assertEqual((len(c.list().data), floor.ops()), (1, ['LIST']))
+
+    def test_a_blank_store_lists_empty_and_takes_the_first_write(self):
+        c, floor = client(FakeFloor(mount='blank'))
+        self.assertEqual(c.info().data['store'], 'blank')
+        result = c.list()
+        self.assertEqual((result.ok, result.status, result.data), (True, 'ok', []))
+        self.assertNotIn('ARM_WRITES', floor.all_ops())                     # (reading never formats it)
+        raw, meta = capture()
+        self.assertTrue(c.upload(raw, meta).ok)                             # (the armed mount formats it)
+        self.assertEqual((floor.mount, [e.idx for e in c.list().data]), ('mounted', [STORE.lo]))
+
+    def test_an_unmounted_store_is_not_an_empty_one(self):
+        # a card read error, a store of another format, an INFO that does not say: its empty LIST says nothing
+        for mount in ('foreign', 'given-up', 'unsaid'):
+            with self.subTest(mount=mount):
+                floor = FakeFloor(mount=mount)
+                floor.files[5] = dict(cid=bytes(range(16)), name='There', crc=0, data=b'x', state=0)
+                c, _ = client(floor)
+                result = c.list()
+                self.assertEqual((result.ok, result.status, result.message), (False, 'not-mounted', NOT_MOUNTED_MESSAGE))
+                self.assertTrue(result.keep_queued)
+                self.assertEqual(c.info().data['store'], 'unmounted')
+                self.assertNotIn('ARM_WRITES', floor.all_ops())
+
+    def test_a_store_the_floor_has_not_looked_at_yet_is_busy(self):
+        c, _ = client(FakeFloor(mount='pending'))
+        self.assertEqual((c.list().status, c.info().data['store']), ('busy', 'pending'))
+
+    def test_a_store_mounted_after_the_list_is_listed_again(self):
+        floor = FakeFloor(mount='late')
+        floor.files[5] = dict(cid=bytes(range(16)), name='There', crc=0, data=b'x', state=0)
+        c, _ = client(floor)
+        result = c.list()
+        self.assertEqual((result.ok, [e.idx for e in result.data], floor.ops()), (True, [5], ['LIST', 'INFO', 'LIST']))
+
+    def test_mount_state_reads_the_low_byte_of_key_35(self):
+        cases = {(1, None): 'mounted', (2, None): 'mounted', (0, 2): 'blank', (0, 2 | 7 << 8): 'blank', (0, 0): 'pending',
+                 (0, 3 | 1 << 8): 'unmounted', (0, 4 | 4 << 8): 'unmounted', (0, None): 'unmounted',
+                 (None, 2): 'unmounted', (0, 5): 'unmounted'}
+        for (mounted, idle), want in cases.items():
+            with self.subTest(mounted=mounted, idle=idle):
+                self.assertEqual(fcs.mount_state({'mounted': mounted, 'idle_st': idle}), want)
 
     def test_a_bad_put_reply_is_a_failure(self):
         raw, meta = capture()
