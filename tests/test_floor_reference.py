@@ -18,7 +18,8 @@ NAM = (ROOT / 'nam_view.js').read_text(encoding='utf-8')
 
 
 def js(code):
-    return json.loads(subprocess.run(['node', '-e', code], check=True, text=True,
+    # (on stdin, as UTF-8: with WIN_LAYOUT the script is more than a Windows command line may hold)
+    return json.loads(subprocess.run(['node'], input=code, check=True, text=True, encoding='utf-8',
                                     capture_output=True, timeout=10).stdout)
 
 
