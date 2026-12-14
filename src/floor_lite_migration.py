@@ -47,7 +47,7 @@ from floor_store_contract import KIND_FULL, VARIANTS
 FOLDER = Path(os.environ.get('LOCALAPPDATA', Path.home())) / 'HX Edit NAM' / 'Migration'
 MAPPING = 'lite-to-store.json'
 PREVIEW_SLOT = 128                      # tone_view.js AUDITION_SLOT
-STOPPING = ('locked', 'busy', 'time-cap', 'full', 'no-store')
+STOPPING = ('locked', 'busy', 'time-cap', 'full', 'no-store', 'not-mounted')
 CLEAR_WORD = 'FREE'
 PRIME_TIMEOUT = 60                      # seconds for naming the library's captures (floor_inventory.prime_library)
 # A row a Full is in the way of, when Fulls are not moved (HX Edit Unbound's own migration never moves one)

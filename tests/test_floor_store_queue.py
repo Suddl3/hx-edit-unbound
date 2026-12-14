@@ -360,6 +360,29 @@ class SessionTests(unittest.TestCase):
         self.assertEqual((report.results, floor.files), ([(identity, 'remove', 'ok')], {}))
         self.assertIsNone(self.store(identity))
 
+    def test_an_unmounted_store_takes_no_write_and_keeps_the_marks_and_the_queue(self):
+        floor = RecordingFloor()
+        self.library.queue_floor_action(self.a, 'send')
+        self.assertEqual(self.run_session(floor).results, [(self.a, 'send', 'ok')])
+        floor.mount = 'foreign'                                 # (a card read error at the next start)
+        self.library.queue_floor_action(self.a, 'remove')
+        self.library.queue_floor_action(self.b, 'send')
+        floor.log.clear()
+        report = self.run_session(floor)
+        self.assertFalse({'ARM_WRITES', 'BEGIN', 'DELETE'} & set(floor.all_ops()), floor.all_ops())
+        self.assertEqual(report.results, [(self.a, 'remove', 'not-mounted'), (self.b, 'send', 'stopped')])
+        self.assertEqual(report.list_status, 'not-mounted')
+        self.assertEqual(self.store(self.a)['state'], 'on-floor')
+        self.assertEqual(sorted((item['id'], item['action']) for item in self.library.floor_queue()),
+                         sorted([(self.a, 'remove'), (self.b, 'send')]))
+
+    def test_a_blank_store_takes_a_queued_full(self):
+        floor = RecordingFloor(mount='blank')
+        self.library.queue_floor_action(self.a, 'send')
+        report = self.run_session(floor)
+        self.assertEqual((report.results, report.list_status), ([(self.a, 'send', 'ok')], 'ok'))
+        self.assertEqual((floor.mount, self.store(self.a)['state']), ('mounted', 'on-floor'))
+
     def test_an_empty_queue_touches_nothing(self):
         floor = RecordingFloor()
         self.assertIsNone(self.run_session(floor))

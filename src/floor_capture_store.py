@@ -159,7 +159,7 @@ class UnreadableAnswer(TransportError):
 class _Fail(Exception):
     """One step of an attempt went wrong. kind: error (the Floor's code), silent (no answer), empty (status 0 with
     nothing in it), mismatch, time, bad (the reply made no sense), incomplete (a LIST short of its total, or with
-    entries that have no id or name)."""
+    entries that have no id or name), unmounted (INFO says the store is not mounted, and not blank)."""
 
     def __init__(self, kind, code=None, text='', committing=False):
         super().__init__(text or kind)
@@ -377,6 +377,8 @@ def _row_for(fail, after_commit, attempts):
         return StoreResult(False, 'full', FULL_MESSAGE, code=STORE_FULL, attempts=attempts)
     if fail.kind == 'incomplete':
         return StoreResult(False, 'list-incomplete', LIST_INCOMPLETE_MESSAGE, attempts=attempts)
+    if fail.kind == 'unmounted':
+        return StoreResult(False, 'not-mounted', NOT_MOUNTED_MESSAGE, attempts=attempts)
     if fail.kind == 'unreadable':
         return StoreResult(False, 'unreadable', UNREADABLE_MESSAGE, attempts=attempts)
     return StoreResult(False, 'failed', FAILED_AFTER_COMMIT_MESSAGE if after_commit else FAILED_MESSAGE,
@@ -535,25 +537,26 @@ class StoreClient:
         return StoreResult(True, 'ok', data=data)
 
     def list(self):
-        """Every stored capture: data = [StoreEntry] in the Floor's order. An unmounted store answers LIST with no
-        entries, so an empty LIST is checked with INFO: a mounted store is listed again (its mount may be INFO's own, made
-        after the LIST); a blank one (never formatted) is empty; one the Floor has not looked at yet is busy; anything else
-        is not-mounted, never "nothing on the Floor"."""
-        return self._guard(self._list_checked)
+        """Every stored capture: data = [StoreEntry] in the Floor's order (see _list_all: an empty LIST is checked)."""
+        return self._guard(lambda: StoreResult(True, 'ok', data=self._list_all()))
 
-    def _list_checked(self):
-        entries = self._list_all()
+    def _list_all(self):
+        """The whole LIST, as every reader here takes it. An unmounted store answers LIST with no entries, so an empty LIST
+        is checked with INFO: a mounted store is listed again (its mount may be INFO's own, made after the LIST); a blank
+        one (never formatted) is empty; one the Floor has not looked at yet is busy (_Fail error BUSY); anything else is
+        _Fail('unmounted') (status not-mounted), never "nothing on the Floor"."""
+        entries = self._list_raw()
         if not entries:
             state = self._info().data['store']
             if state == 'mounted':
-                entries = self._list_all()
+                entries = self._list_raw()
             elif state == 'pending':
-                return StoreResult(False, 'busy', BUSY_MESSAGE)
+                raise _Fail('error', BUSY, 'the store is not read yet (mounted 0, pending)')
             elif state != 'blank':
-                return StoreResult(False, 'not-mounted', NOT_MOUNTED_MESSAGE)
-        return StoreResult(True, 'ok', data=entries)
+                raise _Fail('unmounted', text='LIST: empty, and INFO says the store is not mounted')
+        return entries
 
-    def _list_all(self):
+    def _list_raw(self):
         """The whole LIST (a Listing), or _Fail('incomplete') when an entry has no id or name or fewer entries came
         than the Floor's total: a short list is never read as "these are all"."""
         entries, start, said = Listing(), 0, None
@@ -649,6 +652,10 @@ class StoreClient:
             return StoreResult(False, 'failed', TOO_BIG_MESSAGE)
         if info.data['uptime_ok'] == 0:
             return _failure_result(_Fail('error', BUSY), after_commit=False, attempts=0)
+        if info.data['store'] == 'pending':                     # (blank: the armed mount formats it at the BEGIN)
+            return _failure_result(_Fail('error', BUSY), after_commit=False, attempts=0)
+        if info.data['store'] not in ('mounted', 'blank'):
+            return _failure_result(_Fail('unmounted'), after_commit=False, attempts=0)
         if info.data['phase'] == PHASE_RUNNING:                  # a split COMMIT of an earlier session is still writing
             self._settle(info.data.get('commit_idx'))
         with self._writing():                                    # the gate: open now, locked again when this is over
@@ -723,7 +730,7 @@ class StoreClient:
         try:
             entries = self._list_all()
         except _Fail as fail:
-            return _UNREADABLE if fail.kind == 'incomplete' else None
+            return _UNREADABLE if fail.kind in ('incomplete', 'unmounted') else None
         for entry in entries:
             if entry.cid == capture.cid and entry.kind == capture.kind:
                 layout_ok = capture.kind != KIND_FULL or entry.layout in (None, capture.layout)
@@ -1074,7 +1081,7 @@ def run_store_session(floor, library, *, firmware_tools, transport=None, convert
                     report.unconfirmed.append(item['id'])
                 if not result.ok and result.code is not None:
                     report.codes[item['id']] = result.code
-                if result.status in ('locked', 'busy', 'time-cap'):
+                if result.status in ('locked', 'busy', 'time-cap', 'not-mounted'):
                     stop = result.message
             if client is not None and not cancelled.is_set():
                 listed = client.list()

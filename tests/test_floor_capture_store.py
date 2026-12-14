@@ -289,6 +289,9 @@ class UploadTests(unittest.TestCase):
             def request(self, cmd, params):
                 result = super().request(cmd, params)
                 names = {v: k for k, v in R.items()}
+                if OPS[params[P['op']]] == 'INFO':      # (R's numbers repeat across replies: INFO's own names)
+                    names = {R[k]: k for k in ('fmt', 'n', 'file_max', 'put_max', 'mounted', 'free', 'staging', 'uptime_ok',
+                                               'layout', 'armed', 'vmap', 'idle_st', *fcs.INFO_EXTRAS)}
                 if isinstance(result, dict) and OPS[params[P['op']]] in ('INFO', 'BEGIN'):
                     return {names[k]: v for k, v in result.items()}
                 return result
@@ -450,6 +453,18 @@ class ErrorTests(unittest.TestCase):
                 self.assertTrue(result.keep_queued)
                 self.assertEqual(c.info().data['store'], 'unmounted')
                 self.assertNotIn('ARM_WRITES', floor.all_ops())
+
+    def test_an_unmounted_store_is_never_written_or_read_as_empty(self):
+        for mount in ('foreign', 'given-up', 'unsaid'):
+            with self.subTest(mount=mount):
+                c, floor = client(FakeFloor(mount=mount))
+                raw, meta = capture()
+                results = (c.delete(meta['cid'], 5), c.upload(raw, meta), c.read(5))
+                self.assertEqual([r.status for r in results], ['not-mounted'] * 3)       # (never "absent": not there)
+                self.assertFalse({'ARM_WRITES', 'BEGIN', 'DELETE', 'READ'} & set(floor.all_ops()), floor.all_ops())
+        c, floor = client(FakeFloor(mount='pending'))
+        self.assertEqual((c.delete(capture()[1]['cid']).status, c.upload(*capture()).status), ('busy', 'busy'))
+        self.assertNotIn('ARM_WRITES', floor.all_ops())
 
     def test_a_store_the_floor_has_not_looked_at_yet_is_busy(self):
         c, _ = client(FakeFloor(mount='pending'))
