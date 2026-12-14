@@ -13,10 +13,12 @@ They are centred on HX Edit's window and kept on top instead.
 """
 
 import ctypes
+import sys
 from ctypes import wintypes
 from hashlib import sha256
 import os
 from pathlib import Path
+import user_data
 import shutil
 import tempfile
 import threading
@@ -27,7 +29,7 @@ import subprocess
 import nam_light
 from floor_firmware import share
 
-CACHE = Path(os.environ.get('LOCALAPPDATA', Path.home())) / 'HX Edit NAM' / 'Converted'
+CACHE = user_data.folder() / 'Converted'
 
 # (key, layers, quality, title, detail); quality None: the capture as it is. DSP shares as the picker shows them
 # (floor_firmware.share): the blocks' loads in units of a DSP's 75 (A2 Lite 36, Pedal 7.5, Lite 16 29.5, Lite 14 27.7;
@@ -147,9 +149,44 @@ def default_mode(gear, pedal):
     return 'pedal' if pedal and (gear or '').lower() == 'pedal' else 'original'
 
 
+# macOS: the same question as a list (choose from list); each option's detail goes into the prompt, since a list row
+# holds one line. Values go in as arguments, never into the script's text.
+MAC_CHOOSER = (
+    'on run argv',
+    'set d to (item 3 of argv) as integer',
+    'set choices to items 4 thru -1 of argv',
+    'set picked to choose from list choices with title (item 1 of argv) with prompt (item 2 of argv) '
+    'default items {item d of choices} OK button name "OK" cancel button name "Cancel"',
+    'if picked is false then return ""',
+    'return item 1 of picked',
+    'end run',
+)
+
+
+def _ask_mac(window, instruction, content, options, default=None, run=None):
+    import subprocess
+    run = run or subprocess.run
+    first = next((i for i, o in enumerate(options) if o[0] == default), 0)
+    prompt = '\n\n'.join([instruction, content] + [f'{title}: {detail}' for _, title, detail in options])
+    command = ['/usr/bin/osascript'] + [part for line in MAC_CHOOSER for part in ('-e', line)]
+    command += ['--', window, prompt, str(first + 1)] + [title for _, title, _ in options]
+    try:
+        result = run(command, capture_output=True, text=True, timeout=600)
+    except (OSError, subprocess.SubprocessError) as error:
+        raise OSError(f'The macOS chooser failed: {error}') from error
+    if result.returncode:
+        if 'User canceled' in (result.stderr or '') or '(-128)' in (result.stderr or ''):
+            return None
+        raise OSError(f'The macOS chooser failed ({result.returncode}).')
+    picked = result.stdout.strip()
+    return next((key for key, title, _ in options if title == picked), None)
+
+
 def ask(window, instruction, content, options, default=None, owner=0):
     """A task dialog of command links: options [(key, title, detail)]; the chosen key, or None (Cancel).
-    default: the key whose button Enter presses."""
+    default: the key whose button Enter presses. On macOS a list chooser (_ask_mac)."""
+    if sys.platform == 'darwin':
+        return _ask_mac(window, instruction, content, options, default)
     first = next((i for i, o in enumerate(options) if o[0] == default), 0)
     buttons = (BUTTON * len(options))(*[BUTTON(BUTTON_BASE + i, f'{t}\n{d}') for i, (_, t, d) in enumerate(options)])
 

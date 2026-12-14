@@ -42,7 +42,14 @@ if CHECKOUT is not None:
 @pytest.fixture
 def stand_in(floor, tmp_path, monkeypatch):
     """The stand-in Floor with #48's small store builders, and this editor's folders: the whole capture set (every
-    capture_icons id, a picture each), a picture of one's own, a scene."""
+    capture_icons id, a picture each), a picture of one's own, a scene. HX Edit's res folder (Helix.sym) as tool_env
+    gives it: the tools' art_map reads it, and its default is the Windows path."""
+    res = floor_send.hx_edit_res()
+    if res is None:
+        pytest.skip('no HX Edit res folder (Helix.sym) on this computer')
+    monkeypatch.setenv('HX_EDIT_RES', str(res))
+    import art_map
+    monkeypatch.setattr(art_map, 'RES', str(res))
     monkeypatch.setattr(fl.fea, 'build', floor_tests.fake_build)
     monkeypatch.setattr(fl.fea, 'icons_build', floor_tests.fake_icons)
     monkeypatch.setattr(fl, 'stock_icons_available', lambda: True)

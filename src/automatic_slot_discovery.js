@@ -177,16 +177,13 @@ function createAutomaticSlotDiscovery(api) {
 
 // Does not execute until an explicitly opted-in candidate calls this installer.
 function installAutomaticSlotDiscovery(namView, observer, options={}) {
-  const win=Process.getModuleByName('user32.dll');
-  const fn=(name,result,args)=>new NativeFunction(win.getExportByName(name),result,args,'stdcall');
-  const post=fn('PostMessageW','int',['pointer','uint','uint','uint']);
-  const wake=fn('RegisterWindowMessageW','uint',['pointer'])(Memory.allocUtf16String('HX NAM slot discovery'));
-  const activeWindow=fn('GetActiveWindow','pointer',[]);
+  // How the check gets onto HX Edit's UI thread: native_win.js (a posted window message) or native_mac.js.
+  const waker=options.waker || createSlotDiscoveryWakerWin();
   // wakeAt: when the last wake was posted (0: none outstanding). HX Edit's own IR-list drag runs a
   // message loop that drops other posted messages: a lost wake left the check waiting for good
   // (Floor, November 18), so an unanswered wake is posted again after WAKE_RETRY.
   const WAKE_RETRY=1000;
-  let window=ptr(0),lastStatus='',running=false,wakeAt=0;
+  let lastStatus='',running=false,wakeAt=0;
   const coordinator=createAutomaticSlotDiscovery({now:()=>Date.now(),recallOnConnect:options.recallOnConnect!==false,
     status:value=>{const text=JSON.stringify(value);if(text!==lastStatus){lastStatus=text;namView.setDiscoveryStatus(value.state,value.checked);send({type:'automaticSlotStatus',...value});}},
     prepare:value=>send({type:'automaticSlotPrepare',...value}),
@@ -195,37 +192,27 @@ function installAutomaticSlotDiscovery(namView, observer, options={}) {
     learned:(slot,status,name,contentId)=>namView.rememberSlot?.(slot,status,name,contentId),
     changed:slots=>slots===null?observer.inventoryChanged():observer.slotsChanged(slots)
   });
-  const hook=Interceptor.attach(win.getExportByName('DispatchMessageW'),{
-    onEnter(args){
-      this.run=false;
-      if(!namView.libraryReady())return;
-      const hwnd=args[0].readPointer();
-      if(window.isNull() && !hwnd.isNull() && hwnd.equals(activeWindow()))window=hwnd;
-      this.run=!window.isNull() && hwnd.equals(window) && args[0].add(4).readU32()===wake;
-      if(this.run)wakeAt=0;
-    },
-    onLeave(){
-      if(!this.run || running)return;
-      running=true;
-      try{
-        coordinator.tick(null); // Deadline bookkeeping does not need native rows.
-        if(coordinator.needsSnapshot()){
-          if(!observer.available())coordinator.fault('native-observer-unavailable');
-          else coordinator.tick(namView.discoverySnapshot(observer.revision()));
-        }
-        // The last tick commits display evidence after its snapshot. Also
-        // present idle invalidations/metadata without requesting a new scan.
-        // The view guards UI ownership/busy state and reads displayed rows only.
-        namView.flushInventoryPresentation?.();
+  const hook=waker.onWake(()=>namView.libraryReady(),()=>{wakeAt=0;},()=>{
+    if(running)return;
+    running=true;
+    try{
+      coordinator.tick(null); // Deadline bookkeeping does not need native rows.
+      if(coordinator.needsSnapshot()){
+        if(!observer.available())coordinator.fault('native-observer-unavailable');
+        else coordinator.tick(namView.discoverySnapshot(observer.revision()));
       }
-      catch(_){coordinator.fault('native-discovery-fault');}
-      finally{running=false;}
+      // The last tick commits display evidence after its snapshot. Also
+      // present idle invalidations/metadata without requesting a new scan.
+      // The view guards UI ownership/busy state and reads displayed rows only.
+      namView.flushInventoryPresentation?.();
     }
+    catch(_){coordinator.fault('native-discovery-fault');}
+    finally{running=false;}
   });
   const timer=setInterval(()=>{
-    if(!window.isNull() && (wakeAt===0 || Date.now()-wakeAt>=WAKE_RETRY) &&
+    if(waker.canPost() && (wakeAt===0 || Date.now()-wakeAt>=WAKE_RETRY) &&
         (coordinator.needsWake() || namView.needsInventoryPresentation?.()))
-      wakeAt=post(window,wake,0,0)!==0?Date.now():0;
+      wakeAt=waker.post()?Date.now():0;
   },250);
   function prepared(){recv('automaticSlotPrepared',message=>{coordinator.prepared(message.payload);prepared();});}
   function result(){recv('automaticSlotResult',message=>{coordinator.result(message.payload);result();});}

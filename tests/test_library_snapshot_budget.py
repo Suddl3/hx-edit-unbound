@@ -5,6 +5,8 @@ import subprocess
 
 import pytest
 
+from win_layout import WIN_LAYOUT
+
 
 def test_actual_snapshot_skips_all_rows_while_busy_then_reads_only_permanent_slots():
     node = shutil.which('node')
@@ -77,7 +79,7 @@ assert.equal(snapshot.signature,JSON.stringify(snapshot.slotSignatures));
 assert.equal(calls.flush,1); assert.equal(calls.count,1); assert.equal(calls.row,127); assert.equal(calls.names,2);
 console.log('snapshot budget passed: busy paths do no native work; explicit idle snapshot reads127 permanent rows');
 '''
-    result = subprocess.run([node, '-'], input=setup + actual + checks, capture_output=True,
+    result = subprocess.run([node, '-'], input=WIN_LAYOUT + setup + actual + checks, capture_output=True,
                             text=True, timeout=15, cwd=root)
     assert result.returncode == 0, result.stdout + result.stderr
     assert 'snapshot budget passed' in result.stdout

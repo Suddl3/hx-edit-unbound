@@ -23,7 +23,7 @@ NODE = shutil.which('node')
 
 HARNESS = r'''
 // ---- a fake HX Edit edit buffer: blocks of one path, its undo list ----
-let blocks, undo, redo, group, calls, sent;
+let blocks, undo, redo, group, calls, sent, full;
 const copy = () => JSON.parse(JSON.stringify(blocks));
 function record(before) { undo.push(before); redo = []; }
 const native = {
@@ -32,12 +32,15 @@ const native = {
     const b = blocks.find(x => x.name === name.text); const before = copy();
     b.path = at >> 16; b.position = at & 0xffff; if (!group && (flags >>> 0) & 0x80000000) record(before); calls.push('move ' + name.text); return 0; },
   0x4ff300: (editor, dsp, symbol, cell, flags) => { const at = cell.value;
+    if (full) { calls.push('add refused'); return -8611; }   // (HX Edit: "Operation failed due to DSP overload")
     if (blocks.some(b => b.path === at >> 16 && b.position === (at & 0xffff))) return -1;
     const before = copy(); let k = 0; while (blocks.some(b => b.name === 'block' + k)) k++;
     blocks.push({name: 'block' + k, path: at >> 16, position: at & 0xffff, model: symbol.text, index: 1});
     if (!group && (flags >>> 0) & 0x80000000) record(before); calls.push('add ' + symbol.text); return 0; },
   0x4ffa80: () => { group = copy(); return 0; },
-  0x5044b0: (editor, result) => { if (result >= 0) record(group); else blocks = group; group = null; return 0; },
+  // (closed with a refusal, HX Edit keeps no step and puts nothing back: endCompoundOperation completes the step only
+  // for a result >= 0, and its undo manager has no way to cancel one: Mac disassembly, docs/MAC-PLAN.md 3-3b)
+  0x5044b0: (editor, result) => { if (result >= 0) record(group); group = null; return 0; },
 };
 // ---- target_binding's own insertBlock, on that fake ----
 const editorReady = () => true, fail = message => { throw new Error(message); };
@@ -76,7 +79,7 @@ const cellEmpty = object => object.empty ? 1 : 0, blockName = object => object.n
 %(hook)s
 
 function run(c) {
-  blocks = c.blocks; undo = []; redo = []; group = null; calls = []; sent = []; plan = c.plan; pickerNamFollow = null;
+  blocks = c.blocks; full = !!c.full; undo = []; redo = []; group = null; calls = []; sent = []; plan = c.plan; pickerNamFollow = null;
   const start = copy();
   const info = {byte: 2, readU8() { return this.byte; }, writeU8(v) { this.byte = v; }, isNull: () => false};
   const entry = c.slot ? {isNull: () => false, readU32: () => LBIR, add: () => ({readPointer: () => ({readU32: () => c.slot - 1})})}
@@ -202,6 +205,18 @@ class InsertBetweenTests(unittest.TestCase):
         for result in (empty, model_empty, onto):
             self.assertFalse(result['hxEdit'])
             self.assertNotIn('inserted', result['trace'])
+
+    def test_a_refused_add_puts_the_moved_blocks_back(self):
+        # A capture between two blocks on a DSP HX Edit counts as full: the blocks after the place have moved when the
+        # add is refused (-8611). They are moved back inside the step, so the chain is as it was, with no step to undo.
+        result = self.drop({'blocks': [AMP, IR, COMP], 'mode': 3, 'row': 0, 'col': 0, 'slot': 24, 'full': True,
+                            'plan': [{'name': 'block2', 'row': 0, 'col': 3}, {'name': 'block1', 'row': 0, 'col': 2}]})
+        self.assertEqual(sorted((b['name'], b['path'], b['position']) for b in result['after']),
+                         [('block0', 0, 0), ('block1', 0, 1), ('block2', 0, 2)])
+        self.assertEqual(result['steps'], 0)
+        self.assertEqual(result['calls'], ['move block2', 'move block1', 'add refused', 'move block1', 'move block2'])
+        self.assertFalse(result['hxEdit'])                                  # (refused: said, not left to HX Edit)
+        self.assertIn('insert-failed', result['trace'])
 
 
 if __name__ == '__main__':

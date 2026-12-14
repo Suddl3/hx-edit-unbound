@@ -22,8 +22,8 @@ PYTHON_SHA256 = '9e35319bffedab8b36ad44d8f377cb4f1733bcec257a0b6d04d94f01486ddb3
 FIRMWARE_REV = 'de8ea773d05ef2dd85bd61a9ad4cba3417e3da0f'
 APP_FILES = (
     'start-hx-edit-nam.pyw', 'nam_catalog.py', 'real_names.csv', 'nam_convert.py', 'nam_import.js', 'nam_inventory.py',
-    'nam_view.js', 'nam_library.py', 'library_card.html', 'tone3000.py', 'tone_browser.py', 'tone_card.html', 'tone_side.html',
-    'tone_preview.py', 'tone_view.js', 'nam_light.py', 'nam_modes.py', 'nam_optimize.py', 'nam_level.py', 'nam_level_flow.py',
+    'native_win.js', 'nam_view.js', 'nam_library.py', 'library_card.html', 'tone3000.py', 'tone_browser.py', 'tone_card.html', 'tone_side.html',
+    'tone_preview.py', 'level_view.js', 'tone_view.js', 'nam_light.py', 'nam_modes.py', 'nam_optimize.py', 'nam_level.py', 'nam_level_flow.py',
     'nam_level_measure.py', 'nam_ab.py', 'nam_ab_render.py',
     'floor_reference.py', 'floor_capture.py', 'floor_firmware.py', 'nam_navigation.py',
     'navigation_host.py', 'floor_inventory.py', 'device_connection_watch.py',
@@ -36,6 +36,8 @@ APP_FILES = (
     # Send to Floor, its window, the live look, look sync and the link bridge (main() imports link_proxy at every start),
     # and the training tools' finder (nam_light). tests/test_package_files.py checks the list is complete.
     'floor_send.py', 'floor_send_window.pyw', 'floor_live.py', 'gear_follow.py', 'link_proxy.py', 'nam_tools.py',
+    # The user's data folder and the launch steps both launchers share (start-hx-edit-nam.pyw imports them as it loads)
+    'user_data.py', 'launch_core.py',
 )
 # Pictures the app's patches and the library read at run time (capture_icons, nam_catalog, nav_resources), and the
 # gear renders and Focus View scenes Focus View, the Workbench and the Floor look read (focus_view, floor_store, floor_send).

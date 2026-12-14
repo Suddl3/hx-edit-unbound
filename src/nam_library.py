@@ -6,6 +6,7 @@ from html import escape
 import json
 import os
 from pathlib import Path
+import user_data
 import re
 import shutil
 from string import Template
@@ -17,7 +18,7 @@ from capture_icons import UPLOADED, icon_for, known_icons, pick as pick_icon, pi
 from nam_convert import IR_NAME_LIMIT, ascii_file_stem, keep_end
 
 
-FOLDER = Path(os.environ.get('LOCALAPPDATA', Path.home())) / 'HX Edit NAM' / 'NAM Library'
+FOLDER = user_data.folder() / 'NAM Library'
 PAGE = Path(__file__).with_name('library_card.html')
 FLOOR_PACKS = Path(__file__).with_name('floor_packs.js')
 GEARS = {'amp': 'Amp', 'amp-cab': 'Amp + cab', 'pedal': 'Pedal', 'preamp': 'Preamp',
