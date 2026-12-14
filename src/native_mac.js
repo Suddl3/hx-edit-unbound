@@ -1316,6 +1316,10 @@ function createFocusViewNativeMac(symbols = macSymbols) {
       });
     },
     chainProbe() { throw new Error('The chain probe is Windows only'); },
+    // (upstream #67's look sync and redo keys: HX Edit 3.82 for Mac's Undo / Redo and its key loop are not found yet;
+    // focus_view.js traces them as unavailable and goes on without: docs/MAC-PROGRESS.md)
+    onUndoRedo() { throw new Error('Following HX Edit\'s Undo and Redo is not on the Mac yet'); },
+    onKeyMessages() { throw new Error('The redo keys are not on the Mac yet'); },
   };
 }
 

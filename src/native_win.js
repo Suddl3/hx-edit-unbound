@@ -1034,6 +1034,46 @@ function createFocusViewNativeWin() {
         onLeave() { callbacks.onLeave(); },
       });
     },
+    // HX Edit's own Undo (vtbl+0xdc = 0x51aaf0) and Redo (+0xe0 = 0x514bb0), however asked (its menu, keys, toolbar,
+    // the Workbench): onEnter(what, self) with the editor it was called on (ecx), its answer kept for onLeave(what,
+    // kept). Returns the hooks (look sync, focus_view.js followUndo; upstream #67).
+    onUndoRedo(callbacks) {
+      return [['undo', 0x51aaf0], ['redo', 0x514bb0]].map(([what, rva]) => Interceptor.attach(base.add(rva), {
+        onEnter() { this.kept = callbacks.onEnter(what, this.context.ecx); },
+        onLeave() { callbacks.onLeave(what, this.kept); },
+      }));
+    },
+    // HX Edit's message loop: each message where it translates its accelerators (TranslateAcceleratorW, its 3rd
+    // argument) and where it dispatches (DispatchMessageW, its 1st), as take(key, via) sees it: key.isNull(),
+    // key.down() ({key, lParam, time} of a WM_KEYDOWN, else null) and key.held() ({ctrl, shift, alt}, GetKeyState).
+    // A message take() answers true for is not written over (no memory of HX Edit's is written): the call is given an
+    // empty message instead, and TranslateAcceleratorW answers 1, so HX Edit's loop neither dispatches it nor runs its
+    // own accelerator. Returns the hooks (focus_view.js's redo keys; upstream #67).
+    onKeyMessages(take) {
+      const user = Process.getModuleByName('user32.dll');
+      const keyState = new NativeFunction(user.getExportByName('GetKeyState'), 'int16', ['int'], 'stdcall');
+      const noMessage = Memory.alloc(64);        // (an empty MSG: all zero, hwnd NULL, WM_NULL)
+      const held = code => (keyState(code) & 0x8000) !== 0;
+      const view = message => ({
+        isNull: () => message.isNull(),
+        down: () => message.add(4).readU32() !== 0x100 ? null :
+          {key: message.add(8).readU32(), lParam: message.add(12).readU32(), time: message.add(16).readU32()},
+        held: () => ({ctrl: held(0x11), shift: held(0x10), alt: held(0x12)}),
+      });
+      const hooks = [];
+      for (const [name, at] of [['TranslateAcceleratorW', 2], ['DispatchMessageW', 0]]) {
+        const accelerator = name === 'TranslateAcceleratorW';
+        hooks.push(Interceptor.attach(user.getExportByName(name), {
+          onEnter(args) {
+            this.taken = false;
+            try { this.taken = take(view(args[at]), accelerator ? 'accelerator' : 'dispatch'); } catch (_) { this.taken = false; }
+            if (this.taken) args[at] = noMessage;
+          },
+          onLeave(result) { if (this.taken && accelerator) result.replace(ptr(1)); },
+        }));
+      }
+      return hooks;
+    },
     // Research only (options.chainProbe): Windows' chain probe
     chainProbe: () => focusChainProbe(base),
   };
