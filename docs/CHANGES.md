@@ -1,5 +1,28 @@
 # What's new
 
+## December 14: v0.9.0
+
+- **Live look (preview, off unless you turn it on)**: on HX Unbound Floor firmware built with **Live look (preview)**, a look you change in Focus Mode or the Workbench goes to your Floor while HX Edit stays open. There's no Apply now and no window. Art packs says **On your Floor · saving**, then **Floor up to date**. The Floor's screen redraws by itself after each change, as it does for a knob turn. Send to Floor, Apply now and Check the Floor again run with HX Edit open too. To turn it on, see [Setup: Live look](FLOOR-SETUP.md#live-look-preview).
+- **HX Edit shows gear the way your Floor has it**:
+  - HX Edit's model names follow the Floor's firmware: real-gear names when it has them.
+  - Its gear pictures follow the pictures on the Floor, when the editor's last reading of the Floor can be trusted.
+  - Your library's **Show gear as** is kept. Where it differs from the Floor, Art packs shows it as waiting and says what it needs: a picture update, or firmware with those names.
+  - The **Real gear names** switch changes nothing while the Floor's firmware sets the names.
+- **A preset's own look waits for Save preset**: a background or block look set for one preset shows at once in HX Edit, and with the live look on the Floor's screen too. It is kept only when you save the preset. Leave the preset without saving and the saved look comes back. HX Edit marks the preset unsaved, and its Undo and Redo take a look change back and forth. Looks for every block of a kind (the defaults) are kept at once, as before. This needs the Floor tools that `setup.ps1` puts next to the editor; with older tools a preset's look is kept at once, as in v0.8.2.
+- **A block's own look on the Floor**: a look for one block in one preset now reaches the Floor, on firmware built with **Live look (preview)**. On other firmware it shows in HX Edit only, and the panel says so.
+- **One look panel**: Focus Mode and the Workbench have the same panel for the selected block. It has Background or Picture, the level a change applies to (**This block**, **Whole preset**, **Every amp** and so on), and one grid. The level the Floor shows is marked.
+- **Undo and Redo keys**: in the Workbench and Focus Mode, Ctrl+Z is their Undo. Ctrl+Y and Ctrl+Shift+Z redo whenever the Redo button is lit, in HX Edit's own window too while a pane is open.
+- **Snapshot colours in the Workbench**: a dot at the start of each snapshot button shows the snapshot's colour. Click it to pick another from HX Edit's own list (Auto, White, Red ... Off). As with a snapshot's name, it's one Undo step, the preset shows unsaved, and Save keeps it.
+- **"Save for the Floor" is gone** from Focus Mode, the Workbench and the old Floor look page. Nothing in HX Edit read the file it wrote.
+- **Clearer send window**: when a look went on but some capture pictures aren't on the Floor yet, the window says **The look is on your Floor** and which slots keep their old picture. It used to say "Needs Update your Floor".
+- **Setup**: `setup.ps1` puts the Floor tools on the commit this editor was tested with. An older checkout is brought up to it, and a newer one is left as it is. It also downloads the link bridge file for the live look and keeps it only if its SHA-256 matches.
+- **Known**:
+  - The live look has run on one Floor, with HX Edit open: a block look change reached the Floor in about a third of a second, and Undo took it back. It hasn't had long everyday use yet.
+  - There is no switch in the app for the live look yet: it is one command (see Setup).
+  - With the live look on, the link bridge's log in your Temp folder (`hx-unbound-winusb-proxy.log`) grows by about 3 MB an hour while HX Edit is open. HX Edit Unbound shrinks it to its useful lines, at most 512 KB, each time it starts and after HX Edit closes.
+  - The classic Floor look page doesn't start the live look. The Workbench and Focus Mode do.
+  - At most 383 block looks fit across all presets. Two blocks of the same model in one preset share a look.
+
 ## December 9: v0.8.2
 
 - **Amp+Cab in the block picker**: the Workbench's and Focus Mode's lists of models now have Amp+Cab before Amp, as HX Edit's own list does. Its Guitar and Bass rows put the amp on the chain with its cab in one block (the current cabs), and an amp already on the chain can be changed to the same amp with its cab, or back. Before, only Amp, Preamp and Cab were there: HX Edit makes Amp+Cab itself when it starts, so a list read from its files never had it.

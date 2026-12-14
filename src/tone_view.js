@@ -5134,6 +5134,9 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
   listen();
   return { openBrowser, makeNamBlock, selectedIsNam, startChainDrag, chainDragTook,
            previewEnded: () => previewEnd,
+           // when HX Edit last saved a preset (EditBuffer_PresetSavedToDevice, any save: its Ctrl+S, File > Save Preset, the
+           // Workbench's or Level's Save), 0 before the first; focus_view's look marks follow it (state.lookMarks)
+           savedAt: () => levelSavedAt,
            // the last ended preview's own undo steps, while they are still the ones in HX Edit's history (focus_view)
            previewSteps: () => previewStepsList.filter(s => s.context === contextVersion).map(s => ({...s})),
            // (the ones given, by their positions; none given: all)

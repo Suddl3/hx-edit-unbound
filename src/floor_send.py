@@ -61,6 +61,13 @@ class SendError(Exception):
 
 
 HANDED_OVER = False     # Send to Floor / Apply now started the send window this run: it has the Floor's link now
+SHARED_WINDOW = None    # the send window started through HX Edit's link (bridge_ready): HX Edit stayed open
+
+
+def window_running():
+    """A send window started through HX Edit's link is still at work: if HX Edit closes now, that window finishes the
+    work the usual way, so the launcher's close leaves the link to it (as HANDED_OVER does for today's window)."""
+    return SHARED_WINDOW is not None and SHARED_WINDOW.poll() is None
 
 
 def _settings():
@@ -84,6 +91,32 @@ def tools_root(settings=None):
 # lists (null unlinks one), a capture picture not on the Floor holds back only its own slot. Older tools would run a
 # 30-minute send without the capture pictures, or unlink slots this editor has forgotten: setup.ps1 updates them.
 TOOLS_CONTRACT = 2
+# Look sync, stage 2 (docs/LIVE_LOOK.md section 11): the live look takes two looks, the one shown and the one saved, so a
+# preset's own look can be a draft until the preset is saved. Older tools: stage 1 (a preset's look is kept at once).
+DRAFTS_CONTRACT = 6
+# Per-block looks (hx-unbound-floor CONTRACT 7: assign.blocks, the Floor's block table): a block's own look inside one
+# preset goes to the Floor with tools that write the table and a Floor whose firmware has it (its identify query has
+# "blk" in feat, with art packs: firmware.blocks). Anything else: shown in HX Edit only, and the panel says so. The
+# firmware's ver says nothing of it: an optional feature names itself in feat, never by a version number.
+BLOCKS_CONTRACT = 7
+
+
+def blocks_on(settings=None, seen=None):
+    """A block's own look goes to the Floor: Floor tools with the block table (BLOCKS_CONTRACT), and the last reading of
+    the Floor (seen: load_seen's) says its firmware has it."""
+    root = tools_root(settings)
+    if not root or tools_contract(root) < BLOCKS_CONTRACT:
+        return False
+    seen = load_seen() if seen is None else seen
+    firmware = (seen or {}).get('firmware') if isinstance((seen or {}).get('firmware'), dict) else {}
+    return firmware.get('artPacks') is True and firmware.get('blocks') is True
+
+
+def drafts_on(settings=None):
+    """A preset's own look is a draft until the preset is saved: with Floor tools that take two looks, or none at all
+    (nothing goes to a Floor then). Tools older than that keep stage 1's way: it is saved at once."""
+    root = tools_root(settings)
+    return root is None or tools_contract(root) >= DRAFTS_CONTRACT
 
 
 def tools_contract(root):
@@ -98,6 +131,14 @@ def tools_contract(root):
     if found:
         return int(found.group(1))
     return 1 if 'nam_set' in text else 0
+
+
+# Floor tools that can go through HX Edit's own link (hx-unbound-floor: floor_look.py honours HX_LINK, answers with
+# "link" and the why codes below, and paces its writes there). Older tools are only ever run the usual way.
+BRIDGE_CONTRACT = 3
+# A run through the bridge that ends with one of these goes the usual way instead: the Floor's firmware has no bridge
+# port, another program holds the pipe, or HX Edit closed (and took the bridge with it) during the run.
+BRIDGE_FALLBACK = ('no-bridge-port', 'bridge-busy', 'bridge-gone')
 
 
 def tools_current(settings=None):
@@ -176,8 +217,23 @@ def tool_command(action, store, record, settings=None):
             '--record', str(record), '--json']
 
 
-def tool_env(settings=None):
+def bridge_ready(settings=None):
+    """The Floor tools can share HX Edit's link now: settings.json "linkBridge" is on, the tools are new enough, and
+    the proxy's pipe is there (HX Edit runs with it and holds the Floor). Whether this Floor's firmware has the bridge
+    port only the tools can tell, when they try."""
+    import link_proxy
+    settings = _settings() if settings is None else settings
+    if not link_proxy.wanted(settings):
+        return False
+    root = tools_root(settings)
+    return bool(root) and tools_contract(root) >= BRIDGE_CONTRACT and link_proxy.pipe_up()
+
+
+def tool_env(settings=None, link='usb'):
+    """The tools' environment. link: "usb" (HX Edit closed: the tools take the USB link themselves, as always) or
+    "pipe" (through HX Edit's link, bridge_ready). Said every time, so a tool never picks the pipe by itself."""
     env = dict(os.environ)
+    env['HX_LINK'] = 'pipe' if link == 'pipe' else 'usb'
     live = live_json(settings)
     if live:
         env['HX_LIVE_JSON'] = str(live)
@@ -188,13 +244,13 @@ def tool_env(settings=None):
     return env
 
 
-def run_tool(action, store, record, on_event=None, settings=None, timeout=None, command=None):
+def run_tool(action, store, record, on_event=None, settings=None, timeout=None, command=None, link='usb'):
     """Run floor_look.py; on_event(dict) for each line it says. The last event (done / look / status / error /
-    cancelled; {"timeout": True} with it when `timeout` ran out and the tool was stopped)."""
+    cancelled; {"timeout": True} with it when `timeout` ran out and the tool was stopped). link: tool_env's."""
     flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
     process = subprocess.Popen(command or tool_command(action, store, record, settings), stdout=subprocess.PIPE,
                                stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='replace',
-                               env=tool_env(settings), creationflags=flags)
+                               env=tool_env(settings, link), creationflags=flags)
     last = {'event': 'error', 'message': 'The Floor tool ended without a word.'}
     killed = []
 
@@ -279,16 +335,47 @@ def models_folder(settings=None, out=None):
     return out, counts
 
 
-def stored_scenes(settings=None):
+def stored_scenes(settings=None, shown=False):
     """{"<setlist * 128 + preset>": scene} from Focus Mode's preset looks (a whole preset's own background); a block's
-    own background inside one preset has no place on the Floor yet."""
-    from focus_view import preset_looks
+    own look inside one preset: stored_blocks (only for a Floor with the block table). The saved looks (what the Floor's card keeps); shown:
+    with the look not saved yet (the draft, which only the live look puts on the Floor's screen)."""
+    from focus_view import preset_looks, shown_looks
     settings = _settings() if settings is None else settings
     out = {}
-    for key, entry in preset_looks(settings).items():
+    for key, entry in (shown_looks if shown else preset_looks)(settings).items():
         setlist, preset = (int(x) for x in key.split(':'))
         if entry.get('scene'):
             out[str(setlist * 128 + preset)] = entry['scene']
+    return out
+
+
+def stored_blocks(settings=None, shown=False):
+    """{"<setlist * 128 + preset>": {block: {"scene"? | "default"?, "picture"?}}}: the blocks' own looks inside each
+    preset, as the Floor tools take them (hx-unbound-floor store_input assign.blocks). A model's picture goes by the
+    model that shows it ("model:<symbol>"; one HX Edit has no model for is left out), a capture's as it is. shown: with
+    the look not saved yet (the draft), as stored_scenes."""
+    from focus_view import preset_looks, shown_looks, picture_symbols
+    settings = _settings() if settings is None else settings
+    files = None
+    out = {}
+    for key, entry in (shown_looks if shown else preset_looks)(settings).items():
+        setlist, preset = (int(x) for x in key.split(':'))
+        row = {}
+        for block, own in (entry.get('blocks') or {}).items():
+            one = {'default': True} if own.get('default') else {'scene': own['scene']} if own.get('scene') else {}
+            picture = own.get('picture') or ''
+            if picture.startswith('capture:'):
+                one['picture'] = picture
+            elif picture.startswith('model:'):
+                if files is None:
+                    res = hx_edit_res()
+                    files = picture_symbols(res) if res else {}
+                if files.get(picture[6:]):
+                    one['picture'] = 'model:' + files[picture[6:]]
+            if one:
+                row[block] = one
+        if row:
+            out[str(setlist * 128 + preset)] = row
     return out
 
 
@@ -356,6 +443,8 @@ def store_contents(library, memory, settings=None, models=None):
     if not isinstance(assign.get('scenes'), list):              # (a choice kept without its scenes list)
         assign = floor_store.assignment(assign, [scene['id'] for scene in floor_store.scenes()])
     backgrounds['assign'] = dict(assign, stored=stored_scenes(settings))
+    if blocks_on(settings):                                     # (tools and firmware with the block table: CONTRACT 7)
+        backgrounds['assign']['blocks'] = stored_blocks(settings)
     backgrounds['mode'] = 1 if look.get('mode') == 1 and backgrounds.get('theme') else 0
     return store
 
@@ -453,6 +542,27 @@ def mark_applied(store, folder=None):
     _, sent_path, look_path = paths(folder)
     entry = {'look': look_hash(store, _read(sent_path))}
     look_path.write_text(json.dumps(entry) + '\n', encoding='utf-8')
+
+
+DRAFT_FILE = 'floor-look-draft.json'
+
+
+def note_draft(folder, look):
+    """The live look put a preset's look not saved yet (a draft) on the Floor's screen (look: its name), or the screen
+    shows the saved look again (None). While it is noted, the close's look (apply_look) runs even with nothing to save,
+    so the Floor's screen goes back to the saved look when HX Edit closes (a discard)."""
+    path = paths(folder)[2].with_name(DRAFT_FILE)
+    try:
+        if look:
+            path.write_text(json.dumps({'look': str(look)}) + '\n', encoding='utf-8')
+        elif path.is_file():
+            path.unlink()
+    except OSError:
+        pass
+
+
+def draft_on_floor(folder=None):
+    return paths(folder)[2].with_name(DRAFT_FILE).is_file()
 
 
 def missing_slots(event, store=None):
@@ -581,10 +691,13 @@ def apply_look(library, memory, settings=None, timeout=90):
         return None
     store = store_contents(library, memory, settings)
     state = floor_state(library, memory, settings)
-    if not state['pending']:
+    folder = getattr(library, 'folder', None)
+    # (a draft the live look put on the Floor's screen: this look puts the saved one back there, even with nothing to save)
+    draft = draft_on_floor(folder)
+    if not state['pending'] and not draft:
         return None
     said = (_read(look_path) or {}).get('missing')
-    if isinstance(said, dict) and said.get('hash') == look_hash(store, _read(sent_path)):
+    if isinstance(said, dict) and said.get('hash') == look_hash(store, _read(sent_path)) and not draft:
         return None                                 # (the Floor said this look needs a send: not tried again)
     store = look_store(store, _read(sent_path))
     floor_store.write(store_path, dict(store, packs=store_packs(store, settings)))
@@ -597,6 +710,8 @@ def apply_look(library, memory, settings=None, timeout=90):
     elif event.get('event') == 'look':
         mark_applied(store, getattr(library, 'folder', None))
         note_look(event, getattr(library, 'folder', None))
+    if event.get('event') == 'look':
+        note_draft(folder, None)                    # (the Floor's screen shows the saved look)
     return event
 
 
@@ -820,9 +935,15 @@ def send_bytes(store):
     return pictures * (_sectors(size * size * 2) + ICON_BYTES) + scenes * _sectors(SCENE_BYTES)
 
 
-def send_minutes(nbytes):
-    """The minutes a send of nbytes takes, rounded up to 5 (said before it starts: "About 40 min")."""
-    return max(5, -(-int(nbytes / SEND_RATE) // 300) * 5)
+# Through HX Edit's link the tools write at most half the time (floor_look.py's default pace there), so HX Edit's own
+# traffic always gets its turn: a send takes about twice as long.
+BRIDGE_PACE = 0.5
+
+
+def send_minutes(nbytes, pace=1.0):
+    """The minutes a send of nbytes takes, rounded up to 5 (said before it starts: "About 40 min"). pace: the share
+    of the time the tools write (BRIDGE_PACE through HX Edit's link)."""
+    return max(5, -(-int(nbytes / (SEND_RATE * pace)) // 300) * 5)
 
 
 def record_packs(sent):
@@ -912,7 +1033,7 @@ def unsent(sent, store, settings=None):
 
 # -- reading the Floor (floor_look.py status), kept in floor-seen.json
 
-WHYS = ('not-connected', 'unsupported', 'busy', 'no-developer-file', 'error')
+WHYS = ('not-connected', 'unsupported', 'busy', 'no-developer-file', 'error') + BRIDGE_FALLBACK
 
 
 # What the Floor tools say when another program (HX Edit, still closing) holds the Floor's USB link: their busy flag, or
@@ -935,16 +1056,18 @@ def seen_from_status(event, when=None):
     """THE one place that knows the Floor tool's answer (floor_look.py status --json, or a send's "done"; the shapes are in
     hx-unbound-floor #47 and its docs/PICTURE_STORE.md): a reading {at, ok: True, via, store (True | False | None: not
     read), pictures, backgrounds, matches_record, partial, manifest (only an "ok" one), manifest_state, firmware: {artPacks,
-    names, version}}, or {at, ok: False, why: "not-connected" | "unsupported" | "busy" | "error", message, firmware}.
+    names, version, blocks}}, or {at, ok: False, why: "not-connected" | "unsupported" | "busy" | "error", message, firmware}.
     "unsupported": a Floor answered whose firmware cannot say what pictures it has (firmware.artPacks false).
-    firmware.artPacks None: Floor tools from before #47 say nothing of the firmware ("Can't tell")."""
+    firmware.artPacks None: Floor tools from before #47 say nothing of the firmware ("Can't tell"). firmware.blocks: the
+    block table ("blk" in the tools' firmware.feat), None when the tools give no feat."""
     when = time.time() if when is None else when
     event = event if isinstance(event, dict) else {}
     given = event.get('firmware')
     firmware = {'artPacks': given.get('artPacks') if isinstance(given.get('artPacks'), bool) else None,
                 'names': given.get('names') if given.get('names') in ('helix', 'real') else None,
-                'version': given.get('version') if isinstance(given.get('version'), int) else None} \
-        if isinstance(given, dict) else {'artPacks': None, 'names': None, 'version': None} if event.get('event') == 'status'         else None                               # (a send's "done" or a failed reading says nothing: save_seen keeps the last)
+                'version': given.get('version') if isinstance(given.get('version'), int) else None,
+                'blocks': ('blk' in given['feat']) if isinstance(given.get('feat'), list) else None} \
+        if isinstance(given, dict) else {'artPacks': None, 'names': None, 'version': None, 'blocks': None} if event.get('event') == 'status'         else None                               # (a send's "done" or a failed reading says nothing: save_seen keeps the last)
     if event.get('event') in ('status', 'done'):
         if firmware and firmware['artPacks'] is False:
             return {'at': when, 'ok': False, 'why': 'unsupported', 'message': event.get('message') or '', 'firmware': firmware}
@@ -974,7 +1097,7 @@ def seen_from_status(event, when=None):
     if why == 'no-developer-file':              # (status never needs it; only a back-fill does)
         why = 'error'
     if why == 'unsupported' and firmware is None:
-        firmware = {'artPacks': False, 'names': None, 'version': None}
+        firmware = {'artPacks': False, 'names': None, 'version': None, 'blocks': None}
     return {'at': when, 'ok': False, 'why': why, 'message': words, 'firmware': firmware}
 
 
@@ -986,12 +1109,98 @@ def load_seen(folder=None):
     return seen if isinstance(seen, dict) and isinstance(seen.get('at'), (int, float)) else None
 
 
+def floor_pictures(seen, sent=None):
+    """The gear pictures the Floor shows, from a reading HX Edit can follow: "3d", "named" or "plain"; None when the
+    reading can't say for sure. Trusted: the Floor's own manifest (checksummed; from status --full also checked against
+    the store header: "verified"), or a send that just finished; never a send stopped part way, a stale manifest or a
+    Floor without a picture store."""
+    if not isinstance(seen, dict) or not seen.get('ok') or seen.get('partial') or seen.get('store') is False:
+        return None
+    manifest = seen.get('manifest')
+    if isinstance(manifest, dict) and seen.get('manifest_state', 'ok') == 'ok':
+        packs = manifest.get('packs') if isinstance(manifest.get('packs'), dict) else manifest
+    elif seen.get('verified') is True and seen.get('matches_record') and isinstance(sent, dict):
+        packs = record_packs(sent)                  # (a send's "done": the Floor holds what this PC just sent)
+    else:
+        return None
+    gear = packs.get('gear') if isinstance(packs, dict) else None
+    if not isinstance(gear, dict) or 'overlay' not in gear:
+        return None
+    overlay = gear['overlay']
+    if overlay is None:
+        return '3d'
+    variant = overlay.get('variant', 'named') if isinstance(overlay, dict) else None
+    return variant if variant in ART_FILES and variant != 'captures' else None
+
+
+def floor_gear(folder=None, seen=None):
+    """The Floor's side as gear_follow.follow takes it: {names, pictures} from the last reading kept for this library
+    (floor-seen.json; the next start begins from it), or None when it says neither. A send stopped part way: the
+    pictures are not followed until it finishes."""
+    seen = load_seen(folder) if seen is None else seen
+    if not isinstance(seen, dict):
+        return None
+    firmware = seen.get('firmware') if isinstance(seen.get('firmware'), dict) else {}
+    names = firmware.get('names') if firmware.get('names') in ('helix', 'real') else None
+    if isinstance(seen.get('gear'), dict) or 'gear' in seen:
+        pictures = (seen.get('gear') or {}).get('pictures')
+    else:                                           # (a reading kept before HX Edit followed the Floor)
+        try:
+            sent = json.loads(paths(folder)[1].read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            sent = None
+        pictures = floor_pictures(seen, sent if isinstance(sent, dict) else None)
+    if Path(str(paths(folder)[1]) + '.partial').is_file():
+        pictures = None
+    pictures = pictures if pictures in ('3d', 'named', 'plain') else None
+    return {'names': names, 'pictures': pictures} if names or pictures else None
+
+
+def gear_shown(settings=None, folder=None, seen=None, floor=True):
+    """What HX Edit shows of the gear now (gear_follow.follow): the Floor's names and pictures where its last reading for
+    this library says them, else the library's Show gear as (always, with floor False: a launch without the Floor). The
+    real-gear packs this PC has: the downloads, and the library's own folder for its choice."""
+    import gear_follow
+    from nam_catalog import gear_choice
+    settings = _settings() if settings is None else settings
+    choice = gear_choice(settings)
+    have = pack_state(settings)
+    here = {variant: bool(have.get(variant)) for variant in gear_follow.VARIANTS}
+    if choice in ('real-named', 'real-plain') and gear_folder(settings) is not None:
+        here[choice.split('-', 1)[1]] = True
+    return gear_follow.follow(choice, floor_gear(folder, seen) if floor else None, here)
+
+
+def shown_folder(pictures, settings=None):
+    """The real-gear pictures for what HX Edit shows ("named" or "plain"; None for "3d"): the library's own folder when
+    its choice is that pack, else the download's."""
+    if pictures not in ('named', 'plain'):
+        return None
+    from nam_catalog import gear_choice
+    settings = _settings() if settings is None else settings
+    if gear_choice(settings) == 'real-' + pictures and gear_folder(settings) is not None:
+        return gear_folder(settings)
+    folder = ART_DIR / pictures
+    return folder if folder.is_dir() and any(folder.glob('*.png')) else None
+
+
 def save_seen(seen, folder=None):
     """Keep a reading. One that says nothing of the firmware (a send's "done", a Floor not connected) keeps the last
     reading's firmware facts: the firmware does not change while HX Edit runs."""
     if isinstance(seen, dict) and seen.get('firmware') is None:
         before = load_seen(folder)
         seen = dict(seen, firmware=before.get('firmware') if before else None)
+    # (the Floor's gear pictures as HX Edit follows them, gear_follow: a reading that answered says them, or that they
+    # can't be trusted; one that did not reach the Floor keeps the last, so the next start matches the Floor it last saw)
+    if isinstance(seen, dict) and seen.get('ok'):
+        try:
+            sent = json.loads(paths(folder)[1].read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            sent = None
+        seen = dict(seen, gear={'pictures': floor_pictures(seen, sent if isinstance(sent, dict) else None), 'at': seen.get('at')})
+    elif isinstance(seen, dict) and seen.get('why') != 'unsupported' and 'gear' not in seen:
+        before = load_seen(folder)
+        seen = dict(seen, gear=before.get('gear') if before else None)
     path = (Path(folder) if folder else library_folder()) / SEEN_FILE
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(seen, indent=1) + '\n', encoding='utf-8')
@@ -1218,10 +1427,11 @@ def _capture_set_floor(captures, ours):
     return {'state': 'not-on', 'have': len({sha for sha in kept.values() if sha}), 'of': ours['count'], 'older': False}
 
 
-def packs_state(library, memory, settings=None, art=None, launched_at=None):
+def packs_state(library, memory, settings=None, art=None, launched_at=None, live=None):
     """The Art packs tab and the chip in Floor look's other tabs, as data (floor_packs.js has the words): {choice,
     rows: [{id, in_use, pc, floor}], floor: floor_side's, headline: {key, ...}, chip: {key, tone, ...} or None, notes,
-    pending, partial, ready, missing, connection, art}."""
+    pending, partial, ready, missing, connection, art, live}. live: the live look's view() (floor_live.LiveLook) while it
+    runs: its chip (on the Floor / saving / needs Update your Floor) takes the place of "Look changed · Apply now"."""
     settings = _settings() if settings is None else settings
     from nam_catalog import gear_choice
     folder = getattr(library, 'folder', None)
@@ -1247,6 +1457,8 @@ def packs_state(library, memory, settings=None, art=None, launched_at=None):
         if 'captures' not in diff['unknown']:
             diff['unknown'].append('captures')
     choice = gear_choice(settings)
+    # (what HX Edit shows: the Floor's names and pictures where it can follow them, gear_follow; the choice waits)
+    follow = gear_shown(settings, folder, seen)
     want = choice.split('-', 1)[1] if choice in ('real-named', 'real-plain') else None
     have = pack_state(settings)
     ready, missing = readiness(settings)
@@ -1381,7 +1593,26 @@ def packs_state(library, memory, settings=None, art=None, launched_at=None):
     from_floor = bool(sent and sent.get('from_floor'))
     if chip and chip['key'] == 'in-step' and from_floor and side['source'] == 'record':
         chip['from_floor'] = True
-    return {'choice': choice, 'rows': rows,
+    import floor_live
+    live_on = bool(live) and live.get('phase') not in (None, 'off')
+    if chip is not None and chip['key'] not in ('stopped', 'unsupported', 'not-connected', 'behind'):
+        chip = floor_live.chip(live, chip, pending)
+    # Look sync, stage 2: the loaded preset's look not saved yet (focus_view.look_draft). "Floor up to date" would hide
+    # it (changing only a look doesn't mark the preset changed in HX Edit), so the chip says it instead; shown: the live
+    # look put it on the Floor's screen. opens: its block looks wait for Focus View's block table (the tools' blocks
+    # "next-open": Focus View has drawn no block since the Floor started), so it is not all there yet.
+    import focus_view
+    drafts = drafts_on(settings)
+    draft = drafts and focus_view.look_draft(settings) is not None
+    if draft and chip is not None and chip['key'] == 'in-step':
+        drafted = bool(live_on and (live or {}).get('draft'))
+        opens = drafted and (live or {}).get('blocks') == 'next-open'
+        chip = {'key': 'draft', 'tone': 'ok', 'shown': drafted and (live or {}).get('ram') == 'live' and not opens}
+        if opens:
+            chip['opens'] = True
+    return {'choice': choice, 'rows': rows, 'follow': follow, 'drafts': drafts, 'draft': draft, 'blocks': blocks_on(settings),
+            # (the live look runs: a look change goes to the Floor by itself, no Apply now; docs/LIVE_LOOK.md)
+            'live': live_on, 'live_state': live if live_on else None,
             'floor': dict({k: side[k] for k in ('source', 'read_at', 'fresh', 'why', 'names', 'store')}, sent_at=(sent or {}).get('written'),
                           from_floor=from_floor, sent_read_at=(sent or {}).get('read_at') if from_floor else None),
             'headline': headline, 'chip': chip, 'notes': notes, 'pending': pending, 'partial': partial,
@@ -1391,7 +1622,10 @@ def packs_state(library, memory, settings=None, art=None, launched_at=None):
             'restart': restart_due(folder) and not partial,
             'sends': {'overlay': now['gear']['overlay'], 'scenes': now['scenes']['count'],
                       'captures': (now['captures'].get('set') or {}).get('count') or now['captures']['count'],
-                      'minutes': send_minutes(send_bytes(store))},
+                      'minutes': send_minutes(send_bytes(store)),
+                      'minutes_shared': send_minutes(send_bytes(store), BRIDGE_PACE)},
+            # (the Floor tools can go through HX Edit's link now: Send to Floor and Apply now leave HX Edit open)
+            'bridge': bridge_ready(settings),
             'connection': {'tools': tools_current(settings),'live': bool(live_json(settings)), 'hx_edit': hx_edit_res() is not None,
                            'usb': not any('USB packages' in m for m in missing), 'can_read': can_read(settings),
                            'last': None if side['read_at'] is None else {'at': side['read_at'], 'why': side['why'],
@@ -1404,10 +1638,12 @@ def packs_state(library, memory, settings=None, art=None, launched_at=None):
 
 # ---- Send to Floor / Apply now: hand over to the window ------------------------------------------------------------------
 
-def start_window(kind, library, memory, relaunch, settings=None):
+def start_window(kind, library, memory, relaunch, settings=None, bridge=False):
     """kind "send": write the file (with the models folder) and start the send window; "apply": the look only; "check":
     read the Floor again (Art packs' Check the Floor again). The window waits for HX Edit to close, does the work, and
-    opens HX Edit Unbound again with `relaunch` (the launcher's own command line). The window's process."""
+    opens HX Edit Unbound again with `relaunch` (the launcher's own command line). bridge: HX Edit stays open and the
+    window goes through its link (bridge_ready); if that can't be done it says so and offers the usual way. The
+    window's process."""
     settings = _settings() if settings is None else settings
     ready, missing = readiness(settings)
     if kind == 'check' and not can_read(settings):
@@ -1426,7 +1662,8 @@ def start_window(kind, library, memory, relaunch, settings=None):
     windowed = exe.with_name('pythonw.exe') if exe.with_name('pythonw.exe').is_file() else exe
     flags = getattr(subprocess, 'DETACHED_PROCESS', 0) | getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0)
     return subprocess.Popen([str(windowed), str(window), '--store', str(store_path), '--record', str(sent_path),
-                             '--relaunch', json.dumps(relaunch or []), *({'apply': ['--apply'], 'check': ['--check']}.get(kind, []))],
+                             '--relaunch', json.dumps(relaunch or []), *({'apply': ['--apply'], 'check': ['--check']}.get(kind, [])),
+                             *(['--bridge'] if bridge else [])],
                             cwd=str(HERE), creationflags=flags, close_fds=True)
 
 
@@ -1477,13 +1714,15 @@ class FloorActions:
         self.close_after = close_after
         self.art = None                   # {variant, done, total, phase, running, stop, count?, error?}
         self.base = None                  # the last floor_state (state() refreshes it; art_event reuses it)
+        self.live = None                  # the live look (floor_live.LiveLook), set by the launcher while it may run
 
     def state(self, fresh=True):
         """Art packs' state (packs_state, with the download's progress), or the last one with only the download new."""
         art = {k: v for k, v in self.art.items() if k != 'stop'} if self.art else None
         if fresh or self.base is None:
             try:
-                self.base = packs_state(self.library, self.memory_of(), self.settings, art)
+                more = {'live': self.live.view()} if self.live is not None else {}
+                self.base = packs_state(self.library, self.memory_of(), self.settings, art, **more)
             except (OSError, ValueError, SendError) as error:
                 self.base = {'error': str(error), 'rows': [], 'headline': {'key': 'error', 'message': str(error)}, 'chip': None,
                              'ready': False, 'missing': [], 'pending': False, 'art': art}
@@ -1513,13 +1752,26 @@ class FloorActions:
         asks about unsaved changes itself). True when the window started."""
         if kind not in ('send', 'apply', 'check'):
             return False
+        bridge = bridge_ready(self.settings)
+        if self.live is not None:
+            # (the bridge takes one client: the live look saves what waits and lets it go; after a send or a check it
+            # reads the Floor again at the next change)
+            self.live.release()
         try:
-            start_window(kind, self.library, self.memory_of(), relaunch_command() if self.relaunch is None else self.relaunch,
-                         self.settings)
+            window = start_window(kind, self.library, self.memory_of(),
+                                  relaunch_command() if self.relaunch is None else self.relaunch, self.settings, bridge=bridge)
         except (SendError, OSError, ValueError) as error:
             self.say(f'Floor: {error}')
             return False
-        global HANDED_OVER
+        global HANDED_OVER, SHARED_WINDOW
+        if bridge:
+            # (HX Edit stays open: the launcher's close leaves the link alone only while this window works, so a look
+            # changed after it is done still goes to the Floor when HX Edit closes)
+            SHARED_WINDOW = window
+            self.say({'send': 'Sending to the Floor in its own window, through HX Edit’s link. HX Edit stays open.',
+                      'apply': 'Putting the look on the Floor through HX Edit’s link. HX Edit stays open.',
+                      'check': 'Reading your Floor through HX Edit’s link.'}[kind])
+            return True
         HANDED_OVER = True
         self.say({'send': 'Sending to the Floor in its own window. HX Edit closes now and opens again when it is done.',
                   'apply': 'Putting the look on the Floor. HX Edit closes now and opens again in a moment.',

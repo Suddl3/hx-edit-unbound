@@ -33,9 +33,15 @@ APP_FILES = (
     'dsp_meter.py', 'dsp_meter.js', 'window_keep.js', 'menu_row.js', 'menu_dark.js', 'setlists.js', 'floor_store.py',
     'focus_view.py', 'focus_view.js', 'focus_view.cs', 'focus_view.html',
     'pane_controls.js', 'floor_packs.js', 'workbench.py', 'workbench.html', 'workbench_layout.js', 'dsp_costs.py', 'window_frame.py',
+    # Send to Floor, its window, the live look, look sync and the link bridge (main() imports link_proxy at every start),
+    # and the training tools' finder (nam_light). tests/test_package_files.py checks the list is complete.
+    'floor_send.py', 'floor_send_window.pyw', 'floor_live.py', 'gear_follow.py', 'link_proxy.py', 'nam_tools.py',
 )
-# Pictures the app's patches and the library read at run time (capture_icons, nam_catalog, nav_resources).
-ASSET_FOLDERS = ('nam_capture_icons', 'nam_category_icons', 'nav_images')
+# Pictures the app's patches and the library read at run time (capture_icons, nam_catalog, nav_resources), and the
+# gear renders and Focus View scenes Focus View, the Workbench and the Floor look read (focus_view, floor_store, floor_send).
+ASSET_FOLDERS = ('nam_capture_icons', 'nam_category_icons', 'nav_images', 'helix_model_icons', 'focus_backgrounds')
+# Kept on the maker's PC only (.gitignore: the art pack's sources and samples), never packaged.
+LOCAL_ONLY = {'helix_model_icons': ('full', '128', 'contact-sheet.png'), 'focus_backgrounds': ('plates', 'samples')}
 FIRMWARE_FILES = (
     'LICENSE', 'tools/nam2ir.py', 'tools/nam_refine.py', 'tools/nam_pedal.py', 'tools/nam_v3_input.wav', 'tools/hx_ctl.py', 'tools/hx_dfu_reboot.py',
     'tools/sharc/nam_lite.py', 'tools/sharc/nam_pack.py', 'tools/sharc/sasm.py',
@@ -94,7 +100,8 @@ def package_windows(version, worktree=False):
         for name in APP_FILES:
             shutil.copyfile(ROOT / name, app / name)
         for name in ASSET_FOLDERS:
-            shutil.copytree(ROOT / name, app / name)
+            shutil.copytree(ROOT / name, app / name, ignore=lambda folder, names, name=name: [
+                entry for entry in names if Path(folder) == ROOT / name and entry in LOCAL_ONLY.get(name, ())])
         shutil.copyfile(sidebar, app / sidebar.name)
         shutil.copyfile(sidebar.with_suffix('.exe.sha256'), app / (sidebar.name + '.sha256'))
         shutil.copyfile(ROOT.parent / 'README.md', stage / 'README.md')

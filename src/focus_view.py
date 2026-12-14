@@ -145,12 +145,14 @@ LOCAL_ART = {'full': (ROOT / 'helix_model_icons' / 'full', PACK / 'helix-gear-ar
              'plates': (ROOT / 'focus_backgrounds' / 'plates', PACK / 'focus-backgrounds' / 'sources')}
 
 
-def art_folders(resources, settings=None):
+def art_folders(resources, settings=None, shown=None):
     """The folders the page's pictures come from: {name: folder}. Always: the prepared copy's model pictures
     (256 px), the capture pictures (128 px) and the Floor's backgrounds (800 x 480). Larger ones when this PC has
     them (settings.json "focusArt": {"models", "captures", "scenes"}, the same as JSON in HX_EDIT_FOCUS_ART, else
     LOCAL_ART: the art pack unzipped into art/, or the checkout's own full-size renders). With "Real gear names" on, the
-    real-gear pictures this PC has (settings.json "realGearArt", nam_catalog.real_gear_art) as "realgear"."""
+    real-gear pictures this PC has (settings.json "realGearArt", nam_catalog.real_gear_art) as "realgear". shown: what HX
+    Edit shows ({"names", "pictures"}, gear_follow: the Floor's where it can follow them); its real-gear pictures, if
+    any, take the setting's place (floor_send.shown_folder)."""
     art = (settings or {}).get('focusArt') if isinstance((settings or {}).get('focusArt'), dict) else {}
     try:                                           # a test build names this PC's folders without touching settings.json
         named = json.loads(os.environ.get('HX_EDIT_FOCUS_ART') or '{}')
@@ -175,7 +177,11 @@ def art_folders(resources, settings=None):
         if found:
             folders[name] = found
     from nam_catalog import real_gear_art          # (only the settings given: a test or pane never reads this PC's)
-    real = real_gear_art(settings if isinstance(settings, dict) else {})
+    if isinstance(shown, dict):
+        from floor_send import shown_folder
+        real = shown_folder(shown.get('pictures'), settings if isinstance(settings, dict) else {})
+    else:
+        real = real_gear_art(settings if isinstance(settings, dict) else {})
     if real:
         folders['realgear'] = real
     return {name: folder for name, folder in folders.items() if Path(folder).is_dir()}
@@ -224,8 +230,10 @@ def assignment(settings=None):
 # ---- looks: one background per kind of block (the defaults), and what a preset changes ----------------------------
 # settings.json "presetLooks": {"<setlist>:<preset>": {"name": the preset's name when its look was chosen,
 #   "scene": one background for the whole preset (optional),
-#   "blocks": {<model symbol> or "slot:<capture slot>": {"scene": ..., "picture": ...}}}}
+#   "blocks": {<model symbol> or "slot:<capture slot>": {"scene": ..., "picture": ..., "default": true}}}}
 # The most specific choice wins: the block's own in this preset, then the preset's, then the default for its kind.
+# "default": the block keeps the default for its kind even in a preset with a background of its own (the Floor's block
+# table says so with 0xfe: hx-unbound-floor docs/PICTURE_STORE.md "The block table").
 # A block is known by its model (a NAM block by its capture slot), not by its place in the chain: the Floor can look
 # that up, and it stays with the block when the chain is rearranged.
 LOOKS_KEY = 'presetLooks'
@@ -244,32 +252,222 @@ def _block_key(key):
 
 
 def _choice(value):
-    """A block's own look as it is kept: {"scene"?, "picture"?}, each only if well formed."""
+    """A block's own look as it is kept: {"scene"? or "default"?: true, "picture"?}, each only if well formed."""
     value = value if isinstance(value, dict) else {}
     kept = {}
     if isinstance(value.get('scene'), str) and SCENE_ID.fullmatch(value['scene']):
         kept['scene'] = value['scene']
+    elif value.get('default') is True:
+        kept['default'] = True
     if isinstance(value.get('picture'), str) and PICTURE_ID.fullmatch(value['picture']):
         kept['picture'] = value['picture']
     return kept
 
 
+def _preset_key(key):
+    """"<setlist>:<preset>" as kept, or None for anything else."""
+    where = PRESET_KEY.fullmatch(key) if isinstance(key, str) else None
+    if not where or int(where[1]) > 31 or int(where[2]) > 127:
+        return None
+    return f'{int(where[1])}:{int(where[2])}'
+
+
+def _look_entry(value):
+    """One preset's look as it is kept ({name, scene?, blocks}), or None when it is malformed or says nothing."""
+    if not isinstance(value, dict):
+        return None
+    blocks = value.get('blocks') if isinstance(value.get('blocks'), dict) else {}
+    entry = {'name': str(value.get('name') or '')[:32],
+             'blocks': {block: _choice(choice) for block, choice in blocks.items() if _block_key(block) and _choice(choice)}}
+    if isinstance(value.get('scene'), str) and SCENE_ID.fullmatch(value['scene']):
+        entry['scene'] = value['scene']
+    return entry if 'scene' in entry or entry['blocks'] else None
+
+
 def preset_looks(settings=None):
-    """The looks chosen for presets, as settings.json keeps them; anything malformed is left out."""
+    """The looks saved with presets, as settings.json keeps them (presetLooks); anything malformed is left out. A look
+    not saved yet (the draft) is not one of them: shown_looks."""
     stored = (settings or {}).get(LOOKS_KEY)
     looks = {}
     for key, value in stored.items() if isinstance(stored, dict) else ():
-        where = PRESET_KEY.fullmatch(key) if isinstance(key, str) else None
-        if not where or int(where[1]) > 31 or int(where[2]) > 127 or not isinstance(value, dict):
-            continue
-        blocks = value.get('blocks') if isinstance(value.get('blocks'), dict) else {}
-        entry = {'name': str(value.get('name') or '')[:32],
-                 'blocks': {block: _choice(choice) for block, choice in blocks.items() if _block_key(block) and _choice(choice)}}
-        if isinstance(value.get('scene'), str) and SCENE_ID.fullmatch(value['scene']):
-            entry['scene'] = value['scene']
-        if 'scene' in entry or entry['blocks']:
-            looks[f'{int(where[1])}:{int(where[2])}'] = entry
+        key, entry = _preset_key(key), _look_entry(value)
+        if key and entry:
+            looks[key] = entry
     return looks
+
+
+# ---- look sync, stage 2: a preset's own look is a draft until the preset is saved (docs/LIVE_LOOK.md section 11) ------
+# settings.json "presetLookDraft": {"key": "<setlist>:<preset>", "look": the whole presetLooks entry as changed and not
+#   saved yet, or null (the preset's own look taken off)}; null or missing: none. One at a time: only the loaded preset's
+#   look can be changed, and loading another preset without saving it drops it. HX Edit shows it (shown_looks) and the
+#   live look puts it on the Floor's screen; the card, the close's look and Apply now use presetLooks alone. Save preset
+#   moves it into presetLooks (draft_saved); a discard, the close and the next start drop it.
+DRAFT_KEY = 'presetLookDraft'
+
+
+def look_draft(settings=None, name=DRAFT_KEY):
+    """(key, the draft's look or None) of the draft kept, or None with none. (name=PARKED_KEY: the parked one,
+    look_follow)"""
+    found = (settings or {}).get(name)
+    if not isinstance(found, dict):
+        return None
+    key = _preset_key(found.get('key'))
+    if key is None or ('look' in found and found['look'] is not None and not isinstance(found['look'], dict)):
+        return None
+    return key, _look_entry(found.get('look'))
+
+
+def shown_looks(settings=None):
+    """The looks HX Edit shows: the saved ones with the draft over its preset's."""
+    looks = preset_looks(settings)
+    draft = look_draft(settings)
+    if draft is not None:
+        key, entry = draft
+        if entry is None:
+            looks.pop(key, None)
+        else:
+            looks[key] = entry
+    return looks
+
+
+def _draft(key, entry, saved, assign, scenes, models):
+    """The draft to keep: None when it is the saved look again (nothing waits for Save preset)."""
+    tidy = lambda e: (tidy_looks({key: json.loads(json.dumps(e))}, assign, scenes, models).get(key) if e else None)
+    return None if tidy(entry) == tidy(saved) else {'key': key, 'look': entry}
+
+
+def draft_change(settings, change, preset, scenes, pictures, models):
+    """look_change with the draft (the settings.json keys to save, {} when refused): a preset's or a block's change is
+    made on what HX Edit shows and kept as the draft; a default changes the saved looks as before, and the draft follows
+    it the same way (tidy_looks)."""
+    settings = settings if isinstance(settings, dict) else {}
+    draft = look_draft(settings)
+    if isinstance(change, dict) and change.get('scope') == 'default':
+        keys = look_change(settings, change, preset, scenes, pictures, models)
+        if keys and draft is not None and draft[1] is not None:
+            key, entry = draft
+            after = {**settings, **keys}
+            moved = tidy_looks(tidy_looks({key: json.loads(json.dumps(entry))}, assignment(settings), scenes, models),
+                               assignment(after), scenes, models).get(key)
+            keys[DRAFT_KEY] = _draft(key, moved, preset_looks(after).get(key), assignment(after), scenes, models)
+        return keys
+    keys = look_change(dict(settings, **{LOOKS_KEY: shown_looks(settings)}), change, preset, scenes, pictures, models)
+    if LOOKS_KEY not in keys:
+        return {}
+    key = f"{preset['setlist']}:{preset['number']}"
+    made = {DRAFT_KEY: _draft(key, keys[LOOKS_KEY].get(key), preset_looks(settings).get(key), assignment(settings),
+                              scenes, models)}
+    # (a new draft while one is parked by HX Edit's Undo: its new mark ends what HX Edit could redo, so the parked one
+    # can't come back: look_follow)
+    if made[DRAFT_KEY] is not None and look_draft(settings, PARKED_KEY) is not None:
+        made[PARKED_KEY] = None
+    return made
+
+
+def draft_saved(settings, key, name=None):
+    """Save preset: the draft is kept with the preset saved (key: where it was saved, which Save As makes another
+    place; name: its name there). -> the settings.json keys to save ({}: no draft)."""
+    draft = look_draft(settings)
+    key = _preset_key(key)
+    if draft is None or key is None:
+        return {}
+    looks = preset_looks(settings)
+    entry = draft[1]
+    if entry is None:
+        looks.pop(key, None)
+    else:
+        looks[key] = dict(entry, name=str(name)[:32] if isinstance(name, str) and name else entry['name'])
+    return {LOOKS_KEY: looks, DRAFT_KEY: None}
+
+
+LOOK_MARK_KEY = 'lookMarksPreset'
+
+
+def look_marks_on(settings):
+    """Look sync stage 2 (on by default since 2026-12-11, live try of 82b5c0a): a look change marks the preset
+    changed in HX Edit and HX Edit's Undo and Redo drive the look. settings.json "lookMarksPreset": false turns it off."""
+    return isinstance(settings, dict) and settings.get(LOOK_MARK_KEY) is not False
+
+
+def look_mark_step(before, after, state=None):
+    """Look sync (settings.json "lookMarksPreset", on unless false: look_marks_on): a look change alone leaves the
+    preset unchanged in HX Edit (Save greyed, no yellow dot: they follow its undo history), so a draft could not be
+    kept without another change. -> the focus_view.js command for a look change (the settings before and after it), or
+    None:
+    - a draft made on the loaded preset (none before, or another preset's): {"action": "markLook", key} (one empty
+      undo step, nothing written: target_binding markChanged);
+    - the draft gone (the look back to the saved one): {"action": "unmarkLook", key} (that step undone, only while
+      nothing came after it: focusLookUnmark).
+    state: the pane's view of HX Edit (its loaded preset): a mark only for the preset HX Edit has loaded."""
+    if not look_marks_on(after):
+        return None
+    was, now = look_draft(before if isinstance(before, dict) else {}), look_draft(after)
+    if now is not None and (was is None or was[0] != now[0]):
+        state = state if isinstance(state, dict) else {}
+        preset = state.get('preset') if isinstance(state.get('preset'), dict) else {}
+        if f"{preset.get('setlist')}:{preset.get('number')}" != now[0]:
+            return None
+        return {'action': 'markLook', 'key': now[0]}
+    if was is not None and now is None:
+        return {'action': 'unmarkLook', 'key': was[0]}
+    return None
+
+
+# ---- look sync: HX Edit's Undo and Redo drive the look ("lookMarksPreset", docs/LIVE_LOOK.md section 11) ----------
+# settings.json "presetLookParked": the draft as {"key", "look"} while HX Edit's Undo has taken its mark back. It is not
+# shown (shown_looks: the saved look is, on the Floor's screen too) and not saved; HX Edit's Redo of the mark brings it
+# back as the draft. A new edit (HX Edit then has nothing to redo), a new draft, a save, a discard, another preset, the
+# close and the next start drop it.
+PARKED_KEY = 'presetLookParked'
+
+
+def look_follow(settings, event, key):
+    """focus_view.js's lookFollow (what HX Edit's Undo or Redo did to the look mark of preset key) -> the settings.json
+    keys to save ({}: nothing to do):
+    - "park": the mark undone: the draft of that preset is parked (the saved look shown again);
+    - "restore": the mark redone: the parked draft is the draft again (shown again), only with no draft made since;
+    - "drop": the mark can't be redone any more: the parked draft is dropped."""
+    settings = settings if isinstance(settings, dict) else {}
+    key = _preset_key(key)
+    if not look_marks_on(settings) or key is None:
+        return {}
+    draft, parked = look_draft(settings), look_draft(settings, PARKED_KEY)
+    if event == 'park' and draft is not None and draft[0] == key:
+        return {DRAFT_KEY: None, PARKED_KEY: {'key': key, 'look': settings[DRAFT_KEY].get('look')}}
+    if event == 'restore' and parked is not None and parked[0] == key and draft is None:
+        return {DRAFT_KEY: {'key': key, 'look': settings[PARKED_KEY].get('look')}, PARKED_KEY: None}
+    if event == 'drop' and parked is not None:
+        return {PARKED_KEY: None}
+    return {}
+
+
+def draft_round(settings, payload, loaded):
+    """nam_view.js's presetRound (its look round, docs/LIVE_LOOK.md section 11) against the draft -> (the settings.json
+    keys to save, or None: nothing to do; the preset loaded now, as the launcher knows it). loaded: the preset loaded
+    before this message, as the earlier rounds said ("<setlist>:<preset>", or None: not known).
+    - "loaded" / "discard": another preset is loaded; a discard drops the draft. So does any round that says a preset
+      other than the draft's is loaded: the draft never outlives its preset.
+    - "save": the draft is kept, at the place it was saved (Save As: another place), only when the draft's preset was
+      the one loaded, as both the save ("from") and the launcher know it; a save of any other preset drops it, never
+      saving it under the wrong preset."""
+    kind = payload.get('kind') if isinstance(payload, dict) else None
+    if kind not in ('loaded', 'discard', 'save'):
+        return None, loaded
+    now = _preset_key(payload.get('to') if kind == 'discard' else payload.get('key'))
+    after = now or (None if kind == 'discard' else loaded)
+    # (a draft parked by HX Edit's Undo, look_follow: never outlives a save, a discard or its preset)
+    parked = look_draft(settings, PARKED_KEY)
+    unpark = {PARKED_KEY: None} if parked is not None and (kind != 'loaded' or (now is not None and now != parked[0])) else {}
+    draft = look_draft(settings)
+    if draft is None:
+        return unpark or None, after
+    if kind == 'save':
+        if loaded == draft[0] and payload.get('from') == draft[0]:
+            return {**draft_saved(settings, now or draft[0], payload.get('name')), **unpark}, after
+        return {DRAFT_KEY: None, **unpark}, after
+    if kind == 'discard' or (now is not None and now != draft[0]):
+        return {DRAFT_KEY: None, **unpark}, after
+    return unpark or None, after
 
 
 def _kind_scene(assign, kind, scenes):
@@ -290,6 +488,8 @@ def tidy_looks(looks, assign, scenes, models):
             kind = 'amp' if SLOT_KEY.fullmatch(block) else str((models.get(block) or {}).get('key') or '')
             if 'scene' in own and own['scene'] == (whole or _kind_scene(assign, kind, scenes)):
                 del own['scene']
+            if own.get('default') and not whole:       # (the default for its kind is what it has anyway)
+                del own['default']
             if not own:
                 del entry['blocks'][block]
         if 'scene' not in entry and not entry['blocks']:
@@ -332,7 +532,7 @@ def look_view(settings=None):
     return {'assign': assignment(settings),
             'factory': {'default': floor_store.DEFAULT_ASSIGN['default'], 'category': dict(floor_store.DEFAULT_ASSIGN['category'])},
             'categories': [[key, label] for key, label in floor_store.CATEGORY_LABELS.items()],
-            'presets': preset_looks(settings)}
+            'presets': shown_looks(settings)}         # (a preset's look not saved yet included: HX Edit shows it)
 
 
 def look_change(settings, change, preset, scenes, pictures, models):
@@ -341,6 +541,7 @@ def look_change(settings, change, preset, scenes, pictures, models):
     preset: the loaded preset {setlist, number, name} (HX Edit's own header), which a preset's or a block's change
     must name. scenes / pictures / models: what this editor has (the catalog's), so nothing unknown is kept.
       {"scope": "block", "preset": {setlist, number}, "key": model or "slot:n", "scene": id | None}   (or "picture")
+      {"scope": "block", ..., "default": True}       the default for its kind, even in a preset with a background
       {"scope": "preset", "preset": {...}, "scene": id | None}     one background for the whole preset, or none
       {"scope": "preset", "preset": {...}, "clear": True}          back on the defaults
       {"scope": "preset", "preset": {...}, "adopt": True}          a look kept under another name here is this preset's
@@ -421,7 +622,12 @@ def look_change(settings, change, preset, scenes, pictures, models):
             if change['scene'] is not None and not scene(change['scene']):
                 return {}
             touched = True
+            own.pop('default', None)
             own.pop('scene', None) if change['scene'] is None else own.update(scene=change['scene'])
+        elif change.get('default') is True:
+            touched = True
+            own.pop('scene', None)
+            own['default'] = True
         if 'picture' in change:
             if change['picture'] is not None and change['picture'] not in pictures:
                 return {}
@@ -440,19 +646,38 @@ def look_change(settings, change, preset, scenes, pictures, models):
     return kept()
 
 
-def catalog(resources, settings=None):
+def picture_symbols(resources):
+    """{HX Edit's picture file: the first model symbol that shows it} (HX_ModelCatalog.bin): a block's picture
+    "model:<file>" as the Floor's block table names it, "model:<symbol>" (floor_send.stored_blocks). {} without it."""
+    try:
+        tree = _clean(msgpack.unpackb((Path(resources) / 'HX_ModelCatalog.bin').read_bytes()))
+    except (OSError, TypeError, ValueError, msgpack.exceptions.ExtraData):
+        return {}
+    out = {}
+    for category in tree.get('categories') or []:
+        for folder in [category, *(category.get('subcategories') or [])]:
+            for entry in folder.get('models') or []:
+                if isinstance(entry, dict) and entry.get('id') and entry.get('image'):
+                    out.setdefault(str(entry['image']), str(entry['id']))
+    return out
+
+
+def catalog(resources, settings=None, shown=None, names=None):
     """Everything the page needs to draw any block of this copy of HX Edit.
 
     {"models": {symbol: {name, category, key, tint, pictures, picture, scene, params}}, "controls": {display type: rules},
      "scenes": {...}, "captures": {"pictures": [url templates with {icon}]}, "nam": [NAM engine symbols],
      "pictures": {picture id: {name, group, urls}}: every picture a block can be given in place of its own (the models'
      renders as "model:<HX Edit's picture file>", the capture pictures as "capture:<id>"),
-     "nam_kinds": [{name, gears}]: the kinds of NAM capture, in the block picker's order (the last takes the rest)}"""
+     "nam_kinds": [{name, gears}]: the kinds of NAM capture, in the block picker's order (the last takes the rest)}
+    shown: what HX Edit shows (art_folders); names: {symbol: name} over the copy's own names (nam_catalog.names_overlay:
+    the Floor's names, while HX Edit's own lists keep the copy's until its next start)."""
     resources = Path(resources)
     definitions = _clean(msgpack.unpackb((resources / 'HelixModelDefs.bin').read_bytes()))
     tree = _clean(msgpack.unpackb((resources / 'HX_ModelCatalog.bin').read_bytes()))
     controls = json.loads((resources / 'HelixControls.json').read_text(encoding='utf-8', errors='replace'))
-    folders = art_folders(resources, settings)
+    folders = art_folders(resources, settings, shown)
+    names = names if isinstance(names, dict) else {}
     from nam_catalog import real_gear_picture
     try:
         renders = json.loads((ROOT / 'helix_model_icons' / 'icons.json').read_text(encoding='utf-8')).get('icons') or {}
@@ -498,7 +723,7 @@ def catalog(resources, settings=None):
             pictures.append(_url('models', image))        # (the stock input/output pictures are strips of glyphs)
         params = parameters(model, entry.get('params'), controls)
         used.update(p['display'] for p in params)
-        title = str(entry.get('name') or model.get('name') or symbol).strip()
+        title = str(names.get(symbol) or entry.get('name') or model.get('name') or symbol).strip()
         own = f'model:{image}' if pictures and PICTURE_ID.fullmatch(f'model:{image}') else None
         if own and not nam:
             gallery.setdefault(own, {'name': title, 'group': label, 'urls': pictures})
@@ -626,9 +851,12 @@ class FocusView:
     PAGE_NAME = PAGE
     PROFILE = 'Focus WebView'
 
-    def __init__(self, resources, *, settings=None, on_action=None, trace=None, process_factory=subprocess.Popen, exe=None):
+    def __init__(self, resources, *, settings=None, on_action=None, trace=None, process_factory=subprocess.Popen, exe=None,
+                 shown=None):
         self.resources = Path(resources)
         self.settings = settings if isinstance(settings, dict) else {}
+        self.shown = shown if isinstance(shown, dict) else None  # what HX Edit shows (gear_follow; show_gear follows the Floor)
+        self.names = {}                                          # names over the copy's own (nam_catalog.names_overlay)
         self.on_action = on_action
         self.trace = trace or (lambda value: None)
         self.process_factory = process_factory
@@ -655,8 +883,13 @@ class FocusView:
 
     def catalog(self):
         if self._catalog is None:
-            self._catalog = catalog(self.resources, self.settings)
+            self._catalog = catalog(self.resources, self.settings, self.shown, self.names)
         return self._catalog
+
+    def show_gear(self, shown, names=None):
+        """The gear as HX Edit now shows it (gear_follow: the Floor's names and pictures): the catalog again, drawn at once.
+        names: {symbol: name} over the copy's own (nam_catalog.names_overlay)."""
+        self.queue.put(('gear', (dict(shown) if isinstance(shown, dict) else None, dict(names) if isinstance(names, dict) else {})))
 
     def frida_options(self):
         return {**frida_options(self.catalog()['models']), 'focusWriteNotify': write_notify(self.settings),
@@ -691,10 +924,13 @@ class FocusView:
 
     def changed_look(self, value, settings=None):
         """The page's Change look request as the settings.json keys to save ({}: refused): look_change, for the preset
-        HX Edit has loaded and with only the scenes, pictures and models this editor has."""
+        HX Edit has loaded and with only the scenes, pictures and models this editor has. With the Floor tools of look
+        sync (floor_send.drafts_on) a preset's own look is a draft until the preset is saved (draft_change)."""
+        import floor_send
         state = self.state if isinstance(self.state, dict) else {}
         found = self.catalog()
-        return look_change(settings, value, state.get('preset'), found['scenes'], found['pictures'], found['models'])
+        change = draft_change if floor_send.drafts_on(settings) else look_change
+        return change(settings, value, state.get('preset'), found['scenes'], found['pictures'], found['models'])
 
     def notice(self, text):
         """A line for the page to show for a moment (something asked for in the pane did not happen)."""
@@ -764,6 +1000,26 @@ class FocusView:
         if not isinstance(name, str) or not self.NAME.fullmatch(name) or name != name.rstrip() or name == names[index]:
             return None
         return {'action': 'rename', 'what': 'snapshot', 'index': index, 'name': name}
+
+    SNAPSHOT_COLORS = 12                 # HX Edit's snapshot colours: 0 Auto, 1 White ... 10 Pink, 11 Off (footswitchLED)
+
+    def checked_snapshot_color(self, value):
+        """The Workbench's colour list on a snapshot's button, as the command for focus_view.js, or None: a snapshot of
+        the loaded preset ({index, color}) and one of HX Edit's snapshot colours (its place in footswitchLED, 0 Auto),
+        not the one it has now. Only where the reading found a colour there (state snapshotColors)."""
+        state = self.state if isinstance(self.state, dict) else {}
+        names, colors = state.get('snapshots') or [], state.get('snapshotColors') or []
+        if not isinstance(value, dict):
+            return None
+        index, color = value.get('index'), value.get('color')
+        if isinstance(index, bool) or not isinstance(index, int) or not 0 <= index < min(len(names), len(colors), 8):
+            return None
+        now = colors[index]
+        if isinstance(now, bool) or not isinstance(now, int):
+            return None
+        if isinstance(color, bool) or not isinstance(color, int) or not 0 <= color < self.SNAPSHOT_COLORS or color == now:
+            return None
+        return {'action': 'snapColor', 'index': index, 'color': color}
 
     PRESET_NAME = re.compile(r'[\x20-\x7e]{1,16}')
 
@@ -1241,6 +1497,11 @@ class FocusView:
         elif kind == 'look':
             self.look = value
             self._show_look()
+        elif kind == 'gear':
+            self.shown, self.names = value
+            self._catalog = None
+            if self.page_ready:
+                self._write('P', {'type': 'catalog', 'catalog': self.catalog()})
         elif kind == 'floor':
             self.floor = value
             if self.page_ready:

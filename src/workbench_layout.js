@@ -558,6 +558,19 @@ function workbenchNameDone(text, before, limit) {
   return name && name !== String(before == null ? '' : before).replace(/\s+$/, '') ? name : null;
 }
 
+// ---- a snapshot's colour -------------------------------------------------------------------------------------------
+// HX Edit's snapshot colours (its Set Snapshot Color table, 0xe48920 in HX Edit.exe 3.82), in the order of
+// HelixControls.json footswitchLED (the names the page shows: catalog.ledColors), with the swatch HX Edit draws for
+// each. Auto (0: the Floor's own colour for that snapshot) and Off (11) have none.
+const WORKBENCH_SNAPSHOT_RGB = Object.freeze([null, '#ffffff', '#f62600', '#ff8700', '#ffb057', '#fbcd30', '#28ff1b',
+                                              '#7ebaff', '#3c95fd', '#bd10e0', '#ffa7a7', null]);
+// How a snapshot's colour is drawn: {kind: 'auto' | 'off' | 'lit', rgb}, or null for anything that is not one of them.
+function workbenchSnapshotLed(color) {
+  if (!Number.isInteger(color) || color < 0 || color >= WORKBENCH_SNAPSHOT_RGB.length) return null;
+  return color === 0 ? {kind: 'auto', rgb: null} : color === WORKBENCH_SNAPSHOT_RGB.length - 1 ? {kind: 'off', rgb: null}
+                     : {kind: 'lit', rgb: WORKBENCH_SNAPSHOT_RGB[color]};
+}
+
 // A preset's new name is kept pending until the next Save (Nick, 2026-11-24: HX Edit renames only the copy stored on
 // the Floor, so the Workbench renames it right after HX Edit's Save): {key: "setlist:number", name}, for that preset
 // only. Enter with the stored name again: nothing pending.
@@ -737,6 +750,33 @@ function workbenchCarriedMark(mark, note, key, word) {
   if (!key || !word || !note || typeof note !== 'object' || note.key !== key || note.word !== word) return mark;
   return {key, at: -1, carried: true};
 }
+// ---- look sync ("lookMarksPreset", docs/LIVE_LOOK.md section 11): the look mark and the unsaved dot ----------------
+// The look mark is one empty undo step of ours (focus_view.js lookMark: {key, at, from}). Two things the page did not
+// see moved HX Edit's position without leaving a change (live try 2026-12-10: 3:2 kept the dot after a look-only Save,
+// and its note brought the dot back at the next start): HX Edit's own Save (its Ctrl+S, File > Save Preset, Focus Mode),
+// which keeps the position, and the mark taken back by HX Edit's undo clear, which keeps it too.
+// focus_view.js's state.lookMarks (published only once a look mark was made this session) says both:
+// saved {key, at, n}: HX Edit saved the loaded preset with its position at `at`; unmarked {key, from, to, n}: the mark
+// taken back by the clear, the position `to` after it. Each counts once (n against seen: {saved, unmarked}).
+// The mark moves to a save's position (the preset is saved as it is now); to an un-mark's only when the mark stood at
+// the look mark's own `from` (the look was the only change since) and the position is `to`.
+function workbenchLookMarks(mark, key, undoAt, look, seen) {
+  if (!look || typeof look !== 'object' || !seen || !key || typeof undoAt !== 'number') return mark;
+  const saved = look.saved, unmarked = look.unmarked;
+  if (saved && saved.n !== seen.saved && saved.key === key && Number.isInteger(saved.at)) mark = {key, at: saved.at};
+  if (unmarked && unmarked.n !== seen.unmarked && unmarked.key === key && mark && mark.key === key &&
+      mark.at === unmarked.from && undoAt === unmarked.to && Number.isInteger(unmarked.to)) mark = {key, at: unmarked.to};
+  return mark;
+}
+// Whether the preset's only unsaved change is the look mark: our step on top of the mark, nothing below or above it.
+// Such a preset gets no note (workbenchChainWord): the look draft never outlives the session (drop_look_draft), so at
+// the next start the preset is as saved, and a note would bring the dot back with nothing to save. A real change made
+// before or after the mark keeps its note as before (leftovers 2026-12-04).
+function workbenchLookOnly(mark, key, undoAt, look) {
+  const step = look && typeof look === 'object' ? look.mark : null;
+  return !!step && !!mark && !!key && step.key === key && mark.key === key && Number.isInteger(step.at) &&
+    step.at === undoAt && Number.isInteger(step.from) && mark.at === step.from;
+}
 // Whether the check of a carried note is over: no note, a reading with the noted preset and chain, or wait ms since
 // the first reading with a preset (the first one can be a passing preset or a chain still being read).
 function workbenchCarryDone(note, key, word, first, now, wait) {
@@ -811,7 +851,7 @@ function workbenchPreviewBlock(blocks, dsp, need, gear) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { workbenchPreviewBlock, workbenchChainWidth, workbenchChainPlaces, WORKBENCH_CHAIN_LEAST, WORKBENCH_STEP_LEAST, workbenchChainWord, workbenchCarriedMark, workbenchCarryDone, workbenchCaptureVersion, WORKBENCH_VERSION_ENGINES, workbenchSceneSettled, WORKBENCH_SCENE_SETTLE_MS, workbenchSwitchSide, workbenchSecondClick, WORKBENCH_DOUBLE_MS, workbenchName, workbenchShape, workbenchPaths, workbenchPending, workbenchRedo, workbenchOwnSteps, workbenchUndoRedo, workbenchSwapRepeat, WORKBENCH_SWAP_REPEAT_MS, workbenchPicked, workbenchPick, WORKBENCH_PICK_HOLD_MS, workbenchSplitNote, workbenchMixNote, workbenchNodeGaps,
+  module.exports = { workbenchPreviewBlock, workbenchChainWidth, workbenchChainPlaces, WORKBENCH_CHAIN_LEAST, WORKBENCH_STEP_LEAST, workbenchChainWord, workbenchCarriedMark, workbenchCarryDone, workbenchLookMarks, workbenchLookOnly, workbenchCaptureVersion, WORKBENCH_VERSION_ENGINES, workbenchSceneSettled, WORKBENCH_SCENE_SETTLE_MS, workbenchSwitchSide, workbenchSecondClick, WORKBENCH_DOUBLE_MS, workbenchName, workbenchShape, workbenchPaths, workbenchPending, workbenchRedo, workbenchOwnSteps, workbenchUndoRedo, workbenchSwapRepeat, WORKBENCH_SWAP_REPEAT_MS, workbenchPicked, workbenchPick, WORKBENCH_PICK_HOLD_MS, workbenchSplitNote, workbenchMixNote, workbenchNodeGaps,
                      WORKBENCH_NOTE_GAP, WORKBENCH_NOTE_LEAST, workbenchNoteRoom, WORKBENCH_SIZES,
                      workbenchAdded, WORKBENCH_ADD_SELECT_MS, workbenchPresetKey, workbenchAddFollow, workbenchAddSelect, workbenchView, workbenchRailOn, workbenchUnsaved,
                      WORKBENCH_LAYOUTS, workbenchLayoutOf, workbenchSizes, WORKBENCH_SIDE_FIRST, workbenchSwitch, workbenchPlaces, WORKBENCH_NAME_LIMITS, workbenchNameTyped, workbenchNameDone,
@@ -820,3 +860,4 @@ if (typeof module !== 'undefined' && module.exports) {
  WORKBENCH_BACK_TRIES, workbenchBackAsk, workbenchSetlistName, workbenchSetlistCount, workbenchSlotRows, workbenchSlotCount, workbenchFreeRanges, workbenchSlotUsers, workbenchLoadedUse, workbenchVersionPlace, workbenchUnusedVersions, workbenchStatusOwner, workbenchStatusFor,
                      workbenchLevelKey, workbenchLevelTarget, workbenchLevelPlan, workbenchLevelChanges, workbenchLibraryWords, workbenchFirmwareNote };
 }
+if (typeof module !== 'undefined' && module.exports) Object.assign(module.exports, {WORKBENCH_SNAPSHOT_RGB, workbenchSnapshotLed});
