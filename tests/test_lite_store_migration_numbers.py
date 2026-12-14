@@ -90,7 +90,8 @@ class FullSendTests(unittest.TestCase):
             library = Library(Path(folder, 'lib'))
             a = add(library, 1)
             floor_ = LiteFloor()
-            self.assertTrue(fcs.queue_capture_action(library, store_key(a, 'full'), 'send', LITE_READY)[0])
+            self.assertTrue(fcs.queue_capture_action(library, store_key(a, 'full'), 'send', LITE_READY,
+                                                     check=lambda path: None)[0])   # (made-up capture: no converter)
             with patch.object(fcs, '_migration_numbers', lambda library, firmware, listed: [1, 2]):
                 report = fcs.run_store_session(LITE_READY, library, firmware_tools=None, transport=floor_,
                                                convert=converter())
