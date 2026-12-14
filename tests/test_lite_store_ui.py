@@ -175,9 +175,12 @@ class PageScriptTests(unittest.TestCase):
 
     def test_without_the_lite_store_the_old_two_buttons_stay(self):
         page = (ROOT / 'workbench.html').read_text(encoding='utf-8')
-        self.assertIn("if (lib && lib.floorStore && lib.floorStore.lite) return el('div');", page)
+        # (a Floor without a store shows none of the store's parts, and one without a Lite store keeps the old two buttons)
+        self.assertIn("if (!storeShown() || (lib && lib.floorStore && lib.floorStore.lite)) return el('div');", page)
+        self.assertIn("function storeShown() { return !!(lib && lib.floorStore && lib.floorStore.shown === true); }", page)
         self.assertIn("'Put on Floor as Full (store slot)'", page)
         self.assertIn("'Put on Floor as Lite (IR slot)'", page)
+        self.assertIn("storeShown() ? 'Put on Floor as Lite (IR slot)' : verified ? 'Use on the selected block' : 'Put on the Floor'", page)
 
 
 if __name__ == '__main__':

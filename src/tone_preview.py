@@ -49,16 +49,16 @@ def publishable_key(environ=None, key_file=None):
 
 
 
-def default_version_words(value, store, playable):
+def default_version_words(value, store, playable, shown=True):
     """The status line after a version is ticked in the library. store: the Floor keeps its captures in its store (a
     version is named by the block that plays it there, nam_library.STORE_NAMES, and drags use the ticked one), else the
-    IR-slot words."""
+    IR-slot words: the store's on a Floor that has one (shown: floor_firmware.store_shown), else as before it."""
     import nam_library
     key = value if value in nam_library.VERSIONS else 'original'
     if store:            # (each version row has its own Put on block; drags and the Captures drawer use the ticked one)
         action, name, fallback = 'Drags', f'the {nam_library.STORE_NAMES[key]} version', 'the A2 Lite version'
     else:
-        action, fallback = 'Put on Floor as Lite (IR slot)', 'the original'
+        action, fallback = 'Put on Floor as Lite (IR slot)' if shown else 'Load on Floor', 'the original'
         name = 'the original' if key == 'original' else f'the {nam_library.VERSIONS[key][0]} version'
     uses = 'use' if store else 'uses'                 # (Drags use, Put on Floor ... uses)
     return (f'{action} now {uses} {name} of this capture.' if playable else
@@ -406,7 +406,7 @@ def card_floor_store(floor, live_store=None, listed=None, library=None):
     once the store's LIST is read (listed: [StoreEntry]), nextFree (the number a capture sent now lands on, the lowest
     free one that the Lite migration does not still need for an IR-slot capture of this library: floor_capture_store.
     fresh_number; None when there is none; keptFree: the free numbers are all kept for the migration) with listRead."""
-    view = dict(zip(('state', 'words'), floor_firmware.store_status(floor)))
+    view = dict(zip(('state', 'words'), floor_firmware.store_status(floor)), shown=floor_firmware.store_shown(floor))
     if live_store is not None:
         view['live'] = bool(live_store.offered)
     if not floor_firmware.lite_store(floor):
@@ -724,7 +724,8 @@ class TonePreview:
         """Put on Floor as Full (store slot) for a TONE3000 preview, as the library offers it: {state, words, live}
         (floor_firmware.store_status: 'ready' lets it go; the words say why not; live: at once through HX Edit)."""
         state, words = floor_firmware.store_status(self.floor)
-        offer = {'state': state, 'words': words, 'live': bool(self.live_store is not None and self.live_store.offered)}
+        offer = {'state': state, 'words': words, 'live': bool(self.live_store is not None and self.live_store.offered),
+                 'shown': floor_firmware.store_shown(self.floor)}
         if floor_firmware.lite_store(self.floor):     # (its store holds Lite captures: a Lite goes there, not to an IR slot)
             lite, why = floor_firmware.lite_store_status(self.floor, 'original')
             offer['lite'] = {'state': lite, 'words': why}
@@ -2333,7 +2334,7 @@ class TonePreview:
                         else:
                             playable = (value in ('', 'original') or (value == 'pedal' and self.pedal_block)
                                         or (value == 'light16' and self.lite16_block) or (value == 'light14' and self.lite14_block))
-                        status(default_version_words(value, store, playable))
+                        status(default_version_words(value, store, playable, floor_firmware.store_shown(self.floor)))
                     elif command == 'instrument' and identity in self.library.entries():
                         self.library.set_instrument(identity, value or None)
                     elif command == 'icon' and identity in self.library.entries():

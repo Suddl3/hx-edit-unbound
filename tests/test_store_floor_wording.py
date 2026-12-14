@@ -47,6 +47,7 @@ class FloorActionsTests(unittest.TestCase):
         text = page()
         piece = text[text.index('function libFloorActions(row) {'):text.index('// A NAM Full capture on the Floor')]
         source = (FAKE_DOM + 'let asked128 = "", levelSession = "open";\nconst ask = () => {}, ask128 = () => {}, confirmBox = async () => false;\n'
+                  'function storeShown() { return !!(lib && lib.floorStore && lib.floorStore.shown === true); }\n'
                   f'let lib = {json.dumps({} if store is None else {"floorStore": store})};\nlet floorStatus = {json.dumps(status)};\n' + piece +
                   f'\nlibFloorActions({json.dumps(row or {"id": "x", "irSlots": [], "floorWhere": "Lite: Model 3"})});\n'
                   'made.map(n => [n.tag, n.text || "", n.title || ""])')
@@ -64,16 +65,26 @@ class FloorActionsTests(unittest.TestCase):
         self.assertNotIn('Lite: Model 3', words)          # (said once, in the capture's "On the Floor" field)
 
     def test_a_floor_without_a_store_keeps_todays_buttons(self):
-        made = self.run_actions(None, self.STATUS)
-        buttons = [m for m in made if m[0] == 'button']
-        self.assertEqual(buttons, [
-            ['button', 'Put on Floor as Lite (IR slot)', 'Load it into the lowest empty User IR slot of the Floor and put it on the '
-                                                         'selected NAM block (NAM Lite). The preset is not saved.'],
-            ['button', 'Preview', 'Try it on the selected NAM block in User IR 128. Nothing is kept until you put it on the Floor.']])
-        made = self.run_actions(None, self.STATUS, {'id': 'x', 'irSlots': [12], 'slotState': 'verified', 'floorWhere': 'Lite: IR 12'})
-        self.assertEqual([m for m in made if m[0] == 'button'][0],
-                         ['button', 'Put on Floor as Lite (IR slot)', 'It is already in IR slot 12: put it on the selected NAM block '
-                                                                      '(NAM Lite). The preset is not saved.'])
+        # (no store table reported, or none answered: the section as before the store, its words and no "Lite:" line)
+        loads = 'Load it into the lowest empty User IR slot of the Floor and put it on the selected NAM block (NAM Lite). The preset is not saved.'
+        preview = 'Try it on the selected NAM block in User IR 128. Nothing is kept until you put it on the Floor.'
+        used = {'id': 'x', 'irSlots': [12], 'slotState': 'verified', 'floorWhere': 'Lite: IR 12'}
+        in_slot = 'It is already in IR slot 12: put it on the selected NAM block (NAM Lite). The preset is not saved.'
+        for store in (None, {'state': 'no-store', 'words': 'No store', 'shown': False}, {'state': 'unknown', 'words': ''}):
+            made = self.run_actions(store, self.STATUS)
+            buttons = [m for m in made if m[0] == 'button']
+            self.assertEqual(buttons, [['button', 'Put on the Floor', loads], ['button', 'Preview', preview]], store)
+            self.assertNotIn('Lite: Model 3', ' '.join(t for _, t, _ in made))              # (no "where" line)
+            self.assertFalse(any('Full' in t for _, t, _ in made), store)
+            made = self.run_actions(store, self.STATUS, used)
+            self.assertEqual([m for m in made if m[0] == 'button'][0], ['button', 'Use on the selected block', in_slot], store)
+        # a Floor that reports a store (Full only, no Lite captures in it): the store's words, and where the capture is
+        shown = {'state': 'ready', 'words': '', 'shown': True}
+        made = self.run_actions(shown, self.STATUS)
+        self.assertEqual([m for m in made if m[0] == 'button'], [['button', 'Put on Floor as Lite (IR slot)', loads], ['button', 'Preview', preview]])
+        self.assertIn('Lite: Model 3', ' '.join(t for _, t, _ in made))
+        made = self.run_actions(shown, self.STATUS, used)
+        self.assertEqual([m for m in made if m[0] == 'button'][0], ['button', 'Put on Floor as Lite (IR slot)', in_slot])
 
 
 @unittest.skipUnless(NODE, 'node is not installed')

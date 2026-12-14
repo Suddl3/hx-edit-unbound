@@ -4813,7 +4813,7 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
   Interceptor.replace(commandAddress, new NativeCallback(function (app, event) {
     if (active && active.transfer && !event.isNull() && event.readU32() === 0x1b) {
       messageBox(active.window, Memory.allocUtf16String(active.navigation ?
-        'A preview is playing from User IR 128. Choose Put on Floor as Lite (IR slot) to keep this capture, or End preview, before saving the preset.' :
+        'A preview is playing from User IR 128. Choose ' + (profile.storeShown ? 'Put on Floor as Lite (IR slot)' : 'Load on Floor') + ' to keep this capture, or End preview, before saving the preset.' :
         'Use Save to Helix in TONE3000 before saving a preset with an audition profile.'), title, 0x40);
       return 0;
     }
@@ -5558,7 +5558,7 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
       }, 10000);
       return;
     }
-    if (request.action === 'use') throw new Error('The capture’s slot could not be read back from the Floor. Nothing was changed; try again in a moment, or use Put on Floor as Lite (IR slot).');
+    if (request.action === 'use') throw new Error('The capture’s slot could not be read back from the Floor. Nothing was changed; try again in a moment, or use ' + (profile.storeShown ? 'Put on Floor as Lite (IR slot)' : 'Load on Floor') + '.');
     const slot = namView.freeSlots(AUDITION_SLOT).find(value => value >= 1 && value <= 127);
     if (!slot) throw new Error('No empty permanent User IR slot is available. Preview slot 128 is reserved. Nothing was changed.');
     // The upload goes into a free slot the block does not play, before the block changes: an upload that fails leaves

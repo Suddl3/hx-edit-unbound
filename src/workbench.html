@@ -1419,7 +1419,7 @@ function previewBanner() {
   const back = el('button', 'btn sm', 'Back to TONE3000');
   back.title = toolPopped ? 'Bring the TONE3000 window forward' : 'Open TONE3000 again';
   back.onclick = () => { if (toolPopped) ask('toolFront'); else setView('rail', 'tone'); };
-  const load = el('button', 'btn sm pri', 'Put on Floor as Lite (IR slot)'); load.style.setProperty('--c', '176 112 224');
+  const load = el('button', 'btn sm pri', storeShown() ? 'Put on Floor as Lite (IR slot)' : 'Load on Floor'); load.style.setProperty('--c', '176 112 224');
   load.disabled = !p.free.length;
   load.title = p.free.length ? 'Load it into User IR slot ' + p.free[0] + ' (the lowest free one) and keep it on this block (NAM Lite). The preset is not saved.' : 'No free slot on the Floor: free one in the NAM library first.';
   load.onclick = () => ask('tray', {do: 'save', trial: p.trial, slot: p.free[0]});
@@ -2407,7 +2407,7 @@ function captureVersion(c, model = null) {
   if (lib && lib.floorStore && lib.floorStore.lite) return storeCaptureVersion(c, model);
   const v = workbenchCaptureVersion(c, lib && lib.rows, state && state.versionCaptures, catalog && catalog.models);
   if (v.missing) toast('The ' + ((VERSION_INFO[v.missing] || {}).name || v.missing) + ' version of ' + (c.name || 'this capture') +
-                       ' is not on the Floor yet, so the original is used. Put on Floor as Lite (IR slot) in the NAM library puts it there.');
+                       ' is not on the Floor yet, so the original is used. ' + (storeShown() ? 'Put on Floor as Lite (IR slot)' : 'Load on Floor') + ' in the NAM library puts it there.');
   return v;
 }
 // On a Floor whose store holds its Lite captures (lib.floorStore.lite): the store number of the capture's default
@@ -4855,13 +4855,13 @@ function libFloorActions(row) {
   // (a store Floor with nothing to say here: no heading either, the version rows below have the actions)
   if (liteFloor && !fs.text && !(!fs.navigation && levelSession !== 'open')) return box;
   box.append(el('h5', '', 'On the Floor'));
-  if (!liteFloor) box.append(el('span', 'note2 where', row.floorWhere || 'Not on the Floor'));
+  if (!liteFloor && storeShown()) box.append(el('span', 'note2 where', row.floorWhere || 'Not on the Floor'));
   if (!fs.navigation && levelSession !== 'open') { box.append(el('span', 'note2', levelSession ? 'Connecting to HX Edit…' : 'Not connected to HX Edit: the Floor actions are not available. Open the library again to retry.')); return box; }
   // (a Floor whose store holds its captures: no IR-slot Put and no preview through User IR 128, which a NAM block there
   // does not play; the store's own Put on Floor follows: libStoreActions)
   if (liteFloor) { if (fs.text) box.append(el('span', 'note2', fs.text)); return box; }
   const verified = ['verified', 'partial'].includes(row.slotState) && (row.irSlots || []).length, pending = (row.pendingSlots || []).length > 0;
-  const line = el('div', 'btnrow'), put = el('button', 'btn pri', 'Put on Floor as Lite (IR slot)');
+  const line = el('div', 'btnrow'), put = el('button', 'btn pri', storeShown() ? 'Put on Floor as Lite (IR slot)' : verified ? 'Use on the selected block' : 'Put on the Floor');
   put.disabled = busy || !fs.can_install || pending;
   put.title = pending ? 'It is still being checked on the Floor.' : !fs.can_install ? (trial ? 'End the preview first.' : 'Select a NAM block in the chain first (Back to the chain), then come back.')
     : verified ? 'It is already in IR slot ' + row.irSlots.join(', ') + ': put it on the selected NAM block (NAM Lite). The preset is not saved.'
@@ -4898,7 +4898,7 @@ function libFloorActions(row) {
     box.append(el('span', 'note2', 'Every slot on the Floor is taken. Choose one to replace:'), r);
   }
   // (why the two buttons are dimmed, said on the page: a disabled button shows no tooltip)
-  if (!busy && !trial && !fs.can_install && !fs.can_audition) box.append(el('span', 'note2', 'Put on Floor as Lite (IR slot) and Preview work on the NAM block selected in the chain. Select one there (Back to the chain), then come back.'));
+  if (!busy && !trial && !fs.can_install && !fs.can_audition) box.append(el('span', 'note2', (storeShown() ? 'Put on Floor as Lite (IR slot)' : 'Put on the Floor') + ' and Preview work on the NAM block selected in the chain. Select one there (Back to the chain), then come back.'));
   if (!taken.length) asked128 = '';
   if (fs.text) box.append(el('span', 'note2', fs.text));
   return box;
@@ -4914,6 +4914,9 @@ function libFloorActions(row) {
 // one, lib.storeSlots.nextFree) or the one it has. Each variant is its own store file (row.floorLite / row.floorStore);
 // what this Floor or this capture cannot do is greyed out with why.
 const STORE_VARIANTS = [['original', 'A2 Lite'], ['light16', 'Lite 16'], ['light14', 'Lite 14'], ['pedal', 'Pedal'], ['full', 'Full']];   // (ENGINE_STORE_NAMES)
+// Whether this Floor shows the store's parts at all (lib.floorStore.shown: floor_firmware.store_shown). A Floor without a
+// store sees the library as before it: "Put on the Floor" / "Load on Floor", and no store buttons, rows or notes.
+function storeShown() { return !!(lib && lib.floorStore && lib.floorStore.shown === true); }
 function storeHeld(row, variant) { return variant === 'full' ? row.floorStore || null : (row.floorLite || {})[variant] || null; }
 function storeVariantFacts(row, store) {
   const variants = store.variants || {}, versions = (row.versions || []).map(v => v.key), ss = lib && lib.storeSlots;
@@ -4936,7 +4939,8 @@ function storeVariantFacts(row, store) {
 }
 function libStoreActions(row) {
   // (a Floor whose store holds its captures: each version row has its own Put on Floor / Put on block, libStoreRowActs)
-  if (lib && lib.floorStore && lib.floorStore.lite) return el('div');
+  // (a Floor without a store: none of the store's parts, as before it: floor_firmware.store_shown)
+  if (!storeShown() || (lib && lib.floorStore && lib.floorStore.lite)) return el('div');
   const box = el('div'), store = (lib && lib.floorStore) || {state: 'unknown', words: ''}, held = row.floorStore || null;
   box.style.cssText = 'display:grid;gap:8px';
   const ready = store.state === 'ready', stored = !!held && ['on-floor', 'needs-resend', 'damaged'].includes(held.state);
@@ -4986,7 +4990,7 @@ function libVersions(row) {
   const notYet = key => storeFloor && key !== 'original' && offered[key] ? (offered[key].state === 'ready' ? '' : offered[key].words || 'Not on this Floor')
     : key === 'pedal' && !pedalBlock ? 'Needs the pedal firmware' : key === 'light16' && !lite16Block ? 'Needs a firmware that skips layers'
     : key === 'light14' && !lite14Block ? 'Needs a firmware with the NAM Lite 14 block' : '';
-  const usesWord = storeFloor ? 'Put on block' : 'Put on Floor as Lite (IR slot)';
+  const usesWord = storeFloor ? 'Put on block' : storeShown() ? 'Put on Floor as Lite (IR slot)' : 'Put on the Floor';
   const chosen = row.defaultVersion || 'original', plays = chosen !== 'original' && notYet(chosen) ? 'original' : chosen;
   // (the original's DSP: the Floor firmware's declared NAM cost, the same for every capture; a Light version's is the
   // NAM Lite 16 block's when the firmware has it, else what that block costs on the Floor (2800, lite16_load), as after
@@ -5590,6 +5594,7 @@ const STORE_STATE_WORDS = {ok: 'Stored', damaged: 'Damaged', foreign: 'Not from 
 // "empty", as the store's LIST says (read through HX Edit now, or as this start read it); nothing is claimed unread.
 function storeSlotRows(list) {
   const ss = lib && lib.storeSlots, store = (lib && lib.floorStore) || {};
+  if (!storeShown()) return 0;
   const head = el('div', 'free fullhead');
   if (!ss || ss.state === 'none') {
     head.append(el('span', '', 'Full store'), el('span', '', store.words || 'This Floor has no capture store this editor writes.'));
@@ -5719,7 +5724,7 @@ function drawFloorSlots() {
     fr(liteSlotPage() ? 'Old Lite captures' : 'Captures', rows.filter(shows.captures).length, slotFilter === 'captures', 'captures'), fr('IRs', rows.filter(shows.irs).length, slotFilter === 'irs', 'irs'),
     fr('Free', free, slotFilter === 'free', 'free'), el('h5', '', 'Used by'), fr('This preset', rows.filter(shows.here).length, slotFilter === 'here', 'here'),
     fr('None found', rows.filter(shows.none).length, slotFilter === 'none', 'none'), fr('Unused versions', rows.filter(shows.spare).length, slotFilter === 'spare', 'spare'),
-    el('h5', '', ss && ss.lite ? 'Capture store' : 'Full store'), fr(ss && ss.lite ? 'In the store' : 'Stored', fullCount, slotFilter === 'full', 'full'));
+    ...(storeShown() ? [el('h5', '', ss && ss.lite ? 'Capture store' : 'Full store'), fr(ss && ss.lite ? 'In the store' : 'Stored', fullCount, slotFilter === 'full', 'full')] : []));
   const caps = rows.filter(shows.captures).length + (state.slot128 ? 1 : 0), irs = rows.filter(shows.irs).length, meter = el('div', 'slots'), bar = el('u'), ci = el('i'), ii = el('s');
   if (storePage) {
     const m = storePage.meter;
@@ -6032,17 +6037,18 @@ function drawTray() {
     row.append(image(captureUrls({icon: playing.icon}), '', true, true), words);
     const stop = el('button', 'btn', 'Stop'); stop.title = 'End the preview: the block plays its own capture again';
     stop.onclick = () => ask('tray', {do: 'end', trial: t.trial});
-    const load = el('button', 'btn pri', 'Put on Floor as Lite (IR slot)'); load.style.setProperty('--c', '176 112 224');
+    const store = t.full || {state: 'unknown', words: ''};
+    const load = el('button', 'btn pri', store.shown ? 'Put on Floor as Lite (IR slot)' : free.length ? 'Load on Floor \u00b7 slot ' + free[0] : 'Load on Floor'); load.style.setProperty('--c', '176 112 224');
     load.disabled = !free.length; load.title = free.length ? 'Load it into User IR slot ' + free[0] + ' (the lowest free one) and keep it on this block (NAM Lite). The preset is not saved.' : 'No free slot on the Floor: free one in the NAM library first.';
     load.onclick = () => ask('tray', {do: 'save', trial: t.trial, slot: free[0]});
     // Put on Floor as Full (store slot): kept on this PC, then as the library's own (an A2 Full capture; refused with why)
-    const store = t.full || {state: 'unknown', words: ''}, full = el('button', 'btn', 'Put on Floor as Full (store slot)');
+    const full = el('button', 'btn', 'Put on Floor as Full (store slot)');
     full.disabled = store.state !== 'ready';
     full.title = store.state !== 'ready' ? (store.words || 'The Floor has no capture store this editor writes.') :
       'Keep it on this PC and put it in the Floor’s capture store, for the NAM Full block’s Model knob (an A2 Full capture).' +
       (store.live ? ' It goes now.' : ' It goes when HX Edit Unbound closes, or at its next start.');
     full.onclick = () => ask('tray', {do: 'full', trial: t.trial});
-    acts.append(stop, load, full);
+    acts.append(stop, load, ...(store.shown ? [full] : []));     // (a Floor without a store: no Full button)
     if (store.lite) {             // (a Lite-store Floor: one Put on Floor a version, as the library's version rows)
       const row = libOf(playing), notes = [];
       acts.replaceChildren(...(playing.noPreview ? [] : [stop]));

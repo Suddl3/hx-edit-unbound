@@ -391,6 +391,7 @@ class StoreFloorWordsTests(unittest.TestCase):
 
         def run(store):
             return node(f'const lib = {json.dumps(store)}, pedalBlock = false, lite16Block = false, lite14Block = false;\n'
+                        "function storeShown() { return !!(lib && lib.floorStore && lib.floorStore.shown === true); }\n"
                         + piece + '\nprocess.stdout.write(JSON.stringify([usesWord, ["original", "light16", "light14", "pedal"].map(notYet)]));')
         import tone_preview
         lite_only = {'floorStore': tone_preview.card_floor_store(floor(LITE_ONLY))}
@@ -398,9 +399,11 @@ class StoreFloorWordsTests(unittest.TestCase):
                                                            floor_firmware.STORE_NO_BLOCK['light14'],
                                                            'This Floor firmware has no NAM Pedal block.']])
         self.assertEqual(run({'floorStore': tone_preview.card_floor_store(floor(P_BUILD))}), ['Put on block', ['', '', '', '']])
-        self.assertEqual(run({'floorStore': {'state': 'ready'}}),                  # (no Lite store: as before)
+        self.assertEqual(run({'floorStore': {'state': 'ready', 'shown': True}}),   # (no Lite store: as before)
                          ['Put on Floor as Lite (IR slot)', ['', 'Needs a firmware that skips layers',
                                                              'Needs a firmware with the NAM Lite 14 block', 'Needs the pedal firmware']])
+        self.assertEqual(run({'floorStore': {'state': 'no-store', 'shown': False}})[0], 'Put on the Floor')   # (no store at all)
+        self.assertEqual(run({})[0], 'Put on the Floor')
         self.assertIn("box.append(el('h5', '', storeFloor ? 'Versions \\u00b7 drags use the ticked one' : 'Versions \\u00b7 ' + usesWord + ' uses the ticked one'));", page)
         self.assertIn(": reason || (storeFloor ? 'Drags and the Captures drawer use the ' + name + ' version' : usesWord + ' uses the '", page)
         self.assertIn("reason.charAt(0).toLowerCase() + (reason.endsWith('.') ? reason.slice(1, -1) : reason.slice(1))", page)

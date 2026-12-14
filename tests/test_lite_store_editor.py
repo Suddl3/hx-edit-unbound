@@ -370,9 +370,10 @@ class LibraryCardTests(unittest.TestCase):
         import tone_preview
         full_only = SimpleNamespace(source='floor', store=SimpleNamespace(kinds=(1,), lite=False, lo=1, hi=128), store_update=None,
                               full=True, engine=True)
-        self.assertEqual(tone_preview.card_floor_store(full_only, None, []), {'state': 'ready', 'words': ''})
+        self.assertEqual(tone_preview.card_floor_store(full_only, None, []), {'state': 'ready', 'words': '', 'shown': True})
         floor = full_less(((380, 3250), (768, 750)))
         view = tone_preview.card_floor_store(floor, FakeLive(), None)
+        self.assertIs(view['shown'], True)                                  # (a Floor that reports a store table)
         self.assertEqual(view['variants']['pedal'], {'state': 'ready', 'words': '', 'blocks': ['HD2_AmpNAMPedal']})
         self.assertEqual(view['lite'], {'state': 'ready', 'words': '', 'blocks': ['HD2_AmpNAMLite']})  # (tone_card / tone_side)
         self.assertNotIn('nextFree', view)                                  # (the LIST not read: nothing claimed)
@@ -446,11 +447,13 @@ class LibraryCardTests(unittest.TestCase):
         self.assertIn("if (variant !== 'full' && canInstall) host?.postMessage('load:' + selected + ':' + variant);", card)
         self.assertIn("else host?.postMessage('storeSend:' + selected + (variant === 'full' ? '' : ':' + variant));", card)
         self.assertIn("if (variant && variant !== 'full') host?.postMessage('storeRemove:' + selected + ':' + variant);", card)
-        self.assertIn("q('#install').hidden = q('#storeSend').hidden = lite;", card)
-        # every old label and id stays (the old two actions on every other Floor)
-        for words in ('<button id="install" disabled>Put on Floor as Lite (IR slot)</button>',
-                      '<button id="storeSend" disabled>Put on Floor as Full (store slot)</button>',
-                      '<button id="storeRemove" disabled>Remove Full from Floor</button>'):
+        self.assertIn("q('#install').hidden = lite;", card)
+        self.assertIn("q('#storeSend').hidden = remove.hidden = q('#storeRule').hidden = lite || !storeShown();", card)
+        # every old label and id stays (the old two actions on every other Floor; the store's two only on a Floor with a
+        # store, floorStore.shown: hidden until then)
+        for words in ('<button id="install" disabled>Load on Floor</button>',
+                      '<button id="storeSend" hidden disabled>Put on Floor as Full (store slot)</button>',
+                      '<button id="storeRemove" hidden disabled>Remove Full from Floor</button>'):
             self.assertIn(words, card)
         new = card[card.index('const STORE_VARIANTS'):card.index("q('#storePut').onclick")]
         self.assertNotIn('$', new)                                          # (the page is a string.Template)
@@ -544,8 +547,9 @@ class ToneThousandTests(unittest.TestCase):
         self.assertEqual((offer['state'], offer['lite']['state'], offer['nextFree']), ('no-full', 'ready', 2))
         self.assertEqual(set(offer['variants']), {'original', 'light16', 'light14', 'pedal'})
         preview.floor = SimpleNamespace(source='floor', store=None, store_update=None)
+        self.assertIs(offer['shown'], True)
         self.assertEqual(preview.full_offer(), {'state': 'no-store', 'words': 'This Floor firmware has no capture store.',
-                                                'live': False})
+                                                'live': False, 'shown': False})
 
     def test_kept_versions(self):
         import tone_preview

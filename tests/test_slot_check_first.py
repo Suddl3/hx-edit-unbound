@@ -32,13 +32,13 @@ def js(source):
 class OrderTests(unittest.TestCase):
     """installPermanent with the model switch, the read-back wait and the upload as steps that are recorded."""
 
-    def run_install(self, request, verified=(None,), shown=(), free=(31,), upload_error=None, expire_after=3):
+    def run_install(self, request, verified=(None,), shown=(), free=(31,), upload_error=None, expire_after=3, store_shown=False):
         return js(function('placePermanent') + function('installPermanent') + '''
           const VERSION_BLOCKS={pedal:'HD2_AmpNAMPedal',light16:'HD2_AmpNAMLite16',light14:'HD2_AmpNAMLite14'};
           const AUDITION_SLOT=128, calls=[], request=''' + json.dumps(request) + ''';
           const verified=''' + json.dumps(list(verified)) + ''';
           let reads=0, polls=0;
-          const active={};
+          const active={}, profile={storeShown: ''' + json.dumps(store_shown) + '''};
           const namView={
             verifiedCaptureSlot:(id,_u,version,ask)=>{const v=verified[Math.min(reads,verified.length-1)];reads++;calls.push(['read',ask===true]);return v;},
             shownCaptureSlots:()=>''' + json.dumps(list(shown)) + ''',
@@ -76,6 +76,11 @@ class OrderTests(unittest.TestCase):
         self.assertIn('could not be read back', result['error'])
         self.assertIn('Nothing was changed', result['error'])
         self.assertEqual(self.steps(result), [])
+        # (the way out it names: the store's words on a Floor with a store, else the ones from before it)
+        self.assertTrue(result['error'].endswith('or use Load on Floor.'), result['error'])
+        again = self.run_install({'identity': ID, 'action': 'use', 'model': 'HD2_AmpNAMLite'}, verified=(None,),
+                                 shown=(22,), store_shown=True)
+        self.assertTrue(again['error'].endswith('or use Put on Floor as Lite (IR slot).'), again['error'])
 
     def test_use_without_a_slot_on_the_floor_changes_nothing(self):
         for model in ('HD2_AmpNAMLite', None):

@@ -67,11 +67,11 @@ A [HX Unbound Floor](https://github.com/Suddl3/hx-unbound-floor) build with **th
 
 ### Put on Floor and Remove from Floor
 
-The same words do the right thing on each firmware:
+The words follow the firmware. A Floor without a store keeps the library as it was before the store. When the Floor did not answer at start, the store's parts show only if the last Floor that answered had a store:
 
 | The Floor has | Put on Floor | Remove from Floor |
 |---|---|---|
-| No store | **Put on Floor as Lite (IR slot)**: the lowest free User IR slot | **Remove from Floor** empties the version's IR slot when no preset uses it |
+| No store | **Load on Floor**: the lowest free User IR slot (**Use on Floor** for a capture already in one). No store buttons, menu items or notes | **Remove from Floor** empties the version's IR slot when no preset uses it |
 | A store for the Full only | **Put on Floor as Lite (IR slot)** for the Lite, **Put on Floor as Full (store slot)** for the Full | **Remove Full from Floor** takes the Full out of the store when no preset plays its number |
 | A store with the Lite kinds | One **Put on Floor**. The version it goes as (Lite, Light 16, Lighter 14, Pedal or Full) is chosen beside it, with the store number it will land on | **Remove from Floor** empties that version's store number when no preset plays it. The copy on this PC stays |
 

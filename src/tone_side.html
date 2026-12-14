@@ -168,18 +168,20 @@ function toneStoreButtons(offer, versions, libRow) {
       stop.title = 'End the preview: the block plays its own capture again';
       stop.onclick = () => say('end');
       const lite = (t.full || {}).lite;   // (a Floor whose store holds Lite captures: the Lite goes there, not to an IR slot)
-      const load = el('button', 'btn pri', lite ? 'Put on Floor · A2 Lite' : free.length ? 'Put on Floor as Lite (IR slot) · slot ' + free[0] : 'Put on Floor as Lite (IR slot)');
+      // (a Floor without a store, store.shown false: the words as before it, and no Full button)
+      const store = t.full || {state: 'unknown', words: ''}, liteWords = store.shown ? 'Put on Floor as Lite (IR slot)' : 'Load on Floor';
+      const load = el('button', 'btn pri', lite ? 'Put on Floor · A2 Lite' : free.length ? liteWords + ' · slot ' + free[0] : liteWords);
       load.disabled = lite ? lite.state !== 'ready' : !free.length;
       load.title = lite ? (lite.state !== 'ready' ? lite.words : 'Keep it on this PC and put it in the Floor’s capture store as an A2 Lite capture, for a NAM A2 Lite block’s Model knob.')
         : free.length ? 'Load it into slot ' + free[0] + ' (the lowest free one) and keep it on this block. The preset is not saved.' : 'No free slot on the Floor: free one in the NAM library first.';
       load.onclick = () => lite ? say('put:' + t.trial + ':original') : say('save:' + t.trial + ':' + free[0]);
-      const store = t.full || {state: 'unknown', words: ''}, full = el('button', 'btn', 'Put on Floor as Full (store slot)');
+      const full = el('button', 'btn', 'Put on Floor as Full (store slot)');
       full.disabled = store.state !== 'ready';
       full.title = store.state !== 'ready' ? (store.words || 'The Floor has no capture store this editor writes.') :
         'Keep it on this PC and put it in the Floor’s capture store, for the NAM Full block’s Model knob (an A2 Full capture).' +
         (store.live ? ' It goes now.' : ' It goes when HX Edit Unbound closes, or at its next start.');
       full.onclick = () => say('full:' + t.trial);
-      acts.append(stop, load, full);
+      acts.append(stop, load, ...(store.shown ? [full] : []));
       if (lite) {                 // (a Lite-store Floor: one Put on Floor per version, as the Workbench's tray)
         const notes = [];
         acts.replaceChildren(...(playing.noPreview ? [] : [stop]));

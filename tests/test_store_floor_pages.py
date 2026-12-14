@@ -156,17 +156,21 @@ class OnTheFloorOnceTests(unittest.TestCase):
         piece = text[text.index('function libFloorActions(row) {'):text.index('// A NAM Full capture on the Floor')]
         status = {'navigation': True, 'can_install': True, 'can_audition': True, 'busy': False, 'trial': None}
         prelude = (FAKE_DOM + 'let asked128 = "", levelSession = "open";\nconst ask = () => {}, ask128 = () => {}, confirmBox = async () => false;\n'
+                   'function storeShown() { return !!(lib && lib.floorStore && lib.floorStore.shown === true); }\n'
                    f'let lib = {json.dumps({} if store is None else {"floorStore": store})};\nlet floorStatus = {json.dumps(status)};\n' + piece +
                    f'\nlibFloorActions({json.dumps({"id": "x", "irSlots": [], "floorWhere": self.WHERE})});\n')
         return js('made.map(n => n.text || "")', prelude)
 
     def test_the_section_does_not_repeat_the_field_on_a_store_floor(self):
-        self.assertNotIn(self.WHERE, self.floor_actions({'state': 'ready', 'lite': True, 'variants': {}}))
-        self.assertIn(self.WHERE, self.floor_actions(None))           # (an IR-slot Floor: its section line as before)
+        self.assertNotIn(self.WHERE, self.floor_actions({'state': 'ready', 'lite': True, 'variants': {}, 'shown': True}))
+        # (an IR-slot Floor with a store: its section line as before; one without a store has no store to say where in)
+        self.assertIn(self.WHERE, self.floor_actions({'state': 'ready', 'words': '', 'shown': True}))
+        self.assertNotIn(self.WHERE, self.floor_actions({'state': 'no-store', 'words': '', 'shown': False}))
+        self.assertNotIn(self.WHERE, self.floor_actions(None))
 
     def test_put_on_floor_says_only_what_is_waiting(self):
         # (a store Floor: no section-wide Put on Floor; each version row says what is waiting: test_store_version_names)
-        self.assertIn("if (lib && lib.floorStore && lib.floorStore.lite) return el('div');", page())
+        self.assertIn("if (!storeShown() || (lib && lib.floorStore && lib.floorStore.lite)) return el('div');", page())
         self.assertIn("note(heldText || 'Waiting to go to the Floor.');", page())
 
 
@@ -315,9 +319,10 @@ class StoreListViewTests(unittest.TestCase):
         prelude = (FAKE_DOM + (ROOT / 'engine_badge.js').read_text(encoding='utf-8').replace("'use strict';", '') +
                    '\nconst image = () => el("img"), captureUrls = () => [], drawLibrary = () => {}, ask = () => {};\n'
                    'let slotQuery = "", storeSelected = null, storeAsked = false, levelSession = "open";\n'
+                   'function storeShown() { return !!(lib && lib.floorStore && lib.floorStore.shown === true); }\n'
                    'let floorStatus = {navigation: true, can_install: true, busy: false};\n'
                    'const storeHeld = () => null;\n' + badged + '\n' +
-                   f'let lib = {json.dumps({"rows": [{"id": "a", "floorWhere": "Lite: Model 2"}], "floorStore": {"state": "ready", "lite": True, "live": True, "variants": {}}, "storeSlots": self.SS})};\n'
+                   f'let lib = {json.dumps({"rows": [{"id": "a", "floorWhere": "Lite: Model 2"}], "floorStore": {"state": "ready", "lite": True, "live": True, "shown": True, "variants": {}}, "storeSlots": self.SS})};\n'
                    + piece)
         return js(code, prelude)
 

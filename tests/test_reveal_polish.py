@@ -1166,6 +1166,9 @@ const words = node => [node.text || '', node.textContent || '', ...(node.childre
           window.hxToneSide({choices, target: {dsp: 1, id: 'block2'}, tray, trial: 3, free_slots: [29], preview: true});
           r.chosen = words(boxes['#plays']); r.card = words(boxes['#card']);
           r.rings = boxes['#plays'].children[1].children.map(b => b.className.trim());
+          window.hxToneSide({choices, target: {dsp: 1, id: 'block2'}, tray, trial: 3, free_slots: [29], preview: true,
+            full: {state: 'ready', words: '', shown: true}});
+          r.storeCard = words(boxes['#card']);
           window.hxToneSide({none: true, choices: []});
           r.none = words(boxes['#plays']);
           return r;
@@ -1175,8 +1178,15 @@ const words = node => [node.text || '', node.textContent || '', ...(node.childre
         self.assertEqual(out['rings'], ['', 'on'])
         self.assertIn('Playing on', out['card'])
         self.assertIn('Jcm800, Path 2', out['card'])
-        self.assertIn('Put on Floor as Lite (IR slot)', out['card'])
-        self.assertIn('Put on Floor as Full (store slot)', out['card'])
+        # a Floor without a store: the words as before it, no Full button; one that reports a store: the store's
+        self.assertIn('Load on Floor', out['card'])
+        self.assertIn('slot 29', out['card'])
+        self.assertNotIn('Put on Floor as Lite (IR slot)', out['card'])
+        self.assertNotIn('Put on Floor as Full (store slot)', out['card'])
+        self.assertIn('Put on Floor as Lite (IR slot)', out['storeCard'])
+        self.assertIn('slot 29', out['storeCard'])
+        self.assertIn('Put on Floor as Full (store slot)', out['storeCard'])
+        self.assertNotIn('Load on Floor', out['storeCard'])
         self.assertIn('This preset has no NAM block: add one to hear a tone here.', out['none'])
 
     def test_t5_the_chain_shows_a_banner_and_a_preview_tag(self):

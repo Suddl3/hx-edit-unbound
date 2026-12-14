@@ -255,7 +255,7 @@ def old_lites_in_store(slot_contents, content_ids, listed):
     return sorted(found)
 
 
-def library_view(library, problem=None, store=None, migration=None):
+def library_view(library, problem=None, store=None, migration=None, shown=False):
     """What the Workbench's NAM library draws: each capture (nam_library.library_row), the pictures uploaded by the
     player (as data: URIs: the pane cannot reach the library's folder), the picture picker's groups and the choices.
     problem: library_problem's, said in place of "No captures yet" (None: the library can be used). store: the Floor's
@@ -263,7 +263,8 @@ def library_view(library, problem=None, store=None, migration=None):
     "Remove Full from Floor" are offered when the state is 'ready', the words are the row that says why not; a third
     value, live, says they go at once through HX Edit's own link (floor_store_live) rather than at the close. migration:
     the Lite migration's view (lite_migration_ui.LiteMigration.view), given only on a Floor whose store holds Lite
-    captures: the page's "N Lite captures are still in IR slots" and its Review."""
+    captures: the page's "N Lite captures are still in IR slots" and its Review. shown: whether the page shows the store's
+    parts at all (floor_firmware.store_shown): False on a Floor without a store, which sees the library as before it."""
     import capture_icons
     import nam_library
     pictures = getattr(library, 'pictures', None)
@@ -308,12 +309,14 @@ def library_view(library, problem=None, store=None, migration=None):
             'groups': ([{'label': 'Your pictures', 'ids': uploaded[::-1], 'uploaded': True}] if uploaded else [])
                       + capture_icons.picker_groups(),
             'gears': dict(nam_library.GEARS), 'instruments': dict(nam_library.INSTRUMENTS),
-            'floorStore': ({'state': store[0], 'words': store[1], **({'live': bool(store[2])} if len(store) >= 3 else {}),
+            'floorStore': ({'state': store[0], 'words': store[1], 'shown': bool(shown),
+                            **({'live': bool(store[2])} if len(store) >= 3 else {}),
                             **({'lite': True, 'variants': {v: {'state': w[0], 'words': w[1],
                                                                 **({'blocks': list(w[2])} if len(w) > 2 else {})}
                                                             for v, w in lite.items()}}
                                if lite is not None else {})}
-                           if isinstance(store, tuple) and len(store) in (2, 3, 4) else {'state': 'unknown', 'words': ''}),
+                           if isinstance(store, tuple) and len(store) in (2, 3, 4)
+                           else {'state': 'unknown', 'words': '', 'shown': bool(shown)}),
             # (a fourth value: the store and its last LIST, (FloorStore, [StoreEntry] or None, source), for the Floor view)
             'storeSlots': slots_view, **({'liteMigration': migration} if isinstance(migration, dict) else {})}
 

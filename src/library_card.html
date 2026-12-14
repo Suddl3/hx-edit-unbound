@@ -409,7 +409,7 @@
   <button role="menuitem" data-for="lighter"><svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M2 11h10M4 8.5h6M6 6h2"/></svg><span>Lighter…</span></button>
   <button role="menuitem" data-for="optimize"><svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M2 11h10M4 8.5h6M6 6h2"/></svg><span>Make a lighter version…</span></button>
   <button role="menuitem" data-for="changeIcon"><svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect x="1.5" y="2.5" width="11" height="9" rx="1.5"/><path d="M3 10l3-3 2 2 1.5-1.5L11 10"/></svg><span>Change icon…</span></button>
-  <hr>
+  <hr id="storeRule" hidden>   <!-- (the store's items: only on a Floor with a store, floorStore.shown) -->
   <button role="menuitem" data-for="storeSend"><svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 11V3M4 6l3-3 3 3M2.5 12h9"/></svg><span>Put on Floor as Full (store slot)</span></button>
   <button role="menuitem" data-for="storeRemove"><svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3v8M4 8l3 3 3-3M2.5 2h9"/></svg><span>Remove Full from Floor</span></button>
   <hr>
@@ -512,13 +512,14 @@
     <button id="lighter" disabled>Lighter…</button>
     <button id="optimize" hidden disabled>Make lighter…</button>
     <button id="changeIcon" disabled title="Choose the icon shown for the selected capture">Change icon…</button>
-    <button id="storeRemove" disabled>Remove Full from Floor</button>
+    <button id="storeRemove" hidden disabled>Remove Full from Floor</button>
     <button id="remove" disabled>Remove</button>
   </div>
   <button id="more" aria-haspopup="menu" aria-expanded="false" title="More for this capture" aria-label="More for this capture">⋯</button>
   <button id="audition" disabled>Preview</button>
-  <button id="install" disabled>Put on Floor as Lite (IR slot)</button>
-  <button id="storeSend" disabled>Put on Floor as Full (store slot)</button>
+  <!-- (the words of a Floor without a store; a Floor that reports one, floorStore.shown, gets the store's words and parts) -->
+  <button id="install" disabled>Load on Floor</button>
+  <button id="storeSend" hidden disabled>Put on Floor as Full (store slot)</button>
   <!-- (a Floor whose store holds its NAM Lite captures, floorStore.lite: one Put on Floor, the version chosen beside it) -->
   <select id="storeVariant" hidden aria-label="Which version goes to the Floor's capture store"></select>
   <button id="storePut" hidden disabled>Put on Floor</button>
@@ -528,7 +529,7 @@
   </div>
   <div class="destination" hidden>
     <select id="destination" aria-label="Free User IR slot"></select>
-    <button id="save">Put on Floor as Lite (IR slot)</button>
+    <button id="save">Load on Floor</button>
   </div>
   <button id="lookSave" title="Write the pictures and backgrounds to the file the Floor's picture tool reads. Nothing changes on the Floor now.">Save for the Floor</button>
   <button id="finish">Close</button>
@@ -560,14 +561,17 @@ $genericPictures
   let lite16Block = false;      // the Floor's firmware has NAM Lite 16 (it skips layers): a Light version plays there
   // The Floor's own capture store (floor_firmware.store_status): 'ready' lets a capture be sent to it or taken off it
   let floorStore = { state: 'unknown', words: '' };
+  // Whether this Floor shows the store's parts at all (floor_firmware.store_shown): a Floor without a store sees the
+  // library as before it, "Load on Floor" / "Use on Floor" and no store buttons, menu items or notes.
+  const storeShown = () => floorStore.shown === true;
   function renderStoreActions(capture) {
     const send = q('#storeSend'), remove = q('#storeRemove'), held = capture?.floorStore || null;
     const ready = floorStore.state === 'ready', stored = !!held && ['on-floor', 'needs-resend', 'damaged'].includes(held.state);
     const waiting = held?.queued || '', now = !!held?.live, live = floorStore.live === true;
     const where = capture?.floorWhere || '';
     q('#floorWhere').textContent = !capture ? '' : where && where !== 'Not on the Floor' ? 'On the Floor: ' + where : 'Not on the Floor';
-    q('#floorWhere').hidden = !capture;
-    q('#storeNote').textContent = floorStore.state.startsWith('update') ? floorStore.words : '';
+    q('#floorWhere').hidden = !capture || !storeShown();
+    q('#storeNote').textContent = storeShown() && floorStore.state.startsWith('update') ? floorStore.words : '';
     q('#storeNote').hidden = !q('#storeNote').textContent;
     const cancels = waiting === 'send' && !stored;      // taking a waiting send back touches nothing: always allowed
     // (a copy to re-send that is not queued: a send through HX Edit that did not go, clicked again to retry)
@@ -652,10 +656,11 @@ $genericPictures
     const lite = !!floorStore.lite, pick = q('#storeVariant'), put = q('#storePut'), remove = q('#storeRemove');
     // (a store Floor: no picker in the footer; each version row has its own Put on Floor / Remove from Floor, storeRowCell)
     pick.hidden = put.hidden = true;
-    q('#install').hidden = q('#storeSend').hidden = lite;
+    q('#install').hidden = lite;
+    // (the ⋯ menu's items follow their buttons: openMenu)
+    q('#storeSend').hidden = remove.hidden = q('#storeRule').hidden = lite || !storeShown();
+    q('#save').textContent = storeShown() ? 'Put on Floor as Lite (IR slot)' : 'Load on Floor';
     remove.textContent = 'Remove Full from Floor';
-    const item = q('#moreMenu [data-for="storeRemove"]');
-    if (item) item.hidden = lite;
     if (!lite) return;
     remove.disabled = true; remove.title = 'Each version has its own Remove from Floor (Versions).';
     return;
@@ -949,7 +954,7 @@ $genericPictures
     pick.disabled = !!reason || key === 'full';
     pick.setAttribute('aria-label', 'Load the ' + name + ' version by default');
     pick.title = key === 'full' ? 'A Full goes on a block from the Workbench\u2019s Captures drawer.' : reason || (floorStore.lite ? 'Default: drags use the ' + name + ' version.'
-      : 'Default: Put on Floor as Lite (IR slot) puts the ' + (key === 'original' ? 'original' : info.name + ' version') + ' on the block.');
+      : 'Default: ' + (storeShown() ? 'Put on Floor as Lite (IR slot)' : 'Load on Floor') + ' puts the ' + (key === 'original' ? 'original' : info.name + ' version') + ' on the block.');
     def.title = pick.title;            // a disabled control shows no tooltip of its own in every case
     if (key === 'full') { pick.style.visibility = 'hidden'; verdict.textContent = 'Drag the Full from the Captures panel.'; }   // (no tick on the Full row)
     def.append(pick);
@@ -1251,7 +1256,8 @@ $genericPictures
     const capture = rows.find(row => row.id === selected);
     const verified = capture && ['verified', 'partial'].includes(capture.slotState) && capture.irSlots?.length;
     // (Use and Load stay told apart: a capture already in a slot is used from it, else it is loaded into a free one)
-    q('#install').textContent = verified ? 'Put on Floor as Lite (IR slot) · use slot ' + capture.irSlots[0] : 'Put on Floor as Lite (IR slot)';
+    q('#install').textContent = !storeShown() ? (verified ? 'Use on Floor' : 'Load on Floor')
+      : verified ? 'Put on Floor as Lite (IR slot) · use slot ' + capture.irSlots[0] : 'Put on Floor as Lite (IR slot)';
     q('#install').disabled = busy || !canInstall || !capture || capture.slotState === 'refreshing' || !!capture.pendingSlots?.length;
     q('#install').title = verified ? 'It is already in IR slot ' + capture.irSlots.join(', ') + ': use it on the selected NAM block (NAM Lite)' :
       'Install in the lowest empty permanent User IR slot and use it on the selected NAM block (NAM Lite)';

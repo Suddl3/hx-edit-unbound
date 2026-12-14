@@ -174,6 +174,13 @@ def run_launch_store_session(floor, library=None, run=None, closing=False):
         return None
 
 
+def store_shown():
+    """Whether the library pages show the capture store's parts (floor_firmware.store_shown: the Floor reported a store,
+    or did not answer and the last one that did had one)."""
+    import floor_firmware
+    return floor_firmware.store_shown(FLOOR_SEEN)
+
+
 def library_store(live=None):
     """What the Floor's capture store allows from this launch, for the library pages: (state, words), floor_firmware.store_status;
     with live (floor_store_live.LiveStore) a third value: whether Send / Remove go at once through HX Edit's link."""
@@ -454,6 +461,8 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     trace({'type': 'workbench', 'event': 'unavailable', 'error': str(error)})
             # Read-only research probes: only in a copy prepared with this marker file.
             options.update(namProbe=(exe.parent / 'res' / 'nam-probe.flag').is_file())
+            # (the library's words in HX Edit's own messages: the store's on a Floor with one, floor_firmware.store_shown)
+            options.update(storeShown=store_shown())
             before = '\n'.join((ROOT / name).read_text(encoding='utf-8') for name in
                 ('floor_store_live.js', 'library_slot_state.js', 'automatic_slot_discovery.js', 'native_export_observer.js',
                  'nav_banner.js', 'target_binding.js', 'nam_sidebar.js', 'dsp_meter.js', 'window_keep.js', 'menu_row.js', 'menu_dark.js',
@@ -583,7 +592,7 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     script.post({'type': 'namSidebarAction', 'payload': {'action': action, 'id': identity,
                                                                          **({'variant': variant} if variant else {})}})
             from tone_preview import card_floor_store
-            sidebar = NamSidebar(script, library, detached, action_handler=sidebar_action, trace=trace,
+            sidebar = NamSidebar(script, library, detached, action_handler=sidebar_action, trace=trace, store_shown=store_shown,
                                  store_view=lambda: card_floor_store(FLOOR_SEEN, live_store,
                                                                      live_store.listing(FLOOR_STORE_SESSION)[0], library)
                                  if floor_firmware.lite_store(FLOOR_SEEN) else None)
@@ -750,7 +759,7 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     if on and workbench is not None and library is not None:
                         try:                             # (and the store as it is now, for Focus Mode: show_library)
                             from workbench import library_view as library_now
-                            show_library(library_now(library, library_trouble(), library_store(live_store), migration=migration_view()))
+                            show_library(library_now(library, library_trouble(), library_store(live_store), shown=store_shown(), migration=migration_view()))
                         except Exception as error:
                             trace({'type': 'focusView', 'event': 'store-view-failed', 'error': str(error)[:200]})
                     focus.set_on(on)
@@ -1026,7 +1035,7 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     if library is None or not workbench_on[0] or focus_on[0]:
                         return
                     if value.get('do') == 'view':
-                        show_library(library_view(library, library_trouble(), library_store(live_store), migration=migration_view()))
+                        show_library(library_view(library, library_trouble(), library_store(live_store), shown=store_shown(), migration=migration_view()))
                         return
                     if value.get('do') == 'liteMigration':
                         # The Lite migration's Review / Not now / Move / Close / Check (lite_migration_ui.checked): nothing
@@ -1041,7 +1050,7 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                         # The Floor view's "Read the Floor's store": its LIST through HX Edit now (floor_store_live)
                         if live_store is not None:
                             live_store.read_list(library, FLOOR_SEEN, done=lambda: show_library(
-                                library_view(library, library_trouble(), library_store(live_store), migration=migration_view())))
+                                library_view(library, library_trouble(), library_store(live_store), shown=store_shown(), migration=migration_view())))
                         return
                     if value.get('do') == 'storeRemoveNumber':
                         # The Floor view's Remove from Floor for a store number with no library row on this PC (deleted
@@ -1052,7 +1061,7 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                             import floor_store_live
                             floor_store_live.remove_number(live_store, library, *number, FLOOR_SEEN, workbench.notice,
                                                            done=lambda: show_library(library_view(
-                                                               library, library_trouble(), library_store(live_store),
+                                                               library, library_trouble(), library_store(live_store), shown=store_shown(),
                                                                migration=migration_view())))
                         return
                     edit = checked_library(value, library.entries())
@@ -1295,7 +1304,7 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     def library_changed():
                         try:
                             # (with what keeps it from being used, said in place of "No captures yet")
-                            show_library(library_view(library, library_trouble(), library_store(live_store), migration=migration_view()))
+                            show_library(library_view(library, library_trouble(), library_store(live_store), shown=store_shown(), migration=migration_view()))
                         except (OSError, ValueError) as error:
                             trace({'type': 'workbench', 'event': 'library-view-failed', 'error': str(error)})
                     library.subscribe(library_changed)

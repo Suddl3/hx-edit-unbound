@@ -160,12 +160,16 @@ class WorkbenchLibraryTests(unittest.TestCase):
 
     def test_the_view_carries_what_the_floor_allows(self):
         view = workbench.library_view(self.library, None, floor_firmware.store_status(READY))
-        self.assertEqual(view['floorStore'], {'state': 'ready', 'words': ''})
+        self.assertEqual(view['floorStore'], {'state': 'ready', 'words': '', 'shown': False})     # (shown: the launcher's word)
+        view = workbench.library_view(self.library, None, floor_firmware.store_status(READY), shown=True)
+        self.assertEqual(view['floorStore'], {'state': 'ready', 'words': '', 'shown': True})
         stale = workbench.library_view(self.library, None, floor_firmware.store_status(
             FloorFirmware(source='floor', store_update='floor', full=True, engine=True)))
         self.assertEqual(stale['floorStore']['state'], 'update-floor')
         self.assertIn('Update your Floor firmware', stale['floorStore']['words'])
         self.assertEqual(workbench.library_view(self.library)['floorStore']['state'], 'unknown')
+        self.assertEqual(workbench.library_view(self.library)['floorStore']['shown'], False)
+        self.assertEqual(workbench.library_view(self.library, shown=True)['floorStore'], {'state': 'unknown', 'words': '', 'shown': True})
 
     def test_the_view_rows_say_model_n(self):
         self.library.record_floor_result(self.a, 'done', state='on-floor', idx=12, crc=1)
@@ -212,9 +216,10 @@ class LibraryCardTests(unittest.TestCase):
 
     def test_the_status_carries_the_stores_state(self):
         browser = self.browse([], READY)
-        self.assertEqual(browser.send.call_args_list[-1].kwargs['floor_store'], {'state': 'ready', 'words': ''})
+        self.assertEqual(browser.send.call_args_list[-1].kwargs['floor_store'], {'state': 'ready', 'words': '', 'shown': True})
         browser = self.browse([], None)
         self.assertEqual(browser.send.call_args_list[-1].kwargs['floor_store']['state'], 'unknown')
+        self.assertIs(browser.send.call_args_list[-1].kwargs['floor_store']['shown'], False)      # (no Floor answer: no store parts)
 
     def test_send_then_remove_from_the_card(self):
         with patch.object(fcs, '_default_convert', lambda path, timeout: None):
@@ -247,7 +252,10 @@ class LauncherTests(unittest.TestCase):
             self.assertEqual(launcher.library_store()[0], 'unknown')
         source = (ROOT / 'start-hx-edit-nam.pyw').read_text(encoding='utf-8')
         # (the view, a library change, and the Floor view's store read through HX Edit)
-        self.assertEqual(source.count('library_view(library, library_trouble(), library_store(live_store), migration=migration_view())'), 3)
+        self.assertEqual(source.count('library_view(library, library_trouble(), library_store(live_store), shown=store_shown(), migration=migration_view())'), 3)
+        self.assertIn('options.update(storeShown=store_shown())', source)
+        with patch.object(launcher, 'FLOOR_SEEN', READY):
+            self.assertTrue(launcher.store_shown())
         live = Mock(offered=True, list_problem=None)       # (list_problem: a LIST through HX Edit that could not be used)
         live.listing.return_value = (None, None)
         with patch.object(launcher, 'FLOOR_SEEN', READY):
@@ -287,14 +295,26 @@ class PageTests(unittest.TestCase):
             self.assertFalse(words.startswith('On the Floor'), words)
             self.assertNotIn('Send to Floor', words)
         self.assertEqual(nam_library.floor_store_text({'state': 'on-floor', 'idx': 3}), 'Model 3')
-        # (the two ways are named by what they make on the Floor; the old pair
-        # "Put on the Floor" / "Send capture to Floor" and the card's "Load on Floor" / "Use on Floor" are gone)
+        # (the two ways are named by what they make on the Floor; the old pair "Send capture to Floor" /
+        # "Remove capture from Floor" is gone. A Floor without a store keeps the words from before it: "Load on Floor",
+        # "Use on Floor", "Put on the Floor" and "Save to PC + Floor", and a Floor with one has the store's)
         for name in (*PAGES, 'tone_card.html', 'tone_side.html', 'tone_view.js'):
             page = (ROOT / name).read_text(encoding='utf-8')
-            for old in ('Send capture to Floor', 'Remove capture from Floor', "'Put on the Floor", 'Load on Floor',
-                        'Use on Floor', 'Save to PC + Floor', 'Take off Floor'):
+            for old in ('Send capture to Floor', 'Remove capture from Floor', 'Take off Floor'):
                 code = '\n'.join(line for line in page.splitlines() if not line.lstrip().startswith('//'))
                 self.assertNotIn(old, code, name)
+        sources = {name: (ROOT / name).read_text(encoding='utf-8')
+                   for name in (*PAGES, 'tone_card.html', 'tone_side.html', 'tone_view.js')}
+        for name, old, new in (('library_card.html', 'Load on Floor', 'Put on Floor as Lite (IR slot)'),
+                               ('library_card.html', 'Use on Floor', 'Put on Floor as Lite (IR slot) · use slot'),
+                               ('workbench.html', 'Put on the Floor', 'Put on Floor as Lite (IR slot)'),
+                               ('workbench.html', 'Load on Floor', 'Put on Floor as Lite (IR slot)'),
+                               ('tone_card.html', 'Save to PC + Floor', 'Save + Put on Floor as Lite (IR slot)'),
+                               ('tone_side.html', 'Load on Floor', 'Put on Floor as Lite (IR slot)'),
+                               ('tone_view.js', 'Load on Floor', 'Put on Floor as Lite (IR slot)')):
+            self.assertIn(old, sources[name], (name, old))
+            self.assertIn(new, sources[name], (name, new))
+        self.assertNotIn("'Send capture to Floor", sources['workbench.html'])
         piece = (ROOT / 'workbench.html').read_text(encoding='utf-8')
         piece = piece[piece.index('function libStoreActions(row)'):]
         piece = piece[:piece.index("// A capture's versions (stage 5 part 3)")]
@@ -319,6 +339,7 @@ function el(tag, cls, text) {
 }
 const asked = [];
 const libAsk = (doing, row, value) => asked.push([doing, row.id, value]);
+function storeShown() { return !!(lib && lib.floorStore && lib.floorStore.shown === true); }
 '''
 
 
@@ -349,7 +370,7 @@ class PageScriptTests(unittest.TestCase):
         return self.run_node(source, expression)
 
     def test_the_workbench_buttons_by_state(self):
-        ready = {'state': 'ready', 'words': ''}
+        ready = {'state': 'ready', 'words': '', 'shown': True}
         found = self.workbench(ready, {'id': 'x', 'floorStore': None, 'floorStoreText': ''})
         self.assertEqual([(b[0], b[2]) for b in found['buttons']],
                          [('Put on Floor as Full (store slot)', False), ('Remove Full from Floor', True)])
@@ -364,23 +385,27 @@ class PageScriptTests(unittest.TestCase):
         self.assertEqual([b[2] for b in found['buttons']], [True, False])          # waiting to go: a remove takes it back
         found = self.workbench(ready, {'id': 'x', 'floorStore': {'state': 'on-floor', 'idx': 5, 'queued': 'remove'}})
         self.assertEqual([b[2] for b in found['buttons']], [True, True])
+        # a Floor without a store (shown false, or not said): no store buttons and no notes at all
+        for hidden in ({'state': 'no-store', 'words': 'No store', 'shown': False}, {'state': 'ready', 'words': ''}):
+            found = self.workbench(hidden, {'id': 'x', 'floorStore': None, 'floorStoreText': ''})
+            self.assertEqual((found['buttons'], found['asked'], found['notes']), ([], [], []), hidden)
 
     def test_a_send_still_waiting_can_be_cancelled_whatever_the_floor_said_at_this_launch(self):
         # (an update / unknown launch must not trap a queued send)
         waiting = {'id': 'x', 'floorStore': {'state': 'pending', 'idx': None, 'queued': 'send'}}
-        for state in ({'state': 'update-floor', 'words': 'Update'}, {'state': 'unknown', 'words': 'Not yet'}):
+        for state in ({'state': 'update-floor', 'words': 'Update', 'shown': True}, {'state': 'unknown', 'words': 'Not yet', 'shown': True}):
             found = self.workbench(state, waiting)
             self.assertEqual([b[2] for b in found['buttons']], [True, False], state)      # Send dimmed, the cancel open
             self.assertEqual(found['asked'], [['storeRemove', 'x', None]])
             found = self.card(state, {'floorStore': waiting['floorStore']})
             self.assertEqual((found['send'][0], found['remove'][0]), (True, False), state)
         # ... but a capture that is on the Floor cannot be taken off one that has not answered
-        found = self.workbench({'state': 'unknown', 'words': 'Not yet'}, {'id': 'x', 'floorStore': {'state': 'on-floor', 'idx': 5}})
+        found = self.workbench({'state': 'unknown', 'words': 'Not yet', 'shown': True}, {'id': 'x', 'floorStore': {'state': 'on-floor', 'idx': 5}})
         self.assertEqual([b[2] for b in found['buttons']], [True, True])
 
     def test_the_workbench_says_why_it_is_dimmed_and_shows_the_update_row(self):
         words = floor_firmware.STORE_UPDATE_FLOOR
-        found = self.workbench({'state': 'update-floor', 'words': words}, {'id': 'x', 'floorStore': None})
+        found = self.workbench({'state': 'update-floor', 'words': words, 'shown': True}, {'id': 'x', 'floorStore': None})
         self.assertEqual([b[2] for b in found['buttons']], [True, True])
         self.assertEqual({b[3] for b in found['buttons']}, {words})              # the tooltip says why
         self.assertEqual((found['asked'], found['notes']), ([], [words]))        # and the page shows it as a row
@@ -395,22 +420,28 @@ class PageScriptTests(unittest.TestCase):
                   + self.card_piece() + f'\nfloorStore = {json.dumps(store)};\nrenderStoreActions({json.dumps(capture)});')
         return self.run_node(source, '({send: [nodes["#storeSend"].disabled, nodes["#storeSend"].title], '
                                      'remove: [nodes["#storeRemove"].disabled, nodes["#storeRemove"].title], '
-                                     'note: [nodes["#storeNote"].textContent, nodes["#storeNote"].hidden]})')
+                                     'note: [nodes["#storeNote"].textContent, nodes["#storeNote"].hidden], '
+                                     'where: [nodes["#floorWhere"].textContent, nodes["#floorWhere"].hidden]})')
 
     def test_the_card_menu_items_by_state(self):
-        ready = {'state': 'ready', 'words': ''}
+        ready = {'state': 'ready', 'words': '', 'shown': True}
         found = self.card(ready, {'floorStore': None})
         self.assertEqual((found['send'][0], found['remove'][0], found['note']), (False, True, ['', True]))
+        self.assertEqual(found['where'], ['Not on the Floor', False])               # a store Floor says where it is
         found = self.card(ready, {'floorStore': {'state': 'needs-resend', 'queued': None}})
         # (a copy to re-send that is not queued: a send through HX Edit that did not go; Send again retries it)
         self.assertEqual((found['send'][0], found['remove'][0]), (False, False))
         found = self.card(ready, None)                                              # no capture selected
         self.assertEqual((found['send'][0], found['remove'][0]), (True, True))
         words = floor_firmware.STORE_UPDATE_EDITOR
-        found = self.card({'state': 'update-editor', 'words': words}, {'floorStore': None})
+        found = self.card({'state': 'update-editor', 'words': words, 'shown': True}, {'floorStore': None})
         self.assertEqual((found['send'][0], found['remove'][0], found['send'][1], found['note']), (True, True, words, [words, False]))
-        found = self.card({'state': 'no-store', 'words': floor_firmware.STORE_NONE}, {'floorStore': None})
+        found = self.card({'state': 'no-store', 'words': floor_firmware.STORE_NONE, 'shown': False}, {'floorStore': None})
         self.assertEqual((found['send'][0], found['note']), (True, ['', True]))     # only an update is shown as a row
+        # a Floor without a store (shown false, or not said): no "On the Floor" line and no update note, whatever the state
+        for hidden in ({'state': 'update-editor', 'words': words, 'shown': False}, {'state': 'ready', 'words': ''}):
+            found = self.card(hidden, {'floorStore': None, 'floorWhere': 'Lite: IR 12'})
+            self.assertEqual((found['where'][1], found['note']), (True, ['', True]), hidden)
 
 
 if __name__ == '__main__':

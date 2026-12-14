@@ -815,6 +815,9 @@ class NamLibrary : Form
     // The button's words (HX Edit Unbound's "Put on Floor as Lite (IR slot)", shortened to fit its 130 px; its
     // tooltip says the rest). Use and Load stay two words: an installed capture is used from its slot, never loaded twice.
     public const string LiteLoadLabel="Put on Floor as Lite", LiteUseLabel="Use as Lite (IR slot)";
+    // A Floor without a store (the row's storeShown false: floor_firmware.store_shown) keeps the words it always had.
+    public const string PlainLoadLabel="Load on Floor", PlainUseLabel="Use on Floor";
+    static bool StoreShown(Dictionary<string,object> row){object value;return row!=null&&row.TryGetValue("storeShown",out value)&&value is bool&&(bool)value;}
     // A Floor whose capture store holds its NAM Lite captures (the Floor's own 0x4f kinds marker; nam_sidebar gives each
     // row storeVariants then, one per version: {key,label,enabled,why}): the button is one "Put on Floor", and its menu
     // picks the version (Lite, Light 16, Lighter 14, Pedal), each with the store number it has or lands on, as the
@@ -836,9 +839,9 @@ class NamLibrary : Form
         string state=TextOf(row,"deviceStatus");
         // A capture whose slot is being re-checked is still an installed capture: never offer
         // to load a second copy of it while the check runs.
-        if(state=="verified"||(state=="checking"&&HasShownSlots(row)))return LiteUseLabel;
+        if(state=="verified"||(state=="checking"&&HasShownSlots(row)))return StoreShown(row)?LiteUseLabel:PlainUseLabel;
         string file=TextOf(row,"fileStatus");
-        return file=="missing"?"File missing":file=="invalid"?"File unavailable":file=="unchecked"?"File not checked":LiteLoadLabel;
+        return file=="missing"?"File missing":file=="invalid"?"File unavailable":file=="unchecked"?"File not checked":StoreShown(row)?LiteLoadLabel:PlainLoadLabel;
     }
     // Why the selected capture cannot be loaded or used right now; "" when it can.
     public static string BlockedReason(Dictionary<string,object> row,bool waiting,bool busy,bool pendingConfirmation,bool targetReady){
@@ -1238,9 +1241,13 @@ class NamLibrary : Form
         var absentFile=new Dictionary<string,object>{{"title","Match Brave Hi"},{"fileStatus","missing"}};
         if(CaptureTitle(absentFile)!="Match Brave Hi [file missing]"||LoadLabel(absentFile)!="File missing")throw new Exception("Missing file must be explicit");
         absentFile["deviceStatus"]="verified";
-        if(LoadLabel(absentFile)!=LiteUseLabel||LiteUseLabel!="Use as Lite (IR slot)")throw new Exception("Installed copy usable without local file");
+        if(LoadLabel(absentFile)!=PlainUseLabel||PlainUseLabel!="Use on Floor")throw new Exception("Installed copy usable without local file");
+        absentFile["storeShown"]=true;
+        if(LoadLabel(absentFile)!=LiteUseLabel||LiteUseLabel!="Use as Lite (IR slot)")throw new Exception("Installed copy usable without local file (store Floor)");
         absentFile["deviceStatus"]="local-only";absentFile["fileStatus"]="ready";
         if(CaptureTitle(absentFile)!="Match Brave Hi"||LoadLabel(absentFile)!=LiteLoadLabel||LiteLoadLabel!="Put on Floor as Lite")throw new Exception("Ready file presentation");
+        absentFile["storeShown"]=false;
+        if(LoadLabel(absentFile)!=PlainLoadLabel||PlainLoadLabel!="Load on Floor")throw new Exception("Ready file presentation (no store)");
         if(LoadLabel(null)!="Select a capture")throw new Exception("No selection must not offer an action");
         // A Lite-store Floor: one Put on Floor, its menu one item per version with its number, greyed with why
         var storeRow=new Dictionary<string,object>{{"title","Match Brave Hi"},{"fileStatus","available"},{"deviceStatus","verified"},
@@ -1259,7 +1266,7 @@ class NamLibrary : Form
         if(!DiscoveryProgress("verifying","7","26").Contains("7 of 26")||DiscoveryProgress("verifying","","")!="Checking Floor slots…"||
            DiscoveryProgress("complete","26","26").Length!=0)throw new Exception("Slot check progress text");
         var rechecking=new Dictionary<string,object>{{"deviceStatus","checking"},{"displaySlots",new object[]{9}},{"fileStatus","ready"},{"canLoad",false}};
-        if(LoadLabel(rechecking)!=LiteUseLabel)throw new Exception("An installed capture being re-checked must not offer a second upload");
+        if(LoadLabel(rechecking)!=PlainUseLabel)throw new Exception("An installed capture being re-checked must not offer a second upload");
         if(!BlockedReason(rechecking,false,false,false,true).Contains("Checking"))throw new Exception("Re-check reason");
         var ready=new Dictionary<string,object>{{"deviceStatus","verified"},{"fileStatus","missing"},{"canLoad",true}};
         if(BlockedReason(ready,false,false,false,true).Length!=0)throw new Exception("A verified copy is usable");

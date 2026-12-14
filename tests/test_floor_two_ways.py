@@ -57,7 +57,8 @@ class PageTests(unittest.TestCase):
         page = (ROOT / 'workbench.html').read_text(encoding='utf-8')
         floor = page[page.index('function libFloorActions(row)'):page.index('function libStoreActions(row)')]
         self.assertIn("el('span', 'note2 where', row.floorWhere || 'Not on the Floor')", floor)
-        self.assertIn("el('button', 'btn pri', 'Put on Floor as Lite (IR slot)')", floor)
+        self.assertIn("el('button', 'btn pri', storeShown() ? 'Put on Floor as Lite (IR slot)' : verified ? 'Use on the selected block' : 'Put on the Floor')", floor)
+        self.assertIn("if (!liteFloor && storeShown()) box.append(el('span', 'note2 where', row.floorWhere || 'Not on the Floor'));", floor)
         self.assertIn("ask('levels', {do: verified ? 'use' : 'load', arg: row.id})", floor)        # the same behaviour
         store = page[page.index('function libStoreActions(row)'):]
         self.assertIn("el('button', 'btn', 'Put on Floor as Full (store slot)')", store)
@@ -68,14 +69,20 @@ class PageTests(unittest.TestCase):
         card = (ROOT / 'library_card.html').read_text(encoding='utf-8')
         footer = card[card.index('<footer>'):card.index('</footer>')]
         menu = footer[footer.index('<div id="menuActions"'):footer.index('</div>')]
-        self.assertIn('<button id="install" disabled>Put on Floor as Lite (IR slot)</button>', footer)
-        self.assertIn('<button id="storeSend" disabled>Put on Floor as Full (store slot)</button>', footer)
+        # a Floor without a store (floorStore.shown not true) sees the words and buttons as before the store...
+        self.assertIn('<button id="install" disabled>Load on Floor</button>', footer)
+        self.assertIn('<button id="storeSend" hidden disabled>Put on Floor as Full (store slot)</button>', footer)
+        self.assertIn('<button id="storeRemove" hidden disabled>Remove Full from Floor</button>', footer)
+        self.assertIn('<hr id="storeRule" hidden>', card)
+        # ... one that has a store gets the store's words, and the store's buttons shown
+        self.assertIn("const storeShown = () => floorStore.shown === true;", card)
+        self.assertIn("q('#storeSend').hidden = remove.hidden = q('#storeRule').hidden = lite || !storeShown();", card)
         self.assertNotIn('storeSend', menu)                       # in view, not only in the ⋯ menu (which still has it)
         self.assertIn('data-for="storeSend"', card)
         self.assertIn("'On the Floor: ' + where : 'Not on the Floor'", card)
         # Use and Load still told apart: a capture already in a slot is used from it
-        self.assertIn("q('#install').textContent = verified ? 'Put on Floor as Lite (IR slot) · use slot ' + capture.irSlots[0] : "
-                      "'Put on Floor as Lite (IR slot)';", card)
+        self.assertIn("q('#install').textContent = !storeShown() ? (verified ? 'Use on Floor' : 'Load on Floor')\n"
+                      "      : verified ? 'Put on Floor as Lite (IR slot) · use slot ' + capture.irSlots[0] : 'Put on Floor as Lite (IR slot)';", card)
 
     @unittest.skipUnless(NODE, 'node is not installed')
     def test_full_is_dimmed_with_the_reason_when_the_floor_has_no_store(self):
@@ -85,18 +92,26 @@ class PageTests(unittest.TestCase):
 function el(tag, cls, text) { const node = {tag, cls, text, children: [], style: {}, dataset: {}, disabled: false, title: '',
   append(...items) { this.children.push(...items); }}; made.push(node); return node; }
 const libAsk = () => {};
+function storeShown() { return !!(lib && lib.floorStore && lib.floorStore.shown === true); }
 '''
         words = 'Update your Floor firmware: its capture store is an older version'
-        source = dom + f'let lib = {json.dumps({"floorStore": {"state": "update-floor", "words": words}})};\n' + piece
-        source += ("\nlibStoreActions({id: 'x', floorStore: null});"
-                   "\nconst full = made.find(n => n.text === 'Put on Floor as Full (store slot)');"
-                   "\nprocess.stdout.write(JSON.stringify([full.disabled, full.title]));")
-        with tempfile.TemporaryDirectory() as folder:
-            script = Path(folder, 'piece.cjs')
-            script.write_text(source, encoding='utf-8')
-            run = subprocess.run([NODE, str(script)], capture_output=True, text=True, encoding='utf-8', timeout=30)
-        self.assertEqual(run.returncode, 0, run.stderr)
-        self.assertEqual(json.loads(run.stdout), [True, words])
+
+        def run_with(floor_store):
+            source = dom + f'let lib = {json.dumps({"floorStore": floor_store})};\n' + piece
+            source += ("\nlibStoreActions({id: 'x', floorStore: null});"
+                       "\nconst full = made.find(n => n.text === 'Put on Floor as Full (store slot)');"
+                       "\nprocess.stdout.write(JSON.stringify(full ? [full.disabled, full.title] : null));")
+            with tempfile.TemporaryDirectory() as folder:
+                script = Path(folder, 'piece.cjs')
+                script.write_text(source, encoding='utf-8')
+                run = subprocess.run([NODE, str(script)], capture_output=True, text=True, encoding='utf-8', timeout=30)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            return json.loads(run.stdout)
+        # a Floor that reports a store, an older one: the Full button is there, dimmed, with the reason
+        self.assertEqual(run_with({"state": "update-floor", "words": words, "shown": True}), [True, words])
+        # a Floor without a store (shown false, or not said): no Full button at all
+        self.assertIsNone(run_with({"state": "no-store", "words": words, "shown": False}))
+        self.assertIsNone(run_with({"state": "update-floor", "words": words}))
 
     @unittest.skipUnless(NODE, 'node is not installed')
     def test_a_send_that_did_not_go_can_be_clicked_again(self):
@@ -109,8 +124,9 @@ const libAsk = () => {};
 function el(tag, cls, text) { const node = {tag, cls, text, children: [], style: {}, dataset: {}, disabled: false, title: '',
   append(...items) { this.children.push(...items); }}; made.push(node); return node; }
 const libAsk = () => {}, ask = () => {};
+function storeShown() { return !!(lib && lib.floorStore && lib.floorStore.shown === true); }
 let floorStatus = {navigation: true, can_install: true, busy: false}, levelSession = 'open';
-let lib = {floorStore: {state: 'ready', words: '', live: true}};
+let lib = {floorStore: {state: 'ready', words: '', live: true, shown: true}};
 function states(held) {
   made.length = 0; libStoreActions({id: 'x', floorStore: held});
   const send = made.find(n => n.text === 'Put on Floor as Full (store slot)'), remove = made.find(n => n.text === 'Remove Full from Floor');
@@ -204,10 +220,15 @@ class ToneTests(unittest.TestCase):
     def test_the_pages_and_the_route(self):
         side = (ROOT / 'tone_side.html').read_text(encoding='utf-8')
         self.assertIn("full.onclick = () => say('full:' + t.trial);", side)
-        self.assertIn("free.length ? 'Put on Floor as Lite (IR slot) · slot ' + free[0] : 'Put on Floor as Lite (IR slot)'", side)
+        # a Floor with a store gets the store's words and the Full button; one without keeps the words and buttons as before it
+        self.assertIn("liteWords = store.shown ? 'Put on Floor as Lite (IR slot)' : 'Load on Floor';", side)
+        self.assertIn("free.length ? liteWords + ' · slot ' + free[0] : liteWords", side)
+        self.assertIn("acts.append(stop, load, ...(store.shown ? [full] : []));", side)
         card = (ROOT / 'tone_card.html').read_text(encoding='utf-8')
         self.assertIn('Save + Put on Floor as Full (store slot)', card)
-        self.assertIn('Save + Put on Floor as Lite (IR slot)', card)
+        self.assertIn("save.textContent = store.shown ? 'Save + Put on Floor as Lite (IR slot)' : 'Save to PC + Floor';", card)
+        self.assertIn('>Save to PC + Floor</button>', card)
+        self.assertIn("full.hidden = trial == null || !data.navigation || !store.shown;", card)
         self.assertIn("full.onclick = () => host.postMessage('full:' + trial);", card)
         page = (ROOT / 'workbench.html').read_text(encoding='utf-8')
         self.assertIn("full.onclick = () => ask('tray', {do: 'full', trial: t.trial});", page)
@@ -263,7 +284,9 @@ class FloorViewTests(unittest.TestCase):
         listed = [self.entry(5, nam_library.floor_cid(self.a))]
         view = workbench.library_view(self.library, None, ('ready', '', True, (STORE, listed, 'start')))
         self.assertEqual(view['storeSlots']['slots'][0]['idx'], 5)
-        self.assertEqual(view['floorStore'], {'state': 'ready', 'words': '', 'live': True})
+        self.assertEqual(view['floorStore'], {'state': 'ready', 'words': '', 'shown': False, 'live': True})   # (shown: the launcher's word)
+        view = workbench.library_view(self.library, None, ('ready', '', True, (STORE, listed, 'start')), shown=True)
+        self.assertEqual(view['floorStore'], {'state': 'ready', 'words': '', 'shown': True, 'live': True})
         self.assertIsNone(workbench.library_view(self.library, None, ('ready', ''))['storeSlots'])
 
     def live(self, floor, ready=True):
@@ -332,10 +355,11 @@ const ask = (kind, value) => asked.push([kind, value]);
 const libAsk = (doing, row) => asked.push([doing, row.id]);
 const image = () => el('img'), captureUrls = () => [], drawLibrary = () => {};
 let slotQuery = '', storeSelected = null, storeAsked = false, levelSession = 'open';
+function storeShown() { return !!(lib && lib.floorStore && lib.floorStore.shown === true); }
 let floorStatus = {navigation: true, can_install: true, busy: false};
 '''
         row = {'id': 'abc', 'slotState': 'unverified', 'irSlots': [], 'floorStore': {'state': 'on-floor', 'idx': 3}, 'floorWhere': 'Full: Model 3'}
-        lib = {'rows': [row], 'floorStore': {'state': 'ready', 'words': '', 'live': True},
+        lib = {'rows': [row], 'floorStore': {'state': 'ready', 'words': '', 'live': True, 'shown': True},
                'storeSlots': {'state': 'read', 'source': 'live', 'lo': 1, 'hi': 128,
                               'slots': [{'idx': 3, 'name': 'Capture 1', 'state': 'ok', 'id': 'abc'},
                                         {'idx': 9, 'name': 'Other', 'state': 'ok', 'id': None}]}}
@@ -370,7 +394,7 @@ process.stdout.write(JSON.stringify({shown, note: list.children[1].text, asked})
         self.assertIn('not known yet', out['note'])
         self.assertEqual(out['asked'], [['library', {'do': 'storeList'}]])                 # asked once, through HX Edit
         none = dict(lib, storeSlots={'state': 'none', 'source': None, 'lo': None, 'hi': None, 'slots': []},
-                    floorStore={'state': 'update-floor', 'words': 'Update your Floor firmware'})
+                    floorStore={'state': 'update-floor', 'words': 'Update your Floor firmware', 'shown': True})
         out = run(none, '''
 const list = el('div'); storeSlotRows(list); const lite = floorTwoWays(null);
 process.stdout.write(JSON.stringify({words: list.children[0].children[1].text, lite: lite.map(b => b.disabled)}));''')
@@ -385,3 +409,8 @@ process.stdout.write(JSON.stringify({shown, head: list.children[0].children[0].t
         self.assertEqual(out['shown'], 0)
         self.assertEqual(out['head'], 'Full store · Model 1 to 128 · not read yet · live list incomplete')
         self.assertIn('could not be used (live list incomplete)', out['note'])
+        # a Floor without a store: no store rows at all
+        out = run(dict(lib, floorStore=dict(lib['floorStore'], shown=False)), '''
+const list = el('div'); const shown = storeSlotRows(list);
+process.stdout.write(JSON.stringify({shown, children: list.children.length, asked}));''')
+        self.assertEqual((out['shown'], out['children'], out['asked']), (0, 0, []))

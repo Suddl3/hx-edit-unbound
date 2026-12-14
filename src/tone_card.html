@@ -77,7 +77,7 @@
     <div class="destination" hidden>
       <select id="destination" aria-label="Free User IR slot"></select>
       <select id="putVariant" hidden aria-label="Which version goes to the Floor's capture store"></select>
-      <button id="save" title="Save it to this PC, install it in the lowest free User IR slot on the Floor and use it on this block (NAM Lite); preset Save is separate.">Save + Put on Floor as Lite (IR slot)</button>
+      <button id="save" title="Save it to this PC, install it in the lowest free User IR slot on the Floor and use it on this block (NAM Lite); preset Save is separate.">Save to PC + Floor</button>
     </div>
     <button id="full" hidden title="Save it to this PC and put it in the Floor’s capture store, for the NAM Full block’s Model knob (an A2 Full capture).">Save + Put on Floor as Full (store slot)</button>
   </div>
@@ -171,7 +171,9 @@ function tonePutChoices(offer, versions, kept) {
     keep.disabled = !!data.busy;
     // Put on Floor as Full (store slot): as the library offers it (the Floor's store, floor_firmware.store_status)
     const store = data.floor_store || {state: 'unknown', words: ''};
-    full.hidden = trial == null || !data.navigation;
+    // (a Floor without a store, store.shown false: the words as before it, and no Full button)
+    full.hidden = trial == null || !data.navigation || !store.shown;
+    save.textContent = store.shown ? 'Save + Put on Floor as Lite (IR slot)' : 'Save to PC + Floor';
     full.disabled = !!data.busy || store.state !== 'ready';
     full.title = store.state !== 'ready' ? (store.words || 'The Floor has no capture store this editor writes.')
       : 'Save it to this PC and put it in the Floor’s capture store, for the NAM Full block’s Model knob (an A2 Full capture).' +

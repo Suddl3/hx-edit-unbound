@@ -75,9 +75,11 @@ def store_variant_choices(entry, store):
     return choices
 
 
-def sidebar_rows(library, *, can_load=False, store=None):
+def sidebar_rows(library, *, can_load=False, store=None, shown=False):
     """Translate, never persist, the collection's shared metadata and current proof. store: a Floor whose capture
-    store holds its Lite captures (card_floor_store with lite): each row gets storeVariants (store_variant_choices)."""
+    store holds its Lite captures (card_floor_store with lite): each row gets storeVariants (store_variant_choices).
+    shown: the Floor has a store (floor_firmware.store_shown): each row's storeShown, the store's words for its Load /
+    Use (else "Load on Floor" / "Use on Floor", as before the store)."""
     rows = []
     for identity, entry in library.entries().items():
         try:
@@ -91,7 +93,7 @@ def sidebar_rows(library, *, can_load=False, store=None):
         device_state = 'checking' if state == 'refreshing' else 'verified' if verified else 'local-only' if state == 'verified' else 'unverified'
         pending = entry.get('pendingSlots', [])
         remembered = verified and set(slots) <= set(entry.get('rememberedSlots', []))
-        detail = ('Remembered from an earlier connection; read back again before Use as Lite (IR slot)' if remembered else
+        detail = (f'Remembered from an earlier connection; read back again before {"Use as Lite (IR slot)" if shown else "Use on Floor"}' if remembered else
                   'Capture content verified on this connection' if verified else
                   'Previous slot numbers; verification is refreshing' if state == 'refreshing' else
                   'Not found in the verified permanent slots' if state == 'verified' else
@@ -113,7 +115,7 @@ def sidebar_rows(library, *, can_load=False, store=None):
                                         added=value.get('added', ''))
                                    for key, value in sorted(entry.get('versions', {}).items())
                                    if key in VERSIONS],
-                         canOptimize=bool(entry.get('canTrain') and exists),
+                         canOptimize=bool(entry.get('canTrain') and exists), storeShown=bool(shown),
                          locationDetail=detail, canLoad=bool(can_load and (exists or verified) and state != 'refreshing' and not pending)))
         if isinstance(store, dict) and store.get('lite'):
             rows[-1]['storeVariants'] = store_variant_choices(entry, store)
@@ -133,7 +135,7 @@ class NamSidebar:
     OPERATION_TIMEOUT = 60  # seconds without any status before a Load/Use request is given up
 
     def __init__(self, script, library, detached, *, exe=None, action_handler=None, process_factory=subprocess.Popen,
-                 trace=None, store_view=None):
+                 trace=None, store_view=None, store_shown=None):
         self.script, self.library, self.detached = script, library, detached
         self.trace = trace
         self.operation_started = None
@@ -141,6 +143,7 @@ class NamSidebar:
         self.action_handler = action_handler
         # () -> the card's store view (tone_preview.card_floor_store): on a Lite-store Floor the rows get their version menu
         self.store_view = store_view
+        self.store_shown = store_shown              # () -> whether the Floor has a store (floor_firmware.store_shown)
         self.process_factory = process_factory
         self.process = None
         self.queue = Queue()
@@ -224,7 +227,11 @@ class NamSidebar:
             store = self.store_view() if self.store_view is not None else None
         except Exception:
             store = None
-        state.update(rows=sidebar_rows(self.library, can_load=state['targetReady'], store=store),
+        try:
+            shown = bool(self.store_shown()) if self.store_shown is not None else False
+        except Exception:
+            shown = False
+        state.update(rows=sidebar_rows(self.library, can_load=state['targetReady'], store=store, shown=shown),
                      view=self.library.view_state(), busy=self.operation_busy or bool(state.get('busy')))
         return state
 

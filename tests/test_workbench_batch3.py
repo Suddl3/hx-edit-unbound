@@ -583,7 +583,8 @@ class LiveCheckFixTests(unittest.TestCase):
 
     def test_f_the_dimmed_floor_buttons_say_why(self):
         source = page()
-        self.assertIn("'Put on Floor as Lite (IR slot) and Preview work on the NAM block selected in the chain. Select one there (Back to the chain), then come back.'", source)
+        # (the Floor's own words for the Put: the store's on a Floor that has one, else the ones from before it)
+        self.assertIn("(storeShown() ? 'Put on Floor as Lite (IR slot)' : 'Put on the Floor') + ' and Preview work on the NAM block selected in the chain. Select one there (Back to the chain), then come back.'", source)
 
 
 class PreviewEndTests(unittest.TestCase):
