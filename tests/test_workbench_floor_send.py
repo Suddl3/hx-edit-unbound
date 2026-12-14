@@ -1764,9 +1764,10 @@ class LinkHeldTests(unittest.TestCase):
         window.args = types.SimpleNamespace(store=str(Path(folder) / 'floor-send.json'), record=str(Path(folder) / 'floor-sent.json'),
                                             apply=False, check=check)
         window.events, window.running, window.apply, window.check = queue.Queue(), True, check, check
+        window.bridge = False                       # (the usual way, over USB: upstream #67's bridge is off)
         lines, ran = list(lines), []
 
-        def run_tool(action, store, record, on_event=None, settings=None, timeout=None, command=None):
+        def run_tool(action, store, record, on_event=None, settings=None, timeout=None, command=None, link=None):
             ran.append(action)
             return lines.pop(0)
         with mock.patch.object(floor_send, '_settings', return_value={}), \

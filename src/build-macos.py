@@ -32,7 +32,8 @@ APP_FILES = ('start-hx-edit-nam-macos.py', 'prepare_editor_macos.py', 'nam_catal
              'tone3000.py', 'tone_browser.py',
              'tone_browser_macos.py', 'tone_card.html', 'tone_macos.js', 'tone_preview.py',
              'capture_icons.py',   # nam_library imports it; it reads nam_capture_icons/
-             'nam_light.py')       # tone_preview imports it as it loads (since 2026-11-20)
+             'nam_light.py',       # tone_preview imports it as it loads (since 2026-11-20)
+             'user_data.py')       # tone3000 and nam_library import it as they load (the user's data folder)
 
 
 def add_runtime(resources):
