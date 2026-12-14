@@ -27,8 +27,8 @@ from test_floor_store_queue import add  # noqa: E402
 from test_lite_store_library import payload, wav  # noqa: E402
 
 LITE = FloorStore(fmt=2, n=128, lo=1, hi=128, layout=STORE.layout, vmap=STORE.vmap, put_max=960, kinds=(1, 2, 3))
-LITE_READY = FloorFirmware(store=LITE, full=True, engine=True, source='floor', ver=2, pedal=True, lite16=True, lite14=True)
-FULL_ONLY = FloorFirmware(store=STORE, full=True, engine=True, source='floor', ver=2, pedal=True, lite16=True, lite14=True)
+LITE_READY = FloorFirmware(store=LITE, full=True, engine=True, source='floor', pedal=True, lite16=True, lite14=True)
+FULL_ONLY = FloorFirmware(store=STORE, full=True, engine=True, source='floor', pedal=True, lite16=True, lite14=True)
 
 
 class LiteFloor(FakeFloor):

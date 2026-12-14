@@ -78,7 +78,7 @@ class MarkerTests(unittest.TestCase):
 class LiteReadinessTests(unittest.TestCase):
     def floor(self, **blocks):
         store = floor_firmware.FloorStore(fmt=2, n=128, lo=1, hi=128, layout=1, vmap=2, put_max=960, kinds=(1, 2, 3))
-        return FloorFirmware(store=store, full=True, engine=True, source='floor', ver=2, **blocks)
+        return FloorFirmware(store=store, full=True, engine=True, source='floor', **blocks)
 
     def test_each_variant_needs_its_block(self):
         self.assertEqual(lite_store_status(self.floor(), 'light16'),
@@ -91,13 +91,13 @@ class LiteReadinessTests(unittest.TestCase):
 
     def test_a_store_without_the_pedal_kind_refuses_pedal(self):
         store = floor_firmware.FloorStore(fmt=2, n=128, lo=1, hi=128, layout=1, vmap=2, put_max=960, kinds=(1, 2))
-        firmware = FloorFirmware(store=store, full=True, engine=True, source='floor', ver=2, pedal=True)
+        firmware = FloorFirmware(store=store, full=True, engine=True, source='floor', pedal=True)
         self.assertEqual(lite_store_status(firmware, 'pedal')[0], 'no-lite')
         self.assertEqual(lite_store_status(firmware, 'original')[0], 'ready')
 
     def test_only_a_live_answer_counts(self):
         store = floor_firmware.FloorStore(fmt=2, n=128, lo=1, hi=128, layout=1, vmap=2, put_max=960, kinds=(1, 2, 3))
-        remembered = FloorFirmware(store=store, full=True, engine=True, source='remembered', ver=2)
+        remembered = FloorFirmware(store=store, full=True, engine=True, source='remembered')
         self.assertFalse(lite_store(remembered))
         self.assertEqual(lite_store_status(remembered, 'original')[0], 'unknown')
         self.assertFalse(lite_store(FloorFirmware()))

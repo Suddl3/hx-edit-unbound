@@ -137,30 +137,31 @@ class FloorStoreIdentityTests(unittest.TestCase):
         self.assertEqual(floor_firmware.from_identity(floor_firmware._text(reply)).store, STORE)
 
     def test_the_contract_numbers_the_firmware_is_built_to(self):
-        from floor_store_contract import IDENTIFY_FMT, IDENTIFY_VER, SLOT_HI, SLOT_LO, SLOT_N, STORE_FMT
-        self.assertEqual((IDENTIFY_FMT, STORE_FMT, IDENTIFY_VER, SLOT_LO, SLOT_HI, SLOT_N), (1, 2, 2, 1, 128, 128))
+        import floor_store_contract
+        from floor_store_contract import IDENTIFY_FMT, SLOT_HI, SLOT_LO, SLOT_N, STORE_FMT
+        self.assertEqual((IDENTIFY_FMT, STORE_FMT, SLOT_LO, SLOT_HI, SLOT_N), (1, 2, 1, 128, 128))
+        self.assertFalse(hasattr(floor_store_contract, 'IDENTIFY_VER'))            # (`ver` says nothing about the store)
         self.assertEqual((STORE.fmt, STORE.lo, STORE.hi, STORE.n), (STORE_FMT, SLOT_LO, SLOT_HI, SLOT_N))
 
     def test_a_store_this_editor_writes_has_no_update_to_ask_for(self):
-        firmware = self.identity(STORE_TABLE)
-        self.assertEqual((firmware.store, firmware.ver, firmware.store_update), (STORE, 2, None))
-        self.assertEqual(self.identity(STORE_TABLE, ver=3).store, STORE)             # a later release still fits
+        for ver in (1, 2, 3, None, 'x'):                    # the store is told by its table: `ver` plays no part
+            with self.subTest(ver=ver):
+                firmware = self.identity(STORE_TABLE, ver=ver)
+                self.assertEqual((firmware.store, firmware.store_update), (STORE, None))
+        self.assertFalse(hasattr(self.identity(STORE_TABLE), 'ver'))
 
     def test_an_older_store_is_no_store_and_says_the_floor_must_update(self):
-        # the first store format: format 1, user numbers 8..71, `ver` 1 (or none: a reply from before the release numbers)
+        # the first store format: format 1, user numbers 8..71 (whatever `ver` the reply carries)
         old = {**STORE_TABLE, 'fmt': 1, 'n': 64, 'lo': 8, 'hi': 71}
-        for ver in (1, None, 0):
-            with self.subTest(old_format=True, ver=ver):
+        for ver in (1, 2, None, 0):
+            with self.subTest(ver=ver):
                 firmware = self.identity(old, ver=ver)
                 self.assertEqual((firmware.store, firmware.store_update, firmware.nam_cost), (None, 'floor', 3600))
-        for ver in (1, None):                                                       # the new format, an old release number
-            with self.subTest(old_format=False, ver=ver):
-                firmware = self.identity(STORE_TABLE, ver=ver)
-                self.assertEqual((firmware.store, firmware.store_update), (None, 'floor'))
 
     def test_a_newer_store_is_no_store_and_says_the_editor_must_update(self):
-        firmware = self.identity({**STORE_TABLE, 'fmt': 3})
-        self.assertEqual((firmware.store, firmware.store_update), (None, 'editor'))
+        for ver in (1, 2):
+            firmware = self.identity({**STORE_TABLE, 'fmt': 3}, ver=ver)
+            self.assertEqual((firmware.store, firmware.store_update), (None, 'editor'))
 
     def test_no_store_table_asks_for_no_update(self):
         for ver in (1, 2, None):
@@ -175,6 +176,10 @@ class FloorStoreIdentityTests(unittest.TestCase):
             floor_firmware.record(temp, firmware)
             data = json.loads(Path(temp, floor_firmware.RECORD).read_text(encoding='utf-8'))
             self.assertFalse({'ver', 'store_update', 'store'} & set(data))
+
+    def test_a_reply_without_ver_still_has_its_store(self):
+        firmware = floor_firmware.from_identity({'fmt': 1, 'blocks': [[380, 3600]], 'feat': ['store'], 'store': STORE_TABLE})
+        self.assertEqual((firmware.store, firmware.store_update), (STORE, None))
 
 
 FAKE_HX_CTL = """

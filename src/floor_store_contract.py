@@ -109,9 +109,9 @@ ERROR_TEXT = {BAD_PARAMS: 'bad request', BUSY: 'Floor busy', BAD_INDEX: 'number 
 PUT_MAX_LIMIT = 960            # a 0x13 PUT on the librarian service carries at most 960 B (a 1 KB piece less its framing)
 
 # What the Floor's 0x4f identify reply must say for this editor to write to its store (hx-unbound-floor unbound_info.py
-# and nam_store.py, the build with the store for the Full). The three numbers are different things:
+# and nam_store.py, the build with the store for the Full). The two numbers are different things; the reply's top-level
+# `ver` is not one of them (a store is told by its `store` table, never by a release number):
 IDENTIFY_FMT = 1               # the reply's own top-level `fmt`: the identify format (unchanged; another one is not read)
 STORE_FMT = 2                  # the `store` table's `fmt` = the store's file format (1: the first store format, user numbers 8..71)
-IDENTIFY_VER = 2               # the reply's top-level `ver` the store needs (1: the first with the identify query)
 SLOT_LO, SLOT_HI = 1, 128      # the user numbers of the store: Model N plays the capture stored at number N
 SLOT_N = SLOT_HI - SLOT_LO + 1

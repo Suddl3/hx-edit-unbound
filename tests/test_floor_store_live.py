@@ -29,7 +29,7 @@ from test_floor_capture_store import STORE, FakeFloor, capture  # noqa: E402
 from test_floor_store_queue import add, converter  # noqa: E402
 
 NODE = shutil.which('node')
-READY = FloorFirmware(store=STORE, full=True, engine=True, source='floor', ver=2)
+READY = FloorFirmware(store=STORE, full=True, engine=True, source='floor')
 
 
 class FakeScript:

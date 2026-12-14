@@ -76,7 +76,7 @@ class PlanTests(Base):
         self.floor.put(20, fls.lite_cid(self.slots[4][1]), kind=2, layers=16)     # slot 4's capture already at 20
         self.floor.put(5, bytes([0xBB]) * 16, kind=1)
         self.floor.files[5]['state'] = 3                                          # a Full to re-send at 5
-        firmware = LITE_READY.__class__(store=LITE, full=True, engine=True, source='floor', ver=2, lite16=True)
+        firmware = LITE_READY.__class__(store=LITE, full=True, engine=True, source='floor', lite16=True)
         result = mig.plan(self.slots, self.client.list().data, store=LITE, firmware=firmware)
         why = {row.slot: row.why for row in result.rows if row.action == 'blocked'}
         self.assertIn('another capture (Lite 16)', why[3])

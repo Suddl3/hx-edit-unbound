@@ -20,7 +20,7 @@ import json
 import os
 from pathlib import Path
 
-from floor_store_contract import (BLOCK_VARIANTS, IDENTIFY_FMT, IDENTIFY_VER, KIND_FULL, KIND_LITE, KIND_PEDAL, KINDS,
+from floor_store_contract import (BLOCK_VARIANTS, IDENTIFY_FMT, KIND_FULL, KIND_LITE, KIND_PEDAL, KINDS,
                                   PUT_MAX_LIMIT, STORE_FMT, STORE_KINDS, VARIANTS)
 
 RECORD = 'floor-firmware.json'
@@ -82,11 +82,9 @@ class FloorFirmware:
     engine: bool = field(default=False, compare=False)
     full_cost: int = field(default=100, compare=False)       # their DSP costs as the Floor lists them (the Full's 100, the engine's 7500)
     engine_cost: int = field(default=7500, compare=False)
-    # The Floor's own `ver` (its release number for this editor) and, when it has a capture store this editor cannot write
-    # to, which side must update: 'floor' (a store of an older format, or an older `ver`) or 'editor' (a newer format).
-    # `store` is then None, so no 0x13 request ever reaches it; the library says why (store_status). Learned only from a
-    # live answer, never saved.
-    ver: int = field(default=None, compare=False)
+    # When the Floor has a capture store this editor cannot write to, which side must update: 'floor' (a store of an
+    # older format) or 'editor' (a newer format). `store` is then None, so no 0x13 request ever reaches it; the library
+    # says why (store_status). Learned only from a live answer, never saved.
     store_update: str = field(default=None, compare=False)
 
     @property
@@ -176,11 +174,11 @@ def _sane_cost(value, bounds):
 
 def from_identity(reply):
     """The profile from the Floor's own answer to editor command 0x4f (hx-unbound-floor unbound_info.py, format 1):
-    {"fmt": 1, "blocks": [[preset id, DSP cost], ...], "feat": [...], "ver": 2, "store": {...}}. None for a reply this
-    editor does not understand (a newer format, no NAM block): the caller then keeps the configured profile. `store`
-    (builds with the capture store) becomes FloorFirmware.store when it is the store format this editor writes
-    (floor_store_contract.STORE_FMT) and the Floor's `ver` is at least IDENTIFY_VER; a store of another format or an
-    older `ver` leaves `store` None and says which side must update in FloorFirmware.store_update."""
+    {"fmt": 1, "blocks": [[preset id, DSP cost], ...], "feat": [...], "store": {...}}. None for a reply this editor does
+    not understand (a newer format, no NAM block): the caller then keeps the configured profile. The `store` table (builds
+    with the capture store) is what says there is a store: it becomes FloorFirmware.store when it is the store format this
+    editor writes (floor_store_contract.STORE_FMT); a store of another format leaves `store` None and says which side must
+    update in FloorFirmware.store_update. The reply's `ver` plays no part."""
     if not isinstance(reply, dict) or reply.get('fmt') != IDENTIFY_FMT or not isinstance(reply.get('blocks'), list):
         return None
     costs = {}
@@ -198,12 +196,10 @@ def from_identity(reply):
             data['lite16Cost'] = costs[LITE16_ID]
         if LITE14_ID in costs:
             data['lite14Cost'] = costs[LITE14_ID]
-        ver = reply.get('ver')
-        ver = ver if isinstance(ver, int) and not isinstance(ver, bool) else None
-        store, update = _store_from(reply.get('store')), store_update_of(reply.get('store'), ver)
+        store, update = _store_from(reply.get('store')), store_update_of(reply.get('store'))
         full, engine = (_sane_cost(costs.get(block), FULL_COSTS) for block in (FULL_ID, ENGINE_ID))
         return replace(from_dict(data, 'floor'), store=store if update is None else None, full=full is not None,
-                       engine=engine is not None, ver=ver, store_update=update,
+                       engine=engine is not None, store_update=update,
                        full_cost=100 if full is None else full, engine_cost=7500 if engine is None else engine)
     except ValueError:
         return None
@@ -228,10 +224,9 @@ def store_id(value):
     return None
 
 
-def store_update_of(table, ver):
-    """Which side must update when the Floor reports a capture store this editor cannot write to: 'floor' (the store's
-    format is older than STORE_FMT, or the Floor's `ver` is older than IDENTIFY_VER, which a Floor from before the
-    release numbers reports as none), 'editor' (a newer format), None (no store table, a malformed one, or one that fits)."""
+def store_update_of(table):
+    """Which side must update when the Floor reports a capture store this editor cannot write to, from the store table's
+    own `fmt`: 'floor' (older than STORE_FMT), 'editor' (newer), None (no store table, a malformed one, or one that fits)."""
     if not isinstance(table, dict):
         return None
     fmt = table.get('fmt')
@@ -239,7 +234,7 @@ def store_update_of(table, ver):
         return None
     if fmt > STORE_FMT:
         return 'editor'
-    if fmt < STORE_FMT or ver is None or ver < IDENTIFY_VER:
+    if fmt < STORE_FMT:
         return 'floor'
     return None
 
@@ -564,7 +559,7 @@ def detect(firmware_tools, *, ask=None, settings=None):
 def record(resources, firmware):
     """Write the profile a prepared copy's catalog was built with into its res folder."""
     data = {k: v for k, v in asdict(firmware).items()
-            if k not in ('source', 'store', 'full', 'engine', 'full_cost', 'engine_cost', 'ver', 'store_update')}
+            if k not in ('source', 'store', 'full', 'engine', 'full_cost', 'engine_cost', 'store_update')}
     if firmware.full and firmware.engine:      # (only then: a copy for any other Floor keeps the record it always had)
         data.update(full=True, full_cost=firmware.full_cost, engine_cost=firmware.engine_cost)
     Path(resources, RECORD).write_text(json.dumps(data, indent=2) + '\n', encoding='utf-8')

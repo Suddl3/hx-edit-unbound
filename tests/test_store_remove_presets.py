@@ -402,7 +402,7 @@ class RecordTests(unittest.TestCase):
 
     def test_the_blocks_whose_model_is_a_store_number(self):
         pedal = FloorFirmware(store=FloorStore(fmt=2, n=128, lo=1, hi=128, layout=STORE.layout, vmap=STORE.vmap,
-                                               put_max=960, kinds=(1, 3)), full=True, engine=True, source='floor', ver=2,
+                                               put_max=960, kinds=(1, 3)), full=True, engine=True, source='floor',
                               pedal=True)
         self.assertEqual(floor_firmware.store_models(LITE_READY), tuple(
             ['HD2_AmpNAMA2Full', 'HD2_AmpNAMLite', 'HD2_AmpNAMLite16', 'HD2_AmpNAMLite14', 'HD2_AmpNAMPedal']))

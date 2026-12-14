@@ -27,7 +27,7 @@ from test_floor_capture_store import STORE  # noqa: E402
 from test_floor_store_queue import add  # noqa: E402
 
 NODE = shutil.which('node')
-READY = FloorFirmware(store=STORE, full=True, engine=True, source='floor', ver=2)
+READY = FloorFirmware(store=STORE, full=True, engine=True, source='floor')
 
 
 def never_checked(path):
@@ -53,8 +53,8 @@ class QueueActionTests(unittest.TestCase):
 
     def test_a_waiting_send_can_be_cancelled_on_any_launch_a_stored_capture_cannot(self):
         # (an update / unknown / no-store launch must not trap a queued send; nothing touches the Floor either way)
-        for firmware in (FloorFirmware(), FloorFirmware(store=STORE, source='floor', ver=2),
-                         FloorFirmware(store=STORE, full=True, engine=True, source='remembered', ver=2)):
+        for firmware in (FloorFirmware(), FloorFirmware(store=STORE, source='floor'),
+                         FloorFirmware(store=STORE, full=True, engine=True, source='remembered')):
             self.assertNotEqual(floor_firmware.store_status(firmware)[0], 'ready')
             self.library.queue_floor_action(self.a, 'send')
             ok, words = fcs.queue_capture_action(self.library, self.a, 'remove', firmware)
