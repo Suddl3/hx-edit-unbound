@@ -74,17 +74,17 @@ Mac runs macOS 27 with HX Edit 3.82 arm64. Each check was driven through the UI,
 
 ## Screenshots (macOS 27, HX Edit 3.82 arm64, on the Floor)
 
-<!-- The owner drags each image in on GitHub at its line; files in build/pr-screenshots-mac/ (Floor run s90). -->
+Taken in Floor run s90; click one for full size (1920×1013).
 
 | | |
 |---|---|
-| **Workbench:** the chain's pictures with block names, the selected NAM block (IR slot 3) and its controls. | <!-- drag mac-workbench.png here --> |
-| **Classic+** on the same preset. | <!-- drag mac-classic-plus.png here --> |
-| **Rig on stage** on the same preset. | <!-- drag mac-rig-on-stage.png here --> |
-| **Classic,** HX Edit as Line 6 made it, with the DSP meter (`DSP 1 69.1/75`) on its redo row. | <!-- drag mac-classic-meter.png here --> |
-| **The NAM library** in the Workbench: captures on this Mac and on the Floor, versions, slots used. | <!-- drag mac-library.png here --> |
-| **TONE3000** in the Workbench, ready to audition on the selected NAM block. | <!-- drag mac-tone3000.png here --> |
-| **Levels** in the Workbench. | <!-- drag mac-levels.png here --> |
+| **Workbench:** the chain's pictures with block names, the selected NAM block (IR slot 3) and its controls. | <a href="https://raw.githubusercontent.com/casuallite/hx-edit-unbound/e2860af2b203b2204072bfbbcea3d7606a949a49/mac-pr/mac-workbench.png"><img src="https://raw.githubusercontent.com/casuallite/hx-edit-unbound/e2860af2b203b2204072bfbbcea3d7606a949a49/mac-pr/mac-workbench.png" width="560" alt="mac-workbench.png"></a> |
+| **Classic+** on the same preset. | <a href="https://raw.githubusercontent.com/casuallite/hx-edit-unbound/e2860af2b203b2204072bfbbcea3d7606a949a49/mac-pr/mac-classic-plus.png"><img src="https://raw.githubusercontent.com/casuallite/hx-edit-unbound/e2860af2b203b2204072bfbbcea3d7606a949a49/mac-pr/mac-classic-plus.png" width="560" alt="mac-classic-plus.png"></a> |
+| **Rig on stage** on the same preset. | <a href="https://raw.githubusercontent.com/casuallite/hx-edit-unbound/e2860af2b203b2204072bfbbcea3d7606a949a49/mac-pr/mac-rig-on-stage.png"><img src="https://raw.githubusercontent.com/casuallite/hx-edit-unbound/e2860af2b203b2204072bfbbcea3d7606a949a49/mac-pr/mac-rig-on-stage.png" width="560" alt="mac-rig-on-stage.png"></a> |
+| **Classic,** HX Edit as Line 6 made it, with the DSP meter (`DSP 1 69.1/75`) on its redo row. | <a href="https://raw.githubusercontent.com/casuallite/hx-edit-unbound/e2860af2b203b2204072bfbbcea3d7606a949a49/mac-pr/mac-classic-meter.png"><img src="https://raw.githubusercontent.com/casuallite/hx-edit-unbound/e2860af2b203b2204072bfbbcea3d7606a949a49/mac-pr/mac-classic-meter.png" width="560" alt="mac-classic-meter.png"></a> |
+| **The NAM library** in the Workbench: captures on this Mac and on the Floor, versions, slots used. | <a href="https://raw.githubusercontent.com/casuallite/hx-edit-unbound/e2860af2b203b2204072bfbbcea3d7606a949a49/mac-pr/mac-library.png"><img src="https://raw.githubusercontent.com/casuallite/hx-edit-unbound/e2860af2b203b2204072bfbbcea3d7606a949a49/mac-pr/mac-library.png" width="560" alt="mac-library.png"></a> |
+| **TONE3000** in the Workbench, ready to audition on the selected NAM block. | <a href="https://raw.githubusercontent.com/casuallite/hx-edit-unbound/e2860af2b203b2204072bfbbcea3d7606a949a49/mac-pr/mac-tone3000.png"><img src="https://raw.githubusercontent.com/casuallite/hx-edit-unbound/e2860af2b203b2204072bfbbcea3d7606a949a49/mac-pr/mac-tone3000.png" width="560" alt="mac-tone3000.png"></a> |
+| **Levels** in the Workbench. | <a href="https://raw.githubusercontent.com/casuallite/hx-edit-unbound/e2860af2b203b2204072bfbbcea3d7606a949a49/mac-pr/mac-levels.png"><img src="https://raw.githubusercontent.com/casuallite/hx-edit-unbound/e2860af2b203b2204072bfbbcea3d7606a949a49/mac-pr/mac-levels.png" width="560" alt="mac-levels.png"></a> |
 
 ## Not done or not checked on the Mac
 
