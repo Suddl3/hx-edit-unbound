@@ -1373,7 +1373,7 @@ def _run_item(client, item, prepared, record, kept=None):
                 result = client.delete(cid, item['idx'] if isinstance(item['idx'], int) else None,
                                        kind=VARIANTS[_variant(item)][0])
         else:
-            result = client.delete(_cid_of(item['id']), item['idx'] if isinstance(item['idx'], int) else None)
+            result = client.delete(_full_cid(item), item['idx'] if isinstance(item['idx'], int) else None)
         if result.ok:
             record(item, 'done', state=None)
         elif result.status == 'failed' and result.code == BAD_PARAMS:
@@ -1392,5 +1392,8 @@ def _run_item(client, item, prepared, record, kept=None):
     return result
 
 
-def _cid_of(identity):
-    return bytes.fromhex(identity)[:16]
+def _full_cid(item):
+    """A queued Full's store id: the queue's (nam_library.full_cid: a kept WAV's is its original .nam's), else its
+    identity's."""
+    cid = item.get('cid')
+    return bytes.fromhex(cid) if isinstance(cid, str) and len(cid) == 32 else bytes.fromhex(item['id'])[:16]

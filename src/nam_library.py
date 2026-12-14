@@ -69,6 +69,14 @@ def floor_cid(identity):
     return bytes.fromhex(identity)[:16]
 
 
+def full_cid(identity, entry=None):
+    """The store id of this library row's Full: the id the converter gives it, from the .nam it converts (the first 16
+    bytes of that file's SHA-256). A .nam row's own identity; a kept WAV's attached original .nam (attach_original), as
+    the WAV's own identity is no .nam's. Every place that looks for a row's Full on the Floor goes through this."""
+    original = entry.get('original') if isinstance(entry, dict) and entry.get('format', '.nam') == '.wav' else None
+    return floor_cid(original if isinstance(original, str) and re.fullmatch('[0-9a-f]{64}', original) else identity)
+
+
 # NAM Lite captures in the Floor's store (a Floor whose 0x4f store table lists the Lite kinds: floor_firmware.lite_store).
 # Each Lite variant of a capture is its own store file with its own number and its own record, beside the Full's
 # floorStore (which stays as it is, so a catalog shared with older builds keeps its Full marks):
@@ -1068,8 +1076,8 @@ class Library:
         return floor_store_text(store)
 
     def floor_queue(self):
-        """What the next start has to do: [{id, action, state, idx, crc, path}] oldest first. path: the original .nam
-        (for a send; None when it is gone). A Lite variant's item has id = its store key ("<identity>:<variant>") and
+        """What the next start has to do: [{id, action, state, idx, crc, path, cid}] oldest first. path: the original .nam
+        (for a send; None when it is gone); cid: the Full's store id (full_cid, 32 hex digits). A Lite variant's item has id = its store key ("<identity>:<variant>") and
         also identity, variant and cid (its store id, 32 hex digits, once it was stored); path is its source file."""
         queue = []
         for identity, entry in self._read().items():
@@ -1080,7 +1088,8 @@ class Library:
                 except (ValueError, OSError):
                     path = None
                 queue.append(dict(id=identity, action=store['queued'], state=store.get('state'), idx=store.get('idx'),
-                                  crc=store.get('crc'), path=path, at=store.get('queuedAt') or 0))
+                                  crc=store.get('crc'), path=path, at=store.get('queuedAt') or 0,
+                                  cid=full_cid(identity, entry).hex()))
             for variant in LITE_VARIANTS:
                 record = _record_of(entry, variant)
                 if record is None or record.get('queued') not in ('send', 'remove'):
@@ -1176,7 +1185,7 @@ class Library:
                     continue
                 old = entry.get('floorStore') if isinstance(entry.get('floorStore'), dict) else None
                 store = dict(old) if old else None
-                on = found.get(floor_cid(identity))
+                on = found.get(full_cid(identity, entry))
                 if on is not None:
                     state = {'ok': 'on-floor', 'needs-resend': 'needs-resend'}.get(on.state, 'damaged')
                     arrived = (store or {}).get('state') != 'on-floor'
@@ -1276,8 +1285,8 @@ class Library:
         them, workbench.store_slots_view). One this library remembers but no longer lists (deleted) is None."""
         cid, entries = bytes(cid), self.entries()
         if (kind or 1) == 1:
-            return next((identity for identity in entries if re.fullmatch('[0-9a-f]{64}', identity)
-                         and floor_cid(identity) == cid), None)
+            return next((identity for identity, entry in entries.items() if re.fullmatch('[0-9a-f]{64}', identity)
+                         and full_cid(identity, entry) == cid), None)
         found = (self._lite_contents().get(cid) or (None,))[0]
         if found in entries:
             return found

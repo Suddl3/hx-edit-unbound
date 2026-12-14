@@ -730,7 +730,8 @@ class LiveStore:
         if isinstance(record.get('idx'), int) and not isinstance(record.get('idx'), bool):
             numbers.add(record['idx'])
         try:
-            cid = bytes.fromhex(capture)[:16] if variant == 'full' else bytes.fromhex(str(record.get('cid') or ''))
+            cid = (nam_library.full_cid(capture, library.entries().get(capture)) if variant == 'full'
+                   else bytes.fromhex(str(record.get('cid') or '')))
         except ValueError:
             cid = b''
         kind = floor_capture_store.VARIANTS[variant][0]

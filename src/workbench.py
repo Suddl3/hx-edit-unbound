@@ -200,7 +200,7 @@ def store_slots_view(store, listed, source, entries, problem=None, contents=None
     ids, lite_ids = {}, {}
     for identity in entries:
         try:
-            ids[nam_library.floor_cid(identity)] = identity
+            ids[nam_library.full_cid(identity, entries[identity])] = identity
         except ValueError:
             pass
     if lite:

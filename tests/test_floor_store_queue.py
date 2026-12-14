@@ -320,6 +320,46 @@ class SessionTests(unittest.TestCase):
     def store(self, identity):
         return self.library.entries()[identity].get('floorStore')
 
+    def test_a_full_from_a_kept_wav_with_its_original_is_found_on_the_floor(self):
+        # the converter's id is the attached .nam's, not the WAV's: send, list, reconcile, the Floor view, remove
+        import workbench
+        from floor_store_live import LiveStore
+        identity = 'ab' * 32
+        Path(self.library.folder, identity + '.wav').write_bytes(b'RIFF floor copy')
+        entries = self.library._read()
+        entries[identity] = dict(name='Klon', irName='Klon', format='.wav')
+        self.library._write(entries)
+        original = Path(self.folder.name, 'Klon.nam')
+        original.write_text('{"weights": [7]}', encoding='utf-8')
+        kept = self.library.attach_original(identity, original)
+        cid = floor_cid(kept)
+        self.assertNotEqual(cid, floor_cid(identity))
+        self.assertEqual(nam_library.full_cid(identity, self.library.entries()[identity]), cid)
+        self.assertEqual(nam_library.full_cid(self.a, self.library.entries()[self.a]), floor_cid(self.a))
+        self.library.queue_floor_action(identity, 'send')
+        self.assertEqual(self.library.floor_queue()[0]['cid'], cid.hex())
+        floor = RecordingFloor()
+        report = self.run_session(floor)
+        self.assertEqual(report.results, [(identity, 'send', 'ok')])
+        (idx, stored), = floor.files.items()
+        self.assertEqual(stored['cid'], cid)                                   # (the wire id stays the converter's)
+        self.assertEqual((self.store(identity)['state'], self.store(identity)['idx']), ('on-floor', idx))
+        listed = fcs.StoreClient(floor, STORE).list().data
+        self.library.record_floor_result(identity, 'done', state=None)        # (forgotten: the LIST alone finds it)
+        self.assertEqual(self.library.reconcile_floor_list(listed), 1)
+        self.assertEqual((self.store(identity)['state'], self.store(identity)['idx']), ('on-floor', idx))
+        self.assertEqual(self.library.store_owner(cid), identity)
+        view = workbench.store_slots_view(STORE, listed, 'start', self.library.entries())
+        self.assertEqual([(slot['idx'], slot['id'], 'cid' in slot) for slot in view['slots']], [(idx, identity, False)])
+        live = LiveStore(None)
+        live.listed = listed
+        self.assertEqual(live.store_numbers(self.library, identity), (idx,))
+        self.assertEqual(fcs.queue_capture_action(self.library, identity, 'remove', FloorFirmware(
+            store=STORE, full=True, engine=True, source='floor'))[0], True)
+        report = self.run_session(floor)
+        self.assertEqual((report.results, floor.files), ([(identity, 'remove', 'ok')], {}))
+        self.assertIsNone(self.store(identity))
+
     def test_an_empty_queue_touches_nothing(self):
         floor = RecordingFloor()
         self.assertIsNone(self.run_session(floor))
