@@ -192,7 +192,7 @@ class FloorInventoryService:
                 raise ValueError('Discovery closed')
             if (not isinstance(value.get('token'), str) or not 1 <= len(value['token']) <= 80
                     or type(value.get('slot')) is not int or not 1 <= value['slot'] <= 127
-                    or type(value.get('device')) is not int or value['device'] != FLOOR
+                    or type(value.get('device')) is not int or value['device'] not in (FLOOR, 0x210004)
                     or type(value.get('revision')) is not int or value['revision'] < 0):
                 raise ValueError('Invalid discovery request')
             if self.active is not None:

@@ -277,6 +277,7 @@
  "not_addresses": {
   "0x100000": "Windows DrawText flag (DT_HIDEPREFIX) in menu_dark.js.",
   "0x210001": "Device id: Helix Floor.",
+  "0x210004": "Device id: Helix LT.",
   "0x210005": "Device id (9 blocks per path in the layout pass).",
   "0x210006": "Device id (8 blocks per path, 6 below firmware 0x2990000).",
   "0x21000b": "Device id (one setlist).",

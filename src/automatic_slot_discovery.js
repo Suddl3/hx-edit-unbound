@@ -95,7 +95,7 @@ function createAutomaticSlotDiscovery(api) {
       if(closed || !present || blocked)return;
       if(pending && api.now()>=pending.deadline){fail('discovery-timeout');return;}
       if(!(requested||recall) || (sessionActive&&!allowWhileBrowsing))return;
-      if(!snapshot || snapshot.device!==0x210001 || snapshot.busy)return;
+      if(!snapshot || (snapshot.device!==0x210001 && snapshot.device!==0x210004) || snapshot.busy)return;
       if(!Array.isArray(snapshot.slots) || snapshot.slots.some((s,i,a)=>!Number.isInteger(s)||s<1||s>127||a.indexOf(s)!==i)){
         fail('invalid-inventory');return;
       }
