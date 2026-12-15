@@ -27,6 +27,11 @@ HX = _tools()
 @pytest.fixture
 def real_pipe_there(monkeypatch):
     """As with HX Edit open: the real pipe's name among the PC's pipes."""
+    # (Windows' named pipes. Skipped first, before os.name is set to 'nt': with it set, any report of the test (a
+    # failure, or a later fixture's skip) made pytest itself stop on macOS's Python 3.11, "cannot instantiate
+    # 'WindowsPath'". Every test that uses this fixture skips off Windows.)
+    if sys.platform != 'win32':
+        pytest.skip("Windows' named pipes")
     listdir = os.listdir
     prefix = '\\\\.\\pipe\\'
 
@@ -38,9 +43,6 @@ def real_pipe_there(monkeypatch):
     monkeypatch.setattr(os, 'name', 'nt')
 
 
-# (Windows' named pipes; skipped before its fixture runs, so off Windows os.name is never set to 'nt': with it set, a
-# failure's report made pytest itself stop on macOS's Python 3.11, "cannot instantiate 'WindowsPath'")
-@pytest.mark.skipif(sys.platform != 'win32', reason="Windows' named pipes")
 def test_the_editor_never_sees_the_real_bridge(real_pipe_there):
     assert link_proxy.PIPE.lower() == conftest.REAL_PIPE.lower()
     assert not link_proxy.pipe_up()
