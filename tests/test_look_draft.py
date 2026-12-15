@@ -158,6 +158,24 @@ class DraftLiveTests(unittest.TestCase):
         self.answer(live, event='live', look=saved, ram='live', saving=False, draft=False, missing_captures=[])
         self.assertFalse(floor_send.draft_on_floor(self.folder) or live.view()['draft'])
 
+    def test_a_look_in_a_setlist_never_read_is_held_and_nothing_cleared(self):
+        """Review of f1bb8af, item 2: no reading of a look's setlist, no number kept: the live look sends nothing (the
+        worker would write the tables without it and clear it on the Floor). It waits for Apply now or the close."""
+        self.store = {'backgrounds': {'assign': {'default': 'dusk', 'stored': {}}}}
+        settings = {'linkBridge': True, LOOKS_KEY: {'3:27': {'name': 'Moved Lead', 'scene': 'dusk', 'blocks': {}}}}
+        live = self.live(settings)
+        traced = []
+        live.trace = traced.append
+        with mock.patch.object(floor_send, 'preset_numbers', return_value={}):
+            self.assertFalse(live.change())
+            self.assertFalse(live.change())
+        self.assertEqual(self.asks(), [])
+        self.assertEqual([t['event'] for t in traced], ['held'], 'traced once')
+        self.assertEqual(traced[0]['setlists'], [3])
+        with mock.patch.object(floor_send, 'preset_numbers', return_value=unmoved({'3:27': 'Moved Lead'})):
+            self.assertTrue(live.change())
+        self.assertEqual(len(self.asks()), 1, 'with a reading it goes')
+
     def test_older_floor_tools_get_one_look(self):
         self.store = {'backgrounds': {'assign': {'default': 'dusk', 'stored': {}}}}
         live = self.live(dict({'linkBridge': True}, **draft({'name': 'Clean', 'scene': 'dusk', 'blocks': {}})), contract=5)
@@ -194,6 +212,20 @@ class CloseTests(unittest.TestCase):
         self.assertEqual(event['event'], 'look')
         self.tool.assert_called_once()
         self.assertFalse(floor_send.draft_on_floor(self.folder))
+
+    def test_a_look_whose_number_is_not_known_is_held(self):
+        """Review of f1bb8af, item 2: the start or the close with no reading at all (the Floor's list not read): the
+        Floor's preset tables stay as they are, the tool is not run."""
+        settings = {LOOKS_KEY: {'3:27': {'name': 'Moved Lead', 'scene': 'dusk', 'blocks': {}}}}
+        with mock.patch.object(floor_send, 'floor_state', return_value={'pending': True}), \
+                mock.patch.object(floor_send, 'fresh_numbers', return_value={}):
+            event = floor_send.apply_look(self.library, FakeMemory(), settings)
+        self.assertEqual((event['event'], event['why']), ('error', 'numbers-unknown'))
+        self.tool.assert_not_called()
+        with mock.patch.object(floor_send, 'floor_state', return_value={'pending': True}), \
+                mock.patch.object(floor_send, 'fresh_numbers', return_value=unmoved({'3:27': 'Moved Lead'})):
+            self.assertEqual(floor_send.apply_look(self.library, FakeMemory(), settings)['event'], 'look')
+        self.tool.assert_called_once()
 
 
 class DraftPacksStateTests(unittest.TestCase):

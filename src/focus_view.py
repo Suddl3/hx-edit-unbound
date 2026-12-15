@@ -877,6 +877,7 @@ class FocusView:
         self.bounds = None
         self.raised = True            # the pane above HX Edit's other child windows (set_raise)
         self.state = None
+        self.names_seen = None        # HX Edit's Presets list as last read in full (_keep_names)
         self.page_ready = False
         self.failed = None
         self.queue = Queue()
@@ -1473,6 +1474,16 @@ class FocusView:
         if self.page_ready and self.look is not None:
             self._write('P', {'type': 'look', 'look': self.look})
 
+    def _keep_names(self, state):
+        """HX Edit's Presets list as last read in full (the state's "presets": one name per place of the loaded preset's
+        setlist) -> names_seen {"setlist", "presets"}. Kept while a reading has none (the loaded preset's name changed and
+        its row not yet, around a save): the launcher checks a save or a rename against it (floor_presets.note_name)."""
+        preset = state.get('preset') if isinstance(state, dict) else None
+        names = state.get('presets') if isinstance(state, dict) else None
+        setlist = preset.get('setlist') if isinstance(preset, dict) else None
+        if type(setlist) is int and isinstance(names, list) and len(names) == 128:
+            self.names_seen = {'setlist': setlist, 'presets': list(names)}
+
     def _handle(self, kind, value):
         if kind == 'raise':
             self.raised = bool(value)
@@ -1498,6 +1509,7 @@ class FocusView:
             self._place()
         elif kind == 'state':
             self.state = self.with_pictures(value)
+            self._keep_names(value)
             self._show_state()
         elif kind == 'dsp':
             self.dsp = value

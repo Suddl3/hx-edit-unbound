@@ -657,6 +657,22 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                 if actions is not None and actions.live is not None:
                     Thread(target=actions.live.change, daemon=True).start()
             look_loaded = [None]                         # the preset loaded, as nam_view.js's look round says it
+            def note_preset_name(key, name, why, same):
+                # A save or a rename the editor saw (HX Edit's Save or Save As, the Workbench's rename): the Floor keeps
+                # that place's number under the new name, and so does the kept reading of the Floor's preset numbers, so
+                # the preset's look goes to the Floor at once (floor_presets.note_name: only while the kept reading is HX
+                # Edit's own Presets list everywhere but that place). -> True when it changed.
+                import floor_send
+                try:
+                    setlist = int(str(key).split(':')[0])
+                except ValueError:
+                    return False
+                seen = [getattr(view, 'names_seen', None) for view in (focus, workbench) if view is not None]
+                shown = next((one['presets'] for one in seen if one and one.get('setlist') == setlist), None)
+                noted = floor_send.note_preset_name(key, name, shown, same=same)
+                if noted:
+                    trace({'type': 'presetNumbers', 'event': 'named', 'why': why, 'key': key})
+                return noted
             def preset_round(payload):
                 # Look sync, stage 2 (docs/LIVE_LOOK.md section 11): a preset's own look is a draft until the preset is
                 # saved. nam_view.js's look round (noteLookRound / lookSaved, apart from the version slots' round, so
@@ -667,10 +683,15 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                 # look_loaded say; anything else drops it. The live look then puts the saved look on the card, or back
                 # on the Floor's screen.
                 import focus_view
+                # (a save seen: the Floor's number at that place kept under the saved name, and in place its look's name too)
+                noted = payload.get('kind') == 'save' and note_preset_name(payload.get('key'), payload.get('name'), 'save',
+                                                                           payload.get('from') == payload.get('key'))
                 settings = nam_catalog.load_settings()
                 draft = focus_view.look_draft(settings)
                 changed, look_loaded[0] = focus_view.draft_round(settings, payload, look_loaded[0])
                 if not changed:
+                    if noted and payload.get('key') in focus_view.preset_looks(settings):
+                        floor_live_change()             # (its look, kept already, can go to the Floor now)
                     return
                 for key, kept in changed.items():
                     nam_catalog.save_setting(key, kept)
@@ -1244,6 +1265,17 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     preset_round(payload)
                 except Exception as error:      # (the look only: never the session)
                     trace({'type': 'lookDraft', 'event': 'failed', 'error': str(error)[:200]})
+            if navigation and payload.get('type') == 'toneTrace' and payload.get('stage') == 'preset-rename-ok':
+                # (the Workbench's rename of a preset's stored copy, seen in HX Edit: the Floor's number kept under the
+                # new name, note_preset_name)
+                try:
+                    import focus_view
+                    key = f"{payload.get('setlist')}:{payload.get('number')}"
+                    if note_preset_name(key, payload.get('name'), 'rename', True) and \
+                            key in focus_view.preset_looks(nam_catalog.load_settings()):
+                        floor_live_change()
+                except Exception as error:      # (the look only: never the session)
+                    trace({'type': 'presetNumbers', 'event': 'failed', 'error': str(error)[:200]})
             if navigation and payload.get('type') == 'lookFollow':
                 # (HX Edit's Undo or Redo of a look mark: the draft parked, back, or dropped, follow_look)
                 try:

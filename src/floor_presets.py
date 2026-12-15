@@ -23,7 +23,10 @@ keeps "floor": the Floor's number of the preset it was made for, once a reading 
   - when the number is not known (no reading of that setlist yet, or the name there is another), the look is left out
     of what goes to the Floor: it shows in HX Edit only, until a reading places it. Never a guessed number.
 A look left out also takes away what a wrong number put on the Floor before: the Floor tools write the whole scene
-table and block table from these maps, so a number no look names is cleared.
+table and block table from these maps, so a number no look names is cleared. That is why, while a look's setlist has
+never been read (and the look keeps no number), no look change goes to the Floor at all (unknown): the tables on the
+Floor stay as they are until a reading works, rather than losing every look whose number is not known.
+A save or a rename the editor sees keeps the place's number under the new name (note_name).
 """
 import json
 import time
@@ -171,6 +174,31 @@ def save(lists, folder=None, when=None):
     return kept
 
 
+def note_name(setlist, place, name, shown, folder=None):
+    """A save or a rename the editor saw at a place (HX Edit's Save or Save As, the Workbench's rename): the kept reading
+    takes the new name at that place and keeps its number, as the Floor does (a save or a rename keeps the number: on
+    Nick's Floor setlist 3 place 27 was 412 both as "tew Preset", 2026-12-08, and as "BFDRI", 2026-12-15). So the look
+    saved with that preset goes to the Floor at once, not only after the next reading.
+    shown: HX Edit's own Presets list for that setlist now (the pane state's "presets", one name per place). The kept
+    reading is only trusted while it is HX Edit's list everywhere but that place: a preset moved (or renamed) since the
+    reading shows there, and then nothing is noted (the look waits for the next reading). Never on a name that only
+    differs: that can be a move. -> the name the place had in the kept reading, or None when nothing was noted."""
+    name = clean_name(name)
+    listed = load(folder).get(setlist)
+    if not name or listed is None or type(place) is not int or not 0 <= place < len(listed) or listed[place][1] == name:
+        return None
+    if not isinstance(shown, list) or len(shown) != len(listed):
+        return None
+    names = [clean_name(there) for there in shown]
+    if any(names[at] != there for at, (_, there) in enumerate(listed) if at != place):
+        return None
+    old = listed[place][1]
+    listed = list(listed)
+    listed[place] = (listed[place][0], name)
+    save({setlist: listed}, folder)
+    return old
+
+
 # ---- a look and its preset's number --------------------------------------------------------------------------------
 
 def wanted(looks, kept):
@@ -206,6 +234,21 @@ def number_for(key, entry, lists):
     if place < len(listed) and listed[place][1] == name and listed[place][0] < STORED_MAX:
         return listed[place][0]
     return None                     # (also a preset past the Floor's tables: setlist 7's numbers 1016 and up)
+
+
+def unknown(looks, lists):
+    """The setlists whose preset looks have no number at all: never read here, and no number kept by the look. While
+    there is one, nothing may write the Floor's preset tables (the Floor tools write them whole, so a look left out
+    would be cleared from the Floor, not kept): the look change is held back until a reading works. A setlist that was
+    read is never in it (a look left out there is another preset's, and clearing it is right)."""
+    out = set()
+    for key, entry in looks.items():
+        setlist = _place(key)[0]
+        if not isinstance(entry, dict) or not (entry.get('scene') or entry.get('blocks')):
+            continue
+        if setlist not in lists and number_for(key, entry, lists) is None:
+            out.add(setlist)
+    return sorted(out)
 
 
 def rekey(looks, lists):

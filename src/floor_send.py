@@ -239,9 +239,19 @@ def run_tool(action, store, record, on_event=None, settings=None, timeout=None, 
     cancelled; {"timeout": True} with it when `timeout` ran out and the tool was stopped). link: tool_env's.
     A send or a look over USB (HX Edit closed) first reads the Floor's preset lists and puts the file's preset looks
     under the numbers the Floor has now (fresh_numbers, restamp): presets may have been moved since the file was written.
-    fresh=False: the caller did that already (apply_look)."""
-    if fresh and link == 'usb' and command is None and store and action in ('look', 'send'):
-        restamp(store, settings, fresh_numbers(settings, Path(str(record)).parent if record else None))
+    fresh=False: the caller did that already (apply_look).
+    A send or a look while a preset look's setlist has never been read (held_back) does not run: the tool would write the
+    Floor's preset tables without that look and so clear it there. -> {"event": "error", "why": "numbers-unknown"}."""
+    if command is None and store and action in ('look', 'send'):
+        folder = Path(str(record)).parent if record else None
+        if fresh and link == 'usb':
+            numbers = fresh_numbers(settings, folder)
+            restamp(store, settings, numbers)
+        else:
+            numbers = preset_numbers(folder)
+        held = held_back(settings, numbers)
+        if held is not None:
+            return held
     flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
     process = subprocess.Popen(command or tool_command(action, store, record, settings), stdout=subprocess.PIPE,
                                stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='replace',
@@ -405,6 +415,50 @@ def fresh_numbers(settings=None, folder=None, read=None, keep=None):
     if isinstance(settings, dict) and LOOKS_KEY in settings:
         settings[LOOKS_KEY] = floor_presets.rekey(preset_looks(settings), numbers)[0]
     return numbers
+
+
+NUMBERS_UNKNOWN = ("The Floor's preset numbers have not been read yet, so the looks were not sent: sending now would "
+                   "clear the preset looks already on the Floor. Nothing was changed on the Floor. Close HX Edit and "
+                   "try again, so the Floor's preset list can be read.")
+
+
+def held_back(settings=None, numbers=None, shown=False):
+    """None when the preset looks can go to the Floor; else the event that holds the look change back
+    (floor_presets.unknown: a look in a setlist never read, with no number of its own). The Floor's tables stay as they
+    are until a reading works (the next start, close, Send to Floor or Apply now with HX Edit closed)."""
+    from focus_view import preset_looks, shown_looks
+    settings = _settings() if settings is None else settings
+    numbers = preset_numbers() if numbers is None else numbers
+    setlists = floor_presets.unknown((shown_looks if shown else preset_looks)(settings), numbers)
+    if not setlists:
+        return None
+    return {'event': 'error', 'why': 'numbers-unknown', 'held': True, 'setlists': setlists, 'message': NUMBERS_UNKNOWN}
+
+
+def note_preset_name(key, name, shown, folder=None, same=False):
+    """A save or a rename the editor saw (key: "<setlist>:<place>"; name: the preset's name there now; shown: HX Edit's
+    Presets list, the pane state's "presets"): the kept reading keeps that place's number under the new name
+    (floor_presets.note_name). same: the same preset was renamed or saved in place (the Workbench's rename; HX Edit's
+    Save of the loaded preset, not Save As): its look, kept under the place's old name, takes the new name too, so HX
+    Edit shows it on that preset and it goes to the Floor. -> True when the kept reading changed."""
+    try:
+        setlist, place = (int(x) for x in str(key).split(':'))
+    except (TypeError, ValueError):
+        return False
+    old = floor_presets.note_name(setlist, place, name, shown, folder if folder is not None else library_folder())
+    if old is None:
+        return False
+    if same:
+        import nam_catalog
+        from focus_view import LOOKS_KEY, preset_looks
+        key = f'{setlist}:{place}'
+        with nam_catalog.SETTINGS_LOCK:
+            looks = preset_looks(nam_catalog.load_settings())
+            entry = looks.get(key)
+            if isinstance(entry, dict) and str(entry.get('name') or '').strip()[:32] == old:
+                looks[key] = dict(entry, name=floor_presets.clean_name(name))
+                nam_catalog.save_setting(LOOKS_KEY, looks)
+    return True
 
 
 def keep_looks(numbers):
@@ -744,7 +798,7 @@ def apply_look(library, memory, settings=None, timeout=90):
         return None
     # (the Floor's preset lists, read while the link is free: each preset's look goes under its preset's own number, and
     # the live look uses this reading while HX Edit holds the link; fresh_numbers)
-    fresh_numbers(settings, getattr(library, 'folder', None))
+    numbers = fresh_numbers(settings, getattr(library, 'folder', None))
     if first_look(sent_path, look_path):            # (a record rebuilt from the Floor: its look is not known here)
         return None
     store = store_contents(library, memory, settings)
@@ -757,6 +811,9 @@ def apply_look(library, memory, settings=None, timeout=90):
     said = (_read(look_path) or {}).get('missing')
     if isinstance(said, dict) and said.get('hash') == look_hash(store, _read(sent_path)) and not draft:
         return None                                 # (the Floor said this look needs a send: not tried again)
+    held = held_back(settings, numbers)
+    if held is not None:                            # (a look whose number is not known: the Floor's tables kept as they are)
+        return held
     store = look_store(store, _read(sent_path))
     floor_store.write(store_path, dict(store, packs=store_packs(store, settings)))
     event = run_tool('look', store_path, sent_path, settings=settings, timeout=timeout, fresh=False)

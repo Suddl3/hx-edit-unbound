@@ -87,6 +87,7 @@ class LiveLook:
         self.hold_until = None          # no worker starts before this (clock), after a failure
         self.gave_up = False            # none again this session
         self.last_kind = None           # the worker's last event ("gone": it ended because the link went)
+        self.held = None                # the setlists a look change waits on (change: floor_send.held_back), traced once
         self.state = {'phase': 'off', 'ram': None, 'icons_ram': None, 'saving': False, 'missing': [], 'scenes': [],
                       'why': None, 'text': '', 'draft': False, 'blocks': None}
 
@@ -153,6 +154,16 @@ class LiveLook:
         if not self.start():
             return False
         settings = self._settings()
+        # (a preset look whose setlist was never read, with no number of its own: the worker would write the Floor's
+        # preset tables without it and clear it there. Held back, as at Apply now or the close, until a reading works:
+        # floor_send.held_back)
+        held = floor_send.held_back(settings, floor_send.preset_numbers(self.folder()), shown=True)
+        if held is not None:
+            if getattr(self, 'held', None) != held['setlists']:     # (getattr: a LiveLook made without __init__ in tests)
+                self.trace({'type': 'liveLook', 'event': 'held', 'why': held['why'], 'setlists': held['setlists']})
+            self.held = held['setlists']
+            return False
+        self.held = None
         try:
             store_path, store = floor_send.write_store(self.library, self.memory_of(), settings, with_models=False)
             sent_record = floor_send._read(floor_send.paths(self.folder())[1])

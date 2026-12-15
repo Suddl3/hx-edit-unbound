@@ -280,6 +280,146 @@ class ReadingTests(unittest.TestCase):
             self.assertEqual(last['stored'], {'411': 'dusk'}, 'through HX Edit\'s link the lists can\'t be read')
 
 
+def hx_edit_list(rows):
+    """HX Edit's Presets list (the pane state's "presets") for a reading's rows: its names, one per place."""
+    return [name for _, name in rows]
+
+
+class NamedTests(unittest.TestCase):
+    """A save or a rename the editor sees keeps the place's number under the new name (review of f1bb8af, item 1):
+    on Nick's Floor setlist 3 place 27 was 412 as "tew Preset" (2026-12-08) and as "BFDRI" (2026-12-15)."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.folder = Path(tmp.name)
+        floor_presets.save({SETLIST: moved(NAMES)}, self.folder)
+        self.shown = hx_edit_list(moved(NAMES))
+
+    def kept(self):
+        return floor_presets.load(self.folder)
+
+    def test_a_renamed_preset_keeps_its_number_and_its_look_goes(self):
+        renamed = {'name': 'My New Name', 'scene': 'aurora', 'blocks': {}}
+        for look in (renamed, dict(renamed, floor=390)):
+            self.assertIsNone(floor_presets.number_for('3:6', look, self.kept()), 'before: the reading has the old name')
+        self.assertTrue(floor_send.note_preset_name('3:6', 'My New Name', self.shown, self.folder))
+        self.assertEqual(self.kept()[SETLIST][6], (390, 'My New Name'))
+        for look in (renamed, dict(renamed, floor=390)):
+            self.assertEqual(floor_presets.number_for('3:6', look, self.kept()), 390)
+        self.assertEqual(floor_send.stored_scenes({LOOKS_KEY: {'3:6': renamed}}, numbers=self.kept()), {'390': 'aurora'})
+        self.assertEqual(self.kept()[SETLIST][27], (412, 'Moved Lead'), 'the other places as they were')
+
+    def test_a_moved_preset_renamed_keeps_its_own_number(self):
+        self.assertTrue(floor_send.note_preset_name('3:27', 'BFDRI', self.shown, self.folder))
+        self.assertEqual(floor_presets.number_for('3:27', {'name': 'BFDRI', 'scene': 'dusk'}, self.kept()), 412)
+
+    def test_a_new_preset_saved_at_an_empty_place(self):
+        self.assertIsNone(floor_presets.number_for('3:50', {'name': 'Fresh', 'scene': 'dusk'}, self.kept()))
+        self.assertTrue(floor_send.note_preset_name('3:50', 'Fresh', self.shown, self.folder))
+        self.assertEqual(floor_presets.number_for('3:50', {'name': 'Fresh', 'scene': 'dusk'}, self.kept()), BASE + 50)
+
+    def test_only_while_hx_edits_list_is_the_reading(self):
+        swapped = list(self.shown)
+        swapped[23], swapped[24] = swapped[24], swapped[23]         # (moved in HX Edit since the reading)
+        renamed_elsewhere = list(self.shown)
+        renamed_elsewhere[40] = 'Not Seen'
+        for shown in (swapped, renamed_elsewhere, None, self.shown[:100], 'names'):
+            with self.subTest(shown=str(shown)[:30]):
+                self.assertFalse(floor_send.note_preset_name('3:6', 'My New Name', shown, self.folder))
+        self.assertEqual(self.kept(), {SETLIST: moved(NAMES)}, 'nothing noted')
+        self.assertFalse(floor_send.note_preset_name('3:6', 'Fixed Clean', self.shown, self.folder), 'the same name')
+        self.assertFalse(floor_send.note_preset_name('2:6', 'X', self.shown, self.folder), 'a setlist never read')
+        self.assertFalse(floor_send.note_preset_name('3:200', 'X', self.shown, self.folder))
+        self.assertFalse(floor_send.note_preset_name('3:6', '', self.shown, self.folder))
+        self.assertFalse(floor_send.note_preset_name('bad', 'X', self.shown, self.folder))
+
+    def test_hx_edits_row_at_that_place_may_already_have_the_new_name(self):
+        shown = list(self.shown)
+        shown[6] = 'My New Name'
+        self.assertTrue(floor_send.note_preset_name('3:6', 'My New Name', shown, self.folder))
+
+    def test_in_place_the_look_takes_the_new_name(self):
+        import nam_catalog
+        looks = {'3:6': {'name': 'Fixed Clean', 'scene': 'aurora', 'blocks': {}, 'floor': 390},
+                 '3:27': {'name': 'Somebody Else', 'scene': 'dusk', 'blocks': {}}}
+        written = {}
+        with mock.patch.object(nam_catalog, 'load_settings', return_value={LOOKS_KEY: looks}), \
+                mock.patch.object(nam_catalog, 'save_setting', side_effect=written.__setitem__):
+            self.assertTrue(floor_send.note_preset_name('3:6', 'My New Name', self.shown, self.folder, same=True))
+            self.assertEqual(written[LOOKS_KEY]['3:6'], dict(looks['3:6'], name='My New Name'))
+            written.clear()
+            self.shown[6] = 'My New Name'                           # (HX Edit's list shows the rename)
+            self.assertTrue(floor_send.note_preset_name('3:27', 'Overwritten', self.shown, self.folder, same=True))
+            self.assertEqual(written, {}, "a look under another name than the place's is another preset's")
+            self.shown[27] = 'Overwritten'
+            self.assertTrue(floor_send.note_preset_name('3:50', 'Save As', self.shown, self.folder, same=False))
+            self.assertEqual(written, {}, 'Save As onto a place: its old look is not taken over')
+
+    def test_the_pane_keeps_hx_edits_last_full_list(self):
+        view = mock.Mock(names_seen=None)
+        names = [f'P{n}' for n in range(128)]
+        focus_view.FocusView._keep_names(view, {'preset': {'setlist': 3, 'number': 6}, 'presets': names})
+        self.assertEqual(view.names_seen, {'setlist': 3, 'presets': names})
+        focus_view.FocusView._keep_names(view, {'preset': {'setlist': 3, 'number': 6}, 'presets': None})
+        self.assertEqual(view.names_seen['presets'], names, 'kept while the list is not read (around a save)')
+
+
+class HeldTests(unittest.TestCase):
+    """Not knowing the numbers never clears the Floor's preset looks (review of f1bb8af, item 2): while a look's setlist
+    was never read and the look keeps no number, no look change goes (the Floor tools write the tables whole)."""
+    LOOKS = {LOOKS_KEY: {'3:27': {'name': 'Moved Lead', 'scene': 'dusk', 'blocks': {}},
+                         '2:4': {'name': 'Other', 'scene': 'aurora', 'blocks': {}, 'floor': 260}}}
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.folder = Path(tmp.name)
+
+    def test_which_setlists_are_unknown(self):
+        looks = self.LOOKS[LOOKS_KEY]
+        self.assertEqual(floor_presets.unknown(looks, {}), [SETLIST], 'a look with a kept number can go')
+        self.assertEqual(floor_presets.unknown(looks, {SETLIST: moved()}), [], 'a setlist read: a look left out is cleared')
+        self.assertEqual(floor_presets.unknown(dict(looks, **{'3:27': dict(looks['3:27'], floor=412)}), {}), [])
+        self.assertEqual(floor_presets.unknown({'5:1': {'name': 'Empty', 'blocks': {}}}, {}), [], 'nothing to send')
+        self.assertEqual(floor_presets.unknown({'5:1': {'name': 'B', 'blocks': {'HD2_AmpA': {'scene': 'x'}}}}, {}), [5])
+        held = floor_send.held_back(self.LOOKS, {})
+        self.assertEqual((held['event'], held['why'], held['setlists']), ('error', 'numbers-unknown', [SETLIST]))
+        self.assertIsNone(floor_send.held_back(self.LOOKS, {SETLIST: moved()}))
+        draft = dict(self.LOOKS, **{DRAFT_KEY: {'key': '6:1', 'look': {'name': 'D', 'scene': 'dusk', 'blocks': {}}}})
+        self.assertEqual(floor_send.held_back(draft, {SETLIST: moved()}, shown=True)['setlists'], [6], 'the draft too')
+
+    def run_tool(self, settings, link, lists):
+        store_path, record = self.folder / 'floor-send.json', self.folder / 'floor-sent.json'
+        store_path.write_text(json.dumps({'backgrounds': {'assign': {'stored': {'260': 'aurora'}}}}), encoding='utf-8')
+        ran = self.folder / 'ran'
+        script = self.folder / 'tool.py'
+        script.write_text(f'open({str(ran)!r}, "w").close()\nprint(\'{{"event": "done"}}\')\n', encoding='utf-8')
+        with mock.patch.object(floor_presets, 'read_lists', return_value=lists), \
+                mock.patch.object(floor_send, 'keep_looks', return_value=[]), \
+                mock.patch.object(floor_send, 'tool_command', return_value=[sys.executable, str(script)]):
+            last = floor_send.run_tool('send', store_path, record, settings=settings, link=link)
+        return last, ran.exists(), json.loads(store_path.read_text(encoding='utf-8'))
+
+    def test_a_send_or_a_look_is_held_while_a_setlist_was_never_read(self):
+        for link in ('usb', 'pipe'):
+            with self.subTest(link=link):
+                last, ran, store = self.run_tool(json.loads(json.dumps(self.LOOKS)), link, {})
+                self.assertEqual((last['why'], ran), ('numbers-unknown', False), 'the tool never runs')
+                self.assertEqual(store['backgrounds']['assign']['stored'], {'260': 'aurora'}, 'the file as it was')
+
+    def test_once_a_reading_works_it_goes(self):
+        last, ran, store = self.run_tool(json.loads(json.dumps(self.LOOKS)), 'usb', {SETLIST: moved(NAMES)})
+        self.assertEqual((last['event'], ran), ('done', True))
+        self.assertEqual(store['backgrounds']['assign']['stored'], {'412': 'dusk', '260': 'aurora'})
+        last, ran, _ = self.run_tool(json.loads(json.dumps(self.LOOKS)), 'pipe', {})
+        self.assertEqual((last['event'], ran), ('done', True), 'through HX Edit: the kept reading')
+
+    def test_no_looks_nothing_held(self):
+        last, ran, _ = self.run_tool({LOOKS_KEY: {}}, 'usb', {})
+        self.assertEqual((last['event'], ran), ('done', True))
+
+
 class KeptNumberTests(unittest.TestCase):
     SCENES = {'studio': {}, 'dusk': {}}
 
