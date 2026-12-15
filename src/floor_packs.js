@@ -199,6 +199,11 @@
         card = {calm: true, title: 'HX Edit hasn’t read your Floor yet.',
                 line: 'It reads the Floor at every start, while HX Edit isn’t holding its USB link.',
                 quiet: s.connection && s.connection.can_read === false ? {do: 'sheet', label: 'Floor connection…'} : {do: 'check', label: 'Check the Floor now', disabled: !canRead}}; break;
+      case 'sending':
+        // (a send through HX Edit's link is at work in its own window, maybe behind HX Edit: never a second one, E#72)
+        card = {calm: true, title: 'Your Floor is being updated in its own window.',
+                line: 'The Send to Floor window shows how far it is. Leave it open until it finishes: closing it stops the send.',
+                primary: {do: 'send', label: 'Show the send window'}}; break;
       case 'partial':
         card = {title: 'A send to your Floor stopped part way.', line: 'It picks up where it left off. Until it finishes, your Floor shows no gear pictures.',
                 primary: {do: 'confirm', label: 'Resume', sub: capReady ? (s.bridge ? 'HX Edit stays open' : 'HX Edit closes meanwhile') : 'Download Gear art for captures first', disabled: !canSend || !capReady}}; break;
@@ -435,7 +440,7 @@
                                               action: {do: 'confirm', label: 'Update your Floor', disabled: !o.canSend || !o.capReady}};
         if (r.id === 'scenes' && c.new) return {tone: grey || 'wait', text: plural(c.new, 'new scene'), small: ' · not on the Floor yet'};
         return r.in_use ? {tone: grey || 'wait', text: 'Not on the Floor'} : {tone: 'none', text: 'Not on the Floor'};
-      case 'partial': return {tone: grey || 'wait', text: 'Part way', small: ' · the send stopped'};
+      case 'partial': return {tone: grey || 'wait', text: 'Part way', small: c.sending ? ' · sending now' : ' · the send stopped'};
       case 'unknown':
         return f.source === 'unknown' ? {tone: 'none', text: 'Can’t tell', small: ' · sent from another PC or an older version'}
                                       : {tone: 'none', text: 'Not read yet'};
@@ -500,6 +505,7 @@
           return {tone: 'wait', lead: 'Show gear as waits', rest: ' · needs a picture update', actions: [{do: 'packs', label: 'Art packs'}]};
         return {tone: 'wait', lead: 'Floor is behind', rest: ' · ' + what(), actions: [{do: 'packs', label: 'Art packs'}]};
       case 'stopped': return {tone: 'wait', lead: 'Send stopped', rest: '', actions: [{do: 'packs', label: 'Resume'}]};
+      case 'sending': return {tone: 'wait', lead: 'Sending to your Floor', rest: ' · in its own window'};
       // (the live look, docs/LIVE_LOOK.md: a change goes to the Floor by itself, then is saved on it; no Apply now)
       case 'live': return c.reading
         ? {tone: 'wait', lead: 'Reading your Floor’s look', rest: ' · your change goes there in a moment'}
