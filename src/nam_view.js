@@ -662,7 +662,7 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
     if (discoveryCount(list) !== 128) return gate('ir-list-rows-' + discoveryCount(list));
     if (L.managerBusy(manager)) return gate('ir-manager-busy');
     const device = L.managerDevice(manager);
-    if (device !== 0x210001) return gate('device-' + device.toString(16));
+    if (device !== 0x210001 && device !== 0x210004) return gate('device-' + device.toString(16));
     gate('');
     const occupied = [], names = [];
     let excluded = 0;
