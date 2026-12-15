@@ -107,7 +107,7 @@ On firmware built without Live look (preview), nothing goes through HX Edit's li
 | Component | This release |
 |---|---|
 | Floor firmware | HX Unbound Floor's NAM A2 Lite block (HD2_AmpNAMLite, id 380) on Helix Floor 3.80.0 |
-| Floor capture store (optional) | A HX Unbound Floor build with the NAM store (every build from its builder). Without it, captures stay in User IR slots |
+| Floor capture store (optional) | A HX Unbound Floor build with the NAM store (**NAM store (preview)** in its builder, or NAM Full, which includes it). Without it, captures stay in User IR slots |
 | Desktop | Windows HX Edit 3.82 (`HX Edit.exe` SHA-256 `f7faac4996164f9039c9ae3ca8d85cd135c5bceae8a511c8921a1244046cab66`) |
 | Converter | andreidevs/helix-lt-nam at `c94834768546393420692794fdbb27c9cc31d718` (tools only; never flash LT firmware onto a Floor) |
 | Floor tools | Suddl3/hx-unbound-floor at `setup.ps1`'s `$FloorToolsCommit` or newer |

@@ -58,7 +58,7 @@ An HX Unbound Floor build with the NAM store keeps NAM captures in its own **cap
 
 ### What firmware you need
 
-A [HX Unbound Floor](https://github.com/Suddl3/hx-unbound-floor) build with **the NAM store**: every build from its builder has one. A capture plays from the store in the blocks the build has: NAM A2 Lite in every build, NAM Pedal, NAM Lite 16 and NAM Lite 14 in the builds with those blocks, and NAM Full in the builds with NAM Full. The Floor says what it has when HX Edit Unbound starts (its answer to the editor's 0x4f identify command includes a store table), and the editor goes by that answer, not by a version number:
+A [HX Unbound Floor](https://github.com/Suddl3/hx-unbound-floor) build with **the NAM store**: tick **NAM store (preview)** in its builder, or NAM Full, which includes it. A capture plays from the store in the blocks the build has: NAM A2 Lite in every build, NAM Pedal, NAM Lite 16 and NAM Lite 14 in the builds with those blocks, and NAM Full in the builds with NAM Full. The Floor says what it has when HX Edit Unbound starts (its answer to the editor's 0x4f identify command includes a store table), and the editor goes by that answer, not by a version number:
 
 - **No store table** (stock firmware, or a build from before the store): there is no capture store. Captures go to User IR slots, as before.
 - **A store for the Full only** (the store table lists no capture kinds): the NAM Full goes to the store. NAM Lite captures still go to User IR slots.
