@@ -23,6 +23,7 @@ import test_floor_live as live_tests  # noqa: E402  (as modules: their classes a
 import test_workbench_floor_send as packs_tests  # noqa: E402
 from test_floor_send import FakeLibrary, FakeMemory  # noqa: E402
 from test_workbench_floor_send import run_js_source  # noqa: E402
+from test_floor_presets import unmoved  # noqa: E402
 
 SCENES = {'studio': {}, 'dusk': {}, 'aurora': {}}
 MODELS = {'HD2_DelayTest': {'key': 'delay'}}
@@ -53,6 +54,9 @@ class DraftSettingsTests(unittest.TestCase):
         self.assertEqual(focus_view.preset_looks(settings)['0:5']['scene'], 'studio')
         self.assertEqual(focus_view.shown_looks(settings)['0:5']['scene'], 'dusk')
         self.assertEqual(focus_view.look_view(settings)['presets']['0:5']['scene'], 'dusk')       # (the panes show it)
+        patch = mock.patch.object(floor_send, 'preset_numbers', return_value=unmoved({'0:5': 'Clean', '0:6': 'Clean'}))
+        patch.start()
+        self.addCleanup(patch.stop)
         self.assertEqual(floor_send.stored_scenes(settings), {'5': 'studio', '6': 'aurora'})       # (the card)
         self.assertEqual(floor_send.stored_scenes(settings, shown=True), {'5': 'dusk', '6': 'aurora'})
         taken_off = dict(settings, **draft(None))                                                   # (the look taken off)
@@ -116,7 +120,8 @@ class DraftLiveTests(unittest.TestCase):
 
     def live(self, settings, contract=6):
         for patch in (mock.patch.object(floor_send, 'tools_root', return_value=self.folder),
-                      mock.patch.object(floor_send, 'tools_contract', return_value=contract)):
+                      mock.patch.object(floor_send, 'tools_contract', return_value=contract),
+                      mock.patch.object(floor_send, 'preset_numbers', return_value=unmoved({'0:5': 'Clean'}))):
             patch.start()
             self.addCleanup(patch.stop)
         self.settings = settings

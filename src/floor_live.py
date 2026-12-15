@@ -200,9 +200,11 @@ class LiveLook:
             return None
         backgrounds = store.get('backgrounds') or {}
         assign = backgrounds.get('assign') or {}
-        stored = floor_send.stored_scenes(settings, shown=True)
-        blocks = floor_send.stored_blocks(settings, shown=True) if 'blocks' in assign else None
-        if stored == floor_send.stored_scenes(settings) and (blocks is None or blocks == assign['blocks']):
+        # (each look under its preset's own number: floor_send.preset_numbers, the last reading of the Floor's preset lists)
+        numbers = floor_send.preset_numbers(getattr(getattr(self, 'library', None), 'folder', None))
+        stored = floor_send.stored_scenes(settings, shown=True, numbers=numbers)
+        blocks = floor_send.stored_blocks(settings, shown=True, numbers=numbers) if 'blocks' in assign else None
+        if stored == floor_send.stored_scenes(settings, numbers=numbers) and (blocks is None or blocks == assign['blocks']):
             return None
         shown = dict(assign, stored=stored)
         if blocks is not None:                              # (a block's own look not saved yet: the draft too)

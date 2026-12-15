@@ -505,6 +505,19 @@ the block's entry.
   tied to the preset's place, as a preset's background is. Two blocks of the same model in one preset share a look. Look
   A's own tiles don't follow a block's picture.
 
+## 13. Preset numbers: a preset's look goes to that preset
+
+Bug found on Nick's Floor on 2026-12-15: a preset's own look did not show on a preset that had been moved within its setlist, and could show on another one. HX Edit names a preset by its place in the setlist (the loaded preset's header, a load, a rename). The Floor keeps each preset under a number of its own, and the firmware looks a preset's look up by that number (the word at `0x281ee64c`, hx-unbound-floor `docs/PICTURE_STORE.md`). The editor sent `setlist * 128 + place`. The two agree until presets are moved: the number stays with the preset. Example: BFDRI at setlist 3, place 27, is number 412; the editor wrote 411.
+
+The fix (`floor_presets.py`):
+- **Where the numbers come from.** The Floor's preset list (librarian command `0x01`) has one entry per place, in HX Edit's order, each keyed by the preset's number. HX Edit reads the same list but keeps only the places, and the link bridge carries only reads and pokes on the editor service, so the editor reads the list only while it holds the USB link itself: at the start's and the close's look change (`apply_look`), and in the send window before Send to Floor or Apply now (`run_tool`). Each reading is kept in `floor-presets.json` next to the library; the live look uses the last one while HX Edit holds the link.
+- **What a look keeps.** `presetLooks` stays keyed by place (what HX Edit's header says), and each look also keeps `floor`, its preset's number, once a reading has said it. At each reading every look moves to the place its preset has now (`rekey`), so HX Edit shows it on that preset again. A look made before this fix gets its number from its place when the name there is the look's, else from the only place with its name.
+- **What goes to the Floor.** A look goes under its preset's number, and only while the preset under that number has the look's name: the rule Change look's panel already follows ("A look was kept at this number for …").
+- **When the number is not known** (no reading of that setlist yet, or another name at the look's place, as after a move made with HX Edit open), the look is left out of what goes to the Floor. It shows in HX Edit only until the next reading (the close's look change at the latest). The editor never sends a number worked out from the place.
+- **What a wrong number left on the Floor.** The Floor tools write the whole scene table and block table from the editor's maps, so the next look change after a reading clears every number no look names, 411 included.
+
+Not covered: two presets with the same name swapped with HX Edit open, before the next reading (the name check can't tell them apart); a look made with HX Edit open on a preset moved in the same session waits for the next reading.
+
 ## What is built, and where
 
 **Floor tools** (hx-unbound-floor, branch `claude/live-look` on `claude/link-pipe-pace`):

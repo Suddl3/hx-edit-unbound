@@ -229,7 +229,11 @@ def assignment(settings=None):
 # ---- looks: one background per kind of block (the defaults), and what a preset changes ----------------------------
 # settings.json "presetLooks": {"<setlist>:<preset>": {"name": the preset's name when its look was chosen,
 #   "scene": one background for the whole preset (optional),
-#   "blocks": {<model symbol> or "slot:<capture slot>": {"scene": ..., "picture": ..., "default": true}}}}
+#   "blocks": {<model symbol> or "slot:<capture slot>": {"scene": ..., "picture": ..., "default": true}},
+#   "floor": the Floor's own number for that preset, once a reading of its preset list said it (optional)}}
+# <preset> is the place in the setlist, as HX Edit's header says it; "floor" is the number the Floor keeps the preset
+# under, which stays with the preset when it is moved (floor_presets: the look goes to the Floor under it, and moves
+# to the preset's new place at the next reading).
 # The most specific choice wins: the block's own in this preset, then the preset's, then the default for its kind.
 # "default": the block keeps the default for its kind even in a preset with a background of its own (the Floor's block
 # table says so with 0xfe: hx-unbound-floor docs/PICTURE_STORE.md "The block table").
@@ -280,6 +284,8 @@ def _look_entry(value):
              'blocks': {block: _choice(choice) for block, choice in blocks.items() if _block_key(block) and _choice(choice)}}
     if isinstance(value.get('scene'), str) and SCENE_ID.fullmatch(value['scene']):
         entry['scene'] = value['scene']
+    if type(value.get('floor')) is int and 0 <= value['floor'] < 1016:     # (floor_presets.STORED_MAX)
+        entry['floor'] = value['floor']
     return entry if 'scene' in entry or entry['blocks'] else None
 
 
@@ -376,6 +382,8 @@ def draft_saved(settings, key, name=None):
         looks.pop(key, None)
     else:
         looks[key] = dict(entry, name=str(name)[:32] if isinstance(name, str) and name else entry['name'])
+        if key != draft[0]:                         # (Save As: another preset, under a number of its own)
+            looks[key].pop('floor', None)
     return {LOOKS_KEY: looks, DRAFT_KEY: None}
 
 
@@ -595,6 +603,7 @@ def look_change(settings, change, preset, scenes, pictures, models):
         if not saved or saved['name'] == name:
             return {}
         saved['name'] = name
+        saved.pop('floor', None)                       # (another preset's number: this one's comes at the next reading)
         return kept()
     if scope == 'preset' and change.get('clear') is True:
         if key not in looks:

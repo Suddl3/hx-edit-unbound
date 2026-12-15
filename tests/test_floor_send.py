@@ -77,6 +77,10 @@ class FloorSendTests(unittest.TestCase):
         settings = {'floorLook': {'assign': {'default': 'studio', 'category': {'amp': 'synthwave'}}},
                     'presetLooks': {'1:5': {'name': 'Lead', 'scene': 'space', 'blocks': {}},
                                     '0:0': {'name': 'Clean', 'blocks': {'HD2_AmpUSDeluxeNrm': {'scene': 'aurora'}}}}}
+        from test_floor_presets import unmoved
+        patch = mock.patch.object(floor_send, 'preset_numbers', return_value=unmoved({'1:5': 'Lead', '0:0': 'Clean'}))
+        patch.start()
+        self.addCleanup(patch.stop)
         store = floor_send.store_contents(FakeLibrary(self.root), FakeMemory(), settings)
         bg = store['backgrounds']
         self.assertTrue(bg['cutout'])
