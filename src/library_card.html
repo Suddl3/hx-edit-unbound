@@ -2268,7 +2268,8 @@ $genericPictures
       const tile = document.createElement('button');
       tile.className = 'lookSlot';
       const where = document.createElement('span');
-      where.className = 'where'; where.textContent = 'User IR ' + slot.slot + (slot.version === 'pedal' ? ' · Pedal' : '');
+      // (a Floor with a capture store: the look's pictures go by store Model number, look.by_store)
+      where.className = 'where'; where.textContent = (look.by_store ? 'Model ' : 'User IR ') + slot.slot + (slot.version === 'pedal' ? ' · Pedal' : '');
       const name = document.createElement('span');
       name.className = 'name'; name.textContent = row ? row.name : slot.name;
       tile.append(pictureOf(row ? row.icon : slot.icon, row || slot), where, name);
@@ -2279,7 +2280,8 @@ $genericPictures
       return tile;
     }));
     q('#lookSlotsNote').textContent = look.slots.length ?
-      look.slots.length + (look.slots.length === 1 ? ' User IR slot holds' : ' User IR slots hold') +
+      look.slots.length + (look.by_store ? (look.slots.length === 1 ? ' Model number holds' : ' Model numbers hold')
+                                         : (look.slots.length === 1 ? ' User IR slot holds' : ' User IR slots hold')) +
       ' a NAM capture. Click one to change its picture.' :
       'No NAM captures seen on the Floor yet. Open the NAM library once with the Floor connected.';
     renderFloor(look.floor || {});

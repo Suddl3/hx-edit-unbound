@@ -1596,6 +1596,9 @@ def packs_state(library, memory, settings=None, art=None, launched_at=None, live
         if opens:
             chip['opens'] = True
     return {'choice': choice, 'rows': rows, 'follow': follow, 'drafts': drafts, 'draft': draft, 'blocks': blocks_on(settings),
+            # (the capture pictures go by store Model number on a Floor with a capture store, store_contents: the words
+            # say "Model N" there, "slot N" on a Floor without one)
+            'by_store': floor_store.has_store(settings),
             # (the live look runs: a look change goes to the Floor by itself, no Apply now; docs/LIVE_LOOK.md)
             'live': live_on, 'live_state': live if live_on else None,
             'floor': dict({k: side[k] for k in ('source', 'read_at', 'fresh', 'why', 'names', 'store')}, sent_at=(sent or {}).get('written'),

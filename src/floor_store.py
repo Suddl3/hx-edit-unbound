@@ -82,9 +82,11 @@ def assignment(choice, known):
     return {'scenes': used, 'default': default, 'category': category, 'preset': {}}
 
 
-def view(slots, payloads, look=None, saved=None):
+def view(slots, payloads, look=None, saved=None, by_store=False):
     """What the Floor look page shows: the capture slots (with the library capture behind each, if any), the
-    backgrounds, the current assignment (the Floor tool's default until one is chosen) and the last save."""
+    backgrounds, the current assignment (the Floor tool's default until one is chosen) and the last save. by_store: the
+    slots are store Model numbers (a Floor with a capture store, capture_slots), so the page says "Model N", not
+    "User IR N"."""
     look = look if isinstance(look, dict) else {}
     rows = []
     for slot, record in sorted((slots or {}).items()):
@@ -97,7 +99,7 @@ def view(slots, payloads, look=None, saved=None):
                      'icon': known.get('icon') or capture_icons.pick(str(record.get('name') or ''))})
     chosen = look.get('assign') if isinstance(look.get('assign'), dict) else None
     current = chosen or {'default': DEFAULT_ASSIGN['default'], 'category': dict(DEFAULT_ASSIGN['category'])}
-    return {'slots': rows, 'scenes': scenes(), 'assign': {'default': current.get('default'),
+    return {'slots': rows, 'by_store': bool(by_store), 'scenes': scenes(), 'assign': {'default': current.get('default'),
                                                          'category': dict(current.get('category') or {})},
             'chosen': chosen is not None, 'categories': [[key, label] for key, label in CATEGORY_LABELS.items()],
             'gear': category_gear(), 'saved': saved,
@@ -165,7 +167,8 @@ def store_slots(entries, pictures=None):
     """On a Floor with a capture store, where every NAM block plays from the store: (slots, payloads) for slot_pictures,
     keyed by store Model number. slots: {number: {'name', 'contentId': the store key}} of every copy the store holds of a
     library capture, every kind (nam_library.floor_models: the records as the store's last LIST left them); payloads:
-    {store key: {'icon'}}, the library's picture for that capture. A number held by no library capture is not here."""
+    {store key: {'icon', 'id', 'name', 'version'}}, the library's picture for that capture, its library id and name, and
+    the version a Lite copy is (none for the Full). A number held by no library capture is not here."""
     from nam_library import floor_models, store_key
     slots, payloads = {}, {}
     for identity, entry in sorted((entries or {}).items()):
@@ -176,7 +179,8 @@ def store_slots(entries, pictures=None):
                 continue
             key = store_key(identity, variant)
             slots[number] = {'name': str(entry.get('name') or ''), 'contentId': key}
-            payloads[key] = {'icon': capture_icons.icon_for(entry, pictures)}
+            payloads[key] = dict({'icon': capture_icons.icon_for(entry, pictures), 'id': identity,
+                                  'name': str(entry.get('name') or '')}, **({} if variant == 'full' else {'version': variant}))
     return slots, payloads
 
 
@@ -195,6 +199,15 @@ def capture_slots(library, memory, store=False):
         return store_slots(entries, getattr(library, 'pictures', None))
     slots = {slot: {'name': name, 'contentId': content} for slot, name, content in memory.slots()} if memory else {}
     return slots, library.payload_metadata() if library else {}
+
+
+def page_view(library, memory, settings=None, saved=None):
+    """The Floor look page's view: its capture rows go by the numbers the look keys its pictures by (capture_slots: store
+    Model numbers on a Floor with a capture store, has_store; else the User IR slots Floor memory remembers)."""
+    settings = settings if isinstance(settings, dict) else {}
+    by_store = has_store(settings)
+    slots, payloads = capture_slots(library, memory, by_store)
+    return view(slots, payloads, settings.get('floorLook'), saved, by_store=by_store)
 
 
 def capture_set(folder):

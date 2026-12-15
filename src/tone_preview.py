@@ -1883,15 +1883,13 @@ class TonePreview:
                 raise ToneError(reply['error'])
             return reply
 
-        def look_slots():
-            from floor_memory import FloorMemory
-            return {slot: {'name': name, 'contentId': content}
-                    for slot, name, content in FloorMemory(self.library.folder).slots()}
-
         def look_view():
+            # (its capture rows go by the numbers the look keys its pictures by: store Model numbers on a Floor with a
+            # capture store, else User IR slots)
             import floor_store
+            from floor_memory import FloorMemory
             from nam_catalog import load_settings
-            view = floor_store.view(look_slots(), self.library.payload_metadata(), load_settings().get('floorLook'))
+            view = floor_store.page_view(self.library, FloorMemory(self.library.folder), load_settings())
             view['floor'] = floor_view()
             return view
 
