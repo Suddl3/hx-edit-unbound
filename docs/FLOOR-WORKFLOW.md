@@ -79,7 +79,7 @@ Remove from Floor is refused, naming the presets, while a preset plays what it w
 
 Where a version lives is shown under it in the library: "Model 5" for a store number, "On the Floor: slot 11" for an IR slot, "Only on this PC" when it is not on the Floor. A version that the firmware has no block for is greyed out, with the reason.
 
-A capture's picture on the Floor (Focus View and the chain icon) goes by its NAM block's Model number: the store number on a Floor with a capture store, and the User IR slot on a Floor without one. On a Floor with a store, the look clears the picture of any number that holds no capture from your library. The words about these pictures follow the same numbers: "Model 5's picture" in Art packs, the send window and the Floor look page on a Floor with a store, "slot 5's picture" on one without.
+A capture's picture on the Floor (Focus View and the chain icon) goes by its NAM block's Model number: the store number on a Floor with a capture store, and the User IR slot on a Floor without one. After a switch between a build with a store and one without, the pictures need one look update from the editor, because the numbers they go by change. The editor makes it when it next starts with the Floor connected (once this PC has sent the Floor its look). On a Floor with a store, the look clears the picture of any number that holds no capture from your library. The words about these pictures follow the same numbers: "Model 5's picture" in Art packs, the send window and the Floor look page on a Floor with a store, "slot 5's picture" on one without.
 
 On a Floor whose store holds the Lite kinds:
 
