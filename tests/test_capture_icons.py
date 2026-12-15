@@ -272,7 +272,7 @@ class UploadedPictureTests(unittest.TestCase):
         source = (ROOT / 'tone_preview.py').read_text(encoding='utf-8')
         self.assertIn('self.library.set_icon(identity, self.library.add_picture(picture))', source)
         self.assertIn('base64.b64decode(value, validate=True)', source)
-        self.assertIn('render_library(entries, self.library.view_state(), self.library.pictures)', source)
+        self.assertIn('render_library(entries, self.library.view_state(), self.library.pictures,', source)
         launcher = (ROOT / 'start-hx-edit-nam.pyw').read_text(encoding='utf-8')
         self.assertIn("library.publish_pictures(exe.parent / 'res' / 'icons_models')", launcher)
 

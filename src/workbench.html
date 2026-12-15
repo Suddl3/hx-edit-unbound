@@ -5445,6 +5445,8 @@ function libSide(row) {
   else floor.append(el('span', 'note2', (row.pendingSlots || []).length ? 'Going to slot ' + row.pendingSlots.join(', ') + '…'
     : row.floorWhere && row.floorWhere !== 'Not on the Floor' ? row.floorWhere : 'Not on the Floor yet'));
   if (liteSlotPage()) floor.prepend(...storeBadges(row));    // (the blocks its stored copies play in)
+  // (a Floor without a store: copies the catalog remembers in an earlier Floor's store, which this one does not play)
+  if (row.storeUnused === true) floor.append(el('div', 'note2', 'In the Floor’s store, not used by this firmware'));
   const gearDd = el('dd'); gearDd.append(gear, inst);
   kv.append(el('dt', '', 'Kind'), gearDd, el('dt', '', 'From'), from, el('dt', '', 'On the Floor'), floor);
   const floorBox = libFloorActions(row), storeBox = libStoreActions(row);

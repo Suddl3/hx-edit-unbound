@@ -1256,7 +1256,9 @@ class TonePreview:
                 entries = self.library.entries()
                 library_content = library_signature(entries)
                 # (a Floor whose store holds its Lite captures: the where-line marks a Lite still in an IR slot as old)
-                browser.send('card', html=render_library(entries, self.library.view_state(), self.library.pictures)
+                # (a Floor without a store: its store records are not on the Floor, library_row's store_shown)
+                browser.send('card', html=render_library(entries, self.library.view_state(), self.library.pictures,
+                                                         store_shown=floor_firmware.store_shown(self.floor))
                              if not floor_firmware.lite_store(self.floor) else
                              render_library(entries, self.library.view_state(), self.library.pictures, lite_store=True),
                              has_tone=False, library=True)

@@ -173,7 +173,7 @@ class WorkbenchLibraryTests(unittest.TestCase):
 
     def test_the_view_rows_say_model_n(self):
         self.library.record_floor_result(self.a, 'done', state='on-floor', idx=12, crc=1)
-        row = workbench.library_view(self.library)['rows'][0]
+        row = workbench.library_view(self.library, shown=True)['rows'][0]
         self.assertEqual((row['floorStore']['state'], row['floorStore']['idx'], row['floorStoreText']),
                          ('on-floor', 12, 'Model 12'))
 

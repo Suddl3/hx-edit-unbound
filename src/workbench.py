@@ -274,7 +274,9 @@ def library_view(library, problem=None, store=None, migration=None, shown=False)
     # library then offers one "Put on Floor" per capture, and a capture goes on the block Put on block would choose)
     lite = store[4] if isinstance(store, tuple) and len(store) == 5 and isinstance(store[4], dict) else None
     store = store[:4] if isinstance(store, tuple) and len(store) == 5 else store
-    rows = [nam_library.library_row(key, value, pictures, lite_store=lite is not None) for key, value in entries.items()]
+    # (a Floor without a store: the catalog's store records are kept, but none is on the Floor: library_row's store_shown)
+    rows = [nam_library.library_row(key, value, pictures, lite_store=lite is not None, store_shown=bool(shown))
+            for key, value in entries.items()]
     # (the numbers the Lite migration still needs, its pending IR slots, are kept off a fresh capture's number: worked
     # out afresh from this LIST, as the card and the send do: lite_migration_ui.migration_slots)
     kept = {}

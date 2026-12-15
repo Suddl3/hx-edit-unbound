@@ -1599,10 +1599,19 @@ def floor_store_row(store):
     return row
 
 
-def library_row(key, value, pictures=None, lite_store=False):
+def library_row(key, value, pictures=None, lite_store=False, store_shown=True):
     """One capture of the library as its pages show it (the library window's and the Workbench's). lite_store: this
     launch's Floor keeps Lite captures in its store (floor_firmware.lite_store); floorLite: {variant: {state, idx,
-    queued, live, text}} of the variants in (or on their way to) the store."""
+    queued, live, text}} of the variants in (or on their way to) the store. store_shown: False on a Floor that shows no
+    capture store (floor_firmware.store_shown): the capture's store records are kept in the catalog, but none counts as
+    on the Floor (its NAM blocks play User IR slots): no store state, numbers or Lite variants, and onFloor from its IR
+    slots only; storeUnused says it has such records."""
+    if not store_shown:
+        row = library_row(key, {k: v for k, v in value.items() if k not in ('floorStore', 'floorLite')}, pictures,
+                          lite_store=False)
+        if floor_models(value):
+            row['storeUnused'] = True
+        return row
     icon = icon_for(value, pictures)
     return dict(id=key, name=value.get('name', ''), gear=value.get('gear', ''),
                 gearLabel=GEARS.get(value.get('gear', ''), 'Unsorted'), aliases=[value.get('irName', '')],
@@ -1631,11 +1640,13 @@ def library_row(key, value, pictures=None, lite_store=False):
                 (value.get('versions') or {}) else 'original')
 
 
-def render_library(entries, view_state=None, pictures=None, lite_store=False):
+def render_library(entries, view_state=None, pictures=None, lite_store=False, store_shown=True):
     """The library page. pictures: the library's folder of uploaded pictures, if any. lite_store: this launch's Floor
-    keeps its Lite captures in its store (library_row: the where-line marks a Lite still in an IR slot as old)."""
+    keeps its Lite captures in its store (library_row: the where-line marks a Lite still in an IR slot as old).
+    store_shown: False on a Floor that shows no capture store (library_row: its store records are not on the Floor)."""
     uploaded = uploaded_pictures(pictures) if pictures else []
-    rows = [library_row(key, value, pictures, lite_store=lite_store) for key, value in entries.items()]
+    rows = [library_row(key, value, pictures, lite_store=lite_store, store_shown=store_shown)
+            for key, value in entries.items()]
     # Every gear picture once, as a small data: URI (the picker shows them all); rows refer to them by id.
     icons = {ident: small_data_uri(ident) for ident in known_icons()}
     icons.update({ident: uploaded_data_uri(Path(pictures) / f'{ident}.png') for ident in uploaded})
