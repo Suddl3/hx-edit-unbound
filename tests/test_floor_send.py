@@ -158,6 +158,22 @@ class FloorSendTests(unittest.TestCase):
         self.assertEqual(floor_send.look_hash(store, sent),
                          floor_send.look_hash(floor_send.store_contents(library, memory, {'floorStoreSeen': True}), sent))
 
+    def test_the_same_pictures_by_store_number_are_still_a_look_to_apply(self):
+        """After a Lite migration a capture is at the store number of its old IR slot, with the same picture: the change
+        of keys is still a look to apply (it clears every other number)."""
+        class Library(FakeLibrary):
+            def entries(self):
+                return {'b' * 64: {'name': 'Deluxe Reverb', 'floorLite': {'original': {'idx': 9, 'state': 'on-floor'}}}}
+
+        class Remembered:
+            def slots(self):
+                return [[9, 'Deluxe Reverb', 'cd' * 32]]
+        sent = {'captures': {'set': {'id': 'x', 'version': 1, 'ids': ['a']}}}
+        ir = floor_send.store_contents(Library(self.root), Remembered(), {})
+        store = floor_send.store_contents(Library(self.root), Remembered(), {'floorStoreSeen': True})
+        self.assertEqual(floor_send.slot_shas(ir), floor_send.slot_shas(store))
+        self.assertNotEqual(floor_send.look_hash(ir, sent), floor_send.look_hash(store, sent))
+
     def test_a_look_waits_until_it_is_applied(self):
         lib = FakeLibrary(self.root)
         settings = {'floorLook': {'assign': {'default': 'studio', 'category': {}}}}
