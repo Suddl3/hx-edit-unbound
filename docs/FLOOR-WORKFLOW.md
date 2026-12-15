@@ -79,6 +79,8 @@ Remove from Floor is refused, naming the presets, while a preset plays what it w
 
 Where a version lives is shown under it in the library: "Model 5" for a store number, "On the Floor: slot 11" for an IR slot, "Only on this PC" when it is not on the Floor. A version that the firmware has no block for is greyed out, with the reason.
 
+A capture's picture on the Floor (Focus View and the chain icon) goes by its NAM block's Model number: the store number on a Floor with a capture store, where every NAM block plays from the store, and the User IR slot on a Floor without one. On a Floor with a store, the look clears the picture of any number that holds no capture from your library.
+
 On a Floor whose store holds the Lite kinds:
 
 - **Put on block** loads the version and sets the selected NAM block's Model to its store number. The block keeps its model and knobs when it plays that version: a Light version put on a NAM A2 Lite block stays there, and the status line says that a NAM Lite 16 block plays it with less DSP. Otherwise the block becomes the smallest NAM block of the firmware that plays it (a Lighter 14 version put on a NAM Pedal block: NAM Lite 14). A capture picked or dragged onto a block in the Workbench, or dragged from HX Edit's own list, goes on the same way.

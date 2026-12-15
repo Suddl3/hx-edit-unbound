@@ -8,9 +8,11 @@ Suddl3/hx-unbound-floor#10:
    "nam": {"preset_ids": [380], "slots": {"17": {"picture": <png>, "icon": <png>}}},
    "icons": {"size": 36}}
 
-Paths are absolute; anything left out falls back to what the tool does without the file. nam.slots holds the User IR
-slots (1..128) that play a NAM capture: each one's picture is the one the library shows for that capture (the user's
-choice, else picked from its name), or picked from the slot's name for a capture the library doesn't keep.
+Paths are absolute; anything left out falls back to what the tool does without the file. nam.slots is keyed by a NAM
+block's Model number (1..128): the store Model number on a Floor with a capture store (every NAM block plays from it),
+the User IR slot on a Floor without one. Each capture's picture is the one the library shows for it (the user's choice,
+else picked from its name); a User IR slot holding a capture the library doesn't keep gets one picked from the slot's
+name.
 
   python floor_store.py --library DIR [--out FILE]     # offline: index the library, then write the file
 """
@@ -141,7 +143,8 @@ def slot_pictures(slots, payloads, pictures=None, art_dirs=()):
     picture's id when it is one of the capture picture set (capture_icons; not for an uploaded picture of one's own).
 
     slots: the Floor's User IR slots as the editor remembers them ({slot: {'name', 'contentId'}}; a contentId only for
-    a NAM payload). payloads: library.payload_metadata() ({contentId: {'icon', ...}}): the library's picture for it."""
+    a NAM payload), or its store numbers (store_slots). payloads: library.payload_metadata() ({contentId: {'icon', ...}}),
+    or store_slots' own: the library's picture for it."""
     out = {}
     known_ids = set(capture_icons.known_icons())
     for slot, record in sorted((slots or {}).items()):
@@ -156,6 +159,42 @@ def slot_pictures(slots, payloads, pictures=None, art_dirs=()):
         if path is not None:
             out[slot] = dict({'picture': str(path), 'icon': str(path)}, **({'ident': ident} if ident in known_ids else {}))
     return out
+
+
+def store_slots(entries, pictures=None):
+    """On a Floor with a capture store, where every NAM block plays from the store: (slots, payloads) for slot_pictures,
+    keyed by store Model number. slots: {number: {'name', 'contentId': the store key}} of every copy the store holds of a
+    library capture, every kind (nam_library.floor_models: the records as the store's last LIST left them); payloads:
+    {store key: {'icon'}}, the library's picture for that capture. A number held by no library capture is not here."""
+    from nam_library import floor_models, store_key
+    slots, payloads = {}, {}
+    for identity, entry in sorted((entries or {}).items()):
+        if not isinstance(entry, dict):
+            continue
+        for variant, number in sorted(floor_models(entry).items()):
+            if type(number) is not int or not 1 <= number <= 128 or number in slots:
+                continue
+            key = store_key(identity, variant)
+            slots[number] = {'name': str(entry.get('name') or ''), 'contentId': key}
+            payloads[key] = {'icon': capture_icons.icon_for(entry, pictures)}
+    return slots, payloads
+
+
+def has_store(settings):
+    """Whether the Floor has a capture store (its identify answer carried a store table: floor_firmware.store_shown, from
+    the last Floor that answered). Then every NAM block plays from the store and nam.slots goes by store number."""
+    import floor_firmware
+    return floor_firmware.store_shown(None, settings if isinstance(settings, dict) else {})
+
+
+def capture_slots(library, memory, store=False):
+    """(slots, payloads) for slot_pictures: by store number on a Floor with a store (store_slots, from the library's store
+    records), else the User IR slots the Floor memory remembers with the library's payload index."""
+    if store:
+        entries = library.entries() if hasattr(library, 'entries') else {}
+        return store_slots(entries, getattr(library, 'pictures', None))
+    slots = {slot: {'name': name, 'contentId': content} for slot, name, content in memory.slots()} if memory else {}
+    return slots, library.payload_metadata() if library else {}
 
 
 def capture_set(folder):
@@ -220,10 +259,11 @@ def write(path, store):
     return path
 
 
-def write_for(library, memory, look=None, path=None):
-    """Write the file next to the library from a running editor's library (its payload index) and Floor memory."""
-    slots = {slot: {'name': name, 'contentId': content} for slot, name, content in memory.slots()}
-    store = build(slots, library.payload_metadata(), pictures=library.pictures, look=look)
+def write_for(library, memory, look=None, path=None, by_store=False):
+    """Write the file next to the library from a running editor's library (its payload index, or its store records on a
+    Floor with a store) and Floor memory."""
+    slots, payloads = capture_slots(library, memory, by_store)
+    store = build(slots, payloads, pictures=library.pictures, look=look)
     return write(path or Path(library.folder) / FILE_NAME, store), store
 
 
@@ -243,10 +283,12 @@ def main(argv=None):
     library = Library(Path(a.library))
     with tempfile.TemporaryDirectory() as workspace:
         indexed = prime_library(library, Path(a.converter), workspace)
-    look = dict(load_settings().get('floorLook') or {})
+    settings = load_settings()
+    look = dict(settings.get('floorLook') or {})
     if a.gear_art:
         look['gearArt'] = a.gear_art
-    path, store = write_for(library, FloorMemory(library.folder), look, a.out or None)
+    path, store = write_for(library, FloorMemory(library.folder), look, a.out or None,
+                            by_store=has_store(settings))
     print(f"{len(store['nam']['slots'])} capture slots with pictures ({indexed['indexed']} library captures indexed, "
           f"{len(indexed['unsupported'])} not): {path}")
     return 0
