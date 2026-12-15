@@ -241,7 +241,7 @@ class CopyNamesTests(unittest.TestCase):
 
     def test_the_launch_names_the_copy_once_it_knows_the_floors(self):
         launcher = (ROOT / 'start-hx-edit-nam.pyw').read_text(encoding='utf-8')
-        start = launcher[launcher.index('    with prepared_workspace() as workspace:'):launcher.index("    if args.floor_reference:\n        apply_floor_look(closing=True)")]
+        start = launcher[launcher.index('    with prepared_workspace() as workspace:'):launcher.index("    if args.floor_reference:\n        close_floor_jobs()")]
         self.assertIn('exe = prepare_copy(workspace, scan_error, hx_nam=args.hx_nam, floor=floor, names=False)', start)
         # the pictures from the last reading at once, again only if this start's reading says otherwise; the names after it
         self.assertLess(start.index('shown = start_gear(args.floor_reference)'), start.index('patch_model_art(exe.parent / \'res\', gear_pictures(shown))'))

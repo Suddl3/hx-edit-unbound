@@ -124,7 +124,7 @@ class CaptureIconPlumbingTests(unittest.TestCase):
         self.assertEqual(page.count('"green_screamer": "data:image/png;base64,'), 1)
         self.assertIn('"small_blackface_combo": "data:image/png;base64,', page)
         self.assertIn('"icon": "green_screamer"', page)
-        self.assertIn("picture.src = icons[row.icon]", page)
+        self.assertIn("picture.src = rowPicture(row)", page)   # (icons[row.icon], else the generic drawing)
 
     def test_library_page_offers_the_picker(self):
         from nam_library import render_library
@@ -272,7 +272,7 @@ class UploadedPictureTests(unittest.TestCase):
         source = (ROOT / 'tone_preview.py').read_text(encoding='utf-8')
         self.assertIn('self.library.set_icon(identity, self.library.add_picture(picture))', source)
         self.assertIn('base64.b64decode(value, validate=True)', source)
-        self.assertIn('render_library(entries, self.library.view_state(), self.library.pictures)', source)
+        self.assertIn('render_library(entries, self.library.view_state(), self.library.pictures,', source)
         launcher = (ROOT / 'start-hx-edit-nam.pyw').read_text(encoding='utf-8')
         self.assertIn("library.publish_pictures(exe.parent / 'res' / 'icons_models')", launcher)
 

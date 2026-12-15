@@ -288,7 +288,7 @@ class WiringTests(unittest.TestCase):
         self.assertIn("if navigation and payload.get('type') == 'presetRound':", self.launcher)
         main = self.launcher[self.launcher.index('def main():'):]
         self.assertLess(main.index("drop_look_draft('start')"), main.index('floor_work = floor_start_work()'))
-        self.assertLess(main.index("drop_look_draft('close')"), main.index('apply_floor_look(closing=True)'))
+        self.assertLess(main.index("drop_look_draft('close')"), main.index('close_floor_jobs()'))
 
 
 def look_round_js(steps):

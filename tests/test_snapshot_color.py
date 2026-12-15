@@ -92,7 +92,8 @@ class SnapshotColorRouteTests(unittest.TestCase):
         self.assertIn('targetBinding.setSnapshotColor(editor, command.index, command.color);', source)
         # (a failure says so in the pane, as for any other change of the chain; a change follows the pane's reading)
         self.assertIn("'redo', 'ir', 'undo', 'rename', 'snapColor'].includes(command.action)) change(command);", source)
-        self.assertIn("'redo', 'ir', 'undo', 'rename', 'snapColor'].includes(command.action)) send({type: 'dspNotice'", source)
+        self.assertIn("'redo', 'ir', 'undo', 'rename', 'snapColor'];", source[source.index('const FOCUS_CHANGE_ACTIONS = '):])
+        self.assertIn("return FOCUS_CHANGE_ACTIONS.includes(command.action) ? 'HX Edit did not make that change.' : null;", source)
 
 
 class SnapshotColorBindingTests(unittest.TestCase):
