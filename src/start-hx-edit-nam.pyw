@@ -1380,10 +1380,12 @@ def apply_floor_look(closing=False):
         library = Library()
         if not closing:
             read_floor(floor_send, library, FLOOR_READ_CAP)
-        event = floor_send.apply_look(library, FloorMemory(library.folder), timeout=60)
+        # (at the close a look that went to RAM is painted too: nothing else redraws Focus View, so a draft the live
+        # look showed stayed on the Floor's screen after the saved look went back, E#71)
+        event = floor_send.apply_look(library, FloorMemory(library.folder), timeout=60, paint=closing)
         if event is not None:
             trace({'type': 'floorLook', 'event': event.get('event'), 'ram': event.get('ram'),
-                   'message': event.get('message')})
+                   'painted': event.get('painted'), 'message': event.get('message')})
         if closing:
             read_floor(floor_send, library, 20)
     except Exception as error:                  # a convenience: the launch goes on without it

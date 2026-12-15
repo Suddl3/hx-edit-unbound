@@ -235,6 +235,60 @@ class FloorSendTests(unittest.TestCase):
                 tool.assert_not_called()
         self.assertEqual(floor_send.tools_contract(self.root / 'nothing here'), 0)
 
+    def _close_look(self, look_event, paint):
+        """apply_look as the close runs it after the live look showed a draft: the tool's calls, and its event."""
+        lib = FakeLibrary(self.root)
+        (self.root / floor_send.SENT_FILE).write_text(json.dumps({'written': '2026-12-15T11:00:00', 'scenes': ['a']}))
+        calls = []
+
+        def run_tool(action, store, record, **more):
+            calls.append((action, more.get('command')))
+            return look_event if action == 'look' else {'event': 'painted', 'how': 'all'}
+        with mock.patch.object(floor_send, 'readiness', return_value=(True, [])), \
+                mock.patch.object(floor_send, 'store_contents', return_value={}), \
+                mock.patch.object(floor_send, 'floor_state', return_value={'pending': False}), \
+                mock.patch.object(floor_send, 'draft_on_floor', return_value='saved-draft'), \
+                mock.patch.object(floor_send, 'look_store', side_effect=lambda store, sent: store), \
+                mock.patch.object(floor_send, 'store_packs', return_value={}), \
+                mock.patch.object(floor_send, 'missing_slots', return_value=None), \
+                mock.patch.object(floor_send, 'mark_applied'), mock.patch.object(floor_send, 'note_look'), \
+                mock.patch.object(floor_send, 'note_draft'), \
+                mock.patch.object(floor_send, 'tools_root', return_value=self.root / 'tools'), \
+                mock.patch.object(floor_send, 'tools_contract', return_value=7), \
+                mock.patch.object(floor_send, 'run_tool', side_effect=run_tool):
+            event = floor_send.apply_look(lib, FakeMemory(), {}, paint=paint)
+        return calls, event
+
+    def test_the_close_paints_the_floor_after_putting_the_saved_look_back(self):
+        """E#71: the close's look put the saved look back in RAM and the Floor kept showing the live look's draft until
+        something redrew Focus View. At the close a paint follows, the live look's own (settings "livePaint")."""
+        calls, event = self._close_look({'event': 'look', 'ram': 'live'}, paint=True)
+        self.assertEqual([action for action, _ in calls], ['look', 'paint'])
+        self.assertEqual(calls[1][1][-4:], ['paint', '--paint', 'all', '--json'])
+        self.assertEqual(event['painted'], 'all')
+
+    def test_no_paint_unless_asked_or_when_the_look_did_not_reach_ram(self):
+        calls, event = self._close_look({'event': 'look', 'ram': 'live'}, paint=False)   # (the start: HX Edit draws next)
+        self.assertEqual([action for action, _ in calls], ['look'])
+        self.assertNotIn('painted', event)
+        calls, _ = self._close_look({'event': 'look', 'ram': 'next-open'}, paint=True)
+        self.assertEqual([action for action, _ in calls], ['look'])
+        calls, _ = self._close_look({'event': 'error', 'message': 'no Floor'}, paint=True)
+        self.assertEqual([action for action, _ in calls], ['look'])
+
+    def test_a_paint_follows_livepaint_and_says_when_it_failed(self):
+        with mock.patch.object(floor_send, 'tools_root', return_value=self.root / 'tools'), \
+                mock.patch.object(floor_send, 'tools_contract', return_value=7), \
+                mock.patch.object(floor_send, 'run_tool') as tool:
+            self.assertIsNone(floor_send.paint_floor({'livePaint': 'off'}))
+            tool.assert_not_called()
+            tool.return_value = {'event': 'painted', 'how': 'layer'}
+            self.assertEqual(floor_send.paint_floor({'livePaint': 'layer'}), {'event': 'painted', 'how': 'layer'})
+            self.assertEqual(tool.call_args.kwargs['command'][-4:], ['paint', '--paint', 'layer', '--json'])
+        with mock.patch.object(floor_send, 'paint_floor', return_value={'event': 'error', 'message': 'gone'}):
+            _, event = self._close_look({'event': 'look', 'ram': 'live'}, paint=True)
+        self.assertIs(event['painted'], False)
+
     def test_setup_updates_floor_tools_older_than_this_editor(self):
         """setup.ps1 used to skip an existing hx-unbound-floor checkout: now it brings one older than the commit this
         editor was tested with ($FloorToolsCommit) up to it (tests/test_setup_floor_tools.py runs it)."""

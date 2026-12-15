@@ -668,10 +668,24 @@ def first_look(sent_path, look_path):
         return False
 
 
-def apply_look(library, memory, settings=None, timeout=90):
+def paint_floor(settings=None, timeout=20):
+    """One paint asked by USB (floor_look.py paint), so Focus View draws a look that went to its RAM copies now, not at
+    its next redraw: the way the live look paints after each change (floor_live.paint_args: settings.json "livePaint",
+    tools that take it). The tool's last event, or None when no paint is asked."""
+    import floor_live
+    how = floor_live.paint_args(settings)
+    if not how:
+        return None
+    command = [str(python()), str(tools_root(settings) / 'helix-floor' / 'floor' / 'auto' / 'floor_look.py'), 'paint',
+               *how, '--json']
+    return run_tool('paint', None, None, settings=settings, timeout=timeout, command=command)
+
+
+def apply_look(library, memory, settings=None, timeout=90, paint=False):
     """Send the current look to the Floor (floor_look.py look). Only when something was sent from here (or its record
     rebuilt from the Floor and a look applied since) and the look changed. The tool's last event, or None when there was
-    nothing to do."""
+    nothing to do. paint: a look that went to RAM is painted at once (paint_floor; "painted" in the event: how, or False
+    when the paint failed), as at the close, where nothing else redraws Focus View (E#71)."""
     settings = _settings() if settings is None else settings
     store_path, sent_path, look_path = paths(getattr(library, 'folder', None))
     if not sent_path.is_file() or not readiness(settings)[0]:
@@ -701,6 +715,10 @@ def apply_look(library, memory, settings=None, timeout=90):
         note_look(event, getattr(library, 'folder', None))
     if event.get('event') == 'look':
         note_draft(folder, None)                    # (the Floor's screen shows the saved look)
+        if paint and event.get('ram') == 'live':
+            painted = paint_floor(settings)
+            if painted is not None:
+                event = dict(event, painted=painted.get('how') if painted.get('event') == 'painted' else False)
     return event
 
 
