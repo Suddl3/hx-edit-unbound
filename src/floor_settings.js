@@ -791,8 +791,8 @@
       // (the focus and the scrolled place, kept across the redraw)
       const active = doc.activeElement;
       const inside = active && active !== doc.body && (typeof el.contains === 'function' ? el.contains(active) : false);
-      let focusKey = inside && active._key ? active._key : null;
-      if (!focusKey && held && (!active || active === doc.body || inside)) focusKey = held;
+      // (what was just clicked or keyed asks for its own focus back (held); else the focus stays where it is)
+      let focusKey = held && (!active || active === doc.body || inside) ? held : inside && active._key ? active._key : null;
       const scrolled = {};
       for (const k of ['scroll:cols', 'scroll:groups', 'scroll:back']) { const s = keyed(body, k); if (s) scrolled[k] = s.scrollTop; }
 
