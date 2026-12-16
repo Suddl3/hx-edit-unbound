@@ -178,10 +178,11 @@ class ResetRuleTests(Folder):
         self.first(i57=OWN_MARKER, i61=0, i122=2)                         # (only ours changed: nothing stock)
         self.keep(stock_values(i57=OWN_MARKER))
         self.assertEqual(self.event, 'kept')
-        # ...but a differing one of ours is listed when the build has it
+        # ...but a differing one of ours is listed when the build has it, and so did the build the copy was kept from
         self.first_again = None
         self.path.unlink()
-        self.first(i127=0, i27=True, i57=OWN_MARKER, i122=2)
+        self.keep(stock_values(i127=0, i27=True, i57=OWN_MARKER, i122=2), feat=['meter'])
+        self.assertEqual(self.event, 'first')
         made = self.keep(stock_values(i57=OWN_MARKER), feat=['meter'])
         self.assertEqual(self.event, 'reset')
         groups = made.view()['groups']
@@ -190,6 +191,34 @@ class ResetRuleTests(Folder):
         # and not when the build lacks it (no marker after a stock install: nothing says it has 122)
         made = self.keep(stock_values(), feat=[])
         self.assertEqual(ids_of(made.view()['groups'])['ticked'], [27, 127])
+
+    def test_an_own_setting_the_old_build_did_not_have_is_not_listed(self):
+        # (seen on a Floor 2026-12-16: an install from a build without the IR/NAM Slot Filter to one with it ticked
+        # "IR/NAM Slot Filter: On -> Off", the old build's raw 0 for a setting it did not have)
+        old = floor_settings.MAGIC << 20 | 1 << 7 | 1 << 12              # (a build that declares 74 and 122, not 61)
+        self.keep(stock_values(i127=0, i27=True, i57=old, i61=0, i122=2), feat=['meter'])
+        self.assertEqual(self.event, 'first')
+        self.assertEqual(self.saved()['own'], [74, 122])
+        made = self.keep(stock_values(i57=OWN_MARKER), feat=['meter', 'irfilter'])
+        self.assertEqual(self.event, 'reset')
+        self.assertEqual(self.saved()['own'], [74, 122])                  # (the question keeps the old build's record)
+        groups = made.view()['groups']
+        self.assertEqual(ids_of(groups), {'ticked': [27, 127, 122], 'asked': [], 'floor': []})   # (122: both builds)
+        # once answered, the copy is the new build's, 61 included
+        self.assertTrue(made.leave())
+        self.assertEqual(self.saved()['own'], [61, 74, 122])
+        self.assertEqual(self.saved()['values']['61'], 1)
+
+    def test_a_copy_without_the_record_lists_none_of_ours(self):
+        # (written by the editor before the record: which of ours its build had is not known, so none is ticked)
+        self.keep(stock_values(i127=0, i27=True, i57=OWN_MARKER, i61=0, i122=2), feat=['meter', 'irfilter'])
+        saved = self.saved()
+        del saved['own']
+        self.path.write_text(json.dumps(saved), encoding='utf-8')
+        made = self.keep(stock_values(i57=OWN_MARKER), feat=['meter', 'irfilter'])
+        self.assertEqual(self.event, 'reset')
+        self.assertEqual(ids_of(made.view()['groups']), {'ticked': [27, 127], 'asked': [], 'floor': []})
+        self.assertNotIn('own', self.saved())                             # (not made up while the question is open)
 
     def test_nothing_changed_is_never_a_reset(self):
         self.first()
@@ -267,6 +296,9 @@ class FileTests(Folder):
                             ('{"version": 1, "at": "2026-12-16T09:05:00", "values": {"x": 1}}', 'damaged'),
                             ('{"version": 1, "at": "2026-12-16T09:05:00", "values": {"31": "on"}}', 'damaged'),
                             ('{"version": 1, "at": "2026-12-16T09:05:00", "values": {"31": 1}, "question": 1}', 'damaged'),
+                            ('{"version": 1, "at": "2026-12-16T09:05:00", "values": {}, "own": 61}', 'damaged'),
+                            ('{"version": 1, "at": "2026-12-16T09:05:00", "values": {}, "own": ["61"]}', 'damaged'),
+                            ('{"version": 1, "at": "2026-12-16T09:05:00", "values": {}, "own": [true]}', 'damaged'),
                             ('{"version": 2, "at": "2026-12-16T09:05:00", "values": {}}', 'newer')):
             with self.subTest(text=text):
                 self.path.write_text(text, encoding='utf-8')
@@ -350,6 +382,30 @@ class PutBackTests(Folder):
         self.assertFalse(made.asking)
         self.assertIsNone(made.view())
         self.assertNotIn('question', self.saved())
+
+    def test_the_copy_records_the_new_builds_own_settings_when_it_closes(self):
+        # from a build without the IR/NAM Slot Filter (61) to one with it: never listed, and in the record once closed
+        old = floor_settings.MAGIC << 20 | 1 << 7 | 1 << 12
+        new = dict(i57=OWN_MARKER)
+        feat = ['meter', 'irfilter']
+        for closing in ('put-back', 'page'):
+            with self.subTest(closing=closing):
+                self.path.unlink(missing_ok=True)
+                self.keep(stock_values(i127=0, i27=True, i57=old, i61=0), feat=['meter'])
+                floor = FakeFloor(stock_values(**new))
+                made = self.keep(stock_values(**new), floor=floor, feat=feat)
+                self.assertEqual(ids_of(made.view()['groups'])['ticked'], [27, 127])
+                # a change of 61 from the page while the question is open: the value is the new build's, so it is known
+                self.assertTrue(made.changes.change(made.rows[61], 0, 1).startswith('changed'))
+                self.assertEqual((self.saved()['own'], self.saved()['values']['61']), ([61, 74, 122], 0))
+                self.assertEqual(ids_of(made.view()['groups'])['ticked'], [27, 127])
+                if closing == 'put-back':
+                    self.assertTrue(made.message({'do': 'putBack', 'ids': [27, 127], 'at': made.view()['copyAt']}))
+                else:
+                    made.changes.change(made.rows[27], True, False)
+                    made.changes.change(made.rows[127], 0, 1)
+                self.assertFalse(made.asking)
+                self.assertEqual(self.saved()['own'], [61, 74, 122])
 
     def test_it_stops_at_the_first_not_known(self):
         made, floor = self.asking(FakeFloor(stock_values(), after_write={'lost': True, 'why': 'no-answer'}))

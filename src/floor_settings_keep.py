@@ -3,8 +3,10 @@ firmware install"). Only while changing is turned on (settings.json "floorSettin
 from the Floor at this start; otherwise nothing here reads or writes a file.
 
 The kept copy: floor-settings.json beside settings.json, the last reading that was the player's own ({version, at,
-values by ID}), on this PC only (never in trace.log). A change made on the page goes into it too. A file that cannot be
-read, is damaged, or was written by a newer editor is left alone and means "no copy".
+values by ID, own}), on this PC only (never in trace.log). A change made on the page goes into it too. `own`: which of
+our own settings the build had when the copy was kept (floor_settings.own_ids); a value of one it did not have is
+whatever the old build answered, never the player's. A copy without it (written before it was added) is read as "none
+known". A file that cannot be read, is damaged, or was written by a newer editor is left alone and means "no copy".
 
 Noticing a reset (Keep.at_start, looks_reset): the 0x4f answer has no build number, so the values say it: the stock
 settings the kept copy had changed are at their defaults again (two thirds of them are enough when there were three or
@@ -13,7 +15,8 @@ is not replaced, across restarts too (the open question is written into the file
 
 What differs (differences), in three groups: `ok` rows, ticked; `ask` rows that are a whole number or on / off inside
 their known range, not ticked, with their reason; everything else (later, no, a float, a range not known, a value of
-another type), to set on the Floor, never sent. Which value may go is decided in one place: sendable.
+another type), to set on the Floor, never sent. Our own settings only when both builds have them: the one on the Floor
+now and the one the copy was kept from. Which value may go is decided in one place: sendable.
 
 Put back (Keep.message, {"do": "putBack", "ids": [...], "at": copyAt}): only the rows the player ticked, one at a time, each
 through floor_settings_change's four steps (Changes.change: its own FLOOR_JOB hold, its read, one write, its read again),
@@ -93,8 +96,9 @@ def _value_ok(value):
 
 
 def load(path):
-    """(copy, state): copy {at, values: {ID: value}, question: {since} | None} and 'ok'; or (None, 'none') without a
-    file, (None, 'damaged' | 'newer' | 'unreadable') for a file that is left alone."""
+    """(copy, state): copy {at, values: {ID: value}, own: frozenset | None, question: {since} | None} and 'ok'; or
+    (None, 'none') without a file, (None, 'damaged' | 'newer' | 'unreadable') for a file that is left alone. own None:
+    the file has no record of our own settings (an editor before it), so none of them is known to be the player's."""
     try:
         text = Path(path).read_text(encoding='utf-8')
     except FileNotFoundError:
@@ -112,7 +116,7 @@ def load(path):
         return None, 'damaged'
     if version > VERSION:
         return None, 'newer'
-    at, values, question = data.get('at'), data.get('values'), data.get('question')
+    at, values, question, own = data.get('at'), data.get('values'), data.get('question'), data.get('own')
     try:
         datetime.fromisoformat(at)
     except (TypeError, ValueError):
@@ -129,7 +133,12 @@ def load(path):
         if not isinstance(question, dict) or not isinstance(question.get('since'), str):
             return None, 'damaged'
         question = {'since': question['since']}
-    return {'at': at, 'values': kept, 'question': question}, 'ok'
+    if own is not None:
+        if not isinstance(own, list) or any(isinstance(i, bool) or not isinstance(i, int) or not 0 <= i <= MAX_ID
+                                            for i in own):
+            return None, 'damaged'
+        own = frozenset(own)
+    return {'at': at, 'values': kept, 'own': own, 'question': question}, 'ok'
 
 
 def write(path, copy):
@@ -139,6 +148,8 @@ def write(path, copy):
     data = {'version': VERSION, 'about': 'HX Edit Unbound: the Floor\'s settings as they were the player\'s own, to put '
                                          'back after a firmware install (docs/FLOOR-SETTINGS.md). This PC only.',
             'at': copy['at'], 'values': {str(sid): copy['values'][sid] for sid in sorted(copy['values'])}}
+    if copy.get('own') is not None:
+        data['own'] = sorted(copy['own'])
     if copy.get('question'):
         data['question'] = dict(copy['question'])
     text = json.dumps(data, indent=1, allow_nan=False) + '\n'
@@ -190,14 +201,15 @@ def looks_reset(kept, values, listing):
     return True
 
 
-def differences(kept, values, listing, shown):
+def differences(kept, values, listing, shown, had):
     """What differs between the kept copy and the Floor, in the page's order: {ticked, asked, floor}: [{id, name, now,
     was, ours, because?}]. now / was: the values in the Floor's words (now None: not in the Floor's answer). Our own
-    rows only when the build has them (shown)."""
+    rows only when both builds have them: the one on the Floor now (shown) and the one the copy was kept from (had; None,
+    not known: none of them)."""
     groups = {name: [] for name in GROUPS}
     for row in listing['settings']:
         sid = row['id']
-        if (row.get('ours') and sid not in shown) or sid not in kept:
+        if (row.get('ours') and (sid not in shown or had is None or sid not in had)) or sid not in kept:
             continue
         was, now = kept[sid], values.get(sid)
         if now is not None and floor_settings._same(now, was):
@@ -264,7 +276,11 @@ class Keep:
     def groups(self):
         if self.copy is None:
             return {name: [] for name in GROUPS}
-        return differences(self.copy['values'], self.current(), self.listing, self.shown)
+        return differences(self.copy['values'], self.current(), self.listing, self.shown, self.copy.get('own'))
+
+    def fresh(self, at, values):
+        """A new kept copy of the Floor as this launch knows it: its values and the own settings this build has."""
+        return {'at': at, 'values': values, 'own': self.shown, 'question': None}
 
     @property
     def asking(self):
@@ -302,18 +318,18 @@ class Keep:
                 return 'empty'
             if copy is None:
                 event = 'first'
-                self.copy = {'at': self.read_at, 'values': dict(self.read_values), 'question': None}
+                self.copy = self.fresh(self.read_at, dict(self.read_values))
             elif copy['question']:
                 self.copy = copy
                 event = 'open' if any(self.groups().values()) else 'closed'
                 if event == 'closed':
-                    self.copy = {'at': self.read_at, 'values': dict(self.read_values), 'question': None}
+                    self.copy = self.fresh(self.read_at, dict(self.read_values))
             elif looks_reset(copy['values'], self.read_values, self.listing):
                 event = 'reset'
                 self.copy = dict(copy, question={'since': self.read_at})
             else:
                 event = 'kept'
-                self.copy = {'at': self.read_at, 'values': dict(self.read_values), 'question': None}
+                self.copy = self.fresh(self.read_at, dict(self.read_values))
             self.state = 'ok'
             if event != 'open':
                 self._write()
@@ -337,10 +353,14 @@ class Keep:
             had = self.copy['values'].get(sid)
             same = had is not None and had == value and type(had) is type(value)
             self.copy['values'][sid] = value
+            # (one of ours set from the page: the value is this build's, which has it, so it is known from now on)
+            own = self.copy.get('own')
+            if self.rows[sid].get('ours') and sid in self.shown and own is not None and sid not in own:
+                self.copy['own'], same = own | {sid}, False
             # (the last one that differed, set from the page: nothing is left to ask)
             closed = self.asking and not self.running and not any(self.groups().values())
             if closed:
-                self.copy = {'at': self.now().isoformat(timespec='seconds'), 'values': self.current(), 'question': None}
+                self.copy = self.fresh(self.now().isoformat(timespec='seconds'), self.current())
             if closed or not same:
                 self._write()
         if closed:
@@ -413,7 +433,7 @@ class Keep:
             if not self.asking or self.running:
                 return False
             left = counts(self.groups())
-            self.copy = {'at': self.now().isoformat(timespec='seconds'), 'values': self.current(), 'question': None}
+            self.copy = self.fresh(self.now().isoformat(timespec='seconds'), self.current())
             self.results, self.notice = None, None
             self._write()
         self.trace({'type': 'floorSettingsKeep', 'event': 'left', **left})
@@ -499,7 +519,7 @@ class Keep:
             with self.lock:
                 closed = self.asking and not any(self.groups().values())
                 if closed:          # (nothing differs any more: the Floor's values are the kept copy again)
-                    self.copy = {'at': self.now().isoformat(timespec='seconds'), 'values': self.current(), 'question': None}
+                    self.copy = self.fresh(self.now().isoformat(timespec='seconds'), self.current())
                     self._write()
                 tally = {}
                 for result in self.results:
