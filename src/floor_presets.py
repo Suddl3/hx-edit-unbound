@@ -259,12 +259,15 @@ def rekey(looks, lists):
       - A look without one (made before this, or while that setlist was not read) gets the number at its place when
         the name there is the look's; else the only place with the look's name, when there is one; else it stays where
         it is, without a number (not sent).
-      - Two looks for one place: the one that had a number already wins, then one that stays where it was; the other is
-        dropped (noted)."""
+      - Two looks for one place: the one HX Edit shows there wins, a look without a number at the place of the preset it
+        names. It is the newer one: a reading numbers every look it finds a preset for, so this one was made after the
+        last reading, on a preset moved since. Then the one that had a number already, then one that stays where it
+        was. The other is dropped (noted)."""
     moves = []
     for key, entry in looks.items():
         to, after = _rekey_one(key, entry, lists)
-        rank = 0 if kept_number(entry) is not None else 1 if to == key else 2
+        had = kept_number(entry) is not None
+        rank = 0 if to == key and not had and kept_number(after) is not None else 1 if had else 2 if to == key else 3
         moves.append((rank, key, to, after))
     placed, notes = {}, []
     for _, key, to, entry in sorted(moves, key=lambda move: move[0]):

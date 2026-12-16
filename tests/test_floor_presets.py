@@ -162,11 +162,24 @@ class RekeyTests(unittest.TestCase):
         self.assertEqual(floor_presets.rekey(alone, twice)[0], alone, 'two places with that name: it stays, unnumbered')
 
     def test_two_looks_for_one_preset(self):
-        looks = {'3:27': {'name': 'Moved Lead', 'blocks': {}, 'scene': 'dusk'},
-                 '3:5': {'name': 'Moved Lead', 'blocks': {}, 'scene': 'aurora', 'floor': 412}}
-        got, notes = floor_presets.rekey(looks, {SETLIST: moved(NAMES)})
-        self.assertEqual(got, {'3:27': dict(looks['3:5'])}, 'the one that had the number wins')
-        self.assertIn(('dropped', '3:27', '3:27'), notes)
+        """Review of #74: a preset with a look is moved with the editor open, and gets a new look at its new place. The
+        new one, which HX Edit shows there, is kept at the next reading, whichever comes first in settings.json."""
+        old = {'name': 'Moved Lead', 'blocks': {}, 'scene': 'aurora', 'floor': 412}
+        new = {'name': 'Moved Lead', 'blocks': {}, 'scene': 'dusk'}
+        for looks in ({'3:27': new, '3:5': old}, {'3:5': old, '3:27': new}):
+            got, notes = floor_presets.rekey(looks, {SETLIST: moved(NAMES)})
+            self.assertEqual(got, {'3:27': dict(new, floor=412)}, 'the one made since the last reading wins')
+            self.assertIn(('dropped', '3:5', '3:27'), notes)
+            self.assertEqual(floor_presets.rekey(got, {SETLIST: moved(NAMES)}), (got, []))
+
+    def test_two_looks_the_numbered_one_wins_elsewhere(self):
+        """A look without a number wins only at the place of the preset it names: not one kept there for another preset,
+        and not one that is only found by its name."""
+        numbered = {'name': 'Moved Lead', 'blocks': {}, 'scene': 'aurora', 'floor': 412}
+        other = {'3:27': {'name': 'Another', 'blocks': {}, 'scene': 'dusk'}, '3:5': numbered}
+        self.assertEqual(floor_presets.rekey(other, {SETLIST: moved(NAMES)})[0], {'3:27': numbered})
+        by_name = {'3:5': {'name': 'Moved Lead', 'blocks': {}, 'scene': 'dusk'}, '3:27': numbered}
+        self.assertEqual(floor_presets.rekey(by_name, {SETLIST: moved(NAMES)})[0], {'3:27': numbered})
 
     def test_a_number_now_under_another_name_is_kept_and_not_sent(self):
         looks = {'3:27': {'name': 'Moved Lead', 'blocks': {}, 'scene': 'dusk', 'floor': 412}}
@@ -388,6 +401,11 @@ class HeldTests(unittest.TestCase):
         self.assertIsNone(floor_send.held_back(self.LOOKS, {SETLIST: moved()}))
         draft = dict(self.LOOKS, **{DRAFT_KEY: {'key': '6:1', 'look': {'name': 'D', 'scene': 'dusk', 'blocks': {}}}})
         self.assertEqual(floor_send.held_back(draft, {SETLIST: moved()}, shown=True)['setlists'], [6], 'the draft too')
+        # (review of #74: a draft that takes the saved look off must not let the saved tables go without it)
+        off = dict(self.LOOKS, **{DRAFT_KEY: {'key': '3:27', 'look': None}})
+        self.assertEqual(focus_view.shown_looks(off), {'2:4': self.LOOKS[LOOKS_KEY]['2:4']})
+        self.assertEqual(floor_send.held_back(off, {}, shown=True)['setlists'], [SETLIST], 'the saved look holds it')
+        self.assertIsNone(floor_send.held_back({LOOKS_KEY: focus_view.shown_looks(off)}, {}, shown=True), 'once saved')
 
     def run_tool(self, settings, link, lists):
         store_path, record = self.folder / 'floor-send.json', self.folder / 'floor-sent.json'
