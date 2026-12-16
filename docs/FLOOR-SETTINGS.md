@@ -2,7 +2,7 @@
 
 A page in HX Edit Unbound that shows the Floor's Global Settings. By default it only shows them: it has no controls and
 sends nothing that changes the Floor. Changing a setting is built behind a switch in settings.json
-(`"floorSettingsChange": true`), offline only so far: see [Changing a setting](#changing-a-setting-built-offline-2026-12-16).
+(`"floorSettingsChange": true`), tried on a Floor: see [Changing a setting](#changing-a-setting-built-2026-12-16-off-by-default).
 
 **State:** built and covered by offline tests (a stand-in for the Floor's link; made-up answers from the list's stock
 defaults), and run once inside HX Edit with a Floor on our build (2026-12-16). What has not been tried is under
