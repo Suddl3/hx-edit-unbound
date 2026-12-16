@@ -96,6 +96,7 @@ class AnswerTests(unittest.TestCase):
         self.assertEqual((rows[27]['value'], rows[103]['value']), ('000-127', 'Toggle Prev'))
         self.assertEqual((rows[150]['value'], rows[150]['default'], rows[150]['unknown']), ('80', 'Off', False))
         self.assertEqual((rows[15]['value'], rows[15]['default']), ('96 BPM', '120 BPM'))
+        self.assertEqual(rows[127]['default'], 'First Enabled')     # (its reset value; the Floor's store starts it at 0)
         self.assertEqual((rows[153]['value'], rows[164]['value']), ('-3.5', '0'))
         self.assertEqual((rows[0]['value'], rows[1]['value'], rows[0]['changed']), ('Line', 'Line', False))   # (true = 1)
         self.assertNotIn(57, rows)
