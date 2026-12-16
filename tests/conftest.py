@@ -89,6 +89,9 @@ def guard_links(mp):
             mp.setattr(module, 'connect_pipe', connect_pipe)
         elif base == 'hx_dfu_reboot.py' and hasattr(module, 'UsbLink'):
             mp.setattr(module, 'UsbLink', _refuse_usb)
+    # ... and the editor's own USB link (nam_inventory: the start-up readings, floor_presets' preset lists)
+    import nam_inventory
+    mp.setattr(nam_inventory, 'open_link', _refuse_usb)
 
 
 @pytest.fixture(autouse=True)

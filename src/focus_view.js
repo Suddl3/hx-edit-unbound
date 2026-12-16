@@ -1439,7 +1439,8 @@ function installFocusView(options, parts) {
         try { if (setlists.shown() === renaming.setlist) { const rows = namView.presetNames?.(); if (Array.isArray(rows)) row = String(rows[renaming.number] ?? '').trim(); } } catch (_) { row = null; }
         if ((here && header.preset.name === renaming.name) || row === renaming.name) renaming = {...renaming, state: 'ok'};
         else if (Date.now() > renaming.until) renaming = {...renaming, state: 'failed', error: 'not seen'};
-        if (renaming.state !== 'asked') send({type: 'toneTrace', reason: 'focus-view', stage: 'preset-rename-' + renaming.state, header: here ? header.preset.name : null, row});
+        if (renaming.state !== 'asked') send({type: 'toneTrace', reason: 'focus-view', stage: 'preset-rename-' + renaming.state, header: here ? header.preset.name : null, row,
+                                                setlist: renaming.setlist, number: renaming.number, name: renaming.name});   // (the launcher: the Floor's preset number kept under the new name)
       }
       state.presetRename = renaming ? {setlist: renaming.setlist, number: renaming.number, name: renaming.name, state: renaming.state} : null;
       if (clearing) {

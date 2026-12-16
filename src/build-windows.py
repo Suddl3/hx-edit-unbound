@@ -39,7 +39,8 @@ APP_FILES = (
     # the training tools' finder (nam_light) and what the launcher imports, followed through (the Lite migration).
     # tests/test_package_files.py and tests/test_macos_library_files.py check the list is complete.
     'floor_lite_migration.py', 'lite_migration_ui.py',
-    'floor_send.py', 'floor_send_window.pyw', 'floor_live.py', 'gear_follow.py', 'link_proxy.py', 'nam_tools.py',
+    'floor_send.py', 'floor_send_window.pyw', 'floor_live.py', 'floor_presets.py', 'gear_follow.py', 'link_proxy.py',
+    'nam_tools.py',
 )
 # Pictures the app's patches and the library read at run time (capture_icons, nam_catalog, nav_resources), and the
 # gear renders and Focus View scenes Focus View, the Workbench and the Floor look read (focus_view, floor_store, floor_send).
