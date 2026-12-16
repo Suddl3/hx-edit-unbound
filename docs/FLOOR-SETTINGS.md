@@ -92,7 +92,8 @@ words in node. With `HX_FLOOR_SETTINGS_LIST` set to the firmware repo's list, th
 
 All of this only reads.
 
-1. The values match the Floor's own menu pages. The answer itself arrives and is read: on the test Floor (2026-12-16, our
+1. The page inside HX Edit with a Floor connected. The answer arrives, is read, and its values matched the Floor's own menu
+   when its owner compared them: on the test Floor (2026-12-16, our
    build, one run of `ask_floor` with this hook and the launcher's hx_ctl, HX Edit closed) 1564 bytes, 152 values, no
    row missing and no value without a name.
 2. How long the request takes at a launch (trace.log's `floorSettings` line has `ms`). In that run: 15 ms. If it ever
