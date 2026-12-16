@@ -325,6 +325,23 @@ def level_options(library, resources):
                                            'load_preset': midi_macos.load_preset}}
 
 
+def index_library(floor, workspace, record):
+    """The library's index for this launch, as the .pyw's prime_library before HX Edit starts: each capture converted
+    offline, so a User IR slot read back from the Floor is known as that capture again after a restart (without it every
+    capture showed "On this PC" at each launch). Here the library exists only once HX Edit runs, so it is built in the
+    background and the slot check is given the new metadata when it is done."""
+    def run():
+        from floor_inventory import prime_library
+        try:
+            result = prime_library(floor.library, CONVERTER, Path(workspace) / 'library-index', timeout=120)
+            record({'type': 'startup', 'event': 'library-index', 'indexed': result['indexed'],
+                    'unsupported': len(result['unsupported']), 'timedOut': result['timedOut']})
+        except Exception as error:     # (the launch goes on: captures then show only on this PC, as before)
+            record({'type': 'startup', 'event': 'library-index-failed', 'error': str(error)[:200]})
+        floor.payloads_changed()
+    Thread(target=run, daemon=True, name='library-index').start()
+
+
 def run_editor(editor, workspace, profiles, scan_failed, *, firmware=None):
     """firmware: the Floor's profile for this launch (floor_firmware_macos.detect, slice 4-1), or None (an HX Stomp /
     HX Effects launch, or a test): TonePreview then keeps its defaults."""
@@ -509,6 +526,8 @@ def run_editor(editor, workspace, profiles, scan_failed, *, firmware=None):
             record({'type': 'workbench', 'event': 'start', 'layout': 'workbench'})
         if floor is not None and not floor.start():
             record({'type': 'startup', 'event': 'floor-watch-unavailable'})
+        if floor is not None:
+            index_library(floor, workspace, record)
         code = process.wait()
         detached.set()
         if preview.thread:

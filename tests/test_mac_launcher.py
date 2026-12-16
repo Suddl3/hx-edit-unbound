@@ -286,3 +286,41 @@ class AppLog(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class LibraryIndex(unittest.TestCase):
+    """A capture put on the Floor is known as that capture again after a restart: the library's index is built at each
+    launch (the .pyw's prime_library), in the background on the Mac, and the slot check is then given the metadata."""
+
+    def test_the_index_is_built_and_the_slot_check_told(self):
+        launcher = mac_launcher()
+        floor = MagicMock()
+        lines = []
+        result = {'indexed': 27, 'unsupported': [], 'timedOut': False}
+        import floor_inventory
+        with patch.object(floor_inventory, 'prime_library', return_value=result) as prime:
+            launcher.index_library(floor, Path('/w'), lines.append)
+            for thread in __import__('threading').enumerate():
+                if thread.name == 'library-index':
+                    thread.join(5)
+        prime.assert_called_once_with(floor.library, launcher.CONVERTER, Path('/w') / 'library-index', timeout=120)
+        floor.payloads_changed.assert_called_once_with()
+        self.assertEqual(lines, [{'type': 'startup', 'event': 'library-index', 'indexed': 27, 'unsupported': 0,
+                                  'timedOut': False}])
+
+    def test_a_failed_index_does_not_stop_the_launch(self):
+        launcher = mac_launcher()
+        floor, lines = MagicMock(), []
+        import floor_inventory
+        with patch.object(floor_inventory, 'prime_library', side_effect=OSError('no converter')):
+            launcher.index_library(floor, Path('/w'), lines.append)
+            for thread in __import__('threading').enumerate():
+                if thread.name == 'library-index':
+                    thread.join(5)
+        self.assertEqual(lines[0]['event'], 'library-index-failed')
+        floor.payloads_changed.assert_called_once_with()
+
+    def test_the_launcher_builds_it_once_the_floor_host_runs(self):
+        text = (SRC / 'start-hx-edit-nam-macos.py').read_text(encoding='utf-8')
+        start = text.index("        if floor is not None and not floor.start():")
+        self.assertIn('            index_library(floor, workspace, record)', text[start:start + 300])
