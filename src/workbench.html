@@ -1247,9 +1247,10 @@ const floorAsk = (doing, more) => ask('floor', {do: doing, ...(more || {})});
 const packsBox = FloorPacks.ArtPacks(floorAsk), floorChip = FloorPacks.FloorChip(floorAsk, {ownPacks: true});   // (the page's one Art packs button)
 const packsDot = el('span', 'ap-tabdot'); packsDot.hidden = true;
 // Floor look's Floor settings (floor_settings.js): the Floor's Global Settings as the launcher read them at this start
-// (options.floorSettings, floor_settings.page_view), shown only; its button beside Art packs only when the launcher made a
-// page (a Floor launch, a Helix Floor). Nothing on it changes a setting.
-const settingsBox = FloorSettings.Page();
+// (options.floorSettings, floor_settings.page_view); its button beside Art packs only when the launcher made a page (a
+// Floor launch, a Helix Floor). A row's value is a control only when the launcher sent its choices (changing is on in
+// settings.json): a pick goes back as "floorSetting" {id, to, from}, checked there (floor_settings_change).
+const settingsBox = FloorSettings.Page(change => ask('floorSetting', change));
 let floorNow = null;                                           // (the last Art packs state: whether the live look runs)
 function floorState(floor) {
   const notes = f => ['live', 'drafts', 'draft'].map(k => !!(f && f[k])).join();
