@@ -1,6 +1,8 @@
 # One amp, one number: how HX Edit Unbound sends an amp (design)
 
-Status: design only, 2026-12-16. Nothing here is built. It follows the agreed plan in
+Status: design 2026-12-16; the HX Edit side is built against a simulated store on branch `feat/amp-send` (see
+[What was built](#what-was-built-2026-12-16) and [What to try on a Floor](#what-to-try-on-a-floor)). No Floor runs it
+yet: every Floor-side key below is a proposal. It follows the agreed plan in
 [hx-unbound-floor#76](https://github.com/Suddl3/hx-unbound-floor/issues/76) part 3: option B, one slot per version
 (k = 1..5) in a separate region with its own descriptor, file n kept for v0.10.0 captures, an amp id in every version
 file, and the Floor refuses a version of another amp at that number.
@@ -9,6 +11,60 @@ The goal: number 5 is the amp. Every version of it is on the Floor under number 
 version it needs. The player picks an amp and a number, never a version or a slot.
 
 Pictures 1 to 6 (the real Workbench with made-up amps) are kept outside the repository, with this design.
+
+## What was built (2026-12-16)
+
+Offline, against the simulated store; no Floor, no HX Edit run. Pictures of the real page (made-up amps) are in
+`research/amp-send-built/` outside the repository.
+
+- **The wire, proposed** (`floor_store_contract.py`, the section marked PROPOSED; nothing else names a new key or
+  code): 0x4f `store.versions = 1`; BEGIN key 15 = amp id (a version goes to slot k = `VERSION_PLACES`: A2 Lite 1,
+  Lite 16 2, Lite 14 3, Pedal 4, Full 5); LIST key 16 `places = 1` (with key 11 `idx`: one number) lists file n
+  (place 0) and the slots with reply keys 36 place and 37 amp; SUMMARY op 0x0A answers per used number key 38 mask
+  (bit 0 file n, bit k slot k) and 37 amp; DELETE with key 17 place clears one slot; INFO keys 39/40 the region's
+  mount and free count; refusal -69 "another amp is at this number"; amp id = the first non-zero 32-bit word of the
+  library row's identity, in header bytes 0x1C..0x1F. Region 0x3C8100..0x3F0100, 640 slots of 0x100 sectors (to be
+  checked against the Floor's own map).
+- **Simulated store** (`tests/test_floor_capture_store.py` FakeFloor `versions=True`): slots, the amp id rule at BEGIN
+  and COMMIT, SUMMARY, LIST by number, the region's mount, and every old fault. Without `versions` it is the v0.10.0
+  store (ignores the new keys, SUMMARY refused).
+- **Engine** (`floor_amps.py`, StoreClient's `summary / list_number / upload_version / delete_version`): one
+  `floorAmp` record per library row (number, versions, what is still to do); `floorStore` / `floorLite` keep
+  describing file n, so an older editor reads the catalog as before. Steps: clear (a replace takes the other amp and a
+  foreign file n off first), off, one send per version. Keep what arrived; send again sends what is missing. A v0.10.0
+  copy at file n gives its amp that number (migration) and is not sent again. Two amps at one number and unknown
+  captures are shown, never overwritten without the replace.
+- **Live** (`floor_store_live.AmpSender`): one session per step, each with today's one-upload watchdog (34 s), under
+  the click's locks, so no watchdog grows. What did not arrive says why; nothing is left queued to go by itself. Take
+  off and Change number are refused, naming the presets, while a known preset plays the number (as Remove from Floor).
+  `LiveTransport` refuses SUMMARY and the new keys on any Floor without `versions`.
+- **Launcher**: `amps` in the library message, the migration and the amp messages (`workbench.checked_amp`) only when
+  `floor_firmware.version_store(FLOOR_SEEN)`.
+- **Workbench** (`amp_send.js`, one-line hooks in `workbench.html`): the List layout as the amps by number (picture 2),
+  the send dialog with the replace warning and the presets that play the number (3), progress and stopped partway (4),
+  the side's On the Floor box in Pictures, the block's Amp on this block panel and the picker's amps (5, 6), the
+  missing version on the chain tile. Number picker: keyboard (arrows, Home/End, digits, Enter, Escape), listbox roles.
+  1366x768 fits; at 1366 at 125% the versions become squares with a key.
+- **Developer only** (`dev_sim_store.py`, never in a package): `HX_UNBOUND_DEV_SIM_STORE` and the copy's
+  `src/DEV-SIM-STORE.txt` both set to `simulated store, not a Floor` put the simulated store behind the real engine
+  and give the launch a version Floor (`HX_UNBOUND_DEV_SIM_TESTS` = the repo's tests folder when it is not beside src).
+
+Differences from the pictures: the library keeps its "Floor slots" tab name (not "Floor numbers"); the block panel
+does not offer "play it now in another block type"; the picker's kind chips still count captures.
+
+## What to try on a Floor
+
+Only with firmware that has the version region (its 0x4f says `versions: 1`), after a full backup, with LIST read
+before and after (`firmware-tests`). Two or three steps a part:
+
+1. Start with the Floor on today's firmware: the library and the block panel must look exactly as v0.10.0.
+2. New firmware: the List shows the amps; a v0.10.0 capture shows at its number as On the Floor, nothing is sent.
+3. Send one amp without a number (A2 Lite only) to the next free number; a NAM A2 Lite block on that number plays it.
+4. Send its Full and Lite 16 to the same number; check SUMMARY's mask and each block type.
+5. Pull the cable during a Lite 14 send: the dialog says stopped, the versions that arrived still play, nothing
+   half-written shows in LIST; send again finishes it.
+6. Replace: send another amp to that number with a preset using it opened in HX Edit; the dialog names it.
+7. Take off and Change number with and without a preset playing the number.
 
 ## What exists and is reused
 
