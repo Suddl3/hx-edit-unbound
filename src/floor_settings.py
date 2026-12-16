@@ -68,18 +68,39 @@ class Unreadable(ValueError):
 
 # ---- the list -----------------------------------------------------------------------------------------------------
 
+CHANGE_TYPES = ('int', 'bool')     # the types a change may be sent as (never a float)
+
+
+def _may_change(pc, kind, low, high, words):
+    """Whether a row may be changed from the page (floor_settings_change): the firmware list marks it `ok`, its type is a
+    whole number or on / off, and every value of its range has a word."""
+    if pc != 'ok' or kind not in CHANGE_TYPES or not words:
+        return False
+    if any(isinstance(v, bool) or not isinstance(v, int) for v in (low, high)):
+        return False
+    if kind == 'bool' and (low, high) != (0, 1):
+        return False
+    return len(words) == high - low + 1
+
+
 def build_list(source):
     """floor_settings_list.json from the firmware repo's settings_list.json (its parsed contents): the rows of the
-    Floor's own menu and our own settings (not the marker), with only what the page needs."""
+    Floor's own menu and our own settings (not the marker), with only what the page needs. pc and type: the firmware
+    list's, the fields under `ours` in place of the stock ones for our own settings; change: whether the page may offer
+    a change (_may_change)."""
     rows = []
     for item in source['settings']:
         sid = item['id']
         if sid in OURS:
             own = item.get('ours') or {}
             place = OURS[sid]
-            rows.append({'id': sid, 'group': 2, 'name': own['label'], 'category': place['category'], 'page': place['page'],
-                         'knob': place['knob'], 'words': [[i, w] for i, w in enumerate(own['words'])],
-                         'default': own.get('default', item.get('default')), 'ours': True})
+            row = {'id': sid, 'group': 2, 'name': own['label'], 'category': place['category'], 'page': place['page'],
+                   'knob': place['knob'], 'words': [[i, w] for i, w in enumerate(own['words'])],
+                   'default': own.get('default', item.get('default')), 'ours': True}
+            pc, kind = own.get('pc', item.get('pc')), own.get('type', item.get('type'))
+            low, high = own.get('min', 0), own.get('max', item.get('max'))
+            row.update(_rules(pc, kind, _may_change(pc, kind, low, high, own['words'])))
+            rows.append(row)
             continue
         if not item.get('page'):
             continue                                        # (not on the Floor's menu: Variax, the tuner, other models)
@@ -94,6 +115,9 @@ def build_list(source):
             row['number'] = True
         if item.get('unit'):
             row['unit'] = item['unit']
+        may = sid not in SECOND_STORE and bool(item.get('words')) and _may_change(
+            item.get('pc'), item.get('type'), item.get('min'), item.get('max'), item['words'])
+        row.update(_rules(item.get('pc'), item.get('type'), may))
         rows.append(row)
     order = {name: i for i, name in enumerate(CATEGORIES)}
     rows.sort(key=lambda r: (order[r['category']],
@@ -102,6 +126,14 @@ def build_list(source):
                      "menu (src/floor_settings.py build_list, from hx-unbound-floor helix-floor/docs/settings_list.json). "
                      "words: [value, the Floor's word]; number: a value without a word is shown as its number.",
             'firmware': FIRMWARE, 'settings': rows}
+
+
+def _rules(pc, kind, may):
+    rules = {'pc': pc or 'no'}
+    if kind:
+        rules['type'] = kind
+    rules['change'] = bool(may)
+    return rules
 
 
 def load_list(path=LIST):
@@ -207,10 +239,11 @@ def value_text(row, value):
     return number_text(value, row.get('unit')), bool(row.get('number'))
 
 
-def rows_view(values, listing, shown_own=()):
+def rows_view(values, listing, shown_own=(), change=None):
     """The page's categories: [{name, ours, pages: [{name, rows: [{id, name, value, default, changed, unknown, missing,
     ours}]}]}], in the Floor's order. A setting the answer does not have is missing (no value); our own settings only
-    when shown_own has them."""
+    when shown_own has them. change (floor_settings_change.Changes, when changing is on): a row it may change gets its
+    choices and what happened to it this launch (Changes.line)."""
     categories = []
     for row in listing['settings']:
         if row.get('ours') and row['id'] not in shown_own:
@@ -223,6 +256,8 @@ def rows_view(values, listing, shown_own=()):
             line['value'], known = value_text(row, value)
             line['unknown'] = not known
             line['changed'] = not _same(value, row['default'])
+        if change is not None:
+            line.update(change.line(row, value))
         if not categories or categories[-1]['name'] != row['category']:
             categories.append({'name': row['category'], 'ours': row['category'] == 'Unbound', 'pages': []})
         pages = categories[-1]['pages']
@@ -280,9 +315,11 @@ class Reading:
         return line
 
 
-def page_view(reading, asked=True, listing=None):
+def page_view(reading, asked=True, listing=None, change=None):
     """What the Workbench's Floor settings page shows (the launcher's menu options, floorSettings), or None when it is
     not shown (not a Helix Floor). {state: 'read' | 'no-answer' | 'unreadable' | 'off', readAt, firmware, categories}.
+    change (floor_settings_change.Changes): the values as this launch's changes left them, the rows' controls, and
+    `changing` while a change runs.
     No answer to 0x4f is "no answer" too: the page shows values only from a Floor whose HX Unbound firmware said so
     (stock firmware does not answer 0x4f, and the list is checked against 3.80.0 only)."""
     if not asked:
@@ -295,11 +332,15 @@ def page_view(reading, asked=True, listing=None):
         return {'state': 'unreadable'}
     try:
         listing = listing or load_list()
-        categories = rows_view(reading.values, listing, own_ids(reading.values, reading.feat))
+        values = change.values if change is not None else reading.values
+        categories = rows_view(values, listing, own_ids(reading.values, reading.feat), change)
     except Exception:
         return {'state': 'unreadable'}
-    return {'state': 'read', 'readAt': reading.at.strftime('%H:%M'), 'firmware': listing.get('firmware', FIRMWARE),
+    view = {'state': 'read', 'readAt': reading.at.strftime('%H:%M'), 'firmware': listing.get('firmware', FIRMWARE),
             'categories': categories}
+    if change is not None:
+        view['changing'] = bool(change.busy)
+    return view
 
 
 def main(argv):
