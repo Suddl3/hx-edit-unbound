@@ -136,7 +136,7 @@ class ResetRuleTests(Folder):
 
     def test_some_reset_is_not_a_reset(self):
         self.first(i127=0, i27=True, i32=3)
-        self.keep(stock_values(i27=True))
+        self.keep(stock_values(i27=True, i32=3))            # (one of three back: the player's own doing)
         self.assertEqual(self.event, 'kept')
         self.assertEqual(self.saved()['values']['127'], 1)              # (the reading is the player's own now)
 
