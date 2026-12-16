@@ -27,7 +27,7 @@ routine does: that comes from the code that uses it and the notes in `what`.
 | `0x1971e0` | listTextHelper | Text routine the Librarian list painter calls; hooked only for the call returning to 0x401a9f (the NAM list rows). | nam_view.js (hook) | high | called directly; bytes `558bec83e4f88d45` |
 | `0x1a0120` | String::destroy | Destroys an HX Edit string (L6String). | nam_view.js (call), setlists.js (call/guard), tone_view.js (call) | high | called directly; bytes `558bec6aff68909d` |
 | `0x1a1640` | String::fromText | Makes an HX Edit string from a C text: (this, text, copy = 1). | nam_view.js (call), setlists.js (call/guard), tone_view.js (call) | high | called directly; bytes `558bec8a450c538b` |
-| `0x1a1b30` | Variant::destroy | Destroys a Variant (the 16-byte typed value the editor reads and writes). | floor_store_live.js (call), target_binding.js (call/guard) | high | called directly; bytes `568bf18b0683c0f6` |
+| `0x1a1b30` | Variant::destroy | Destroys a Variant (the 16-byte typed value the editor reads and writes). | floor_settings_live.js (call), floor_store_live.js (call), target_binding.js (call/guard) | high | called directly; bytes `568bf18b0683c0f6` |
 | `0x1a5b20` | showEditorOnConnect | Routine that shows the editor window when a device connects. | window_keep.js (comment) | medium | called directly; bytes `558bec6aff68d7a2` |
 | `0x1a6ac0` | String::construct | Constructs an HX Edit string used as a Variant argument. | target_binding.js (call/guard) | high | called directly; bytes `558bec6aff68c4a4` |
 | `0x1f7460` | HXCustomTab::layout | Lays out a custom tab strip (the library tabs). | nam_view.js (call) | high | called directly; bytes `558bec83ec208d45` |
@@ -156,7 +156,7 @@ routine does: that comes from the code that uses it and the notes in `what`.
 | `0x413a90` | HXSignalFlowViewController::dragLeave | Signal-flow controller drag leave (vtable slot 3). | tone_view.js (hook/guard) | high | slot +0xc of `HXSignalFlowViewController`; bytes `558bec6aff68b5a7` |
 | `0x413d70` | HXSignalFlowViewController::dragOver | Signal-flow controller drag over (vtable slot 2). | tone_view.js (hook/guard) | high | slot +0x8 of `HXSignalFlowViewController`; bytes `558bec6aff6855a8` |
 | `0x422b10` | HXWidgetFactory::create | Widget factory: makes the class for an XML widget by its id (vtable slot 17). | nam_view.js (hook) | high | slot +0x44 of `HXWidgetFactory`; bytes `558bec6aff687bc0` |
-| `0x477410` | Transport::request | The request sender of a service's transport (thiscall: transport, service, command, params Variant, result Variant): one message out, waits up to 5 s for the answer with its sequence number; 0 (result filled), the device's error code, or HX Edit's own (-19, -25, -28, -1000, -2000). Hooked to count HX Edit's own requests; called for the Floor's capture store. | floor_store_live.js (hook/call) | high | called directly |
+| `0x477410` | Transport::request | The request sender of a service's transport (thiscall: transport, service, command, params Variant, result Variant): one message out, waits up to 5 s for the answer with its sequence number; 0 (result filled), the device's error code, or HX Edit's own (-19, -25, -28, -1000, -2000). Hooked to count HX Edit's own requests; called for the Floor's capture store. | floor_settings_live.js (hook/call), floor_store_live.js (hook/call) | high | called directly |
 | `0x483e40` | editorAddJoin | Adds a mixer (join) (comment only). | target_binding.js (comment) | medium | called directly; bytes `558bec6aff688842` |
 | `0x484970` | editorAddSplit | Adds a split (comment only). | target_binding.js (comment) | medium | called directly; bytes `558bec6aff684844` |
 | `0x495f90` | HelixEditBufferContext::dspLoad | DSP load of one DSP as a float (device, dsp). | dsp_meter.js (call/guard) | high | called directly; bytes `558bec515356578b` |
@@ -181,14 +181,14 @@ routine does: that comes from the code that uses it and the notes in `what`.
 | `0x5178c0` | HelixEditorLibrarian::writeValue | Editor: write a value (dsp, group, key, Variant, flags) (vtable +0x7c). | focus_view.js (ref), target_binding.js (call/class-check/guard), tone_view.js (ref) | high | slot +0x7c of `HelixEditorLibrarian`; bytes `558bec6aff686630` |
 | `0x51aaf0` | HelixEditorLibrarian::undo | Editor: undo (vtable +0xdc). | focus_view.js (hook), target_binding.js (call/class-check), tone_view.js (class-check) | high | slot +0xdc of `HelixEditorLibrarian`; bytes `5181c170020000e8` |
 | `0x54fac0` | blockTypeFromCategory | Derives a block's "@type" from the model definition's category (comment in nam_catalog.py). | nam_catalog.py (comment) | medium | called directly; bytes `558bec8b450883f8` |
-| `0x554010` | HelixServiceBase::isOfflineDevice | Is the service's device the legacy offline one (a struct path, not msgpack)? | floor_store_live.js (call) | high | called directly |
-| `0x554020` | HelixServiceBase::isReady | Connected, open and with a transport (thiscall, argument 0: a non-zero one returns with the service's lock held). | floor_store_live.js (call) | high | called directly |
-| `0x5a7dc0` | Variant::fromMsgpack | Reads msgpack bytes into a Variant (cdecl: bytes, length, out Variant, flags 0: a str becomes data). | floor_store_live.js (call) | high | called directly |
-| `0x5a7ed0` | Variant::toMsgpack | Writes a Variant as msgpack into a growable buffer (cdecl: Variant, buffer, flags 0). | floor_store_live.js (call) | high | called directly |
+| `0x554010` | HelixServiceBase::isOfflineDevice | Is the service's device the legacy offline one (a struct path, not msgpack)? | floor_settings_live.js (call), floor_store_live.js (call) | high | called directly |
+| `0x554020` | HelixServiceBase::isReady | Connected, open and with a transport (thiscall, argument 0: a non-zero one returns with the service's lock held). | floor_settings_live.js (call), floor_store_live.js (call) | high | called directly |
+| `0x5a7dc0` | Variant::fromMsgpack | Reads msgpack bytes into a Variant (cdecl: bytes, length, out Variant, flags 0: a str becomes data). | floor_settings_live.js (call), floor_store_live.js (call) | high | called directly |
+| `0x5a7ed0` | Variant::toMsgpack | Writes a Variant as msgpack into a growable buffer (cdecl: Variant, buffer, flags 0). | floor_settings_live.js (call), floor_store_live.js (call) | high | called directly |
 | `0x5b4200` | menuFindCommand | Searches a native menu for a command id (menu, id). | menu_row.js (hook/guard) | high | called directly; bytes `558bec83ec305356` |
 | `0x5b4740` | menuCommandHandler | The window's command handler (comment only). | menu_row.js (comment) | medium | called directly; bytes `558bec518b4510b9` |
 | `0x60ccc0` | showWindowHelper | Framework helper (hwnd, show, activate) that shows a window. | window_keep.js (hook/guard) | high | called directly; bytes `558bec568b750885` |
-| `0x61bcb3` | crt::free | The C runtime's free (the msgpack buffer's memory). | floor_store_live.js (call) | high | called directly; in a table |
+| `0x61bcb3` | crt::free | The C runtime's free (the msgpack buffer's memory). | floor_settings_live.js (call), floor_store_live.js (call) | high | called directly; in a table |
 | `0x61bcce` | operator new | HX Edit's allocator (the move list's items, as the chain drop allocates them at 0x412772). | tone_view.js (call/guard) | high | called directly; in a table; bytes `8bff558bec5de997` |
 
 ## Return addresses (how a hook tells one caller from another)
@@ -213,7 +213,7 @@ routine does: that comes from the code that uses it and the notes in `what`.
 
 | Address | Name | What it is | Used by | How sure | Checked by |
 |---|---|---|---|---|---|
-| `0x8ac12c` | L6Buffer::vtable | Class table of the growable buffer the msgpack writer fills. | floor_store_live.js (ref) | high | class name `L6Buffer` |
+| `0x8ac12c` | L6Buffer::vtable | Class table of the growable buffer the msgpack writer fills. | floor_settings_live.js (ref), floor_store_live.js (ref) | high | class name `L6Buffer` |
 | `0x8b42ac` | L6Array<L6String>::vtable | Class table of an array of strings. | nam_view.js (ref) | high | class name `?$L6Array@VL6String@@@@` |
 | `0x8bb0dc` | L6Array<int>::vtable | Class table of an array of ints; written into arrays we build. | nam_view.js (class-check/ref) | high | class name `?$L6Array@I@@` |
 | `0x8c35a0` | HXCustomTab::vtable | Class table of a library tab. | nam_view.js (class-check) | high | class name `HXCustomTab` |
@@ -230,7 +230,8 @@ routine does: that comes from the code that uses it and the notes in `what`.
 | `0x926bd8` | L6Array<HXSignalFlowData::MoveOperation> table | The move list's table, written into a list built for 0x263fa0. | tone_view.js (ref) | high | class name `?$L6Array@UMoveOperation@HXSignalFlowData@@@@` |
 | `0x92dc4c` | L6Mutex::vtable | Class table of a mutex. | nam_view.js (class-check) | high | class name `L6Mutex` |
 | `0x962930` | HelixEditBufferContext::vtable | Class table of the device object the DSP meter reads. | dsp_meter.js (ref) | high | class name `HelixEditBufferContext` |
-| `0x963dfc` | HelixEditorLibrarian::vtable | Class table of the editor (read / write / add / move / undo). | floor_store_live.js (class-check), focus_view.js (ref), nam_view.js (ref), target_binding.js (class-check), tone_view.js (ref) | high | class name `HelixEditorLibrarian` |
+| `0x963dfc` | HelixEditorLibrarian::vtable | Class table of the editor (read / write / add / move / undo). | floor_settings_live.js (class-check), floor_store_live.js (class-check), focus_view.js (ref), nam_view.js (ref), target_binding.js (class-check), tone_view.js (ref) | high | class name `HelixEditorLibrarian` |
+| `0x965244` | HelixEditorService::vtable | Class table of the editor service (service 6: the edit buffer, Global Settings 24 / 25 / 85 / 86). The editor-librarian's connect (its slot +0x1c, 0x502510) builds it (constructor 0x51acb0) and keeps it at editor-librarian +0x140; its transport is at +0x38, as for the librarian service. | floor_settings_live.js (class-check) | high | class name `HelixEditorService` |
 | `0x966244` | HelixLibrarianService::vtable | Class table of the librarian service (service 2: presets, IRs, the Floor's capture store); its transport is at +0x38. | floor_store_live.js (class-check) | high | class name `HelixLibrarianService` |
 
 ## Places inside routines

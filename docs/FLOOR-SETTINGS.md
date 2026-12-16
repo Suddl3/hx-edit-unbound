@@ -1,7 +1,8 @@
 # Floor settings in HX Edit (built)
 
-A page in HX Edit Unbound that shows the Floor's Global Settings. The first version only shows them: it has no controls
-and sends nothing that changes the Floor. Changing settings comes later, as its own step.
+A page in HX Edit Unbound that shows the Floor's Global Settings. By default it only shows them: it has no controls and
+sends nothing that changes the Floor. Changing a setting is built behind a switch in settings.json
+(`"floorSettingsChange": true`), tried on a Floor: see [Changing a setting](#changing-a-setting-built-2026-12-16-off-by-default).
 
 **State:** built and covered by offline tests (a stand-in for the Floor's link; made-up answers from the list's stock
 defaults), and run once inside HX Edit with a Floor on our build (2026-12-16). What has not been tried is under
@@ -80,6 +81,8 @@ HX Edit is not open yet, so that cannot happen; the later Refresh button has to 
 | `src/start-hx-edit-nam.pyw` | keeps the page's view in memory (`FLOOR_SETTINGS`) and hands it to the Workbench with the menu options (`floorSettings`), like the firmware notice |
 | `src/floor_settings.js` | the page and all its words, in the Workbench's colours |
 | `src/workbench.html` | the **Floor settings** button beside **Art packs** in the Floor look panel's head (every layout that shows Floor look), and the page in its place |
+| `src/floor_settings_change.py` | changing one setting (only with the switch): the checks on this PC, then read, write once, read again through the script |
+| `src/floor_settings_live.js` | the script inside HX Edit that sends 24 and 25 through HX Edit's own link (loaded only with the switch) |
 
 Tests (`tests/test_floor_settings.py`), all offline with pytest: a made-up answer built to the known layout (the list's
 defaults and a few made-up changes, no one's own settings) unpacked through a reply as hx_ctl reads it, a cut-off
@@ -105,12 +108,140 @@ All of this only reads.
    Floor job at the start (the capture store, the Floor read for Art packs) still gets its link afterwards.
 6. Our rows on a build with the IR/NAM filter. (The DSP meter's two rows showed on the test Floor, the marker set.)
 
+## Changing a setting (built 2026-12-16, off by default)
+
+**State:** built as designed below and tried on the test Floor (2026-12-16, below), with offline tests (`tests/test_floor_settings_change.py`, the script
+against a fake HX Edit in `tests/floor_settings_live_probe.cjs`). What still has to be
+tried on one is under [To try on a Floor](#to-try-on-a-floor-before-the-switch-goes-in-the-app).
+
+### What was built
+
+- **The list** (`floor_settings_list.json`, `build_list`): each row keeps the firmware list's `pc` and `type` (for our own
+  settings the fields under `ours` first) and `change`: `ok`, a whole number or on / off, and a word for every value of
+  its range. The 25 `ok` rows all qualify; nothing else does. The editor holds no list of IDs of its own.
+- **The page** (`floor_settings.js`): a row that may be changed shows its value as a select with the Floor's words (Tab
+  reaches it). A pick sends `floorSetting {id, to, from}` to the launcher. While a change runs every control is greyed
+  and the row says "Changing it on the Floor…". The results are the design's table, plus "It had changed on the Floor.
+  Nothing was sent." for step 2. **Put back** follows a change of this launch. The default mark and **Changed only**
+  follow the values the Floor gave back (a row being changed stays in Changed only until it ends).
+- **The checks** (`floor_settings_change.Changes.checked`): the switch, the script in place, an ID of the list marked
+  `change`, shown on the page (our own only when the build has them), not locked, a current value of the row's type that
+  has a word, `from` equal to that value, `to` one of the words; sent as `true` / `false` for a bool row and as a whole
+  number for an int row. Anything else never reaches the script.
+- **The sender** (`floor_settings_live.js`): makes the params itself from (command, ID, value); any command but 24 and 25
+  is refused before anything is sent. The same byte guards, in-flight count, hold and fault rule as the capture store's
+  sender, the transport walked to before every request, and nothing for 60 s after an 85 or 86 of HX Edit's own (counted
+  from the start and the end of it).
+- **With the capture store's sender**: both hook the same function and share one gate (`floorLinkGate`): whoever holds
+  it sends, the other refuses as busy, so they never send at once and neither ever holds the other's request. The
+  store's sender without a gate behaves as before. The launcher's `FLOOR_JOB` serialises them as well.
+- **The launcher**: the script, its hook and its two exports go into HX Edit only when `"floorSettingsChange"` is exactly
+  `true` and the page was read from this Floor at the start; otherwise nothing of it is loaded.
+
+Choices the design left open: after the write, HX Edit's own codes -19, -25, -28 and -2000 count as "not known" (the write
+may have gone), -1000 (an error answer without a code) as refused. A refusal of the script for busy sent nothing, so it
+is asked again for up to 1.5 s (8 s for the read after the write); no answer to the write itself is ever asked again.
+
+### How HX Edit reaches service 6 (read from HX Edit 3.82's file, the copy whose SHA-256 is `EXE_HASH`)
+
+Proven from the code:
+
+- The editor service is `HelixEditorService`, vtable `0x965244` (RTTI `.?AVHelixEditorService@@`), constructor `0x51acb0`
+  (it calls the base `0x553a70` and writes the vtable).
+- `HelixEditorLibrarian`'s connect (its vtable slot `+0x1c`, `0x502510`) builds it and stores it at **editor + 0x140**
+  (`mov [esi+0x140], eax` at `0x502a6f`), and the librarian service at + 0x148 (constructor `0x538800`).
+- HX Edit's own write-one (`0x534c90`) and read-one (`0x525690`) take the service as `this`, call `isReady(1)`
+  (`0x554020`), and call `0x477410` with `ecx = [service + 0x38]`, service **6**, command **0x19** (at `0x534eeb`) and
+  **0x18** (at `0x5257cb`). The editor calls the write-one with `[editor + 0x140]` (its vtable slot `+0x40`, at
+  `0x516eba`); 83 of the 115 calls of `0x477410` push service 6, all with `[reg + 0x38]`.
+- **Params:** the write-one builds a map `{118: the ID (16 bits), 119: the value}` (key variants `0x76` and `0x10077`; the
+  encoder writes a key of that kind as its low 16 bits, `0x5a8cfb`, so 119); the read-one sends `{118: id}` and reads key
+  119 of the result. This matches the firmware repo's GLOBAL_SETTINGS.md (TonePush's captures).
+- **Types through HX Edit:** the decoder (`0x5a8030`, via `0x5a7dc0`) makes msgpack true / false a bool variant (`0xb`), a
+  positive whole number an unsigned 64-bit one (`7`), a negative one a signed one (`6`); the request function encodes the
+  params with flag 0 (`0x47771a`), and with flag 0 the encoder writes `0xb` as `0xc3` / `0xc2` and `7` in its shortest
+  form. The reader thread decodes the Floor's answers with the same decoder (`0x462d3f`; its flag changes only strings).
+  So a bool goes and comes back as a bool, a number as a number, in the same bytes.
+
+Inferred, not proven: that the editor service has its own transport, apart from the librarian's (hx_ctl opens one
+stream per service; nothing here depends on it: the in-flight count is per transport, and the gate keeps the two senders
+apart either way). The second check, as for the store: the hook's `seen` map must have HX Edit's own service-6 requests
+on the same transport, or nothing is sent ("transport-changed").
+
+### Tried on the test Floor (2026-12-16, our build, a test copy of HX Edit)
+
+Nine changes, all ending `changed`, 46 to 62 ms each (read, write, read again), none held up and none busy:
+
+- Tap Tempo LED (26, on / off), Preset Numbering (27), DSP Meter Paths (122, ours) and Pedal Position Display (102),
+  with the mouse and the keyboard, each put back. All 152 values were the same at the end as before the first change, read
+  over USB after HX Edit had closed.
+- Seen on the Floor's own screen (its mirror, through the link bridge): the preset number went from 08B to 029 and the
+  meter went away. **The Floor does not redraw its top bar by itself for a change from the PC**: both showed at the next preset change.
+- With Look A's header, DSP Meter Paths "Numbers" draws the same as "Meters" (`look_header.c` only looks at Off).
+- HX Edit's own requests on the editor service: 25 to 45 by the time of the first change, then a few for each click.
+
+Steps 1, 3 and part of 7 below are done. Not tried: 2, 4 (whether a change outlives a power cycle), 5, 6, 8, and the IR/NAM filter (61).
+
+### To try on a Floor (before the switch goes in the app)
+
+Reads first, then one harmless write. On a test copy of HX Edit, with the Floor's own menu open beside it.
+
+1. Turn the switch on, open HX Edit Unbound with the Floor: trace.log has `floorSettingsLive ready`; the page shows
+   controls on the 20 stock `ok` rows. Change nothing yet; each change's line in
+   trace.log has `hx6`, HX Edit's own requests so far (does its editor service talk all the time, and so how often is it busy).
+2. **A read only:** turn Tap Tempo LED on the Floor's own menu, then pick the other value on the page. Step 2 must say
+   "It had changed on the Floor. Nothing was sent." and show the Floor's value: 24 worked, and 25 was not sent.
+3. **The first write:** Tap Tempo LED (26, on / off) from the page, then **Put back**. The LED and the Floor's menu follow;
+   trace.log has two `floorSettingsChange` lines ending `changed`.
+4. A whole-number setting: Auto Impedance (127), then Put back. Then turn the Floor off and on: the value stays (the
+   Floor saves 300 ticks after a change).
+5. HX Edit's backup, then a change within a minute: "Not sent: HX Edit is backing up or restoring."
+6. A capture sent to the store, then a change, then another send: each goes, none says busy for long.
+7. Our own settings (61, 74, 122) on a build that has them. Preset Numbering (27) too: the Floor tells an editor about a
+   change made by anyone but the PC, so HX Edit's own preset list may keep the old numbering until it is opened again.
+8. The Floor unplugged during a change: "Not known whether it changed", that row locked, the others still work after
+   HX Edit reconnects.
+
+### The design, as it was written
+
+Off unless settings.json has `"floorSettingsChange": true`. With it off the page is what it is today: no controls, and
+nothing that could send a change is installed. There is no switch in the app until this has been tried on a Floor.
+
+**Which settings.** Only rows marked `ok` in the firmware repo's list, that have a word for every value, and that the
+page shows (our own ones only when the build has them). Everything marked `ask`, `later` or `no` stays read-only, and so
+does a row whose value is missing or not one we know.
+
+**How it goes to the Floor.** Through HX Edit's own link, the way captures go into the store (`floor_store_live.js`): HX
+Edit's own request function, on its editor service (6), one request at a time, never while HX Edit has one of its own in
+flight, and only in the HX Edit build whose functions pass the byte check. Not through the link bridge, whose list of
+allowed commands stays as it is. The script takes commands 24 (read one) and 25 (write one) and no others.
+
+**One change:**
+
+1. Check on this PC: the switch, the ID, that the row may be changed, that the value is one of its words, and its type.
+2. Read the setting (24). If the Floor's value or its type is not what the page showed, send nothing: show the Floor's value and
+   say that it had changed on the Floor.
+3. Write it once (25). Never sent twice by itself, whatever the answer.
+4. Read it again (24). The page shows what the Floor says, never what was asked for.
+
+| What happened | What the row says |
+|---|---|
+| The second read gives the new value | "Changed. It was First Block." with **Put back** (the same four steps, with the old value) |
+| It gives another value | the Floor's value, "The Floor kept its own value" |
+| The write was refused | the Floor's value, "The Floor refused the change" |
+| No answer, or the link closed after the write was sent | "Not known whether it changed. Look at the Floor, or open HX Edit again." The row takes no more changes this session |
+| HX Edit or another Floor job is busy, or not connected | "Not sent: " and why. Nothing was written |
+
+**Not while a backup or a restore runs.** The script sees HX Edit's own requests; after a 85 or 86 of HX Edit's it refuses for
+60 seconds ("HX Edit is backing up or restoring"). The launcher's one-Floor-job lock is held for the whole change.
+
+**trace.log** gets one line a change: the ID, how it ended and how long it took. Never the values.
+
 ## Later steps, each its own decision
 
 1. **Refresh, and live values.** With HX Edit open, the request has to go through HX Edit's own link or the link bridge (whose
    list of allowed commands would need 0x55). The Floor also tells a connected editor when a setting is changed on the unit, so the page could follow the knobs.
-2. **Changing a setting.** Command 25, one setting at a time, for the rows marked `ok` first. The Floor does not check
-   the value, so the editor has to check type and range, and read the setting back.
+2. **Changing a setting.** Built for the rows marked `ok` (above), behind its switch; the rows marked `ask` next.
 3. **The riskier ones** (output levels, MIDI, pedal polarity), with a confirmation that says what changes.
 
 Phantom power, Sample Rate, and anything that isn't on the Floor's menu stay out.

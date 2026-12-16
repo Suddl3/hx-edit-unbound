@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parent
 FLOOR_SEEN = None   # the Floor's firmware profile for this launch (floor_firmware.detect), set by the launcher
 FLOOR_SETTINGS = None   # the Floor settings page's view for this launch (floor_settings.page_view), in memory only;
                         # None: no page (not a Floor launch, not a Helix Floor)
+FLOOR_SETTINGS_READ = None   # that reading itself (floor_settings.Reading), for changing a setting (floor_settings_change)
 FLOOR_STORE_SESSION = None   # this launch's capture-store session (floor_capture_store.SessionReport), when one ran
 SHOWN = None        # what this launch's copy shows of the gear: gear_follow.follow's answer (name_gear), or None
 # (look sync's two lines, gear_follow: the panes show them for a moment; Art packs keeps the first while it is true)
@@ -225,6 +226,18 @@ def floor_settings_view(reading):
         return None
 
 
+def floor_settings_changing():
+    """Whether changing a Floor setting is offered this launch: settings.json "floorSettingsChange" is exactly true and
+    the page was read from this Floor. Never raises."""
+    try:
+        import floor_settings_change
+        from nam_catalog import load_settings
+        return (floor_settings_change.switch_on(load_settings()) and isinstance(FLOOR_SETTINGS, dict)
+                and FLOOR_SETTINGS.get('state') == 'read' and FLOOR_SETTINGS_READ is not None)
+    except Exception:
+        return False
+
+
 def startup_line(firmware, library, primed, problem=None):
     """The one "startup" line of trace.log, so a launch that went wrong can be told apart afterwards: the Floor firmware
     for this launch (floor_firmware.detect) and where it came from (floor, remembered, configured or assumed), the
@@ -381,6 +394,8 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
     host = None
     preview = None
     live_store = None           # Send / Remove capture to Floor while HX Edit is open (floor_store_live.LiveStore)
+    settings_change = None      # changing a Floor setting while HX Edit is open (floor_settings_change.Changes), when on
+    change_settings = False     # (floor_settings_changing: its script goes into HX Edit's)
     lite_migration = None       # NAM Lite captures still in IR slots, into the store on the player's Review / Move
     sidebar = None
     meter = None
@@ -500,6 +515,11 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                 ('floor_store_live.js', 'library_slot_state.js', 'automatic_slot_discovery.js', 'native_export_observer.js',
                  'nav_banner.js', 'target_binding.js', 'nam_sidebar.js', 'dsp_meter.js', 'window_keep.js', 'menu_row.js', 'menu_dark.js',
                  'setlists.js', 'focus_view.js')) + '\n'
+            # Changing a Floor setting (floor_settings_live.js): only with settings.json "floorSettingsChange": true and a
+            # page read from this Floor; otherwise its script is not loaded and nothing is hooked for it.
+            change_settings = floor_settings_changing()
+            if change_settings:
+                before += (ROOT / 'floor_settings_live.js').read_text(encoding='utf-8') + '\n'
             config = dict(request=uuid4().hex, repeat=True, automatic=True, requireHostMonitor=True)
             # The Floor's capture store while HX Edit is open (floor_store_live.js): optional; a failed guard or a missing
             # object leaves Send / Remove capture to Floor queued for the close, as before. Its hook on HX Edit's request
@@ -507,7 +527,8 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
             # but nothing is hooked (its exports answer "unavailable").
             if getattr(FLOOR_SEEN, 'source', None) == 'floor' and getattr(FLOOR_SEEN, 'store', None) is not None:
                 live_js = ("\nlet floorStoreLive = null; try { floorStoreLive = installFloorStoreLive({editors: () => namView.floorStoreEditors(),"
-                           " busy: () => namView.floorStoreBusy(), pause: (on, seconds) => namView.setFloorStorePause(on, seconds)});"
+                           " busy: () => namView.floorStoreBusy(), pause: (on, seconds) => namView.setFloorStorePause(on, seconds),"
+                           " gate: floorLinkGate});"
                            " send({type: 'floorStoreLive', event: 'ready'}); }"
                            " catch (error) { send({type: 'floorStoreLive', event: 'unavailable', error: String(error.message)}); }")
             else:
@@ -515,7 +536,9 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
             # Validate original native bytes before namView attaches to shared
             # entry points. The callback runs only after toneView exists and the
             # suspended editor resumes; installing it does not open the browser.
-            initialize = ('\nconst navigationBanner = installNavigationBanner({openBrowser: (window, options) => toneView.openBrowser(window, options)});\n'
+            # (one sender through HX Edit's link at a time: the capture store's and the Floor settings', floorLinkGate)
+            initialize = ("\nconst floorLinkGate = {owner: ''};"
+                          '\nconst navigationBanner = installNavigationBanner({openBrowser: (window, options) => toneView.openBrowser(window, options)});\n'
                           # The DSP meter is optional: a failed byte guard leaves the editor as it was.
                           "try { installDspMeter(); } catch (error) { send({type: 'dspMeter', event: 'unavailable', error: String(error.message)}); }\n"
                           # A reconnect leaves the window as the user has it (maximized stays maximized).
@@ -525,6 +548,9 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                           "try { installMenuRow(); } catch (error) { send({type: 'menuRow', event: 'unavailable', error: String(error.message)}); }\n"
                           # HX Edit's menu row drawn dark while a pane covers its screen (window_frame.py says when).
                           "try { installMenuDark(); } catch (error) { send({type: 'menuDark', event: 'unavailable', error: String(error.message)}); }\n")
+            if change_settings:
+                # (its byte check, before the capture store's hook goes on the same request function and changes its bytes)
+                initialize = '\nconst floorSettingsGuard = floorSettingsLiveGuard();' + initialize
             after = (f'\nconnectNativeExportLibrary({json.dumps(config)}, namView);'
                      '\nnamView.setLibraryOpener(window => toneView.openBrowser(window, {library:true, dockPanel:navigationBanner.dockPanel()}));'
                      '\ninstallNamSidebar(namView);'
@@ -539,6 +565,12 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                      # it now, unsaved, as the Workbench reads them)
                      " (number, variant) => namView.storeUsers(number, variant, (dsp, place, key) => targetBinding.peekValue("
                      "namView.editBuffer(), dsp, place, key)));")
+            if change_settings:
+                # (its hook on HX Edit's request function, and its two exports beside the store's)
+                after += ("\nlet floorSettingsLive = null; try { floorSettingsLive = installFloorSettingsLive({editors: () => namView.floorStoreEditors(),"
+                          " gate: floorLinkGate, guard: floorSettingsGuard}); send({type: 'floorSettingsLive', event: 'ready'}); }"
+                          " catch (error) { send({type: 'floorSettingsLive', event: 'unavailable', error: String(error.message)}); }"
+                          "\nif (typeof rpc !== 'undefined') Object.assign(rpc.exports, floorSettingsLiveExports(() => floorSettingsLive));")
         from dsp_costs import NAM_ENGINES
         binding_options = {'supportedEngines': list(NAM_ENGINES)}
         import focus_view
@@ -591,6 +623,13 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
             preview.live_store = live_store
             # (the card's "→ Model N" on a Lite-store Floor: the store's last whole LIST, through HX Edit or this start's)
             preview.store_listing = lambda: live_store.listing(FLOOR_STORE_SESSION)[0]
+            if change_settings:
+                # A Floor setting changed from the Workbench's Floor settings page, through HX Edit's own link
+                # (floor_settings_change: checked here, read, written once, read again; FLOOR_JOB held for it)
+                import floor_settings_change
+                settings_change = floor_settings_change.Changes(
+                    FLOOR_SETTINGS_READ, lambda name, *args: getattr(script.exports_sync, name)(*args), detached,
+                    job_lock=FLOOR_JOB, trace=trace)
             if floor_firmware.lite_store(FLOOR_SEEN) and library is not None:
                 # (a Floor whose store holds its Lite captures: those still in IR slots are found from what this launch
                 # knows, said on the Workbench, and moved only on the player's Review and Move; lite_migration_ui)
@@ -751,12 +790,19 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     return drawer_width_of(nam_catalog.load_settings())
                 except Exception:
                     return 328
+            def settings_page():
+                # (the Floor settings page as this launch's changes leave it: its values, controls and what each change did)
+                try:
+                    import floor_settings
+                    return floor_settings.page_view(FLOOR_SETTINGS_READ, change=settings_change) or FLOOR_SETTINGS
+                except Exception:
+                    return FLOOR_SETTINGS
             def menu_options():
                 # (firmwareNotice: the Floor did not say which firmware it runs this launch; one line on the page until OK)
                 return {'level': bool(preview.level), 'menuRow': frame.menu_ok, 'menuBar': menu_bar_kept(), 'layout': layout_kept(),
                         'firmwareNotice': firmware_note, 'realNames': names_real(), 'namesFromFloor': names_from_floor(),
                         # (floorSettings: the Floor settings page, read at this start: floor_settings.page_view; None: no page)
-                        'floorSettings': FLOOR_SETTINGS, 'drawerWidth': drawer_width_kept(), 'scenePin': scene_pin_kept()}
+                        'floorSettings': FLOOR_SETTINGS if settings_change is None else settings_page(), 'drawerWidth': drawer_width_kept(), 'scenePin': scene_pin_kept()}
             def frame_show():
                 try:
                     frame.apply(focus_on[0] or workbench_on[0], menu_bar_kept())
@@ -1133,6 +1179,12 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                 workbench.set_raise(mode == 'floating')
                 workbench.show_session('presentation', {'mode': mode})
             def workbench_action(name, value):
+                if name == 'floorSetting':
+                    # The Floor settings page's pick: {id, to, from}, checked by floor_settings_change; nothing without
+                    # settings.json "floorSettingsChange": true (no Changes then)
+                    if settings_change is not None:
+                        settings_change.ask(value)
+                    return
                 if name == 'tool' and isinstance(value, dict) and value.get('name') in ('look', 'level', 'library', 'tone'):
                     # A tool from the Workbench's rail, over its lower panel (the Workbench stays): its window is placed
                     # there (TonePreview.place_over) and the pane stops raising itself above it until it closes.
@@ -1442,6 +1494,9 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
             if workbench is not None:
                 workbench.on_action = workbench_action
                 workbench.show_options(menu_options())
+                if settings_change is not None:
+                    # (a change's steps and its end drawn on the page as they come)
+                    settings_change.on_change = lambda: workbench.show_options(menu_options())
                 from workbench import (LAYOUT, SCENE_PIN, DRAWER_WIDTH, checked_drawer_width, checked_scene_pin, LEVEL_COMMANDS, PINS, PREFS, UNSAVED, checked_unsaved, SESSION_PAGES, checked_chosen, checked_floor, checked_layout, checked_library, checked_store_remove, import_files,
                                        library_view, pinned, pins_after, prefs, prefs_after, previews_view, usage_view)
                 workbench.show_pins(pinned(nam_catalog.load_settings()))
@@ -1501,6 +1556,8 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                 ready.set()
                 return
             payload = event.get('payload', {})
+            if settings_change is not None:
+                settings_change.note(payload)
             if live_store is not None:
                 live_store.note(payload)
                 if (payload.get('type') == 'floorStoreLive' and payload.get('event') == 'ready' and library is not None
@@ -1883,7 +1940,7 @@ def prepared_workspace():
 
 
 def main():
-    global FLOOR_SEEN, FLOOR_SETTINGS, SHOWN
+    global FLOOR_SEEN, FLOOR_SETTINGS, FLOOR_SETTINGS_READ, SHOWN
     if not claim_launch():
         # A second start while one is running or still starting: show that one instead of starting another.
         show_running_editor()
@@ -1974,6 +2031,7 @@ def main():
                 trace({'type': 'floorSettings', 'event': 'unavailable', 'error': f'{type(error).__name__}: {error}'[:200]})
             FLOOR_SEEN = floor = floor_firmware.detect(CONVERTER.parent, then=settings_read.take if settings_read else None)
             FLOOR_SETTINGS = floor_settings_view(settings_read)
+            FLOOR_SETTINGS_READ = settings_read
             print(f'Floor firmware: {floor.describe()} ({floor.source})')
             import focus_view                  # (a Lite-store Floor: no IR slot on a Lite block from the start; its LIST comes later)
             focus_view.set_store_captures(floor_firmware.lite_store(floor), pedal=floor_firmware.pedal_store(floor))

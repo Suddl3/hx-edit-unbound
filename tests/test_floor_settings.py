@@ -402,7 +402,40 @@ class ListFileTests(unittest.TestCase):
                          [(31, 'Ins/Outs', '1'), (153, 'Ins/Outs', '1'), (10, 'MIDI/Tempo', '1'), (15, 'MIDI/Tempo', '1'),
                           (74, 'Unbound', 'DSP Meter')])
         self.assertEqual(made['settings'][3], {'id': 15, 'group': 2, 'name': 'Setting 15', 'category': 'MIDI/Tempo', 'page': '1',
-                                               'knob': 6, 'default': 120.0, 'number': True, 'unit': 'BPM'})
+                                               'knob': 6, 'default': 120.0, 'number': True, 'unit': 'BPM',
+                                               'pc': 'ok', 'type': 'float', 'change': False})
+        # pc and type from the firmware list (ours: the fields under `ours` first); change only for a whole number or
+        # on / off marked ok with a word for every value
+        self.assertEqual({r['id']: (r['pc'], r.get('type'), r['change']) for r in made['settings']},
+                         {31: ('ok', 'int', True), 153: ('no', None, False), 10: ('ok', 'int', True), 15: ('ok', 'float', False),
+                          74: ('no', None, False)})
+
+    def test_which_rows_may_be_changed(self):
+        def made_up(i, **more):
+            return dict({'id': i, 'label': f'Setting {i}', 'type': 'int', 'min': 0, 'max': 1, 'default': 0,
+                         'words': ['Off', 'On'], 'pc': 'ok', 'page': 'Preferences 1', 'knob': i % 6 + 1}, **more)
+        source = {'settings': [
+            made_up(1), made_up(2, pc='ask'), made_up(3, pc='later'), made_up(4, pc='no'),
+            made_up(5, type='bool'), made_up(6, type='bool', max=2, words=['a', 'b', 'c']),
+            made_up(7, max=2),                                                  # (a value without a word)
+            made_up(8, type='float', min=0.0, max=1.0), made_up(9, type=None),
+            made_up(10, min=1, max=3, words=['a', 'b', 'c']),
+            {'id': 119, 'label': '', 'type': 'bool', 'max': 1, 'pc': 'ok', 'ours': {'label': 'Own', 'words': ['W', 'Q'], 'default': 1}},
+            {'id': 61, 'label': '', 'type': 'int', 'max': 1023, 'pc': 'ok', 'ours': {'label': 'Filter', 'min': 0, 'max': 1, 'words': ['Off', 'On'], 'default': 1}},
+            {'id': 74, 'label': '', 'type': 'int', 'max': 1023, 'pc': 'ok', 'ours': {'label': 'Meter', 'words': ['On', 'Off'], 'default': 1}},
+            {'id': 159, 'group': 'dsp', 'label': 'Dest', 'page': 'Ins/Outs 1', 'knob': 5, 'default': 1, 'pc': 'ok', 'type': 'int'}]}
+        made = {r['id']: r for r in floor_settings.build_list(source)['settings']}
+        self.assertEqual({i for i, r in made.items() if r['change']}, {1, 5, 10, 119, 61})
+        self.assertEqual((made[119]['type'], made[61]['type'], made[10]['words'][0]), ('bool', 'int', [1, 'a']))
+
+    def test_the_list_file_offers_only_ok_rows(self):
+        import floor_settings_change
+        rows = {r['id']: r for r in LISTING['settings']}
+        offered = {i for i, r in rows.items() if floor_settings_change.changeable(r)}
+        self.assertEqual(offered, {i for i, r in rows.items() if r['change']})
+        self.assertTrue(offered and all(rows[i]['pc'] == 'ok' and rows[i]['type'] in ('int', 'bool') for i in offered))
+        self.assertFalse(offered & {8, 31, 32, 0, 1, 150, 153, 159, 15})          # (phantom power, levels, floats, ask)
+        self.assertEqual({i for i in offered if rows[i].get('ours')}, {61, 74, 118, 119, 122})
 
     @unittest.skipUnless(os.environ.get('HX_FLOOR_SETTINGS_LIST'), 'set HX_FLOOR_SETTINGS_LIST to the firmware repo\'s settings_list.json')
     def test_the_file_is_what_the_firmware_list_makes(self):

@@ -19,7 +19,10 @@
      1,
      "On"
     ]
-   ]
+   ],
+   "pc": "ask",
+   "type": "bool",
+   "change": false
   },
   {
    "id": 8,
@@ -38,7 +41,10 @@
      1,
      "On"
     ]
-   ]
+   ],
+   "pc": "no",
+   "type": "bool",
+   "change": false
   },
   {
    "id": 32,
@@ -125,7 +131,10 @@
      18,
      "60 dB"
     ]
-   ]
+   ],
+   "pc": "ask",
+   "type": "int",
+   "change": false
   },
   {
    "id": 150,
@@ -141,7 +150,9 @@
      "Off"
     ]
    ],
-   "number": true
+   "number": true,
+   "pc": "ask",
+   "change": false
   },
   {
    "id": 159,
@@ -176,7 +187,9 @@
      6,
      "S/PDIF"
     ]
-   ]
+   ],
+   "pc": "ask",
+   "change": false
   },
   {
    "id": 153,
@@ -187,7 +200,9 @@
    "knob": 6,
    "default": 0.0,
    "words": [],
-   "number": true
+   "number": true,
+   "pc": "ask",
+   "change": false
   },
   {
    "id": 0,
@@ -206,7 +221,10 @@
      1,
      "Line"
     ]
-   ]
+   ],
+   "pc": "ask",
+   "type": "bool",
+   "change": false
   },
   {
    "id": 1,
@@ -225,7 +243,10 @@
      1,
      "Line"
     ]
-   ]
+   ],
+   "pc": "ask",
+   "type": "bool",
+   "change": false
   },
   {
    "id": 2,
@@ -244,7 +265,10 @@
      1,
      "Line"
     ]
-   ]
+   ],
+   "pc": "ask",
+   "type": "bool",
+   "change": false
   },
   {
    "id": 3,
@@ -263,7 +287,10 @@
      1,
      "Line"
     ]
-   ]
+   ],
+   "pc": "ask",
+   "type": "bool",
+   "change": false
   },
   {
    "id": 4,
@@ -282,7 +309,10 @@
      1,
      "Line"
     ]
-   ]
+   ],
+   "pc": "ask",
+   "type": "bool",
+   "change": false
   },
   {
    "id": 5,
@@ -301,7 +331,10 @@
      1,
      "Line"
     ]
-   ]
+   ],
+   "pc": "ask",
+   "type": "bool",
+   "change": false
   },
   {
    "id": 160,
@@ -320,7 +353,9 @@
      5,
      "Mic"
     ]
-   ]
+   ],
+   "pc": "ask",
+   "change": false
   },
   {
    "id": 161,
@@ -339,7 +374,9 @@
      5,
      "Mic"
     ]
-   ]
+   ],
+   "pc": "ask",
+   "change": false
   },
   {
    "id": 156,
@@ -370,7 +407,9 @@
      5,
      "Digital"
     ]
-   ]
+   ],
+   "pc": "ask",
+   "change": false
   },
   {
    "id": 158,
@@ -393,7 +432,9 @@
      3,
      "XLR"
     ]
-   ]
+   ],
+   "pc": "ask",
+   "change": false
   },
   {
    "id": 6,
@@ -412,7 +453,10 @@
      1,
      "AES/EBU"
     ]
-   ]
+   ],
+   "pc": "ask",
+   "type": "int",
+   "change": false
   },
   {
    "id": 164,
@@ -423,7 +467,9 @@
    "knob": 6,
    "default": 0.0,
    "words": [],
-   "number": true
+   "number": true,
+   "pc": "ask",
+   "change": false
   },
   {
    "id": 7,
@@ -450,7 +496,10 @@
      3,
      "96 kHz"
     ]
-   ]
+   ],
+   "pc": "later",
+   "type": "int",
+   "change": false
   },
   {
    "id": 73,
@@ -469,7 +518,10 @@
      1,
      "Discard"
     ]
-   ]
+   ],
+   "pc": "ok",
+   "type": "int",
+   "change": true
   },
   {
    "id": 65,
@@ -488,7 +540,10 @@
      1,
      "Transparent"
     ]
-   ]
+   ],
+   "pc": "ok",
+   "type": "bool",
+   "change": true
   },
   {
    "id": 27,
@@ -507,7 +562,10 @@
      1,
      "000-127"
     ]
-   ]
+   ],
+   "pc": "ok",
+   "type": "bool",
+   "change": true
   },
   {
    "id": 103,
@@ -526,7 +584,10 @@
      1,
      "Toggle Prev"
     ]
-   ]
+   ],
+   "pc": "ok",
+   "type": "int",
+   "change": true
   },
   {
    "id": 104,
@@ -545,7 +606,10 @@
      1,
      "Selection"
     ]
-   ]
+   ],
+   "pc": "ok",
+   "type": "int",
+   "change": true
   },
   {
    "id": 128,
@@ -564,7 +628,10 @@
      1,
      "On"
     ]
-   ]
+   ],
+   "pc": "ask",
+   "type": "int",
+   "change": false
   },
   {
    "id": 127,
@@ -583,7 +650,10 @@
      1,
      "First Enabled"
     ]
-   ]
+   ],
+   "pc": "ok",
+   "type": "int",
+   "change": true
   },
   {
    "id": 136,
@@ -602,7 +672,10 @@
      1,
      "On"
     ]
-   ]
+   ],
+   "pc": "ok",
+   "type": "int",
+   "change": true
   },
   {
    "id": 118,
@@ -622,7 +695,10 @@
     ]
    ],
    "default": 1,
-   "ours": true
+   "ours": true,
+   "pc": "ok",
+   "type": "int",
+   "change": true
   },
   {
    "id": 119,
@@ -642,7 +718,10 @@
     ]
    ],
    "default": 1,
-   "ours": true
+   "ours": true,
+   "pc": "ok",
+   "type": "bool",
+   "change": true
   },
   {
    "id": 9,
@@ -721,7 +800,10 @@
      16,
      "Omni"
     ]
-   ]
+   ],
+   "pc": "ask",
+   "type": "int",
+   "change": false
   },
   {
    "id": 10,
@@ -740,7 +822,10 @@
      1,
      "On"
     ]
-   ]
+   ],
+   "pc": "ask",
+   "type": "bool",
+   "change": false
   },
   {
    "id": 13,
@@ -767,7 +852,10 @@
      3,
      "Auto"
     ]
-   ]
+   ],
+   "pc": "ask",
+   "type": "int",
+   "change": false
   },
   {
    "id": 76,
@@ -794,7 +882,10 @@
      3,
      "MIDI+USB"
     ]
-   ]
+   ],
+   "pc": "ask",
+   "type": "int",
+   "change": false
   },
   {
    "id": 14,
@@ -817,7 +908,10 @@
      2,
      "Global"
     ]
-   ]
+   ],
+   "pc": "ask",
+   "type": "int",
+   "change": false
   },
   {
    "id": 15,
@@ -828,7 +922,10 @@
    "knob": 6,
    "default": 120.0,
    "number": true,
-   "unit": "BPM"
+   "unit": "BPM",
+   "pc": "ask",
+   "type": "float",
+   "change": false
   },
   {
    "id": 11,
@@ -847,7 +944,10 @@
      1,
      "On"
     ]
-   ]
+   ],
+   "pc": "ask",
+   "type": "bool",
+   "change": false
   },
   {
    "id": 12,
@@ -874,7 +974,10 @@
      3,
      "MIDI+USB"
     ]
-   ]
+   ],
+   "pc": "ask",
+   "type": "int",
+   "change": false
   },
   {
    "id": 77,
@@ -901,7 +1004,10 @@
      3,
      "MIDI+USB"
     ]
-   ]
+   ],
+   "pc": "ask",
+   "type": "int",
+   "change": false
   },
   {
    "id": 79,
@@ -920,7 +1026,10 @@
      1,
      "On"
     ]
-   ]
+   ],
+   "pc": "ask",
+   "type": "bool",
+   "change": false
   },
   {
    "id": 135,
@@ -939,7 +1048,10 @@
      1,
      "On"
     ]
-   ]
+   ],
+   "pc": "ask",
+   "type": "int",
+   "change": false
   },
   {
    "id": 17,
@@ -966,7 +1078,10 @@
      3,
      "Touch+Press"
     ]
-   ]
+   ],
+   "pc": "ok",
+   "type": "int",
+   "change": true
   },
   {
    "id": 18,
@@ -1009,7 +1124,10 @@
      7,
      "8 Snapshots"
     ]
-   ]
+   ],
+   "pc": "ok",
+   "type": "int",
+   "change": true
   },
   {
    "id": 19,
@@ -1028,7 +1146,10 @@
      1,
      "10 Switches"
     ]
-   ]
+   ],
+   "pc": "ok",
+   "type": "bool",
+   "change": true
   },
   {
    "id": 67,
@@ -1047,7 +1168,10 @@
      1,
      "Manual Return"
     ]
-   ]
+   ],
+   "pc": "ok",
+   "type": "int",
+   "change": true
   },
   {
    "id": 20,
@@ -1070,7 +1194,10 @@
      2,
      "Snapshots"
     ]
-   ]
+   ],
+   "pc": "ok",
+   "type": "int",
+   "change": true
   },
   {
    "id": 117,
@@ -1089,7 +1216,10 @@
      1,
      "On"
     ]
-   ]
+   ],
+   "pc": "ok",
+   "type": "int",
+   "change": true
   },
   {
    "id": 68,
@@ -1108,7 +1238,10 @@
      1,
      "Inverted"
     ]
-   ]
+   ],
+   "pc": "ask",
+   "type": "int",
+   "change": false
   },
   {
    "id": 69,
@@ -1127,7 +1260,10 @@
      1,
      "Inverted"
     ]
-   ]
+   ],
+   "pc": "ask",
+   "type": "int",
+   "change": false
   },
   {
    "id": 70,
@@ -1146,7 +1282,10 @@
      1,
      "Inverted"
     ]
-   ]
+   ],
+   "pc": "ask",
+   "type": "int",
+   "change": false
   },
   {
    "id": 66,
@@ -1169,7 +1308,10 @@
      2,
      "Global"
     ]
-   ]
+   ],
+   "pc": "ok",
+   "type": "int",
+   "change": true
   },
   {
    "id": 71,
@@ -1192,7 +1334,10 @@
      2,
      "Global"
     ]
-   ]
+   ],
+   "pc": "ok",
+   "type": "int",
+   "change": true
   },
   {
    "id": 72,
@@ -1215,7 +1360,10 @@
      2,
      "Global"
     ]
-   ]
+   ],
+   "pc": "ok",
+   "type": "int",
+   "change": true
   },
   {
    "id": 25,
@@ -1234,7 +1382,10 @@
      1,
      "Dim/Bright"
     ]
-   ]
+   ],
+   "pc": "ok",
+   "type": "bool",
+   "change": true
   },
   {
    "id": 26,
@@ -1253,7 +1404,10 @@
      1,
      "On"
     ]
-   ]
+   ],
+   "pc": "ok",
+   "type": "bool",
+   "change": true
   },
   {
    "id": 102,
@@ -1272,7 +1426,10 @@
      1,
      "Persistent"
     ]
-   ]
+   ],
+   "pc": "ok",
+   "type": "int",
+   "change": true
   },
   {
    "id": 126,
@@ -1291,7 +1448,10 @@
      1,
      "Persistent"
     ]
-   ]
+   ],
+   "pc": "ok",
+   "type": "int",
+   "change": true
   },
   {
    "id": 74,
@@ -1311,7 +1471,10 @@
     ]
    ],
    "default": 1,
-   "ours": true
+   "ours": true,
+   "pc": "ok",
+   "type": "int",
+   "change": true
   },
   {
    "id": 122,
@@ -1335,7 +1498,10 @@
     ]
    ],
    "default": 1,
-   "ours": true
+   "ours": true,
+   "pc": "ok",
+   "type": "int",
+   "change": true
   },
   {
    "id": 61,
@@ -1355,7 +1521,10 @@
     ]
    ],
    "default": 1,
-   "ours": true
+   "ours": true,
+   "pc": "ok",
+   "type": "int",
+   "change": true
   }
  ]
 }
