@@ -1,7 +1,11 @@
 # What's new
 
-## Unreleased: the Floor's capture store
+## December 15: v0.10.0, the Floor's capture store
 
+The capture store is headnoodle's work (#65), and Helix LT support is LoyK's (#69). Thank you both.
+
+- **A preset's own look follows the preset when it is moved**: a look set for one preset did not show on the Floor when that preset had been moved within its setlist, and could show on another preset. The editor now sends it under the number the Floor itself keeps for the preset. Looks saved before this go to the right presets the next time the editor sends the look. While the editor doesn't know the Floor's numbers yet, it holds these looks back instead of guessing.
+- **Helix LT**: Check Floor slots runs on a Helix LT, and captures can be put on its NAM blocks (tested on a Helix LT with NAM A2 Lite firmware). Levels does not run on a Helix LT yet.
 - **Put on Floor follows your firmware**: on a Floor built with NAM Full and the NAM store, a NAM Full capture goes to the Floor's capture store ("Put on Floor as Full (store slot)", and "Remove Full from Floor"). Captures still go to a User IR slot where the firmware has no store, or has one for the Full only. The editor reads what the Floor says about itself when it starts, so there is nothing to set.
 - **NAM Lite in the store**: on a build whose store also takes NAM Lite, Light 16, Lighter 14 and Pedal captures, there is one **Put on Floor** with the version chosen beside it and the store number it lands on, and **Remove from Floor** empties that number, unless a preset opened in this editor plays it there (they are named). **Put on block** sets the block's Model to the store number. A version made again keeps its number, or the send says why not.
 - **Move your Lite captures into the store**: a Floor with the Lite store plays a Lite from store number N, not from IR slot N. The Workbench says when Lite captures are still in IR slots; **Review** shows the plan and sends nothing, **Move** sends each capture to the number of its own IR slot (presets keep working) and checks it, **Stop after this capture** ends the run early and the next Review takes it up. It never moves a Full: a Full in the way is named, and the command-line tool `src/floor_lite_migration.py` (HX Edit closed, `--dry-run` first) moves it.
@@ -15,7 +19,9 @@
 - **Needs**: a [HX Unbound Floor](https://github.com/Suddl3/hx-unbound-floor) build with the NAM store: tick **NAM store (preview)** in its builder, or NAM Full, which includes it; the NAM Full capture needs a build with NAM Full. Stock firmware and builds from before the store work as before.
 - For developers: the store's wire is written in `src/floor_store_contract.py`; the offline tests use a simulated Floor and never read a capture from outside their own temporary folder.
 - **Known**:
-  - Covered by the offline tests with a simulated Floor. Previews through User IR slot 128 are not available for a Lite on a Lite-store Floor: put it on the Floor to hear it.
+  - The store has run on one Floor, its author's. The parts for a Floor without a store, a blank store and a store that can't be read are covered by the offline tests with a simulated Floor.
+  - A look on a preset that was moved, or renamed in HX Edit's own Presets list, while the editor is open waits for the editor's next reading of the Floor's presets.
+  - Previews through User IR slot 128 are not available for a Lite on a Lite-store Floor: put it on the Floor to hear it.
   - A Full that is in the way of a Lite is moved only by the command-line tool.
 
 ## December 14: v0.9.0

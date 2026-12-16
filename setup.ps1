@@ -45,7 +45,7 @@ $Packages = @('frida==17.5.2', 'msgpack==1.2.4', 'numpy', 'pillow==13.0.0', 'sou
 $FloorToolsRepo = 'https://github.com/Suddl3/hx-unbound-floor.git'   # Send to Floor's tools (helix-floor/floor/auto)
 # The Floor tools this editor was tested with: a commit on hx-unbound-floor main. A release changes only this line.
 # A new checkout is put on it, an older one is brought up to it, a newer one is left as it is (step 5b).
-$FloorToolsCommit = 'f4e512c8d64dd4cba53e164af655b4538422c58e'
+$FloorToolsCommit = '027c7290f540bca195e7c60e5d0fe234a44cc6a7'
 # The release whose WinUSB.dll is the link bridge (step 5c); the file must have src\link_proxy.py's PINNED SHA-256.
 $LinkBridgeTag = 'link-bridge-2026-12-07'
 $ArtRepo = 'https://github.com/Suddl3/hx-edit-unbound'
