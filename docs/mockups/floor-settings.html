@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Floor settings page mock-up</title>
+<meta name="claude:search" content="Mock-up of a page in HX Edit Unbound that shows a Helix Floor's Global Settings without changing them. Dark, two columns on a wide screen, one on a phone. You can switch between a normal reading and no answer, and hide settings that are at their default.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@600&display=swap">
+<style>
+/* HX Edit Unbound's own Workbench colours; the Floor's menu as a list, category by category */
+:root{--bg:#0c0d10;--panel:#14161b;--raise:#1c1f26;--line:#2a2e38;--ink:#eceef2;--dim:#8d93a0;--unbound:#b070e0;--mark:#e8b04a;
+--body:"Barlow",system-ui,sans-serif;--head:"Barlow Condensed","Barlow",system-ui,sans-serif;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 15px/1.4 var(--body)}
+.note{padding:12px 16px;border-bottom:1px solid var(--line);color:var(--dim);display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}
+.note p{margin:0;flex:1 1 300px}
+button{font:500 14px var(--body);color:var(--ink);background:var(--raise);border:1px solid var(--line);border-radius:5px;padding:8px 12px;min-height:38px;cursor:pointer}
+button[aria-pressed="true"]{border-color:var(--ink)}
+button:focus-visible{outline:2px solid var(--unbound);outline-offset:2px}
+main{max-width:1060px;margin:0 auto;padding:20px 16px 48px}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;justify-content:space-between;margin-bottom:20px}
+h1{font:600 30px/1.1 var(--head);margin:0 0 4px}
+header p{margin:0;color:var(--dim);max-width:62ch}
+#list{columns:2 400px;column-gap:20px}
+section{break-inside:avoid;background:var(--panel);border:1px solid var(--line);border-radius:6px;margin:0 0 20px;padding:14px 16px 8px}
+h2{font:600 21px/1.2 var(--head);margin:0}
+section.ub h2{color:var(--unbound)}
+h3{font:500 13px var(--body);color:var(--dim);margin:12px 0 2px}
+dl{margin:0}
+.row{display:flex;justify-content:space-between;gap:16px;padding:7px 0;border-top:1px solid var(--line)}
+.row:first-child{border-top:0}
+dt small{color:var(--unbound);margin-left:8px;font-size:12px}
+dd{margin:0;text-align:right;font-weight:500}
+dd small{display:block;color:var(--mark);font-weight:400;font-size:12px}
+.empty{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:28px 20px;max-width:62ch}
+.empty p{margin:0 0 6px}
+</style>
+</head>
+<body>
+<div class="note"><p>Mock-up with example values, not read from a Floor. Nothing here is built yet.</p>
+<button id="answered" aria-pressed="true">Floor answered</button><button id="silent" aria-pressed="false">No answer</button></div>
+<main>
+<header><div><h1>Floor settings</h1><p id="when"></p></div><button id="changed" aria-pressed="false">Changed only</button></header>
+<div id="body"></div>
+</main>
+<script>
+const DATA = {"Ins/Outs": [["1", [["Guitar In Pad", "Off", "Off", 0], ["Mic In 48V Phantom", "Off", "Off", 0], ["Mic In Gain", "0 dB", "0 dB", 0], ["Mic In Low Cut", "Off", "Off", 0], ["USB In 1/2 Destination", "Multi", "Multi", 0], ["USB In 1/2 Trim", "0", "0", 0]]], ["2", [["1/4\" Outputs", "Line", "Line", 0], ["XLR Outputs", "Line", "Line", 0], ["Send/Return 1", "Instrument", "Instrument", 0], ["Send/Return 2", "Instrument", "Instrument", 0], ["Send/Return 3", "Instrument", "Instrument", 0], ["Send/Return 4", "Instrument", "Instrument", 0]]], ["3", [["Re-amp Src (USB 7)", "Guitar", "Guitar", 0], ["Re-amp Src (USB 8)", "Mic", "Mic", 0], ["Volume Knob Controls", "Multi", "Multi", 0], ["Headphones Monitor", "Multi", "Multi", 0], ["Digital Output", "S/PDIF", "S/PDIF", 0], ["Digital Out Level", "0", "0", 0]]], ["4", [["Sample Rate", "48 kHz", "48 kHz", 0]]]], "Preferences": [["1", [["Snapshot Edits", "Recall", "Recall", 0], ["Tap Tempo Pitch", "Authentic", "Authentic", 0], ["Preset Numbering", "000-127", "01A-32D", 0], ["Snapshot Reselect", "Toggle Prev", "Reload", 0], ["Joystick Encoder", "Model", "Model", 0], ["Preset Spillover", "Off", "Off", 0]]], ["2", [["Auto Impedance", "First Enabled", "First Block", 0], ["Link Dual Cabs", "Off", "Off", 0], ["Model List View", "Grid", "Grid", 1], ["Name Entry Keyboard", "QWERTY", "QWERTY", 1]]]], "MIDI/Tempo": [["1", [["MIDI Base Channel", "1", "1", 0], ["MIDI Thru", "Off", "Off", 0], ["Receive MIDI Clock", "Auto", "Auto", 0], ["Send MIDI Clock", "Off", "Off", 0], ["Tempo Select", "Per Preset", "Per Preset", 0], ["Global BPM", "120 BPM", "120 BPM", 0]]], ["2", [["MIDI Over USB", "On", "On", 0], ["MIDI PC Receive", "MIDI+USB", "MIDI+USB", 0], ["MIDI PC Send", "MIDI+USB", "MIDI+USB", 0], ["Duplicate PC Send", "Off", "Off", 0], ["Snapshot CC Send", "Off", "Off", 0]]]], "Footswitches": [["1", [["Stomp Select", "Touch", "Touch", 0], ["Preset Mode Switches", "Snap/Preset", "8 Presets", 0], ["Stomp Mode Switches", "8 Switches", "8 Switches", 0], ["Snapshot Mode Switches", "Auto Return", "Auto Return", 0], ["Up/Down Switches", "Banks", "Banks", 0], ["Swap Up/Down", "Off", "Off", 0]]]], "EXP Pedals": [["1", [["EXP 1 Polarity", "Normal", "Normal", 0], ["EXP 2 Polarity", "Normal", "Normal", 0], ["EXP 3 Polarity", "Normal", "Normal", 0], ["EXP 1 Pedal Position", "Per Preset", "Per Preset", 0], ["EXP 2 Pedal Position", "Per Preset", "Per Preset", 0], ["EXP 3 Pedal Position", "Per Preset", "Per Preset", 0]]]], "Displays": [["1", [["LED Ring Brightness", "Off/Bright", "Dim/Bright", 0], ["Tap Tempo LED", "On", "On", 0], ["Pedal Position Display", "Persistent", "Temporary", 0], ["Tempo BPM Display", "Temporary", "Temporary", 0]]]], "Unbound": [["DSP Meter", [["DSP Meter Blocks", "Off", "Off", 1], ["DSP Meter Paths", "Meters", "Meters", 1]]], ["IR/NAM Filter", [["IR/NAM Slot Filter", "On", "On", 1]]]]};
+const el=(t,c,w)=>{const n=document.createElement(t);if(c)n.className=c;if(w!==undefined)n.textContent=w;return n;};
+let only=false, answered=true;
+function draw(){
+  const box=document.getElementById('body'), btn=document.getElementById('changed');
+  box.replaceChildren(); btn.hidden=!answered; btn.setAttribute('aria-pressed',only);
+  for(const id of ['answered','silent'])document.getElementById(id).setAttribute('aria-pressed',(id==='answered')===answered);
+  document.getElementById('when').textContent=answered?'Read from your Floor when HX Edit opened, 19:42. Changes made on the Floor since then are not shown.':'';
+  if(!answered){const e=el('div','empty');e.append(el('p','','Your Floor did not answer when HX Edit opened.'),el('p','','Check that it is on, connected and running HX Unbound firmware. Then close HX Edit and open it again.'));box.append(e);return;}
+  const list=el('div');list.id='list';
+  for(const [cat,pages] of Object.entries(DATA)){
+    const s=el('section',cat==='Unbound'?'ub':'');s.append(el('h2','',cat));let any=false;
+    for(const [page,rows] of pages){
+      const show=rows.filter(r=>!only||r[1]!==r[2]);if(!show.length)continue;any=true;
+      if(pages.length>1)s.append(el('h3','',cat==='Unbound'?page:'Page '+page));
+      const dl=el('dl');
+      for(const [name,value,def,ours] of show){
+        const row=el('div','row'),dt=el('dt','',name),dd=el('dd','',value);
+        if(ours&&cat!=='Unbound')dt.append(el('small','','Unbound'));
+        if(value!==def)dd.append(el('small','','default: '+def));
+        row.append(dt,dd);dl.append(row);
+      }
+      s.append(dl);
+    }
+    if(any)list.append(s);
+  }
+  box.append(list);
+}
+document.getElementById('changed').onclick=()=>{only=!only;draw();};
+document.getElementById('answered').onclick=()=>{answered=true;draw();};
+document.getElementById('silent').onclick=()=>{answered=false;draw();};
+draw();
+</script>
+</body>
+</html>

@@ -1224,6 +1224,12 @@ class PaneTests(unittest.TestCase):
 
 
 class WiringTests(unittest.TestCase):
+    def test_floor_look_opens_with_no_block_picked(self):
+        # lookStage named byKind, which look panel v2 took out: with no block picked the whole view stayed empty
+        page = (ROOT / 'workbench.html').read_text(encoding='utf-8')
+        stage = page[page.index('function lookStage(big) {'):page.index('function lookPanel() {')]
+        self.assertNotIn('byKind', stage)
+
     def test_every_floor_look_has_the_tab_and_the_line(self):
         script = '<script src="floor_packs.js"></script>'
         workbench_page = (ROOT / 'workbench.html').read_text(encoding='utf-8')
@@ -1231,7 +1237,9 @@ class WiringTests(unittest.TestCase):
         # The Workbench, Classic+ and Rig on stage: one drawLook; the header's one status line and one Art packs button
         # (look panel v2, 2026-12-12: no tabs; the chip's own Art packs button is left out: ownPacks)
         self.assertIn(script, workbench_page)
-        self.assertIn("side.append(floorChip.el, packs);", workbench_page)
+        # (and the Floor settings button between them, when the launcher made that page: test_floor_settings.py)
+        panel = workbench_page[workbench_page.index('function lookPanel() {'):workbench_page.index('function drawLook() {')]
+        self.assertLess(panel.index("side.append(floorChip.el);"), panel.index("side.append(packs);"))
         self.assertIn("FloorPacks.FloorChip(floorAsk, {ownPacks: true})", workbench_page)
         self.assertIn("const box = el('div', 'flpacks'); box.append(packsBox.el); return [head, box];", workbench_page)
         self.assertIn("return [head, part, apply, hint, grid, ...(under ? [under] : []), foot];", workbench_page)
