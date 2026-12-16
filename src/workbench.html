@@ -174,6 +174,10 @@
   /* ---- Floor look: the scene behind each kind of block (Focus Mode's looks), lower half and full view ------------- */
   .lkrow { display: flex; align-items: center; gap: 12px; min-width: 0; }
   .tool.look { grid-template-columns: 372px minmax(0, 1fr); }
+  .tool.settings { grid-template-columns: minmax(0, 1fr); }      /* (Floor settings: the whole width under the chain) */
+  .tool.settings > .card { display: none; }
+  .rail button .railbox { position: relative; display: grid; }
+  .rail button .ap-tabdot { position: absolute; top: -2px; right: -7px; margin: 0; }
   .tool.look .card { padding: 14px 16px; grid-template-rows: auto auto 1fr auto; gap: 10px; background: none; }
   .flhead { margin: 0; font-size: 11.5px; font-weight: 500; color: var(--dim); display: flex; justify-content: space-between; gap: 8px; }
   .flstage { position: relative; aspect-ratio: 5 / 3; border-radius: 10px; overflow: hidden; background: #000 center / cover no-repeat; box-shadow: 0 0 0 1px var(--line), 0 14px 34px rgb(0 0 0 / .55); }
@@ -187,14 +191,13 @@
   .flpanel > * { flex: none; }
   .flpanel > .flscope { align-self: flex-start; }
   .flpanel > .flgrid, .flpanel > .flpics { flex: 0 1 auto; }
-  .flpanel > .flpacks, .flpanel > .flsettings { flex: 1 1 0; }
+  .flpanel > .flpacks { flex: 1 1 0; }
   .flpanel > .flfoot { margin-top: auto; }
   /* the header: the block, kind and preset; the Floor's one status line and the one Art packs button */
   .flhd { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; }
   .flwho { display: grid; min-width: 0; flex: 1 1 220px; line-height: 1.3; }
   .flwho b { font-size: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .flwho small { color: var(--dim); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .flpanel.settings .flwho small { white-space: normal; }       /* (the Floor settings page: when its values were read, whole) */
   .flside { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; flex: 0 1 auto; min-width: 0; max-width: 100%; margin-left: auto; }
   .flside .fchip { min-width: 0; }
   .flside .btn { flex: none; white-space: nowrap; }
@@ -220,7 +223,7 @@
   .flfacts p, .card .flfacts p { margin: 0; display: grid; grid-auto-flow: row; justify-items: start; gap: 0; line-height: 1.35; color: inherit; }
   .flfacts p span { color: var(--dim); } .flfacts p b { color: var(--ink); font-weight: 600; }
   .flfacts small { color: var(--dim); font-size: 11.5px; }
-  .flpacks, .flsettings { overflow-y: auto; min-height: 0; padding: 2px 2px 14px; scrollbar-width: thin; scrollbar-color: #444 transparent; }
+  .flpacks { overflow-y: auto; min-height: 0; padding: 2px 2px 14px; scrollbar-width: thin; scrollbar-color: #444 transparent; }
   .fltop { display: flex; align-items: center; gap: 10px; min-width: 0; }
   .fltop .sp { flex: 1; }
   .flscope { display: flex; background: #0e1014; border: 1px solid var(--line); padding: 3px; border-radius: 9px; flex: none; }
@@ -1246,11 +1249,16 @@ const el = (tag, cls, words) => { const node = document.createElement(tag); if (
 const floorAsk = (doing, more) => ask('floor', {do: doing, ...(more || {})});
 const packsBox = FloorPacks.ArtPacks(floorAsk), floorChip = FloorPacks.FloorChip(floorAsk, {ownPacks: true});   // (the page's one Art packs button)
 const packsDot = el('span', 'ap-tabdot'); packsDot.hidden = true;
-// Floor look's Floor settings (floor_settings.js): the Floor's Global Settings as the launcher read them at this start
-// (options.floorSettings, floor_settings.page_view); its button beside Art packs only when the launcher made a page (a
-// Floor launch, a Helix Floor). A row's value is a control only when the launcher sent its choices (changing is on in
-// settings.json): a pick goes back as "floorSetting" {id, to, from}, checked there (floor_settings_change).
-const settingsBox = FloorSettings.Page(change => ask('floorSetting', change));
+// Floor settings (floor_settings.js): the Floor's Global Settings as the launcher read them at this start
+// (options.floorSettings, floor_settings.page_view); its own rail button, below Library (in Classic+ the tools' box), only
+// when the launcher made a page (a Floor launch, a Helix Floor). It opens under the chain at full width (a full view on
+// the stage). A row's value is a control only when the launcher sent its choices (changing is on in settings.json): a
+// pick goes back as "floorSetting" {id, to, from}, checked there (floor_settings_change).
+// (Put back / Leave them / Done after a firmware install go back as "floorSettingsBack", checked by floor_settings_keep;
+// while that question is open the rail button has a dot, and nothing opens by itself)
+const settingsBox = FloorSettings.Page(change => ask('floorSetting', change), answer => ask('floorSettingsBack', answer));
+settingsBox.onClose = () => setView('close', 'settings');
+const settingsDot = () => { const dot = el('span', 'ap-tabdot'); dot.title = FloorSettings.WORDS.back.title; return dot; };
 let floorNow = null;                                           // (the last Art packs state: whether the live look runs)
 function floorState(floor) {
   const notes = f => ['live', 'drafts', 'draft'].map(k => !!(f && f[k])).join();
@@ -3691,6 +3699,7 @@ const RAIL_ICON = {
   level: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M5 16V9M10 16V4M15 16v-5"/></svg>',
   library: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M3 4.5h4v11H3zM8 4.5h4v11H8z"/><path d="M13 5.2l3.7-1 2.6 10.6-3.7 1z"/></svg>',
   presets: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3.5 5h13M3.5 10h13M3.5 15h8"/></svg>',
+  settings: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3.5 6h7.5M16 6h.5M3.5 14h1M9.5 14h7"/><circle cx="13.5" cy="6" r="2.2"/><circle cx="7" cy="14" r="2.2"/></svg>',
 };
 Object.assign(ICON, {
   expand: svg('<path d="M9.5 2.5h4v4M13.5 2.5 9 7M6.5 13.5h-4v-4M2.5 13.5 7 9"/>'),
@@ -3752,6 +3761,7 @@ const THINGS = {
           hint: 'The amp stays silent while it measures (the Floor plays to USB only). Nothing changes until you Apply.', shrink: 'Show under the chain'},
   library: {title: 'NAM library', sub: 'Every capture you have, on the Floor or only on this PC', icon: 'library'},
   tone: {title: 'TONE3000', sub: 'Find captures and send them to the Floor', icon: 'cloud'},
+  settings: {title: 'Floor settings', sub: "The Floor's Global Settings", icon: 'settings'},
 };
 // The tools still shown by their old page (library_card.html in the TONE3000 window), which the launcher places over
 // the frame's body (TonePreview.place_over) until each has its own view here.
@@ -3814,7 +3824,7 @@ function pickBlock(block, added) {
   }
   ask('select', {dsp: block.dsp, id: block.id});
   settleAdding();
-  if (view.half === 'level' && !view.full) setView('select');
+  if ((view.half === 'level' || view.half === 'settings') && !view.full) setView('select');
   else if (catalog && state && !view.full) { if (layout === 'stage') { drawPanel(); drawChain(); } else { drawChain(); drawPanel(); } }
   else if (catalog && state && view.full) drawMini();
   markComing();
@@ -3830,6 +3840,7 @@ function drawFrames() {
   app.classList.toggle('with-drawer', !!places.drawer);           // (the stage makes room for a glass drawer)
   $('vw').hidden = !full; $('tool').hidden = !half;
   $('tool').classList.toggle('look', half === 'look');   // (Floor look's own card: the picked block on its scene)
+  $('tool').classList.toggle('settings', half === 'settings');   // (Floor settings: no card, the page at full width)
   const key = JSON.stringify([full, half]);
   if (key === shownFrame) return;
   shownFrame = key;
@@ -3846,8 +3857,10 @@ function drawFrames() {
     if (full === 'look') { shownLook = ''; drawLook(); }
     if (full === 'level') { shownLevels = ''; drawLevels(); }
     if (full === 'library') { shownLib = ''; drawLibrary(); }
+    if (full === 'settings') { settingsBox.frame('full'); $('vbody').replaceChildren(settingsBox.el); }
     if (full === 'tone') { const t3 = el('div', 't3v'), web = el('div', 't3web'); web.append(el('div', 'waiting', 'Opening TONE3000\u2026')); t3.append(web, el('aside', 'tray')); $('vbody').replaceChildren(t3); shownTray = ''; drawTray(); }
   } else if (half) {
+    if (half === 'settings') { settingsBox.frame('half'); $('toolCard').replaceChildren(); $('toolBody').replaceChildren(settingsBox.el); return; }
     const thing = THINGS[half], box = $('toolCard'), icon = el('div', 'bigicon'), words = el('div'), row = el('div', 'btnrow');
     icon.innerHTML = RAIL_ICON[thing.icon];
     words.append(el('h4', '', thing.title), el('p', '', thing.half));
@@ -3982,7 +3995,7 @@ function toolClosed() {
   if (was) setView('close', was);
 }
 function drawRail() {
-  const key = JSON.stringify([view, !!options.level, layout, toolPopped]);
+  const key = JSON.stringify([view, !!options.level, layout, toolPopped, !!settingsBox.data, FloorSettings.asking(settingsBox.data)]);
   if (key === shownRail) return;
   shownRail = key;
   const button = (name, words, icon, cls, title) => {
@@ -3991,6 +4004,17 @@ function drawRail() {
     b.onclick = () => setView('rail', name);
     if (name === 'tone' && toolPopped) { b.classList.add('out'); b.title = 'TONE3000 is in its own window. Click to bring it back here, with what you heard.'; }
     return b;
+  };
+  // (Floor settings: only with a page from the launcher; a dot while the put-back question is open)
+  const settings = cls => {
+    if (!settingsBox.data) return [];
+    const b = button('settings', FloorSettings.WORDS.rail, 'settings', cls, FloorSettings.WORDS.railTitle);
+    if (FloorSettings.asking(settingsBox.data)) {
+      const icon = el('span', 'railbox'); icon.innerHTML = RAIL_ICON.settings; icon.append(settingsDot());
+      b.firstChild.replaceWith(icon);
+      b.setAttribute('aria-description', FloorSettings.WORDS.back.title);
+    }
+    return [b];
   };
   $('toolbox').hidden = layout !== 'classicplus';
   if (layout === 'classicplus') {
@@ -4001,7 +4025,7 @@ function drawRail() {
     const tools = [button('tone', 'TONE3000', 'cloud', 'plain', 'Find captures on TONE3000'),
       button('look', 'Floor look', 'floor', '', 'Floor look: in place of the Edit area'),
       ...(options.level ? [button('level', 'Levels', 'level', '', 'Levels: in place of the Edit area')] : []),
-      button('library', 'Library', 'library', '', 'The NAM library: every capture you have')];
+      button('library', 'Library', 'library', '', 'The NAM library: every capture you have'), ...settings('')];
     $('toolbox').replaceChildren(el('h3', '', 'Tools'), ...tools);
     return;
   }
@@ -4012,7 +4036,7 @@ function drawRail() {
     button('tone', 'TONE3000', 'cloud', '', 'Find captures on TONE3000 (the whole work area)'), el('div', 'sep'),
     button('look', 'Floor look', 'floor', 'un', 'Floor look: under the chain'),
     ...(options.level ? [button('level', 'Levels', 'level', 'un', 'Levels: under the chain')] : []),
-    button('library', 'Library', 'library', 'un', 'The NAM library: every capture you have (the whole work area)'));
+    button('library', 'Library', 'library', 'un', 'The NAM library: every capture you have (the whole work area)'), ...settings('un'));
 }
 function drawDrawer() {
   const box = $('drawer'), drawer = workbenchPlaces(layout, view).drawer, kind = DRAWERS[drawer];
@@ -4453,22 +4477,12 @@ function lookPanel() {
   const packs = el('button', 'btn' + (lookScope === 'packs' ? ' on' : ''), lookScope === 'packs' ? 'Back to the look' : 'Art packs');
   packs.onclick = () => { lookScope = lookScope === 'packs' ? 'block' : 'packs'; shownLook = ''; drawLook(); };
   if (lookScope !== 'packs') packs.append(packsDot);
-  side.append(floorChip.el);
-  if (settingsBox.data) {
-    const settings = el('button', 'btn' + (lookScope === 'settings' ? ' on' : ''), lookScope === 'settings' ? 'Back to the look' : FloorSettings.WORDS.title);
-    settings.onclick = () => { lookScope = lookScope === 'settings' ? 'block' : 'settings'; shownLook = ''; drawLook(); };
-    side.append(settings);
-  } else if (lookScope === 'settings') lookScope = 'block';
-  side.append(packs);
+  side.append(floorChip.el, packs);
   const presetWords = () => number3(state.preset.number) + ' ' + (state.preset.name || '');
   head.append(who, side);
   if (lookScope === 'packs') {
     who.append(el('b', '', 'Art packs'), el('small', '', 'Pictures for every model'));
     const box = el('div', 'flpacks'); box.append(packsBox.el); return [head, box];
-  }
-  if (lookScope === 'settings') {
-    who.append(el('b', '', FloorSettings.WORDS.title), el('small', '', FloorSettings.lead(settingsBox.data)));
-    const box = el('div', 'flsettings'); box.append(settingsBox.el); return [head, box];
   }
   if (!presetKey() || !block) {
     who.append(el('b', '', 'Floor look'), el('small', '', !presetKey() ? 'HX Edit has not said which preset this is yet.' : 'Click a block in the chain to change its look.'));
@@ -4563,8 +4577,8 @@ function drawLook() {
   if (key === shownLook && body.firstChild && !body.querySelector('.waiting')) return;
   shownLook = key;
   const typing = document.activeElement && document.activeElement.id === 'lookSearch';
-  const list = body.querySelector('.flgrid, .flpics .cells, .flsettings'), scrolled = list ? list.scrollTop : 0, inSettings = !!list && list.matches('.flsettings');
-  const panel = el('div', 'flpanel' + (lookScope === 'packs' ? ' packs' : lookScope === 'settings' ? ' settings' : ''));
+  const list = body.querySelector('.flgrid, .flpics .cells'), scrolled = list ? list.scrollTop : 0;
+  const panel = el('div', 'flpanel' + (lookScope === 'packs' ? ' packs' : ''));
   if (half) {
     // beside the choices: the picked block on its scene, with the frame's own buttons under it
     const card = $('toolCard'), row = el('div', 'btnrow'), head = el('h5', 'flhead');
@@ -4590,7 +4604,7 @@ function drawLook() {
       body.replaceChildren(lk);
     } finally { reusable = null; }
   }
-  const after = body.querySelector('.flgrid, .flpics .cells, .flsettings'); if (after && after.matches('.flsettings') === inSettings) after.scrollTop = scrolled;
+  const after = body.querySelector('.flgrid, .flpics .cells'); if (after) after.scrollTop = scrolled;
   if (typing) { const input = $('lookSearch'); if (input) { input.focus(); input.setSelectionRange(input.value.length, input.value.length); } }
 }
 // ---- a question before something is done --------------------------------------------------------------------------
@@ -6477,14 +6491,13 @@ function receive(message) {
   else if (message.type === 'dspCosts') { costs = message.costs && typeof message.costs === 'object' ? message.costs : {}; shownPanel = ''; }
   else if (message.type === 'options') {
     options = message.options || {};
-    // (the Floor settings page: drawn again only when it changes, in its own box, so a change made on it keeps the page's
-    // place and the control's focus; the panel around it only when the page comes, goes or has another heading)
+    // (the Floor settings page: given its data only when it changes, so an options message about something else never
+    // draws it again (an open drop-down stays open) and a change made on it keeps the page's place and the control's
+    // focus; without a page its rail button goes, and the page closes)
     const settingsNow = JSON.stringify(options.floorSettings || null);
-    if (settingsNow !== JSON.stringify(settingsBox.data)) {
-      const heading = data => [!!data, FloorSettings.lead(data)].join();
-      const was = heading(settingsBox.data);
+    if (settingsNow !== JSON.stringify(settingsBox.data || null)) {
       settingsBox.set(options.floorSettings);
-      if (heading(settingsBox.data) !== was) { shownLook = ''; drawLook(); }
+      if (!settingsBox.data && [view.half, view.full].includes('settings')) setView('close', 'settings');
     }
     setDrawerWidth(options.drawerWidth);
     // (the kept layout; an answer to an earlier pick that crosses a newer one is not followed)

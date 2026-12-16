@@ -118,6 +118,7 @@ class Changes:
         self.writes = 0                 # writes sent (25), for the tests
         self._asked_write = False       # this change's write was asked of the script, and not refused
         self.link = {}                  # the script's counts at the change's start (trace.log): how busy the link is
+        self.on_done = None             # on_done(id, end) after each change (floor_settings_keep: the kept copy follows)
 
     # ---- the script
 
@@ -234,6 +235,11 @@ class Changes:
         finally:
             self.trace({'type': 'floorSettingsChange', 'id': sid, 'end': end, 'ms': round((self.clock() - started) * 1000),
                         **self.link})
+            if self.on_done is not None:
+                try:
+                    self.on_done(sid, end)
+                except Exception:
+                    pass
         return end
 
     def _change(self, row, target, current):

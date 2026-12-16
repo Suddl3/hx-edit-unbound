@@ -566,7 +566,7 @@ class WiringTests(unittest.TestCase):
         build = (ROOT / 'build-windows.py').read_text(encoding='utf-8')
         self.assertIn("'floor_settings_change.py', 'floor_settings_live.js'", build)
         page = (ROOT / 'workbench.html').read_text(encoding='utf-8')
-        self.assertIn("FloorSettings.Page(change => ask('floorSetting', change))", page)
+        self.assertIn("FloorSettings.Page(change => ask('floorSetting', change),", page)
 
     def test_the_script_against_a_fake_hx_edit(self):
         if not NODE:
@@ -622,7 +622,7 @@ const S = window.FloorSettings;
         self.assertEqual(notes[26], ['Not sent: it could not go. Nothing was written.'])
         self.assertEqual(notes[104], ['Not known whether it changed. Look at the Floor, or open HX Edit again.'])
         self.assertIsNone(got['104']['pick'])
-        self.assertEqual(got['127']['pick'], {'label': 'Change Auto Impedance', 'at': 0, 'disabled': False,
+        self.assertEqual(got['127']['pick'], {'kind': 'switch', 'label': 'Change Auto Impedance', 'at': 0, 'disabled': False,
                                               'choices': [{'value': 0, 'words': 'First Block'}, {'value': 1, 'words': 'First Enabled'}]})
         self.assertIsNone(got['31']['pick'])                                    # (ask first: read only)
 
@@ -636,19 +636,27 @@ const S = window.FloorSettings;
         self.assertEqual(reasons - set(words) - {'not-ready'}, set())
         self.assertIn("'job'", source)
 
-    def test_the_control_is_a_select_that_sends_the_pick(self):
+    def test_the_control_is_a_switch_or_a_drop_down_that_sends_the_pick(self):
         made = changes(FakeFloor(stock_values()))
         data = self.view(made)
         got = self.run_js("(() => { const sent = []; const p = S.Page(c => sent.push(c)); p.set(D);"
-                          " const picks = all(p.el, 'select'); const one = picks.find(s => s.attrs['aria-label'] === 'Change Auto Impedance');"
+                          " const picks = all(p.el, 'select'), groups = all(p.el, 'div').filter(d => d.attrs.role === 'radiogroup');"
+                          " const one = picks.find(s => s.attrs['aria-label'] === 'Change Stomp Select');"
                           " const options = one.children.map(o => [o.value, o.textContent, !!o.selected]);"
-                          " one.value = '0'; one.onchange(); one.value = '1'; one.onchange();"
-                          " return {count: picks.length, options, value: one.value, sent, disabled: one.disabled, cls: one.className}; })()",
+                          " one.value = '2'; one.onchange(); one.value = '1'; one.onchange();"
+                          " const sw = groups.find(g => g.attrs['aria-label'] === 'Auto Impedance');"
+                          " const radios = sw.children.map(r => [r.textContent, r.attrs['aria-checked'], r.attrs.tabindex]);"
+                          " sw.children[0].onclick(); sw.children[1].onclick();"
+                          " return {selects: picks.length, switches: groups.length, options, value: one.value, sent, disabled: one.disabled,"
+                          " cls: one.className, radios}; })()",
                           f'const D = {json.dumps(data)};')
-        self.assertEqual(got['count'], 25 - 5)                                   # (every ok row but our own five)
-        self.assertEqual(got['options'], [['0', 'First Block', False], ['1', 'First Enabled', True]])
-        self.assertEqual(got['sent'], [{'id': 127, 'to': 0, 'from': 1}])         # (picking the value shown sends nothing)
-        self.assertEqual((got['disabled'], got['cls']), (False, 'fs-pick'))
+        self.assertEqual(got['selects'] + got['switches'], 25 - 5)               # (every ok row but our own five)
+        self.assertEqual(got['selects'], 6)                                      # (three or more choices, or long words)
+        self.assertEqual(got['options'], [['0', 'Off', False], ['1', 'Touch', True], ['2', 'Press', False], ['3', 'Touch+Press', False]])
+        self.assertEqual(got['radios'], [['First Block', 'false', '-1'], ['First Enabled', 'true', '0']])
+        # (picking the value shown sends nothing)
+        self.assertEqual(got['sent'], [{'id': 17, 'to': 2, 'from': 1}, {'id': 127, 'to': 0, 'from': 1}])
+        self.assertEqual((got['disabled'], got['cls']), (False, 'fs-sel'))
 
     def test_put_back_and_a_change_in_progress(self):
         made = changes(FakeFloor(stock_values()))
@@ -656,12 +664,13 @@ const S = window.FloorSettings;
         data = self.view(made)
         got = self.run_js("(() => { const sent = []; const p = S.Page(c => sent.push(c)); p.set(D);"
                           " const back = all(p.el, 'button').find(b => b.textContent === 'Put back'); back.onclick();"
-                          " const shown = text(p.el); p.set(B); const busy = all(p.el, 'select').every(s => s.disabled);"
+                          " const shown = text(p.el); p.set(B); const busy = all(p.el, 'select').every(s => s.disabled)"
+                          " && all(p.el, 'div').filter(d => d.attrs.role === 'radiogroup').every(g => g.attrs['aria-disabled'] === 'true');"
                           " const backs = all(p.el, 'button').filter(b => b.textContent === 'Put back');"
                           " return {sent, shown, busy, backDisabled: backs.map(b => b.disabled)}; })()",
                           f'const D = {json.dumps(data)}; const B = {json.dumps(dict(data, changing=True))};')
         self.assertEqual(got['sent'], [{'id': 127, 'to': 1, 'from': 0}])
-        self.assertIn('Auto Impedance First Block First Enabled default: First Enabled Changed. It was First Enabled. Put back', got['shown'])
+        self.assertIn('Auto Impedance First Block First Enabled Changed. It was First Enabled. Put back', got['shown'])
         self.assertTrue(got['busy'])
         self.assertEqual(got['backDisabled'], [True])
 

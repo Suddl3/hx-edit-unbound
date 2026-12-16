@@ -18,6 +18,7 @@ FLOOR_SEEN = None   # the Floor's firmware profile for this launch (floor_firmwa
 FLOOR_SETTINGS = None   # the Floor settings page's view for this launch (floor_settings.page_view), in memory only;
                         # None: no page (not a Floor launch, not a Helix Floor)
 FLOOR_SETTINGS_READ = None   # that reading itself (floor_settings.Reading), for changing a setting (floor_settings_change)
+FLOOR_SETTINGS_KEEP = None   # the kept copy and its question after a firmware install (floor_settings_keep.Keep), when changing is on
 FLOOR_STORE_SESSION = None   # this launch's capture-store session (floor_capture_store.SessionReport), when one ran
 SHOWN = None        # what this launch's copy shows of the gear: gear_follow.follow's answer (name_gear), or None
 # (look sync's two lines, gear_follow: the panes show them for a moment; Art packs keeps the first while it is true)
@@ -236,6 +237,22 @@ def floor_settings_changing():
                 and FLOOR_SETTINGS.get('state') == 'read' and FLOOR_SETTINGS_READ is not None)
     except Exception:
         return False
+
+
+def floor_settings_kept():
+    """The kept copy of the Floor's settings (floor_settings_keep.Keep, floor-settings.json beside settings.json), compared
+    with this start's reading: only when changing is on and the page was read (floor_settings_changing); otherwise None and
+    no file is read or written. Never raises."""
+    try:
+        if not floor_settings_changing():
+            return None
+        import floor_settings_keep
+        keep = floor_settings_keep.Keep(FLOOR_SETTINGS_READ, trace=trace)
+        keep.at_start()
+        return keep
+    except Exception as error:                  # (the page only: never the launch)
+        trace({'type': 'floorSettingsKeep', 'event': 'unavailable', 'error': f'{type(error).__name__}'[:80]})
+        return None
 
 
 def startup_line(firmware, library, primed, problem=None):
@@ -630,6 +647,10 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                 settings_change = floor_settings_change.Changes(
                     FLOOR_SETTINGS_READ, lambda name, *args: getattr(script.exports_sync, name)(*args), detached,
                     job_lock=FLOOR_JOB, trace=trace)
+                if FLOOR_SETTINGS_KEEP is not None:
+                    # (putting settings back after a firmware install: its rows go through these same changes, and a
+                    # change from the page goes into the kept copy; floor_settings_keep)
+                    FLOOR_SETTINGS_KEEP.attach(settings_change)
             if floor_firmware.lite_store(FLOOR_SEEN) and library is not None:
                 # (a Floor whose store holds its Lite captures: those still in IR slots are found from what this launch
                 # knows, said on the Workbench, and moved only on the player's Review and Move; lite_migration_ui)
@@ -794,7 +815,11 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                 # (the Floor settings page as this launch's changes leave it: its values, controls and what each change did)
                 try:
                     import floor_settings
-                    return floor_settings.page_view(FLOOR_SETTINGS_READ, change=settings_change) or FLOOR_SETTINGS
+                    view = floor_settings.page_view(FLOOR_SETTINGS_READ, change=settings_change) or FLOOR_SETTINGS
+                    back = FLOOR_SETTINGS_KEEP.view() if FLOOR_SETTINGS_KEEP is not None else None
+                    if back is not None and isinstance(view, dict) and view.get('state') == 'read':
+                        view = dict(view, putBack=back)     # (floor_settings_keep.Keep.view)
+                    return view
                 except Exception:
                     return FLOOR_SETTINGS
             def menu_options():
@@ -1184,6 +1209,12 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     # settings.json "floorSettingsChange": true (no Changes then)
                     if settings_change is not None:
                         settings_change.ask(value)
+                    return
+                if name == 'floorSettingsBack':
+                    # Put back / Leave them after a firmware install: {do, ids?, at}, checked by floor_settings_keep; nothing
+                    # without the switch and a kept copy (no Keep then), nothing sent without the changes' sender
+                    if settings_change is not None and FLOOR_SETTINGS_KEEP is not None:
+                        FLOOR_SETTINGS_KEEP.message(value)
                     return
                 if name == 'tool' and isinstance(value, dict) and value.get('name') in ('look', 'level', 'library', 'tone'):
                     # A tool from the Workbench's rail, over its lower panel (the Workbench stays): its window is placed
@@ -1940,7 +1971,7 @@ def prepared_workspace():
 
 
 def main():
-    global FLOOR_SEEN, FLOOR_SETTINGS, FLOOR_SETTINGS_READ, SHOWN
+    global FLOOR_SEEN, FLOOR_SETTINGS, FLOOR_SETTINGS_READ, FLOOR_SETTINGS_KEEP, SHOWN
     if not claim_launch():
         # A second start while one is running or still starting: show that one instead of starting another.
         show_running_editor()
@@ -2032,6 +2063,8 @@ def main():
             FLOOR_SEEN = floor = floor_firmware.detect(CONVERTER.parent, then=settings_read.take if settings_read else None)
             FLOOR_SETTINGS = floor_settings_view(settings_read)
             FLOOR_SETTINGS_READ = settings_read
+            # (the kept copy after a firmware install: read and kept only with changing on and a page read; floor_settings_keep)
+            FLOOR_SETTINGS_KEEP = floor_settings_kept()
             print(f'Floor firmware: {floor.describe()} ({floor.source})')
             import focus_view                  # (a Lite-store Floor: no IR slot on a Lite block from the start; its LIST comes later)
             focus_view.set_store_captures(floor_firmware.lite_store(floor), pedal=floor_firmware.pedal_store(floor))

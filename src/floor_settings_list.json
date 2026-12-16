@@ -22,7 +22,12 @@
    ],
    "pc": "ask",
    "type": "bool",
-   "change": false
+   "change": false,
+   "why": "changes the input level",
+   "range": [
+    0,
+    1
+   ]
   },
   {
    "id": 8,
@@ -44,7 +49,8 @@
    ],
    "pc": "no",
    "type": "bool",
-   "change": false
+   "change": false,
+   "why": "phantom power can damage connected gear"
   },
   {
    "id": 32,
@@ -134,7 +140,12 @@
    ],
    "pc": "ask",
    "type": "int",
-   "change": false
+   "change": false,
+   "why": "changes the input level",
+   "range": [
+    0,
+    18
+   ]
   },
   {
    "id": 150,
@@ -152,7 +163,8 @@
    ],
    "number": true,
    "pc": "ask",
-   "change": false
+   "change": false,
+   "why": "changes the input sound; its range has to be found first"
   },
   {
    "id": 159,
@@ -189,7 +201,8 @@
     ]
    ],
    "pc": "ask",
-   "change": false
+   "change": false,
+   "why": "sends the PC's sound to another output; its range has to be found first"
   },
   {
    "id": 153,
@@ -202,7 +215,8 @@
    "words": [],
    "number": true,
    "pc": "ask",
-   "change": false
+   "change": false,
+   "why": "changes the level; its range has to be found first"
   },
   {
    "id": 0,
@@ -224,7 +238,12 @@
    ],
    "pc": "ask",
    "type": "bool",
-   "change": false
+   "change": false,
+   "why": "changes how loud the outputs are",
+   "range": [
+    0,
+    1
+   ]
   },
   {
    "id": 1,
@@ -246,7 +265,12 @@
    ],
    "pc": "ask",
    "type": "bool",
-   "change": false
+   "change": false,
+   "why": "changes how loud the outputs are",
+   "range": [
+    0,
+    1
+   ]
   },
   {
    "id": 2,
@@ -268,7 +292,12 @@
    ],
    "pc": "ask",
    "type": "bool",
-   "change": false
+   "change": false,
+   "why": "changes the level to and from connected gear",
+   "range": [
+    0,
+    1
+   ]
   },
   {
    "id": 3,
@@ -290,7 +319,12 @@
    ],
    "pc": "ask",
    "type": "bool",
-   "change": false
+   "change": false,
+   "why": "changes the level to and from connected gear",
+   "range": [
+    0,
+    1
+   ]
   },
   {
    "id": 4,
@@ -312,7 +346,12 @@
    ],
    "pc": "ask",
    "type": "bool",
-   "change": false
+   "change": false,
+   "why": "changes the level to and from connected gear",
+   "range": [
+    0,
+    1
+   ]
   },
   {
    "id": 5,
@@ -334,7 +373,12 @@
    ],
    "pc": "ask",
    "type": "bool",
-   "change": false
+   "change": false,
+   "why": "changes the level to and from connected gear",
+   "range": [
+    0,
+    1
+   ]
   },
   {
    "id": 160,
@@ -355,7 +399,8 @@
     ]
    ],
    "pc": "ask",
-   "change": false
+   "change": false,
+   "why": "changes what the PC records; its range has to be found first"
   },
   {
    "id": 161,
@@ -376,7 +421,8 @@
     ]
    ],
    "pc": "ask",
-   "change": false
+   "change": false,
+   "why": "changes what the PC records; its range has to be found first"
   },
   {
    "id": 156,
@@ -409,7 +455,8 @@
     ]
    ],
    "pc": "ask",
-   "change": false
+   "change": false,
+   "why": "changes which outputs the volume knob turns down; its range has to be found first"
   },
   {
    "id": 158,
@@ -434,7 +481,8 @@
     ]
    ],
    "pc": "ask",
-   "change": false
+   "change": false,
+   "why": "changes what is heard in the headphones; its range has to be found first"
   },
   {
    "id": 6,
@@ -456,7 +504,12 @@
    ],
    "pc": "ask",
    "type": "int",
-   "change": false
+   "change": false,
+   "why": "changes the digital link to connected gear",
+   "range": [
+    0,
+    1
+   ]
   },
   {
    "id": 164,
@@ -469,7 +522,8 @@
    "words": [],
    "number": true,
    "pc": "ask",
-   "change": false
+   "change": false,
+   "why": "changes the digital output level; its range has to be found first"
   },
   {
    "id": 7,
@@ -499,7 +553,8 @@
    ],
    "pc": "later",
    "type": "int",
-   "change": false
+   "change": false,
+   "why": "changes the audio clock; what it does to a running USB link is not known"
   },
   {
    "id": 73,
@@ -631,7 +686,12 @@
    ],
    "pc": "ask",
    "type": "int",
-   "change": false
+   "change": false,
+   "why": "HX Edit calls it Path2Spillover: it may take Path 2 from presets (not tried)",
+   "range": [
+    0,
+    1
+   ]
   },
   {
    "id": 127,
@@ -803,7 +863,12 @@
    ],
    "pc": "ask",
    "type": "int",
-   "change": false
+   "change": false,
+   "why": "a connected MIDI controller may stop working with the Floor",
+   "range": [
+    0,
+    16
+   ]
   },
   {
    "id": 10,
@@ -825,7 +890,12 @@
    ],
    "pc": "ask",
    "type": "bool",
-   "change": false
+   "change": false,
+   "why": "changes what connected MIDI gear receives",
+   "range": [
+    0,
+    1
+   ]
   },
   {
    "id": 13,
@@ -855,7 +925,12 @@
    ],
    "pc": "ask",
    "type": "int",
-   "change": false
+   "change": false,
+   "why": "changes the tempo that presets play at",
+   "range": [
+    0,
+    3
+   ]
   },
   {
    "id": 76,
@@ -885,7 +960,12 @@
    ],
    "pc": "ask",
    "type": "int",
-   "change": false
+   "change": false,
+   "why": "changes what connected MIDI gear receives",
+   "range": [
+    0,
+    3
+   ]
   },
   {
    "id": 14,
@@ -911,7 +991,12 @@
    ],
    "pc": "ask",
    "type": "int",
-   "change": false
+   "change": false,
+   "why": "changes the tempo that presets play at",
+   "range": [
+    0,
+    2
+   ]
   },
   {
    "id": 15,
@@ -925,7 +1010,8 @@
    "unit": "BPM",
    "pc": "ask",
    "type": "float",
-   "change": false
+   "change": false,
+   "why": "has its own tempo handling; the knob ignores turns while the tempo comes from a MIDI clock"
   },
   {
    "id": 11,
@@ -947,7 +1033,12 @@
    ],
    "pc": "ask",
    "type": "bool",
-   "change": false
+   "change": false,
+   "why": "turns MIDI over USB off for every program on the PC",
+   "range": [
+    0,
+    1
+   ]
   },
   {
    "id": 12,
@@ -977,7 +1068,12 @@
    ],
    "pc": "ask",
    "type": "int",
-   "change": false
+   "change": false,
+   "why": "HX Edit Unbound changes presets with MIDI program changes over USB: Off or MIDI stops that",
+   "range": [
+    0,
+    3
+   ]
   },
   {
    "id": 77,
@@ -1007,7 +1103,12 @@
    ],
    "pc": "ask",
    "type": "int",
-   "change": false
+   "change": false,
+   "why": "changes what connected MIDI gear receives",
+   "range": [
+    0,
+    3
+   ]
   },
   {
    "id": 79,
@@ -1029,7 +1130,12 @@
    ],
    "pc": "ask",
    "type": "bool",
-   "change": false
+   "change": false,
+   "why": "changes what connected MIDI gear receives",
+   "range": [
+    0,
+    1
+   ]
   },
   {
    "id": 135,
@@ -1051,7 +1157,12 @@
    ],
    "pc": "ask",
    "type": "int",
-   "change": false
+   "change": false,
+   "why": "changes what connected MIDI gear receives",
+   "range": [
+    0,
+    1
+   ]
   },
   {
    "id": 17,
@@ -1241,7 +1352,12 @@
    ],
    "pc": "ask",
    "type": "int",
-   "change": false
+   "change": false,
+   "why": "flips a pedal: a volume pedal can jump to full",
+   "range": [
+    0,
+    1
+   ]
   },
   {
    "id": 69,
@@ -1263,7 +1379,12 @@
    ],
    "pc": "ask",
    "type": "int",
-   "change": false
+   "change": false,
+   "why": "flips a pedal: a volume pedal can jump to full",
+   "range": [
+    0,
+    1
+   ]
   },
   {
    "id": 70,
@@ -1285,7 +1406,12 @@
    ],
    "pc": "ask",
    "type": "int",
-   "change": false
+   "change": false,
+   "why": "flips a pedal: a volume pedal can jump to full",
+   "range": [
+    0,
+    1
+   ]
   },
   {
    "id": 66,

@@ -410,6 +410,24 @@ class SizeTests(unittest.TestCase):
         self.assertEqual(self.run_view([['rail', 'look'], ['expand', 'look'], ['goto', None]], {'drawer': 'irs'})[-1], ['', '', ''])
         # the tool's window closed by itself: its frame closes, wherever it was
         self.assertEqual(self.run_view([['rail', 'look'], ['expand', 'look'], ['close', 'look']])[-1], ['', '', ''])
+        # Floor settings gives way to the block's panel, as Levels does
+        self.assertEqual(self.run_view([['rail', 'settings'], ['select', None]])[-1], ['', '', ''])
+
+    def test_floor_settings_opens_under_the_chain_and_on_the_stage_in_full(self):
+        # its own rail button: under the chain (one size: no expand), closed by its button, Close and Esc; a side list
+        # and it are never open together
+        self.assertEqual(self.run_view([['rail', 'settings'], ['expand', 'settings'], ['rail', 'settings']]),
+                         [['', 'settings', ''], ['', 'settings', ''], ['', '', '']])
+        self.assertEqual(self.run_view([['rail', 'settings'], ['close', 'settings']])[-1], ['', '', ''])
+        self.assertEqual(self.run_view([['rail', 'settings'], ['escape', None]])[-1], ['', '', ''])
+        self.assertEqual(self.run_view([['rail', 'captures'], ['rail', 'settings'], ['rail', 'irs']]),
+                         [['captures', '', ''], ['', 'settings', ''], ['irs', '', '']])
+        self.assertEqual(self.run_view([['rail', 'look'], ['rail', 'settings']])[-1], ['', 'settings', ''])
+        # the stage has no lower half: its full view there; a switch of layout takes it along
+        stage = run_js(['workbench_layout.js'], "[workbenchView({}, 'rail', 'settings', 'stage'), workbenchSwitch({half: 'settings'}, 'stage'),"
+                                               " workbenchSwitch({full: 'settings'}, 'workbench'), workbenchView({drawer: 'presets'}, 'rail', 'settings', 'classicplus')]")
+        self.assertEqual([[v['drawer'], v['half'], v['full']] for v in stage],
+                         [['', '', 'settings'], ['', '', 'settings'], ['', '', ''], ['presets', 'settings', '']])
 
     def test_the_rail_lights_what_shows(self):
         on = lambda view, name: run_js(['workbench_layout.js'], f'workbenchRailOn({json.dumps(view)}, {json.dumps(name)})')
@@ -424,7 +442,7 @@ class SizeTests(unittest.TestCase):
         self.assertIn("if (!name) { if (toolShown && !toolPopped) { if (toolShown === 'tone') toneGone(); toolShown = ''; ask('toolClose'); } return; }", page)
         self.assertIn("else if (message.type === 'toolClosed') { toolClosed(); return; }", page)
         self.assertIn("else if (view.full || view.half) setView('escape');", page)
-        self.assertIn("if (view.half === 'level' && !view.full) setView('select');", page)
+        self.assertIn("if ((view.half === 'level' || view.half === 'settings') && !view.full) setView('select');", page)
         launcher = (ROOT / 'start-hx-edit-nam.pyw').read_text(encoding='utf-8')
         self.assertIn("preview.close_window('workbench')", launcher)
         self.assertIn('workbench.tool_closed()', launcher)
@@ -1592,7 +1610,7 @@ class WiringTests(unittest.TestCase):
             self.assertIn(script, page)
         import re
         asked = set(re.findall(r"(?:ask|chainAsk|askUndo)\('([a-zA-Z]+)'", page + (ROOT / 'pane_controls.js').read_text(encoding='utf-8')))
-        self.assertEqual(asked, {'select', 'set', 'model', 'capture', 'snapshot', 'preset', 'undo', 'redo', 'save', 'menu', 'add', 'remove', 'move', 'moveSplit', 'route', 'assign', 'snapValue', 'splitType', 'ir', 'tool', 'toolPlace', 'toolClose', 'toolDock', 'toolFront', 'pin', 'export', 'look', 'levels', 'prefs', 'unsavedNote', 'library', 'choose', 'tray', 'menuBar', 'rename', 'snapColor', 'setlist', 'clear', 'layout', 'scenePin', 'drawerWidth', 'endpoint', 'floor', 'floorSetting'})
+        self.assertEqual(asked, {'select', 'set', 'model', 'capture', 'snapshot', 'preset', 'undo', 'redo', 'save', 'menu', 'add', 'remove', 'move', 'moveSplit', 'route', 'assign', 'snapValue', 'splitType', 'ir', 'tool', 'toolPlace', 'toolClose', 'toolDock', 'toolFront', 'pin', 'export', 'look', 'levels', 'prefs', 'unsavedNote', 'library', 'choose', 'tray', 'menuBar', 'rename', 'snapColor', 'setlist', 'clear', 'layout', 'scenePin', 'drawerWidth', 'endpoint', 'floor', 'floorSetting', 'floorSettingsBack'})
 
     def test_the_menu_is_the_logo_and_holds_the_layout_and_hx_edits_menu_bar(self):
         # Batch 1 (Nick, 2026-11-23): the app icon top left opens the menu, the "Unbound" button is gone, and the menu
