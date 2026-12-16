@@ -145,7 +145,8 @@ R.update(place=36,              # [proposed] LIST entry: 0 file n, 1..5 a versio
          amp=37,                # [proposed] LIST / SUMMARY entry: the amp id (0 or absent for file n)
          mask=38,               # [proposed] SUMMARY entry: bit 0 file n, bit k version slot k is filled
          vmounted=39,           # [proposed] INFO: the version region's own mount (1 mounted, 0 not)
-         vfree=40)              # [proposed] INFO: free version slots
+         vfree=40,              # [proposed] INFO: free version slots
+         bad=41)                # [proposed] SUMMARY entry: bit k version slot k is damaged (always a subset of mask)
 AMP_OTHER = -69                 # [proposed] BEGIN / COMMIT: another amp's versions are at this number
 ERROR_TEXT[AMP_OTHER] = 'another amp is at this number'
 PLACE_FILE_N = 0
@@ -156,5 +157,13 @@ VERSION_REGION = (0x3C8100, 0x3F0200)   # [proposed] sectors of the region (v0.1
 VERSION_SLOT_SECTORS = 0x100            # [proposed] one slot: two safety copies of 65,524 bytes
 VERSION_FILES = 641                     # [proposed] file 0 the region's descriptor (first, as in the store), then the slots
 VERSION_SLOTS = 640                     # the usable slots, for room counts: 128 numbers x 5 places
+# [proposed] A damaged version slot (agreed with the Floor side, #76 part 3):
+# - LIST: the entry carries idx, place and state damaged as file n's does today; amp id, store id, name and kind only
+#   when the header can be read. Such an entry, and only such an entry, is read without them (its kind is its place's).
+# - SUMMARY: `bad` marks the damaged places; amp = the id of any readable slot, 0 when none can be read. A number whose
+#   filled version slots are all bad may come without an amp id; an entry that cannot be read still fails the reply.
+# - DELETE by idx + place: the store id is sent when LIST gave one and must then match; without one the Floor clears
+#   only a slot it holds as damaged (the editor checks LIST first).
+# - BEGIN / COMMIT: a damaged slot whose amp id cannot be read is not another amp; REPLACE writes over that place.
 AMP_ID_HEADER = (0x1C, 0x20)            # [proposed] the amp id's bytes in a version file's header (inside its CRC)
 SUMMARY_MAX = SLOT_N                    # entries in one SUMMARY reply (one per used number)

@@ -365,11 +365,31 @@ def _entry(item):
                       layers=layers)
 
 
+DAMAGED_STATE = next(code for code, name in STATES.items() if name == 'damaged')
+DAMAGED_ONLY = 'Only a damaged file can be taken off without its id: read the Floor again.'
+
+
+def _damaged_slot(item):
+    """[proposed] A damaged version slot whose header cannot be read: idx, place and the damaged state only (its kind is
+    its place's; no store id, amp id 0). Any other entry without its fields: None."""
+    if not isinstance(item, dict):
+        return None
+    idx, place, state = _int(_get(item, 'idx')), _int(_get(item, 'place')), _get(item, 'state')
+    variant = next((v for v, k in VERSION_PLACES.items() if k == place), None)
+    if idx is None or variant is None or state != DAMAGED_STATE:
+        return None
+    if any(_get(item, name) is not None for name in ('cid', 'amp', 'kind', 'name')):
+        return None                                     # (a header partly read: read whole, or not at all)
+    kind, layers = VARIANTS[variant]
+    return StoreEntry(idx=idx, cid=None, name='', kind=kind, state='damaged', layers=layers, place=place, amp=0)
+
+
 def _version_entry(item):
-    """A LIST entry of a version Floor (places=1): _entry with its place (0 file n, 1..5) and amp id, or None."""
+    """A LIST entry of a version Floor (places=1): _entry with its place (0 file n, 1..5) and amp id, or None. A damaged
+    version slot whose header cannot be read, and only that, comes without them (_damaged_slot)."""
     entry = _entry(item)
     if entry is None:
-        return None
+        return _damaged_slot(item)
     place, amp = _int(_get(item, 'place')), _int(_get(item, 'amp'))
     place, amp = (0 if place is None else place), (0 if amp is None else amp)
     if place not in (PLACE_FILE_N, *VERSION_PLACES.values()) or not 0 <= amp < 1 << 32 or bool(place) != bool(amp):
@@ -377,6 +397,14 @@ def _version_entry(item):
     if place and VERSION_PLACES.get(StoreEntry(0, b'', kind=entry.kind, layers=entry.layers).variant) != place:
         return None                                     # (a slot holding a kind that is not its version's)
     return replace(entry, place=place, amp=amp)
+
+
+class Summary(dict):
+    """[proposed] SUMMARY's data: {number: (mask, amp id)}, and bad: {number: mask of its damaged version slots}."""
+
+    def __init__(self, *args, **kw):
+        super().__init__(*args, **kw)
+        self.bad = {}
 
 
 def _cid_bytes(value):
@@ -711,7 +739,8 @@ class StoreClient:
         this is read here, after the gate's rescan, before anything is sent."""
         if capture.amp is not None:                     # a version: its own slot at that number, of this amp
             at = next((e for e in self._list_at(idx) if e.place == capture.place), None)
-            return at is not None and at.amp == capture.amp
+            # (or a damaged slot whose amp id cannot be read: REPLACE may write over it, [proposed])
+            return at is not None and (at.amp == capture.amp or (at.state == 'damaged' and not at.amp))
         at = next((e for e in self._list_all() if e.idx == idx), None)
         return at is not None and ((at.cid == capture.cid and at.kind == capture.kind)
                                    or at.state in ('damaged', 'needs-fix'))
@@ -885,13 +914,19 @@ class StoreClient:
         items = _get(result, 'entries') if isinstance(result, dict) else result
         if not isinstance(items, list) or len(items) > SUMMARY_MAX:
             raise _Fail('bad', text='SUMMARY: no entries')
-        found = {}
+        found = Summary()
         for item in items:
-            idx, mask, amp = (_int(_get(item, name)) for name in ('idx', 'mask', 'amp'))
+            idx, mask, amp, bad = (_int(_get(item, name)) for name in ('idx', 'mask', 'amp', 'bad'))
+            bad = bad or 0
+            versions = (mask or 0) & ~1
+            # (an amp id with every filled version slot; none only when every one of them is damaged: bad)
             if (idx is None or not self._check_index(idx) or mask is None or not 0 < mask < 1 << 6 or idx in found
-                    or (amp or 0) < 0 or (amp or 0) >= 1 << 32 or bool(mask & ~1) != bool(amp)):
+                    or (amp or 0) < 0 or (amp or 0) >= 1 << 32 or bad < 0 or bad & ~versions
+                    or (bool(amp) and not versions) or (versions and not amp and versions & ~bad)):
                 raise _Fail('incomplete', text='SUMMARY: an entry that cannot be read')
             found[idx] = (mask, amp or 0)
+            if bad:
+                found.bad[idx] = bad
         total = _int(_get(result, 'total')) if isinstance(result, dict) else None
         if total is not None and total != len(found):
             raise _Fail('incomplete', text=f'SUMMARY: {len(found)} entries of {total}')
@@ -921,7 +956,7 @@ class StoreClient:
                 if said is not None and len(entries) != said:
                     raise _Fail('incomplete', text=f'LIST: {len(entries)} entries of {said}')
                 places = [e.place for e in entries]
-                if len(set(places)) != len(places) or len({e.amp for e in entries if e.place}) > 1:
+                if len(set(places)) != len(places) or len({e.amp for e in entries if e.place and e.amp}) > 1:
                     raise _Fail('incomplete', text='LIST: the number lists a place twice, or two amps')
                 entries.total = said
                 return entries
@@ -962,9 +997,15 @@ class StoreClient:
         if self._expired(self.hard_grace - DELETE_WORST):
             return StoreResult(False, 'time-cap', TIME_CAP_MESSAGE)
         there = next((e for e in self._list_at(entry.idx) if e.place == entry.place), None)
-        if there is None or there.cid != entry.cid:
+        if there is None:
             return StoreResult(True, 'absent', idx=entry.idx)
-        params = {P['idx']: entry.idx, P['place']: entry.place, P['cid']: entry.cid}
+        if entry.cid is None:
+            # [proposed] by number and place: without a store id only a slot the LIST calls damaged, and still has no id
+            if there.state != 'damaged' or there.cid is not None:
+                return StoreResult(False, 'refused', DAMAGED_ONLY)
+        elif there.cid != entry.cid:
+            return StoreResult(True, 'absent', idx=entry.idx)
+        params = {P['idx']: entry.idx, P['place']: entry.place, **({P['cid']: entry.cid} if entry.cid is not None else {})}
         with self._writing():
             try:
                 self._send('DELETE', params)

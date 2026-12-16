@@ -140,7 +140,8 @@ class FakeFloor:
                 raise TransportError(fcs.NOT_MOUNTED)
             for item in items:
                 item.update({R['place']: 0, R['amp']: 0})
-            items += [{R['idx']: n, R['kind']: fcs.kind_word(f['kind'], f['layers']), R['name']: f['name'].encode(),
+            items += [{R['idx']: n, R['place']: k, R['state']: f['state']} if f.get('unreadable') else
+                      {R['idx']: n, R['kind']: fcs.kind_word(f['kind'], f['layers']), R['name']: f['name'].encode(),
                        R['cid']: f['cid'], R['length']: len(f['data']), R['crc']: f['crc'], R['state']: f['state'],
                        R['place']: k, R['amp']: f['amp']}
                       for (n, k), f in sorted(self.region.items())]
@@ -156,16 +157,29 @@ class FakeFloor:
             raise TransportError(fcs.NOT_MOUNTED)
         numbers = {}
         for i in self.files:
-            numbers.setdefault(i, [0, 0])[0] |= 1
+            numbers.setdefault(i, [0, 0, 0])[0] |= 1
         for (n, k), f in self.region.items():
-            numbers.setdefault(n, [0, 0])[0] |= 1 << k
-            numbers[n][1] = f['amp']
-        entries = [{R['idx']: n, R['mask']: mask, R['amp']: amp} for n, (mask, amp) in sorted(numbers.items())]
+            numbers.setdefault(n, [0, 0, 0])[0] |= 1 << k
+            if f['state'] == 1:
+                numbers[n][2] |= 1 << k                             # [proposed] bad: the damaged places
+            if not f.get('unreadable'):
+                numbers[n][1] = f['amp']
+        entries = [{R['idx']: n, R['mask']: mask, R['amp']: amp, **({R['bad']: bad} if bad else {})}
+                   for n, (mask, amp, bad) in sorted(numbers.items())]
         return {R['total']: len(entries), R['entries']: entries}
 
     def amp_at(self, n):
-        """The amp id of the version files at number n (None: none)."""
-        return next((f['amp'] for (i, _), f in self.region.items() if i == n), None)
+        """The amp id of the version files at number n (None: none). A damaged slot whose header cannot be read has no
+        amp id: it is not another amp."""
+        return next((f['amp'] for (i, _), f in self.region.items() if i == n and not f.get('unreadable')), None)
+
+    def damage(self, n, variant, readable=True):
+        """Make the version slot of `variant` at n damaged; readable False: its header (amp id, store id, name, kind)
+        cannot be read either."""
+        f = self.region[(n, fcs.VERSION_PLACES[variant])]
+        f['state'] = 1
+        if not readable:
+            f['unreadable'] = True
 
     @staticmethod
     def place_of(kind, layers):
@@ -272,8 +286,11 @@ class FakeFloor:
             key = (idx, params[P['place']])
             if key not in self.region:
                 raise TransportError(fcs.BAD_INDEX)
-            if params.get(P['cid']) != self.region[key]['cid']:
-                raise TransportError(fcs.BAD_INDEX)
+            if P['cid'] in params:                                  # (an id that is sent must match)
+                if params[P['cid']] != self.region[key]['cid']:
+                    raise TransportError(fcs.BAD_INDEX)
+            elif self.region[key]['state'] != 1:                    # (without one: a damaged slot only)
+                raise TransportError(fcs.BAD_PARAMS)
             del self.region[key]
             return {R['idx']: idx}
         if idx not in self.files:
