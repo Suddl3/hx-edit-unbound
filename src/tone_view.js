@@ -5442,6 +5442,9 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
     if (typeof request.file !== 'string' || !request.file) throw new Error('No capture file to put on the Floor.');
     const existing = namView.verifiedCaptureSlot(request.identity, undefined, undefined, false);
     if (existing) return reply(request, {usedSlot: existing});
+    // (shown in a slot that is not read back yet, e.g. one just put there: never a second copy)
+    const shown = namView.shownCaptureSlots?.(request.identity, undefined) || [];
+    if (shown.length) return reply(request, {usedSlot: shown[0]});
     const slot = namView.freeSlots(AUDITION_SLOT).find(value => value >= 1 && value <= 127);
     if (!slot) throw new Error('No empty User IR slot 1–127 is left. Slot 128 is kept for previews.');
     const transfer = namView.importPreview(request.file, slot, false);

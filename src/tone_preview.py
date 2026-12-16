@@ -1642,7 +1642,9 @@ class TonePreview:
             left as they are. A capture that cannot be made ready on this PC (its export or conversion refused) is
             skipped and named at the end; a refusal from HX Edit or the Floor stops the rest and says how far it got."""
             entries = self.library.entries()
-            todo = [identity for identity in identities if identity in entries and not entries[identity].get('irSlots')]
+            # (a slot still being checked counts: a second click, or the next 50, must not put it on the Floor again)
+            todo = [identity for identity in identities if identity in entries
+                    and not entries[identity].get('irSlots') and not entries[identity].get('pendingSlots')]
             skipped = len(identities) - len(todo)
             if not todo:
                 status('They are all on the Floor already.' if identities else 'Nothing selected.')

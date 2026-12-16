@@ -5542,6 +5542,7 @@ function libManyFloor(rows) {
   put.disabled = busy || trial || !todo.length;
   put.title = trial ? 'End the preview first.' : 'Load each into the lowest empty User IR slot, one after another. No block or preset changes.';
   put.onclick = () => {
+    put.disabled = true;   // (until the status says it is busy: a second click must not send them again)
     const ids = todo.map(r => r.id);
     for (let at = 0; at < ids.length; at += REMOVE_MANY) ask('levels', {do: 'floorPut', ids: ids.slice(at, at + REMOVE_MANY)});
   };

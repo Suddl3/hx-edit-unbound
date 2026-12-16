@@ -915,6 +915,11 @@ class LibraryFloorTests(unittest.TestCase):
         self.assertIn('if (storeShown()) return box;', many_side)       # a store Floor puts each version on its own
         script = (ROOT / 'tone_view.js').read_text(encoding='utf-8')
         self.assertIn("if (request.action === 'floorPut') return floorPut(request);", script)
+        # never a second copy: a slot still being checked counts, on the page, in the host and in HX Edit
+        self.assertIn('put.disabled = true;', many_side)
+        self.assertIn("const shown = namView.shownCaptureSlots?.(request.identity, undefined) || [];", script)
+        host = (ROOT / 'tone_preview.py').read_text(encoding='utf-8')
+        self.assertIn("and not entries[identity].get('irSlots') and not entries[identity].get('pendingSlots')]", host)
 
     def test_the_versions_are_the_library_pages_own_commands(self):
         capture = 'a' * 64
