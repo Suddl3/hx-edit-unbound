@@ -296,6 +296,22 @@ class OlderWaysTests(Base):
         at, why = fcs.amps_fresh_number(self.client())
         self.assertEqual((at, why), (2, None))
 
+    def test_the_old_queued_send_skips_it(self):
+        # (the v0.10.0 way: Put on Floor in the library queues one version; on a version Floor it never lands on a
+        # number that holds only an amp's versions)
+        from test_lite_store_library import payload, wav
+        path = Path(tempfile.mkdtemp()) / 'p.wav'
+        self.addCleanup(lambda: path.unlink(missing_ok=True))
+        path.write_bytes(wav(payload(words=627, seed=4)))
+        give(self.library, self.b, gear='pedal')
+        self.library.add_version(self.b, 'pedal', path)
+        key = nam_library.store_key(self.b, 'pedal')
+        self.assertTrue(fcs.queue_capture_action(self.library, key, 'send', FIRMWARE)[0])
+        report = fcs.run_store_session(FIRMWARE, self.library, firmware_tools=None, transport=self.floor)
+        self.assertEqual(dict((k, st) for k, _, st in report.results)[key], 'ok')
+        self.assertEqual(sorted(self.floor.files), [2])
+        self.assertEqual(self.library.floor_record(key)['idx'], 2)
+
     def test_summary_not_readable_refuses(self):
         client = self.client()
         with patch.object(client, 'summary', lambda: StoreResult(False, 'failed', 'no')):
@@ -356,6 +372,7 @@ class PageTests(unittest.TestCase):
         self.assertIn("message.kind === 'ampDone'", page)
         self.assertNotIn('2500', source)                        # (no time guess)
         self.assertIn('ampSendNow(d.row, n, left, replaceAgain)', source)      # 13
+        self.assertIn('ampSendNow(d.row, n, d.variants, true)', source)
         self.assertIn("'Replace and send '", source)
         self.assertIn('ampUsers = {};', source)                 # 14
         self.assertIn('delete ampUsers[m]', source)

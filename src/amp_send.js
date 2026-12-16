@@ -521,9 +521,14 @@ function ampDrawGoing(d) {
     stop.setAttribute('role', 'alert');
     stop.append(el('b', '', verdict.words), el('br'), 'Nothing on the Floor changed' + (at.other ? ': number ' + n + ' still plays ' + (at.other.name || 'what it played') + '.' : '.'));
     parts.push(stop);
-    const close = el('button', 'btn pri', 'Close');
+    const close = el('button', replaceAgain ? 'btn' : 'btn pri', replaceAgain ? 'Later' : 'Close');
     close.onclick = ampClose;
     sf.push(el('div', 'sum', 'Nothing was sent.'), el('span', 'sp'), close);
+    if (replaceAgain) {               // (the replace stopped before the old amp came off: the retry replaces again)
+      const again = el('button', 'btn pri', againWords(d.variants.length === 1 ? AMP_NAMES[d.variants[0]] : d.variants.length + ' versions'));
+      again.onclick = () => ampSendNow(d.row, n, d.variants, true);
+      sf.push(again);
+    }
     clearInterval(d.timer);
   } else if (verdict.kind === 'stopped') {
     const stop = el('div', 'stop'), on = d.variants.filter(v => ['floor', 'old'].includes(ampState(amp, v)));

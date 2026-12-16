@@ -50,7 +50,30 @@ Offline, against the simulated store; no Floor, no HX Edit run. Pictures of the 
   and give the launch a version Floor (`HX_UNBOUND_DEV_SIM_TESTS` = the repo's tests folder when it is not beside src).
 
 Differences from the pictures: the library keeps its "Floor slots" tab name (not "Floor numbers"); the block panel
-does not offer "play it now in another block type"; the picker's kind chips still count captures.
+does not offer "play it now in another block type".
+
+### After the review (2026-12-16, `tests/test_amp_review.py`)
+
+- A Send to a number other than the amp's own is a move: the presets on its old number are asked first, as for Take
+  off and Change number.
+- Without HX Edit's link the amp actions follow today's Remove from Floor (`floor_store_live.click`): when a LiveStore
+  is there (its script not installed) the presets are asked first all the same and a refusal queues nothing; with no
+  LiveStore at all nothing can be asked and the action is queued for the close (`floor_store_live.amp_queued`).
+- Any clear or off that does not go (any status) stops the click, is said ("Nothing was sent: ...", "Not taken off
+  number n: ..."), and the amp's record is put back as before the click (a move keeps its old number and versions);
+  a send never runs while its off is still to do.
+- A move is refused when a version on the Floor was not made on this PC (sent from another PC), naming it.
+- A replaced v0.10.0 owner (file n) forgets its number; another or unknown capture at file n needs replace.
+- reconcile: a record whose number holds nothing of it takes the number SUMMARY shows it at.
+- A version made again after it was sent is "To send (made again)" and replaces its own slot.
+- Numbers in SUMMARY count as taken wherever a number is chosen or shown free: the queued send of the library and
+  TONE3000 (`amps_fresh_number`; SUMMARY not readable: the send waits), the TONE3000 card's next free, the Lite
+  migration's plan (a number holding an amp is blocked), the Floor slots tab (listed as "Amp versions", counted in
+  used / free). The amps view's next free skips the migration's numbers. Without the region: unchanged.
+- The send dialog waits for the launcher's answer (`ampDone`: ok, words, queued) and says Done only when every version
+  asked for arrived; a click that sent nothing says so (picture 9). A retry replaces again while the number still
+  holds another amp (picture 10). Who plays a number is asked each time the dialog opens or the number changes. The
+  picker's chips count the amp tiles.
 
 ## What to try on a Floor
 
@@ -198,6 +221,12 @@ Proposals and questions for savedadodo, to be written down in #76 before either 
 10. **File n beside version slots of another amp**: an old editor (or old firmware) can still write file n. The Floor
     cannot check it (file n has no amp id). LIST must show both, so HX Edit can say "number 7 holds two amps" and offer
     to fix it.
+11. **A damaged version slot in LIST and SUMMARY** (question): today one entry that cannot be read makes a whole
+    LIST of that number (`list-incomplete`), or all of SUMMARY, unreadable to HX Edit, so the player could never see,
+    clear or replace it. Proposal: LIST still answers with that place's entry and a state (damaged, CRC bad, header
+    unreadable) and whatever of the header it could read (place, amp id if any); SUMMARY marks the place filled with
+    a damaged flag (or a separate mask) rather than failing. A DELETE by number and place (not only by store id)
+    would let HX Edit clear a slot whose store id cannot be read.
 
 ## Safest first
 
