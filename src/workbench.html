@@ -187,14 +187,15 @@
   .flpanel > * { flex: none; }
   .flpanel > .flscope { align-self: flex-start; }
   .flpanel > .flgrid, .flpanel > .flpics { flex: 0 1 auto; }
-  .flpanel > .flpacks { flex: 1 1 0; }
+  .flpanel > .flpacks, .flpanel > .flsettings { flex: 1 1 0; }
   .flpanel > .flfoot { margin-top: auto; }
   /* the header: the block, kind and preset; the Floor's one status line and the one Art packs button */
   .flhd { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; }
   .flwho { display: grid; min-width: 0; flex: 1 1 220px; line-height: 1.3; }
   .flwho b { font-size: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .flwho small { color: var(--dim); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .flside { display: flex; align-items: center; gap: 8px; flex: 0 1 auto; min-width: 0; max-width: 100%; margin-left: auto; }
+  .flpanel.settings .flwho small { white-space: normal; }       /* (the Floor settings page: when its values were read, whole) */
+  .flside { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; flex: 0 1 auto; min-width: 0; max-width: 100%; margin-left: auto; }
   .flside .fchip { min-width: 0; }
   .flside .btn { flex: none; white-space: nowrap; }
   .flside .btn.on { border-color: var(--ink); }
@@ -219,7 +220,7 @@
   .flfacts p, .card .flfacts p { margin: 0; display: grid; grid-auto-flow: row; justify-items: start; gap: 0; line-height: 1.35; color: inherit; }
   .flfacts p span { color: var(--dim); } .flfacts p b { color: var(--ink); font-weight: 600; }
   .flfacts small { color: var(--dim); font-size: 11.5px; }
-  .flpacks { overflow-y: auto; min-height: 0; padding: 2px 2px 14px; scrollbar-width: thin; scrollbar-color: #444 transparent; }
+  .flpacks, .flsettings { overflow-y: auto; min-height: 0; padding: 2px 2px 14px; scrollbar-width: thin; scrollbar-color: #444 transparent; }
   .fltop { display: flex; align-items: center; gap: 10px; min-width: 0; }
   .fltop .sp { flex: 1; }
   .flscope { display: flex; background: #0e1014; border: 1px solid var(--line); padding: 3px; border-radius: 9px; flex: none; }
@@ -1195,6 +1196,7 @@
 <script src="engine_badge.js"></script>
 <script src="generic_pictures.js"></script>
 <script src="floor_packs.js"></script>
+<script src="floor_settings.js"></script>
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
@@ -1244,6 +1246,10 @@ const el = (tag, cls, words) => { const node = document.createElement(tag); if (
 const floorAsk = (doing, more) => ask('floor', {do: doing, ...(more || {})});
 const packsBox = FloorPacks.ArtPacks(floorAsk), floorChip = FloorPacks.FloorChip(floorAsk, {ownPacks: true});   // (the page's one Art packs button)
 const packsDot = el('span', 'ap-tabdot'); packsDot.hidden = true;
+// Floor look's Floor settings (floor_settings.js): the Floor's Global Settings as the launcher read them at this start
+// (options.floorSettings, floor_settings.page_view), shown only; its button beside Art packs only when the launcher made a
+// page (a Floor launch, a Helix Floor). Nothing on it changes a setting.
+const settingsBox = FloorSettings.Page();
 let floorNow = null;                                           // (the last Art packs state: whether the live look runs)
 function floorState(floor) {
   const notes = f => ['live', 'drafts', 'draft'].map(k => !!(f && f[k])).join();
@@ -4446,12 +4452,22 @@ function lookPanel() {
   const packs = el('button', 'btn' + (lookScope === 'packs' ? ' on' : ''), lookScope === 'packs' ? 'Back to the look' : 'Art packs');
   packs.onclick = () => { lookScope = lookScope === 'packs' ? 'block' : 'packs'; shownLook = ''; drawLook(); };
   if (lookScope !== 'packs') packs.append(packsDot);
-  side.append(floorChip.el, packs);
+  side.append(floorChip.el);
+  if (settingsBox.data) {
+    const settings = el('button', 'btn' + (lookScope === 'settings' ? ' on' : ''), lookScope === 'settings' ? 'Back to the look' : FloorSettings.WORDS.title);
+    settings.onclick = () => { lookScope = lookScope === 'settings' ? 'block' : 'settings'; shownLook = ''; drawLook(); };
+    side.append(settings);
+  } else if (lookScope === 'settings') lookScope = 'block';
+  side.append(packs);
   const presetWords = () => number3(state.preset.number) + ' ' + (state.preset.name || '');
   head.append(who, side);
   if (lookScope === 'packs') {
     who.append(el('b', '', 'Art packs'), el('small', '', 'Pictures for every model'));
     const box = el('div', 'flpacks'); box.append(packsBox.el); return [head, box];
+  }
+  if (lookScope === 'settings') {
+    who.append(el('b', '', FloorSettings.WORDS.title), el('small', '', FloorSettings.lead(settingsBox.data)));
+    const box = el('div', 'flsettings'); box.append(settingsBox.el); return [head, box];
   }
   if (!presetKey() || !block) {
     who.append(el('b', '', 'Floor look'), el('small', '', !presetKey() ? 'HX Edit has not said which preset this is yet.' : 'Click a block in the chain to change its look.'));
@@ -4547,7 +4563,7 @@ function drawLook() {
   shownLook = key;
   const typing = document.activeElement && document.activeElement.id === 'lookSearch';
   const list = body.querySelector('.flgrid, .flpics .cells'), scrolled = list ? list.scrollTop : 0;
-  const panel = el('div', 'flpanel' + (lookScope === 'packs' ? ' packs' : ''));
+  const panel = el('div', 'flpanel' + (lookScope === 'packs' ? ' packs' : lookScope === 'settings' ? ' settings' : ''));
   if (half) {
     // beside the choices: the picked block on its scene, with the frame's own buttons under it
     const card = $('toolCard'), row = el('div', 'btnrow'), head = el('h5', 'flhead');
@@ -6460,6 +6476,9 @@ function receive(message) {
   else if (message.type === 'dspCosts') { costs = message.costs && typeof message.costs === 'object' ? message.costs : {}; shownPanel = ''; }
   else if (message.type === 'options') {
     options = message.options || {};
+    // (the Floor settings page: the same reading all launch; drawn again only when it changes)
+    const settingsNow = JSON.stringify(options.floorSettings || null);
+    if (settingsNow !== JSON.stringify(settingsBox.data)) { settingsBox.set(options.floorSettings); shownLook = ''; drawLook(); }
     setDrawerWidth(options.drawerWidth);
     // (the kept layout; an answer to an earlier pick that crosses a newer one is not followed)
     if (!(layoutAsked && Date.now() - layoutAsked.at < 2000 && options.layout !== layoutAsked.name)) setLayout(options.layout, false);

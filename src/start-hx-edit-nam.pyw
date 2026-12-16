@@ -15,6 +15,8 @@ import time
 ROOT = Path(__file__).resolve().parent
 # helix-lt-nam's converter: inside a built package (beside src), else beside the repository folder
 FLOOR_SEEN = None   # the Floor's firmware profile for this launch (floor_firmware.detect), set by the launcher
+FLOOR_SETTINGS = None   # the Floor settings page's view for this launch (floor_settings.page_view), in memory only;
+                        # None: no page (not a Floor launch, not a Helix Floor)
 FLOOR_STORE_SESSION = None   # this launch's capture-store session (floor_capture_store.SessionReport), when one ran
 SHOWN = None        # what this launch's copy shows of the gear: gear_follow.follow's answer (name_gear), or None
 # (look sync's two lines, gear_follow: the panes show them for a moment; Art packs keeps the first while it is true)
@@ -205,6 +207,22 @@ def library_store(live=None):
                               list(floor_firmware.store_blocks(FLOOR_SEEN, variant)))
                     for variant in ('original', 'light16', 'light14', 'pedal')},)
     return result
+
+
+def floor_settings_view(reading):
+    """The Floor settings page's view for this launch (floor_settings.page_view: "floorFirmwareAsk": false says asking is
+    off), with the reading's line in trace.log (no values). None, and the reason in trace.log, when it cannot be made."""
+    try:
+        import floor_firmware
+        import floor_settings
+        from nam_catalog import load_settings
+        line = reading.trace_line() if reading is not None else None
+        if line:
+            trace(line)
+        return floor_settings.page_view(reading, asked=floor_firmware.asking(load_settings()))
+    except Exception as error:                  # (the page only: never the launch)
+        trace({'type': 'floorSettings', 'event': 'view-failed', 'error': f'{type(error).__name__}: {error}'[:200]})
+        return None
 
 
 def startup_line(firmware, library, primed, problem=None):
@@ -737,7 +755,8 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                 # (firmwareNotice: the Floor did not say which firmware it runs this launch; one line on the page until OK)
                 return {'level': bool(preview.level), 'menuRow': frame.menu_ok, 'menuBar': menu_bar_kept(), 'layout': layout_kept(),
                         'firmwareNotice': firmware_note, 'realNames': names_real(), 'namesFromFloor': names_from_floor(),
-                        'drawerWidth': drawer_width_kept(), 'scenePin': scene_pin_kept()}
+                        # (floorSettings: the Floor settings page, read at this start: floor_settings.page_view; None: no page)
+                        'floorSettings': FLOOR_SETTINGS, 'drawerWidth': drawer_width_kept(), 'scenePin': scene_pin_kept()}
             def frame_show():
                 try:
                     frame.apply(focus_on[0] or workbench_on[0], menu_bar_kept())
@@ -1864,7 +1883,7 @@ def prepared_workspace():
 
 
 def main():
-    global FLOOR_SEEN, SHOWN
+    global FLOOR_SEEN, FLOOR_SETTINGS, SHOWN
     if not claim_launch():
         # A second start while one is running or still starting: show that one instead of starting another.
         show_running_editor()
@@ -1945,7 +1964,16 @@ def main():
             # else the basic NAM firmware (floor_firmware.detect). "floorFirmwareAsk": false skips asking.
             # (kept for run_editor: what the Floor runs, where it came from for trace.log, and the Workbench's notice when
             # it did not answer; it was never set before v0.7.2, so run_editor always fell back to the copy's record)
-            FLOOR_SEEN = floor = floor_firmware.detect(CONVERTER.parent)
+            # (and on the same channel, right after a 0x4f answer, the read-only settings request for the Workbench's
+            # Floor settings page: floor_settings.Reading, its own time limit; kept in memory for this launch only)
+            settings_read = None
+            try:
+                import floor_settings
+                settings_read = floor_settings.Reading()
+            except Exception as error:
+                trace({'type': 'floorSettings', 'event': 'unavailable', 'error': f'{type(error).__name__}: {error}'[:200]})
+            FLOOR_SEEN = floor = floor_firmware.detect(CONVERTER.parent, then=settings_read.take if settings_read else None)
+            FLOOR_SETTINGS = floor_settings_view(settings_read)
             print(f'Floor firmware: {floor.describe()} ({floor.source})')
             import focus_view                  # (a Lite-store Floor: no IR slot on a Lite block from the start; its LIST comes later)
             focus_view.set_store_captures(floor_firmware.lite_store(floor), pedal=floor_firmware.pedal_store(floor))

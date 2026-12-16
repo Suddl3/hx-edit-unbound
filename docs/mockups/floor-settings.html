@@ -52,7 +52,7 @@ function draw(){
   box.replaceChildren(); btn.hidden=!answered; btn.setAttribute('aria-pressed',only);
   for(const id of ['answered','silent'])document.getElementById(id).setAttribute('aria-pressed',(id==='answered')===answered);
   document.getElementById('when').textContent=answered?'Read from your Floor when HX Edit opened, 19:42. Changes made on the Floor since then are not shown.':'';
-  if(!answered){const e=el('div','empty');e.append(el('p','','Your Floor did not answer when HX Edit opened.'),el('p','','Close HX Edit, check that the Floor is on and connected, then open it again.'));box.append(e);return;}
+  if(!answered){const e=el('div','empty');e.append(el('p','','Your Floor did not answer when HX Edit opened.'),el('p','','Check that it is on, connected and running HX Unbound firmware. Then close HX Edit and open it again.'));box.append(e);return;}
   const list=el('div');list.id='list';
   for(const [cat,pages] of Object.entries(DATA)){
     const s=el('section',cat==='Unbound'?'ub':'');s.append(el('h2','',cat));let any=false;
