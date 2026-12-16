@@ -22,6 +22,18 @@ ROOT = Path(__file__).resolve().parent
 CONVERTER = ROOT / 'helix-lt-nam' / 'tools' / 'nam2ir.py'
 TITLE = 'HX Edit Unbound'
 APP_SUPPORT = Path.home() / 'Library' / 'Application Support' / TITLE
+# The Floor's firmware profile for this launch (floor_firmware), when a launch learns it: this launcher does not ask the
+# Floor yet, so it stays None and HX Edit's IR import works as before.
+FLOOR_SEEN = None
+
+
+def refuse_floor_store_import(floor, files):
+    """A .nam through HX Edit's own IR import (dropped on its IR list or chosen in its import dialog: nam_macos.js
+    "convert") on a Floor whose store holds its Lite captures is refused before anything is converted, with what to do
+    instead (floor_firmware.refuse_store_import, the same words as on Windows). floor None: nothing to refuse."""
+    if floor is not None:
+        import floor_firmware
+        floor_firmware.refuse_store_import(floor, files)
 
 
 def dialog(text, confirm=False):
@@ -157,6 +169,7 @@ def run_editor(editor, workspace, profiles, scan_failed):
             elif kind in {'convert', 'validateImport', 'stageTone'}:
                 try:
                     if kind == 'convert':
+                        refuse_floor_store_import(FLOOR_SEEN, payload['files'])
                         result = {'files': convert_batch(payload['files'], workspace, CONVERTER)}
                     elif kind == 'stageTone':
                         staged = stage_tone_import(payload['file'], workspace, audition=payload['audition'])

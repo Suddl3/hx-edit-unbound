@@ -57,7 +57,9 @@ function installNamSidebar(namView) {
             send({type:'namSidebarResult',error:'Drop the capture on a block in the signal chain.',busy:false});
           else finishDrop(value);
         } else if (['load','use'].includes(value.action) && /^[a-f0-9]{64}$/.test(value.id || '')) {
-          const opened=toneView.openBrowser(window,{headless:true,libraryAction:value.action+':'+value.id,
+          // (a Lite-store Floor's Put on Floor menu: the version chosen rides along, "load:<id>:<variant>")
+          const version=/^(original|light16|light14|pedal)$/.test(value.variant||'')?':'+value.variant:'';
+          const opened=toneView.openBrowser(window,{headless:true,libraryAction:value.action+':'+value.id+version,
             dockPanel:navigationBanner.dockPanel()});
           if (opened === false) send({type:'namSidebarResult',error:'Select a NAM block and try again.',busy:false});
         }

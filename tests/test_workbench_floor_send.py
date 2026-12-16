@@ -416,6 +416,13 @@ class PacksStateTests(unittest.TestCase):
         # (the Floor said so: it does not hold the whole set, whatever its manifest says, and how much it holds isn't known)
         self.assertEqual(self.row(state, 'capture-set')['floor'], {'state': 'not-on', 'stale': False, 'count': 108, 'have': None, 'of': 108, 'older': False})
 
+    def test_the_state_says_whether_the_pictures_go_by_store_number(self):
+        """by_store: a Floor with a capture store (floor_store.has_store, as store_contents keys the pictures), so the
+        words say "Model N"; a Floor without one, "slot N"."""
+        self.assertIs(self.state(self.named)['by_store'], False)
+        self.assertIs(self.state(dict(self.named, floorStoreSeen=False))['by_store'], False)
+        self.assertIs(self.state(dict(self.named, floorStoreSeen=True))['by_store'], True)
+
     def test_a_look_that_went_on_without_one_picture_is_said_like_the_floors_no(self):
         """Capture-set review E2: with Floor tools of CONTRACT 2 a capture picture not on the Floor holds back only its
         own slot; the rest of the look goes on, and the success line says which picture is missing. The page says the
@@ -1280,7 +1287,7 @@ class WiringTests(unittest.TestCase):
 
     def test_a_waiting_look_goes_on_when_the_editor_closes_unless_the_send_window_has_the_link(self):
         launcher = (ROOT / 'start-hx-edit-nam.pyw').read_text(encoding='utf-8')
-        self.assertIn('    if args.floor_reference:\n        apply_floor_look(closing=True)\n', launcher.replace('\r\n', '\n'))
+        self.assertIn('    if args.floor_reference:\n        close_floor_jobs()\n', launcher.replace('\r\n', '\n'))
         actions = floor_send.FloorActions(FakeLibrary('.'), memory_of=FakeMemory, relaunch=[], settings={}, close_after=None)
         with mock.patch.object(floor_send, 'start_window'), mock.patch.object(floor_send, 'HANDED_OVER', False):
             actions.hand_over('apply')
@@ -1548,6 +1555,49 @@ const chip = P.FloorChip((d, more) => asked.push(more ? [d, more] : [d]), {openP
         view = run_js_source(self.source(), "P.packsView(" + json.dumps(self.state('needs-send', None, headline={'slots': ['7']})) + ", {}).card")
         self.assertTrue(view['calm'])
         self.assertNotIn('primary', view)                               # (never a warning: the send is the quiet button)
+
+    def test_on_a_floor_with_a_store_a_capture_picture_is_said_by_its_model_number(self):
+        """A Floor with a capture store keys the capture pictures by store Model number (the state's by_store): "Model N"
+        there in the sentence, the capture set's Floor cell and the line; "slot N" on a Floor without one."""
+        rows = lambda cs, mine: [dict(r, floor=cs, mine=dict(mine, count=9)) if r['id'] == 'capture-set' else r for r in self.ROWS]
+        on = {'state': 'on', 'stale': False, 'count': 108}
+        linking = lambda **more: self.state('in-step', {'key': 'linking', 'tone': 'ok', 'links': ['29']}, headline={'links': ['29']},
+                                            rows=rows(on, {'state': 'not-on', 'stale': False, 'slots': [], 'links': ['29'], 'linked': True}),
+                                            **more)
+        found = self.draw(linking(by_store=True))
+        self.assertIn('9 captures Model 29’s picture goes to the Floor when you close HX Edit or now', found['text'])
+        self.assertEqual(found['chip'], 'Model 29’s picture goes to the Floor when you close or now')
+        self.assertNotIn('slot 29', (found['text'] + found['chip']).lower())
+        found = self.draw(linking(by_store=False))
+        self.assertIn('9 captures slot 29’s picture goes to the Floor when you close HX Edit or now', found['text'])
+        self.assertEqual(found['chip'], 'Slot 29’s picture goes to the Floor when you close or now')
+        # the Floor's own answer that a picture needs a send
+        needs = lambda **more: self.state('needs-send', {'key': 'needs-send', 'tone': 'wait', 'slots': ['7']}, headline={'slots': ['7']},
+                                          rows=rows(on, {'state': 'not-on', 'stale': False, 'slots': [], 'links': [], 'needs_send': ['7']}),
+                                          **more)
+        found = self.draw(needs(by_store=True))
+        self.assertIn('Model 7’s picture isn’t on your Floor.', found['text'])
+        self.assertIn('until then the Model keeps its picture.', found['text'])
+        self.assertIn('8 of your 9 captures linked Model 7’s picture not on the Floor yet', found['text'])
+        self.assertEqual(found['chip'], 'Model 7’s picture not on the Floor yet Art packs')
+        found = self.draw(needs())
+        self.assertIn('Slot 7’s picture isn’t on your Floor.', found['text'])
+        self.assertIn('until then the slot keeps its picture.', found['text'])
+        self.assertEqual(found['chip'], 'Slot 7’s picture not on the Floor yet Art packs')
+        # older pictures on the Floor: the sentence and the capture set's Floor cell
+        slots = [str(n) for n in range(1, 10)]
+        behind = lambda sl, **more: self.state('pictures-behind', dict(self.BEHIND, why='pictures-behind', slots=sl),
+                                               rows=rows(on, {'state': 'not-on', 'stale': False, 'slots': sl, 'links': []}),
+                                               headline={'slots': sl, 'scenes': 0}, **more)
+        self.assertIn('All 9 captures show a different picture than this PC’s.', self.draw(behind(slots, by_store=True))['text'])
+        found = self.draw(behind(slots[2:3], by_store=True))
+        self.assertIn('Model 3 shows a different picture than this PC’s.', found['text'])
+        self.assertIn('Model 3 changed', found['text'])
+        self.assertIn('Models 1 and 2 show a different picture', self.draw(behind(slots[:2], by_store=True))['text'])
+        found = self.draw(behind(slots[2:3]))
+        self.assertIn('Slot 3 shows a different picture than this PC’s.', found['text'])
+        self.assertIn('slot 3 changed', found['text'])
+        self.assertIn('All 9 capture slots show a different picture', self.draw(behind(slots))['text'])
 
     def test_the_send_says_its_time_and_the_restart_before_it_starts(self):
         state = self.state('gear-behind', self.BEHIND, headline={'now': 'named', 'floor': '3d'})

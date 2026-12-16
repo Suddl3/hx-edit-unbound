@@ -35,6 +35,17 @@ function installTargetBinding(options = {}) {
   const writeValue = method(0x5178c0, 'int', ['int', 'pointer', 'pointer', 'pointer', 'uint']);
   const sliderValue = method(0x23cb50, 'pointer', ['pointer']);
   const engines = new Set(options.supportedEngines || ['HD2_AmpNAMLite']);
+  // A Floor whose capture store holds its NAM Lite captures (options.liteStore, the Floor's own 0x4f answer): a NAM
+  // block's Model is then a store number, 1 to 128 (128 is a store number like any other there). A store that takes
+  // Pedal captures without the Lite kind (options.pedalStore): the NAM Pedal block's only; its Lite blocks keep User IR
+  // slots. An IR block's slot, and every other NAM block, stays 1 to 127 (128: the preview slot).
+  const liteStore = options.liteStore === true, pedalStore = options.pedalStore === true;
+  // The NAM A2 Full (a store build with the Full): its Model knob is the capture store's number, 1 to 128 (the Workbench's
+  // Captures drawer adds it with its Model as one undo step, addCapture)
+  const FULL_MODEL = 'HD2_AmpNAMA2Full';
+  const storeModel = symbol => symbol === FULL_MODEL || (liteStore ? engines.has(symbol) : pedalStore && symbol === 'HD2_AmpNAMPedal');
+  const lastSlot = symbol => (storeModel(symbol) ? 128 : 127);
+  const anyLast = liteStore || pedalStore ? 128 : 127;    // (before the block's model is read)
   const bindings = new WeakMap();
   function fail(reason) { throw new Error(`NAM target binding: ${reason}`); }
   function emptyVariant() {
@@ -214,6 +225,38 @@ function installTargetBinding(options = {}) {
       } catch (_) { index = null; }
       return {model: model.value, index};
     } catch (_) { return null; }
+  }
+  // The NAM A2 Full's rules for the routes that change HX Edit's selected block here, not through the pages' driver
+  // (the NAM sidebar and library window's Use, Load and drops, TONE3000's Put on block, the capture drags onto the
+  // chain): focus_view.FocusView._full_refused, the same rules and the same words. Read-only: the chain as the edit
+  // buffer has it now (peekModel). Only on a build with the NAM Full (options.fullBlock); null on every other build.
+  // at: {dsp: the path the block is on (or a new one goes on), block: its name (null: a new block), to: the path it
+  // goes to (default dsp), becomes: the model it is changed to (null: it keeps its own), remove}. The words, or null.
+  // (targetBinding.dropEngine, the Floor's own engine leaving HX Edit's buffer, is not a request and is not checked.)
+  const fullBlock = options.fullBlock === true, FULL_ENGINE = 'HD2_AmpNAMEngine';
+  const FULL_WORDS = {
+    lock: 'Used by the NAM Full’s engine: nothing else goes on path 2 while the NAM A2 Full is on path 1.',
+    engine: 'The NAM Full’s engine comes and goes with the NAM A2 Full on path 1: it cannot be changed, moved or removed on its own.',
+    left: 'This is the NAM Full engine. Use “Remove the unused engine” to remove it.',
+    place: 'A NAM A2 Full goes only on path 1, with path 2 empty and no other NAM A2 Full in the preset.',
+  };
+  function fullRefusal(editor, at) {
+    if (!fullBlock || !at || ![0, 1].includes(at.dsp)) return null;
+    const chain = [];
+    for (const dsp of [0, 1]) {
+      for (let k = 0; k < 32; k++) {
+        const seen = peekModel(editor, dsp, 'block' + k);
+        if (seen && typeof seen.model === 'string') chain.push({dsp, name: 'block' + k, model: seen.model});
+      }
+    }
+    const own = at.block ? chain.find(b => b.dsp === at.dsp && b.name === at.block) || null : null;
+    const to = [0, 1].includes(at.to) ? at.to : at.dsp, locked = chain.some(b => b.dsp === 0 && b.model === FULL_MODEL);
+    if (own && own.model === FULL_ENGINE && (!at.remove || locked)) return locked ? FULL_WORDS.engine : FULL_WORDS.left;
+    if (to === 1 && !at.remove && locked) return FULL_WORDS.lock;
+    const others = chain.filter(b => b !== own);
+    if (at.becomes === FULL_MODEL && !(own && own.model === FULL_MODEL) && (to !== 0 || others.some(b => b.model === FULL_MODEL)
+        || others.some(b => b.dsp === 1 && b.model !== FULL_ENGINE))) return FULL_WORDS.place;
+    return null;
   }
   // Focus Mode: any value of a block, an input, an output, the split or the join, read from the edit
   // buffer by its name in HX Edit's model definitions ("Drive", "@enabled", "@model", …). Read-only.
@@ -411,6 +454,11 @@ function installTargetBinding(options = {}) {
     if (after.type !== 10 || after.value !== name) fail('the snapshot kept its old name');
     return true;
   }
+  // A short pause on this thread (Frida's Thread.sleep; none outside HX Edit)
+  function settle(ms) { if (typeof Thread !== 'undefined' && Thread.sleep) Thread.sleep(ms / 1000); }
+  // The last fresh block's Index that read right only the second time (setIndex), for the caller's trace (lastReread)
+  let indexReread = null;
+  function lastReread() { const found = indexReread; indexReread = null; return found; }
   function markChanged(editor) {
     // Look sync (docs/LIVE_LOOK.md section 11, settings.json "lookMarksPreset", on unless false): a look
     // change alone leaves the preset unchanged in HX Edit, whose Save, yellow dot and Undo follow its undo history
@@ -484,17 +532,25 @@ function installTargetBinding(options = {}) {
   }
   // HX Edit's IR blocks (IR 1024, IR 2048...): their IR is a slot of the same IR store, the same Index as a NAM block's
   const IR_MODEL = /^HD2_ImpulseResponse\d{3,4}[A-Za-z]*$/;
-  function setIndex(editor, dsp, blockName, slot, flags = 0x80000000) {
+  function setIndex(editor, dsp, blockName, slot, flags = 0x80000000, fresh = false) {
     // A NAM block's capture slot, written as restore() writes it (one undo step), keeping the
     // stored value's own type. Only for a supported NAM engine and a permanent slot. (flags 0: inside an undo step
     // opened by the caller, addCapture)
     if (!editorReady(editor) || ![0, 1].includes(dsp) || !/^block\d{1,2}$/.test(blockName) ||
-        !Number.isInteger(slot) || slot < 1 || slot > 127) fail('unsupported block or slot');
+        !Number.isInteger(slot) || slot < 1 || slot > anyLast) fail('unsupported block or slot');
     const state = {editor, dsp, blockName, parameter: 'Index'};
     const model = parameter(state, '@model');
-    if (model.type !== 10 || !(engines.has(model.value) || IR_MODEL.test(model.value))) fail('not a NAM or IR block');
-    const current = parameter(state, 'Index');
-    if (![4, 5, 8].includes(current.type)) fail('unexpected slot value');
+    if (model.type !== 10 || (!(engines.has(model.value) || IR_MODEL.test(model.value)) && model.value !== FULL_MODEL)) fail('not a NAM or IR block');
+    if (slot > lastSlot(model.value)) fail('unsupported block or slot');
+    // (fresh: a block just added, whose Index once read as another type right after the add: read once more after a
+    // short pause. The type read is in the error, for the trace.)
+    const slotValue = () => { try { return parameter(state, 'Index'); } catch (error) { if (!fresh) throw error; return {error}; } };
+    const said = read => read.error ? String(read.error.message).replace(/^NAM target binding: /, '') : read.type;
+    let current = slotValue(), first = null;
+    if (fresh) indexReread = null;
+    if (fresh && ![4, 5, 8].includes(current.type)) { first = current; settle(50); current = slotValue(); }
+    if (![4, 5, 8].includes(current.type)) fail(`unexpected slot value (type ${first ? said(first) + ', then ' : ''}${said(current)})`);
+    if (first) indexReread = {block: blockName, first: said(first), then: current.type};
     let block = null, key = null;
     const value = emptyVariant();
     try {
@@ -542,17 +598,19 @@ function installTargetBinding(options = {}) {
     return !entry(editor, 0).isNull();
   }
   function addCapture(editor, dsp, row, col, symbol, slot) {
-    // A NAM block with its capture (or an IR block with its IR) on an empty cell as ONE undo step: the add (+0xa8) and the slot (Index) inside an
+    // A NAM block with its capture (or an IR block with its IR, or a NAM A2 Full with its Model) on an empty cell as ONE undo step: the add (+0xa8) and the slot (Index) inside an
     // undo step of their own (+0xd4 opens it, +0xd8 closes it with the outcome, as HX Edit's drop between the paths
     // does: moveAcross). Two steps apart, an Undo left a NAM block on IR slot 1 between them (seen 2026-11-23).
     // Returns the new block's name, or null when it could not be found at once (the block is added; the caller sets
     // the slot later, as before).
     if (!editorReady(editor) || ![0, 1].includes(dsp) || ![0, 1].includes(row) || !Number.isInteger(col) || col < 0 || col > 15 ||
-        !(engines.has(symbol) || IR_MODEL.test(symbol)) || !Number.isInteger(slot) || slot < 1 || slot > 127) fail('unsupported cell, engine or slot');
+        (!(engines.has(symbol) || IR_MODEL.test(symbol)) && symbol !== FULL_MODEL) || !Number.isInteger(slot) || slot < 1 || slot > lastSlot(symbol)) fail('unsupported cell, engine or slot');
     const add = new NativeFunction(editorEntry(editor, 0xa8, 0x4ff300, 'add-block'), 'int', ['pointer', 'int', 'pointer', 'pointer', 'uint'], 'thiscall');
     const open = new NativeFunction(editorEntry(editor, 0xd4, 0x4ffa80, 'undo-open'), 'int', ['pointer', 'uint'], 'thiscall');
     const close = new NativeFunction(editorEntry(editor, 0xd8, 0x5044b0, 'undo-close'), 'int', ['pointer', 'int'], 'thiscall');
-    let value = null, made = null, result = -1;
+    // (the slot refused after the add: the step is still closed with the add's own result, so it is one undo step and one
+    // Undo removes the block; the error says the block was added)
+    let value = null, made = null, result = -1, unset = null;
     const cell = emptyVariant();
     try {
       value = string(symbol);
@@ -563,12 +621,14 @@ function installTargetBinding(options = {}) {
         result = add(editor, dsp, value, cell, 0);
         if (result >= 0) {
           made = blockCells(editor, dsp).find(b => !before.includes(b.name) && b.path === row && b.position === col) || null;
-          if (made) setIndex(editor, dsp, made.name, slot, 0);
+          if (made) { try { setIndex(editor, dsp, made.name, slot, 0, true); } catch (error) { unset = error; } }
         }
       } finally {
         close(editor, result);
       }
       if (result < 0) fail(`adding the block was rejected (${result})`);
+      if (unset) fail(`the block was added but its ${IR_MODEL.test(symbol) ? 'IR' : 'capture'} could not be set ` +
+                      `(${String(unset.message).replace(/^NAM target binding: /, '')})`);
     } finally {
       if (value) destroyVariant(value);
     }
@@ -610,7 +670,7 @@ function installTargetBinding(options = {}) {
     // inside with flags 0: as addCapture). Two steps apart (setModel, then setIndex), the first Undo left the block on
     // the new engine and IR slot 1 (seen 2026-12-06). The slot after the model: a new model gets HX Edit's defaults.
     if (!editorReady(editor) || ![0, 1].includes(dsp) || !/^block\d{1,2}$/.test(blockName) || !engines.has(symbol) ||
-        !Number.isInteger(slot) || slot < 1 || slot > 127) fail('unsupported block, engine or slot');
+        !Number.isInteger(slot) || slot < 1 || slot > lastSlot(symbol)) fail('unsupported block, engine or slot');
     const open = new NativeFunction(editorEntry(editor, 0xd4, 0x4ffa80, 'undo-open'), 'int', ['pointer', 'uint'], 'thiscall');
     const close = new NativeFunction(editorEntry(editor, 0xd8, 0x5044b0, 'undo-close'), 'int', ['pointer', 'int'], 'thiscall');
     let block = null, key = null, value = null, result = -1;
@@ -735,6 +795,23 @@ function installTargetBinding(options = {}) {
       name = string(blockName);
       const result = remove(editor, dsp, name, 0x80000000);
       if (result < 0) fail(`removing the block was rejected (${result})`);
+    } finally {
+      if (name) destroyVariant(name);
+    }
+    return true;
+  }
+  function dropEngine(editor, blockName) {
+    // The NAM A2 Full's engine off path 2 in HX Edit's buffer only, once the Full has left path 1: the Floor's route
+    // has already removed it (seen at the unit), HX Edit's buffer keeps it. With flags 0, so it is no undo step of its
+    // own: an Undo that brings the Full back does not bring this engine back from HX Edit (the Floor adds its own).
+    if (!editorReady(editor) || !/^block\d{1,2}$/.test(blockName)) fail('unsupported block');
+    const remove = new NativeFunction(editorEntry(editor, 0xb0, 0x514bc0, 'remove-block'), 'int', ['pointer', 'int', 'pointer', 'uint'], 'thiscall');
+    let name = null;
+    try {
+      if ((peekModel(editor, 1, blockName) || {}).model !== 'HD2_AmpNAMEngine') fail('the block on path 2 is not the NAM Full engine');
+      name = string(blockName);
+      const result = remove(editor, 1, name, 0);
+      if (result < 0) fail(`dropping the engine was rejected (${result})`);
     } finally {
       if (name) destroyVariant(name);
     }
@@ -907,8 +984,8 @@ function installTargetBinding(options = {}) {
     }
     return true;
   }
-  return { capture, read, restore, release, peekSlot, peekModel, peekValue, peekGlobal, peekTree, writeTree, recallSnapshot, renameSnapshot, setSnapshotColor, markChanged, clearUndo, setValue, setValues, setIndex, setModel, setModelCapture, addModel, addCapture, insertBlock, undo, redo, canRedo, canUndo,
-           removeBlock, moveBlock, moveAcross, moveSplit, selectNode, removeNode, restoreNode };
+  return { capture, read, restore, release, peekSlot, peekModel, peekValue, peekGlobal, peekTree, writeTree, recallSnapshot, renameSnapshot, setSnapshotColor, markChanged, clearUndo, setValue, setValues, setIndex, setModel, setModelCapture, addModel, addCapture, lastReread, insertBlock, undo, redo, canRedo, canUndo,
+           removeBlock, dropEngine, moveBlock, moveAcross, moveSplit, selectNode, removeNode, restoreNode, fullRefusal, fullBlock };
 }
 
 if (typeof module !== 'undefined' && module.exports) {

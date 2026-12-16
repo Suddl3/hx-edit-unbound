@@ -892,12 +892,13 @@ sealed class ToneBrowser : Form
         panel.PostWebMessageAsJson(sideData);
     }
 
-    // What the side page may ask: the tray's own actions (tone_preview browse: End preview, Keep on this PC, Load on
-    // Floor, the block it plays on, the tone's profile), and Escape.
+    // What the side page may ask: the tray's own actions (tone_preview browse: End preview, Keep on this PC, Put on
+    // Floor as Lite (IR slot) or as Full (store slot), the block it plays on, the tone's profile), and Escape.
     internal static bool IsSideAction(string action)
     {
-        return action != null && Regex.IsMatch(action,
-            @"^(end|keep:\d{1,6}|save:\d{1,6}:\d{1,3}|target:[01]:block\d{1,2}|model:\d{1,12}|replace:\d{1,3}|auditionSelected|retry|source)$");
+        return action != null && (Regex.IsMatch(action,
+            @"^(end|keep:\d{1,6}|full:\d{1,6}|save:\d{1,6}:\d{1,3}|target:[01]:block\d{1,2}|model:\d{1,12}|replace:\d{1,3}|auditionSelected|retry|source)$")
+            || Regex.IsMatch(action, @"^put:\d{1,6}:(original|light16|light14|pedal|full)$"));   // a Floor whose store holds Lite captures: Put on Floor, the version chosen
     }
 
     void HandleSideAction(string action)

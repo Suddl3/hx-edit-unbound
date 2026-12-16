@@ -23,6 +23,21 @@ atexit.register(shutil.rmtree, LOCAL, True)
 
 # The app's code lives in src/ (the repository root holds the README, docs and tests).
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+
+@pytest.fixture(autouse=True)
+def no_local_captures(monkeypatch):
+    """A test reads a .nam file only from the temp folder (one it made itself), never a capture from elsewhere on this PC
+    (local_path_guard.guard_open)."""
+    import builtins
+    import io
+    import local_path_guard
+    monkeypatch.setattr(builtins, 'open', local_path_guard.guard_open(builtins.open))
+    monkeypatch.setattr(io, 'open', local_path_guard.guard_open(io.open))
+    # Path.open too: on Python 3.10 it opens through an io.open pathlib took when it loaded, which the line above misses
+    monkeypatch.setattr(Path, 'open', local_path_guard.guard_open(Path.open))
+    yield
 
 # No test reaches a real link to the Floor, whatever runs on this PC. With HX Edit open with the link bridge, its pipe
 # (link_proxy.PIPE) exists, and the Floor tools' auto choice (HX_LINK unset) would take it; the tools also open the

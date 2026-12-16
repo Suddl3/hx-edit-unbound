@@ -82,7 +82,8 @@ class Lite16ProfileTests(unittest.TestCase):
         saved = {}
         with patch('nam_catalog.save_setting', side_effect=saved.__setitem__):
             floor_firmware.remember(FloorFirmware(nam_cost=3250, lite16=True, lite16_cost=2700, source='floor'))
-        self.assertEqual(saved, {'floorFirmwareSeen': {'namCost': 3250, 'pedal': False, 'lite16': True, 'lite16Cost': 2700}})
+        self.assertEqual(saved, {'floorFirmwareSeen': {'namCost': 3250, 'pedal': False, 'lite16': True, 'lite16Cost': 2700},
+                                 'floorStoreSeen': False})
         back = floor_firmware.remembered(saved)
         self.assertEqual((back.lite16, back.lite16_cost, back.source), (True, 2700, 'remembered'))
         with tempfile.TemporaryDirectory() as temp:
@@ -358,7 +359,7 @@ class PageAndNativeTests(unittest.TestCase):
             self.assertIn("key === 'light16' && !lite16Block ? 'Needs a firmware that skips layers'", page)
             self.assertIn('Plays in the NAM Lite 16 block on your Floor.', page)
         self.assertIn('lite16Block = data.lite16_block === true;', card)
-        self.assertIn("(pedalBlock || lite16Block || lite14Block)) host?.postMessage('useVersion:'", card)
+        self.assertIn("(pedalBlock || lite16Block || lite14Block || floorStore.lite)) host?.postMessage('useVersion:'", card)
         self.assertIn("lite16Block = fs.lite16_block === true", bench)
 
     def test_the_target_binding_takes_every_nam_block(self):

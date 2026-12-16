@@ -533,15 +533,18 @@ def store_contents(library, memory, settings=None, models=None):
         look.pop('gearArt', None)
     if models:
         look['modelsDir'] = str(models)
-    slots = {slot: {'name': name, 'contentId': content} for slot, name, content in memory.slots()} if memory else {}
-    store = floor_store.build(slots, library.payload_metadata() if library else {},
-                              pictures=getattr(library, 'pictures', None), look=look)
+    # The capture pictures go by a NAM block's Model number: on a Floor with a capture store every NAM block plays from
+    # it, so by store number, from the library's store records (as the store's last LIST left them); else by User IR slot.
+    by_store = floor_store.has_store(settings)
+    slots, payloads = floor_store.capture_slots(library, memory, by_store)
+    store = floor_store.build(slots, payloads, pictures=getattr(library, 'pictures', None), look=look)
     # A look changes only the capture slots its file lists (hx-unbound-floor CONTRACT 2): a slot this editor does not
     # remember (renamed on the Floor and not read back yet, or no floor-memory.json) keeps the picture it has there. A
     # slot it remembers that has no capture picture now (another IR, or a capture without a picture) is listed as null,
-    # so it shows the model's picture, as before.
+    # so it shows the model's picture, as before. By store number every number is listed: one no library capture holds
+    # (empty, or another tool's capture) is null, which also clears what an earlier look put there by IR slot.
     listed = store['nam']['slots']
-    for slot in slots:
+    for slot in (range(1, 129) if by_store else slots):
         listed.setdefault(str(slot), None)
     backgrounds = store.get('backgrounds')
     if not backgrounds:
@@ -605,13 +608,22 @@ def look_store(store, sent):
     return dict(store, nam=nam)
 
 
+def by_store_number(store):
+    """Whether the file's capture pictures go by store number (store_contents on a Floor with a capture store lists every
+    number, 1..128; by User IR slot it lists only remembered slots, which run to 127)."""
+    return len((store.get('nam') or {}).get('slots') or {}) == 128
+
+
 def look_hash(store, sent=None):
     """What a look change changes (the assignment, theme, mode and stored presets; and, once the Floor holds the whole
-    capture picture set, which picture each capture slot shows): equal hashes = nothing to apply."""
+    capture picture set, which picture each capture slot shows, and whether the slots go by store number or by User IR
+    slot): equal hashes = nothing to apply."""
     bg = store.get('backgrounds') or {}
     part = {key: bg.get(key) for key in ('assign', 'theme', 'mode')}
     if floor_set(sent):
         part['map'] = slot_shas(store)
+        if by_store_number(store):
+            part['keys'] = 'store'
     return hashlib.sha256(json.dumps(part, sort_keys=True).encode()).hexdigest()[:16]
 
 
@@ -1710,6 +1722,9 @@ def packs_state(library, memory, settings=None, art=None, launched_at=None, live
         if opens:
             chip['opens'] = True
     return {'choice': choice, 'rows': rows, 'follow': follow, 'drafts': drafts, 'draft': draft, 'blocks': blocks_on(settings),
+            # (the capture pictures go by store Model number on a Floor with a capture store, store_contents: the words
+            # say "Model N" there, "slot N" on a Floor without one)
+            'by_store': floor_store.has_store(settings),
             # (the live look runs: a look change goes to the Floor by itself, no Apply now; docs/LIVE_LOOK.md)
             'live': live_on, 'live_state': live if live_on else None,
             'floor': dict({k: side[k] for k in ('source', 'read_at', 'fresh', 'why', 'names', 'store')}, sent_at=(sent or {}).get('written'),
