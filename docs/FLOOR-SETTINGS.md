@@ -105,6 +105,41 @@ All of this only reads.
    Floor job at the start (the capture store, the Floor read for Art packs) still gets its link afterwards.
 6. Our rows on a build with the IR/NAM filter. (The DSP meter's two rows showed on the test Floor, the marker set.)
 
+## Changing a setting (design, 2026-12-16)
+
+Off unless settings.json has `"floorSettingsChange": true`. With it off the page is what it is today: no controls, and
+nothing that could send a change is installed. There is no switch in the app until this has been tried on a Floor.
+
+**Which settings.** Only rows marked `ok` in the firmware repo's list, that have a word for every value, and that the
+page shows (our own ones only when the build has them). Everything marked `ask`, `later` or `no` stays read-only, and so
+does a row whose value is missing or not one we know.
+
+**How it goes to the Floor.** Through HX Edit's own link, the way captures go into the store (`floor_store_live.js`): HX
+Edit's own request function, on its editor service (6), one request at a time, never while HX Edit has one of its own in
+flight, and only in the HX Edit build whose functions pass the byte check. Not through the link bridge, whose list of
+allowed commands stays as it is. The script takes commands 24 (read one) and 25 (write one) and no others.
+
+**One change:**
+
+1. Check on this PC: the switch, the ID, that the row may be changed, that the value is one of its words, and its type.
+2. Read the setting (24). If the Floor's value or its type is not what the page showed, send nothing: show the Floor's value and
+   say that it had changed on the Floor.
+3. Write it once (25). Never sent twice by itself, whatever the answer.
+4. Read it again (24). The page shows what the Floor says, never what was asked for.
+
+| What happened | What the row says |
+|---|---|
+| The second read gives the new value | "Changed. It was First Block." with **Put back** (the same four steps, with the old value) |
+| It gives another value | the Floor's value, "The Floor kept its own value" |
+| The write was refused | the Floor's value, "The Floor refused the change" |
+| No answer, or the link closed after the write was sent | "Not known whether it changed. Look at the Floor, or open HX Edit again." The row takes no more changes this session |
+| HX Edit or another Floor job is busy, or not connected | "Not sent: " and why. Nothing was written |
+
+**Not while a backup or a restore runs.** The script sees HX Edit's own requests; after a 85 or 86 of HX Edit's it refuses for
+60 seconds ("HX Edit is backing up or restoring"). The launcher's one-Floor-job lock is held for the whole change.
+
+**trace.log** gets one line a change: the ID, how it ended and how long it took. Never the values.
+
 ## Later steps, each its own decision
 
 1. **Refresh, and live values.** With HX Edit open, the request has to go through HX Edit's own link or the link bridge (whose
