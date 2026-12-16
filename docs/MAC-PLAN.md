@@ -5621,6 +5621,20 @@ match `src`).
 - Suite: 2342 passed, 131 skipped, 13 failed, all for want of `_tkinter` in `.venv`'s Homebrew Python 3.13 (the
   same 13 fail without this record); those three files on the app's own Python (Tk 8.6): 155 passed. App still signed.
 
+**Floor run s92 (2026-12-16 13:22 – 14:24; tmuka's item d, a full Send to Floor, the owner agreed; nothing edited, nothing
+saved).** The owner's Floor runs the third-party NAM Lite build from 3.80.0 (HX Unbound Floor mix `SPMN`), not stock
+3.80. Helix connected (`iokit_count()` 1 before each launch). Records and settings copied first. This run wrote the Art
+packs store to the Floor's eMMC again: the same set it held (sent in s63).
+
+| Check | What was done | Result |
+|---|---|---|
+| Launch | `./start.sh` on 561f13fb's build | The LT firmware question shown (before 30f101c6); closed without an answer (its process ended: the last answer kept, nothing saved) |
+| Hand-over | Unbound › Floor look… › Art packs › Send everything again › Close HX Edit and send | **Pass**: `handed-over` `send` 13:26:21, `editor-quit` `menu` 13:26:26, `handed-over-skip`; `window-forward` `refused` (the window stayed behind: compare upstream #72); caffeinate `-w` the window's pid, its `PreventUserIdleSystemSleep` seen in `pmset -g assertions` |
+| The send | `floor_look.py send`, watched every 20 s | **Pass**: one tool run 13:26 – 14:14, no retry; `floor-sent.json` 14:14:16, 2863 s, 520 pictures, 25 scenes, `look_a: false`, the same plan and `pictures_sha` as s63; no partial file. The Floor on USB and the sleep block held throughout. **(d) not reproduced**: no pipe error, in the read-back or elsewhere |
+| After | the window closed by its pid; `floor-restart.json` (the restart note) written | `floor-look.json` byte-identical to before; settings unchanged |
+| 30f101c6 on the Floor | `./start.sh` on the rebuilt app | **Pass**: no chooser; `floorFirmware` `floor` 0.08 s; startup `firmwareAnswer` `plain`, `firmwareAsked` false, 11 profiles |
+| Left as found | Edit menu, Workbench, HX Edit's own Quit | Nothing to Undo; settings `workbench` true; Quit HX Edit; closing read ok 14:23:27; nothing left running; settings unchanged |
+
 ### The firmware question skipped when the Floor's profile is known (2026-12-16; tmuka's item 3; the owner: "Yes")
 
 *Code read*: `start-hx-edit-nam-macos.py` `main` asks `launch_core.ask_firmware()` (the LT's three firmwares, shared
