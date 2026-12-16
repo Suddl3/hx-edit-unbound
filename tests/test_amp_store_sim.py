@@ -58,8 +58,13 @@ class ContractTests(unittest.TestCase):
         self.assertEqual(contract.VERSION_ORDER[0], 'original')
         self.assertEqual(contract.VERSION_ORDER[-1], 'full')
         self.assertEqual(contract.VERSION_SLOTS, 128 * 5)
+        # (savedadodo, #76 part 3: file 0 is the region's descriptor, first as in the store; 640 usable after it)
         start, end = contract.VERSION_REGION
-        self.assertEqual((end - start) // contract.VERSION_SLOT_SECTORS, contract.VERSION_SLOTS)
+        self.assertEqual(contract.VERSION_FILES, contract.VERSION_SLOTS + 1)
+        self.assertEqual((end - start) // contract.VERSION_SLOT_SECTORS, contract.VERSION_FILES)
+        self.assertEqual((end - start) % contract.VERSION_SLOT_SECTORS, 0)
+        self.assertEqual(end - start, 164096)
+        self.assertLess(end, 0x400000)                  # (below the picture store)
 
     def test_the_proposals_are_marked_and_kept_in_one_file(self):
         text = open(contract.__file__, encoding='utf-8').read()

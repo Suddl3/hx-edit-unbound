@@ -152,8 +152,9 @@ PLACE_FILE_N = 0
 # [proposed] the slot of each version under a number (the Floor picks it from the kind word; the editor reads it in LIST)
 VERSION_PLACES = {'original': 1, 'light16': 2, 'light14': 3, 'pedal': 4, 'full': 5}
 VERSION_ORDER = ('original', 'light16', 'light14', 'pedal', 'full')     # the order a send goes in (A2 Lite first)
-VERSION_REGION = (0x3C8100, 0x3F0100)   # [proposed] sectors of the region (its own descriptor; v0.10.0 does not see it)
+VERSION_REGION = (0x3C8100, 0x3F0200)   # [proposed] sectors of the region (v0.10.0 does not see it): VERSION_FILES files
 VERSION_SLOT_SECTORS = 0x100            # [proposed] one slot: two safety copies of 65,524 bytes
-VERSION_SLOTS = 640                     # 128 numbers x 5 places
+VERSION_FILES = 641                     # [proposed] file 0 the region's descriptor (first, as in the store), then the slots
+VERSION_SLOTS = 640                     # the usable slots, for room counts: 128 numbers x 5 places
 AMP_ID_HEADER = (0x1C, 0x20)            # [proposed] the amp id's bytes in a version file's header (inside its CRC)
 SUMMARY_MAX = SLOT_N                    # entries in one SUMMARY reply (one per used number)

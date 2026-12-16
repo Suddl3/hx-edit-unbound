@@ -23,8 +23,8 @@ Offline, against the simulated store; no Floor, no HX Edit run. Pictures of the 
   (place 0) and the slots with reply keys 36 place and 37 amp; SUMMARY op 0x0A answers per used number key 38 mask
   (bit 0 file n, bit k slot k) and 37 amp; DELETE with key 17 place clears one slot; INFO keys 39/40 the region's
   mount and free count; refusal -69 "another amp is at this number"; amp id = the first non-zero 32-bit word of the
-  library row's identity, in header bytes 0x1C..0x1F. Region 0x3C8100..0x3F0100, 640 slots of 0x100 sectors (to be
-  checked against the Floor's own map).
+  library row's identity, in header bytes 0x1C..0x1F. Region 0x3C8100..0x3F0200: 641 files of 0x100 sectors, file 0
+  the region's descriptor, 640 usable slots (savedadodo, #76 part 3).
 - **Simulated store** (`tests/test_floor_capture_store.py` FakeFloor `versions=True`): slots, the amp id rule at BEGIN
   and COMMIT, SUMMARY, LIST by number, the region's mount, and every old fault. Without `versions` it is the v0.10.0
   store (ignores the new keys, SUMMARY refused).
@@ -177,7 +177,8 @@ The cable is pulled, the Floor is switched off, or a version is refused:
 | A pedal with A2 Lite + Pedal | 16,640 |
 
 Each version has its own slot of 0x100 sectors (two safety copies of 65,524 bytes), so room per amp is not a limit.
-The version region is 640 slots, 0x3C8100 to 0x3F0100.
+The version region is 0x3C8100 to 0x3F0200: 641 files of 0x100 sectors, file 0 its descriptor (first, as in the
+present store), 640 usable slots. A full read of it is 164,096 sectors.
 
 **Send time: not known.** No send has been timed in the docs or logs. The code's budgets are 6 s for one Full upload on
 the direct link (`UPLOAD_WORST`, about 51 PUTs of 960 bytes) and 8 s through HX Edit (`LIVE_UPLOAD`); a Lite file is 9
