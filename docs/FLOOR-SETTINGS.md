@@ -1,11 +1,11 @@
-# Floor settings in HX Edit (built, not yet run inside HX Edit)
+# Floor settings in HX Edit (built)
 
 A page in HX Edit Unbound that shows the Floor's Global Settings. The first version only shows them: it has no controls
 and sends nothing that changes the Floor. Changing settings comes later, as its own step.
 
 **State:** built and covered by offline tests (a stand-in for the Floor's link; made-up answers from the list's stock
-defaults). Its request has been made once on a Floor (2026-12-16, without HX Edit); **the page has not
-run inside HX Edit with a Floor yet**: see [To check on a Floor before release](#to-check-on-a-floor-before-release).
+defaults), and run once inside HX Edit with a Floor on our build (2026-12-16). What has not been tried is under
+[To check on a Floor before release](#to-check-on-a-floor-before-release).
 
 The list of settings, the commands and what a PC must not change are in hx-unbound-floor:
 `helix-floor/docs/GLOBAL_SETTINGS.md` and `settings_list.json`.
@@ -92,18 +92,18 @@ words in node. With `HX_FLOOR_SETTINGS_LIST` set to the firmware repo's list, th
 
 All of this only reads.
 
-1. The page inside HX Edit with a Floor connected. The answer arrives, is read, and its values matched the Floor's own menu
-   when its owner compared them: on the test Floor (2026-12-16, our
-   build, one run of `ask_floor` with this hook and the launcher's hx_ctl, HX Edit closed) 1564 bytes, 152 values, no
-   row missing and no value without a name.
-2. How long the request takes at a launch (trace.log's `floorSettings` line has `ms`). In that run: 15 ms. If it ever
-   adds a second or more to the launch, it moves after HX Edit's window is up.
+1. Done on the test Floor (2026-12-16, our build, a test copy of HX Edit with an empty library): 1564 bytes, 152 values,
+   no row missing and no value without a name; the values matched the Floor's own menu when its owner compared them; the
+   page opened in Floor look, scrolled, and Changed only showed the changed rows. HX Edit connected as usual after the
+   request, and the Floor answered the same request again after HX Edit had closed.
+2. The request took 16 ms of that launch (trace.log's `floorSettings` line has `ms`). If it ever adds a second or more,
+   it moves after HX Edit's window is up.
 3. The request works on stock firmware too, or the page says it did not answer.
 4. How the editor learns that the Floor runs 3.80.0 when it has stock firmware, which does not answer 0x4f. Until that is
    settled the page is shown only for a Floor that answers 0x4f.
 5. A request cut off by the time limit: the channel is closed with a FIN part way through the answer. That the next
    Floor job at the start (the capture store, the Floor read for Art packs) still gets its link afterwards.
-6. Our rows on a build with the IR/NAM filter. (The DSP meter's two rows showed in that run, the marker set.)
+6. Our rows on a build with the IR/NAM filter. (The DSP meter's two rows showed on the test Floor, the marker set.)
 
 ## Later steps, each its own decision
 
