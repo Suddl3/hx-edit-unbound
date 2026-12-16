@@ -108,10 +108,10 @@ All of this only reads.
    Floor job at the start (the capture store, the Floor read for Art packs) still gets its link afterwards.
 6. Our rows on a build with the IR/NAM filter. (The DSP meter's two rows showed on the test Floor, the marker set.)
 
-## Changing a setting (built offline, 2026-12-16)
+## Changing a setting (built 2026-12-16, off by default)
 
 **State:** built as designed below and tried on the test Floor (2026-12-16, below), with offline tests (`tests/test_floor_settings_change.py`, the script
-against a fake HX Edit in `tests/floor_settings_live_probe.cjs`). **Nothing has been sent to a Floor yet.** What has to be
+against a fake HX Edit in `tests/floor_settings_live_probe.cjs`). What still has to be
 tried on one is under [To try on a Floor](#to-try-on-a-floor-before-the-switch-goes-in-the-app).
 
 ### What was built
