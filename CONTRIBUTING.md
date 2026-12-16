@@ -25,6 +25,15 @@ python -m pip install -r requirements-dev.txt
 python -m pytest -q -rs
 ```
 
+CI also checks out [HX Unbound Floor](https://github.com/Suddl3/hx-unbound-floor)
+and, when the real capture converter is present, runs
+`python -m pytest -q -rs tests/test_floor_store_converter.py` with
+`HX_UNBOUND_FLOOR` pointing to that checkout and `REQUIRE_REAL_CONVERTER=1`.
+The ordinary suite covers the protocol with a stand-in. If the checkout
+succeeds but the converter is missing, the current workflow warns and skips
+only the real-converter step; a failed checkout or a failing real-converter
+test fails CI.
+
 Most tests run without a Helix. Tests that need a device or HX Edit’s own files
 can skip; `-rs` shows why. See the [3.82 address map](docs/HXEDIT-ADDRESSES.md)
 if a change touches those addresses.
