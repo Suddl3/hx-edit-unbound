@@ -73,9 +73,13 @@ def launcher_files(launcher):
     return seen
 
 
+# Developer-only modules the launcher imports only where they exist (never shipped: test_dev_sim_store)
+DEVELOPER_ONLY = {'dev_sim_store.py'}
+
+
 class LauncherFilesTests(unittest.TestCase):
     def test_the_windows_build_ships_what_its_launcher_needs(self):
-        needed = launcher_files('start-hx-edit-nam.pyw')
+        needed = launcher_files('start-hx-edit-nam.pyw') - DEVELOPER_ONLY
         for name in ('floor_lite_migration.py', 'lite_migration_ui.py', 'floor_send.py', 'nam_tools.py', 'workbench.html'):
             self.assertIn(name, needed)
         self.assertEqual(sorted(needed - app_files('build-windows.py')), [])
