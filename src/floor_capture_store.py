@@ -61,7 +61,7 @@ from floor_store_contract import (  # noqa: F401  (the wire's names, re-exported
     OCCUPIED, LOCKED, ERROR_TEXT, IDLE_PENDING, IDLE_BLANK, IDLE_STATE_MASK, KIND_LITE, KIND_PEDAL, KINDS, LITE_PLEN, LITE_LAYOUT, LITE_VMAP, VARIANTS, kind_word,
     split_kind,
     # one amp, one number [proposed]: floor_store_contract's last section
-    AMP_OTHER, PLACE_FILE_N, VERSION_PLACES, VERSION_ORDER, VERSION_SLOTS, SUMMARY_MAX)
+    AMP_OTHER, REGION_REQUEST_KEYS, PLACE_FILE_N, VERSION_PLACES, VERSION_ORDER, VERSION_SLOTS, SUMMARY_MAX)
 
 # The wire is one table, floor_store_contract: the firmware side (hx-unbound-floor's 0x13) is built to the same one.
 
@@ -489,6 +489,11 @@ class StoreClient:
     def _expired(self, grace=0.0):
         return self.time_cap is not None and self._clock() - self._started >= self.time_cap + grace
 
+    def _region_keys_ok(self, params):
+        """[proposed] Keys 15 / 16 / 17 go only to a Floor whose 0x4f says versions 1: today's firmware ignores request keys
+        16 and up, so a DELETE with a place would delete file n there."""
+        return getattr(self.store, 'amps', False) or not any(key in params for key in REGION_REQUEST_KEYS)
+
     def _send(self, op, params=None, *, committing=False, final=False):
         """One request; returns the result. _Fail on a refusal, no answer or an empty result. final: the session's last
         word (the write gate's lock): not stopped by the time cap, sent although the transport was cancelled (when it has
@@ -496,6 +501,8 @@ class StoreClient:
         if not final and self._expired(self.hard_grace):
             raise _Fail('time', committing=committing)
         body = {P['op']: OP[op], **(params or {})}
+        if not self._region_keys_ok(body):
+            raise _Fail('bad', text=NO_VERSIONS_MESSAGE, committing=committing)
         self.requests += 1
         try:
             if final:
@@ -1024,6 +1031,8 @@ class StoreClient:
         number = OP.get(op, op) if isinstance(op, str) else op
         if self.store is None:
             return StoreResult(False, 'no-store', NO_STORE_MESSAGE)
+        if not self._region_keys_ok(params or {}):
+            return StoreResult(False, 'no-versions', NO_VERSIONS_MESSAGE)
         try:
             self.requests += 1
             result = self.transport.request(COMMAND, {P['op']: number, **(params or {})})

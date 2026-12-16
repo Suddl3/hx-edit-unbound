@@ -135,14 +135,18 @@ STORE_VERSIONS = 'versions'     # [proposed] the 0x4f `store` table's key: the v
 VERSIONS_FMT = 1                # [proposed] the one format this editor writes; any other value: no version region
 OP_SUMMARY = 0x0A               # [proposed] SUMMARY: per used number, which places are filled and the amp id there
 OP['SUMMARY'] = OP_SUMMARY      # (a store operation, not a debug one: the live sender lets it through on a version Floor only)
+# [proposed] Today's firmware ignores request keys 16 and up (savedadodo, #76): a DELETE with a place would delete
+# file n there. So keys 15, 16 and 17 never leave the editor unless the Floor's 0x4f says versions 1 (StoreClient
+# refuses them, LiveTransport too: tests/test_amp_request_keys.py).
 P.update(amp=15,                # [proposed] BEGIN: the amp id (32 bits, never 0). With it the file goes to the version
                                 # region at number idx (key 11, never -1), the slot chosen by the Floor from the kind word;
                                 # without it the file goes to file n as on v0.10.0
          places=16,             # [proposed] LIST: 1 = the version region too (each entry with its place and amp id), and
                                 # with idx (key 11) only the files at that number; absent = file n only, as on v0.10.0
          place=17)              # [proposed] DELETE: the place of the file (1..5, a version slot); absent = file n
-R.update(place=36,              # [proposed] LIST entry: 0 file n, 1..5 a version slot (VERSION_PLACES)
-         amp=37,                # [proposed] LIST / SUMMARY entry: the amp id (0 or absent for file n)
+R.update(place=42,              # [proposed] LIST entry: 0 file n, 1..5 a version slot (VERSION_PLACES) (not 36 / 37:
+                                # INFO's on Lite builds, savedadodo #76)
+         amp=43,                # [proposed] LIST / SUMMARY entry: the amp id (0 or absent for file n)
          mask=38,               # [proposed] SUMMARY entry: bit 0 file n, bit k version slot k is filled
          vmounted=39,           # [proposed] INFO: the version region's own mount (1 mounted, 0 not)
          vfree=40,              # [proposed] INFO: free version slots
@@ -167,3 +171,4 @@ VERSION_SLOTS = 640                     # the usable slots, for room counts: 128
 # - BEGIN / COMMIT: a damaged slot whose amp id cannot be read is not another amp; REPLACE writes over that place.
 AMP_ID_HEADER = (0x1C, 0x20)            # [proposed] the amp id's bytes in a version file's header (inside its CRC)
 SUMMARY_MAX = SLOT_N                    # entries in one SUMMARY reply (one per used number)
+REGION_REQUEST_KEYS = (P['amp'], P['places'], P['place'])     # [proposed] sent only to a Floor with versions 1

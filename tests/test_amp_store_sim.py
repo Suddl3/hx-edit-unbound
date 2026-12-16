@@ -70,7 +70,7 @@ class ContractTests(unittest.TestCase):
         text = open(contract.__file__, encoding='utf-8').read()
         section = text[text.index('One amp, one number'):]
         self.assertIn('PROPOSED, NOT SETTLED', section)
-        for name in ("STORE_VERSIONS = '", "OP_SUMMARY =", "AMP_OTHER =", "amp=15", "places=16", "place=17", "place=36"):
+        for name in ("STORE_VERSIONS = '", "OP_SUMMARY =", "AMP_OTHER =", "amp=15", "places=16", "place=17", "place=42"):
             line = next(line for line in section.splitlines() if name in line)
             self.assertIn('[proposed]', line, name)
 
