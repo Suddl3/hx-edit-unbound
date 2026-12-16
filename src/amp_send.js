@@ -92,6 +92,16 @@ function ampOutcome(row, variants) {
   const why = bad.length ? String(((row.versions || {})[bad[0]] || {}).why || '').replace(/^Did not arrive: /, '') : '';
   return {done: !going.length, got: got.length, of: variants.length, bad, going, why};
 }
+// What the send dialog says (out: ampOutcome; said: the launcher's answer {ok, words, queued}, null while the click
+// is still working): {kind: working | waiting | done | stopped | nothing, words}. Done only when every version asked
+// for is on the Floor and the launcher said so
+function ampVerdict(out, said) {
+  if (!said) return {kind: 'working', words: ''};
+  if (said.ok && said.queued) return {kind: 'waiting', words: 'Waiting: goes to the Floor when HX Edit Unbound closes, or at its next start.'};
+  if (said.ok && out.got === out.of) return {kind: 'done', words: ''};
+  if (!out.got && !out.bad.length) return {kind: 'nothing', words: ampSentence(said.words || 'Nothing was sent')};
+  return {kind: 'stopped', words: ampSentence(out.why || said.words || 'The send stopped')};
+}
 // A NAM block on a version Floor: {num, variant, id, name, icon, gear, state, words} or null
 function ampOnBlock(amps, rows, block) {
   if (!ampsShown({amps}) || !block) return null;
@@ -369,6 +379,11 @@ function ampSideBox(row) {
 
 // ---- the send dialog (picture 3), its progress and "stopped partway" (picture 4) ---------------------------------------
 let ampDialog = null, ampUsers = {};
+function ampDoneArrived(data) {
+  if (!ampDialog || ampDialog.phase !== 'going' || !data || data.id !== ampDialog.row.id) return;
+  ampDialog.said = {ok: !!data.ok, words: String(data.words || ''), queued: !!data.queued};
+  if (ampDialog.draw) ampDialog.draw();
+}
 function ampUsersArrived(data) {
   if (data && Number.isInteger(data.num)) ampUsers[data.num] = {state: data.state, presets: Array.isArray(data.presets) ? data.presets.map(String) : []};
   if (ampDialog && ampDialog.draw) ampDialog.draw();
@@ -390,6 +405,7 @@ function ampClose() {
 }
 function ampSendDialog(row, n) {
   ampClose();
+  ampUsers = {};                  // (asked again each time: a replace since changes who plays a number)
   const amps = lib.amps, amp0 = ampRow(amps, row.id);
   const from = libFromWords(row) === 'tone3000' ? ' · from TONE3000' : '';
   const shell = ampShell(row, (row.gearLabel || 'Unsorted') + from + ' · every version goes to one number');
@@ -410,11 +426,11 @@ function ampDrawAsk(d) {
   for (const v of [...d.ticked]) if (!AMP_SENDABLE.includes(ampState(amp, v))) d.ticked.delete(v);
   const r1 = el('div', 'row'), numrow = el('div', 'numrow'), nb = el('div');
   nb.style.cssText = 'display:grid;gap:10px';
-  const pick = ampNumberPick(row.id, n, m => { d.num = m; d.draw(); }, {label: 'Number'});
+  const pick = ampNumberPick(row.id, n, m => { if (m !== d.num) delete ampUsers[m]; d.num = m; d.draw(); }, {label: 'Number'});
   numrow.append(pick, el('span', 'q', at.free ? 'free' : at.own ? 'its number' : at.other.what === 'unknown' ? 'holds a capture this library does not know' : 'holds another amp'));
   if (at.other && amps.nextFree && amps.nextFree !== n) {
     const free = el('button', 'btn sm', 'Use the next free number, ' + amps.nextFree);
-    free.onclick = () => { d.num = amps.nextFree; d.draw(); };
+    free.onclick = () => { delete ampUsers[amps.nextFree]; d.num = amps.nextFree; d.draw(); };
     numrow.append(el('span', 'sp'), free);
   }
   nb.append(numrow);
@@ -471,48 +487,61 @@ function ampSendNow(row, n, variants, replace = false) {
     document.body.append(ampDialog.shade);
   }
   const d = ampDialog;
-  Object.assign(d, {num: n, variants: variants.slice(), phase: 'going', since: Date.now()});
+  clearInterval(d.timer);
+  Object.assign(d, {num: n, variants: variants.slice(), phase: 'going', since: Date.now(), said: null, replace: !!replace});
   d.draw = () => ampDrawGoing(d);
   d.timer = setInterval(() => d.draw(), 400);
   d.draw();
 }
 function ampDrawGoing(d) {
-  const amp = ampRow(lib.amps, d.row.id), out = ampOutcome(amp, d.variants), n = d.num;
-  const waitingOnly = out.going.length && !amp.live && out.going.every(v => ((amp.versions || {})[v] || {}).words === 'Waiting to go');
-  const fresh = Date.now() - d.since < 2500;     // (the first library message after the click has not come yet)
+  const amp = ampRow(lib.amps, d.row.id), out = ampOutcome(amp, d.variants), n = d.num, verdict = ampVerdict(out, d.said);
+  const over = verdict.kind !== 'working';      // (the launcher has said how the click came out)
   d.sub.textContent = 'Number ' + n + ' · sending ' + d.variants.length + (d.variants.length === 1 ? ' version' : ' versions');
   const prog = el('div', 'prog'), bar = el('div', 'bar'), ok = el('i'), bad = el('s'), line = el('div');
-  ok.style.width = (100 * out.got / out.of) + '%'; bad.style.width = (100 * out.bad.length / out.of) + '%'; bar.append(ok, bad);
+  ok.style.width = (100 * out.got / out.of) + '%'; bad.style.width = (over ? 100 * out.bad.length / out.of : 0) + '%'; bar.append(ok, bad);
   prog.setAttribute('role', 'progressbar'); prog.setAttribute('aria-valuemin', '0'); prog.setAttribute('aria-valuemax', String(out.of)); prog.setAttribute('aria-valuenow', String(out.got));
-  const stopped = out.done && out.bad.length && !fresh;
   line.append(el('span', '', out.got + ' of ' + out.of + (out.of === 1 ? ' version' : ' versions') + ' on the Floor'),
-    el('span', '', stopped ? 'Stopped' : out.done && !fresh ? 'Done' : waitingOnly && !fresh ? 'Waiting' : amp.live || 'Sending…'));
+    el('span', '', {done: 'Done', waiting: 'Waiting', stopped: 'Stopped', nothing: 'Nothing was sent'}[verdict.kind] || amp.live || 'Sending…'));
   prog.append(bar, line);
   const vs = el('div'); vs.style.cssText = 'display:grid;gap:5px';
   for (const v of d.variants) {
-    const s = ampState(amp, v), arrived = ['floor', 'old'].includes(s), failed = s === 'bad' && !fresh, r = el('div', 'ck'), w = el('div');
-    w.append(el('b', '', AMP_NAMES[v]), el('small', '', arrived ? 'Sent and checked on the Floor' : failed ? ampCap(((amp.versions[v] || {}).why || 'It did not arrive').replace(/^Did not arrive: /, '')) : s === 'going' ? ((amp.versions[v] || {}).words || 'Waiting to go') : 'Waiting'));
+    const s = ampState(amp, v), arrived = ['floor', 'old'].includes(s), failed = s === 'bad' && over, r = el('div', 'ck'), w = el('div');
+    const still = verdict.kind === 'nothing' && !arrived;
+    w.append(el('b', '', AMP_NAMES[v]), el('small', '', arrived ? 'Sent and checked on the Floor' : failed ? ampCap(((amp.versions[v] || {}).why || 'It did not arrive').replace(/^Did not arrive: /, '')) : still ? 'Not sent' : s === 'going' ? ((amp.versions[v] || {}).words || 'Waiting to go') : 'Waiting'));
     r.append(el('i', 'mark ' + (arrived ? 'ok' : failed ? 'bad' : ''), arrived ? '✓' : failed ? '✕' : ''), ampBadge(v, !arrived), w,
-      el('span', 'st ' + (arrived ? 'ok' : failed ? 'bad' : 'going'), arrived ? 'Arrived' : failed ? 'Did not arrive' : 'Sending'));
+      el('span', 'st ' + (arrived ? 'ok' : failed || still ? 'bad' : 'going'), arrived ? 'Arrived' : failed ? 'Did not arrive' : still ? 'Not sent' : 'Sending'));
     vs.append(r);
   }
   const parts = [prog, vs], sf = [];
-  if (stopped) {
-    const stop = el('div', 'stop'), on = d.variants.filter(v => ['floor', 'old'].includes(ampState(amp, v)));
+  // (the number still holds another amp: a send again replaces it again, as the first one did)
+  const at = ampAt(lib.amps, n, d.row.id), replaceAgain = !!(d.replace && at.other);
+  const againWords = what => (replaceAgain ? 'Replace and send ' : 'Send ') + what + ' to number ' + n;
+  if (verdict.kind === 'nothing') {
+    const stop = el('div', 'stop');
     stop.setAttribute('role', 'alert');
-    stop.append(el('b', '', ampSentence(out.why || 'The send stopped')), el('br'),
-      (on.length ? 'Number ' + n + ' plays ' + d.row.name + ' in ' + on.map(v => AMP_BLOCKS[v]).join(' and ') + ' blocks now. ' : '') +
-      'Nothing half-sent stays on the Floor: ' + out.bad.map(v => AMP_BLOCKS[v]).join(' and ') + ' blocks on number ' + n + ' are silent until ' + out.bad.map(v => AMP_NAMES[v]).join(' and ') + (out.bad.length === 1 ? ' arrives.' : ' arrive.'));
+    stop.append(el('b', '', verdict.words), el('br'), 'Nothing on the Floor changed' + (at.other ? ': number ' + n + ' still plays ' + (at.other.name || 'what it played') + '.' : '.'));
     parts.push(stop);
-    const later = el('button', 'btn', 'Later'), again = el('button', 'btn pri', 'Send ' + (out.bad.length === 1 ? AMP_NAMES[out.bad[0]] : out.bad.length + ' versions') + ' to number ' + n);
-    later.onclick = ampClose; again.onclick = () => ampSendNow(d.row, n, out.bad);
+    const close = el('button', 'btn pri', 'Close');
+    close.onclick = ampClose;
+    sf.push(el('div', 'sum', 'Nothing was sent.'), el('span', 'sp'), close);
+    clearInterval(d.timer);
+  } else if (verdict.kind === 'stopped') {
+    const stop = el('div', 'stop'), on = d.variants.filter(v => ['floor', 'old'].includes(ampState(amp, v)));
+    const left = d.variants.filter(v => !on.includes(v));
+    stop.setAttribute('role', 'alert');
+    stop.append(el('b', '', verdict.words), el('br'),
+      (on.length ? 'Number ' + n + ' plays ' + d.row.name + ' in ' + on.map(v => AMP_BLOCKS[v]).join(' and ') + ' blocks now. ' : '') +
+      'Nothing half-sent stays on the Floor: ' + left.map(v => AMP_BLOCKS[v]).join(' and ') + ' blocks on number ' + n + ' are silent until ' + left.map(v => AMP_NAMES[v]).join(' and ') + (left.length === 1 ? ' arrives.' : ' arrive.'));
+    parts.push(stop);
+    const later = el('button', 'btn', 'Later'), again = el('button', 'btn pri', againWords(left.length === 1 ? AMP_NAMES[left[0]] : left.length + ' versions'));
+    later.onclick = ampClose; again.onclick = () => ampSendNow(d.row, n, left, replaceAgain);
     sf.push(el('div', 'sum', 'Plug the Floor back in if it stopped answering, then send what is missing.'), el('span', 'sp'), later, again);
     clearInterval(d.timer);
   } else {
-    const close = el('button', out.done && !fresh ? 'btn pri' : 'btn', out.done && !fresh ? 'Done' : 'Close');
+    const done = verdict.kind === 'done', close = el('button', done ? 'btn pri' : 'btn', done ? 'Done' : 'Close');
     close.onclick = ampClose;
-    sf.push(el('div', 'sum', out.done && !fresh ? 'Every NAM block set to number ' + n + ' plays ' + d.row.name + '.' : waitingOnly && !fresh ? 'Waiting: goes to the Floor when HX Edit Unbound closes, or at its next start.' : 'Keep the Floor connected until it is done.'), el('span', 'sp'), close);
-    if (out.done && !fresh) clearInterval(d.timer);
+    sf.push(el('div', 'sum', done ? 'Every NAM block set to number ' + n + ' plays ' + d.row.name + '.' : verdict.kind === 'waiting' ? verdict.words : 'Keep the Floor connected until it is done.'), el('span', 'sp'), close);
+    if (done) clearInterval(d.timer);
   }
   const focused = document.activeElement && d.box.contains(document.activeElement) ? document.activeElement.textContent : null;
   d.sb.replaceChildren(...parts);
@@ -562,11 +591,20 @@ function ampPanel(block) {
   return box;
 }
 // The picker's captures on a version Floor: every amp with a number, as a tile, said what this block plays of it
-function ampPickerCards(block, cards, query) {
+// The picker's chips count the amp tiles (kinds: ['', ...kind names], in the chips' order)
+function ampChipCounts(rows, kinds, kindOf) {
+  return kinds.map(kind => rows.filter(row => !kind || kindOf(row) === kind).length);
+}
+function ampPickerCards(block, cards, query, seg) {
   if (!ampsOn() || block.isPlace || !AMP_ENGINES[block.model]) return;
   const want = AMP_ENGINES[block.model], on = ampCapture(block), amps = lib.amps, q = String(query || '').trim().toLowerCase();
-  const items = Object.entries(amps.numbers || {}).map(([n, spot]) => ({n: Number(n), spot})).filter(x => x.spot.id && x.spot.what === 'amp')
-    .map(x => ({...x, row: ampLibRow(x.spot.id), amp: ampRow(amps, x.spot.id)})).filter(x => x.row && (!q || x.row.name.toLowerCase().includes(q) || String(x.n) === q))
+  const all = Object.entries(amps.numbers || {}).map(([n, spot]) => ({n: Number(n), spot})).filter(x => x.spot.id && x.spot.what === 'amp')
+    .map(x => ({...x, row: ampLibRow(x.spot.id), amp: ampRow(amps, x.spot.id)})).filter(x => x.row);
+  if (seg && typeof pickedTab !== 'undefined' && pickedTab === 'all' && typeof namKinds === 'function' && typeof namKind === 'function') {
+    const counts = ampChipCounts(all.map(x => x.row), ['', ...namKinds().map(k => k.name)], namKind);
+    [...seg.children].forEach((button, i) => { const b = button.querySelector('b.num'); if (b && i < counts.length) b.textContent = String(counts[i]); });
+  }
+  const items = all.filter(x => !q || x.row.name.toLowerCase().includes(q) || String(x.n) === q)
     .filter(x => typeof pickedKind === 'undefined' || !pickedKind || typeof namKind !== 'function' || namKind(x.row) === pickedKind);
   const g = el('div', 'ag');
   g.setAttribute('role', 'listbox'); g.setAttribute('aria-label', 'Amps by number');
@@ -602,5 +640,5 @@ function ampTileMark(block, strip) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = {ampCap, ampSentence, AMP_VERSIONS, AMP_NAMES, ampsShown, ampRow, ampWaiting, ampButton, ampCell, ampMeterLines, ampAt, ampSum, ampUsersWords, ampOutcome, ampOnBlock};
+  module.exports = {ampVerdict, ampChipCounts, ampCap, ampSentence, AMP_VERSIONS, AMP_NAMES, ampsShown, ampRow, ampWaiting, ampButton, ampCell, ampMeterLines, ampAt, ampSum, ampUsersWords, ampOutcome, ampOnBlock};
 }

@@ -373,8 +373,12 @@ class OldCaptureTests(Base):
         self.assertEqual({k: kept[k] for k in ('state', 'idx', 'cid')}, self.before['floorLite']['original'])
 
     def test_two_amps_at_one_number_are_shown(self):
+        # (file 20 holds a's v0.10.0 copy; b may go there only by replacing it, item 7: so the old copy is written
+        # back after b's versions, as an older editor still can)
+        del self.floor.files[20]
         floor_amps.queue_send(self.library, self.b, 20, ['original'])
         self.run_all(self.client_)
+        self.floor.put_file(20, self.cid, 'original')
         view = floor_amps.amps_view(self.library, FIRMWARE, self.client_.summary().data, self.client_.list().data)
         self.assertTrue(view['numbers']['20'].get('two'))
 

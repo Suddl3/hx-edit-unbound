@@ -226,7 +226,7 @@ class PageMessageTests(unittest.TestCase):
         plain = workbench.library_view(Lib())
         self.assertEqual(workbench.library_view(Lib(), amps=None), plain)
         self.assertNotIn('amps', plain)
-        self.assertEqual(workbench.library_view(Lib(), amps={'shown': True})['amps'], {'shown': True})
+        self.assertEqual(workbench.library_view(Lib(), amps={'shown': True})['amps'], {'shown': True, 'nextFree': 1})
 
     def test_the_launcher_asks_for_amps_only_on_a_version_floor(self):
         source = Path(workbench.__file__).with_name('start-hx-edit-nam.pyw').read_text(encoding='utf-8')
