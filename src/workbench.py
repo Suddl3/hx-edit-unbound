@@ -307,6 +307,11 @@ def library_view(library, problem=None, store=None, migration=None, shown=False,
                 and lite[content_ids[content][1]][0] != 'ready')
         except Exception:
             slots_view['oldInStore'], slots_view['oldNotOffered'] = [], []
+    if isinstance(amps, dict):
+        # (one amp, one number: where an amp is, said as its number on every row's "On the Floor")
+        for row in rows:
+            number = ((amps.get('rows') or {}).get(row.get('id')) or {}).get('num')
+            row['floorWhere'] = f'Number {number}' if number else 'Not on the Floor yet'
     uploaded = nam_library.uploaded_pictures(pictures) if pictures else []
     return {'rows': rows, 'problem': problem if isinstance(problem, dict) else None,
             'pictures': {ident: nam_library.uploaded_data_uri(Path(pictures) / f'{ident}.png') for ident in uploaded},
