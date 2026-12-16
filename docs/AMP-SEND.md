@@ -54,6 +54,8 @@ does not offer "play it now in another block type".
 
 ### After the review (2026-12-16, `tests/test_amp_review.py`)
 
+- A replace or a move that stops after it began may have taken some versions off already: the dialog says so and offers
+  to send again. It says "Nothing on the Floor changed" only when no clear or off was started.
 - A Send to a number other than the amp's own is a move: the presets on its old number are asked first, as for Take
   off and Change number.
 - Without HX Edit's link the amp actions follow today's Remove from Floor (`floor_store_live.click`): when a LiveStore

@@ -102,6 +102,11 @@ function ampVerdict(out, said) {
   if (!out.got && !out.bad.length) return {kind: 'nothing', words: ampSentence(said.words || 'Nothing was sent')};
   return {kind: 'stopped', words: ampSentence(out.why || said.words || 'The send stopped')};
 }
+// The dialog's second line when nothing was sent. touched: a clear or off began, so some versions may be off already
+function ampNothingWords(n, still, touched) {
+  if (touched) return 'Some versions may already be off the Floor. Plug it back in if it stopped answering, then send again to finish.';
+  return 'Nothing on the Floor changed' + (still ? ': number ' + n + ' still plays ' + still + '.' : '.');
+}
 // A NAM block on a version Floor: {num, variant, id, name, icon, gear, state, words} or null
 function ampOnBlock(amps, rows, block) {
   if (!ampsShown({amps}) || !block) return null;
@@ -381,7 +386,7 @@ function ampSideBox(row) {
 let ampDialog = null, ampUsers = {};
 function ampDoneArrived(data) {
   if (!ampDialog || ampDialog.phase !== 'going' || !data || data.id !== ampDialog.row.id) return;
-  ampDialog.said = {ok: !!data.ok, words: String(data.words || ''), queued: !!data.queued};
+  ampDialog.said = {ok: !!data.ok, words: String(data.words || ''), queued: !!data.queued, touched: !!data.touched};
   if (ampDialog.draw) ampDialog.draw();
 }
 function ampUsersArrived(data) {
@@ -519,14 +524,15 @@ function ampDrawGoing(d) {
   if (verdict.kind === 'nothing') {
     const stop = el('div', 'stop');
     stop.setAttribute('role', 'alert');
-    stop.append(el('b', '', verdict.words), el('br'), 'Nothing on the Floor changed' + (at.other ? ': number ' + n + ' still plays ' + (at.other.name || 'what it played') + '.' : '.'));
+    stop.append(el('b', '', verdict.words), el('br'), ampNothingWords(n, at.other ? at.other.name || 'what it played' : '', d.said.touched));
     parts.push(stop);
-    const close = el('button', replaceAgain ? 'btn' : 'btn pri', replaceAgain ? 'Later' : 'Close');
+    const retry = replaceAgain || d.said.touched;
+    const close = el('button', retry ? 'btn' : 'btn pri', retry ? 'Later' : 'Close');
     close.onclick = ampClose;
     sf.push(el('div', 'sum', 'Nothing was sent.'), el('span', 'sp'), close);
-    if (replaceAgain) {               // (the replace stopped before the old amp came off: the retry replaces again)
+    if (retry) {                      // (the replace or the move stopped before it was finished: the retry finishes it)
       const again = el('button', 'btn pri', againWords(d.variants.length === 1 ? AMP_NAMES[d.variants[0]] : d.variants.length + ' versions'));
-      again.onclick = () => ampSendNow(d.row, n, d.variants, true);
+      again.onclick = () => ampSendNow(d.row, n, d.variants, replaceAgain);
       sf.push(again);
     }
     clearInterval(d.timer);
@@ -645,5 +651,5 @@ function ampTileMark(block, strip) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = {ampVerdict, ampChipCounts, ampCap, ampSentence, AMP_VERSIONS, AMP_NAMES, ampsShown, ampRow, ampWaiting, ampButton, ampCell, ampMeterLines, ampAt, ampSum, ampUsersWords, ampOutcome, ampOnBlock};
+  module.exports = {ampVerdict, ampNothingWords, ampChipCounts, ampCap, ampSentence, AMP_VERSIONS, AMP_NAMES, ampsShown, ampRow, ampWaiting, ampButton, ampCell, ampMeterLines, ampAt, ampSum, ampUsersWords, ampOutcome, ampOnBlock};
 }

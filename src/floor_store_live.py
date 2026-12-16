@@ -959,6 +959,17 @@ def moves(do, before, number):
                                                           and number != before)
 
 
+def _broke(error, notice, outcome, touched=False):
+    """A click that ended in an error: said in the notice, and the send dialog told it is over."""
+    words = f'Library: {error}'
+    for tell, what in ((notice, words), (outcome, {'ok': False, 'words': words, 'queued': False, 'touched': touched})):
+        try:
+            if tell is not None:
+                tell(what)
+        except Exception:
+            pass
+
+
 def amp_queued(live, library, identity, request, firmware, notice, outcome=None):
     """The amp page's Send / Take off / Change number when HX Edit's link is not there: queued for the close or the
     next start, as the library's Remove from Floor is (click): with a LiveStore in place (its script not installed),
@@ -971,7 +982,8 @@ def amp_queued(live, library, identity, request, firmware, notice, outcome=None)
             do = request.get('do')
             entry = library.entries().get(identity) or {}
             before = floor_amps.number_of(entry)
-            said = lambda words, ok: (notice(words), outcome is not None and outcome({'ok': ok, 'words': words, 'queued': ok}))
+            said = lambda words, ok: (notice(words), outcome is not None and outcome({'ok': ok, 'words': words, 'queued': ok,
+                                                                                              'touched': False}))
             if live is not None and moves(do, before, request.get('num')):
                 refused = AmpSender(live)._refusal(library, identity, firmware)
                 if refused:
@@ -986,10 +998,7 @@ def amp_queued(live, library, identity, request, firmware, notice, outcome=None)
                 ok, words = floor_amps.queue_off(library, identity)
             said(words if not ok else AMP_WAITING, ok)
         except Exception as error:
-            try:
-                notice(f'Library: {error}')
-            except Exception:
-                pass
+            _broke(error, notice, outcome)
     thread = threading.Thread(target=work, name=floor_capture_store.QUEUE_THREAD, daemon=True)
     thread.start()
     return thread
@@ -1025,22 +1034,21 @@ class AmpSender:
 
     def __init__(self, live):
         self.live, self.ok = live, False
+        self.touched = False        # (a clear or off of this click began: some versions may be off the Floor already)
 
     def click(self, library, identity, request, firmware, notice, done=None, outcome=None):
-        """outcome({ok, words, queued}): the page's send dialog is told how the click came out (ok only when every
-        version asked for arrived, or the amp came off)."""
+        """outcome({ok, words, queued, touched}): the page's send dialog is told how the click came out (ok only when
+        every version asked for arrived, or the amp came off; touched: a clear or off began, so the Floor may hold less
+        than before even when nothing was sent). Told after an error too: the dialog must not wait for ever."""
         def work():
             try:
-                self.ok = False
+                self.ok = self.touched = False
                 words = self._click(library, identity, request, firmware)
                 notice(words)
                 if outcome is not None:
-                    outcome({'ok': bool(self.ok), 'words': words, 'queued': False})
+                    outcome({'ok': bool(self.ok), 'words': words, 'queued': False, 'touched': self.touched})
             except Exception as error:
-                try:
-                    notice(f'Library: {error}')
-                except Exception:
-                    pass
+                _broke(error, notice, outcome, touched=self.touched)
             finally:
                 if done is not None:
                     try:
@@ -1199,6 +1207,7 @@ class AmpSender:
                     elif op == 'COMMIT':
                         library.set_floor_progress(key, f'Storing {name}')
                 transport = live._transport(progress, firmware)
+                self.touched = self.touched or item['step'] in ('clear', 'off')
                 try:
                     report = live.run(firmware, library, firmware_tools=None, transport=transport, watchdog=live.watchdog,
                                       only=item['id'], requeue=False)
