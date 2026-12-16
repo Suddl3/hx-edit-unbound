@@ -219,7 +219,9 @@
     back: {
       title: 'Put your settings back?',
       titleRunning: 'Putting your settings back',
-      titleDone: 'Putting your settings back',
+      titleDone: 'Your settings are back',
+      titlePart: 'Some settings didn’t go back',
+      leadDone: 'Done clears this list.',
       reset: 'Your Floor’s settings are back at their defaults, as after a firmware install.',
       had: date => 'What you had on ' + date,
       months: ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'],
@@ -233,6 +235,7 @@
       done: 'Done',
       showAll: 'Show all settings',
       strip: 'Your Floor’s settings are back at their defaults, as after a firmware install.',
+      stripDone: 'Some of your settings from before are not back yet.',
       open: 'Put your settings back',
       doing: 'Putting it back…',
       went: 'Put back.',
@@ -349,8 +352,8 @@
     else if (b.notice) status = {words: W.notice[b.notice] || WORDS.whyElse, kind: 'warn'};
     else if (b.counts) status = {words: W.counts(b.counts.went, b.counts.ticked - (b.counts.same || 0)), kind: b.counts.notWent ? 'warn' : 'ok'};
     const state = ['asking', 'running', 'done'].includes(b.state) ? b.state : 'asking';
-    return {state, open: !!b.open, title: state === 'running' ? W.titleRunning : state === 'done' ? W.titleDone : W.title,
-            lead: W.reset, had: W.had(copyDay(b.copyAt)), rows,
+    return {state, open: !!b.open, title: state === 'running' ? W.titleRunning : state !== 'done' ? W.title : b.counts && b.counts.notWent ? W.titlePart : W.titleDone,
+            lead: state === 'asking' ? W.reset : state === 'done' && (floorRows.length || rows.some(r => r.offered)) ? W.leadDone : '', had: W.had(copyDay(b.copyAt)), rows,
             floor: {heading: W.floor, note: W.floorNote, rows: floorRows}, status,
             results: results.map(r => ({id: r.id, name: String(r.name || ''), words: (result(r) || {words: ''}).words}))};
   }
@@ -823,7 +826,7 @@
         const reopen = make('button', 'fs-link', WORDS.back.open);
         reopen.type = 'button'; reopen._key = 'reopen';
         reopen.onclick = () => { hidden = null; held = 'showAll'; draw(true); };
-        strip.replaceChildren(make('i', 'fs-dot'), make('span', '', WORDS.back.strip), reopen);
+        strip.replaceChildren(make('i', 'fs-dot'), make('span', '', back.state === 'done' ? WORDS.back.stripDone : WORDS.back.strip), reopen);
         strip.hidden = false;
       }
       if (v.empty) {

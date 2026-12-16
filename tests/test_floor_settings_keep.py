@@ -570,8 +570,8 @@ class PageWordsTests(Folder):
         self.assertEqual((ask['floor']['heading'], ask['floor']['note']), ('Set these on the Floor', 'HX Edit doesn’t change these.'))
         self.assertEqual(floor[8]['why'], '')                                     # (the column's own line says it)
         self.assertEqual(floor[156]['why'], 'Its values are not all known yet.')
-        self.assertEqual((after['state'], after['title'], after['status']),
-                         ('done', 'Putting your settings back', {'words': '0 of 2 put back.', 'kind': 'warn'}))
+        self.assertEqual((after['state'], after['title'], after['lead'], after['status']),
+                         ('done', 'Some settings didn’t go back', 'Done clears this list.', {'words': '0 of 2 put back.', 'kind': 'warn'}))
         self.assertEqual([r['words'] for r in after['results']],
                          ['Not known whether it changed. Look at the Floor, or open HX Edit again.',
                           'Not tried: the one before it is not known.'])
