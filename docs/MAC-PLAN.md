@@ -5565,6 +5565,36 @@ line: half a minute here.
   --no-bin` into a temporary folder with an empty cache gave no warning and left `~/.local/bin` as it was; full suite
   1875 passed. The existing link (2026-12-05) is the owner's to keep or remove.
 
+### The send window's picker and buttons on the Mac (2026-12-16; tmuka's test of #63; the owner: fix what needs no Floor)
+
+tmuka tested #63 at `ae92e563` on an Apple Silicon Mac with a Floor (HX Unbound Floor `main`, mix `SPMN`): Send to
+Floor worked, 520 pictures and 25 scenes, and Resume finished both failed sends. They found five Mac issues
+([comment](https://github.com/Suddl3/hx-edit-unbound/pull/63#issuecomment-7755543116)).
+
+**Scope.** Fixed here, with no Floor: 1 and 2, both in the shared `floor_send_window.pyw`. The fix stays in Mac-only
+files (`floor_send_window_macos.py`, `floor_tools_macos.py`), so Windows runs the .pyw as it is and
+`test_windows_untouched` is unchanged.
+1. **The `.live.json` picker aborted Python.** macOS Tk's open panel cannot take `*.live.json` (SIGABRT,
+   `setAllowedFileTypes` given nil). The bootstrap now gives the file dialogs each pattern's last extension
+   (`*.json`), and leaves out a type whose patterns repeat an earlier type's.
+2. **White text on white buttons.** macOS Tk's own buttons ignore `bg`. The bootstrap makes `tkinter.Button` a Label
+   that acts as a button: it keeps the .pyw's colours and padding, shows the active colour while pressed, calls its
+   command on a release inside it, and does nothing while disabled.
+- The window now starts through the bootstrap every time. Before, it did only with HX Edit's frame, for `--place`.
+
+**Not fixed: each needs a Floor (or the Floor tools), listed in MAC-PROGRESS "Next".**
+3. The NAM firmware question offers the LT's choices. This is shared: Windows also asks it before reading the Floor.
+   What `floor_firmware_macos.detect` read from `SPMN` decides what the catalog does after it.
+4. The Mac slept during a send. The wrapper's `caffeinate -i -w <window pid>` does hold: a simulated window kept its
+   `PreventUserIdleSystemSleep` after its parent exited (`pmset -g assertions`). So the cause is unknown. A closed
+   lid or a manual sleep would also explain it.
+5. A pipe error with the Mac awake, probably during the read-back check. Floor-side.
+- `floor-sent.json` said `look_a: true` on a build without Look A: `look_a_running()` is in the Floor tools
+  (hx-unbound-floor), not here, and the editor passes neither `--look-a` nor `--no-look-a`.
+
+**Record.** Tests first (`test_mac_send_window_front.TheMacFixes`, 5 tests; 3 updated for the bootstrap without a
+place), one of them in the app's own Tk 8.6. The real open panel was not opened (it waits for a person).
+
 **Total:** roughly 4–6 weeks of calendar time, mostly set by Floor sessions. Phase 0 tells us whether that holds: if
 Frida or the re-signed HX Edit misbehaves on macOS 27, everything after it moves.
 

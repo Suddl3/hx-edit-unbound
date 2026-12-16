@@ -103,6 +103,13 @@ and what waits for the owner. Re-read both after every context compaction.
   preset changed and a snapshot's colour list does nothing. To do: find HX Edit 3.82 for Mac's undo open/close, undo
   clear and Set Snapshot Color (Floor checks for each), then replace the refusals.
 - Every waiting Floor check is done (s83–s86). Next: the work that needs no pedal (ask the owner which).
+- **Floor checks from tmuka's test of #63 (2026-12-16; MAC-PLAN.md "The send window's picker and buttons on the
+  Mac").** Fixed without a Floor: the `.live.json` picker no longer aborts, and the buttons are readable. Still to check
+  with a Floor: (a) both fixes in a real send window (choose a `.live.json`; read the buttons); (b) the firmware
+  question on a Floor mix such as `SPMN` (shared with Windows: what `detect` reads decides the catalog); (c) the Mac
+  sleeping during a send, although `caffeinate -i -w` holds (ask tmuka: lid closed? `pmset -g assertions` during a
+  send); (d) the pipe error during read-back with the Mac awake; (e) `look_a: true` on a build without Look A
+  (`look_a_running()` is in hx-unbound-floor's tools).
 - **To do, after #62 and #63 are merged (the owner, 2026-12-12): the Captures drawer lists the Floor's own captures.**
   Found while the owner tested the Mac build: the Workbench's Captures drawer listed none of the Floor's 11 captures
   (converted to `.wav` and imported outside HX Edit Unbound), and the IRs drawer leaves capture slots out by design.

@@ -220,11 +220,13 @@ def window_frame(pid):
 
 
 def placed_command(argv, frame):
-    """floor_send.start_window's command with the bootstrap and --place in front of the send window's script, so the
-    window opens centred on frame; any other command, or no frame, as it was."""
-    if not frame or not is_window_command(argv):
+    """floor_send.start_window's command with the bootstrap in front of the send window's script, always (its Mac
+    fixes: the file picker, readable buttons), and --place with a frame, so the window opens centred on it; any other
+    command as it was."""
+    if not is_window_command(argv):
         return list(argv)
-    return [argv[0], str(BOOTSTRAP), '--place', ','.join(str(int(part)) for part in frame), *argv[1:]]
+    place = ['--place', ','.join(str(int(part)) for part in frame)] if frame else []
+    return [argv[0], str(BOOTSTRAP), *place, *argv[1:]]
 
 
 def is_window_command(argv):
@@ -242,8 +244,8 @@ def without_bytecode(options):
 
 
 class _WindowSubprocess:
-    """floor_send's subprocess for one start_window call: Popen starts the send window placed (with a frame) and
-    without writing bytecode; any other command, and everything else, is subprocess as it is."""
+    """floor_send's subprocess for one start_window call: Popen starts the send window through the bootstrap (placed,
+    with a frame) and without writing bytecode; any other command, and everything else, is subprocess as it is."""
 
     def __init__(self, original, frame):
         self._original, self._frame = original, frame
@@ -262,7 +264,7 @@ def keep_awake_during_sends(floor_send=None, run=subprocess.Popen):
     its call does nothing): the window's process gets caffeinate -i -w <its pid>, which ends with it. FloorActions.
     hand_over starts the window through floor_send.start_window, so that function is wrapped, in this process only.
     The same wrapper tells bring_window_forward_with's callback, so the window comes to the front, and starts the window
-    through floor_send_window_macos.py centred on HX Edit's window (place_window_near), and without writing bytecode
+    through floor_send_window_macos.py (centred on HX Edit's window, place_window_near), and without writing bytecode
     into the app (without_bytecode), for that call only."""
     if floor_send is None:
         import floor_send

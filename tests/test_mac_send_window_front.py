@@ -301,12 +301,14 @@ class ThePlace(unittest.TestCase):
         self.assertIsNone(floor_tools_macos.largest_frame(rows, 8))
         self.assertIsNone(floor_tools_macos.largest_frame([], 7))
 
-    def test_the_command_gets_the_bootstrap_only_for_the_send_window_with_a_frame(self):
-        boot = str(Path(floor_tools_macos.__file__).with_name('floor_send_window_macos.py'))
+    BOOT = str(Path(floor_tools_macos.__file__).with_name('floor_send_window_macos.py'))
+
+    def test_the_send_window_always_gets_the_bootstrap_and_a_place_with_a_frame(self):
+        # (always: its picker and button fixes, tmuka's test of #63; --place only with HX Edit's frame)
         argv = ['/py', self.PYW, '--store', 's', '--check']
         self.assertEqual(floor_tools_macos.placed_command(argv, (1728, 30, 1920, 1013)),
-                         ['/py', boot, '--place', '1728,30,1920,1013', self.PYW, '--store', 's', '--check'])
-        self.assertEqual(floor_tools_macos.placed_command(argv, None), argv)
+                         ['/py', self.BOOT, '--place', '1728,30,1920,1013', self.PYW, '--store', 's', '--check'])
+        self.assertEqual(floor_tools_macos.placed_command(argv, None), ['/py', self.BOOT, *argv[1:]])
         self.assertEqual(floor_tools_macos.placed_command(['/py', 'other.py'], (0, 0, 9, 9)), ['/py', 'other.py'])
 
     def wrapped(self, frame):
@@ -333,7 +335,7 @@ class ThePlace(unittest.TestCase):
                                          '--place', '1728,30,1920,1013'])
         self.assertIs(fake.subprocess, original)
 
-    def test_no_pid_no_frame_or_a_failing_read_leaves_the_command_as_it_was(self):
+    def test_no_pid_no_frame_or_a_failing_read_gives_the_bootstrap_without_a_place(self):
         fake, original, seen = self.wrapped(None)
         with unittest.mock.patch.object(floor_tools_macos, 'window_frame', lambda pid: None):
             fake.start_window('check')
@@ -341,7 +343,7 @@ class ThePlace(unittest.TestCase):
             fake.start_window('check')
         floor_tools_macos.place_window_near(None)
         fake.start_window('check')
-        self.assertEqual(seen, [['/py', self.PYW, '--check']] * 3)
+        self.assertEqual(seen, [['/py', self.BOOT, self.PYW, '--check']] * 3)
         self.assertIs(fake.subprocess, original)
 
     def wrapped_with_options(self, start=None):
@@ -372,7 +374,7 @@ class ThePlace(unittest.TestCase):
             self.assertEqual(options['env'].get('PYTHONDONTWRITEBYTECODE'), '1')
             self.assertEqual(options['env'].get('PATH'), os.environ.get('PATH'))     # (the rest kept)
             self.assertTrue(options['close_fds'])
-        self.assertEqual([argv for argv, _ in seen[1:]], [['/py', self.PYW, '--check']] * 3)
+        self.assertEqual([argv for argv, _ in seen[1:]], [['/py', self.BOOT, self.PYW, '--check']] * 3)
         self.assertIs(fake.subprocess, original)
 
     def test_an_env_given_is_kept_and_other_commands_are_left_alone(self):
@@ -450,6 +452,100 @@ class ThePlace(unittest.TestCase):
         window = (SRC / 'floor_send_window.pyw').read_text(encoding='utf-8')
         self.assertIn("root.geometry('520x250')", window)
         self.assertNotIn('--place', window)
+
+class TheMacFixes(unittest.TestCase):
+    """tmuka's test of Suddl3/hx-edit-unbound#63 (2026-12-16): the .live.json picker aborted Python (macOS Tk's open
+    panel cannot take '*.live.json'), and the window's buttons were white on white (macOS Tk's buttons ignore bg).
+    The bootstrap fixes both for the shared window, which stays as Windows runs it."""
+
+    PYW = SRC / 'floor_send_window.pyw'
+
+    def test_two_dot_patterns_become_their_last_extension_and_repeats_go(self):
+        import floor_send_window_macos as boot
+        self.assertEqual(boot.one_dot_filetypes([('.live.json file', '*.live.json'), ('JSON', '*.json')]),
+                         [('.live.json file', '*.json')])
+        self.assertEqual(boot.one_dot_filetypes([('Captures', ('*.nam', '*.a.wav')), ('All', '*')]),
+                         [('Captures', ('*.nam', '*.wav')), ('All', '*')])
+        self.assertEqual(boot.one_dot_filetypes([('Two', '*.tar.gz *.zip')]), [('Two', '*.gz *.zip')])
+        self.assertEqual(boot.one_dot_filetypes([]), [])
+
+    def test_the_windows_own_picker_gets_no_two_dot_pattern_on_the_mac(self):
+        import ast
+        import re
+        import floor_send_window_macos as boot
+        text = self.PYW.read_text(encoding='utf-8')
+        found = re.findall(r'filetypes=(\[.*?\])\)', text)
+        self.assertTrue(found)
+        self.assertIn("'*.live.json'", found[0])                      # (Windows keeps its own filter)
+        for literal in found:
+            for _, patterns in boot.one_dot_filetypes(ast.literal_eval(literal)):
+                for pattern in (patterns if isinstance(patterns, tuple) else patterns.split()):
+                    self.assertLessEqual(pattern.count('.'), 1, pattern)
+
+    def test_the_dialogs_are_given_one_dot_patterns_and_the_rest_as_it_was(self):
+        import floor_send_window_macos as boot
+        asked = []
+        fake = types.SimpleNamespace(askopenfilename=lambda *a, **o: asked.append((a, o)) or '/x.live.json',
+                                     asksaveasfilename=lambda *a, **o: asked.append((a, o)) or '')
+        boot.one_dot_dialogs(fake)
+        self.assertEqual(fake.askopenfilename(title='T', filetypes=[('.live.json file', '*.live.json')]),
+                         '/x.live.json')
+        fake.asksaveasfilename(initialfile='a.live.json')
+        self.assertEqual(asked, [((), {'title': 'T', 'filetypes': [('.live.json file', '*.json')]}),
+                                 ((), {'initialfile': 'a.live.json'})])
+
+    def test_the_bootstrap_applies_both_fixes_with_or_without_a_place(self):
+        import floor_send_window_macos as boot
+        for argv in ([str(self.PYW)], ['--place', '0,0,800,600', str(self.PYW)]):
+            class Label:
+                pass
+
+            class Tk:
+                def geometry(self, value=None):
+                    pass
+                wm_geometry = geometry
+            fake_tk = types.SimpleNamespace(Tk=Tk, Label=Label, Button=object)
+            fake_dialog = types.SimpleNamespace(askopenfilename=lambda **o: o)
+            saved = list(sys.argv)
+            try:
+                boot.main(argv, tkinter=fake_tk, run_path=lambda path, run_name: None, filedialog=fake_dialog)
+            finally:
+                sys.argv = saved
+            self.assertTrue(issubclass(fake_tk.Button, Label))
+            self.assertTrue(fake_tk.Button.mac_label_button)
+            self.assertEqual(fake_dialog.askopenfilename(filetypes=[('J', '*.live.json')]),
+                             {'filetypes': [('J', '*.json')]})
+
+    APP = SRC / 'build' / 'HX Edit NAM.app' / 'Contents' / 'Resources'
+
+    @unittest.skipUnless((APP / 'runtime' / 'bin' / 'python3.13').is_file(), 'the app is not built')
+    def test_in_the_apps_tk_a_button_keeps_its_colours_and_its_command(self):
+        script = f"""
+import sys, types
+sys.path.insert(0, {str(SRC)!r})
+import tkinter
+import floor_send_window_macos as boot
+boot.readable_buttons(tkinter)
+boot.readable_buttons(tkinter)                                  # (twice: once)
+root = tkinter.Tk(); root.withdraw()
+clicks = []
+button = tkinter.Button(root, text='Send', command=lambda: clicks.append(1), bg='#e8692c', fg='#ffffff',
+                        activebackground='#e8692c', relief='flat', padx=14, pady=4, font=('Segoe UI', 10))
+button.pack()
+out = [isinstance(button, tkinter.Label), button.cget('bg'), button.cget('fg'), callable(button.cget('command'))]
+button.invoke()
+button._release(types.SimpleNamespace(x=-5, y=-5))             # (let go outside: no click)
+button.configure(state='disabled'); button.invoke()
+button.config(state='normal', command=lambda: clicks.append(2)); button.invoke()
+out.append(clicks)
+root.destroy()
+print(out)
+"""
+        run = subprocess.run([str(self.APP / 'runtime' / 'bin' / 'python3.13'), '-I', '-B', '-c', script],
+                             capture_output=True, text=True, timeout=30)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(run.stdout.strip(), "[True, '#e8692c', '#ffffff', True, [1, 2]]")
+
 
 if __name__ == '__main__':
     unittest.main()
