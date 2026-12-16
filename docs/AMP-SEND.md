@@ -200,6 +200,15 @@ The Floor's 0x4f store table says whether it has the version region. HX Edit goe
 
 Proposals and questions for savedadodo, to be written down in #76 before either side builds on them.
 
+**Answered (savedadodo, #76 part 3, 2026-12-16; nothing built on the Floor yet).** They agree with the keys: op 0x0A,
+BEGIN/LIST/DELETE keys 15/16/17 and reply keys 36 to 40 clash with nothing the store uses now (key 41 `bad`, added
+for item 11 since, is still to be checked by them). The region gets a slot
+for its descriptor (0x3C8100..0x3F0200, 641 files). Item 3's -69 is to be confirmed when they build it (not checked
+against every error path). Item 8: nothing writes header bytes 0x1C..0x1F today (`build_meta` zeroes the header and the
+CRC covers 0x00..0x7B), from their read of the writer and the two CRC checks, not of every reader. Item 9: silence is
+fine on their side; the block's path is still to be checked. Item 11 is agreed as below. Their read-only scan of the
+region (164,096 sectors) comes before any Floor write.
+
 1. **0x4f**: a key in the `store` table saying the version region is there and its format (for example
    `versions: 1`). Without it, HX Edit behaves as on v0.10.0.
 2. **BEGIN**: key 11 = the number n, key 5 = the kind word as now (kind | layer byte << 8), and a new key for the
@@ -208,6 +217,7 @@ Proposals and questions for savedadodo, to be written down in #76 before either 
    unknown layer byte (today the feed accepts kind 2 with any layer byte)?
 3. **Another amp at n**: a COMMIT (or BEGIN) whose amp id differs from a version already at n is refused. Proposal: its
    own error code (say -69, "another amp at this number") rather than -67, so HX Edit can say it plainly.
+   *Answered: -69 to be confirmed when built.*
 4. **REPLACE** in the version region: allowed when the amp id matches; it replaces that slot only.
 5. **DELETE**: by store id as today, for a version file. Question: is a "clear number n" (every version at n, and file
    n) worth one operation, so a replace is one step on the Floor?
@@ -218,18 +228,31 @@ Proposals and questions for savedadodo, to be written down in #76 before either 
 7. **INFO**: the version region's own mount state (as key 35 does for the store) and its free count.
 8. **The amp id's place in the header**: bytes 0x1C..0x1F look unused and sit inside the header CRC; to be checked that
    nothing writes them today.
+   *Answered: free per their read of the writer and the CRC checks; not every reader traced.*
 9. **What a block plays when its version is missing**: its own version's slot, then file n if that holds a kind the
    block plays; else silent. Question: may a NAM Lite 16 block play the same amp's Lite 14 (it can play 14-layer
    captures today, `BLOCK_VARIANTS`)? See open decisions.
+   *Answered: silence is fine; the block's path still to be checked on their side.*
 10. **File n beside version slots of another amp**: an old editor (or old firmware) can still write file n. The Floor
     cannot check it (file n has no amp id). LIST must show both, so HX Edit can say "number 7 holds two amps" and offer
     to fix it.
-11. **A damaged version slot in LIST and SUMMARY** (question): today one entry that cannot be read makes a whole
-    LIST of that number (`list-incomplete`), or all of SUMMARY, unreadable to HX Edit, so the player could never see,
-    clear or replace it. Proposal: LIST still answers with that place's entry and a state (damaged, CRC bad, header
-    unreadable) and whatever of the header it could read (place, amp id if any); SUMMARY marks the place filled with
-    a damaged flag (or a separate mask) rather than failing. A DELETE by number and place (not only by store id)
-    would let HX Edit clear a slot whose store id cannot be read.
+11. **A damaged version slot** (*agreed*, built against the simulated store, still [proposed] in
+    `floor_store_contract.py`):
+    - LIST: the entry carries idx, place and the damaged state as file n's does today; amp id, store id, name and kind
+      only when the header can be read. HX Edit reads such an entry, and only such an entry, without them; a slot that
+      is not damaged is as strict as before.
+    - SUMMARY: a new reply key 41 `bad`, the mask of damaged places, always a subset of `mask`. amp = the id of any
+      readable slot, 0 if none can be read. An entry may lack the amp id only when every filled version slot is in
+      `bad`; an entry that cannot be read still fails the whole reply.
+    - DELETE by idx + place (key 17): the store id is sent when LIST gave one and must then match; without one only a
+      slot the Floor holds as damaged may be cleared (HX Edit reads the number's LIST first).
+    - BEGIN / COMMIT: a damaged slot whose amp id cannot be read is not "another amp"; REPLACE may write over that
+      place. One with a readable id of another amp still counts (-69).
+    - What the player sees: the version says "Damaged" in the list; made on this PC it is to send and the send replaces
+      it, not made here nothing is offered and Change number is refused as for any version not on this PC. A block on
+      it says it is silent, damaged on the Floor. Take off and a replace clear damaged slots too. A number holding only
+      unreadable damaged slots is taken ("holds damaged files", "Damaged versions" in the Floor slots tab), never free,
+      and can be replaced or cleared. reconcile never turns a damaged version into On the Floor.
 
 ## Safest first
 
