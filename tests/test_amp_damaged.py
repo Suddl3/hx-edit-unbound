@@ -352,6 +352,11 @@ class PageTests(unittest.TestCase):
         self.assertEqual((on['state'], on['missing']), ('damaged', True))
         self.assertEqual(amp_js('ampSilentWords("damaged", "Lite 16")'), 'Silent: Lite 16 is damaged on the Floor')
 
+    def test_a_damaged_version_this_pc_cannot_send_is_not_up_to_date(self):
+        row = amp(10, original='floor', light16='damagedx', light14='make', full='floor')
+        what = amp_js(f'ampButton({json.dumps(row)})')
+        self.assertEqual((what['words'], what['act'], what['variants']), ('No copy on this PC', 'none', []))
+
     def test_a_damaged_number_is_not_free(self):
         amps = {'numbers': {'7': {'id': None, 'name': '', 'what': 'damaged'}}}
         at = amp_js(f'ampAt({json.dumps(amps)}, 7, "a")')

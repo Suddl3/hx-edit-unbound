@@ -35,7 +35,8 @@ function ampButton(row) {
   if (going.length) return {words: row.live || 'Waiting to go', act: 'none', variants: going};
   if (row.num === null || row.num === undefined) return {words: 'Send to a number…', act: 'pick', variants: ampWaiting(row)};
   const waiting = ampWaiting(row);
-  if (!waiting.length) return {words: 'Up to date', act: 'none', variants: []};
+  // (a version damaged on the Floor that this PC has no copy of: nothing to send, and not up to date)
+  if (!waiting.length) return {words: AMP_VERSIONS.some(v => ampState(row, v) === 'damagedx') ? 'No copy on this PC' : 'Up to date', act: 'none', variants: []};
   return {words: waiting.length === 1 ? 'Send ' + AMP_NAMES[waiting[0]] : 'Send ' + waiting.length + ' versions', act: 'send', variants: waiting};
 }
 // A version's cell in the list: {words, cls, pip: 'on' | 'out' | 'bad' | ''}
@@ -109,9 +110,9 @@ function ampNothingWords(n, still, touched) {
   if (touched) return 'Some versions may already be off the Floor. Plug it back in if it stopped answering, then send again to finish.';
   return 'Nothing on the Floor changed' + (still ? ': number ' + n + ' still plays ' + still + '.' : '.');
 }
-// A NAM block on a version Floor: {num, variant, id, name, icon, gear, state, words} or null
 // The title of a block that plays nothing of its amp
 const ampSilentWords = (state, name) => state === 'damaged' || state === 'damagedx' ? 'Silent: ' + name + ' is damaged on the Floor' : 'Silent: no ' + name + ' on the Floor';
+// A NAM block on a version Floor: {num, variant, id, name, icon, gear, state, words} or null
 function ampOnBlock(amps, rows, block) {
   if (!ampsShown({amps}) || !block) return null;
   const variant = AMP_ENGINES[block.model];
