@@ -140,6 +140,26 @@ class ResetRuleTests(Folder):
         self.assertEqual(self.event, 'kept')
         self.assertEqual(self.saved()['values']['127'], 1)              # (the reading is the player's own now)
 
+    def test_one_turned_by_hand_since_the_install_does_not_hide_the_reset(self):
+        self.first(i27=True, i32=3, i65=True)
+        made = self.keep(stock_values(i32=6))                             # (two of three back, one turned since)
+        self.assertEqual(self.event, 'reset')
+        self.assertEqual(self.saved()['values']['32'], 3)                # (the copy is not written over)
+        self.assertEqual(ids_of(made.view()['groups'])['asked'], [32])
+        Path(self.path).unlink()
+        self.first(i27=True, i32=3, i65=True)
+        self.keep(stock_values(i32=3, i65=True))                          # (one of three: the player's own)
+        self.assertEqual(self.event, 'kept')
+
+    def test_auto_impedance_does_not_decide(self):
+        self.first(i127=0, i27=True)
+        self.keep(stock_values(i127=0))                                   # (an install may leave it at 0)
+        self.assertEqual(self.event, 'reset')
+        Path(self.path).unlink()
+        self.first(i27=True)
+        self.keep(stock_values(i127=0))                                   # (one changed, the rest at their defaults)
+        self.assertEqual(self.event, 'reset')
+
     def test_changed_on_the_floor_by_hand(self):
         self.first(i127=0, i27=True, i32=3)
         self.keep(stock_values(i27=True, i32=6))                         # (127 turned back on the Floor, the rest still theirs)

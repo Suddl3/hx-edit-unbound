@@ -7,8 +7,8 @@ values by ID}), on this PC only (never in trace.log). A change made on the page 
 read, is damaged, or was written by a newer editor is left alone and means "no copy".
 
 Noticing a reset (Keep.at_start, looks_reset): the 0x4f answer has no build number, so the values say it: the stock
-settings the kept copy had changed are all at their defaults again, and when it had changed only one, every stock
-setting is at its default. Our own settings (kept by the firmware) never count. Until the player answers, the kept copy
+settings the kept copy had changed are at their defaults again (two thirds of them are enough when there were three or
+more), and when it had changed only one, every stock setting is at its default. Our own settings (kept by the firmware) never count. Until the player answers, the kept copy
 is not replaced, across restarts too (the open question is written into the file).
 
 What differs (differences), in three groups: `ok` rows, ticked; `ask` rows that are a whole number or on / off inside
@@ -37,6 +37,9 @@ VERSION = 1
 TICKED, ASKED, ON_FLOOR = 'ticked', 'asked', 'floor'
 GROUPS = (TICKED, ASKED, ON_FLOOR)
 MAX_ID = 0xFFFF
+# Auto Impedance: the firmware starts it at 0 and its reset gives 1 (GLOBAL_SETTINGS.md), and which of the two an install
+# leaves is not known, so it says little about a reset.
+UNSURE_AFTER_RESET = frozenset({127})
 
 
 def default_path():
@@ -170,14 +173,20 @@ def at_default(row, value):
 
 
 def looks_reset(kept, values, listing):
-    """The stock settings the kept copy had changed are all at their defaults again; when it had changed only one, every
-    stock setting the Floor gave is at its default too. Our own settings never count (the firmware keeps them)."""
+    """Whether the Floor's settings look reset since the kept copy: of the stock settings it had changed, one or two are
+    all at their defaults again, or of three or more at least two thirds are (one turned by hand since the install must
+    not hide it: the kept copy would be written over). When it had changed only one, every other stock setting the Floor
+    gave must be at its default too. Our own settings never count (the firmware keeps them), and one of
+    UNSURE_AFTER_RESET that is not at its default says nothing either way."""
     stock = [row for row in listing['settings'] if not row.get('ours')]
-    had = [row for row in stock if row['id'] in kept and not at_default(row, kept[row['id']])]
-    if not had or not all(at_default(row, values.get(row['id'])) for row in had):
+    had = [row for row in stock if row['id'] in kept and not at_default(row, kept[row['id']])
+           and not (row['id'] in UNSURE_AFTER_RESET and not at_default(row, values.get(row['id'])))]
+    back = sum(1 for row in had if at_default(row, values.get(row['id'])))
+    if not had or back * 3 < len(had) * 2 or (len(had) < 3 and back < len(had)):
         return False
     if len(had) == 1:
-        return all(at_default(row, values[row['id']]) for row in stock if values.get(row['id']) is not None)
+        return all(at_default(row, values[row['id']]) for row in stock
+                   if values.get(row['id']) is not None and row['id'] not in UNSURE_AFTER_RESET)
     return True
 
 

@@ -339,7 +339,9 @@ during an install, so it can only put back what it wrote down at an earlier star
 this PC only, never in trace.log or a report. A change made on the page goes into it too. Only while changing is turned on.
 
 **Noticing a reset.** The 0x4f answer has no build number, so the values say it: the settings the kept copy had changed are
-all at their defaults again (one setting alone counts only when every stock setting is at its default). Global Settings >
+at their defaults again (two thirds are enough when there were three or more, so one turned by hand since doesn't hide it;
+one setting alone counts only when every stock setting is at its default). Auto Impedance away from its default
+says nothing either way: the firmware starts it at another value than its reset gives. Global Settings >
 Restore and the footswitch reset look the same, so the page says what it sees: "Your Floor's settings are back at their
 defaults, as after a firmware install." Until the player answers, the kept copy is not replaced.
 
