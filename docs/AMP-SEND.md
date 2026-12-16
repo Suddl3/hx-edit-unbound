@@ -1,0 +1,182 @@
+# One amp, one number: how HX Edit Unbound sends an amp (design)
+
+Status: design only, 2026-12-16. Nothing here is built. It follows the agreed plan in
+[hx-unbound-floor#76](https://github.com/Suddl3/hx-unbound-floor/issues/76) part 3: option B, one slot per version
+(k = 1..5) in a separate region with its own descriptor, file n kept for v0.10.0 captures, an amp id in every version
+file, and the Floor refuses a version of another amp at that number.
+
+The goal: number 5 is the amp. Every version of it is on the Floor under number 5, and each NAM block plays the
+version it needs. The player picks an amp and a number, never a version or a slot.
+
+Pictures 1 to 6 (the real Workbench with made-up amps) are kept outside the repository, with this design.
+
+## What exists and is reused
+
+| Piece | Where | Reused for |
+|---|---|---|
+| The library: one row per `.nam`, versions kept beside it as `<id>.light16.nam`, `<id>.light14.nam`, `<id>.pedal.wav` | `nam_library.py` (`VERSIONS`, `version_path`, `add_version`) | the amp and its versions |
+| Making versions | `nam_modes.py`, `nam_light.py` (Lite 16 / 14 training), `nam_optimize.py` (Pedal fit), `floor_raw_converter.py` (Full) | "Make" buttons |
+| The store client: BEGIN / PUT / COMMIT, REPLACE, DELETE, LIST paging, the write gate, one retry, time caps | `floor_capture_store.py` (`StoreClient`) | every send and delete, unchanged in shape |
+| The wire table | `floor_store_contract.py` | the new keys go here and only here |
+| Sending through HX Edit's own link | `floor_store_live.py` / `.js` | sends while HX Edit is open |
+| Per-version records on the PC | `floorStore` (Full) and `floorLite` (each Lite variant) in the catalog | become one amp record (below) |
+| The next free number, keeping numbers the Lite migration needs | `fresh_number`, `_migration_numbers` | the number offered for a new amp |
+| Version badges and their order (A2, L16, L14, Pedal, Full; solid on the Floor, outlined on this PC) | `engine_badge.js` | every amp row, tile and panel |
+| Which block plays which version | `BLOCK_VARIANTS` in `floor_store_contract.py` | the block panel and picker |
+| A simulated Floor store with faults to inject (dropped replies, locked gate, unmounted store) | `tests/test_floor_capture_store.py` (`FakeFloor`) | the first thing to extend |
+| Library page, Floor slots tab, block picker, "Capture on this block" panel | `workbench.html` | pictures 1 to 6 change these, nothing new in the frame |
+
+## What an amp is
+
+**An amp is one library row**: the `.nam` the player added, plus the versions HX Edit made from it. It is not a
+TONE3000 tone: a tone holds several models (other settings, other gain), and putting those under one number would mix
+different sounds. It is not files the player groups by hand (maybe later, not first).
+
+HX Edit knows which file is which version because it made it: the catalog records each version under its key. It never
+guesses from a file name.
+
+**The amp id** is the first 4 bytes of the row's identity (the SHA-256 of the original `.nam`), so the same amp has
+the same id on every PC. It only has to tell amps apart at one number.
+
+| Version | Made from one `.nam` on this PC | Time | Plays in |
+|---|---|---|---|
+| A2 Lite | yes, converted as it is | instant | NAM A2 Lite |
+| Full | only from an A2 file with the 8-channel Full in it (a TONE3000 A2 file); `fullCapable` says so | seconds | NAM A2 Full |
+| Lite 16 | yes, trained against the capture's own bigger model; needs torch and neural-amp-modeler | about 2 to 6 minutes | NAM Lite 16 |
+| Lite 14 | the same | about 5 minutes | NAM Lite 14 |
+| Pedal | pedals only (overdrive, fuzz); refused for amps and cabs | about 25 seconds | NAM Pedal |
+
+So an amp has at most four versions, and a pedal two or three. Times are from `nam_modes.py`.
+
+## Sending
+
+- **Send.** Pick the amp, then the number: its own number if it has one, else the next free number (lowest first,
+  skipping numbers the Lite migration still needs). The dialog lists the versions that go, each ticked, with what is
+  at that number now and one button (picture 3). Versions not made yet show a **Make** button; nothing is trained
+  without being asked. Order: A2 Lite first (every build plays it), then Lite 16, Lite 14, Pedal, the Full last.
+- **Each version is its own file and its own commit.** HX Edit sends BEGIN with the number and the amp id, the PUTs,
+  COMMIT, then reads the list back, as `StoreClient.upload` does today. One version fails, the others stay.
+- **The same amp, a version made again**: COMMIT with REPLACE on that version's slot. Presets keep the number.
+- **Another amp at that number**: the dialog says which amp it replaces and which known presets play that number
+  (picture 3). **Replace and send** takes every version of the old amp off that number first (and file n if it
+  holds the old one), then sends. The old amp stays in the library.
+- **Take off the Floor** removes every version of this amp at its number. Refused, naming the presets, while a known
+  preset plays it, as Remove from Floor is today.
+
+### When a send stops partway
+
+The cable is pulled, the Floor is switched off, or a version is refused:
+
+- What arrived stays and plays (picture 4). A version sent without its COMMIT is never written: the Floor aborts it
+  and locks its write gate again by itself.
+- The catalog keeps each version's state (`on-floor`, `to-send`, `failed`). The library shows "Did not arrive" on that
+  version, and the block panel says the block is silent (picture 6).
+- **Resume** = read the list, send only what is not there. The dialog's **Send what is missing**, the row's **Send
+  Lite 14**, or the queue at the next close or start, as today.
+- A replace that stopped while taking the old amp off is finished first, before anything new is sent to that number.
+  The list shows what is left, so nothing has to be remembered beyond the catalog record.
+
+### v0.10.0 captures already at a number
+
+- They stay in file n and keep playing. Nothing is moved by itself.
+- HX Edit finds their amp by the store id it sent them with (`floorStore` / `floorLite` cid). The library shows them as
+  that amp's version, "sent before versions" (picture 2).
+- Sending the amp's other versions to that number puts them in their own slots; file n stays. A version of the same
+  kind as file n is not sent again unless the player asks to replace it.
+- A capture HX Edit cannot match (sent from another PC, or deleted here) shows as "not in your library". Adding
+  versions there means replacing it.
+
+## Room and time
+
+| Per amp | Bytes |
+|---|---|
+| A2 Lite, Lite 16, Lite 14, Pedal file | 8,320 each (8,192 data + 128 header) |
+| Full file | 48,556 (48,428 + 128) |
+| An amp with Full + A2 Lite + Lite 16 + Lite 14 | 73,516 |
+| A pedal with A2 Lite + Pedal | 16,640 |
+
+Each version has its own slot of 0x100 sectors (two safety copies of 65,524 bytes), so room per amp is not a limit.
+The version region is 640 slots, 0x3C8100 to 0x3F0100.
+
+**Send time: not known.** No send has been timed in the docs or logs. The code's budgets are 6 s for one Full upload on
+the direct link (`UPLOAD_WORST`, about 51 PUTs of 960 bytes) and 8 s through HX Edit (`LIVE_UPLOAD`); a Lite file is 9
+PUTs. A whole amp is 4 uploads, so **one click's live budget (`LIVE_WATCHDOG`, made for one upload) must become one
+session per version or a longer cap**. Measure on the simulated store first, then on a Floor.
+
+## Older firmware
+
+The Floor's 0x4f store table says whether it has the version region. HX Edit goes by that, as it does now.
+
+- **No store**: IR slots, as today. No amp pages.
+- **A v0.10.0 store (no version region)**: today's pages and today's "Put on Floor" with a version chooser, one
+  version per number. One line on the library page: "This Floor firmware keeps one version per number. Update it to put
+  every version of an amp under one number."
+- **Going back to v0.10.0 firmware** after sending amps: it sees only file n. Amps sent with versions are silent there;
+  v0.10.0 captures still play. Nothing is lost; the versions wait for the newer firmware.
+
+## Asked of the Floor side (command 0x13, LIST, 0x4f)
+
+Proposals and questions for savedadodo, to be written down in #76 before either side builds on them.
+
+1. **0x4f**: a key in the `store` table saying the version region is there and its format (for example
+   `versions: 1`). Without it, HX Edit behaves as on v0.10.0.
+2. **BEGIN**: key 11 = the number n, key 5 = the kind word as now (kind | layer byte << 8), and a new key for the
+   **amp id** (32 bits). With the amp id the file goes to the version region, slot k chosen by the Floor from the kind
+   word; without it, file n as today, so older editors keep working. Question: does the Floor refuse a kind word with an
+   unknown layer byte (today the feed accepts kind 2 with any layer byte)?
+3. **Another amp at n**: a COMMIT (or BEGIN) whose amp id differs from a version already at n is refused. Proposal: its
+   own error code (say -69, "another amp at this number") rather than -67, so HX Edit can say it plainly.
+4. **REPLACE** in the version region: allowed when the amp id matches; it replaces that slot only.
+5. **DELETE**: by store id as today, for a version file. Question: is a "clear number n" (every version at n, and file
+   n) worth one operation, so a replace is one step on the Floor?
+6. **LIST**: each entry needs the number n, the kind word, the place (0 = file n, 1..5 = version slot), the amp id (0 or
+   absent for file n), the store id, the name, the length and the state. 769 places at 16 entries a page is up to 49
+   pages: proposal, a summary operation that answers, per used number, which places are filled and their amp id, in
+   one reply (about 128 x 8 bytes).
+7. **INFO**: the version region's own mount state (as key 35 does for the store) and its free count.
+8. **The amp id's place in the header**: bytes 0x1C..0x1F look unused and sit inside the header CRC; to be checked that
+   nothing writes them today.
+9. **What a block plays when its version is missing**: its own version's slot, then file n if that holds a kind the
+   block plays; else silent. Question: may a NAM Lite 16 block play the same amp's Lite 14 (it can play 14-layer
+   captures today, `BLOCK_VARIANTS`)? See open decisions.
+10. **File n beside version slots of another amp**: an old editor (or old firmware) can still write file n. The Floor
+    cannot check it (file n has no amp id). LIST must show both, so HX Edit can say "number 7 holds two amps" and offer
+    to fix it.
+
+## Safest first
+
+1. Extend `FakeFloor` (tests) into a simulated store with the version region: the slots, the amp id rule and its
+   refusal, the summary list, and the faults it already has (no reply, locked gate, unmounted). Build the whole HX Edit
+   side against it, with tests for every partial send and replace that stops halfway.
+2. Run the Workbench against the simulated store from a test build (a developer setting), no Floor.
+3. Only then a Floor, after a full backup, with the firmware's own LIST read before and after.
+
+## Open decisions for the owner
+
+| Decision | My pick |
+|---|---|
+| Which look: the board of 128 numbers (picture 1) or the library list with a number beside each amp (picture 2) | **The list (2)**, see below |
+| A block whose version is missing: silent and said, or play the same amp's lighter version where the block can (Lite 16 block plays Lite 14) | **Silent and said** for the first release: predictable, and what the plan agreed. Lighter fallback later, if players ask |
+| An amp = a library row, or a TONE3000 tone | **A library row** (a tone mixes sounds) |
+| Pedal version for amps | **Not offered** (the fit is for pedals; it is refused for amps today) |
+| Replacing another amp at a number: one button with a clear warning, or "take it off first" | **One button with the warning** (picture 3) |
+| A send that stops partway: keep what arrived, or take the whole amp back off | **Keep what arrived**; each version is complete and plays |
+| Make missing versions as part of Send | **No**: send what is made, offer Make; training takes minutes and needs extra tools |
+| Also write file n for new amps, so they play after a downgrade | **No**: one rule (file n is for v0.10.0 captures only) |
+| Versions a Floor build has no block for | **Not sent**, as today; with one firmware every build has every block |
+
+**Why the list.** The amp is where the player already works: the library. One row shows the number, every version and
+what still has to go, with one button; search and filters work as they do today, and it reads the same with 13 amps or
+128. The board is good for seeing free numbers at a glance, but most of it is empty tiles and its version marks are
+small. Its one strength, seeing what is at a number, is in the list's number picker (which numbers are free, which amp
+holds each) and in the send dialog.
+
+## Where I think the agreed plan needs a change
+
+- "The amp id from the tone id" (headnoodle): a tone's models are different sounds. Use the library row's id.
+- "Every version (Full, A2 Lite, Lite 16, Lite 14, Pedal)": an amp has no Pedal version; the Pedal slot is for pedals.
+- "-67 as REPLACE does": a separate code reads better for "another amp at this number".
+- The one-click live budget is for one upload; an amp is up to four.
+- LIST paging over 769 places needs a summary answer, or a send's checks get slow.
+- File n can still be written by older tools next to another amp's versions; the plan's amp-id rule does not cover file
+  n, so LIST has to expose it.
