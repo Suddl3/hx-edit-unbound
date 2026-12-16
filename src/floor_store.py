@@ -21,6 +21,9 @@ import json
 import os
 from pathlib import Path
 import re
+import threading
+import time
+import uuid
 
 import capture_icons
 
@@ -32,6 +35,7 @@ ICON_MAX = 44                      # the chain icon is drawn inside the 48 x 48 
 FILE_NAME = 'floor-store.json'
 MODELS_DIR = HERE / 'helix_model_icons' / 'hxedit'
 SCENES_DIR = HERE / 'focus_backgrounds' / 'backgrounds'
+REPLACE_TRIES, REPLACE_PAUSE = 5, 0.05   # write(): a replace Windows refuses for a moment is tried again
 
 
 # The Floor tool's default assignment (hx-unbound-floor helix-floor/floor/auto/assign_default.json, main 8cff2f3): what
@@ -260,15 +264,27 @@ def build(slots, payloads, *, pictures=None, look=None):
 
 
 def write(path, store):
-    """Replace the file in one step (a reader never sees half of it)."""
+    """Replace the file in one step (a reader never sees half of it). Safe from several threads at once: each write
+    has its own temporary file, and a replace that Windows refuses for a moment (another writer's replace, or a
+    scanner holding the fresh file) is tried again."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(f'{path.stem}.{os.getpid()}.tmp')
+    temporary = path.with_name(f'{path.stem}.{os.getpid()}.{threading.get_ident()}.{uuid.uuid4().hex[:8]}.tmp')
     try:
         temporary.write_text(json.dumps(store, indent=1, ensure_ascii=False) + '\n', encoding='utf-8')
-        temporary.replace(path)
+        for attempt in range(REPLACE_TRIES):
+            try:
+                os.replace(temporary, path)
+                break
+            except PermissionError:
+                if attempt == REPLACE_TRIES - 1:
+                    raise
+                time.sleep(REPLACE_PAUSE)
     finally:
-        temporary.unlink(missing_ok=True)
+        try:
+            temporary.unlink(missing_ok=True)
+        except OSError:
+            pass
     return path
 
 

@@ -60,6 +60,7 @@ class SendError(Exception):
     pass
 
 
+PAINT_WAIT = 20.0       # s paint_floor waits for its one paint (the close's look asks it: E#71)
 HANDED_OVER = False     # Send to Floor / Apply now started the send window this run: it has the Floor's link now
 SHARED_WINDOW = None    # the send window started through HX Edit's link (bridge_ready): HX Edit stayed open
 
@@ -68,6 +69,33 @@ def window_running():
     """A send window started through HX Edit's link is still at work: if HX Edit closes now, that window finishes the
     work the usual way, so the launcher's close leaves the link to it (as HANDED_OVER does for today's window)."""
     return SHARED_WINDOW is not None and SHARED_WINDOW.poll() is None
+
+
+def bring_forward(process):
+    """Put a running send window's own windows in front (restored if minimised). Raising it to the top and back puts it
+    above HX Edit even when Windows refuses this process the focus. True when a window of it was found."""
+    if os.name != 'nt' or process is None:
+        return False
+    import ctypes
+    from ctypes import wintypes
+    user32 = ctypes.windll.user32
+    found = []
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def visit(hwnd, _):
+        owner = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
+        if owner.value == process.pid and user32.IsWindowVisible(hwnd) and not user32.GetWindow(hwnd, 4):  # GW_OWNER
+            found.append(hwnd)
+        return True
+    user32.EnumWindows(visit, 0)
+    for hwnd in found:
+        if user32.IsIconic(hwnd):
+            user32.ShowWindow(hwnd, 9)                                              # SW_RESTORE
+        for where in (-1, -2):                                                      # HWND_TOPMOST, then HWND_NOTOPMOST
+            user32.SetWindowPos(hwnd, where, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0040)  # SWP_NOSIZE | SWP_NOMOVE | SWP_SHOWWINDOW
+        user32.SetForegroundWindow(hwnd)
+    return bool(found)
 
 
 def _settings():
@@ -804,10 +832,25 @@ def first_look(sent_path, look_path):
         return False
 
 
-def apply_look(library, memory, settings=None, timeout=90):
+def paint_floor(settings=None, timeout=None):
+    """One paint asked by USB (floor_look.py paint), so Focus View draws a look that went to its RAM copies now, not at
+    its next redraw: the way the live look paints after each change (floor_live.paint_args: settings.json "livePaint",
+    tools that take it). The tool's last event, or None when no paint is asked."""
+    import floor_live
+    how = floor_live.paint_args(settings)
+    if not how:
+        return None
+    command = [str(python()), str(tools_root(settings) / 'helix-floor' / 'floor' / 'auto' / 'floor_look.py'), 'paint',
+               *how, '--json']
+    return run_tool('paint', None, None, settings=settings, timeout=PAINT_WAIT if timeout is None else timeout,
+                    command=command)
+
+
+def apply_look(library, memory, settings=None, timeout=90, paint=False):
     """Send the current look to the Floor (floor_look.py look). Only when something was sent from here (or its record
     rebuilt from the Floor and a look applied since) and the look changed. The tool's last event, or None when there was
-    nothing to do."""
+    nothing to do. paint: a look that went to RAM is painted at once (paint_floor; "painted" in the event: how, or False
+    when the paint failed), as at the close, where nothing else redraws Focus View (E#71)."""
     settings = _settings() if settings is None else settings
     store_path, sent_path, look_path = paths(getattr(library, 'folder', None))
     if not sent_path.is_file() or not readiness(settings)[0]:
@@ -843,6 +886,10 @@ def apply_look(library, memory, settings=None, timeout=90):
         note_look(event, getattr(library, 'folder', None))
     if event.get('event') == 'look':
         note_draft(folder, None)                    # (the Floor's screen shows the saved look)
+        if paint and event.get('ram') == 'live':
+            painted = paint_floor(settings)
+            if painted is not None:
+                event = dict(event, painted=painted.get('how') if painted.get('event') == 'painted' else False)
     return event
 
 
@@ -1580,6 +1627,8 @@ def packs_state(library, memory, settings=None, art=None, launched_at=None, live
     # (Floor tools older than this editor count as none: the page's own words say to run setup.ps1 again, which updates them)
     tools = tools_current(settings) and hx_edit_res() is not None and not any('USB packages' in m for m in missing)
     partial = Path(str(sent_path) + '.partial').is_file()
+    # (a send window through HX Edit's link is at work: its .partial is a send running, not one that stopped, E#72)
+    sending = window_running()
     pending, said = False, None
     if sent:
         current = look_hash(store, sent)
@@ -1597,7 +1646,7 @@ def packs_state(library, memory, settings=None, art=None, launched_at=None, live
             return {'state': 'unknown'}
         more.pop('unknown', None)
         if partial:
-            return {'state': 'partial', 'stale': stale}
+            return {'state': 'partial', 'stale': stale, 'sending': sending}
         return dict(more, state='on' if on else 'not-on', stale=stale)
 
     rows = []
@@ -1650,6 +1699,8 @@ def packs_state(library, memory, settings=None, art=None, launched_at=None, live
     behind = {'slots': slots, 'scenes': len(new) if isinstance(new, list) else new, 'set': (diff or {}).get('set')}
     if not tools:
         headline = {'key': 'no-tools'}
+    elif sending:
+        headline = {'key': 'sending'}
     elif side['why'] == 'unsupported':
         headline = {'key': 'unsupported'}
     elif side['why'] == 'not-connected':
@@ -1692,6 +1743,8 @@ def packs_state(library, memory, settings=None, art=None, launched_at=None, live
         chip = None
     elif key in ('unsupported', 'not-connected', 'never-read'):
         chip = {'key': key, 'tone': 'off'}
+    elif key == 'sending':
+        chip = {'key': 'sending', 'tone': 'wait'}
     elif key == 'partial':
         chip = {'key': 'stopped', 'tone': 'wait'}
     elif key == 'needs-send':
@@ -1710,7 +1763,7 @@ def packs_state(library, memory, settings=None, art=None, launched_at=None, live
         chip['from_floor'] = True
     import floor_live
     live_on = bool(live) and live.get('phase') not in (None, 'off')
-    if chip is not None and chip['key'] not in ('stopped', 'unsupported', 'not-connected', 'behind'):
+    if chip is not None and chip['key'] not in ('sending', 'stopped', 'unsupported', 'not-connected', 'behind'):
         chip = floor_live.chip(live, chip, pending)
     # Look sync, stage 2: the loaded preset's look not saved yet (focus_view.look_draft). "Floor up to date" would hide
     # it (changing only a look doesn't mark the preset changed in HX Edit), so the chip says it instead; shown: the live
@@ -1733,7 +1786,7 @@ def packs_state(library, memory, settings=None, art=None, launched_at=None, live
             'live': live_on, 'live_state': live if live_on else None,
             'floor': dict({k: side[k] for k in ('source', 'read_at', 'fresh', 'why', 'names', 'store')}, sent_at=(sent or {}).get('written'),
                           from_floor=from_floor, sent_read_at=(sent or {}).get('read_at') if from_floor else None),
-            'headline': headline, 'chip': chip, 'notes': notes, 'pending': pending, 'partial': partial,
+            'headline': headline, 'chip': chip, 'notes': notes, 'pending': pending, 'partial': partial, 'sending': sending,
             'ready': ready, 'missing': missing, 'can_send': ready or missing == [LIVE_MISSING],
             'captures_ready': not no_capture_art,
             # (a finished send the Floor shows only after a restart: a calm note until it restarts)
@@ -1868,7 +1921,14 @@ class FloorActions:
     def hand_over(self, kind):
         """Send to Floor ("send") or Apply now ("apply"): the send window starts and HX Edit closes a moment later (it
         asks about unsaved changes itself). True when the window started."""
+        global HANDED_OVER, SHARED_WINDOW
         if kind not in ('send', 'apply', 'check'):
+            return False
+        if window_running():
+            # (E#72: a send through HX Edit's link still runs, maybe behind HX Edit. Another window would only sit idle,
+            # and closing the wrong one would stop the real send: the running one comes forward instead)
+            bring_forward(SHARED_WINDOW)
+            self.say('A send to the Floor is running in its own window. It is in front now.')
             return False
         bridge = bridge_ready(self.settings)
         if self.live is not None:
@@ -1881,7 +1941,6 @@ class FloorActions:
         except (SendError, OSError, ValueError) as error:
             self.say(f'Floor: {error}')
             return False
-        global HANDED_OVER, SHARED_WINDOW
         if bridge:
             # (HX Edit stays open: the launcher's close leaves the link alone only while this window works, so a look
             # changed after it is done still goes to the Floor when HX Edit closes)

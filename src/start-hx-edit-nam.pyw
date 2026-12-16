@@ -1787,9 +1787,9 @@ FLOOR_JOB = Lock()
 FLOOR_JOB_WAIT = 5.0
 # The close's Floor work is waited for this long at most (the launcher never hangs on it): the wait for the lock, HX Edit's
 # release of the link (1.5 s), the store session with its lock-out wait (floor_capture_store.CLOSE_WATCHDOG + LOCK_JOIN),
-# the look change (60 s) and the reading (20 s), with a little over. A job still running after it is left behind with the
-# process; whatever it had not recorded stays queued.
-CLOSE_BOUND = 170.0                 # (the 140 s of the work itself, plus CLICK_WAIT for a click's converter check or session)
+# the look change (60 s), its paint (floor_send.PAINT_WAIT, 20 s) and the reading (20 s), with a little over. A job still
+# running after it is left behind with the process; whatever it had not recorded stays queued.
+CLOSE_BOUND = 190.0                 # (the 160 s of the work itself, plus CLICK_WAIT for a click's converter check or session)
 CLICK_WAIT = 34.0                   # a click's converter check (25 s at the latest) or its session through HX Edit
                                     # (floor_store_live.LIVE_WATCHDOG: one HX Edit timeout and a second attempt fit in it)
 CLICK_THREAD = 'floor-store-queue'  # floor_capture_store.queue_in_background's thread
@@ -1874,10 +1874,12 @@ def run_floor_jobs(closing=False):
         library = Library()
         if not closing:
             read_floor(floor_send, library, FLOOR_READ_CAP)
-        event = floor_send.apply_look(library, FloorMemory(library.folder), timeout=60)
+        # (at the close a look that went to RAM is painted too: nothing else redraws Focus View, so a draft the live
+        # look showed stayed on the Floor's screen after the saved look went back, E#71)
+        event = floor_send.apply_look(library, FloorMemory(library.folder), timeout=60, paint=closing)
         if event is not None:
             trace({'type': 'floorLook', 'event': event.get('event'), 'ram': event.get('ram'),
-                   'message': event.get('message')})
+                   'painted': event.get('painted'), 'message': event.get('message')})
         if closing:
             read_floor(floor_send, library, 20)
     except Exception as error:                  # a convenience: the launch goes on without it
