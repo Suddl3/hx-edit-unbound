@@ -25,7 +25,7 @@ APP_FILES = (
     'nam_view.js', 'nam_library.py', 'library_card.html', 'tone3000.py', 'tone_browser.py', 'tone_card.html', 'tone_side.html',
     'tone_preview.py', 'tone_view.js', 'nam_light.py', 'nam_modes.py', 'nam_optimize.py', 'nam_level.py', 'nam_level_flow.py',
     'nam_level_measure.py', 'nam_ab.py', 'nam_ab_render.py',
-    'floor_reference.py', 'floor_capture.py', 'floor_firmware.py', 'floor_store_contract.py', 'floor_lite_store.py', 'floor_capture_store.py',
+    'floor_reference.py', 'floor_capture.py', 'floor_firmware.py', 'floor_store_contract.py', 'floor_lite_store.py', 'floor_capture_store.py', 'floor_amps.py',
     'floor_store_live.py', 'floor_store_live.js',
     'floor_raw_converter.py', 'nam_navigation.py',
     'navigation_host.py', 'floor_inventory.py', 'device_connection_watch.py',

@@ -52,6 +52,7 @@ SELF_CHECK_WAIT = 90.0                          # through HX Edit once it can, a
 JOB_WAIT = 5.0              # the launcher's one-Floor-job lock (FLOOR_JOB): a click that cannot get it stays queued
 BUSY_WAIT = 6.0             # a click waits this long for an IR / NAM transfer of Unbound's own to end (status 'busy')
 ALLOWED_OPS = frozenset(value for value in OP.values() if value not in DEBUG_OPS)     # never a developer operation
+REGION_KEYS = (P['amp'], P['places'], P['place'])   # [proposed] the version region's request keys (LiveTransport.versions)
 LOCAL_CODES = (-19, -25, -28, -1000, -2000)     # HX Edit's own (the Floor's store never answers with these)
 PROGRESS_STEP = 0.1         # the row's progress is said again after each tenth of a send
 
@@ -158,8 +159,11 @@ class LiveTransport:
     the share of a capture's bytes sent so far (PUTs) or None."""
 
     def __init__(self, call, *, on_progress=None, idle_wait=IDLE_WAIT, idle_step=IDLE_STEP, call_timeout=CALL_TIMEOUT,
-                 clock=time.monotonic, sleep=time.sleep, on_hung=None):
+                 clock=time.monotonic, sleep=time.sleep, on_hung=None, versions=False):
         self.call, self.on_progress, self.on_hung = call, on_progress, on_hung
+        # one amp, one number [proposed]: SUMMARY and the region's keys (amp, places, place) go through only for a Floor
+        # whose 0x4f said it has the version region (floor_firmware.version_store); any other Floor never gets one
+        self.versions = bool(versions)
         self.hung = False                      # a call did not come back (it may still be inside HX Edit)
         self.idle_wait, self.idle_step, self.call_timeout = idle_wait, idle_step, call_timeout
         self._clock, self._sleep = clock, sleep
@@ -202,6 +206,8 @@ class LiveTransport:
         body = dict(params or {})
         op = body.get(P['op'])
         if cmd != COMMAND or op not in ALLOWED_OPS:
+            raise TransportError(None, 'not a store request this editor sends')
+        if not self.versions and (op == OP['SUMMARY'] or any(key in body for key in REGION_KEYS)):
             raise TransportError(None, 'not a store request this editor sends')
         if not self._lock.acquire(timeout=self.call_timeout + self.idle_wait):
             raise TransportError(None, 'another request is still in HX Edit')
@@ -327,9 +333,19 @@ class LiveStore:
         self.list_problem = None                # why the last LIST through HX Edit could not be used (shown on the Floor view)
         self.list_stale = False                 # a click changed the store and no LIST was read after it (listing: none)
         self.stuck = None                       # a call into HX Edit never came back: nothing more is sent this launch
+        self.summary = None                     # a version Floor: the last whole SUMMARY read through HX Edit ({n: (mask, amp)})
         self.transport_factory = transport_factory or (
-            lambda progress: LiveTransport(self._request, on_progress=progress, on_hung=self._hung))
+            lambda progress, versions=False: LiveTransport(self._request, on_progress=progress, on_hung=self._hung,
+                                                           versions=versions))
         self.run = run or floor_capture_store.run_store_session
+
+    def _transport(self, progress, firmware):
+        """A transport for one session: on a Floor with the version region (and only there) one that lets its requests
+        through (LiveTransport.versions)."""
+        import floor_firmware
+        if floor_firmware.version_store(firmware):
+            return self.transport_factory(progress, versions=True)
+        return self.transport_factory(progress)
 
     def note(self, payload):
         """The script's own word on its install ({type: floorStoreLive, event: ready | unavailable})."""
@@ -444,9 +460,10 @@ class LiveStore:
                             self._self_check_line(None, 'not-ready', 'job', check)
                         return
                     try:
-                        transport = self.transport_factory(None)
+                        transport = self._transport(None, firmware)
                         client = floor_capture_store.StoreClient(transport, store, time_cap=self.watchdog)
                         listed = client.list()
+                        summary = client.summary() if getattr(store, 'amps', False) else None
                     finally:
                         if self.job_lock is not None:
                             self.job_lock.release()
@@ -458,6 +475,8 @@ class LiveStore:
                             'detail': listed.detail[:120] if not listed.ok else None, 'counts': self.counts})
                 if check is not None:
                     self._self_check_line(listed, listed.status, listed.detail, check)
+                if summary is not None:              # (a version Floor: the amps at every number, one reply)
+                    self._keep_summary(library, summary)
                 if listed.ok:
                     self.listed, self.list_problem, self.listed_at = listed.data, None, time.monotonic()
                     self.list_stale = False
@@ -613,7 +632,7 @@ class LiveStore:
             if self.job_lock is not None and not self.job_lock.acquire(timeout=self.job_wait):
                 return None, plain('job')
             try:
-                transport = self.transport_factory(None)
+                transport = self._transport(None, firmware)
                 client = floor_capture_store.StoreClient(transport, store, time_cap=None)
                 try:
                     value = work(client)
@@ -842,7 +861,7 @@ class LiveStore:
             elif op == 'DELETE':
                 library.set_floor_progress(identity, REMOVING)
         library.set_floor_progress(identity, SENDING if action == 'send' else REMOVING)
-        transport = self.transport_factory(progress)
+        transport = self._transport(progress, firmware)
 
         def convert(path):
             return converted.get(str(path)) or floor_capture_store._default_convert(path, 25.0)
@@ -869,6 +888,16 @@ class LiveStore:
                     'watchdog': getattr(report, 'watchdog', None), 'list': getattr(report, 'list_status', None),
                     'unconfirmed': len(getattr(report, 'unconfirmed', None) or ()), 'counts': self.counts})
         return report, transport
+
+    def _keep_summary(self, library, summary):
+        """A version Floor's SUMMARY read through HX Edit: kept for the amp page, and the amp records brought in line."""
+        if getattr(summary, 'ok', False):
+            self.summary = summary.data
+            try:
+                import floor_amps
+                floor_amps.reconcile(library, summary.data)
+            except Exception:
+                pass
 
     def _keep_list(self, report):
         """A click's session's LIST as the Floor view's (the store as this session left it). A session that tried
@@ -905,6 +934,222 @@ class LiveStore:
         if status in ('ok', 'absent') and action == 'remove':
             return 'Removed from the Floor' if status == 'ok' else 'It was not on the Floor'
         return nam_library.floor_store_text(store) if store else None
+
+
+# --- one amp, one number (a Floor whose 0x4f says its store has the version region: floor_firmware.version_store) -----
+
+AMP_ACTIONS = ('send', 'off', 'move')
+AMP_WHY = {'busy': 'the Floor stopped answering (cable out, or switched off?)',
+           'other-amp': 'another amp is at that number now', 'stopped': 'the amp at that number has to come off first',
+           'no-versions': 'this Floor firmware keeps one version per number'}
+AMP_STOPPING = ('locked', 'busy', 'time-cap', 'not-mounted', 'list-incomplete', 'unreadable', 'stopped', 'other-amp')
+AMP_USED = 'Number {n} is played by {who}. Nothing was taken off: change those presets first, or pick them on the Floor.'
+AMP_EDITING = "The preset you're editing plays number {n} (unsaved). Change or delete that block first."
+AMP_UNKNOWN = 'Could not tell whether {who} plays number {n}. Nothing was taken off.'
+AMP_SENT = 'Sent to the Floor: number {n}'
+AMP_PART = '{got} of {of} versions on the Floor at number {n}'
+AMP_OFF = 'Taken off the Floor: number {n}'
+
+
+def amp_users_words(answer, number):
+    """The words refusing a Take off (or a change of number) while a preset plays `number` (namView.storeUsers's
+    answer, as users_refusal reads it), or None."""
+    editing = answer.get('editing') if isinstance(answer, dict) else None
+    if type(editing) is int and editing > 0:
+        return AMP_EDITING.format(n=number)
+    if not isinstance(answer, dict) or answer.get('state') != 'known':
+        who = answer.get('preset') if isinstance(answer, dict) and isinstance(answer.get('preset'), str) else ''
+        return AMP_UNKNOWN.format(who=who or 'a preset', n=number)
+    if answer.get('beside'):
+        return AMP_USED.format(n=number, who='the loaded preset')
+    presets = [str(label) for label in answer.get('presets') or () if label]
+    if presets:
+        return AMP_USED.format(n=number, who=', '.join(presets[:3]) + (f' and {len(presets) - 3} more' if len(presets) > 3 else ''))
+    return None
+
+
+class AmpSender:
+    """The amp page's one button, through HX Edit's link (LiveStore's script): Send (versions to a number, replacing
+    what is there when asked), Take off, Change number. Each step (floor_amps.amp_queue: clear, off, one per version) is a
+    session of its own (LiveStore.run, one-upload watchdog), under the same locks as a click, so no watchdog is made
+    longer. What arrived stays when a later step does not go; every step that did not go is said on its version ("Did not
+    arrive", with why) and taken out of the todo: nothing goes later by itself. A preset known to play the number is named
+    before a Take off or a change of number, which are then refused, as Remove from Floor is today."""
+
+    def __init__(self, live):
+        self.live = live
+
+    def click(self, library, identity, request, firmware, notice, done=None):
+        def work():
+            try:
+                notice(self._click(library, identity, request, firmware))
+            except Exception as error:
+                try:
+                    notice(f'Library: {error}')
+                except Exception:
+                    pass
+            finally:
+                if done is not None:
+                    try:
+                        done()
+                    except Exception:
+                        pass
+        thread = threading.Thread(target=work, name=floor_capture_store.QUEUE_THREAD, daemon=True)
+        thread.start()
+        return thread
+
+    def users(self, number, firmware, variants=None):
+        """{state, presets} of the presets known to play `number` with a block of this Floor (namView.storeUsers, asked
+        per version a block here plays): for the send dialog's "N presets play number 7"."""
+        import floor_amps
+        found, state = [], 'known'
+        for variant in variants or floor_amps.VERSION_ORDER:
+            if not played_here(firmware, variant):
+                continue
+            answer, why = self.live._rpc('floor_store_users', number, variant)
+            if why is not None or not isinstance(answer, dict) or answer.get('state') != 'known':
+                state = 'unknown'
+                continue
+            if answer.get('beside') or (type(answer.get('editing')) is int and answer['editing'] > 0):
+                found.append('the loaded preset')
+            found += [str(p) for p in answer.get('presets') or () if p and str(p) not in found]
+        return {'state': state, 'presets': list(dict.fromkeys(found))}
+
+    def _refusal(self, library, identity, firmware):
+        """Before a Take off or a change of number: the words while a preset plays the amp's number, or None."""
+        import floor_amps
+        entry = library.entries().get(identity) or {}
+        number = floor_amps.number_of(entry)
+        if number is None:
+            return None
+        for variant in floor_amps.VERSION_ORDER:
+            if not played_here(firmware, variant):
+                continue
+            answer, why = self.live._rpc('floor_store_users', number, variant)
+            words = amp_users_words({'state': 'unknown', 'reason': why} if why is not None else answer, number)
+            if words:
+                return words
+        return None
+
+    def _click(self, library, identity, request, firmware):
+        import floor_amps
+        import floor_firmware
+        if not floor_firmware.version_store(firmware):
+            return floor_capture_store.NO_VERSIONS_MESSAGE
+        if not isinstance(request, dict) or request.get('do') not in AMP_ACTIONS:
+            return 'Unknown action'
+        do = request['do']
+        before = floor_amps.number_of(library.entries().get(identity) or {})
+        if do in ('off', 'move'):
+            refused = self._refusal(library, identity, firmware)
+            if refused:
+                return refused
+        if do == 'send':
+            ok, words = floor_amps.queue_send(library, identity, request.get('num'), request.get('variants') or (),
+                                              replace=bool(request.get('replace')))
+        elif do == 'off':
+            ok, words = floor_amps.queue_off(library, identity)
+        else:
+            ok, words = floor_amps.change_number(library, identity, request.get('num'), replace=bool(request.get('replace')))
+        if not ok:
+            return words
+        steps = [item for item in floor_amps.amp_queue(library) if item['identity'] == identity]
+        why = None
+        for item in steps:
+            if why is not None:                                     # (an earlier step stopped: this one never went)
+                self._not_sent(library, item, why)
+                continue
+            if self.live.detached.is_set() or self.live.stuck:
+                why = plain('detached' if self.live.detached.is_set() else 'stuck')
+                self._not_sent(library, item, why)
+                continue
+            result, reason = self._step(library, item, firmware)
+            if reason is not None:
+                why = plain(reason)
+                self._not_sent(library, item, why)
+            elif result is not None and not result.ok:
+                words = AMP_WHY.get(result.status) or STATUS_WORDS.get(result.status) or 'it did not go through'
+                if result.status in AMP_STOPPING:
+                    why = words
+                if result.status != 'refused':          # (a conversion's own words stay on the version)
+                    self._not_sent(library, item, words)
+        record = library.amp_record(identity) or {}
+        number = record.get('num') if record.get('num') is not None else request.get('num')
+        if do == 'off' and why is None:
+            return AMP_OFF.format(n=before)
+        if why is not None:
+            return not_sent(why, stuck=bool(self.live.stuck))
+        got = sum(1 for v in (record.get('versions') or {}).values() if (v or {}).get('state') == 'on-floor')
+        failed = [floor_amps.NAMES[v] for v, value in (record.get('versions') or {}).items()
+                  if (value or {}).get('state') == 'failed']
+        if failed:
+            return AMP_PART.format(got=got, of=got + len(failed), n=number) + ': ' + ', '.join(failed) + ' did not arrive'
+        return AMP_SENT.format(n=number)
+
+    def _not_sent(self, library, item, why):
+        import floor_amps
+        words = f'Did not arrive: {why}'
+        library.change_amp(item['identity'], floor_amps._note_failed(item['identity'], item['num'], words, step=item['step'],
+                                                                     requeue=False, variant=item['variant']))
+
+    def _step(self, library, item, firmware):
+        """One step's session under a click's locks: (StoreResult or None, None) or (None, why it did not start)."""
+        import floor_amps
+        live = self.live
+        if live.stuck:
+            return None, 'stuck'
+        if not live._serial.acquire(timeout=live.watchdog + floor_capture_store.LOCK_JOIN):
+            return None, 'serial'
+        paused = False
+        try:
+            paused = live.pause(True)
+            ready, why = live.status()
+            waited = time.monotonic()
+            while not ready and why == 'busy' and time.monotonic() - waited < live.busy_wait:
+                time.sleep(0.25)
+                ready, why = live.status()
+            if not ready:
+                return None, why or 'not-ready'
+            if live.job_lock is not None and not live.job_lock.acquire(timeout=live.job_wait):
+                return None, 'job'
+            try:
+                key = floor_amps.step_id(item['identity'], 'live')
+                name = floor_amps.NAMES.get(item['variant'], '')
+                said = {'share': -1.0}
+
+                def progress(op, done):
+                    if item['action'] != 'send':
+                        library.set_floor_progress(key, 'Taking it off the Floor')
+                    elif op == 'BEGIN' or (op == 'PUT' and done is not None and done - said['share'] >= PROGRESS_STEP):
+                        said['share'] = done or 0.0
+                        library.set_floor_progress(key, f'Sending {name}: {int(round((done or 0.0) * 100))}%')
+                    elif op == 'COMMIT':
+                        library.set_floor_progress(key, f'Storing {name}')
+                transport = live._transport(progress, firmware)
+                try:
+                    report = live.run(firmware, library, firmware_tools=None, transport=transport, watchdog=live.watchdog,
+                                      only=item['id'], requeue=False)
+                finally:
+                    library.set_floor_progress(key, None)
+                live._keep_list(report)
+                if report is not None and report.summary is not None:
+                    live.summary = report.summary
+                status = next((st for got, _, st in (report.results if report is not None else ()) if got == item['id']),
+                              None)
+                live.trace({'type': 'floorStoreLive', 'event': 'amp-step', 'step': item['step'], 'status': status,
+                            'watchdog': getattr(report, 'watchdog', None), 'requests': getattr(transport, 'requests', None)})
+                if report is not None and report.watchdog:
+                    return None, f'it took longer than {int(live.watchdog)} s'
+                if status is None:
+                    return None, getattr(transport, 'broken', None) or 'it did not start'
+                return floor_capture_store.StoreResult(status == 'ok', status, STATUS_WORDS.get(status, status)), None
+            finally:
+                if live.job_lock is not None:
+                    live.job_lock.release()
+        finally:
+            if paused:
+                live.pause(False)
+            live._serial.release()
 
 
 def plain(why):

@@ -395,6 +395,23 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
         except Exception as error:
             trace({'type': 'liteMigration', 'event': 'view-failed', 'error': f'{type(error).__name__}'})
             return None
+    def amps_view():
+        # (one amp, one number: only on a Floor whose 0x4f says its store has the version region, floor_firmware.
+        # version_store; None on every other Floor, whose library message stays exactly as it was)
+        try:
+            import floor_firmware
+            if library is None or not floor_firmware.version_store(FLOOR_SEEN):
+                return None
+            import floor_amps
+            summary = getattr(live_store, 'summary', None)
+            if summary is None:
+                summary = getattr(FLOOR_STORE_SESSION, 'summary', None)
+            listed = (live_store.listing(FLOOR_STORE_SESSION)[0] if live_store is not None
+                      else getattr(FLOOR_STORE_SESSION, 'listed', None))
+            return floor_amps.amps_view(library, FLOOR_SEEN, summary, listed)
+        except Exception as error:
+            trace({'type': 'amps', 'event': 'view-failed', 'error': f'{type(error).__name__}: {error}'[:200]})
+            return None
     memory = None
     if floor_reference:
         try:
@@ -408,6 +425,12 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
             trace(startup_line(FLOOR_SEEN, library, primed, library_trouble()))
         except Exception as error:
             print(f'Could not write the startup line: {error}')
+        try:                                    # (one amp, one number: v0.10.0 copies give their amp its number)
+            if floor_firmware.version_store(FLOOR_SEEN):
+                import floor_amps
+                trace({'type': 'amps', 'event': 'migrated', 'rows': floor_amps.migrate(library)})
+        except Exception as error:
+            trace({'type': 'amps', 'event': 'migrate-failed', 'error': f'{type(error).__name__}'})
     host = None
     preview = None
     live_store = None           # Send / Remove capture to Floor while HX Edit is open (floor_store_live.LiveStore)
@@ -873,7 +896,7 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     if on and workbench is not None and library is not None:
                         try:                             # (and the store as it is now, for Focus Mode: show_library)
                             from workbench import library_view as library_now
-                            show_library(library_now(library, library_trouble(), library_store(live_store), shown=store_shown(), migration=migration_view()))
+                            show_library(library_now(library, library_trouble(), library_store(live_store), shown=store_shown(), migration=migration_view(), amps=amps_view()))
                         except Exception as error:
                             trace({'type': 'focusView', 'event': 'store-view-failed', 'error': str(error)[:200]})
                     focus.set_on(on)
@@ -1203,6 +1226,38 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                 trace({'type': 'workbench', 'event': 'tool-presentation', 'mode': mode})
                 workbench.set_raise(mode == 'floating')
                 workbench.show_session('presentation', {'mode': mode})
+            def amp_action(do, identity, request):
+                import floor_amps
+                import floor_firmware
+                import floor_store_live
+                if not floor_firmware.version_store(FLOOR_SEEN):
+                    return                                  # (nothing of it on any other Floor)
+                live = live_store if live_store is not None and live_store.installed is True else None
+                if do == 'ampUsers':
+                    def ask_users():
+                        users = (floor_store_live.AmpSender(live).users(request['num'], FLOOR_SEEN) if live is not None
+                                 else {'state': 'unknown', 'presets': []})
+                        workbench.show_session('ampUsers', {'num': request['num'], **users})
+                    Thread(target=ask_users, daemon=True, name='amp-users').start()
+                    return
+                if do == 'ampCancel':
+                    floor_amps.cancel(library, identity)
+                    return
+                if live is not None:
+                    floor_store_live.AmpSender(live).click(library, identity, {'do': {'ampSend': 'send', 'ampOff': 'off',
+                                                                                     'ampMove': 'move'}[do], **request},
+                                                           FLOOR_SEEN, workbench.notice)
+                    return
+                if do == 'ampSend':
+                    ok, words = floor_amps.queue_send(library, identity, request['num'], request['variants'],
+                                                      replace=request['replace'])
+                elif do == 'ampMove':
+                    ok, words = floor_amps.change_number(library, identity, request['num'], replace=request['replace'])
+                else:
+                    refused = (floor_store_live.AmpSender(live_store)._refusal(library, identity, FLOOR_SEEN)
+                               if live_store is not None else None)
+                    ok, words = (False, refused) if refused else floor_amps.queue_off(library, identity)
+                workbench.notice(words if not ok else 'Waiting: goes to the Floor when HX Edit Unbound closes, or at its next start')
             def workbench_action(name, value):
                 if name == 'floorSetting':
                     # The Floor settings page's pick: {id, to, from}, checked by floor_settings_change; nothing without
@@ -1273,7 +1328,7 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     if library is None or not workbench_on[0] or focus_on[0]:
                         return
                     if value.get('do') == 'view':
-                        show_library(library_view(library, library_trouble(), library_store(live_store), shown=store_shown(), migration=migration_view()))
+                        show_library(library_view(library, library_trouble(), library_store(live_store), shown=store_shown(), migration=migration_view(), amps=amps_view()))
                         return
                     if value.get('do') == 'liteMigration':
                         # The Lite migration's Review / Not now / Move / Close / Check (lite_migration_ui.checked): nothing
@@ -1288,7 +1343,7 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                         # The Floor view's "Read the Floor's store": its LIST through HX Edit now (floor_store_live)
                         if live_store is not None:
                             live_store.read_list(library, FLOOR_SEEN, done=lambda: show_library(
-                                library_view(library, library_trouble(), library_store(live_store), shown=store_shown(), migration=migration_view())))
+                                library_view(library, library_trouble(), library_store(live_store), shown=store_shown(), migration=migration_view(), amps=amps_view())))
                         return
                     if value.get('do') == 'storeRemoveNumber':
                         # The Floor view's Remove from Floor for a store number with no library row on this PC (deleted
@@ -1300,7 +1355,15 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                             floor_store_live.remove_number(live_store, library, *number, FLOOR_SEEN, workbench.notice,
                                                            done=lambda: show_library(library_view(
                                                                library, library_trouble(), library_store(live_store), shown=store_shown(),
-                                                               migration=migration_view())))
+                                                               migration=migration_view(), amps=amps_view())))
+                        return
+                    from workbench import checked_amp
+                    amp = checked_amp(value, library.entries())
+                    if amp is not None:
+                        # One amp, one number (a Floor whose store has the version region): Send / Take off / Change
+                        # number at once through HX Edit's link when it can (floor_store_live.AmpSender), else queued
+                        # for the close or the next start; ampUsers: who plays a number, for the send dialog
+                        amp_action(*amp)
                         return
                     edit = checked_library(value, library.entries())
                     if edit is None:
@@ -1544,7 +1607,7 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     def library_changed():
                         try:
                             # (with what keeps it from being used, said in place of "No captures yet")
-                            show_library(library_view(library, library_trouble(), library_store(live_store), shown=store_shown(), migration=migration_view()))
+                            show_library(library_view(library, library_trouble(), library_store(live_store), shown=store_shown(), migration=migration_view(), amps=amps_view()))
                         except (OSError, ValueError) as error:
                             trace({'type': 'workbench', 'event': 'library-view-failed', 'error': str(error)})
                     library.subscribe(library_changed)
