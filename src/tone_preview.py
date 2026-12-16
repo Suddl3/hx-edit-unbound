@@ -490,8 +490,9 @@ def version_status(what, block, destination):
     return f'{what[0].upper()}{what[1:]} plays in User IR {destination} on a {block} block. Preset remains unsaved.'
 
 
-def floor_put_words(slots, skipped=0):
-    """After Put on the Floor for several captures: where they went, and that they are being checked."""
+def floor_put_words(slots, skipped=0, failed=()):
+    """After Put on the Floor for several captures: where they went, that they are being checked, and which could not be
+    made ready on this PC (failed: (name, reason) pairs)."""
     slots = sorted(slot for slot in slots if type(slot) is int)
     text = ''
     if slots:
@@ -501,6 +502,8 @@ def floor_put_words(slots, skipped=0):
                 f'{"It is" if one else "They are"} checked on the Floor next. No preset changed.')
     if skipped:
         text += f' {skipped} {"was" if skipped == 1 else "were"} on the Floor already.'
+    if failed:
+        text += ' Not put on the Floor: ' + '; '.join(f'{name} ({reason})' for name, reason in failed) + '.'
     return text.strip()
 
 
@@ -1636,20 +1639,25 @@ class TonePreview:
         def floor_put(identities):
             """Put on the Floor for the NAM library's selection: each capture's original into the lowest empty User IR
             slot, one after another (tone_view floorPut). No block or preset changes. Captures already on the Floor are
-            left as they are. Stops at the first refusal and says how far it got."""
+            left as they are. A capture that cannot be made ready on this PC (its export or conversion refused) is
+            skipped and named at the end; a refusal from HX Edit or the Floor stops the rest and says how far it got."""
             entries = self.library.entries()
             todo = [identity for identity in identities if identity in entries and not entries[identity].get('irSlots')]
             skipped = len(identities) - len(todo)
             if not todo:
                 status('They are all on the Floor already.' if identities else 'Nothing selected.')
                 return
-            placed = []
+            placed, failed = [], []
             try:
                 for number, identity in enumerate(todo, 1):
                     name = entries[identity].get('name') or 'capture'
                     status(f'Putting {number} of {len(todo)} on the Floor: {name}…', busy=True)
-                    folder = tempfile.mkdtemp(prefix='library-', dir=self.workspace)
-                    path = convert_batch([self.library.export(identity, folder)], self.workspace, self.converter)[0]
+                    try:
+                        folder = tempfile.mkdtemp(prefix='library-', dir=self.workspace)
+                        path = convert_batch([self.library.export(identity, folder)], self.workspace, self.converter)[0]
+                    except (OSError, ValueError) as error:
+                        failed.append((name, str(error)))
+                        continue
                     self.register_payload(identity, path)
                     result = self.command(session, 'floorPut', identity=identity, file=str(path))
                     if result.get('error'):
@@ -1660,10 +1668,10 @@ class TonePreview:
                     if result.get('loadedSlot'):
                         self.library.mark_pending(identity, slot)
                     placed.append(slot)
-                status(floor_put_words(placed, skipped))
+                status(floor_put_words(placed, skipped, failed))
             except (OSError, ValueError, ToneError) as error:
-                done = floor_put_words(placed, skipped) + ' ' if placed else ''
-                status(f'{done}Stopped at {len(placed) + 1} of {len(todo)}: {error}')
+                done = floor_put_words(placed, skipped, failed)
+                status(f'{done} Stopped at {number} of {len(todo)}: {error}'.strip())
 
         def keep():
             """Keep the auditioned capture on this PC. False: its original is not available to keep."""

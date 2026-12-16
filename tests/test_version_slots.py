@@ -167,6 +167,9 @@ class StatusWordsTests(unittest.TestCase):
                          'Put 1 capture on the Floor: User IR 5. It is checked on the Floor next. No preset changed. '
                          '2 were on the Floor already.')
         self.assertEqual(tone_preview.floor_put_words([], skipped=1), '1 was on the Floor already.')
+        self.assertEqual(tone_preview.floor_put_words([3], failed=[('REX', 'Local capture export name is not a filename')]),
+                         'Put 1 capture on the Floor: User IR 3. It is checked on the Floor next. No preset changed. '
+                         'Not put on the Floor: REX (Local capture export name is not a filename).')
 
 
 class PutOnBlockTests(unittest.TestCase):
