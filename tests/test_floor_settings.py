@@ -306,22 +306,26 @@ class OnTheChannelTests(unittest.TestCase):
         clock = [100.0]
         asked = []
 
-        class Slow:
-            def _take(self, n, timeout, what, mid=False):
+        class Stream:
+            def read(self, n, timeout, what):
                 asked.append(timeout)
-                clock[0] += timeout                                                # (each read waits its whole time)
+                clock[0] += min(timeout, 0.4)                                      # (each read takes up to 0.4 s)
                 return b'x'
+
+        class Slow:
+            # (no _take: the launcher's hx_ctl, helix-lt-nam's, reads its stream itself)
+            st = Stream()
 
             def request(self, cmd, params=None, timeout=None, pending_wait=1.5):
                 for _ in range(10):
-                    self._take(1024, 3.0, 'message body', True)
+                    self.st.read(1024, 3.0, 'message body')
                 return b''
         channel = Slow()
         with self.assertRaises(TimeoutError):
             floor_settings.ask(channel, limit=1.0, clock=lambda: clock[0])
-        self.assertEqual(asked, [1.0])
-        self.assertLessEqual(clock[0] - 100.0, 1.0)
-        self.assertEqual(channel._take.__func__, Slow._take)                       # (put back afterwards)
+        self.assertEqual([round(t, 3) for t in asked], [1.0, 0.6, 0.2])
+        self.assertLessEqual(clock[0] - 100.0, 1.0 + 1e-9)
+        self.assertEqual(channel.st.read.__func__, Stream.read)                    # (put back afterwards)
 
 
 class AskingTests(unittest.TestCase):

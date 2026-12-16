@@ -1,10 +1,11 @@
-# Floor settings in HX Edit (built, not yet run on a Floor)
+# Floor settings in HX Edit (built, not yet run inside HX Edit)
 
 A page in HX Edit Unbound that shows the Floor's Global Settings. The first version only shows them: it has no controls
 and sends nothing that changes the Floor. Changing settings comes later, as its own step.
 
 **State:** built and covered by offline tests (a stand-in for the Floor's link; made-up answers from the list's stock
-defaults). **Nothing of it has run on a Floor yet**: see [To check on a Floor before release](#to-check-on-a-floor-before-release).
+defaults). Its request has been made once on a Floor (2026-12-16, without HX Edit); **the page has not
+run inside HX Edit with a Floor yet**: see [To check on a Floor before release](#to-check-on-a-floor-before-release).
 
 The list of settings, the commands and what a PC must not change are in hx-unbound-floor:
 `helix-floor/docs/GLOBAL_SETTINGS.md` and `settings_list.json`.
@@ -54,7 +55,7 @@ One request, command 85 (0x55, "read all settings"). Stock firmware has it; HX E
    hx_ctl's `Channel.request` unpacks the reply with `raw=True`, so the string comes back as its bytes, untouched (read
    as text it would not even decode). Groups 0 (IDs 150 to 164) and 2 (IDs 0 to 136) are used. This shape was checked
    against TonePush's capture of HX Edit backing up an HX Stomp on 3.80 (not copied into this repo): 15 + 137 values,
-   group 4 nil on the Stomp.
+   group 4 nil on the Stomp. The test Floor's answer has the same shape (2026-12-16): the same 15 + 137 values.
 3. The values are kept in memory for this launch and not written to `settings.json`, so an old reading is never shown as
    today's. The time of the reading is kept with them. trace.log gets one line (`floorSettings`): how long the request
    took and how many values came, or why it failed; never the values.
@@ -91,16 +92,17 @@ words in node. With `HX_FLOOR_SETTINGS_LIST` set to the firmware repo's list, th
 
 All of this only reads.
 
-1. The answer arrives and its values match the Floor's own menu pages. The shape is known from an HX Stomp's answer
-   only: a Floor's has more in group 4 (L6 LINK) and real values in group 0, and its answer is bigger.
-2. How long the request takes (trace.log's `floorSettings` line has `ms`). If it adds a second or more to the launch, it
-   moves after HX Edit's window is up. If a whole answer does not fit in 1 second, the limit has to grow.
+1. The values match the Floor's own menu pages. The answer itself arrives and is read: on the test Floor (2026-12-16, our
+   build, one run of `ask_floor` with this hook and the launcher's hx_ctl, HX Edit closed) 1564 bytes, 152 values, no
+   row missing and no value without a name.
+2. How long the request takes at a launch (trace.log's `floorSettings` line has `ms`). In that run: 15 ms. If it ever
+   adds a second or more to the launch, it moves after HX Edit's window is up.
 3. The request works on stock firmware too, or the page says it did not answer.
 4. How the editor learns that the Floor runs 3.80.0 when it has stock firmware, which does not answer 0x4f. Until that is
    settled the page is shown only for a Floor that answers 0x4f.
 5. A request cut off by the time limit: the channel is closed with a FIN part way through the answer. That the next
    Floor job at the start (the capture store, the Floor read for Art packs) still gets its link afterwards.
-6. Our rows on a build with the DSP meter and the IR/NAM filter: the marker's value as the Floor reports it.
+6. Our rows on a build with the IR/NAM filter. (The DSP meter's two rows showed in that run, the marker set.)
 
 ## Later steps, each its own decision
 

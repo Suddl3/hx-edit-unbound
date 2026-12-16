@@ -112,23 +112,25 @@ def load_list(path=LIST):
 
 def ask(channel, limit=TIME_LIMIT, clock=time.monotonic):
     """Send command 85 on an open hx_ctl Channel and return the reply's result. The whole answer has `limit` seconds:
-    hx_ctl gives each read of the stream its own timeout, so each read here gets only what is left. Raises what the
-    channel raises (a refusal, a timeout, a broken link)."""
+    hx_ctl gives each read of the stream its own timeout, so each read here gets only what is left. (The stream's own
+    read, which every hx_ctl goes through: the launcher's is helix-lt-nam's, older than hx-unbound-floor's.) Raises what
+    the channel raises (a refusal, a timeout, a broken link)."""
     end = clock() + limit
-    take = getattr(channel, '_take', None)
-    if callable(take):
-        def bounded(n, timeout, what, mid=False):
+    stream = getattr(channel, 'st', None)
+    read = getattr(stream, 'read', None)
+    if callable(read):
+        def bounded(n, timeout, what):
             left = end - clock()
             if left <= 0:
                 raise TimeoutError(f'no whole answer within {limit:g} s')
-            return take(n, min(timeout, left), what, mid)
-        channel._take = bounded
+            return read(n, min(timeout, left), what)
+        stream.read = bounded
     try:
         # (params {} as HX Edit sends them; pending_wait 0: a "completes later" status is not waited for)
         return channel.request(SETTINGS_COMMAND, {}, timeout=limit, pending_wait=0)
     finally:
-        if callable(take):
-            channel._take = take
+        if callable(read):
+            stream.read = read
 
 
 def unpack(result):
