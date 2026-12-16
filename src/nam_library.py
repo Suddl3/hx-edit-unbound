@@ -1424,6 +1424,47 @@ class Library:
             store['queued'], store['queuedAt'] = 'send', time.time()
         return store
 
+    # -- one amp, one number [proposed firmware side]: the amp's own record (floor_amps) --------------------------------
+    # entry['floorAmp'] = {num, versions: {variant: {state: on-floor | failed, cid, crc, message}}, todo: {clear, off,
+    # send: [variant], at}}: the amp's number and its versions in the Floor's version region. The v0.10.0 records
+    # (floorStore, floorLite: copies at file n) stay as they are and keep their own meaning, so an editor from before
+    # reads the catalog as it always did (it does not know floorAmp and leaves it alone).
+
+    def amp_record(self, identity):
+        """The amp record of a library row (a dict, a copy), or None."""
+        record = (self._read().get(identity) or {}).get('floorAmp')
+        return json.loads(json.dumps(record)) if isinstance(record, dict) else None
+
+    def change_amp(self, identity, change):
+        """Change one row's amp record under the library's lock: change(record or None) -> the new record (None drops
+        it). False when the row is not in the library (deleted meanwhile)."""
+        with self.lock:
+            entries = self._read(for_write=True)
+            entry = entries.get(identity)
+            if not isinstance(entry, dict):
+                return False
+            old = entry.get('floorAmp') if isinstance(entry.get('floorAmp'), dict) else None
+            new = change(json.loads(json.dumps(old)) if old is not None else None)
+            if new == old:
+                return True
+            if new is None:
+                entry.pop('floorAmp', None)
+            else:
+                entry['floorAmp'] = new
+            self._write(entries)
+        self._changed()
+        return True
+
+    def amp_records(self):
+        """{identity: amp record} of every row that has one."""
+        return {identity: entry['floorAmp'] for identity, entry in self._read().items()
+                if isinstance(entry, dict) and isinstance(entry.get('floorAmp'), dict)}
+
+    def progress_of(self, key):
+        """The words a row says while a send through HX Edit runs (set_floor_progress), or None."""
+        with self.lock:
+            return self._floor_progress.get(key)
+
     def reset_gear(self, identity):
         with self.lock:
             entries = self._read(for_write=True)
