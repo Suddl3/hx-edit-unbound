@@ -1250,7 +1250,8 @@ const packsDot = el('span', 'ap-tabdot'); packsDot.hidden = true;
 // (options.floorSettings, floor_settings.page_view); its button beside Art packs only when the launcher made a page (a
 // Floor launch, a Helix Floor). A row's value is a control only when the launcher sent its choices (changing is on in
 // settings.json): a pick goes back as "floorSetting" {id, to, from}, checked there (floor_settings_change).
-const settingsBox = FloorSettings.Page(change => ask('floorSetting', change));
+// (Put back / Leave them after a firmware install go back as "floorSettingsBack", checked by floor_settings_keep)
+const settingsBox = FloorSettings.Page(change => ask('floorSetting', change), answer => ask('floorSettingsBack', answer));
 let floorNow = null;                                           // (the last Art packs state: whether the live look runs)
 function floorState(floor) {
   const notes = f => ['live', 'drafts', 'draft'].map(k => !!(f && f[k])).join();

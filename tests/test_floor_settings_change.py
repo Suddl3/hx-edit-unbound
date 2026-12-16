@@ -566,7 +566,7 @@ class WiringTests(unittest.TestCase):
         build = (ROOT / 'build-windows.py').read_text(encoding='utf-8')
         self.assertIn("'floor_settings_change.py', 'floor_settings_live.js'", build)
         page = (ROOT / 'workbench.html').read_text(encoding='utf-8')
-        self.assertIn("FloorSettings.Page(change => ask('floorSetting', change))", page)
+        self.assertIn("FloorSettings.Page(change => ask('floorSetting', change),", page)
 
     def test_the_script_against_a_fake_hx_edit(self):
         if not NODE:

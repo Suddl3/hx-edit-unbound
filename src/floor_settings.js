@@ -7,7 +7,11 @@
 // sends only facts ({state, readAt, changing, categories: [{name, ours, pages: [{name, rows}]}]}).
 //   settingsView(data, changedOnly)  what the page shows, as data (the tests read it)
 //   lead(data)                       the line under the page's title: when the values were read
-//   Page(send)                       {el, set(data)}: the page, with its Changed only switch; send(change) for a pick
+//   Page(send, sendBack)             {el, set(data), back(answer)}: the page, with its Changed only switch; send(change)
+//                                    for a pick; back(answer) sends Put back / Leave them (backMessage) through sendBack
+//   backView(data)                   the put-back question after a firmware install (data.putBack), as words (the tests
+//                                    read it; how it is drawn is decided separately)
+//   backMessage(back, doing, ids)    the "floorSettingsBack" message: {do: 'putBack', ids, at} or {do: 'leave', at}
 (function () {
   const doc = typeof document !== 'undefined' ? document : window.document;
   const STYLE = `
@@ -103,6 +107,54 @@
       fault: 'the link through HX Edit failed',
     },
     whyElse: 'it could not go',
+    // putting settings back after a firmware install (floor_settings_keep.py; the page's putBack)
+    back: {
+      reset: 'Your Floor’s settings are back at their defaults, as after a firmware install.',
+      kept: at => 'Your settings as HX Edit kept them on ' + at + '.',
+      ticked: 'Put these back',
+      asked: 'These change how the Floor connects or sounds. Tick the ones to put back.',
+      floor: 'Set these on the Floor',
+      row: (now, was) => 'Now ' + now + ', was ' + was,
+      missing: 'not in the Floor’s answer',
+      putBack: 'Put back',
+      leave: 'Leave them',
+      went: 'Put back.',
+      running: (done, of) => 'Putting back ' + (done + 1) + ' of ' + of + '…',
+      counts: (went, of) => went + ' of ' + of + ' put back.',
+      same: 'It already had that value.',
+      notTried: 'Not tried: the one before it is not known.',
+      skipped: 'Not sent: it could not be checked.',
+      notice: {serial: 'Another change was still going. Try again.', unavailable: 'The link through HX Edit is not in place. Nothing was sent.'},
+      // why a row is only to set on the Floor (floor_settings_keep.why_not)
+      because: {
+        later: 'HX Edit does not change this one yet.',
+        no: 'HX Edit never changes this one.',
+        float: 'HX Edit does not send this kind of value.',
+        range: 'Its values are not all known yet.',
+        value: 'The kept value is not one HX Edit can send.',
+        missing: 'Not in the Floor’s answer.',
+      },
+    },
+    // why an `ask` row is not ticked, by setting ID (the firmware list's reasons are written for developers: kept as
+    // data, its `why`; these are the player's words)
+    askWhy: {
+      0: 'Changes how loud the outputs are', 1: 'Changes how loud the outputs are',
+      2: 'Changes the level to and from gear on the send and return', 3: 'Changes the level to and from gear on the send and return',
+      4: 'Changes the level to and from gear on the send and return', 5: 'Changes the level to and from gear on the send and return',
+      6: 'Changes the digital link to other gear',
+      9: 'A MIDI controller may stop working with the Floor',
+      10: 'Changes what other MIDI gear receives', 76: 'Changes what other MIDI gear receives',
+      77: 'Changes what other MIDI gear receives', 79: 'Changes what other MIDI gear receives',
+      135: 'Changes what other MIDI gear receives',
+      11: 'Turns MIDI over USB off for every program on the PC',
+      12: 'Off or MIDI stops HX Edit Unbound changing presets',
+      13: 'Changes the tempo presets play at', 14: 'Changes the tempo presets play at',
+      31: 'Changes the input level', 32: 'Changes the input level',
+      68: 'Flips the pedal: a volume pedal can jump to full', 69: 'Flips the pedal: a volume pedal can jump to full',
+      70: 'Flips the pedal: a volume pedal can jump to full',
+      128: 'May keep Path 2 sounding across a preset change',
+    },
+    askWhyElse: 'Changes how the Floor connects or sounds',
   };
 
   // what a row says about this launch's change of it: [{words, kind}]
@@ -112,6 +164,7 @@
     switch (said.state) {
       case 'sending': return [{words: WORDS.sending, kind: 'busy'}];
       case 'changed': return [{words: WORDS.changed(word(said.was)), kind: 'ok'}];
+      case 'putBack': return [{words: WORDS.back.went, kind: 'ok'}];
       case 'kept': return [{words: WORDS.kept, kind: 'warn'}];
       case 'refused': return [{words: WORDS.refused, kind: 'warn'}];
       case 'unknown': return [{words: WORDS.notKnown, kind: 'warn'}];
@@ -119,6 +172,46 @@
       case 'notSent': return [{words: WORDS.notSent(WORDS.why[said.why] || WORDS.whyElse), kind: 'warn'}];
       default: return [];
     }
+  }
+
+  // the copy's time ("2026-12-14T19:42:05") as the page says it
+  const copyAt = at => { const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(String(at || '')); return m ? m[1] + ' ' + m[2] : String(at || ''); };
+
+  // {state, open, lines: [words], groups: {ticked, asked, floor}: [{id, name, words, why?, result?}], results, buttons}
+  // or null without a question (data.putBack absent). A row's result: what this launch's Put back did with it.
+  function backView(data) {
+    const b = data && typeof data === 'object' ? data.putBack : null;
+    if (!b || typeof b !== 'object') return null;
+    const W = WORDS.back, groups = b.groups && typeof b.groups === 'object' ? b.groups : {};
+    const resultWords = r => {
+      if (!r) return '';
+      if (r.state === 'notSent') return WORDS.notSent(WORDS.why[r.why] || WORDS.whyElse);
+      if (r.state === 'same' || r.state === 'notTried' || r.state === 'skipped') return W[r.state];
+      return saidNotes({state: r.state === 'changed' ? 'putBack' : r.state}, []).map(n => n.words).join(' ') || '';
+    };
+    const results = Array.isArray(b.results) ? b.results : [];
+    const byId = new Map(results.map(r => [r.id, r]));
+    const rows = (name, extra) => (Array.isArray(groups[name]) ? groups[name] : []).map(r => Object.assign({
+      id: r.id, name: String(r.name), words: W.row(r.now === null || r.now === undefined ? W.missing : String(r.now), String(r.was)),
+      result: resultWords(byId.get(r.id))}, extra(r)));
+    const lines = [W.reset, W.kept(copyAt(b.copyAt))];
+    if (b.state === 'running' && b.progress) lines.push(W.running(b.progress.done, b.progress.of));
+    if (b.counts) lines.push(W.counts(b.counts.went, b.counts.ticked - (b.counts.same || 0)));
+    if (b.notice) lines.push(W.notice[b.notice] || WORDS.whyElse);
+    return {state: String(b.state), open: !!b.open, lines,
+            groups: {ticked: rows('ticked', () => ({ticked: true})),
+                     asked: rows('asked', r => ({ticked: false, why: WORDS.askWhy[r.id] || WORDS.askWhyElse})),
+                     floor: rows('floor', r => ({why: W.because[r.because] || W.because.value}))},
+            results: results.map(r => ({id: r.id, name: String(r.name || ''), words: resultWords(r)})),
+            headings: {ticked: W.ticked, asked: W.asked, floor: W.floor},
+            buttons: b.open && b.state !== 'running' ? [W.putBack, W.leave] : []};
+  }
+
+  // the page's answer to the question: Put back with the ticked rows' IDs, or Leave them; always for this copy (at)
+  function backMessage(back, doing, ids) {
+    const at = back && back.copyAt;
+    if (doing === 'leave') return {do: 'leave', at};
+    return {do: 'putBack', ids: (Array.isArray(ids) ? ids : []).filter(Number.isInteger), at};
   }
 
   function lead(data) {
@@ -172,12 +265,13 @@
     return n;
   }
 
-  function Page(send) {
+  function Page(send, sendBack) {
     style();
     const el = make('div', 'fst');
     let data = null, only = false, held = null;    // held: the row whose control had the focus when it was picked
     const api = {el, data: null};
     const ask = change => { if (typeof send === 'function') send(change); };
+    api.back = answer => { if (typeof sendBack === 'function' && answer && typeof answer === 'object') sendBack(answer); };
     function draw() {
       const v = settingsView(data, only);
       let refocus = null;
@@ -253,7 +347,7 @@
     return api;
   }
 
-  const out = {WORDS, settingsView, lead, Page};
+  const out = {WORDS, settingsView, lead, Page, backView, backMessage};
   if (typeof window !== 'undefined') window.FloorSettings = out;
   if (typeof module !== 'undefined' && module.exports) module.exports = out;
 })();
