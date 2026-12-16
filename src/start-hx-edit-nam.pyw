@@ -1244,6 +1244,8 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                             library.remove_picture(choice)
                         elif do == 'remove':
                             library.remove(identity)
+                        elif do == 'removeMany':
+                            library.remove_many(choice)
                         elif do == 'openSource':
                             os.startfile(choice)               # (a TONE3000 page, checked: in the player's browser)
                     except (OSError, ValueError, KeyError) as error:

@@ -769,6 +769,17 @@ class LibraryTests(unittest.TestCase):
         self.assertIsNone(check({'do': 'openSource', 'id': 'def'}, entries))            # only a TONE3000 page opens
         self.assertIsNone(check({'do': 'iconDelete', 'value': 'graphic_eq_head'}, entries))   # only an uploaded one
         self.assertIsNone(check({'do': 'install', 'id': 'abc'}, entries))              # nothing for the Floor here
+        # the multi-select Delete: two or more captures, each in the library, each once
+        self.assertEqual(check({'do': 'removeMany', 'id': None, 'value': ['abc', 'def']}, entries), ('removeMany', None, ('abc', 'def')))
+        self.assertEqual(check({'do': 'removeMany', 'value': ['abc']}, entries), ('removeMany', None, ('abc',)))
+        self.assertIsNone(check({'do': 'removeMany', 'value': []}, entries))
+        many = {f'{n:064x}': {} for n in range(workbench.REMOVE_MANY_MAX + 1)}
+        self.assertIsNone(check({'do': 'removeMany', 'value': list(many)}, many))         # one message too many
+        self.assertLessEqual(len(json.dumps({'name': 'library', 'value': {'do': 'removeMany', 'id': None, 'value': list(many)[:-1]}})), 4096)
+        self.assertIsNone(check({'do': 'removeMany', 'value': ['abc', 'nope']}, entries))
+        self.assertIsNone(check({'do': 'removeMany', 'value': ['abc', 'abc']}, entries))
+        self.assertIsNone(check({'do': 'removeMany', 'value': 'abc,def'}, entries))
+        self.assertIsNone(check({'do': 'removeMany', 'value': ['abc', 7]}, entries))
 
     def test_only_what_the_panes_dialog_chose_and_only_files_of_that_kind(self):
         library, folder = self.library()
@@ -830,6 +841,17 @@ class LibraryTests(unittest.TestCase):
         with mock.patch.object(nam_library, 'MAX_NAM_FILE', 32), mock.patch.object(Path, 'read_bytes', side_effect=AssertionError('read')):
             stats = workbench.import_files(library, [big])
         self.assertEqual(stats['bad'], ['big.nam'])
+
+    def test_the_library_deletes_several_captures_at_once(self):
+        launcher = (ROOT / 'start-hx-edit-nam.pyw').read_text(encoding='utf-8')
+        self.assertIn("elif do == 'removeMany':\n                            library.remove_many(choice)", launcher)
+        page = (ROOT / 'workbench.html').read_text(encoding='utf-8')
+        self.assertEqual(page.count('onclick = e => libPick(e, row, rows);'), 2)       # the pictures and the list
+        self.assertIn("ask('library', {do: 'removeMany', id: null, value: ids.slice(at, at + REMOVE_MANY)});", page)
+        self.assertIn(f'const REMOVE_MANY = {workbench.REMOVE_MANY_MAX};', page)        # the page's batches fit the check
+        many = page[page.index('function libManySide('):page.index("// ---- the Floor's slots (Batch 3)")]
+        self.assertIn('await confirmBox(', many)                                       # it always asks first
+        self.assertIn('libPicked = new Set(rows.filter(r => libPicked.has(r.id))', page)   # only listed ones stay picked
 
     def test_the_pane_chooses_files_and_the_page_cannot_say_what_was_chosen(self):
         pane = (ROOT / 'focus_view.cs').read_text(encoding='utf-8')
