@@ -308,6 +308,7 @@ def library_view(library, problem=None, store=None, migration=None, shown=False,
         except Exception:
             slots_view['oldInStore'], slots_view['oldNotOffered'] = [], []
     if isinstance(amps, dict):
+        amps = amps_with_store(amps, slots_view, kept, entries)
         # (one amp, one number: where an amp is, said as its number on every row's "On the Floor")
         for row in rows:
             number = ((amps.get('rows') or {}).get(row.get('id')) or {}).get('num')
@@ -412,6 +413,32 @@ def checked_library(value, entries):
             return do, identity, None
         return (do, identity, choice) if choice in nam_library.LITE_VARIANTS else None
     return do, identity, None
+
+
+def amps_with_store(amps, slots_view, kept, entries):
+    """One amp, one number: the amps view and the Floor slots tab agree on what is taken. The next free number skips the
+    numbers the Lite migration still needs (kept, as the v0.10.0 view's nextFree does); a number that holds an amp's
+    versions only (no file n) is listed in the Floor slots tab as taken (versions: True), and the tab's used / free /
+    nextFree count it."""
+    amps = dict(amps)
+    numbers = {int(n) for n in (amps.get('numbers') or {})}
+    keep = set(kept or ())
+    amps['nextFree'] = next((n for n in range(amps.get('lo') or 1, (amps.get('hi') or 128) + 1)
+                             if n not in numbers and n not in keep), None)
+    if isinstance(slots_view, dict) and slots_view.get('state') == 'read' and slots_view.get('lite'):
+        there = {slot['idx'] for slot in slots_view['slots']}
+        for n in sorted(numbers - there):
+            spot = amps['numbers'][str(n)]
+            slots_view['slots'].append({'idx': n, 'name': str((entries.get(spot.get('id')) or {}).get('name') or spot.get('name')
+                                                            or 'An amp this library does not know'),
+                                        'state': 'ok', 'id': spot.get('id') if spot.get('id') in entries else None,
+                                        'kind': 0, 'variant': None, 'kindName': 'Amp versions', 'versions': True})
+        slots_view['slots'].sort(key=lambda slot: slot['idx'])
+        taken = there | numbers
+        span = (slots_view.get('hi') or 128) - (slots_view.get('lo') or 1) + 1
+        slots_view.update(used=len(taken), free=span - len(taken), nextFree=amps['nextFree'])
+        slots_view.pop('keptFree', None)
+    return amps
 
 
 AMP_EDITS = ('ampSend', 'ampOff', 'ampMove', 'ampUsers', 'ampCancel')

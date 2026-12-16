@@ -1480,6 +1480,32 @@ def models_words(numbers):
     return 'Models ' + ', '.join(str(n) for n in numbers[:-1]) + f' and {numbers[-1]}'
 
 
+AMPS_UNREAD = 'Which numbers hold an amp could not be read: nothing was sent. It goes at the next try.'
+AMPS_FULL = 'Every number holds an amp or a capture: nothing was sent.'
+
+
+def amps_taken(client):
+    """The numbers in use on a Floor whose store has the version region: file n (LIST) and every number SUMMARY has
+    (an amp's versions). None when either cannot be read."""
+    listed = client.list()
+    if not listed.ok or not isinstance(listed.data, list):
+        return None, listed
+    summary = client.summary()
+    if not summary.ok or not isinstance(summary.data, dict):
+        return None, listed
+    return {entry.idx for entry in listed.data} | set(summary.data), listed
+
+
+def amps_fresh_number(client, kept=None, cid=None):
+    """(number, None) a fresh capture goes to on a version Floor, or (None, why)."""
+    taken, listed = amps_taken(client)
+    if taken is None:
+        return None, AMPS_UNREAD
+    keep = kept(listed.data) if callable(kept) else {}
+    at = fresh_number(client.store, taken, keep, cid)
+    return (at, None) if at is not None else (None, AMPS_FULL)
+
+
 def fresh_number(store, taken, kept, cid=None):
     """The number a fresh capture goes to. kept: the numbers the Lite migration still needs (lite_migration_ui.
     migration_numbers: {number: store id of the IR-slot capture that goes there, or None}; a list: none known). The
@@ -1567,7 +1593,7 @@ def _run_item(client, item, prepared, record, kept=None):
                 record(item, 'drop', message=words, keep_at=False)
                 return StoreResult(False, 'refused', words)
         if (at is None and replace is None and getattr(client.store, 'lite', False) and kept is not None
-                and kept(None)):
+                and not getattr(client.store, 'amps', False) and kept(None)):
             # (Lites still in IR slots: their numbers stay free for the migration; one LIST says which are still needed)
             listed = client.list()
             if not listed.ok or not isinstance(listed.data, list):
@@ -1578,6 +1604,13 @@ def _run_item(client, item, prepared, record, kept=None):
             if at is None and set(keep) - taken:
                 words = MIGRATION_KEEPS.format(numbers=models_words(set(keep) - taken))
                 record(item, 'drop', message=words)
+                return StoreResult(False, 'refused', words)
+        if at is None and replace is None and getattr(client.store, 'amps', False):
+            # (one amp, one number: a number holding only an amp's versions is not free; the Floor's own choice looks
+            # at file n only, so the number is chosen here from LIST and SUMMARY, or the send waits)
+            at, words = amps_fresh_number(client, kept, meta.get('cid') if lite else None)
+            if at is None:
+                record(item, 'keep', message=words)
                 return StoreResult(False, 'refused', words)
         result = client.upload(raw, meta, replace, at=at)
         if result.ok:
