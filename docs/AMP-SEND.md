@@ -20,8 +20,8 @@ Offline, against the simulated store; no Floor, no HX Edit run. Pictures of the 
 - **The wire, proposed** (`floor_store_contract.py`, the section marked PROPOSED; nothing else names a new key or
   code): 0x4f `store.versions = 1`; BEGIN key 15 = amp id (a version goes to slot k = `VERSION_PLACES`: A2 Lite 1,
   Lite 16 2, Lite 14 3, Pedal 4, Full 5); LIST key 16 `places = 1` (with key 11 `idx`: one number) lists file n
-  (place 0) and the slots with reply keys 36 place and 37 amp; SUMMARY op 0x0A answers per used number key 38 mask
-  (bit 0 file n, bit k slot k) and 37 amp; DELETE with key 17 place clears one slot; INFO keys 39/40 the region's
+  (place 0) and the slots with reply keys 42 place and 43 amp; SUMMARY op 0x0A answers per used number key 38 mask
+  (bit 0 file n, bit k slot k), 41 bad and 43 amp; DELETE with key 17 place clears one slot; INFO keys 39/40 the region's
   mount and free count; refusal -69 "another amp is at this number"; amp id = the first non-zero 32-bit word of the
   library row's identity, in header bytes 0x1C..0x1F. Region 0x3C8100..0x3F0200: 641 files of 0x100 sectors, file 0
   the region's descriptor, 640 usable slots (savedadodo, #76 part 3).
@@ -151,7 +151,7 @@ The cable is pulled, the Floor is switched off, or a version is refused:
 - What arrived stays and plays (picture 4). A version sent without its COMMIT is never written: the Floor aborts it
   and locks its write gate again by itself.
 - The catalog keeps each version's state (`on-floor`, `to-send`, `failed`). The library shows "Did not arrive" on that
-  version, and the block panel says the block is silent (picture 6).
+  version, and the block panel says that version is not on the Floor (picture 6; what the block then plays is open).
 - **Resume** = read the list, send only what is not there. The dialog's **Send what is missing**, the row's **Send
   Lite 14**, or the queue at the next close or start, as today.
 - A replace that stopped while taking the old amp off is finished first, before anything new is sent to that number.
@@ -193,7 +193,7 @@ The Floor's 0x4f store table says whether it has the version region. HX Edit goe
 - **A v0.10.0 store (no version region)**: today's pages and today's "Put on Floor" with a version chooser, one
   version per number. One line on the library page: "This Floor firmware keeps one version per number. Update it to put
   every version of an amp under one number."
-- **Going back to v0.10.0 firmware** after sending amps: it sees only file n. Amps sent with versions are silent there;
+- **Going back to v0.10.0 firmware** after sending amps: it sees only file n. Amps sent with versions do not play there;
   v0.10.0 captures still play. Nothing is lost; the versions wait for the newer firmware.
 
 ## Asked of the Floor side (command 0x13, LIST, 0x4f)
@@ -201,12 +201,27 @@ The Floor's 0x4f store table says whether it has the version region. HX Edit goe
 Proposals and questions for savedadodo, to be written down in #76 before either side builds on them.
 
 **Answered (savedadodo, #76 part 3, 2026-12-16; nothing built on the Floor yet).** They agree with the keys: op 0x0A,
-BEGIN/LIST/DELETE keys 15/16/17 and reply keys 36 to 40 clash with nothing the store uses now (key 41 `bad`, added
-for item 11 since, is still to be checked by them). The region gets a slot
+BEGIN/LIST/DELETE keys 15/16/17 and reply keys 36 to 40 clash with nothing the store uses now (corrected below).
+
+**Second answer (savedadodo, #76, 2026-12-16).**
+- Reply keys: 41 `bad` is free; 36 and 37 are INFO's on Lite builds (capacities, the Lite feed's words), so place and
+  amp moved to **42 / 43**. mask 38, vmounted 39, vfree 40 stay; -69 is free (their store uses -60 to -68).
+- **Request-key limit**: today's parser reads keys 0 to 15 and ignores 16 and up (`PR_KEYS` = 16). `places` (16) and
+  DELETE's `place` (17) would be dropped and a DELETE with a place would delete file n. The Floor side will raise the
+  limit and only then report `versions: 1`. Until then the editor sends none of keys 15, 16, 17: StoreClient (debug
+  included) and LiveTransport refuse them unless 0x4f says versions 1 (`tests/test_amp_request_keys.py`). Key 15 is
+  also the pool mask in the unrelated debug op 0x4C.
+- **First full read**: all 164,096 sectors of 0x3C8100..0x3F0200 read as zeros on one Floor (an older build without
+  the capture store), read-only. A heavily used Floor is still to be read.
+- **A block whose version is missing**: not settled. On Lite builds the feed turns the slot's flag off when the number
+  holds no valid Lite or Pedal; whether the block then plays silence or dry signal is to be tested in RAM. Until then
+  the editor's new texts say "No Lite 16 on the Floor" / "Lite 16 is damaged on the Floor", never silence.
+
+(Earlier answers:) The region gets a slot
 for its descriptor (0x3C8100..0x3F0200, 641 files). Item 3's -69 is to be confirmed when they build it (not checked
 against every error path). Item 8: nothing writes header bytes 0x1C..0x1F today (`build_meta` zeroes the header and the
-CRC covers 0x00..0x7B), from their read of the writer and the two CRC checks, not of every reader. Item 9: silence is
-fine on their side; the block's path is still to be checked. Item 11 is agreed as below. Their read-only scan of the
+CRC covers 0x00..0x7B), from their read of the writer and the two CRC checks, not of every reader. Item 9: silence was
+fine on their side (since withdrawn: see above); the block's path is still to be checked. Item 11 is agreed as below. Their read-only scan of the
 region (164,096 sectors) comes before any Floor write.
 
 1. **0x4f**: a key in the `store` table saying the version region is there and its format (for example
@@ -230,9 +245,9 @@ region (164,096 sectors) comes before any Floor write.
    nothing writes them today.
    *Answered: free per their read of the writer and the CRC checks; not every reader traced.*
 9. **What a block plays when its version is missing**: its own version's slot, then file n if that holds a kind the
-   block plays; else silent. Question: may a NAM Lite 16 block play the same amp's Lite 14 (it can play 14-layer
+   block plays; else nothing of it (silence or dry signal: open). Question: may a NAM Lite 16 block play the same amp's Lite 14 (it can play 14-layer
    captures today, `BLOCK_VARIANTS`)? See open decisions.
-   *Answered: silence is fine; the block's path still to be checked on their side.*
+   *Open: silence or dry signal not settled; the Floor side tests it in RAM. The editor promises neither.*
 10. **File n beside version slots of another amp**: an old editor (or old firmware) can still write file n. The Floor
     cannot check it (file n has no amp id). LIST must show both, so HX Edit can say "number 7 holds two amps" and offer
     to fix it.
@@ -250,7 +265,7 @@ region (164,096 sectors) comes before any Floor write.
       place. One with a readable id of another amp still counts (-69).
     - What the player sees: the version says "Damaged" in the list; made on this PC it is to send and the send replaces
       it, not made here nothing is offered and Change number is refused as for any version not on this PC. A block on
-      it says it is silent, damaged on the Floor. Take off and a replace clear damaged slots too. A number holding only
+      it says the version is damaged on the Floor. Take off and a replace clear damaged slots too. A number holding only
       unreadable damaged slots is taken ("holds damaged files", "Damaged versions" in the Floor slots tab), never free,
       and can be replaced or cleared. reconcile never turns a damaged version into On the Floor.
 
@@ -267,7 +282,7 @@ region (164,096 sectors) comes before any Floor write.
 | Decision | My pick |
 |---|---|
 | Which look: the board of 128 numbers (picture 1) or the library list with a number beside each amp (picture 2) | **The list (2)**, see below |
-| A block whose version is missing: silent and said, or play the same amp's lighter version where the block can (Lite 16 block plays Lite 14) | **Silent and said** for the first release: predictable, and what the plan agreed. Lighter fallback later, if players ask |
+| A block whose version is missing: silent and said, or play the same amp's lighter version where the block can (Lite 16 block plays Lite 14) | **Open** (silence or dry signal, to be tested by the Floor side); the editor says the version is missing, not what plays. Proposed: **said, nothing else** for the first release: predictable, and what the plan agreed. Lighter fallback later, if players ask |
 | An amp = a library row, or a TONE3000 tone | **A library row** (a tone mixes sounds) |
 | Pedal version for amps | **Not offered** (the fit is for pedals; it is refused for amps today) |
 | Replacing another amp at a number: one button with a clear warning, or "take it off first" | **One button with the warning** (picture 3) |
