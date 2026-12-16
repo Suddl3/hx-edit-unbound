@@ -10,7 +10,9 @@ import unittest
 from unittest import mock
 import zipfile
 
+import floor_capture_store
 import floor_send
+import floor_store
 
 
 class FakeLibrary:
@@ -107,6 +109,11 @@ class FloorSendTests(unittest.TestCase):
         self.assertEqual(set(floor_send.slot_shas(store)), {'9'})
         self.assertEqual(floor_send.store_contents(FakeLibrary(self.root), FakeMemory(), {})['nam']['slots'], {})
 
+    def listed(self, entries):
+        """The store's last whole LIST of this launch, as the launcher hands it over (floor_store.set_store_list)."""
+        floor_store.set_store_list(lambda: entries)
+        self.addCleanup(floor_store.set_store_list, None)
+
     def store_floor(self):
         """A library whose captures the Floor's store holds (one of each kind, as the store's last LIST left the records),
         and a Floor memory with two of them still remembered in User IR slots."""
@@ -133,6 +140,9 @@ class FloorSendTests(unittest.TestCase):
         """A Floor with a capture store plays every NAM block from it, so nam.slots is keyed by the store Model number for
         every kind (Full, Lite, Lite 16, Lite 14, Pedal); every other number is null, the old IR-slot keys too."""
         library, memory, numbers, entries = self.store_floor()
+        # (once the store's LIST of this launch is known: it shows the library's numbers and nothing else;
+        # test_store_pictures_unknown has the numbers no library capture holds, and the look before any LIST)
+        self.listed([floor_capture_store.StoreEntry(idx=n, cid=bytes([n]) * 16) for n in numbers.values()])
         store = floor_send.store_contents(library, memory, {'floorStoreSeen': True})
         slots = store['nam']['slots']
         self.assertEqual(set(slots), {str(n) for n in range(1, 129)})
@@ -173,6 +183,7 @@ class FloorSendTests(unittest.TestCase):
             def slots(self):
                 return [[9, 'Deluxe Reverb', 'cd' * 32]]
         sent = {'captures': {'set': {'id': 'x', 'version': 1, 'ids': ['a']}}}
+        self.listed([floor_capture_store.StoreEntry(idx=9, cid=b'\x09' * 16, name='Deluxe Reverb', kind=2, layers=0)])
         ir = floor_send.store_contents(Library(self.root), Remembered(), {})
         store = floor_send.store_contents(Library(self.root), Remembered(), {'floorStoreSeen': True})
         self.assertEqual(floor_send.slot_shas(ir), floor_send.slot_shas(store))
