@@ -949,6 +949,53 @@ AMP_UNKNOWN = 'Could not tell whether {who} plays number {n}. Nothing was taken 
 AMP_SENT = 'Sent to the Floor: number {n}'
 AMP_PART = '{got} of {of} versions on the Floor at number {n}'
 AMP_OFF = 'Taken off the Floor: number {n}'
+AMP_NOTHING = 'Nothing was sent: {why}'
+AMP_NOT_OFF = 'Not taken off number {n}: {why}'
+
+
+def moves(do, before, number):
+    """Whether an amp action takes the amp off its number: Take off, Change number, and a send to another number."""
+    return do in ('off', 'ampOff', 'move', 'ampMove') or (do in ('send', 'ampSend') and before is not None
+                                                          and number != before)
+
+
+def amp_queued(live, library, identity, request, firmware, notice, outcome=None):
+    """The amp page's Send / Take off / Change number when HX Edit's link is not there: queued for the close or the
+    next start, as the library's Remove from Floor is (click): with a LiveStore in place (its script not installed),
+    the presets that play the amp's number are asked first all the same and name themselves; without one nothing can
+    be asked, and it is queued as Remove from Floor is. Returns the thread."""
+    import floor_amps
+
+    def work():
+        try:
+            do = request.get('do')
+            entry = library.entries().get(identity) or {}
+            before = floor_amps.number_of(entry)
+            said = lambda words, ok: (notice(words), outcome is not None and outcome({'ok': ok, 'words': words, 'queued': ok}))
+            if live is not None and moves(do, before, request.get('num')):
+                refused = AmpSender(live)._refusal(library, identity, firmware)
+                if refused:
+                    said(refused, False)
+                    return
+            if do == 'send':
+                ok, words = floor_amps.queue_send(library, identity, request.get('num'), request.get('variants') or (),
+                                                  replace=bool(request.get('replace')))
+            elif do == 'move':
+                ok, words = floor_amps.change_number(library, identity, request.get('num'), replace=bool(request.get('replace')))
+            else:
+                ok, words = floor_amps.queue_off(library, identity)
+            said(words if not ok else AMP_WAITING, ok)
+        except Exception as error:
+            try:
+                notice(f'Library: {error}')
+            except Exception:
+                pass
+    thread = threading.Thread(target=work, name=floor_capture_store.QUEUE_THREAD, daemon=True)
+    thread.start()
+    return thread
+
+
+AMP_WAITING = 'Waiting: goes to the Floor when HX Edit Unbound closes, or at its next start'
 
 
 def amp_users_words(answer, number):
@@ -977,12 +1024,18 @@ class AmpSender:
     before a Take off or a change of number, which are then refused, as Remove from Floor is today."""
 
     def __init__(self, live):
-        self.live = live
+        self.live, self.ok = live, False
 
-    def click(self, library, identity, request, firmware, notice, done=None):
+    def click(self, library, identity, request, firmware, notice, done=None, outcome=None):
+        """outcome({ok, words, queued}): the page's send dialog is told how the click came out (ok only when every
+        version asked for arrived, or the amp came off)."""
         def work():
             try:
-                notice(self._click(library, identity, request, firmware))
+                self.ok = False
+                words = self._click(library, identity, request, firmware)
+                notice(words)
+                if outcome is not None:
+                    outcome({'ok': bool(self.ok), 'words': words, 'queued': False})
             except Exception as error:
                 try:
                     notice(f'Library: {error}')
@@ -1040,10 +1093,11 @@ class AmpSender:
             return 'Unknown action'
         do = request['do']
         before = floor_amps.number_of(library.entries().get(identity) or {})
-        if do in ('off', 'move'):
+        if moves(do, before, request.get('num')):        # (off, a move, and a send to another number than its own)
             refused = self._refusal(library, identity, firmware)
             if refused:
                 return refused
+        snapshot = floor_amps.json_copy(library.amp_record(identity))     # (a clear or off that fails: as never asked)
         if do == 'send':
             ok, words = floor_amps.queue_send(library, identity, request.get('num'), request.get('variants') or (),
                                               replace=bool(request.get('replace')))
@@ -1064,6 +1118,14 @@ class AmpSender:
                 self._not_sent(library, item, why)
                 continue
             result, reason = self._step(library, item, firmware)
+            if item['step'] in ('clear', 'off') and (reason is not None or result is None or not result.ok):
+                # (any clear or off that did not go stops the click: the amp is left as it was before it, and the
+                # records follow what the Floor now holds)
+                why = plain(reason) if reason is not None else (
+                    AMP_WHY.get(result.status) or STATUS_WORDS.get(result.status) or 'it did not go through'
+                    if result is not None else 'it did not start')
+                self._undo(library, identity, snapshot)
+                return AMP_NOTHING.format(why=why) if do != 'off' else AMP_NOT_OFF.format(n=before, why=why)
             if reason is not None:
                 why = plain(reason)
                 self._not_sent(library, item, why)
@@ -1076,6 +1138,7 @@ class AmpSender:
         record = library.amp_record(identity) or {}
         number = record.get('num') if record.get('num') is not None else request.get('num')
         if do == 'off' and why is None:
+            self.ok = True
             return AMP_OFF.format(n=before)
         if why is not None:
             return not_sent(why, stuck=bool(self.live.stuck))
@@ -1084,7 +1147,17 @@ class AmpSender:
                   if (value or {}).get('state') == 'failed']
         if failed:
             return AMP_PART.format(got=got, of=got + len(failed), n=number) + ': ' + ', '.join(failed) + ' did not arrive'
+        self.ok = True
         return AMP_SENT.format(n=number)
+
+    def _undo(self, library, identity, snapshot):
+        import floor_amps
+        library.change_amp(identity, lambda _old: floor_amps.json_copy(snapshot))
+        if self.live.summary is not None:
+            try:
+                floor_amps.reconcile(library, self.live.summary)
+            except Exception:
+                pass
 
     def _not_sent(self, library, item, why):
         import floor_amps

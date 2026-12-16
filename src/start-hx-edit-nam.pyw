@@ -1258,21 +1258,15 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                 if do == 'ampCancel':
                     floor_amps.cancel(library, identity)
                     return
+                # (the send dialog is told how it came out: workbench.show_session 'ampDone')
+                outcome = lambda said: workbench.show_session('ampDone', {'id': identity, **said})
+                asked = {'do': {'ampSend': 'send', 'ampOff': 'off', 'ampMove': 'move'}[do], **request}
                 if live is not None:
-                    floor_store_live.AmpSender(live).click(library, identity, {'do': {'ampSend': 'send', 'ampOff': 'off',
-                                                                                     'ampMove': 'move'}[do], **request},
-                                                           FLOOR_SEEN, workbench.notice)
+                    floor_store_live.AmpSender(live).click(library, identity, asked, FLOOR_SEEN, workbench.notice,
+                                                           outcome=outcome)
                     return
-                if do == 'ampSend':
-                    ok, words = floor_amps.queue_send(library, identity, request['num'], request['variants'],
-                                                      replace=request['replace'])
-                elif do == 'ampMove':
-                    ok, words = floor_amps.change_number(library, identity, request['num'], replace=request['replace'])
-                else:
-                    refused = (floor_store_live.AmpSender(live_store)._refusal(library, identity, FLOOR_SEEN)
-                               if live_store is not None else None)
-                    ok, words = (False, refused) if refused else floor_amps.queue_off(library, identity)
-                workbench.notice(words if not ok else 'Waiting: goes to the Floor when HX Edit Unbound closes, or at its next start')
+                # (no link: queued for the close, as Remove from Floor is: floor_store_live.amp_queued)
+                floor_store_live.amp_queued(live_store, library, identity, asked, FLOOR_SEEN, workbench.notice, outcome)
             def workbench_action(name, value):
                 if name == 'floorSetting':
                     # The Floor settings page's pick: {id, to, from}, checked by floor_settings_change; nothing without

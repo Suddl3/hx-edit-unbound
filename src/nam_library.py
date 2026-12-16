@@ -162,6 +162,9 @@ def _mark_older(entry, key):
     marked stale (the module's floorLite note); a send still only waiting converts the new file when it goes."""
     if key not in LITE_VARIANTS:
         return
+    held = ((entry.get('floorAmp') or {}).get('versions') or {}).get(key) if isinstance(entry.get('floorAmp'), dict) else None
+    if isinstance(held, dict) and held.get('state') == 'on-floor':
+        held['stale'] = True                    # (one amp, one number: its slot holds the older one, floor_amps)
     record = _record_of(entry, key)
     if record is not None and record.get('cid') and record.get('state') in ('on-floor', 'needs-resend', 'damaged'):
         _set_record(entry, key, dict(record, stale=True))

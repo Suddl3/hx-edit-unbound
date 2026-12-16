@@ -41,6 +41,8 @@ OTHER_AMP = 'Another amp is at number {n} now: nothing was sent. Pick another nu
 CLEAR_FIRST = 'The amp at number {n} has to come off first: send again to finish replacing it.'
 NOT_MADE = 'This version is not made on this PC.'
 NOT_ON_FLOOR = 'Not on the Floor'
+OFF_FIRST = 'Number {n} still holds it: it has to come off there first. Nothing was sent.'
+NOT_HERE = '{name} is on the Floor but not on this PC, so it could not go to number {n}. Nothing was moved.'
 
 
 def amp_id(identity, entry=None):
@@ -212,6 +214,9 @@ def change_number(library, identity, number, *, extra=(), replace=False):
     record = entry.get('floorAmp') if isinstance(entry.get('floorAmp'), dict) else _blank()
     there = [v for v, value in (record.get('versions') or {}).items() if (value or {}).get('state') == 'on-floor']
     there += list(old_copies(entry, old)) if old is not None else []
+    lost = [v for v in VERSION_ORDER if v in set(there) and not made(entry, v)]
+    if lost:                                    # (it would come off and never be sent again)
+        return False, NOT_HERE.format(name=NAMES[lost[0]], n=number)
     going = [v for v in VERSION_ORDER if v in set(there) | set(extra) and made(entry, v)]
 
     def change(rec):
@@ -400,7 +405,24 @@ def _take_off(client, library, entries, identity, keep, number, alive):
                     library.record_floor_result(nam_library.store_key(owner, variant), 'done', state=None)
                 except Exception:
                     pass
+                if owner != identity:               # (its own: _off's done() says where it is)
+                    _forget_number(library, owner, entry.idx)
     return None
+
+
+def _forget_number(library, owner, number):
+    """An amp that has nothing left at `number` (no version there, no v0.10.0 copy, nothing to do) no longer claims it:
+    a migrated v0.10.0 amp whose file n was taken off by a replace."""
+    still = bool(old_copies(library.entries().get(owner) or {}, number))       # (read outside the lock)
+
+    def drop(record, still=still):
+        if record is None or record.get('num') != number:
+            return record
+        left = any((value or {}).get('state') == 'on-floor' for value in (record.get('versions') or {}).values())
+        if not left and not still and not record.get('todo'):
+            record['num'] = None
+        return _clean(record)
+    library.change_amp(owner, drop)
 
 
 def _clear(client, library, item, requeue, alive):
@@ -458,6 +480,8 @@ def _send(client, library, item, prepared, convert, requeue, alive):
     record = library.amp_record(identity) or {}
     if (record.get('todo') or {}).get('clear'):
         return StoreResult(False, 'stopped', CLEAR_FIRST.format(n=number))
+    if (record.get('todo') or {}).get('off'):
+        return StoreResult(False, 'stopped', OFF_FIRST.format(n=record['todo']['off']))
     entries = library.entries()
     entry = entries.get(identity)
     if not isinstance(entry, dict):
@@ -471,6 +495,9 @@ def _send(client, library, item, prepared, convert, requeue, alive):
                                                variant=variant), alive)
         return listed
     others = [e for e in listed.data if e.place and e.amp != mine]
+    if not others and not any(e.place and e.amp == mine for e in listed.data):
+        # (file n holding a capture that is not this amp's: presets playing it would change sound unannounced)
+        others = [e for e in listed.data if not e.place and _file_owner(library, e) != identity]
     if others:
         words = OTHER_AMP.format(n=number)
         _write(library, identity, _note_failed(identity, number, words, step='send', requeue=False, variant=variant), alive)
@@ -533,12 +560,16 @@ def reconcile(library, summary):
         if number is None and spots:
             number = spots[0][0]
         mask = next((m for n, m in spots if n == number), 0)
+        moved = False
+        if (record is not None and number is not None and not mask and spots and not (record.get('todo') or {})
+                and not old_copies(entry, number)):
+            number, mask, moved = spots[0][0], spots[0][1], True    # (nothing of it where it was: where SUMMARY has it)
         if record is None and not mask:
             continue
 
-        def change(rec, number=number, mask=mask):
+        def change(rec, number=number, mask=mask, moved=moved):
             rec = rec or _blank()
-            if rec.get('num') is None and mask:
+            if (rec.get('num') is None or moved) and mask:
                 rec['num'] = number
             versions = rec.setdefault('versions', {})
             for variant, place in VERSION_PLACES.items():
@@ -588,7 +619,7 @@ def version_state(entry, record, variant, number, offered, live=None):
     if variant not in kinds_for(entry):
         return 'no', ''
     held = ((record or {}).get('versions') or {}).get(variant) or {}
-    if held.get('state') == 'on-floor' and number is not None:
+    if held.get('state') == 'on-floor' and number is not None and not held.get('stale'):
         return 'floor', 'On the Floor'
     if number is not None and variant in old_copies(entry, number):
         return 'old', 'On the Floor'
@@ -598,6 +629,8 @@ def version_state(entry, record, variant, number, offered, live=None):
         return 'going', 'Waiting to go'
     if held.get('state') == 'failed':
         return 'bad', 'Did not arrive'
+    if held.get('stale') and made(entry, variant) and variant in offered and number is not None:
+        return 'pc', 'To send (made again)'
     if not made(entry, variant):
         return ('make', 'Make') if can_make(entry, variant) else ('no', '')
     if variant not in offered:
