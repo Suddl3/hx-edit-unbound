@@ -35,13 +35,25 @@ class FakeFloor:
     gate falls (the firmware's timeout) just before that request. COMMIT and DELETE answer -68 while it is locked.
     mount: 'mounted', or the store not mounted, as INFO's key 35 says it: 'blank' (never formatted: the first arm formats
     it), 'pending', 'foreign', 'given-up', 'unsaid' (mounted 0 and no key 35), 'late' (the LIST does not mount it, the
-    INFO after it does). Not mounted, LIST answers no entries whatever the files hold."""
+    INFO after it does). Not mounted, LIST answers no entries whatever the files hold.
+
+    The version region ("one amp, one number", floor_store_contract's [proposed] section): with versions=True the store
+    also has 5 slots per number in a region of its own. BEGIN with an amp id (P['amp']) at number idx puts the file in the
+    slot its kind word names (VERSION_PLACES); a version of another amp at that number is refused AMP_OTHER (at BEGIN and
+    again at COMMIT), an unknown layer byte REFUSED. LIST with places=1 lists file n (place 0) and the slots (place 1..5,
+    amp id), with idx only that number; SUMMARY answers per used number its filled places (mask) and amp id; DELETE with a
+    place clears that slot. vmount: the region's own mount ('mounted', 'unmounted': its BEGIN / LIST / SUMMARY answer
+    NOT_MOUNTED, and INFO says vmounted 0). Without versions (the default) it is the v0.10.0 store: an amp id, places and
+    a place are ignored (as that firmware ignores keys it does not know: the file goes to file n), SUMMARY is BAD_PARAMS.
+    Its faults (fail, drop_gate, mount, arm_refuses) apply to the new operations as to the old."""
 
     IDLE_ST = {'pending': 0, 'blank': 2, 'foreign': 3 | 2 << 8, 'given-up': 4 | 4 << 8}    # (bits 8..15: the tries)
 
     def __init__(self, armed=0, put_max=960, store=None, fail=None, uptime_ok=1, auto_relock=True, drop_gate=(),
-                 arm_refuses=None, mount='mounted'):
+                 arm_refuses=None, mount='mounted', versions=False, vmount='mounted'):
         self.mount = mount
+        self.versions, self.vmount = versions, vmount
+        self.region = {}                    # (idx, place) -> dict(cid, name, crc, data, state, kind, layers, amp)
         self.armed, self.put_max, self.uptime_ok = armed, put_max, uptime_ok
         self.auto_relock, self.drop_gate, self.arm_refuses = auto_relock, set(drop_gate), arm_refuses
         self.files = {}                     # idx -> dict(cid, name, crc, data, state)
@@ -99,6 +111,9 @@ class FakeFloor:
                 info[R['idle_st']] = self.IDLE_ST[self.mount]
         else:
             info[R['idle_st']] = 5                                  # (HOST: mounted by an operation)
+        if self.versions:
+            mounted = self.vmount == 'mounted'
+            info.update({R['vmounted']: int(mounted), R['vfree']: fcs.VERSION_SLOTS - len(self.region) if mounted else 0})
         return info
 
     def do_arm_writes(self, params):
@@ -116,12 +131,63 @@ class FakeFloor:
         assert 0 < count <= 16
         if self.mount != 'mounted':
             return {R['total']: 0, R['entries']: []}
-        items = [{R['idx']: i, R['kind']: 1, R['name']: f['name'].encode(), R['cid']: f['cid'], R['length']: len(f['data']),
-                  R['crc']: f['crc'], R['layout']: STORE.layout, R['state']: f['state']}
+        items = [{R['idx']: i, R['kind']: fcs.kind_word(f.get('kind', 1), f.get('layers')), R['name']: f['name'].encode(),
+                  R['cid']: f['cid'], R['length']: len(f['data']), R['crc']: f['crc'], R['layout']: STORE.layout,
+                  R['state']: f['state']}
                  for i, f in sorted(self.files.items())]
+        if self.versions and params.get(P['places']) == 1:
+            if self.vmount != 'mounted':
+                raise TransportError(fcs.NOT_MOUNTED)
+            for item in items:
+                item.update({R['place']: 0, R['amp']: 0})
+            items += [{R['idx']: n, R['kind']: fcs.kind_word(f['kind'], f['layers']), R['name']: f['name'].encode(),
+                       R['cid']: f['cid'], R['length']: len(f['data']), R['crc']: f['crc'], R['state']: f['state'],
+                       R['place']: k, R['amp']: f['amp']}
+                      for (n, k), f in sorted(self.region.items())]
+            items.sort(key=lambda item: (item[R['idx']], item[R['place']]))
+            if isinstance(params.get(P['idx']), int):
+                items = [item for item in items if item[R['idx']] == params[P['idx']]]
         return {R['total']: len(items), R['entries']: items[start:start + count]}
 
+    def do_summary(self, params):
+        if not self.versions:
+            raise TransportError(fcs.BAD_PARAMS)                    # (v0.10.0: no such operation)
+        if self.vmount != 'mounted':
+            raise TransportError(fcs.NOT_MOUNTED)
+        numbers = {}
+        for i in self.files:
+            numbers.setdefault(i, [0, 0])[0] |= 1
+        for (n, k), f in self.region.items():
+            numbers.setdefault(n, [0, 0])[0] |= 1 << k
+            numbers[n][1] = f['amp']
+        entries = [{R['idx']: n, R['mask']: mask, R['amp']: amp} for n, (mask, amp) in sorted(numbers.items())]
+        return {R['total']: len(entries), R['entries']: entries}
+
+    def amp_at(self, n):
+        """The amp id of the version files at number n (None: none)."""
+        return next((f['amp'] for (i, _), f in self.region.items() if i == n), None)
+
+    @staticmethod
+    def place_of(kind, layers):
+        for variant, (k, lay) in fcs.VARIANTS.items():
+            if k == kind and (lay or 0) == (layers or 0):
+                return fcs.VERSION_PLACES[variant]
+        return None
+
+    def put_version(self, n, variant, cid, amp, data=b'v', name='Version', state=0):
+        """Set up a version file at number n (a test's starting store)."""
+        kind, layers = fcs.VARIANTS[variant]
+        self.region[(n, fcs.VERSION_PLACES[variant])] = dict(cid=cid, name=name, crc=zlib.crc32(data), data=data,
+                                                            state=state, kind=kind, layers=layers, amp=amp)
+
+    def put_file(self, n, cid, variant='full', data=b'x', name='There', state=0):
+        """Set up a file at file n (a v0.10.0 capture)."""
+        kind, layers = fcs.VARIANTS[variant]
+        self.files[n] = dict(cid=cid, name=name, crc=zlib.crc32(data), data=data, state=state, kind=kind, layers=layers)
+
     def do_begin(self, params):
+        if self.versions and P['amp'] in params:
+            return self._begin_version(params)
         idx, flag = params[P['idx']], params.get(P['flag'])
         if idx == -1:
             idx = next((i for i in range(STORE.lo, STORE.hi + 1) if i not in self.files), None)
@@ -131,8 +197,34 @@ class FakeFloor:
             raise TransportError(fcs.BAD_INDEX)
         if (idx in self.files or any(f['cid'] == params[P['cid']] for f in self.files.values())) and not flag:
             raise TransportError(fcs.OCCUPIED)
+        kind, layers = fcs.split_kind(params.get(P['kind'], 1))
         self.staging = dict(token=params[P['token']], idx=idx, total=params[P['total']], crc=params[P['crc']],
-                            cid=params[P['cid']], name=params[P['name']].decode(), data=b'', replace=bool(flag))
+                            cid=params[P['cid']], name=params[P['name']].decode(), data=b'', replace=bool(flag),
+                            kind=kind, layers=layers)
+        return {R['token']: params[P['token']], R['idx']: idx, R['put_max']: self.put_max}
+
+    def _begin_version(self, params):
+        idx, flag, amp = params.get(P['idx']), params.get(P['flag']), params[P['amp']]
+        if self.vmount != 'mounted':
+            raise TransportError(fcs.NOT_MOUNTED)
+        if not isinstance(amp, int) or isinstance(amp, bool) or not 0 < amp < 1 << 32:
+            raise TransportError(fcs.BAD_PARAMS)
+        if not isinstance(idx, int) or not STORE.lo <= idx <= STORE.hi:
+            raise TransportError(fcs.BAD_INDEX)
+        kind, layers = fcs.split_kind(params[P['kind']])
+        place = self.place_of(kind, layers)
+        if place is None:
+            raise TransportError(fcs.REFUSED)                       # (a layer byte no version has)
+        there = self.amp_at(idx)
+        if there is not None and there != amp:
+            raise TransportError(fcs.AMP_OTHER)
+        if (idx, place) in self.region and not flag:
+            raise TransportError(fcs.OCCUPIED)
+        if len(self.region) >= fcs.VERSION_SLOTS and (idx, place) not in self.region:
+            raise TransportError(fcs.STORE_FULL)
+        self.staging = dict(token=params[P['token']], idx=idx, total=params[P['total']], crc=params[P['crc']],
+                            cid=params[P['cid']], name=params[P['name']].decode(), data=b'', replace=bool(flag),
+                            kind=kind, layers=layers, amp=amp, place=place)
         return {R['token']: params[P['token']], R['idx']: idx, R['put_max']: self.put_max}
 
     def do_put(self, params):
@@ -152,7 +244,18 @@ class FakeFloor:
         assert s and params[P['token']] == s['token'] and bool(params.get(P['flag'])) == s['replace']
         if len(s['data']) != s['total'] or zlib.crc32(s['data']) != s['crc']:
             raise TransportError(fcs.CRC_MISMATCH)
-        self.files[s['idx']] = dict(cid=s['cid'], name=s['name'], crc=s['crc'], data=s['data'], state=0)
+        if 'amp' in s:                                              # (a version: its slot in the region)
+            there = self.amp_at(s['idx'])
+            if there is not None and there != s['amp']:
+                self.staging = None
+                raise TransportError(fcs.AMP_OTHER)
+            self.region[(s['idx'], s['place'])] = dict(cid=s['cid'], name=s['name'], crc=s['crc'], data=s['data'],
+                                                       state=0, kind=s['kind'], layers=s['layers'], amp=s['amp'])
+            self.staging = None
+            self.commits += 1
+            return {R['idx']: s['idx'], R['crc']: s['crc']}
+        self.files[s['idx']] = dict(cid=s['cid'], name=s['name'], crc=s['crc'], data=s['data'], state=0,
+                                    kind=s.get('kind', 1), layers=s.get('layers'))
         self.staging = None
         self.commits += 1
         return {R['idx']: s['idx'], R['crc']: s['crc']}
@@ -165,6 +268,14 @@ class FakeFloor:
         if not self.armed:
             raise TransportError(fcs.LOCKED)
         idx = params[P['idx']]
+        if self.versions and params.get(P['place']) not in (None, 0):
+            key = (idx, params[P['place']])
+            if key not in self.region:
+                raise TransportError(fcs.BAD_INDEX)
+            if params.get(P['cid']) != self.region[key]['cid']:
+                raise TransportError(fcs.BAD_INDEX)
+            del self.region[key]
+            return {R['idx']: idx}
         if idx not in self.files:
             raise TransportError(fcs.BAD_INDEX)
         # as the firmware's op_delete / ce_delete: the damaged flag clears a damaged (G/G) file and nothing else; without

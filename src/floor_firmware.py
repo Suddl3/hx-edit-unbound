@@ -21,7 +21,7 @@ import os
 from pathlib import Path
 
 from floor_store_contract import (BLOCK_VARIANTS, IDENTIFY_FMT, KIND_FULL, KIND_LITE, KIND_PEDAL, KINDS,
-                                  PUT_MAX_LIMIT, STORE_FMT, STORE_KINDS, VARIANTS)
+                                  PUT_MAX_LIMIT, STORE_FMT, STORE_KINDS, STORE_VERSIONS, VARIANTS, VERSIONS_FMT)
 
 RECORD = 'floor-firmware.json'
 NAM_COSTS = (2000, 5000)       # sane bounds for a declared NAM block cost (the Floor's budget is 9000 a DSP)
@@ -55,10 +55,18 @@ class FloorStore:
     # The kind codes the store takes (the table's STORE_KINDS marker; a store for the Full only has none). A store that takes
     # KIND_LITE holds NAM Lite captures too, in the same 1..128 numbers, and its Lite blocks play from it.
     kinds: tuple = (KIND_FULL,)
+    # The version region ("one amp, one number", floor_store_contract STORE_VERSIONS [proposed]): its format, 0 without
+    # one. Only a store that takes the Lite kinds can have it; any other value than VERSIONS_FMT is read as none.
+    versions: int = 0
 
     @property
     def lite(self):
         return KIND_LITE in self.kinds
+
+    @property
+    def amps(self):
+        """The store keeps every version of an amp under one number (the version region this editor writes)."""
+        return self.lite and self.versions == VERSIONS_FMT
 
 
 @dataclass(frozen=True)
@@ -305,7 +313,24 @@ def _store_from(table):
     if not (1 <= fields['lo'] <= fields['hi'] and fields['n'] == fields['hi'] - fields['lo'] + 1
             and 1 <= fields['put_max'] <= PUT_MAX_LIMIT):
         return None
-    return FloorStore(**{**{k: fields[k] for k in whole}, 'layout': layout, 'vmap': vmap, 'kinds': kinds})
+    return FloorStore(**{**{k: fields[k] for k in whole}, 'layout': layout, 'vmap': vmap, 'kinds': kinds,
+                         'versions': store_versions(table, kinds)})
+
+
+def store_versions(table, kinds):
+    """The version region's format a 0x4f `store` table says (floor_store_contract.STORE_VERSIONS [proposed]): VERSIONS_FMT,
+    else 0 (no key, another format, a store without the Lite kinds): the editor then behaves exactly as with v0.10.0."""
+    value = table.get(STORE_VERSIONS) if isinstance(table, dict) else None
+    if isinstance(value, bool) or value != VERSIONS_FMT or KIND_LITE not in kinds:
+        return 0
+    return VERSIONS_FMT
+
+
+def version_store(firmware):
+    """Whether this launch's Floor said (its own 0x4f answer) that its store keeps every version of an amp under one
+    number: only then is anything of "one amp, one number" sent or shown."""
+    store = getattr(firmware, 'store', None)
+    return bool(store is not None and getattr(store, 'amps', False))
 
 
 def store_kinds(table):

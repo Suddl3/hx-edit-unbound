@@ -59,7 +59,9 @@ from floor_store_contract import (  # noqa: F401  (the wire's names, re-exported
     COMMAND, OP, DEBUG_OPS, ARM_MAGIC, GATE_OPEN, GATE_LOCKED, P, R, FLAG_REPLACE, FLAG_DAMAGED, KIND_FULL, PAGE, STATES,
     BAD_PARAMS, BUSY, BAD_INDEX, NOT_MOUNTED, STORE_FULL, OUT_OF_STEP, CRC_MISMATCH, REFUSED, WRITE_FAILED, READBACK,
     OCCUPIED, LOCKED, ERROR_TEXT, IDLE_PENDING, IDLE_BLANK, IDLE_STATE_MASK, KIND_LITE, KIND_PEDAL, KINDS, LITE_PLEN, LITE_LAYOUT, LITE_VMAP, VARIANTS, kind_word,
-    split_kind)
+    split_kind,
+    # one amp, one number [proposed]: floor_store_contract's last section
+    AMP_OTHER, PLACE_FILE_N, VERSION_PLACES, VERSION_ORDER, VERSION_SLOTS, SUMMARY_MAX)
 
 # The wire is one table, floor_store_contract: the firmware side (hx-unbound-floor's 0x13) is built to the same one.
 
