@@ -110,7 +110,7 @@ All of this only reads.
 
 ## Changing a setting (built offline, 2026-12-16)
 
-**State:** built as designed below and covered by offline tests only (`tests/test_floor_settings_change.py`, the script
+**State:** built as designed below and tried on the test Floor (2026-12-16, below), with offline tests (`tests/test_floor_settings_change.py`, the script
 against a fake HX Edit in `tests/floor_settings_live_probe.cjs`). **Nothing has been sent to a Floor yet.** What has to be
 tried on one is under [To try on a Floor](#to-try-on-a-floor-before-the-switch-goes-in-the-app).
 
@@ -167,6 +167,20 @@ Inferred, not proven: that the editor service has its own transport, apart from 
 stream per service; nothing here depends on it: the in-flight count is per transport, and the gate keeps the two senders
 apart either way). The second check, as for the store: the hook's `seen` map must have HX Edit's own service-6 requests
 on the same transport, or nothing is sent ("transport-changed").
+
+### Tried on the test Floor (2026-12-16, our build, a test copy of HX Edit)
+
+Nine changes, all ending `changed`, 46 to 62 ms each (read, write, read again), none held up and none busy:
+
+- Tap Tempo LED (26, on / off), Preset Numbering (27), DSP Meter Paths (122, ours) and Pedal Position Display (102),
+  with the mouse and the keyboard, each put back. All 152 values were the same at the end as before the first change, read
+  over USB after HX Edit had closed.
+- Seen on the Floor's own screen (its mirror, through the link bridge): the preset number went from 08B to 029 and the
+  meter went away. **The Floor does not redraw its top bar by itself for a change from the PC**: both showed at the next preset change.
+- With Look A's header, DSP Meter Paths "Numbers" draws the same as "Meters" (`look_header.c` only looks at Off).
+- HX Edit's own requests on the editor service: 25 to 45 by the time of the first change, then a few for each click.
+
+Steps 1, 3 and part of 7 below are done. Not tried: 2, 4 (whether a change outlives a power cycle), 5, 6, 8, and the IR/NAM filter (61).
 
 ### To try on a Floor (before the switch goes in the app)
 

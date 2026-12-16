@@ -4563,7 +4563,7 @@ function drawLook() {
   if (key === shownLook && body.firstChild && !body.querySelector('.waiting')) return;
   shownLook = key;
   const typing = document.activeElement && document.activeElement.id === 'lookSearch';
-  const list = body.querySelector('.flgrid, .flpics .cells'), scrolled = list ? list.scrollTop : 0;
+  const list = body.querySelector('.flgrid, .flpics .cells, .flsettings'), scrolled = list ? list.scrollTop : 0, inSettings = !!list && list.matches('.flsettings');
   const panel = el('div', 'flpanel' + (lookScope === 'packs' ? ' packs' : lookScope === 'settings' ? ' settings' : ''));
   if (half) {
     // beside the choices: the picked block on its scene, with the frame's own buttons under it
@@ -4590,7 +4590,7 @@ function drawLook() {
       body.replaceChildren(lk);
     } finally { reusable = null; }
   }
-  const after = body.querySelector('.flgrid, .flpics .cells'); if (after) after.scrollTop = scrolled;
+  const after = body.querySelector('.flgrid, .flpics .cells, .flsettings'); if (after && after.matches('.flsettings') === inSettings) after.scrollTop = scrolled;
   if (typing) { const input = $('lookSearch'); if (input) { input.focus(); input.setSelectionRange(input.value.length, input.value.length); } }
 }
 // ---- a question before something is done --------------------------------------------------------------------------
@@ -6477,9 +6477,15 @@ function receive(message) {
   else if (message.type === 'dspCosts') { costs = message.costs && typeof message.costs === 'object' ? message.costs : {}; shownPanel = ''; }
   else if (message.type === 'options') {
     options = message.options || {};
-    // (the Floor settings page: the same reading all launch; drawn again only when it changes)
+    // (the Floor settings page: drawn again only when it changes, in its own box, so a change made on it keeps the page's
+    // place and the control's focus; the panel around it only when the page comes, goes or has another heading)
     const settingsNow = JSON.stringify(options.floorSettings || null);
-    if (settingsNow !== JSON.stringify(settingsBox.data)) { settingsBox.set(options.floorSettings); shownLook = ''; drawLook(); }
+    if (settingsNow !== JSON.stringify(settingsBox.data)) {
+      const heading = data => [!!data, FloorSettings.lead(data)].join();
+      const was = heading(settingsBox.data);
+      settingsBox.set(options.floorSettings);
+      if (heading(settingsBox.data) !== was) { shownLook = ''; drawLook(); }
+    }
     setDrawerWidth(options.drawerWidth);
     // (the kept layout; an answer to an earlier pick that crosses a newer one is not followed)
     if (!(layoutAsked && Date.now() - layoutAsked.at < 2000 && options.layout !== layoutAsked.name)) setLayout(options.layout, false);
