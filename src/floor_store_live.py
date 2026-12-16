@@ -81,6 +81,7 @@ WHY_WORDS = {
     'stuck': 'a request never came back from HX Edit, so nothing more goes through it this launch',
     'serial': 'another send through HX Edit was still going',
     'job': 'HX Edit Unbound was busy with another Floor job',
+    'link': 'a Floor setting was being changed through HX Edit',
     'not-ready': 'HX Edit could not reach the Floor',
     'no answer': "HX Edit's script did not answer",
     'no answer from the script': "HX Edit's script did not answer",
