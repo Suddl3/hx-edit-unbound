@@ -109,7 +109,9 @@ and what waits for the owner. Re-read both after every context compaction.
   question on a Floor mix such as `SPMN` (shared with Windows: what `detect` reads decides the catalog); (c) the Mac
   sleeping during a send, although `caffeinate -i -w` holds (ask tmuka: lid closed? `pmset -g assertions` during a
   send); (d) the pipe error during read-back with the Mac awake; (e) `look_a: true` on a build without Look A
-  (`look_a_running()` is in hx-unbound-floor's tools).
+  (`look_a_running()` is in hx-unbound-floor's tools). Floor run s91 (MAC-PLAN.md): (a) passed (picker and buttons, the owner at the
+  Mac); (b) the Floor answers NAM Pedal, no Lite 16 / 14, and the catalog follows it, but the shared question is still
+  asked first (the owner's call). (d) waits for the owner's OK to send.
 - **To do, after #62 and #63 are merged (the owner, 2026-12-12): the Captures drawer lists the Floor's own captures.**
   Found while the owner tested the Mac build: the Workbench's Captures drawer listed none of the Floor's 11 captures
   (converted to `.wav` and imported outside HX Edit Unbound), and the IRs drawer leaves capture slots out by design.

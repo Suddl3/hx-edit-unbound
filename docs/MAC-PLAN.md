@@ -5595,6 +5595,32 @@ files (`floor_send_window_macos.py`, `floor_tools_macos.py`), so Windows runs th
 **Record.** Tests first (`test_mac_send_window_front.TheMacFixes`, 5 tests; 3 updated for the bootstrap without a
 place), one of them in the app's own Tk 8.6. The real open panel was not opened (it waits for a person).
 
+**Floor run s91 (2026-12-16 11:39 – 12:05; tmuka's items a and b; nothing edited, nothing saved, nothing sent).** The
+owner's Floor runs the third-party NAM Lite build from 3.80.0 (HX Unbound Floor mix `SPMN`), not stock 3.80. Helix
+connected (`device_watch_macos.iokit_count()` 1, through a USB hub, on the third check: the first two saw no USB device
+at all); HX Edit not running, so not opened, and nothing of the owner's changed. Build of 561f13fb (the bundled files
+match `src`).
+- **(b) The firmware question.** `floor_firmware_macos.ask` (the app's Python, the libusb HX Edit ships, read only:
+  no settings written) answered in 0.17 s: `nam_cost=3250, pedal=True, pedal_cost=750, lite16=False, lite14=False`,
+  source `floor`, the same as `floorFirmwareSeen`. So the Mac does read the Floor, and the copy's catalog follows that
+  answer (`working_editor(..., floor=catalog_profile(floor))`): no Lite 20 from the question's answer. The question
+  itself is still asked first (`launch_core.ask_firmware`, shared with Windows, before `detect`), offers only the LT's
+  firmwares, and its answer still sets `namPedal` / `namLayers` (the TONE3000 tiles and import modes). Not changed:
+  a shared (Windows-run) change, for the owner. Idea: on a Floor that answers, skip the question.
+- **(a) Both fixes in a real window.** The real `floor_send_window.pyw` through the bootstrap, on the app's Python,
+  `LOCALAPPDATA` set to a scratch folder (empty settings, so `need-live`; the owner's settings untouched). Its own
+  Choose button (the bootstrap's Label button, `invoke()`) opened the macOS open panel: no abort. The owner, at the
+  Mac: the Choose and Close buttons readable; a `.live.json` file selectable in the panel. The owner chose one (by
+  accident): it was saved to the scratch settings only, and the send stopped before any USB use, since the scratch
+  settings name no Floor tools. Nothing reached the Floor. The window closed by its pid; no `caffeinate` left.
+- *Found*: (1) an exception in the window's work thread (here `SendError: The Floor tools are not there`) leaves the
+  window on its last line with no message; (2) that error says "run setup.ps1 again" on the Mac too. Both in shared
+  files (`floor_send_window.pyw`, `floor_send.py`); not changed.
+- Not run: (d) the read-back pipe error needs a real send (about 45 min; the Floor already holds the set sent
+  2026-12-11), waiting for the owner's OK. (c) and (e) need tmuka / hx-unbound-floor.
+- Suite: 2342 passed, 131 skipped, 13 failed, all for want of `_tkinter` in `.venv`'s Homebrew Python 3.13 (the
+  same 13 fail without this record); those three files on the app's own Python (Tk 8.6): 155 passed. App still signed.
+
 **Total:** roughly 4–6 weeks of calendar time, mostly set by Floor sessions. Phase 0 tells us whether that holds: if
 Frida or the re-signed HX Edit misbehaves on macOS 27, everything after it moves.
 
