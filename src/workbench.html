@@ -4415,7 +4415,7 @@ function lookStage(big) {
   const stage = el('div', 'flstage' + (big ? ' big' : '')), sc = catalog.scenes[scene], cap = el('div', 'cap');
   stage.style.backgroundImage = sc ? `url("${big ? sc.pictures[sc.pictures.length - 1] : sceneThumb(scene)}")` : '';
   if (pic.urls.length) stage.append(image(pic.urls, ''));
-  cap.append(el('b', '', pic.name || 'No block picked'), el('small', '', fits ? kindLabel(kindFor(block)) : byKind ? sceneName(scene) : ''));
+  cap.append(el('b', '', pic.name || 'No block picked'), el('small', '', fits ? kindLabel(kindFor(block)) : ''));
   stage.append(cap);
   return stage;
 }

@@ -1224,6 +1224,12 @@ class PaneTests(unittest.TestCase):
 
 
 class WiringTests(unittest.TestCase):
+    def test_floor_look_opens_with_no_block_picked(self):
+        # lookStage named byKind, which look panel v2 took out: with no block picked the whole view stayed empty
+        page = (ROOT / 'workbench.html').read_text(encoding='utf-8')
+        stage = page[page.index('function lookStage(big) {'):page.index('function lookPanel() {')]
+        self.assertNotIn('byKind', stage)
+
     def test_every_floor_look_has_the_tab_and_the_line(self):
         script = '<script src="floor_packs.js"></script>'
         workbench_page = (ROOT / 'workbench.html').read_text(encoding='utf-8')
