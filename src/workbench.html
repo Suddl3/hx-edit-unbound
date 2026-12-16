@@ -5539,6 +5539,7 @@ let storeSelected = null, storeAsked = false;   // the Floor view's Full store: 
 let storeRemoving = null;   // the store number whose Remove from Floor (no library row) was sent: until the next library message
 let usage = [], previews = [];
 const slotChecked = new Set();
+let slotAnchor = null;      // the slot whose box was clicked last: Shift-click ticks (or unticks) the range from it
 const TICK = '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 6.5l2.6 2.6L10 3.4"/></svg>';
 function libTabs() {
   const tabs = el('div', 'libtabs');
@@ -5955,6 +5956,13 @@ function drawFloorSlots() {
   for (const w of ['', listView.number, '', 'Name', 'Kind', listView.use, '']) header.append(el('span', '', w));
   list.append(header);
   const match = r => (!q || r.name.toLowerCase().includes(q) || String(r.slot) === q) && shows[slotFilter === 'free' ? 'all' : slotFilter](r);
+  // (the boxes: one for every slot listed that may be cleared; the header's box ticks them all, or unticks them)
+  const tickable = slotFilter === 'free' ? [] : rows.filter(r => r.slot <= 127 && !r.here && match(r));
+  const allOn = tickable.length > 0 && tickable.every(r => slotChecked.has(r.slot)), all = el('span', 'chk' + (allOn ? ' on' : '') + (tickable.length ? '' : ' off'));
+  all.innerHTML = allOn ? TICK : '';
+  all.title = allOn ? 'Untick every slot listed' : 'Tick every slot listed that can be cleared';
+  all.onclick = () => { if (!tickable.length) return; for (const r of tickable) if (allOn) slotChecked.delete(r.slot); else slotChecked.add(r.slot); slotAnchor = null; drawLibrary(); };
+  header.firstChild.replaceWith(all);
   const gap = (from, to) => {
     if (q || !['all', 'free'].includes(slotFilter)) return;
     const line = el('div', 'free');
@@ -5971,8 +5979,15 @@ function drawFloorSlots() {
     shown++;
     const line = el('div', 'r' + (row.slot === slotSelected ? ' on' : '')), [words, cls] = slotUseWords(row);
     const chk = el('span', 'chk' + (slotChecked.has(row.slot) ? ' on' : '') + (row.here ? ' off' : '')); chk.innerHTML = slotChecked.has(row.slot) ? TICK : '';
-    chk.title = row.here ? 'The loaded preset uses this slot' : 'Select it to clear it with others';
-    chk.onclick = e => { e.stopPropagation(); if (row.here) return; if (slotChecked.has(row.slot)) slotChecked.delete(row.slot); else slotChecked.add(row.slot); drawLibrary(); };
+    chk.title = row.here ? 'The loaded preset uses this slot' : 'Select it to clear it with others (Shift-click: every slot from the last one clicked)';
+    chk.onclick = e => {
+      e.stopPropagation(); if (row.here) return;
+      const on = !slotChecked.has(row.slot);
+      const range = e.shiftKey && tickable.some(r => r.slot === slotAnchor)
+        ? tickable.filter(r => r.slot >= Math.min(slotAnchor, row.slot) && r.slot <= Math.max(slotAnchor, row.slot)) : [row];
+      for (const r of range) if (on) slotChecked.add(r.slot); else slotChecked.delete(r.slot);
+      slotAnchor = row.slot; drawLibrary();
+    };
     const pic = row.kind === 'ir' ? image(irPictures(), '', true, true) : image(captureUrls(row), '', true, true);
     const kind = el('span', 'kind'), dot = el('i'); dot.style.background = row.kind === 'ir' ? '#f23091' : '#b070e0'; kind.append(dot, row.kind === 'ir' ? 'IR' : 'Capture' + (VERSION_INFO[row.version] && row.version !== 'original' ? ' · ' + VERSION_INFO[row.version].name : ''));
     if (row.old) { kind.replaceChildren(dot, OLD_LITE); kind.title = OLD_LITE_WHY; dot.style.background = '#808080'; }
@@ -5982,7 +5997,8 @@ function drawFloorSlots() {
     clear.onclick = e => { e.stopPropagation(); askClear([row]); };
     const use = el('span', 'use ' + cls, words); use.title = [row.here ? 'The loaded preset' : '', ...row.users.map(presetWords)].filter(Boolean).join('\n');
     line.append(chk, el('span', 'no', String(row.slot)), pic, el('b', '', row.name), kind, use, clear);
-    line.onclick = () => { slotSelected = row.slot; storeSelected = null; drawLibrary(); };
+    // (Shift-click or Ctrl/⌘-click on a row: its box, as on a capture card)
+    line.onclick = e => { if (e.shiftKey || e.ctrlKey || e.metaKey) { chk.onclick(e); return; } slotSelected = row.slot; storeSelected = null; drawLibrary(); };
     list.append(line);
   }
   // the Full store's numbers, under the IR slots (with everything, or on their own)

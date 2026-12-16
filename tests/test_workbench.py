@@ -853,6 +853,16 @@ class LibraryTests(unittest.TestCase):
         self.assertIn('await confirmBox(', many)                                       # it always asks first
         self.assertIn('libPicked = new Set(rows.filter(r => libPicked.has(r.id))', page)   # only listed ones stay picked
 
+    def test_floor_slots_tick_a_range_or_every_slot_listed(self):
+        page = (ROOT / 'workbench.html').read_text(encoding='utf-8')
+        body = page[page.index('function drawFloorSlots() {'):page.index("// the Full store's numbers, under the IR slots")]
+        # only slots listed and clearable: never one the loaded preset uses, never one a filter or search hides
+        self.assertIn("rows.filter(r => r.slot <= 127 && !r.here && match(r))", body)
+        self.assertIn('header.firstChild.replaceWith(all);', body)
+        self.assertIn('e.shiftKey && tickable.some(r => r.slot === slotAnchor)', body)
+        self.assertIn("e.stopPropagation(); if (row.here) return;", body)
+        self.assertIn('if (e.shiftKey || e.ctrlKey || e.metaKey) { chk.onclick(e); return; }', body)   # a row: its box
+
     def test_the_pane_chooses_files_and_the_page_cannot_say_what_was_chosen(self):
         pane = (ROOT / 'focus_view.cs').read_text(encoding='utf-8')
         self.assertIn('if ((string)name == "choose") { Choose(value as Dictionary<string, object>); return; }', pane)
