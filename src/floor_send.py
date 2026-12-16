@@ -425,11 +425,15 @@ NUMBERS_UNKNOWN = ("The Floor's preset numbers have not been read yet, so the lo
 def held_back(settings=None, numbers=None, shown=False):
     """None when the preset looks can go to the Floor; else the event that holds the look change back
     (floor_presets.unknown: a look in a setlist never read, with no number of its own). The Floor's tables stay as they
-    are until a reading works (the next start, close, Send to Floor or Apply now with HX Edit closed)."""
+    are until a reading works (the next start, close, Send to Floor or Apply now with HX Edit closed).
+    shown: the live look, which sends the saved looks and the ones shown: either can hold it back (a draft that takes a
+    saved look off leaves it out of the looks shown, and the saved tables would still be written without it)."""
     from focus_view import preset_looks, shown_looks
     settings = _settings() if settings is None else settings
     numbers = preset_numbers() if numbers is None else numbers
-    setlists = floor_presets.unknown((shown_looks if shown else preset_looks)(settings), numbers)
+    setlists = floor_presets.unknown(preset_looks(settings), numbers)
+    if shown:
+        setlists = sorted(set(setlists) | set(floor_presets.unknown(shown_looks(settings), numbers)))
     if not setlists:
         return None
     return {'event': 'error', 'why': 'numbers-unknown', 'held': True, 'setlists': setlists, 'message': NUMBERS_UNKNOWN}
