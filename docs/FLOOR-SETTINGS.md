@@ -83,6 +83,7 @@ HX Edit is not open yet, so that cannot happen; the later Refresh button has to 
 | `src/workbench.html` | the **Floor settings** button beside **Art packs** in the Floor look panel's head (every layout that shows Floor look), and the page in its place |
 | `src/floor_settings_change.py` | changing one setting (only with the switch): the checks on this PC, then read, write once, read again through the script |
 | `src/floor_settings_live.js` | the script inside HX Edit that sends 24 and 25 through HX Edit's own link (loaded only with the switch) |
+| `src/floor_settings_keep.py` | the kept copy (floor-settings.json), noticing a reset, what differs and putting it back (only with the switch) |
 
 Tests (`tests/test_floor_settings.py`), all offline with pytest: a made-up answer built to the known layout (the list's
 defaults and a few made-up changes, no one's own settings) unpacked through a reply as hx_ctl reads it, a cut-off
@@ -237,7 +238,99 @@ allowed commands stays as it is. The script takes commands 24 (read one) and 25 
 
 **trace.log** gets one line a change: the ID, how it ended and how long it took. Never the values.
 
-## Putting settings back after a firmware install (design, 2026-12-16)
+## Putting settings back after a firmware install (built without its look, 2026-12-16)
+
+**State:** the part without a look of its own is built and covered by offline tests (`tests/test_floor_settings_keep.py`:
+a temporary folder for the file, the stand-in Floor of the change tests). Nothing draws it yet: the page gets the data and
+the words, and how it looks is being decided separately. Not run on a Floor. The design as written is below
+([The design](#the-design-for-putting-settings-back)).
+
+### What was built
+
+- **The kept copy** (`src/floor_settings_keep.py`): `floor-settings.json` beside settings.json, `{version: 1, about, at,
+  values: {"ID": value}, question?}`; the values of the page's rows only (ours too), true / false, whole numbers and floats
+  as the Floor gave them. Written whole (a temporary file in the same folder, then a replace). A file that cannot be read,
+  does not parse, has a value of another kind or a version above 1 is **left alone** and means "no copy": nothing is read
+  from it and nothing written over it, a change on the page included (trace.log: `floorSettingsKeep` `damaged`, `newer`
+  or `unreadable`).
+- **Only with changing on:** the launcher (`floor_settings_kept`) reads and writes the file only when
+  `floor_settings_changing()` is true (`"floorSettingsChange": true` and the page read at this start). With the switch off
+  no file is read or written.
+- **At each start** (`Keep.at_start`), one of: `first` (no copy yet: the reading is kept), `kept` (no reset: the reading
+  replaces the copy), `reset` (the question opens: written into the file as `question: {since}`, the values left as they
+  were), `open` (a question from an earlier start: nothing is written), `closed` (an open question where nothing differs
+  any more, by hand on the Floor: the reading is kept).
+- **The reset rule** (`looks_reset`): the stock rows the copy had away from their default are all at their default in
+  the reading; when that is one row, every stock row the Floor gave is at its default too. Our own rows never count. A
+  row missing from the answer is not "at its default".
+- **What differs** (`differences`), in the page's order, each `{id, name, now, was, ours}` (`now` and `was` in the
+  Floor's words; `now` null when the answer lacks it); our own rows only when the build has them:
+
+  | Group | Rows |
+  |---|---|
+  | `ticked` | `ok`, the kept value one of its words, the Floor's value of the row's type |
+  | `asked` | `ask`, a whole number or on / off, the kept value of the row's type inside the row's `range` |
+  | `floor` | the rest, with `because`: `later`, `no`, `float`, `range` (not known), `value` (another type, outside the range), `missing` |
+
+- **The one check** (`sendable(row, value)`): an `ok` row the page may change with a value that has a word, or an `ask`
+  row of type int / bool with a known `range` and the value of that type inside it. Used to make the groups and again for
+  each row at the moment of sending. `later`, `no`, floats and rows without a known range never pass.
+- **The list file**: `build_list` adds `why` (the firmware list's reason, for developers) to rows other than `ok`, and
+  `range` ([min, max]) to `ask` rows that are a whole number or on / off. `change` is unchanged (the page's everyday
+  controls: `ok` rows only). 23 `ask` rows have a range; the second store's eight and Global BPM have none.
+- **Put back** (`{"floorSettingsBack": {"do": "putBack", "ids": [...], "at": copyAt}}`): refused whole unless the question
+  is open, nothing runs, `at` is this copy's time, and every ID is listed now as `ticked` or `asked`, once. Only those
+  rows, in the page's order, one at a time, each through `Changes.change` (the same read, single write and read again as
+  a pick), always to the kept copy's value (the message carries IDs only). It stops at the first "not known"; refused,
+  kept, changed on the Floor and not sent rows do not stop it. A row already at the kept value is `same` (nothing sent).
+- **Leave them** (`{"do": "leave", "at": copyAt}`): the Floor's values as this launch knows them become the copy; the
+  question closes.
+- **After a run** the question stays open while anything still differs (unticked rows, rows to set on the Floor, rows that
+  did not go), so the next start asks again; when nothing differs it closes and the Floor's values are kept.
+- **A change on the page** that ends `changed` goes into the copy (`Changes.on_done`), also while the question is open.
+  A refused or kept change leaves it.
+- **FLOOR_JOB per row, not for the whole run.** Each row is a whole change on its own (its own read first), so holding the
+  lock between rows adds nothing, and it would keep the capture store's sender waiting for the whole list and need a
+  lock that can be taken twice. The run holds the changes' own one-at-a-time lock throughout instead: a pick on the page
+  meanwhile says "another change was still going", and the page's controls are greyed (`changing`).
+- **trace.log** `floorSettingsKeep`: the start's event with the count of each group; `put-back` with the IDs; each row's
+  `floorSettingsChange` line as for a pick; `put-back-end` with the IDs, how many ended each way, the ID it stopped at, and
+  whether the question closed. Never a value.
+
+**The page's data** (`floorSettings.putBack`, only when there is a question or a run of this launch to report):
+
+```
+{state: 'asking' | 'running' | 'done', open, copyAt: '2026-12-14T19:42:05',
+ groups: {ticked: [row], asked: [row], floor: [row + because]},
+ progress: {done, of, id},                       while running
+ results: [{id, name, state, why?}],             after a run: changed, kept, refused, unknown, floorChanged,
+                                                 notSent (why), same, notTried, skipped
+ counts: {ticked, went, same, notWent},          after a run
+ notice: 'serial' | 'unavailable'}               Put back did not start
+```
+
+`floor_settings.js` has the words (`WORDS.back`, and `WORDS.askWhy`: the player's reason for each `ask` row, by ID),
+`backView(data)` (the question and the results as words) and `backMessage(putBack, 'putBack' | 'leave', ids)`. `Page(send,
+sendBack)` has `back(answer)`, which `workbench.html` sends as `floorSettingsBack`. Nothing is drawn.
+
+### To try on a Floor (once the page draws it)
+
+On a test copy of HX Edit, the switch on, and a Floor whose settings are worth nothing to anyone.
+
+1. Open HX Edit Unbound once: `floor-settings.json` appears beside settings.json; trace.log has `floorSettingsKeep first`.
+2. Change two `ok` rows and one `ask` row on the Floor's own menu (say Preset Numbering, Auto Impedance, Guitar In Pad),
+   open HX Edit again: `kept`.
+3. Global Settings > Restore on the Floor (the same as an install, for this rule), open HX Edit: `reset`, the two `ok`
+   rows ticked, Guitar In Pad asked with its reason. Close and open again: `open`, the same list.
+4. Put back with only the ticked rows: two `floorSettingsChange` lines ending `changed`, then `put-back-end`; the Floor's
+   menu shows them; Guitar In Pad still listed.
+5. Leave them: `left`; the next start is `kept`.
+6. A real firmware install of the same build: `reset`, and our own rows (DSP meter) not listed.
+
+Not tried: anything on a Floor; a value the Floor gives as a number for an on / off row (it would be listed under "Set
+these on the Floor").
+
+### The design for putting settings back
 
 A firmware install resets the Floor's stock settings to their defaults (ours are kept by the firmware). The editor is closed
 during an install, so it can only put back what it wrote down at an earlier start.
