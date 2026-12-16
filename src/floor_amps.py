@@ -41,6 +41,9 @@ OTHER_AMP = 'Another amp is at number {n} now: nothing was sent. Pick another nu
 CLEAR_FIRST = 'The amp at number {n} has to come off first: send again to finish replacing it.'
 NOT_MADE = 'This version is not made on this PC.'
 NOT_ON_FLOOR = 'Not on the Floor'
+DAMAGED_AT = 'Number {n} holds damaged files: nothing was sent. Pick another number, or replace them.'
+DAMAGED = 'Damaged'
+HELD = ('on-floor', 'damaged')          # (a version the record has in its slot: whole, or damaged there)
 OFF_FIRST = 'Number {n} still holds it: it has to come off there first. Nothing was sent.'
 NOT_HERE = '{name} is on the Floor but not on this PC, so it could not go to number {n}. Nothing was moved.'
 
@@ -212,7 +215,7 @@ def change_number(library, identity, number, *, extra=(), replace=False):
         return False, 'Not a Floor number'
     old = number_of(entry)
     record = entry.get('floorAmp') if isinstance(entry.get('floorAmp'), dict) else _blank()
-    there = [v for v, value in (record.get('versions') or {}).items() if (value or {}).get('state') == 'on-floor']
+    there = [v for v, value in (record.get('versions') or {}).items() if (value or {}).get('state') in HELD]
     there += list(old_copies(entry, old)) if old is not None else []
     lost = [v for v in VERSION_ORDER if v in set(there) and not made(entry, v)]
     if lost:                                    # (it would come off and never be sent again)
@@ -226,7 +229,7 @@ def change_number(library, identity, number, *, extra=(), replace=False):
             todo['off'] = old
         rec['num'] = number
         rec['versions'] = {v: value for v, value in (rec.get('versions') or {}).items()
-                           if (value or {}).get('state') != 'on-floor'}
+                           if (value or {}).get('state') not in HELD}
         todo['send'] = [v for v in VERSION_ORDER if v in set(todo.get('send') or ()) | set(going)]
         if replace:
             todo['clear'] = number
@@ -455,7 +458,7 @@ def _off(client, library, item, requeue, alive):
 
     def own(entry):
         if entry.place:
-            return entry.amp == mine
+            return entry.amp == mine or not entry.amp      # (a damaged slot whose amp id cannot be read: at its number)
         return _file_owner(library, entry) == identity
     failed = _take_off(client, library, listed.data, identity, own, number, alive)
     if failed is not None:
@@ -494,12 +497,16 @@ def _send(client, library, item, prepared, convert, requeue, alive):
         _write(library, identity, _note_failed(identity, number, listed.message, step='send', requeue=requeue,
                                                variant=variant), alive)
         return listed
-    others = [e for e in listed.data if e.place and e.amp != mine]
-    if not others and not any(e.place and e.amp == mine for e in listed.data):
-        # (file n holding a capture that is not this amp's: presets playing it would change sound unannounced)
-        others = [e for e in listed.data if not e.place and _file_owner(library, e) != identity]
+    others = [e for e in listed.data if e.place and e.amp and e.amp != mine]
+    own = (any(e.place and e.amp == mine for e in listed.data) or bool(old_copies(entry, number))
+           or any((v or {}).get('state') in HELD for v in (record.get('versions') or {}).values()))
+    if not others and not own:
+        # (file n holding a capture that is not this amp's, or damaged slots whose amp cannot be read: presets playing
+        # that number would change sound unannounced)
+        others = [e for e in listed.data if (not e.place and _file_owner(library, e) != identity)
+                  or (e.place and not e.amp)]
     if others:
-        words = OTHER_AMP.format(n=number)
+        words = (DAMAGED_AT if all(e.place and not e.amp for e in others) else OTHER_AMP).format(n=number)
         _write(library, identity, _note_failed(identity, number, words, step='send', requeue=False, variant=variant), alive)
         return StoreResult(False, 'other-amp', words, code=floor_capture_store.AMP_OTHER)
     place = VERSION_PLACES[variant]
@@ -547,6 +554,7 @@ def reconcile(library, summary):
     if not isinstance(summary, dict):
         return 0
     entries = library.entries()
+    bad = getattr(summary, 'bad', None) or {}
     where = {}
     for number, (mask, amp) in summary.items():
         if amp:
@@ -556,6 +564,9 @@ def reconcile(library, summary):
         mine = amp_id(identity, entry)
         record = entry.get('floorAmp') if isinstance(entry.get('floorAmp'), dict) else None
         spots = where.get(mine, [])
+        own = (record or {}).get('num')
+        if own in summary and not summary[own][1] and summary[own][0] & ~1:
+            spots = spots + [(own, summary[own][0])]    # (only damaged slots whose amp id cannot be read: its own)
         number = (record or {}).get('num')
         if number is None and spots:
             number = spots[0][0]
@@ -567,17 +578,20 @@ def reconcile(library, summary):
         if record is None and not mask:
             continue
 
-        def change(rec, number=number, mask=mask, moved=moved):
+        def change(rec, number=number, mask=mask, moved=moved, broken=bad.get(number, 0)):
             rec = rec or _blank()
             if (rec.get('num') is None or moved) and mask:
                 rec['num'] = number
             versions = rec.setdefault('versions', {})
             for variant, place in VERSION_PLACES.items():
-                held = (versions.get(variant) or {}).get('state') == 'on-floor'
+                state = (versions.get(variant) or {}).get('state')
                 there = bool(mask & (1 << place)) and rec.get('num') == number
-                if held and not there:
+                damaged = there and bool(broken & (1 << place))
+                if state in HELD and not there:
                     versions.pop(variant, None)
-                elif there and not held:
+                elif damaged and state != 'damaged':
+                    versions[variant] = {'state': 'damaged'}       # (never On the Floor: SUMMARY's bad)
+                elif there and not damaged and state != 'on-floor':
                     versions[variant] = {'state': 'on-floor'}
             return _clean(rec)
         before = json_copy(record)
@@ -627,6 +641,9 @@ def version_state(entry, record, variant, number, offered, live=None):
         return 'going', live
     if variant in ((record or {}).get('todo') or {}).get('send', ()):
         return 'going', 'Waiting to go'
+    if held.get('state') == 'damaged' and number is not None:
+        # (damaged in its slot: to send again when made here, the send replaces it; else nothing to offer)
+        return ('damaged' if made(entry, variant) and variant in offered else 'damagedx'), DAMAGED
     if held.get('state') == 'failed':
         return 'bad', 'Did not arrive'
     if held.get('stale') and made(entry, variant) and variant in offered and number is not None:
@@ -663,7 +680,7 @@ def amps_view(library, firmware, summary=None, listed=None, *, problem=None, kep
         spot = numbers.get(number)
         if spot is None:
             numbers[number] = {'id': owner, 'name': (entries.get(owner) or {}).get('name') or '',
-                               'what': 'amp' if owner else 'unknown'}
+                               'what': 'amp' if owner else 'damaged' if not amp and not mask & 1 else 'unknown'}
         elif amp and owner != spot.get('id'):
             spot.update(id=owner, name=(entries.get(owner) or {}).get('name') or '', what='amp' if owner else 'unknown')
         if amp and mask & 1 and file_owner.get(number) not in (None, owner):

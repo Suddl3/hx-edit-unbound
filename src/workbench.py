@@ -430,8 +430,10 @@ def amps_with_store(amps, slots_view, kept, entries):
         for n in sorted(numbers - there):
             spot = amps['numbers'][str(n)]
             slots_view['slots'].append({'idx': n, 'name': str((entries.get(spot.get('id')) or {}).get('name') or spot.get('name')
-                                                            or 'An amp this library does not know'),
-                                        'state': 'ok', 'id': spot.get('id') if spot.get('id') in entries else None,
+                                                            or ('Damaged versions' if spot.get('what') == 'damaged'
+                                                                else 'An amp this library does not know')),
+                                        'state': 'damaged' if spot.get('what') == 'damaged' else 'ok',
+                                        'id': spot.get('id') if spot.get('id') in entries else None,
                                         'kind': 0, 'variant': None, 'kindName': 'Amp versions', 'versions': True})
         slots_view['slots'].sort(key=lambda slot: slot['idx'])
         taken = there | numbers
