@@ -321,7 +321,9 @@ function workbenchRedo(track, at, preset, redoing) {
 //   area, the chain shrunk to small tiles in the view's header. A drawer and a lower-half tool are never open together.
 const WORKBENCH_SIZES = Object.freeze({
   presets: ['drawer', 'full'], captures: ['drawer'], irs: ['drawer'],
-  look: ['half', 'full'], level: ['half', 'full'], library: ['full'], tone: ['full']});
+  look: ['half', 'full'], level: ['half', 'full'], library: ['full'], tone: ['full'],
+  // (Floor settings: under the chain at full width; the stage has no lower half: its full view there)
+  settings: ['half']});
 
 // ---- the layouts (Batch 4): other arrangements of this same page --------------------------------------------------
 // Every layout has the same tools, lists, dialogs and asks; a layout only decides where things sit and how the chain
@@ -340,15 +342,15 @@ function workbenchLayoutOf(name) {
 }
 function workbenchSizes(layout) {
   // The sizes each thing has in a layout, its first the one the rail opens (WORKBENCH_SIZES in the Workbench).
-  return layout === 'stage' ? {...WORKBENCH_SIZES, look: ['full'], level: ['full']} : WORKBENCH_SIZES;
+  return layout === 'stage' ? {...WORKBENCH_SIZES, look: ['full'], level: ['full'], settings: ['full']} : WORKBENCH_SIZES;
 }
 
 function workbenchView(view, action, name, layout) {
   // The next {drawer, half, full} after an action: "rail" (a rail button: opens the thing in its first size, or closes
   // it when it is open there), "open" (the same without closing), "expand" (to its full view), "shrink" (back to its
   // other size), "back" (Back to the chain), "close" (that thing, wherever it is), "escape" (the full view, else the
-  // lower half), "select" (a block picked in the chain: Levels gives way to the block's panel; Floor look stays and
-  // follows it), "goto" (a small tile of a full view's header: everything over the chain closes).
+  // lower half), "select" (a block picked in the chain: Levels and Floor settings give way to the block's panel; Floor
+  // look stays and follows it), "goto" (a small tile of a full view's header: everything over the chain closes).
   // layout: the Workbench's rules by default. In Classic+ the side list is the sidebar's tab, always there: its tab
   // never closes by a second click, and it stays beside a tool in the lower half (it is not beside the chain there).
   const v = {drawer: '', half: '', full: '', ...(view || {})};
@@ -377,7 +379,7 @@ function workbenchView(view, action, name, layout) {
   } else if (action === 'escape') {
     if (v.full) v.full = ''; else v.half = '';
   } else if (action === 'select') {
-    if (v.half === 'level') v.half = '';
+    if (v.half === 'level' || v.half === 'settings') v.half = '';
   } else if (action === 'goto') {
     v.full = ''; v.half = '';
   }

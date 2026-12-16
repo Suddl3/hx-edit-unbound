@@ -557,16 +557,21 @@ class PageWordsTests(Folder):
         got = self.run_js('[S.backView(A), S.backView(D), S.backView({state: "read"}), S.backMessage(A.putBack, "putBack", [27, "x", 65]),'
                           ' S.backMessage(A.putBack, "leave")]', f'const A = {json.dumps(asking)}; const D = {json.dumps(done)};')
         ask, after, none, put, leave = got
-        self.assertEqual(ask['lines'], ['Your Floor’s settings are back at their defaults, as after a firmware install.',
-                                        'Your settings as HX Edit kept them on 2026-12-16 09:05.'])
-        self.assertEqual(ask['buttons'], ['Put back', 'Leave them'])
-        rows = {r['id']: r for g in ask['groups'].values() for r in g}
-        self.assertEqual((rows[127]['words'], rows[127]['ticked']), ('Now First Enabled, was First Block', True))
-        self.assertEqual((rows[32]['ticked'], rows[32]['why']), (False, 'Changes the input level'))
-        self.assertEqual(rows[8]['why'], 'HX Edit never changes this one.')
-        self.assertEqual(rows[15]['why'], 'HX Edit does not send this kind of value.')
-        self.assertEqual(ask['headings']['floor'], 'Set these on the Floor')
-        self.assertIn('0 of 2 put back.', after['lines'])
+        self.assertEqual((ask['title'], ask['lead'], ask['had']),
+                         ('Put your settings back?', 'Your Floor’s settings are back at their defaults, as after a firmware install.',
+                          'What you had on December 16'))
+        self.assertIsNone(ask['status'])
+        rows = {r['id']: r for r in ask['rows']}
+        self.assertEqual([r['id'] for r in ask['rows']], [65, 27, 127, 31, 32])  # (to put back first, then the ones asked about)
+        self.assertEqual((rows[127]['now'], rows[127]['was'], rows[127]['group'], rows[127]['why']), ('First Enabled', 'First Block', 'ticked', ''))
+        self.assertEqual((rows[32]['group'], rows[32]['why']), ('asked', 'Changes the input level. Tick it to put it back.'))
+        self.assertTrue(all(r['offered'] and r['result'] is None for r in ask['rows']))
+        floor = {r['id']: r for r in ask['floor']['rows']}
+        self.assertEqual((ask['floor']['heading'], ask['floor']['note']), ('Set these on the Floor', 'HX Edit doesn’t change these.'))
+        self.assertEqual(floor[8]['why'], '')                                     # (the column's own line says it)
+        self.assertEqual(floor[156]['why'], 'Its values are not all known yet.')
+        self.assertEqual((after['state'], after['title'], after['status']),
+                         ('done', 'Putting your settings back', {'words': '0 of 2 put back.', 'kind': 'warn'}))
         self.assertEqual([r['words'] for r in after['results']],
                          ['Not known whether it changed. Look at the Floor, or open HX Edit again.',
                           'Not tried: the one before it is not known.'])

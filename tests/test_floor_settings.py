@@ -512,7 +512,7 @@ const S = window.FloorSettings;
         data = floor_settings.page_view(read(values, feat=['meter', 'irfilter']), listing=LISTING)
         got = self.run_js('[S.settingsView(D, false), S.settingsView(D, true), S.lead(D)]', f'const D = {json.dumps(data)};')
         full, only, lead = got
-        self.assertEqual(lead, 'Read from your Floor when HX Edit opened, 19:42. Changes made on the Floor since then are not shown.')
+        self.assertEqual(lead, 'Read from your Floor at 19:42')
         self.assertEqual([s['name'] for s in full['sections']],
                          ['Ins/Outs', 'Preferences', 'MIDI/Tempo', 'Footswitches', 'EXP Pedals', 'Displays', 'Unbound'])
         ins = full['sections'][0]
@@ -537,24 +537,41 @@ const S = window.FloorSettings;
                           " p.set({state: 'no-answer'}); return [all, only, pressed, text(p.el), buttons(p.el)]; })()",
                           f'const D = {json.dumps(data)};')
         everything, only, pressed, silent, left = got
-        self.assertIn('Ins/Outs Page 1 Guitar In Pad Off', everything)
+        self.assertIn('Floor settings Read from your Floor at 19:42 Changed only Ins/Outs page 1 and 2 Guitar In Pad Off', everything)
         self.assertIn('Global BPM 120 BPM', everything)
-        self.assertEqual((only, pressed), ('Changed only Every setting is at its default.', 'true'))
-        self.assertEqual(silent, 'Your Floor did not answer when HX Edit opened. Check that it is on, connected and running '
+        self.assertTrue(everything.endswith('These can only be changed on the Floor. not the Floor’s default'))
+        self.assertEqual((only, pressed), ('Floor settings Read from your Floor at 19:42 Changed only Every setting is at its default. '
+                                           'These can only be changed on the Floor. not the Floor’s default', 'true'))
+        self.assertEqual(silent, 'Floor settings Your Floor did not answer when HX Edit opened. Check that it is on, connected and running '
                                  'HX Unbound firmware. Then close HX Edit and open it again.')
-        self.assertEqual(left, [])
+        self.assertEqual(left, [''])                                              # (only Close: its words are its label)
 
-    def test_the_workbench_has_the_button_beside_art_packs(self):
+    def test_the_workbench_has_its_own_rail_button_and_nothing_of_the_old_one(self):
         page = (ROOT / 'workbench.html').read_text(encoding='utf-8')
         self.assertIn('<script src="floor_settings.js"></script>', page)
-        panel = page[page.index('function lookPanel() {'):page.index('function drawLook() {')]
-        self.assertLess(panel.index('FloorSettings.WORDS.title'), panel.index('side.append(packs)'))
-        self.assertIn("lookScope === 'settings'", panel)
+        rail = page[page.index('function drawRail() {'):page.index('function drawDrawer() {')]
+        # below Library, in the rail and in Classic+'s tools, only with a page from the launcher
+        self.assertIn("button('library', 'Library', 'library', 'un', 'The NAM library: every capture you have (the whole work area)'), ...settings('un'));", rail)
+        self.assertIn("button('library', 'Library', 'library', '', 'The NAM library: every capture you have'), ...settings('')];", rail)
+        self.assertIn("if (!settingsBox.data) return [];", rail)
+        self.assertIn('FloorSettings.asking(settingsBox.data)', rail)
+        self.assertIn('!!settingsBox.data, FloorSettings.asking(settingsBox.data)]', rail)       # (drawn again when they change)
+        self.assertIn("settingsBox.onClose = () => setView('close', 'settings');", page)
+        self.assertIn("if (half === 'settings') { settingsBox.frame('half');", page)
+        self.assertIn("if (full === 'settings') { settingsBox.frame('full');", page)
         self.assertIn('settingsBox.set(options.floorSettings)', page)
+        self.assertIn("if (!settingsBox.data && [view.half, view.full].includes('settings')) setView('close', 'settings');", page)
+        # nothing of the old button and page in Floor look
+        panel = page[page.index('function lookPanel() {'):page.index('function drawLook() {')]
+        self.assertNotIn('settings', panel.lower())
+        draw = page[page.index('function drawLook() {'):page.index('// ---- a question before something is done')]
+        self.assertNotIn('settings', draw.lower())
+        self.assertNotIn('flsettings', page)
+        self.assertNotIn("lookScope === 'settings'", page)
+        self.assertEqual(page.count('FloorSettings.Page('), 1)
         launcher = (ROOT / 'start-hx-edit-nam.pyw').read_text(encoding='utf-8')
         self.assertIn("'floorSettings': FLOOR_SETTINGS", launcher)
         self.assertNotIn('floorSettings', (ROOT / 'nam_catalog.py').read_text(encoding='utf-8'))     # (never in settings.json)
-
 
 if __name__ == '__main__':
     unittest.main()
