@@ -42,6 +42,58 @@ class FloorStoreTests(unittest.TestCase):
         self.assertEqual(Path(got[2]['picture']), (pictures / 'u_0123456789abcdef.png').resolve())
         self.assertEqual((got[1].get('ident'), got[2].get('ident')), (self.ids[0], None))   # (one's own picture: no id)
 
+    def test_on_a_floor_with_a_store_every_kind_goes_by_its_store_number(self):
+        on = lambda idx: {'idx': idx, 'state': 'on-floor'}                  # noqa: E731
+        entries = {'a' * 64: {'name': 'Klon', 'icon': self.ids[0], 'floorStore': on(5),
+                              'floorLite': {'original': on(6), 'light16': on(8), 'light14': on(10), 'pedal': on(12)}},
+                   'b' * 64: {'name': 'Plexi', 'floorStore': {'state': 'queued'}},        # (waiting: no number yet)
+                   'c' * 64: {'name': 'Other', 'icon': self.ids[1], 'floorStore': on(5)}}  # (a record left on a taken number)
+        slots, payloads = floor_store.store_slots(entries)
+        self.assertEqual({n: v['contentId'] for n, v in slots.items()},
+                         {5: 'a' * 64, 6: f"{'a' * 64}:original", 8: f"{'a' * 64}:light16", 10: f"{'a' * 64}:light14",
+                          12: f"{'a' * 64}:pedal"})
+        got = floor_store.slot_pictures(slots, payloads)
+        self.assertEqual({got[n]['ident'] for n in slots}, {self.ids[0]})
+
+    def test_the_look_page_lists_the_numbers_the_look_keys_its_pictures_by(self):
+        """page_view: on a Floor with a capture store (floorStoreSeen, has_store) the page's capture rows are the store
+        Model numbers the look uses (capture_slots, as floor_send.store_contents), each with its library capture; else
+        the User IR slots Floor memory remembers."""
+        on = lambda idx: {'idx': idx, 'state': 'on-floor'}                  # noqa: E731
+        icon = self.ids[0]
+        entries = {'a' * 64: {'name': 'Klon', 'icon': icon, 'floorStore': on(5), 'floorLite': {'pedal': on(12)}}}
+
+        class Library:
+            pictures = None
+
+            def entries(self):
+                return entries
+
+            def payload_metadata(self):
+                return {'b' * 64: {'id': 'a' * 64, 'name': 'Klon', 'icon': icon}}
+        library = Library()
+
+        class Memory:
+            def slots(self):
+                return [(17, 'NAM P Klon', 'b' * 64)]
+        got = floor_store.page_view(library, Memory(), {'floorStoreSeen': True})
+        self.assertIs(got['by_store'], True)
+        self.assertEqual([(row['slot'], row['id'], row['name'], row['version']) for row in got['slots']],
+                         [(5, 'a' * 64, 'Klon', None), (12, 'a' * 64, 'Klon', 'pedal')])
+        self.assertEqual({row['icon'] for row in got['slots']}, {self.ids[0]})
+        for settings in ({}, {'floorStoreSeen': False}):
+            got = floor_store.page_view(library, Memory(), settings)
+            self.assertIs(got['by_store'], False)
+            self.assertEqual([(row['slot'], row['id'], row['name']) for row in got['slots']], [(17, 'a' * 64, 'Klon')])
+
+    def test_the_look_page_says_model_n_on_a_floor_with_a_store(self):
+        page = (Path(floor_store.__file__).parent / 'library_card.html').read_text(encoding='utf-8')
+        self.assertIn("(look.by_store ? 'Model ' : 'User IR ') + slot.slot", page)
+        self.assertIn("look.by_store ? (look.slots.length === 1 ? ' Model number holds' : ' Model numbers hold')", page)
+        import tone_preview
+        source = Path(tone_preview.__file__).read_text(encoding='utf-8')
+        self.assertIn('floor_store.page_view(self.library, FloorMemory(self.library.folder), load_settings())', source)
+
     def test_a_send_puts_the_whole_capture_set_in(self):
         art = self.root / 'full'
         art.mkdir()

@@ -39,7 +39,8 @@ function workbenchPaths(blocks, names = {}, topology = []) {
   const paths = [];
   for (const dsp of [0, 1]) {
     // (a block named "pending": one the page shows where a change it asked for will put it, workbenchPending)
-    const chain = all.filter(block => block.dsp === dsp && /^(block\d{1,2}|pending)$/.test(block.id) && Number.isInteger(block.position)
+    // ("full-engine": the NAM Full engine's stand-in, workbenchFullEngineShown)
+    const chain = all.filter(block => block.dsp === dsp && /^(block\d{1,2}|pending|full-engine)$/.test(block.id) && Number.isInteger(block.position)
                                      && block.position >= 0 && block.position < WORKBENCH_PLACES);
     const a = Array(WORKBENCH_PLACES).fill(null), b = Array(WORKBENCH_PLACES).fill(null);
     for (const block of chain) (block.path === 1 ? b : a)[block.position] = block;
@@ -183,7 +184,7 @@ function workbenchAdded(blocks, add, namEngine) {
   if (!add) return null;
   const model = add.slot && !add.symbol ? (typeof add.engine === 'string' ? add.engine : namEngine) : add.symbol;   // (engine: a capture's version)
   return (Array.isArray(blocks) ? blocks : []).find(b => b && b.dsp === add.dsp && /^block\d{1,2}$/.test(b.id) && b.position === add.place &&
-    b.path === add.lane && b.model === model && (!add.slot || b.slot === add.slot)) || null;
+    b.path === add.lane && b.model === model && (!add.slot || b.slot === add.slot || model === WORKBENCH_FULL)) || null;   // (a Full's Model is its fullModel, not a slot)
 }
 // What the page waits for after it asked for an add: that place, what was asked, the block picked then and the preset.
 // HX Edit can be slow to show a new block (a capture's slot or an IR is set once the block is there: 467b644), so it
@@ -685,10 +686,12 @@ function workbenchVersionPlace(slots, usage, loaded, here) {
                 (presets ? presets + (presets === 1 ? ' preset' : ' presets') : 'no presets')};
 }
 // The Floor slots view's leftovers: the slots holding a lighter version of a library capture (Pedal, Light, Lighter:
-// row.version) that no preset is known to use, the loaded one included (row.here, row.users: slotFacts).
+// row.version) that no preset is known to use, the loaded one included (row.here, row.users: slotFacts). An old Lite
+// capture on a Floor whose store holds them (row.old, workbenchLiteSlots) is never one: no block plays it, and it may be
+// its only copy on the Floor until it is in the store (workbenchOldLiteClear).
 function workbenchUnusedVersions(rows) {
   return (Array.isArray(rows) ? rows : []).filter(r => r && typeof r.version === 'string' && r.version !== 'original' &&
-    !r.here && !(Array.isArray(r.users) && r.users.length));
+    !r.here && !(Array.isArray(r.users) && r.users.length) && !r.old);
 }
 
 // What the NAM library page and the Captures drawer say besides their captures (v0.7.2): trouble, the library's own
@@ -725,6 +728,24 @@ function workbenchCaptureVersion(capture, rows, versions, models) {
   const held = (Array.isArray(versions) ? versions : []).filter(v => v && v.id === id && v.version === key &&
     Number.isInteger(v.slot) && v.slot >= 1 && v.slot <= 127).map(v => v.slot).sort((a, b) => a - b);
   return held.length ? {slot: held[0], engine, version: key, missing: null} : {...original, missing: key};
+}
+// On a Floor whose store holds its Lite captures: the block a stored version goes on, as Put on block chooses it
+// (floor_firmware.store_block). variants: lib.floorStore.variants ({key: {state, words, blocks}}, blocks: the Floor's
+// blocks that play the version, smallest first); model: the block's model when the capture goes on a block of the chain
+// (null for a new one). The block's own model when it plays the version, else the smallest that does; null when this
+// Floor does not offer the version (no blocks). Without a blocks list: the version's own block.
+function workbenchStoreEngine(variants, key, model) {
+  const entry = variants && typeof variants === 'object' && Object.hasOwn(variants, key) ? variants[key] : null;
+  if (!entry || !Array.isArray(entry.blocks)) return Object.hasOwn(WORKBENCH_VERSION_ENGINES, key) ? WORKBENCH_VERSION_ENGINES[key] : null;
+  return entry.blocks.includes(model) ? model : typeof entry.blocks[0] === 'string' ? entry.blocks[0] : null;
+}
+// The note when a stored version stays on a larger block that plays it (workbenchStoreEngine kept the block's model, a
+// Light version on NAM A2 Lite): its own block would save the DSP, as Put on block's status line says. '' otherwise.
+const WORKBENCH_STORE_BLOCK_NAMES = {HD2_AmpNAMLite: 'NAM A2 Lite', HD2_AmpNAMLite16: 'NAM Lite 16', HD2_AmpNAMLite14: 'NAM Lite 14', HD2_AmpNAMPedal: 'NAM Pedal'};
+function workbenchStoreNote(key, engine) {
+  const own = Object.hasOwn(WORKBENCH_VERSION_ENGINES, key) ? WORKBENCH_VERSION_ENGINES[key] : null;
+  if (!own || !engine || engine === own || !WORKBENCH_STORE_BLOCK_NAMES[engine]) return '';
+  return 'It stays a ' + WORKBENCH_STORE_BLOCK_NAMES[engine] + ' block: a ' + WORKBENCH_STORE_BLOCK_NAMES[own] + ' block plays it with less DSP.';
 }
 
 // ---- a preset left unsaved, across a restart of HX Edit (leftovers 2026-12-04) --------------------------------------
@@ -850,8 +871,19 @@ function workbenchPreviewBlock(blocks, dsp, need, gear) {
   return {add, off, words};
 }
 
+// The Floor slots view on a Floor whose capture store holds its NAM Lite captures (lib.floorStore.lite): the User IR
+// slots are IRs again. A NAM capture still in one is an old Lite capture (old: true): this Floor's Lite blocks play
+// from its store, so none plays that slot; it is to be moved with the migration tool, then cleared. And a NAM block's
+// Model there is a store number, not an IR slot: only the IR blocks of the chain say which slots "This preset" uses
+// (blocks: [{slot, nam}]). liteStore false: rows and the blocks' slots exactly as before.
+function workbenchLiteSlots(rows, blocks, liteStore) {
+  const here = new Set();
+  for (const b of Array.isArray(blocks) ? blocks : []) if (b && Number.isInteger(b.slot) && !(liteStore && b.nam)) here.add(b.slot);
+  return {rows: (rows || []).map(row => (liteStore && row.kind === 'capture' ? {...row, old: true} : row)), here: [...here]};
+}
+
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { workbenchPreviewBlock, workbenchChainWidth, workbenchChainPlaces, WORKBENCH_CHAIN_LEAST, WORKBENCH_STEP_LEAST, workbenchChainWord, workbenchCarriedMark, workbenchCarryDone, workbenchLookMarks, workbenchLookOnly, workbenchCaptureVersion, WORKBENCH_VERSION_ENGINES, workbenchSceneSettled, WORKBENCH_SCENE_SETTLE_MS, workbenchSwitchSide, workbenchSecondClick, WORKBENCH_DOUBLE_MS, workbenchName, workbenchShape, workbenchPaths, workbenchPending, workbenchRedo, workbenchOwnSteps, workbenchUndoRedo, workbenchSwapRepeat, WORKBENCH_SWAP_REPEAT_MS, workbenchPicked, workbenchPick, WORKBENCH_PICK_HOLD_MS, workbenchSplitNote, workbenchMixNote, workbenchNodeGaps,
+  module.exports = { workbenchPreviewBlock, workbenchChainWidth, workbenchChainPlaces, WORKBENCH_CHAIN_LEAST, WORKBENCH_STEP_LEAST, workbenchChainWord, workbenchCarriedMark, workbenchCarryDone, workbenchLookMarks, workbenchLookOnly, workbenchCaptureVersion, WORKBENCH_VERSION_ENGINES, workbenchStoreEngine, workbenchStoreNote, workbenchSceneSettled, WORKBENCH_SCENE_SETTLE_MS, workbenchSwitchSide, workbenchSecondClick, WORKBENCH_DOUBLE_MS, workbenchName, workbenchShape, workbenchPaths, workbenchPending, workbenchRedo, workbenchOwnSteps, workbenchUndoRedo, workbenchSwapRepeat, WORKBENCH_SWAP_REPEAT_MS, workbenchPicked, workbenchPick, WORKBENCH_PICK_HOLD_MS, workbenchSplitNote, workbenchMixNote, workbenchNodeGaps,
                      WORKBENCH_NOTE_GAP, WORKBENCH_NOTE_LEAST, workbenchNoteRoom, WORKBENCH_SIZES,
                      workbenchAdded, WORKBENCH_ADD_SELECT_MS, workbenchPresetKey, workbenchAddFollow, workbenchAddSelect, workbenchView, workbenchRailOn, workbenchUnsaved,
                      WORKBENCH_LAYOUTS, workbenchLayoutOf, workbenchSizes, WORKBENCH_SIDE_FIRST, workbenchSwitch, workbenchPlaces, WORKBENCH_NAME_LIMITS, workbenchNameTyped, workbenchNameDone,
@@ -860,4 +892,379 @@ if (typeof module !== 'undefined' && module.exports) {
  WORKBENCH_BACK_TRIES, workbenchBackAsk, workbenchSetlistName, workbenchSetlistCount, workbenchSlotRows, workbenchSlotCount, workbenchFreeRanges, workbenchSlotUsers, workbenchLoadedUse, workbenchVersionPlace, workbenchUnusedVersions, workbenchStatusOwner, workbenchStatusFor,
                      workbenchLevelKey, workbenchLevelTarget, workbenchLevelPlan, workbenchLevelChanges, workbenchLibraryWords, workbenchFirmwareNote };
 }
+// The Floor slots view's Clear there: an old Lite capture (row.old) only when the store's last LIST shows the
+// same capture, id and kind, at its number (storeSlots.oldInStore: workbench.old_lites_in_store, which checked_clear
+// asks again); every other row as before. {clear, held}: held are the old ones "not in the store yet", each marked
+// cannot when this build does not offer its version (storeSlots.oldNotOffered: its store cannot hold it, so the slot
+// keeps the only copy on the Floor).
+function workbenchOldLiteClear(rows, storeSlots) {
+  const safe = new Set(storeSlots && Array.isArray(storeSlots.oldInStore) ? storeSlots.oldInStore : []);
+  const cannot = new Set(storeSlots && Array.isArray(storeSlots.oldNotOffered) ? storeSlots.oldNotOffered : []);
+  const clear = [], held = [];
+  for (const r of Array.isArray(rows) ? rows : []) {
+    if (!r) continue;
+    if (r.old && !safe.has(r.slot)) held.push(cannot.has(r.slot) ? {...r, cannot: true} : r);
+    else clear.push(r);
+  }
+  return {clear, held};
+}
+
+if (typeof module !== 'undefined' && module.exports) module.exports.workbenchLiteSlots = workbenchLiteSlots;
+if (typeof module !== 'undefined' && module.exports) module.exports.workbenchOldLiteClear = workbenchOldLiteClear;
+
+// ---- a NAM Full capture from the Captures drawer (a store build with the NAM A2 Full) ------------------------------
+// A Full in the capture store (a drawer row of variant 'full') plays in a NAM A2 Full block on path 1 whose Model knob is
+// its store number. Added there through the block picker's own add, the Floor itself puts the Full's engine on path 2;
+// the engine takes all of DSP 2 (7,500 cost units), so path 2 may hold nothing but that engine, and a preset holds one
+// Full (the Floor refuses a second Full and a Full on path 2). models: catalog.models (the Full is there only when the
+// Floor lists it); blocks: state.blocks.
+const WORKBENCH_FULL = 'HD2_AmpNAMA2Full', WORKBENCH_FULL_ENGINE = 'HD2_AmpNAMEngine';
+// Whether a drawer row is a Full this Floor plays: a store number in a good state, on a Floor with the NAM A2 Full.
+function workbenchFullEntry(item, models) {
+  return !!item && typeof item === 'object' && item.variant === 'full' && Number.isInteger(item.slot) && item.slot >= 1 && item.slot <= 128 &&
+    !workbenchStoreRowRefusal(item) && !!models && typeof models === 'object' && !!models[WORKBENCH_FULL];
+}
+// What a Full row dropped on target asks (null: not there). target: a block of the chain ({dsp, id, model}): a NAM A2
+// Full block gets the row's number as its Model (one undo step, as its own knob); an empty place ({dsp, lane, place}): a
+// NAM A2 Full block with that Model, on path 1 only, while no Full is in the preset and path 2 holds no block but the
+// Full's engine (the DSP room on path 1 is the page's check, fitsOn).
+function workbenchFullDrop(item, target, blocks, models) {
+  if (!workbenchFullEntry(item, models) || !target || typeof target !== 'object') return null;
+  if (typeof target.id === 'string') {
+    return target.model === WORKBENCH_FULL ? {action: 'set', value: {dsp: target.dsp, id: target.id, key: 'Index', value: item.slot, phase: 'single'}} : null;
+  }
+  const chain = (Array.isArray(blocks) ? blocks : []).filter(b => b && /^block\d{1,2}$/.test(String(b.id)));
+  if (target.dsp !== 0 || chain.some(b => b.model === WORKBENCH_FULL) || chain.some(b => b.dsp === 1 && b.model !== WORKBENCH_FULL_ENGINE)) return null;
+  return {action: 'add', value: {dsp: 0, lane: target.lane, place: target.place, symbol: WORKBENCH_FULL, slot: item.slot}};
+}
+// Why a Full row cannot go on target, in a few words ('' when it can, or when the row is no Full): workbenchFullDrop's rule
+// said, for the block picker's greyed cards (the drawer's drag greys the places instead).
+function workbenchFullWhy(item, target, blocks, models) {
+  if (!item || typeof item !== 'object' || item.variant !== 'full') return '';
+  const refused = workbenchStoreRowRefusal(item);
+  if (refused) return refused;
+  if (!models || typeof models !== 'object' || !models[WORKBENCH_FULL]) return 'This Floor\u2019s firmware has no NAM A2 Full block';
+  if (!target || typeof target !== 'object' || workbenchFullDrop(item, target, blocks, models)) return '';
+  if (typeof target.id === 'string') return 'A Full goes on a \u201c+\u201d of path 1 or onto the NAM A2 Full block';
+  if (target.dsp !== 0) return 'A Full goes on path 1: the Floor puts its engine on path 2';
+  const chain = (Array.isArray(blocks) ? blocks : []).filter(b => b && /^block\d{1,2}$/.test(String(b.id)));
+  if (chain.some(b => b.model === WORKBENCH_FULL)) return 'This preset has a NAM A2 Full already (one per preset)';
+  return 'Path 2 must be empty: the Full\u2019s engine there takes all of DSP 2';
+}
+// A NAM block's DSP load (the firmware's cost / 100; a DSP is 75) where the catalog has none: the Floor's declared
+// figures (A2 Lite 3,600, Lite 16 2,800, Lite 14 2,575, Pedal 750; the Full 100 on path 1 and its engine 7,500 on path 2).
+const WORKBENCH_NAM_LOADS = {HD2_AmpNAMLite: 36, HD2_AmpNAMLite16: 28, HD2_AmpNAMLite14: 25.75, HD2_AmpNAMPedal: 7.5,
+                             [WORKBENCH_FULL]: 1, [WORKBENCH_FULL_ENGINE]: 75};
+function workbenchNamLoad(loads, symbol) {
+  const own = Number((loads && typeof loads === 'object' ? loads : {})[symbol]);
+  return Number.isFinite(own) && own > 0 ? own : Object.hasOwn(WORKBENCH_NAM_LOADS, symbol) ? WORKBENCH_NAM_LOADS[symbol] : NaN;
+}
+// A picker card's share of its DSP for a NAM block (load of budget, the meter's units): "48%"; a Full: its own share of
+// path 1 and all of DSP 2 for its engine, "1% + DSP 2". '' when unknown.
+function workbenchNamShare(symbol, load, budget) {
+  if (!Number.isFinite(load) || !(budget > 0)) return '';
+  const share = Math.round(100 * load / budget);
+  return symbol === WORKBENCH_FULL ? Math.max(1, share) + '% + DSP 2' : share + '%';
+}
+// The capture a NAM A2 Full block plays on a store build (store: workbenchStoreCaptures, null on any other build): the
+// store's Full entry at the block's Model (block.fullModel, a store number: focus_view.js reads it), else the number
+// alone, {slot, name: 'Model N', icon: ''}, as a Lite block's unknown number is said (a Lite's entry there is no Full).
+// null for any other block, a build without the store, or a Model not read. rows: the library's rows (lib.rows): a Full
+// entry the store's LIST could not tie to a capture (no id) is the library's capture whose own record puts its Full at
+// that number (row.floorModels.full), named and pictured as the Lite tiles are (row.name, row.icon, row.gear).
+function workbenchFullOnBlock(block, store, rows) {
+  if (!block || block.model !== WORKBENCH_FULL || !store || typeof store !== 'object' || !Number.isInteger(block.fullModel)) return null;
+  const n = block.fullModel;
+  const entry = (Array.isArray(store.items) ? store.items : []).find(c => c && c.slot === n && c.variant === 'full');
+  if (!entry) return {slot: n, name: 'Model ' + n, icon: ''};
+  if (typeof entry.id === 'string' && entry.id) return entry;
+  const row = (Array.isArray(rows) ? rows : []).find(r => r && typeof r.id === 'string' && r.floorModels && r.floorModels.full === n);
+  return row ? {...entry, name: String(row.name || entry.name || ''), icon: row.icon || '', gear: row.gear || '', id: row.id} : entry;
+}
+// A block's capture on a store build (store: workbenchStoreCaptures; null on any other build, where the page names a NAM
+// block by its User IR slot): the NAM A2 Full's (workbenchFullOnBlock), else a NAM block's (nam: catalog.nam) store entry
+// at its Model, else the number alone, "Model N". null for a block that plays no capture, or a Full whose Model is not read.
+// (The Workbench's and Focus Mode's capture(): one rule for both pages.)
+function workbenchStoreBlockCapture(block, store, rows, nam) {
+  if (!block || !store || typeof store !== 'object') return null;
+  const full = workbenchFullOnBlock(block, store, rows); if (full) return full;
+  if (!Array.isArray(nam) || !nam.includes(block.model) || !Number.isInteger(block.slot)) return null;
+  return (Array.isArray(store.items) ? store.items : []).find(c => c && c.slot === block.slot) || {slot: block.slot, name: 'Model ' + block.slot, icon: ''};
+}
+// The NAM A2 Full block's picker list on a store build (found: workbenchPickerCaptures): the store's Full captures only
+// (a Lite capture plays in a Lite block, not on its Model), counted and said as such; not read yet: as found says it.
+function workbenchFullCaptures(found) {
+  if (!found || typeof found !== 'object' || !found.read) return found;
+  const items = (Array.isArray(found.items) ? found.items : []).filter(c => c && c.variant === 'full');
+  return {...found, items, count: String(items.length), title: 'The NAM Full captures in the Floor\u2019s capture store',
+          empty: 'No Full capture in the Floor\u2019s capture store yet. Put one there from the NAM library.'};
+}
+// The Full block's DSP in its panel, as the Floor's meter counts it (a DSP is 75 load units): its own block on path 1
+// (fullLoad: 1 -> about 1% of DSP 1) and its engine on path 2 (engineLoad: 75 -> all of DSP 2). '' when unknown.
+function workbenchFullBlockDsp(fullLoad, engineLoad) {
+  if (!Number.isFinite(fullLoad) || !Number.isFinite(engineLoad)) return '';
+  const one = Math.max(1, Math.round(fullLoad / 75 * 100)), two = Math.round(engineLoad / 75 * 100);
+  return 'about ' + one + '% of DSP 1 + ' + (two >= 100 ? 'all' : two + '%') + ' of DSP 2';
+}
+// While path 1 holds a NAM A2 Full block (on a Floor that has the Full), path 2 is its engine's: the Floor puts the
+// engine there itself and it takes all of DSP 2, also before HX Edit shows it (HX Edit shows it after its next reading of
+// the chain). Nothing else may go on path 2 then; deleting or undoing the Full frees it.
+const WORKBENCH_FULL_LOCK_WORDS = 'Used by the NAM Full\u2019s engine';
+function workbenchFullLock(blocks, models) {
+  return !!models && typeof models === 'object' && !!models[WORKBENCH_FULL] && (Array.isArray(blocks) ? blocks : [])
+    .some(b => b && b.dsp === 0 && /^block\d{1,2}$/.test(String(b.id)) && b.model === WORKBENCH_FULL);
+}
+// The chain as the Workbench draws it: while path 2 is the Full's (workbenchFullLock) and HX Edit shows no engine there
+// yet, a read-only stand-in for the engine at its first place ({id: 'full-engine', standIn: true}); the real engine
+// block (by its model) once HX Edit shows it (never both).
+function workbenchFullEngineShown(blocks, models) {
+  const all = Array.isArray(blocks) ? blocks : [];
+  if (!workbenchFullLock(all, models) || all.some(b => b && b.dsp === 1 && b.model === WORKBENCH_FULL_ENGINE)) return all;
+  // (another block on path 2, never put there while locked: drawn as it is; the stand-in takes the first free place)
+  const taken = new Set(all.filter(b => b && b.dsp === 1 && b.path !== 1 && /^(block\d{1,2}|pending)$/.test(String(b.id))).map(b => b.position));
+  let place = 0;
+  while (taken.has(place)) place++;
+  if (place >= WORKBENCH_PLACES) return all;
+  return all.concat([{dsp: 1, id: 'full-engine', model: WORKBENCH_FULL_ENGINE, position: place, path: 0, enabled: true, standIn: true}]);
+}
+// An engine on path 2 with no NAM A2 Full on path 1 (left over: the Floor removes it with its Full, so seldom seen):
+// that block, else null
+function workbenchOrphanEngine(blocks, models) {
+  const all = Array.isArray(blocks) ? blocks : [];
+  if (!models || typeof models !== 'object' || !models[WORKBENCH_FULL] || workbenchFullLock(all, models)) return null;
+  return all.find(b => b && b.dsp === 1 && /^block\d{1,2}$/.test(String(b.id)) && b.model === WORKBENCH_FULL_ENGINE) || null;
+}
+if (typeof module !== 'undefined' && module.exports) Object.assign(module.exports, {WORKBENCH_FULL, WORKBENCH_FULL_ENGINE, workbenchFullEntry, workbenchFullDrop,
+  workbenchFullWhy, WORKBENCH_NAM_LOADS, workbenchNamLoad, workbenchNamShare, workbenchFullOnBlock, workbenchStoreBlockCapture, workbenchFullBlockDsp, workbenchFullCaptures,
+  WORKBENCH_FULL_LOCK_WORDS, workbenchFullLock, workbenchFullEngineShown, workbenchOrphanEngine});
+
+// The Lite migration (lite_migration_ui, lib.liteMigration): the banner's words, '' for none. Shown only with captures to
+// move counted, not after Not now (this launch), and not while its Review is open.
+function workbenchLiteBanner(migration) {
+  const m = migration && typeof migration === 'object' ? migration : null;
+  if (!m || m.dismissed || m.state !== 'idle' || !Number.isInteger(m.count) || m.count < 1) return '';
+  return m.count === 1 ? '1 Lite capture is still in an IR slot – Move it into the store?'
+    : m.count + ' Lite captures are still in IR slots – Move them into the store?';
+}
+// A blocked row's reason in a few words (the whole reason is shown below the row).
+function workbenchLiteReason(why) {
+  const w = String(why || '');
+  let m;
+  if ((m = /^Model (\d+) holds (?:the|a) Full capture/.exec(w))) return 'a Full is at Model ' + m[1];
+  if ((m = /^Model (\d+) holds another capture/.exec(w))) return 'Model ' + m[1] + ' is taken';
+  if ((m = /^(?:the )?same capture as IR (\d+)/.exec(w))) return 'same capture as IR ' + m[1];
+  if ((m = /^already in the store at Model (\d+)/.exec(w))) return 'already at Model ' + m[1];
+  if (/^the store has no number/.test(w)) return 'no such Model number';
+  if (/^not a capture the store takes/.test(w)) return 'not a capture the store takes';
+  if (/^no free number/.test(w)) return 'the store is full';
+  const first = w.split(/[:(]/)[0].trim();
+  return first.length > 40 ? first.slice(0, 39).trimEnd() + '…' : first;
+}
+// One row of its Review or result: {where: 'IR 3', status (short: 'Model 3', 'already there', 'blocked: <a few words>'),
+// detail (the whole reason, '' when the status says it all), tone: 'ok' | 'warn' | 'bad' | ''}.
+function workbenchLiteRow(row) {
+  const r = row && typeof row === 'object' ? row : {};
+  const where = 'IR ' + r.slot;
+  const result = String(r.result || ''), why = String(r.why || '');
+  const after = (text, head) => text.slice(head.length).replace(/^[:,]\s*/, '').trim();
+  if (result === 'verified') return {where, status: 'in the store, checked', detail: '', tone: 'ok'};
+  if (result.startsWith('failed')) return {where, status: 'failed', detail: after(result, 'failed'), tone: 'bad'};
+  if (result.startsWith('not sent')) return {where, status: 'not sent', detail: after(result, 'not sent'), tone: 'warn'};
+  if (result.startsWith('stored, not verified')) {
+    return {where, status: 'sent, not checked', detail: after(result, 'stored, not verified'), tone: 'warn'};
+  }
+  if (result) return {where, status: workbenchLiteReason(result), detail: result, tone: 'warn'};
+  if (r.action === 'send') return {where, status: 'Model ' + r.to, detail: why, tone: ''};
+  if (r.action === 'done') return {where, status: 'already there', detail: '', tone: 'ok'};
+  if (r.action === 'blocked') return {where, status: 'blocked: ' + workbenchLiteReason(why), detail: why, tone: 'bad'};
+  if (r.action === 'skip') return {where, status: 'skipped', detail: why, tone: ''};
+  return {where, status: workbenchLiteReason(why), detail: why, tone: ''};
+}
+// ---- a Floor whose capture store holds its captures: what is on the Floor ------------------------------------------
+// On such a Floor a NAM block's Model is a store number, so "on the Floor" is the store, not the User IR slots. A capture
+// is on the Floor when a User IR slot holds it (row.irSlots) or its capture store does (row.floorModels: {variant: store
+// number}, nam_library.floor_models, from the records each whole LIST brings in line).
+function workbenchOnFloor(row) {
+  if (!row || typeof row !== 'object') return false;
+  if (Array.isArray(row.irSlots) && row.irSlots.length) return true;
+  if (row.onFloor === true) return true;
+  const models = row.floorModels && typeof row.floorModels === 'object' ? row.floorModels : {};
+  return Object.values(models).some(Number.isInteger);
+}
+// The Captures drawer on a Floor whose store holds its Lite captures (storeSlots.lite: workbench.store_slots_view): the
+// store's LIST, each number with its capture ({slot: store number, name, icon, gear, id, variant, kindName}; icon and gear
+// from the library's row when the capture is this PC's). {read: false, items: []} while the LIST is not read (nothing is
+// claimed); null on every other Floor (its captures are in the User IR slots: state.captures).
+function workbenchStoreCaptures(storeSlots, rows) {
+  if (!storeSlots || typeof storeSlots !== 'object' || storeSlots.lite !== true) return null;
+  if (storeSlots.state !== 'read') return {read: false, items: []};
+  const byId = new Map((Array.isArray(rows) ? rows : []).filter(r => r && typeof r.id === 'string').map(r => [r.id, r]));
+  const items = (Array.isArray(storeSlots.slots) ? storeSlots.slots : []).filter(s => s && Number.isInteger(s.idx)).map(s => {
+    const row = typeof s.id === 'string' ? byId.get(s.id) : null;
+    return {slot: s.idx, name: String((row && row.name) || s.name || ''), icon: (row && row.icon) || '', gear: (row && row.gear) || '',
+            id: typeof s.id === 'string' ? s.id : null, variant: s.variant || null, kindName: s.kindName || '', state: s.state || 'ok'};
+  });
+  return {read: true, items: items.sort((a, b) => a.slot - b.slot)};
+}
+// The block picker's "NAM captures" list: on a Floor whose store holds its Lite captures, the store's own entries
+// (workbenchStoreCaptures; not read yet: said so, not counted), else the captures in the Floor's User IR slots.
+// {items, read, count, title, empty}.
+function workbenchPickerCaptures(storeSlots, rows, captures) {
+  const store = workbenchStoreCaptures(storeSlots, rows);
+  if (!store) {
+    const items = Array.isArray(captures) ? captures : [];
+    return {items, read: true, count: String(items.length), title: 'The NAM captures on the Floor',
+            empty: 'No capture on the Floor yet. Put one there from the NAM library.'};
+  }
+  if (!store.read) {
+    return {items: [], read: false, count: '…', title: 'The Floor’s capture store is not read yet',
+            empty: 'The Floor’s capture store is not read yet. It is read at each start that has something to send, and with Read the Floor’s store (NAM library, Floor slots).'};
+  }
+  return {items: store.items, read: true, count: String(store.items.length), title: 'The NAM captures in the Floor’s capture store',
+          empty: 'No capture in the Floor’s capture store yet. Put one there from the NAM library.'};
+}
+// The Floor slots page's line under its title: on a Floor whose store holds its Lite captures (storeSlots.lite), its
+// capture store and any old Lite captures left in IR slots; else the User IR slots and the NAM Full block's store.
+function workbenchFloorSlotsHead(storeSlots) {
+  return storeSlots && storeSlots.lite === true ? 'What is in the Floor\u2019s capture store, and any old Lite captures still in its User IR slots'
+    : 'What is in each of the Floor\u2019s 128 User IR slots and its Full store';
+}
+// The Captures drawer's count: how many are on the Floor, or that the store is not read yet (storeList:
+// workbenchStoreCaptures; null on a Floor without one).
+function workbenchDrawerCount(count, storeList) {
+  return storeList && !storeList.read ? 'store not read yet' : count + ' on the Floor';
+}
+// Why a store entry cannot go on a block ('' when it can): only an entry in a good state is played by a NAM block
+// (focus_view.set_store_captures keeps the 'ok' ones).
+function workbenchStoreRowRefusal(item) {
+  if (!item || typeof item !== 'object' || !item.state || item.state === 'ok') return '';
+  const what = 'Model ' + item.slot + (item.name ? ' (' + item.name + ')' : '');
+  const why = {damaged: 'is damaged', 'needs-resend': 'holds an older copy', 'needs-fix': 'needs a fix', foreign: 'is not from this PC'}[item.state] || 'is not ready';
+  const again = ['damaged', 'needs-resend'].includes(item.state) ? ' Put on Floor in the NAM library sends it again.' : '';
+  return what + ' ' + why + ' in the Floor’s capture store, so no block plays it.' + again;
+}
+// Where one version of a capture is on a Floor whose store holds its Lite captures: its own store file's number (each
+// version is a file of its own, at its own Model number: row.floorModels), the original's Full too; a copy still in a User
+// IR slot is from before the store and no block plays it there (said so). Never removable here: the store's own Remove
+// from Floor takes a version off. fullApart: the Full has a row of its own, so the original's says only its own.
+// {slots: [], models, presets: 0, removable: false, text}.
+function workbenchStoreVersionPlace(row, key, fullApart = false) {
+  const r = row && typeof row === 'object' ? row : {}, models = r.floorModels && typeof r.floorModels === 'object' ? r.floorModels : {};
+  const own = Number.isInteger(models[key]) ? [models[key]] : [];
+  const parts = own.map(n => 'Model ' + n);
+  if (key === 'original' && !fullApart && Number.isInteger(models.full)) parts.push('Full: Model ' + models.full);
+  const held = key === 'original' ? r.irSlots : (r.versionSlots || {})[key];
+  const old = [...new Set((Array.isArray(held) ? held : []).filter(s => Number.isInteger(s) && s >= 1 && s <= 127))].sort((a, b) => a - b);
+  const oldWords = old.length ? 'old copy in IR ' + (old.length === 1 ? 'slot ' : 'slots ') + old.join(', ') + ' (no block plays it there)' : '';
+  const text = (parts.length ? 'On the Floor: ' + parts.join(' · ') : 'Only on this PC') + (oldWords ? ' · ' + oldWords : '');
+  return {slots: [], models: own, presets: 0, removable: false, text};
+}
+
+if (typeof module !== 'undefined' && module.exports) Object.assign(module.exports, {workbenchLiteBanner, workbenchLiteRow});
+// The library's meter on a Floor whose store holds its captures: the store's numbers (storeSlots: lo..hi, used), apart
+// from the 128 User IR slots its IRs use. null on every other Floor (one IR-slot meter, as before).
+// The store meter's words: its headline (workbenchStoreMeter), how many of its numbers hold a capture of this PC's library
+// and how many are only on the Floor, and only while old Lite copies are still in IR slots (oldLite), where to clear
+// them (where: "Clean-up" on the Floor slots page, "Floor slots \u2192 Clean-up" elsewhere). No IR-slot totals.
+function workbenchStoreMeterLines(storeSlots, oldLite, where) {
+  const meter = workbenchStoreMeter(storeSlots);
+  if (!meter) return null;
+  const slots = meter.read && Array.isArray(storeSlots.slots) ? storeSlots.slots.filter(s => s && Number.isInteger(s.idx)) : [];
+  const mine = slots.filter(s => typeof s.id === 'string' && s.id).length;
+  const old = Number.isInteger(oldLite) && oldLite > 0 ? oldLite : 0;
+  return {...meter, lines: (meter.read ? [mine + ' in your library \u00b7 ' + (slots.length - mine) + ' only on the Floor'] : [])
+    .concat(old ? [old + ' old Lite capture' + (old === 1 ? '' : 's') + ' in IR slots can be cleared under ' + where + '.'] : [])};
+}
+function workbenchStoreMeter(storeSlots) {
+  if (!storeSlots || typeof storeSlots !== 'object' || storeSlots.lite !== true) return null;
+  const total = Number.isInteger(storeSlots.lo) && Number.isInteger(storeSlots.hi) ? storeSlots.hi - storeSlots.lo + 1 : 128;
+  if (storeSlots.state !== 'read') return {read: false, used: 0, total, text: 'Capture store not read yet'};
+  const used = Number.isInteger(storeSlots.used) ? storeSlots.used : (Array.isArray(storeSlots.slots) ? storeSlots.slots.length : 0);
+  return {read: true, used, total, text: used + ' of ' + total + ' store numbers used'};
+}
+
+// The block each version of a capture plays in, as its row names it: the original in NAM A2 Lite, and in NAM A2 Full too
+// where this Floor has the Full (full: the Floor's 0x4f answer lists it); a Light version in NAM Lite 16, a Lighter one
+// in NAM Lite 14, a Pedal one in NAM Pedal.
+const WORKBENCH_VERSION_BLOCK_NAMES = {original: 'NAM A2 Lite', light16: 'NAM Lite 16', light14: 'NAM Lite 14', pedal: 'NAM Pedal', full: 'NAM A2 Full'};
+function workbenchVersionBlock(key, full) {
+  const name = WORKBENCH_VERSION_BLOCK_NAMES[key] || '';
+  return key === 'original' && full ? name + ' or NAM A2 Full' : name;
+}
+// The NAM A2 Full's DSP as the Floor's meter shows it (a DSP is 75 load units, 7,500 cost): its block on path 1
+// (fullLoad, its cost / 100: 1 -> 1% of DSP 1) and its engine on path 2 (engineLoad: 75 -> all of DSP 2). '' when
+// the Floor did not list them.
+function workbenchFullDsp(fullLoad, engineLoad) {
+  if (!Number.isFinite(fullLoad) || !Number.isFinite(engineLoad)) return '';
+  const one = Math.max(1, Math.round(fullLoad / 75 * 100)), two = Math.round(engineLoad / 75 * 100);
+  return one + '% of DSP 1 + ' + (two >= 100 ? 'all' : two + '%') + ' of DSP 2';     // (as the editor's path headers name them)
+}
+
+if (typeof module !== 'undefined' && module.exports) Object.assign(module.exports, {workbenchVersionBlock, workbenchFullDsp});
+if (typeof module !== 'undefined' && module.exports) Object.assign(module.exports, {workbenchOnFloor, workbenchStoreCaptures, workbenchPickerCaptures, workbenchDrawerCount, workbenchFloorSlotsHead,
+  workbenchStoreRowRefusal, workbenchStoreVersionPlace, workbenchStoreMeter});
+
+// The Floor slots page on a Floor whose store holds its Lite captures (storeSlots.lite): it shows the store's list, its
+// meter counts store numbers, and the User IR slots show only as a clean-up entry while old Lite captures are still in
+// them (oldLite: how many, slots 1 to 127; IRs are in the IRs panel). filter: the entry picked; the store's list unless
+// the clean-up entry is picked and still there. null on any other Floor: its slots page as before.
+function workbenchStoreSlotPage(storeSlots, oldLite, filter) {
+  if (!storeSlots || typeof storeSlots !== 'object' || storeSlots.lite !== true) return null;
+  const old = Number.isInteger(oldLite) && oldLite > 0 ? oldLite : 0;
+  const stored = storeSlots.state === 'read' && Array.isArray(storeSlots.slots) ? storeSlots.slots.length : 0;
+  return {filter: filter === 'captures' && old ? 'captures' : 'full',
+          groups: [['Capture store', [['In the store', stored, 'full']]]].concat(old ? [['Clean-up', [['Old Lite captures in IR slots', old, 'captures']]]] : []),
+          meter: workbenchStoreMeterLines(storeSlots, old, 'Clean-up')};
+}
+// The block a store entry plays in, by its variant: beside its kind ("NAM Amp · Full"), so two captures of one name
+// at two numbers (a Lite and a Full) are told apart.
+const WORKBENCH_STORE_ENGINE_NAMES = {full: 'Full', original: 'A2 Lite', light16: 'Lite 16', light14: 'Lite 14', pedal: 'Pedal'};
+function workbenchStoreEngineName(variant) { return WORKBENCH_STORE_ENGINE_NAMES[variant] || ''; }
+function workbenchStoreKindWords(kind, item) {
+  const engine = item && typeof item.variant === 'string' ? workbenchStoreEngineName(item.variant) : '';
+  return engine ? kind + ' · ' + engine : kind;
+}
+// What a click on a Full in the Captures drawer says: it plays in a NAM A2 Full block, set to its Model number.
+function workbenchFullCaptureWords(item) {
+  const name = (item && item.name) || 'This capture', n = item && item.slot;
+  return name + ' is a NAM Full capture (Model ' + n + '). Drag it onto a \u201c+\u201d of path 1 (path 2 empty, one Full per preset) or onto a NAM A2 Full block.';
+}
+// The block panel's "Capture on this block" line: its number (a store number on a Floor whose store holds its Lite
+// captures, store: true; else its User IR slot) and its kind, with its block on a store Floor; a capture not in the NAM
+// library on this PC is said so.
+function workbenchCaptureOnBlock(slot, taken, kind, store) {
+  const known = store ? !!(taken && typeof taken.id === 'string' && taken.id) : !!(taken && 'gear' in taken);
+  return {num: (store ? 'Model ' : 'IR slot ') + slot, sub: known ? (store ? workbenchStoreKindWords(kind, taken) : kind) : 'Not in the NAM library'};
+}
+
+if (typeof module !== 'undefined' && module.exports) Object.assign(module.exports, {workbenchStoreSlotPage, workbenchStoreEngineName,
+  workbenchStoreKindWords, workbenchFullCaptureWords, workbenchCaptureOnBlock});
+// Whether the Floor slots page says "No slot matches." under its list: nothing shown for a filter that picks rows; never
+// for the store's list while what the store holds is not known (not read yet, or no store), which says so itself.
+function workbenchNoSlotMatch(shown, filter, storeSlots) {
+  if (shown || filter === 'free' || filter === 'all') return false;
+  return !(filter === 'full' && !(storeSlots && storeSlots.state === 'read'));
+}
+if (typeof module !== 'undefined' && module.exports) Object.assign(module.exports, {workbenchNoSlotMatch});
+// The Floor slots page's list on a store Floor (storePage: workbenchStoreSlotPage), for the entry picked (filter): the
+// store's list says Model numbers and their state, has no preview-slot strip (a User IR slot: it shows with the old Lite
+// captures in IR slots) and a store number's side, the first stored one until one is picked (selected), none while the
+// store is not read. Anything else: as before ({store: false}).
+function workbenchStoreListView(storePage, filter, storeSlots, selected) {
+  if (!storePage || filter !== 'full') return {store: false, number: 'Slot', use: 'Used by', preview: true, selected};
+  const read = !!storeSlots && storeSlots.state === 'read', slots = read && Array.isArray(storeSlots.slots) ? storeSlots.slots : [];
+  return {store: true, number: 'Model', use: 'State', preview: false,
+          selected: !read ? null : selected !== null && selected !== undefined ? selected : slots.length ? slots[0].idx : null};
+}
+if (typeof module !== 'undefined' && module.exports) Object.assign(module.exports, {workbenchStoreListView, workbenchStoreMeterLines});
+// The Captures drawer's width (dragged by its right edge, kept in settings.json workbenchDrawerWidth, workbench.py): held
+// to 300 px at least and 640 px at most, and at most 45% of the window (the 300 px wins in a small window). Anything that
+// is not a number is the default, which is itself held the same way.
+const WORKBENCH_DRAWER = {min: 300, max: 640, share: 0.45, normal: 328};
+function workbenchDrawerWidth(width, windowWidth) {
+  const most = Math.max(WORKBENCH_DRAWER.min, Math.min(WORKBENCH_DRAWER.max, windowWidth > 0 ? Math.floor(windowWidth * WORKBENCH_DRAWER.share) : WORKBENCH_DRAWER.max));
+  const wanted = typeof width === 'number' && Number.isFinite(width) ? width : WORKBENCH_DRAWER.normal;
+  return Math.round(Math.min(Math.max(wanted, WORKBENCH_DRAWER.min), most));
+}
+if (typeof module !== 'undefined' && module.exports) Object.assign(module.exports, {workbenchDrawerWidth});
 if (typeof module !== 'undefined' && module.exports) Object.assign(module.exports, {WORKBENCH_SNAPSHOT_RGB, workbenchSnapshotLed});

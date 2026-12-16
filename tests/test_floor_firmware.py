@@ -8,7 +8,7 @@ from unittest.mock import patch
 import msgpack
 
 import floor_firmware
-from floor_firmware import FloorFirmware
+from floor_firmware import FloorFirmware, FloorStore
 from nam_catalog import ROOT, prepare_copy
 
 
@@ -67,6 +67,135 @@ class FloorIdentityTests(unittest.TestCase):
         for reply in (None, [], {}, {'fmt': 2, 'blocks': [[380, 3600]]}, {'fmt': 1, 'blocks': [[768, 850]]},
                       {'fmt': 1, 'blocks': [[380, 99999]]}, {'fmt': 1, 'blocks': 'x'}):
             self.assertIsNone(floor_firmware.from_identity(reply))
+
+
+STORE_TABLE = {'fmt': 2, 'n': 128, 'lo': 1, 'hi': 128, 'layout': 0x1234ABCD, 'vmap': 0x00C0FFEE5EED, 'put_max': 960}
+STORE = FloorStore(fmt=2, n=128, lo=1, hi=128, layout=0x1234ABCD, vmap=0x00C0FFEE5EED, put_max=960)
+
+
+class FloorStoreIdentityTests(unittest.TestCase):
+    """The `store` table of the 0x4f reply (builds with the capture store): fixed at build time, so `armed` and the
+    mount state are not here (0x13 INFO says those)."""
+
+    def identity(self, store=None, ver=2, **table):
+        reply = {'fmt': 1, 'blocks': [[380, 3600]], 'feat': ['store'], 'ver': ver}
+        if store is not None or table:
+            reply['store'] = {**STORE_TABLE, **table} if store is None else store
+        return floor_firmware.from_identity(reply)
+
+    def test_store_table_is_read(self):
+        firmware = self.identity(STORE_TABLE)
+        self.assertEqual(firmware.store, STORE)
+        self.assertEqual((firmware.nam_cost, firmware.pedal, firmware.source), (3600, False, 'floor'))
+        self.assertEqual(firmware.store.hi - firmware.store.lo + 1, firmware.store.n)
+
+    def test_no_store_table_means_no_store(self):
+        self.assertIsNone(self.identity().store)
+        self.assertIsNone(FloorFirmware().store)
+        self.assertIsNone(floor_firmware.from_dict({'namCost': 3250}, 'settings').store)
+        self.assertIsNone(floor_firmware.profile({'floorFirmware': {'namCost': 3250}}).store)
+
+    def test_ids_as_numbers_or_hex_text(self):
+        for layout, vmap in ((0x1234ABCD, 0x00C0FFEE5EED), ('1234abcd', 'c0ffee5eed'), ('0x1234ABCD', '0x00C0FFEE5EED'),
+                             (b'1234ABCD', b'00c0ffee5eed')):
+            with self.subTest(layout=layout):
+                self.assertEqual(self.identity(layout=layout, vmap=vmap).store, STORE)
+
+    def test_a_malformed_store_is_no_store_but_keeps_the_profile(self):
+        bad = ({'fmt': True}, {'fmt': 2.0}, {'n': 127}, {'n': 64}, {'n': '64'}, {'lo': 0}, {'lo': 129, 'hi': 128, 'n': 0}, {'hi': 127},
+               {'put_max': 0}, {'put_max': 961}, {'put_max': 960.0}, {'put_max': True}, {'layout': 'xyz'},
+               {'layout': ''}, {'layout': -1}, {'layout': None}, {'layout': True}, {'layout': bytes([255, 254])},
+               {'vmap': 2 ** 64}, {'vmap': [1]}, 'store', [1, 2], 5, {})
+        for store in bad:
+            with self.subTest(store=store):
+                table = store if not isinstance(store, dict) or store == {} else {**STORE_TABLE, **store}
+                firmware = self.identity(table)
+                self.assertIsNotNone(firmware)
+                self.assertIsNone(firmware.store)
+                self.assertEqual(firmware.nam_cost, 3600)
+        for missing in STORE_TABLE:
+            with self.subTest(missing=missing):
+                self.assertIsNone(self.identity({k: v for k, v in STORE_TABLE.items() if k != missing}).store)
+
+    def test_the_store_is_not_remembered_recorded_or_compared(self):
+        firmware = self.identity(STORE_TABLE)
+        self.assertEqual(firmware, FloorFirmware(nam_cost=3600, source='floor'))
+        saved = {}
+        with patch('nam_catalog.save_setting', lambda k, v: saved.update({k: v})):
+            floor_firmware.remember(firmware)
+        self.assertEqual(saved, {'floorFirmwareSeen': {'namCost': 3600, 'pedal': False}, 'floorStoreSeen': True})
+        self.assertIsNone(floor_firmware.from_dict(saved['floorFirmwareSeen'], 'remembered').store)
+        with tempfile.TemporaryDirectory() as temp:
+            floor_firmware.record(temp, firmware)
+            self.assertNotIn('store', json.loads(Path(temp, floor_firmware.RECORD).read_text(encoding='utf-8')))
+            self.assertIsNone(floor_firmware.recorded(temp).store)
+
+    def test_ask_floor_carries_the_store_through_a_raw_reply(self):
+        reply = {b'fmt': 1, b'blocks': [[380, 3600]], b'feat': [b'store'], b'ver': 2,
+                 b'store': {b'fmt': 2, b'n': 128, b'lo': 1, b'hi': 128, b'layout': 0x1234ABCD, b'vmap': 0x00C0FFEE5EED,
+                            b'put_max': 960}}
+        self.assertEqual(floor_firmware.from_identity(floor_firmware._text(reply)).store, STORE)
+
+    def test_the_contract_numbers_the_firmware_is_built_to(self):
+        import floor_store_contract
+        from floor_store_contract import IDENTIFY_FMT, SLOT_HI, SLOT_LO, SLOT_N, STORE_FMT
+        self.assertEqual((IDENTIFY_FMT, STORE_FMT, SLOT_LO, SLOT_HI, SLOT_N), (1, 2, 1, 128, 128))
+        self.assertFalse(hasattr(floor_store_contract, 'IDENTIFY_VER'))            # (`ver` says nothing about the store)
+        self.assertEqual((STORE.fmt, STORE.lo, STORE.hi, STORE.n), (STORE_FMT, SLOT_LO, SLOT_HI, SLOT_N))
+
+    def test_a_store_this_editor_writes_has_no_update_to_ask_for(self):
+        for ver in (1, 2, 3, None, 'x'):                    # the store is told by its table: `ver` plays no part
+            with self.subTest(ver=ver):
+                firmware = self.identity(STORE_TABLE, ver=ver)
+                self.assertEqual((firmware.store, firmware.store_update), (STORE, None))
+        self.assertFalse(hasattr(self.identity(STORE_TABLE), 'ver'))
+
+    def test_an_older_store_is_no_store_and_says_the_floor_must_update(self):
+        # the first store format: format 1, user numbers 8..71 (whatever `ver` the reply carries)
+        old = {**STORE_TABLE, 'fmt': 1, 'n': 64, 'lo': 8, 'hi': 71}
+        for ver in (1, 2, None, 0):
+            with self.subTest(ver=ver):
+                firmware = self.identity(old, ver=ver)
+                self.assertEqual((firmware.store, firmware.store_update, firmware.nam_cost), (None, 'floor', 3600))
+
+    def test_a_newer_store_is_no_store_and_says_the_editor_must_update(self):
+        for ver in (1, 2):
+            firmware = self.identity({**STORE_TABLE, 'fmt': 3}, ver=ver)
+            self.assertEqual((firmware.store, firmware.store_update), (None, 'editor'))
+
+    def test_no_store_table_asks_for_no_update(self):
+        for ver in (1, 2, None):
+            firmware = self.identity(ver=ver)
+            self.assertEqual((firmware.store, firmware.store_update), (None, None))
+        self.assertIsNone(self.identity('store').store_update)                      # a malformed table: nothing to say
+
+    def test_the_update_fact_is_not_remembered_recorded_or_compared(self):
+        firmware = self.identity({**STORE_TABLE, 'fmt': 1}, ver=1)
+        self.assertEqual(firmware, FloorFirmware(nam_cost=3600, source='floor'))
+        with tempfile.TemporaryDirectory() as temp:
+            floor_firmware.record(temp, firmware)
+            data = json.loads(Path(temp, floor_firmware.RECORD).read_text(encoding='utf-8'))
+            self.assertFalse({'ver', 'store_update', 'store'} & set(data))
+
+    def test_whether_the_store_parts_are_shown(self):
+        # (the Floor's answer now; without one, whether the last Floor that answered had a store)
+        saved = {}
+        with patch('nam_catalog.save_setting', lambda k, v: saved.update({k: v})):
+            for table, shown in ((STORE_TABLE, True), ({**STORE_TABLE, 'fmt': 1}, True), ({**STORE_TABLE, 'fmt': 3}, True),
+                                 (None, False), ('store', False)):
+                with self.subTest(table=table):
+                    firmware = self.identity(table) if table is not None else self.identity()
+                    self.assertEqual(floor_firmware.store_shown(firmware, {'floorStoreSeen': not shown}), shown)
+                    floor_firmware.remember(firmware)
+                    self.assertIs(saved['floorStoreSeen'], shown)
+        for firmware in (None, FloorFirmware(source='remembered'), FloorFirmware(source='assumed')):
+            self.assertTrue(floor_firmware.store_shown(firmware, {'floorStoreSeen': True}))
+            self.assertFalse(floor_firmware.store_shown(firmware, {'floorStoreSeen': False}))
+            self.assertFalse(floor_firmware.store_shown(firmware, {}))
+
+    def test_a_reply_without_ver_still_has_its_store(self):
+        firmware = floor_firmware.from_identity({'fmt': 1, 'blocks': [[380, 3600]], 'feat': ['store'], 'store': STORE_TABLE})
+        self.assertEqual((firmware.store, firmware.store_update), (STORE, None))
 
 
 FAKE_HX_CTL = """

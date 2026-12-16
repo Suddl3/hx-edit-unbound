@@ -219,7 +219,8 @@ class PresetUsageTests(unittest.TestCase):
     def test_the_preset_header_and_the_warning(self):
         view = (ROOT / 'nam_view.js').read_text(encoding='utf-8')
         unpack = view[view.index('  function unpackPresetHeader(bytes) {'):view.index('  function currentPresetHeader() {')]
-        using = view[view.index('  function presetLabel(entry, setlist) {'):view.index('  function confirmClearUsed(')]
+        label = view[view.index('function presetLabel(entry, setlist) {'):view.index('\n}\n', view.index('function presetLabel(')) + 3]
+        using = label + view[view.index('  function presetsUsing('):view.index('  function confirmClearUsed(')]
         code = r'''
 const assert=require('node:assert/strict');
 ''' + unpack + r'''

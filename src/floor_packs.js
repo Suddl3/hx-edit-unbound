@@ -119,7 +119,11 @@
   const mb = bytes => Math.round((bytes || 0) / 1e6);
   const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many || one + 's');
   const list = items => items.length < 2 ? items.join('') : items.slice(0, -1).join(', ') + ' and ' + items[items.length - 1];
-  const slotWords = slots => (slots.length === 1 ? 'Slot ' : 'Slots ') + list(slots.length > 6 ? slots.slice(0, 6).concat([(slots.length - 6) + ' more']) : slots);
+  // A NAM capture's picture goes by store Model number on a Floor with a capture store (the state's by_store,
+  // floor_send.packs_state), else by User IR slot: packsView and chipView set it from the state they draw.
+  let byStore = false;
+  const one = (n, start) => (byStore ? 'Model ' : start ? 'Slot ' : 'slot ') + n;
+  const slotWords = slots => (byStore ? (slots.length === 1 ? 'Model ' : 'Models ') : slots.length === 1 ? 'Slot ' : 'Slots ') + list(slots.length > 6 ? slots.slice(0, 6).concat([(slots.length - 6) + ' more']) : slots);
   function when(at) {
     // a reading's time (seconds) or a send's ("2026-12-02T20:15:00"): "today at 14:02" / "2 Dec at 14:02"
     const d = typeof at === 'number' ? new Date(at * 1000) : at ? new Date(String(at)) : null;
@@ -143,6 +147,7 @@
   // The view of a state: every word, each button's ask. local: this page's own {confirm, sheet, changed, applyAsk}.
   function packsView(s, local) {
     s = s || {}; local = local || {};
+    byStore = !!s.by_store;
     const rows = s.rows || [], f = s.floor || {}, h = s.headline || {key: 'reading'}, art = s.art || null;
     const choice = s.choice || 'helix-3d', want = choice === 'real-named' ? 'named' : choice === 'real-plain' ? 'plain' : null;
     const sends = s.sends || {}, row = id => rows.find(r => r.id === id) || {};
@@ -270,7 +275,7 @@
         const older = (h.slots || []).length;
         card = {title: h.older ? 'Your Floor has an older set of capture pictures.' : 'Your Floor has ' + h.floor + ' of the ' + h.of + ' capture pictures.',
                 line: 'Update your Floor once to put all ' + h.of + ' there. After that, a new capture only ever needs Apply now, in seconds.' +
-                      (older ? ' ' + (older === mineCount && older > 1 ? 'All ' + older + ' capture slots' : slotWords(h.slots)) +
+                      (older ? ' ' + (older === mineCount && older > 1 ? 'All ' + older + (byStore ? ' captures' : ' capture slots') : slotWords(h.slots)) +
                                ' get the new pictures with it.' : '') +
                       (h.scenes ? ' ' + plural(h.scenes, 'new scene') + ' go with it.' : ''),
                 primary: Object.assign({}, send, {label: 'Update your Floor once'})};
@@ -280,7 +285,7 @@
         // (the Floor's own answer to a look: the picture isn't there. Said once, calmly: one send, never a warning)
         const slots = h.slots || [];
         card = {calm: true, title: (slots.length ? slotWords(slots) + (slots.length === 1 ? '’s picture isn’t' : '’ pictures aren’t') : 'A capture picture isn’t') + ' on your Floor.',
-                line: (s.live ? 'The rest of the look is on your Floor. ' : 'Apply now can only link pictures your Floor holds. ') + 'One Update your Floor puts ' + (slots.length === 1 ? 'it' : 'them') + ' there; until then the slot keeps its picture.',
+                line: (s.live ? 'The rest of the look is on your Floor. ' : 'Apply now can only link pictures your Floor holds. ') + 'One Update your Floor puts ' + (slots.length === 1 ? 'it' : 'them') + ' there; until then ' + (byStore ? 'the Model' : 'the slot') + ' keeps its picture.',
                 quiet: Object.assign({}, send)};
         break;
       }
@@ -290,9 +295,8 @@
         const older = slots.length ? 'older capture pictures' : '', scenes = h.scenes ? plural(h.scenes, 'new scene') : '';
         card = {title: older && scenes ? 'Your Floor has older capture pictures and is missing ' + scenes + '.'
                                        : older ? 'Your Floor has older capture pictures.' : 'Your Floor is missing ' + scenes + '.',
-                line: (slots.length ? (slots.length === all && all > 1 ? 'All ' + all + ' capture slots show'
-                                       : slots.length === 1 ? 'Slot ' + slots[0] + ' shows'
-                                       : 'Slots ' + list(slots.length > 6 ? slots.slice(0, 6).concat([(slots.length - 6) + ' more']) : slots) + ' show') +
+                line: (slots.length ? (slots.length === all && all > 1 ? 'All ' + all + (byStore ? ' captures show' : ' capture slots show')
+                                       : slotWords(slots) + (slots.length === 1 ? ' shows' : ' show')) +
                                       ' a different picture than this PC’s.' : '') +
                       (h.scenes ? (slots.length ? ' ' : '') + 'New scenes came with this version of HX Edit Unbound.' : ''),
                 primary: send};
@@ -395,13 +399,13 @@
   // (amber, on a line of its own, with its button). A capture whose picture the Floor holds is not left: its link goes
   // with the look at close (or the next start), so it is a quiet line with "or now", never amber. {small, warn, note,
   // link, action} or null.
-  const goesWords = sl => (sl.length === 1 ? 'slot ' + sl[0] + '’s picture goes' : plural(sl.length, 'capture') + '’ pictures go') + ' to the Floor when you close HX Edit';
+  const goesWords = sl => (sl.length === 1 ? one(sl[0]) + '’s picture goes' : plural(sl.length, 'capture') + '’ pictures go') + ' to the Floor when you close HX Edit';
   function mineWords(m, o) {
     const n = (m && m.count) || 0;
     if (!n || !m.state || m.state === 'partial') return null;
     if (m.state === 'unknown') return m.why === 'no-art' ? {small: ' · can’t compare your captures here'} : null;
-    const which = sl => sl.length === 1 ? 'slot ' + sl[0] : plural(sl.length, 'capture');
-    const pictures = sl => sl.length === 1 ? 'slot ' + sl[0] + '’s picture' : plural(sl.length, 'capture') + '’ pictures';
+    const which = sl => sl.length === 1 ? one(sl[0]) : plural(sl.length, 'capture');
+    const pictures = sl => sl.length === 1 ? one(sl[0]) + '’s picture' : plural(sl.length, 'capture') + '’ pictures';
     const linked = k => k === n ? (n === 1 ? ' · your capture linked' : ' · all ' + n + ' of your captures linked')
                                 : k > 0 ? ' · ' + k + ' of your ' + plural(n, 'capture') + ' linked' : '';
     const update = {do: 'confirm', label: 'Update your Floor', disabled: !o.canSend || !o.capReady};
@@ -479,6 +483,7 @@
   function chipView(s, local) {
     const c = s && s.chip;
     if (!c) return null;
+    byStore = !!s.by_store;
     local = local || {};
     if (local.applyAsk) return {tone: 'wait', lead: s.bridge ? 'Through HX Edit’s link' : 'HX Edit closes for a few seconds', rest: '', actions: [{do: 'apply', label: 'Apply now'}, {do: 'cancel', label: 'Not now', ghost: true}]};
     const what = () => {
@@ -514,11 +519,11 @@
         : {tone: 'ok', lead: 'On your Floor', rest: ' · saving'};
       case 'live-missing': {
         const sl = c.slots || [];
-        return {tone: 'ok', lead: 'On your Floor', rest: ' · ' + (sl.length === 1 ? 'slot ' + sl[0] + '’s picture needs' : plural(sl.length, 'capture picture') + ' need') + ' Update your Floor',
+        return {tone: 'ok', lead: 'On your Floor', rest: ' · ' + (sl.length === 1 ? one(sl[0]) + '’s picture needs' : plural(sl.length, 'capture picture') + ' need') + ' Update your Floor',
                 actions: [{do: 'packs', label: 'Art packs', ghost: true}]};
       }
       case 'needs-send': if ((c.scenes || []).length) return {tone: 'wait', lead: '', rest: (c.scenes.length === 1 ? 'This background isn’t' : 'These backgrounds aren’t') + ' on your Floor yet · nothing changed there', actions: [{do: 'packs', label: 'Update your Floor', ghost: true}]};
-        return {tone: 'wait', lead: '', rest: ((c.slots || []).length ? (c.slots.length === 1 ? 'Slot ' + c.slots[0] + '’s picture' : plural(c.slots.length, 'capture') + '’ pictures') : 'A capture picture') + ' not on the Floor yet', actions: [{do: 'packs', label: 'Art packs', ghost: true}]};
+        return {tone: 'wait', lead: '', rest: ((c.slots || []).length ? (c.slots.length === 1 ? one(c.slots[0], true) + '’s picture' : plural(c.slots.length, 'capture') + '’ pictures') : 'A capture picture') + ' not on the Floor yet', actions: [{do: 'packs', label: 'Art packs', ghost: true}]};
       // (look sync, stage 2: the loaded preset's look is not saved yet; "Floor up to date" would hide it, and changing only
       // a look doesn't mark the preset changed in HX Edit. shown: the live look put it on the Floor's screen)
       // (opens: its block looks wait for Focus View's block table, read when Focus View first draws a block)

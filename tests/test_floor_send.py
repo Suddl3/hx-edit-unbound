@@ -77,6 +77,10 @@ class FloorSendTests(unittest.TestCase):
         settings = {'floorLook': {'assign': {'default': 'studio', 'category': {'amp': 'synthwave'}}},
                     'presetLooks': {'1:5': {'name': 'Lead', 'scene': 'space', 'blocks': {}},
                                     '0:0': {'name': 'Clean', 'blocks': {'HD2_AmpUSDeluxeNrm': {'scene': 'aurora'}}}}}
+        from test_floor_presets import unmoved
+        patch = mock.patch.object(floor_send, 'preset_numbers', return_value=unmoved({'1:5': 'Lead', '0:0': 'Clean'}))
+        patch.start()
+        self.addCleanup(patch.stop)
         store = floor_send.store_contents(FakeLibrary(self.root), FakeMemory(), settings)
         bg = store['backgrounds']
         self.assertTrue(bg['cutout'])
@@ -102,6 +106,77 @@ class FloorSendTests(unittest.TestCase):
         self.assertIsInstance(slots['9'], dict)
         self.assertEqual(set(floor_send.slot_shas(store)), {'9'})
         self.assertEqual(floor_send.store_contents(FakeLibrary(self.root), FakeMemory(), {})['nam']['slots'], {})
+
+    def store_floor(self):
+        """A library whose captures the Floor's store holds (one of each kind, as the store's last LIST left the records),
+        and a Floor memory with two of them still remembered in User IR slots."""
+        import capture_icons
+        ids = capture_icons.known_icons()
+        on = lambda idx: {'idx': idx, 'state': 'on-floor'}                  # noqa: E731
+        entries = {'a' * 64: {'name': 'Klon Full', 'icon': ids[0], 'floorStore': on(5)},
+                   'b' * 64: {'name': 'Deluxe Lite', 'icon': ids[1], 'floorLite': {'original': on(7)}},
+                   'c' * 64: {'name': 'Plexi', 'icon': ids[2], 'floorLite': {'light16': on(9)}},
+                   'd' * 64: {'name': 'Tweed', 'icon': ids[3], 'floorLite': {'light14': on(11)}},
+                   'e' * 64: {'name': 'Fuzz', 'icon': ids[4], 'floorLite': {'pedal': on(13)}},
+                   'f' * 64: {'name': 'Waiting', 'icon': ids[5], 'floorStore': {'state': 'queued'}}}   # (no number yet)
+
+        class Library(FakeLibrary):
+            def entries(self):
+                return entries
+
+        class Remembered:
+            def slots(self):
+                return [[3, 'Klon Full', 'ab' * 32], [9, 'Deluxe Reverb', 'cd' * 32]]
+        return Library(self.root), Remembered(), {'a' * 64: 5, 'b' * 64: 7, 'c' * 64: 9, 'd' * 64: 11, 'e' * 64: 13}, entries
+
+    def test_on_a_floor_with_a_store_the_capture_pictures_go_by_store_number(self):
+        """A Floor with a capture store plays every NAM block from it, so nam.slots is keyed by the store Model number for
+        every kind (Full, Lite, Lite 16, Lite 14, Pedal); every other number is null, the old IR-slot keys too."""
+        library, memory, numbers, entries = self.store_floor()
+        store = floor_send.store_contents(library, memory, {'floorStoreSeen': True})
+        slots = store['nam']['slots']
+        self.assertEqual(set(slots), {str(n) for n in range(1, 129)})
+        self.assertEqual({k for k, v in slots.items() if v is not None}, {str(n) for n in numbers.values()})
+        for identity, number in numbers.items():
+            value = slots[str(number)]
+            shown = value.get('ident') or Path(value['picture']).stem
+            self.assertEqual(shown, entries[identity]['icon'])
+        self.assertIsNone(slots['3'])                   # (an IR slot an earlier look named: cleared)
+        self.assertIsNone(slots['20'])                  # (a store number no library capture holds: another tool's)
+        self.assertEqual(store['nam']['preset_ids'], [380])
+        self.assertEqual(set(store['nam']) - {'set'}, {'preset_ids', 'slots'})
+
+    def test_on_a_floor_without_a_store_the_capture_pictures_stay_by_ir_slot(self):
+        library, memory, _, _ = self.store_floor()
+        today = floor_send.store_contents(FakeLibrary(self.root), memory, {})
+        self.assertEqual(set(today['nam']['slots']), {'3', '9'})
+        for settings in ({}, {'floorStoreSeen': False}):
+            self.assertEqual(floor_send.store_contents(library, memory, settings), today)
+
+    def test_a_change_between_ir_slots_and_store_numbers_is_a_look_to_apply(self):
+        library, memory, _, _ = self.store_floor()
+        sent = {'captures': {'set': {'id': 'x', 'version': 1, 'ids': ['a']}}}
+        ir = floor_send.store_contents(library, memory, {})
+        store = floor_send.store_contents(library, memory, {'floorStoreSeen': True})
+        self.assertNotEqual(floor_send.look_hash(ir, sent), floor_send.look_hash(store, sent))
+        self.assertEqual(floor_send.look_hash(store, sent),
+                         floor_send.look_hash(floor_send.store_contents(library, memory, {'floorStoreSeen': True}), sent))
+
+    def test_the_same_pictures_by_store_number_are_still_a_look_to_apply(self):
+        """After a Lite migration a capture is at the store number of its old IR slot, with the same picture: the change
+        of keys is still a look to apply (it clears every other number)."""
+        class Library(FakeLibrary):
+            def entries(self):
+                return {'b' * 64: {'name': 'Deluxe Reverb', 'floorLite': {'original': {'idx': 9, 'state': 'on-floor'}}}}
+
+        class Remembered:
+            def slots(self):
+                return [[9, 'Deluxe Reverb', 'cd' * 32]]
+        sent = {'captures': {'set': {'id': 'x', 'version': 1, 'ids': ['a']}}}
+        ir = floor_send.store_contents(Library(self.root), Remembered(), {})
+        store = floor_send.store_contents(Library(self.root), Remembered(), {'floorStoreSeen': True})
+        self.assertEqual(floor_send.slot_shas(ir), floor_send.slot_shas(store))
+        self.assertNotEqual(floor_send.look_hash(ir, sent), floor_send.look_hash(store, sent))
 
     def test_a_look_waits_until_it_is_applied(self):
         lib = FakeLibrary(self.root)

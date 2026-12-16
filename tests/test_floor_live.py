@@ -578,6 +578,26 @@ class WindowWordsTests(unittest.TestCase):
         words = self.module.missing_words({'event': 'missing', 'slots': ['9', '10'], 'rest': True})
         self.assertIn('Slots 9, 10 keep their old pictures', words['line'])
 
+    def test_on_a_floor_with_a_store_the_slot_is_its_model_number(self):
+        """A Floor with a capture store keys the pictures by store Model number (by_store, from floor_store.has_store)."""
+        words = self.module.missing_words({'event': 'missing', 'slots': ['9'], 'rest': True, 'by_store': True})
+        self.assertIn('Model 9 keeps its old picture', words['line'])
+        self.assertNotIn('Slot', words['line'])
+        words = self.module.missing_words({'event': 'missing', 'slots': ['9', '10'], 'rest': True, 'by_store': True})
+        self.assertIn('Models 9, 10 keep their old pictures', words['line'])
+        words = self.module.missing_words({'event': 'missing', 'slots': ['9'], 'rest': False, 'by_store': True})
+        self.assertIn('Model 9 uses a picture', words['line'])
+        words = self.module.missing_words({'event': 'missing', 'slots': [], 'rest': True, 'by_store': True})
+        self.assertIn('One capture keeps its old picture', words['line'])
+        words = self.module.missing_words({'event': 'missing', 'slots': ['9'], 'rest': True, 'by_store': False})
+        self.assertIn('Slot 9 keeps its old picture', words['line'])
+        words = self.module.missing_words({'event': 'missing', 'slots': [], 'rest': True})
+        self.assertIn('One capture slot keeps its old picture', words['line'])
+
+    def test_the_window_takes_the_mode_from_has_store(self):
+        source = (Path(self.module.__file__)).read_text(encoding='utf-8')
+        self.assertIn("'by_store': floor_send.floor_store.has_store(settings)", source)
+
     def test_nothing_changed_still_says_it_needs_an_update(self):
         words = self.module.missing_words({'event': 'missing', 'slots': [], 'rest': False})
         self.assertEqual(words['title'], 'Needs Update your Floor')
@@ -610,6 +630,10 @@ class ChipWordsTests(unittest.TestCase):
         line = self.chip({'key': 'live-missing', 'tone': 'ok', 'slots': ['9']})
         self.assertEqual((line['tone'], line['lead']), ('ok', 'On your Floor'))
         self.assertIn('slot 9’s picture needs Update your Floor', line['rest'])
+        line = self.chip({'key': 'live-missing', 'tone': 'ok', 'slots': ['9']}, by_store=True)
+        self.assertIn('Model 9’s picture needs Update your Floor', line['rest'])
+        line = self.chip({'key': 'needs-send', 'tone': 'wait', 'slots': ['9'], 'live': True}, by_store=True)
+        self.assertIn('Model 9’s picture not on the Floor yet', line['rest'])
         line = self.chip({'key': 'needs-send', 'tone': 'wait', 'slots': [], 'scenes': ['neon']})
         self.assertIn('This background isn’t on your Floor yet', line['rest'])
         line = self.chip({'key': 'in-step', 'tone': 'ok', 'source': 'read', 'ram': 'restart'})

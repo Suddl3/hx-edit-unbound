@@ -23,3 +23,33 @@ jobs:
           node-version: 22
       - run: python -m pip install -r requirements-dev.txt
       - run: python -m pytest -q -rs
+      # The Floor capture converter (Send capture to Floor) is not in this repository: it runs from the hx-unbound-floor
+      # checkout (helix-floor/floor/nam_full_raw.py). Its protocol tests (a stand-in converter) run in the step above; the
+      # real-converter tests use a capture the test makes itself and run here, on their own, against that checkout (nothing
+      # else in the suite is pointed at it).
+      # No step here is continue-on-error. The one allowed gap is "the converter is not published yet": the clone works but has
+      # no nam_full_raw.py, which is a warning annotation and the test step is skipped. Everything else is red: a clone that
+      # fails, and, once the converter is there, a converter that is broken or whose tests fail or skip (REQUIRE_REAL_CONVERTER=1
+      # makes the real-converter tests an error instead of a skip). Set FLOOR_CONVERTER_REQUIRED to 'true' once the converter has
+      # been published: a clone without it is then red too.
+      - name: Get hx-unbound-floor for the converter tests
+        shell: pwsh
+        env:
+          FLOOR_CONVERTER_REQUIRED: 'false'
+        run: |
+          $checkout = Join-Path $env:RUNNER_TEMP 'hx-unbound-floor'
+          git clone --depth 1 https://github.com/Suddl3/hx-unbound-floor.git $checkout
+          if ($LASTEXITCODE -ne 0) { throw 'Could not clone Suddl3/hx-unbound-floor' }
+          if (Test-Path (Join-Path $checkout 'helix-floor/floor/nam_full_raw.py')) {
+            "FLOOR_TOOLS_WITH_CONVERTER=$checkout" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          } elseif ($env:FLOOR_CONVERTER_REQUIRED -eq 'true') {
+            throw 'hx-unbound-floor has no helix-floor/floor/nam_full_raw.py'
+          } else {
+            Write-Output '::warning::hx-unbound-floor has no helix-floor/floor/nam_full_raw.py yet: the real-converter tests were not run'
+          }
+      - name: Converter tests against hx-unbound-floor
+        if: env.FLOOR_TOOLS_WITH_CONVERTER != ''
+        env:
+          HX_UNBOUND_FLOOR: ${{ env.FLOOR_TOOLS_WITH_CONVERTER }}
+          REQUIRE_REAL_CONVERTER: '1'
+        run: python -m pytest -q -rs tests/test_floor_store_converter.py

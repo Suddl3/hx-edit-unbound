@@ -66,7 +66,8 @@ const base = {add: offset => offset};
 let hook = null, plan = null, droppingDrag = null, dropMode = null, dropRefused = false, dropReplace = false, irReplace = null;
 let pickerNamFollow = null, runNamFollow = null;
 const Interceptor = {attach: (target, callbacks) => { if (target === 0x412560) hook = callbacks; }};
-const send = message => sent.push(message), undim = () => {}, namDropFull = () => null, namRoomOn = () => null;
+const send = message => sent.push(message), undim = () => {}, namDropFull = () => null, namRoomOn = () => null,
+  fullRefused = () => null;   // (the NAM A2 Full's rules: tests/test_full_guard_js.py)
 const namView = {isNamSlot: () => true, clearIrPick: () => {}, installedCaptures: () => [], queueSidebarAction: () => {}};
 const cursorController = () => ({isNull: () => true}), controllerReady = () => false, block = () => '';
 const plannedMoves = () => plan;

@@ -29,6 +29,7 @@ import urllib.error
 import urllib.request
 import zipfile
 
+import floor_presets
 import floor_store
 
 HERE = Path(__file__).resolve().parent
@@ -59,6 +60,7 @@ class SendError(Exception):
     pass
 
 
+PAINT_WAIT = 20.0       # s paint_floor waits for its one paint (the close's look asks it: E#71)
 HANDED_OVER = False     # Send to Floor / Apply now started the send window this run: it has the Floor's link now
 SHARED_WINDOW = None    # the send window started through HX Edit's link (bridge_ready): HX Edit stayed open
 
@@ -260,9 +262,24 @@ def tool_env(settings=None, link='usb'):
     return env
 
 
-def run_tool(action, store, record, on_event=None, settings=None, timeout=None, command=None, link='usb'):
+def run_tool(action, store, record, on_event=None, settings=None, timeout=None, command=None, link='usb', fresh=True):
     """Run floor_look.py; on_event(dict) for each line it says. The last event (done / look / status / error /
-    cancelled; {"timeout": True} with it when `timeout` ran out and the tool was stopped). link: tool_env's."""
+    cancelled; {"timeout": True} with it when `timeout` ran out and the tool was stopped). link: tool_env's.
+    A send or a look over USB (HX Edit closed) first reads the Floor's preset lists and puts the file's preset looks
+    under the numbers the Floor has now (fresh_numbers, restamp): presets may have been moved since the file was written.
+    fresh=False: the caller did that already (apply_look).
+    A send or a look while a preset look's setlist has never been read (held_back) does not run: the tool would write the
+    Floor's preset tables without that look and so clear it there. -> {"event": "error", "why": "numbers-unknown"}."""
+    if command is None and store and action in ('look', 'send'):
+        folder = Path(str(record)).parent if record else None
+        if fresh and link == 'usb':
+            numbers = fresh_numbers(settings, folder)
+            restamp(store, settings, numbers)
+        else:
+            numbers = preset_numbers(folder)
+        held = held_back(settings, numbers)
+        if held is not None:
+            return held
     flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
     process = subprocess.Popen(command or tool_command(action, store, record, settings), stdout=subprocess.PIPE,
                                stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='replace',
@@ -351,31 +368,38 @@ def models_folder(settings=None, out=None):
     return out, counts
 
 
-def stored_scenes(settings=None, shown=False):
-    """{"<setlist * 128 + preset>": scene} from Focus Mode's preset looks (a whole preset's own background); a block's
+def stored_scenes(settings=None, shown=False, numbers=None):
+    """{"<the Floor's preset number>": scene} from Focus Mode's preset looks (a whole preset's own background); a block's
     own look inside one preset: stored_blocks (only for a Floor with the block table). The saved looks (what the Floor's card keeps); shown:
-    with the look not saved yet (the draft, which only the live look puts on the Floor's screen)."""
+    with the look not saved yet (the draft, which only the live look puts on the Floor's screen).
+    The number is the Floor's own for that preset (floor_presets.number_for, from the last reading of its preset list:
+    numbers, else floor-presets.json), not setlist * 128 + its place: they differ once presets were moved. A look whose
+    number is not known is left out (shown in HX Edit only), never sent under a number worked out from its place."""
     from focus_view import preset_looks, shown_looks
     settings = _settings() if settings is None else settings
+    numbers = preset_numbers() if numbers is None else numbers
     out = {}
     for key, entry in (shown_looks if shown else preset_looks)(settings).items():
-        setlist, preset = (int(x) for x in key.split(':'))
-        if entry.get('scene'):
-            out[str(setlist * 128 + preset)] = entry['scene']
+        number = floor_presets.number_for(key, entry, numbers)
+        if entry.get('scene') and number is not None:
+            out[str(number)] = entry['scene']
     return out
 
 
-def stored_blocks(settings=None, shown=False):
-    """{"<setlist * 128 + preset>": {block: {"scene"? | "default"?, "picture"?}}}: the blocks' own looks inside each
+def stored_blocks(settings=None, shown=False, numbers=None):
+    """{"<the Floor's preset number>": {block: {"scene"? | "default"?, "picture"?}}}: the blocks' own looks inside each
     preset, as the Floor tools take them (hx-unbound-floor store_input assign.blocks). A model's picture goes by the
     model that shows it ("model:<symbol>"; one HX Edit has no model for is left out), a capture's as it is. shown: with
-    the look not saved yet (the draft), as stored_scenes."""
+    the look not saved yet (the draft), as stored_scenes; numbers: the preset numbers, as stored_scenes."""
     from focus_view import preset_looks, shown_looks, picture_symbols
     settings = _settings() if settings is None else settings
+    numbers = preset_numbers() if numbers is None else numbers
     files = None
     out = {}
     for key, entry in (shown_looks if shown else preset_looks)(settings).items():
-        setlist, preset = (int(x) for x in key.split(':'))
+        number = floor_presets.number_for(key, entry, numbers)
+        if number is None:
+            continue
         row = {}
         for block, own in (entry.get('blocks') or {}).items():
             one = {'default': True} if own.get('default') else {'scene': own['scene']} if own.get('scene') else {}
@@ -391,8 +415,108 @@ def stored_blocks(settings=None, shown=False):
             if one:
                 row[block] = one
         if row:
-            out[str(setlist * 128 + preset)] = row
+            out[str(number)] = row
     return out
+
+
+def preset_numbers(folder=None):
+    """The Floor's preset numbers as last read (floor_presets.load: floor-presets.json next to the library)."""
+    return floor_presets.load(folder if folder is not None else library_folder())
+
+
+def fresh_numbers(settings=None, folder=None, read=None, keep=None):
+    """Read the Floor's preset lists now (only while this PC holds the USB link: HX Edit closed), keep them, and move
+    every preset's look to the place its preset has now, with its number (floor_presets.rekey: settings.json through
+    keep_looks, and `settings` updated in place when it is a dict). -> the preset numbers to use: the fresh ones, or the
+    last kept when the Floor could not be read (then nothing changes)."""
+    from focus_view import LOOKS_KEY, look_draft, preset_looks
+    folder = folder if folder is not None else library_folder()
+    kept = floor_presets.load(folder)
+    looks = preset_looks(_settings() if settings is None else settings)
+    draft = look_draft(_settings() if settings is None else settings)
+    setlists = floor_presets.wanted(dict(looks, **({draft[0]: None} if draft else {})), kept)
+    lists = (read or floor_presets.read_lists)(setlists, settings=settings) if setlists else {}
+    if not lists:
+        return kept
+    numbers = floor_presets.save(lists, folder)
+    (keep or keep_looks)(numbers)
+    if isinstance(settings, dict) and LOOKS_KEY in settings:
+        settings[LOOKS_KEY] = floor_presets.rekey(preset_looks(settings), numbers)[0]
+    return numbers
+
+
+NUMBERS_UNKNOWN = ("The Floor's preset numbers have not been read yet, so the looks were not sent: sending now would "
+                   "clear the preset looks already on the Floor. Nothing was changed on the Floor. Close HX Edit and "
+                   "try again, so the Floor's preset list can be read.")
+
+
+def held_back(settings=None, numbers=None, shown=False):
+    """None when the preset looks can go to the Floor; else the event that holds the look change back
+    (floor_presets.unknown: a look in a setlist never read, with no number of its own). The Floor's tables stay as they
+    are until a reading works (the next start, close, Send to Floor or Apply now with HX Edit closed).
+    shown: the live look, which sends the saved looks and the ones shown: either can hold it back (a draft that takes a
+    saved look off leaves it out of the looks shown, and the saved tables would still be written without it)."""
+    from focus_view import preset_looks, shown_looks
+    settings = _settings() if settings is None else settings
+    numbers = preset_numbers() if numbers is None else numbers
+    setlists = floor_presets.unknown(preset_looks(settings), numbers)
+    if shown:
+        setlists = sorted(set(setlists) | set(floor_presets.unknown(shown_looks(settings), numbers)))
+    if not setlists:
+        return None
+    return {'event': 'error', 'why': 'numbers-unknown', 'held': True, 'setlists': setlists, 'message': NUMBERS_UNKNOWN}
+
+
+def note_preset_name(key, name, shown, folder=None, same=False):
+    """A save or a rename the editor saw (key: "<setlist>:<place>"; name: the preset's name there now; shown: HX Edit's
+    Presets list, the pane state's "presets"): the kept reading keeps that place's number under the new name
+    (floor_presets.note_name). same: the same preset was renamed or saved in place (the Workbench's rename; HX Edit's
+    Save of the loaded preset, not Save As): its look, kept under the place's old name, takes the new name too, so HX
+    Edit shows it on that preset and it goes to the Floor. -> True when the kept reading changed."""
+    try:
+        setlist, place = (int(x) for x in str(key).split(':'))
+    except (TypeError, ValueError):
+        return False
+    old = floor_presets.note_name(setlist, place, name, shown, folder if folder is not None else library_folder())
+    if old is None:
+        return False
+    if same:
+        import nam_catalog
+        from focus_view import LOOKS_KEY, preset_looks
+        key = f'{setlist}:{place}'
+        with nam_catalog.SETTINGS_LOCK:
+            looks = preset_looks(nam_catalog.load_settings())
+            entry = looks.get(key)
+            if isinstance(entry, dict) and str(entry.get('name') or '').strip()[:32] == old:
+                looks[key] = dict(entry, name=floor_presets.clean_name(name))
+                nam_catalog.save_setting(LOOKS_KEY, looks)
+    return True
+
+
+def keep_looks(numbers):
+    """settings.json's preset looks moved to their presets' places (floor_presets.rekey), read and written under the
+    settings lock; saved only when something moved or got its number. -> rekey's notes."""
+    import nam_catalog
+    from focus_view import LOOKS_KEY, preset_looks
+    with nam_catalog.SETTINGS_LOCK:
+        looks, notes = floor_presets.rekey(preset_looks(nam_catalog.load_settings()), numbers)
+        if notes:
+            nam_catalog.save_setting(LOOKS_KEY, looks)
+    return notes
+
+
+def restamp(store_path, settings=None, numbers=None):
+    """floor-send.json with its preset looks under the preset numbers given (fresh_numbers), as written. The rest of the
+    file is as it was. -> the file's contents, or None when it can't be read."""
+    store = _read(store_path)
+    assign = ((store or {}).get('backgrounds') or {}).get('assign') if store else None
+    if not isinstance(assign, dict):
+        return store
+    assign['stored'] = stored_scenes(settings, numbers=numbers)
+    if 'blocks' in assign:
+        assign['blocks'] = stored_blocks(settings, numbers=numbers)
+    floor_store.write(store_path, store)
+    return store
 
 
 def _png_width(path):
@@ -441,15 +565,18 @@ def store_contents(library, memory, settings=None, models=None):
         look.pop('gearArt', None)
     if models:
         look['modelsDir'] = str(models)
-    slots = {slot: {'name': name, 'contentId': content} for slot, name, content in memory.slots()} if memory else {}
-    store = floor_store.build(slots, library.payload_metadata() if library else {},
-                              pictures=getattr(library, 'pictures', None), look=look)
+    # The capture pictures go by a NAM block's Model number: on a Floor with a capture store every NAM block plays from
+    # it, so by store number, from the library's store records (as the store's last LIST left them); else by User IR slot.
+    by_store = floor_store.has_store(settings)
+    slots, payloads = floor_store.capture_slots(library, memory, by_store)
+    store = floor_store.build(slots, payloads, pictures=getattr(library, 'pictures', None), look=look)
     # A look changes only the capture slots its file lists (hx-unbound-floor CONTRACT 2): a slot this editor does not
     # remember (renamed on the Floor and not read back yet, or no floor-memory.json) keeps the picture it has there. A
     # slot it remembers that has no capture picture now (another IR, or a capture without a picture) is listed as null,
-    # so it shows the model's picture, as before.
+    # so it shows the model's picture, as before. By store number every number is listed: one no library capture holds
+    # (empty, or another tool's capture) is null, which also clears what an earlier look put there by IR slot.
     listed = store['nam']['slots']
-    for slot in slots:
+    for slot in (range(1, 129) if by_store else slots):
         listed.setdefault(str(slot), None)
     backgrounds = store.get('backgrounds')
     if not backgrounds:
@@ -458,9 +585,10 @@ def store_contents(library, memory, settings=None, models=None):
     assign = backgrounds['assign']
     if not isinstance(assign.get('scenes'), list):              # (a choice kept without its scenes list)
         assign = floor_store.assignment(assign, [scene['id'] for scene in floor_store.scenes()])
-    backgrounds['assign'] = dict(assign, stored=stored_scenes(settings))
+    numbers = preset_numbers(getattr(library, 'folder', None))  # (the Floor's own preset numbers: floor_presets)
+    backgrounds['assign'] = dict(assign, stored=stored_scenes(settings, numbers=numbers))
     if blocks_on(settings):                                     # (tools and firmware with the block table: CONTRACT 7)
-        backgrounds['assign']['blocks'] = stored_blocks(settings)
+        backgrounds['assign']['blocks'] = stored_blocks(settings, numbers=numbers)
     backgrounds['mode'] = 1 if look.get('mode') == 1 and backgrounds.get('theme') else 0
     return store
 
@@ -512,13 +640,22 @@ def look_store(store, sent):
     return dict(store, nam=nam)
 
 
+def by_store_number(store):
+    """Whether the file's capture pictures go by store number (store_contents on a Floor with a capture store lists every
+    number, 1..128; by User IR slot it lists only remembered slots, which run to 127)."""
+    return len((store.get('nam') or {}).get('slots') or {}) == 128
+
+
 def look_hash(store, sent=None):
     """What a look change changes (the assignment, theme, mode and stored presets; and, once the Floor holds the whole
-    capture picture set, which picture each capture slot shows): equal hashes = nothing to apply."""
+    capture picture set, which picture each capture slot shows, and whether the slots go by store number or by User IR
+    slot): equal hashes = nothing to apply."""
     bg = store.get('backgrounds') or {}
     part = {key: bg.get(key) for key in ('assign', 'theme', 'mode')}
     if floor_set(sent):
         part['map'] = slot_shas(store)
+        if by_store_number(store):
+            part['keys'] = 'store'
     return hashlib.sha256(json.dumps(part, sort_keys=True).encode()).hexdigest()[:16]
 
 
@@ -695,7 +832,7 @@ def first_look(sent_path, look_path):
         return False
 
 
-def paint_floor(settings=None, timeout=20):
+def paint_floor(settings=None, timeout=None):
     """One paint asked by USB (floor_look.py paint), so Focus View draws a look that went to its RAM copies now, not at
     its next redraw: the way the live look paints after each change (floor_live.paint_args: settings.json "livePaint",
     tools that take it). The tool's last event, or None when no paint is asked."""
@@ -705,7 +842,8 @@ def paint_floor(settings=None, timeout=20):
         return None
     command = [str(python()), str(tools_root(settings) / 'helix-floor' / 'floor' / 'auto' / 'floor_look.py'), 'paint',
                *how, '--json']
-    return run_tool('paint', None, None, settings=settings, timeout=timeout, command=command)
+    return run_tool('paint', None, None, settings=settings, timeout=PAINT_WAIT if timeout is None else timeout,
+                    command=command)
 
 
 def apply_look(library, memory, settings=None, timeout=90, paint=False):
@@ -717,6 +855,9 @@ def apply_look(library, memory, settings=None, timeout=90, paint=False):
     store_path, sent_path, look_path = paths(getattr(library, 'folder', None))
     if not sent_path.is_file() or not readiness(settings)[0]:
         return None
+    # (the Floor's preset lists, read while the link is free: each preset's look goes under its preset's own number, and
+    # the live look uses this reading while HX Edit holds the link; fresh_numbers)
+    numbers = fresh_numbers(settings, getattr(library, 'folder', None))
     if first_look(sent_path, look_path):            # (a record rebuilt from the Floor: its look is not known here)
         return None
     store = store_contents(library, memory, settings)
@@ -729,9 +870,12 @@ def apply_look(library, memory, settings=None, timeout=90, paint=False):
     said = (_read(look_path) or {}).get('missing')
     if isinstance(said, dict) and said.get('hash') == look_hash(store, _read(sent_path)) and not draft:
         return None                                 # (the Floor said this look needs a send: not tried again)
+    held = held_back(settings, numbers)
+    if held is not None:                            # (a look whose number is not known: the Floor's tables kept as they are)
+        return held
     store = look_store(store, _read(sent_path))
     floor_store.write(store_path, dict(store, packs=store_packs(store, settings)))
-    event = run_tool('look', store_path, sent_path, settings=settings, timeout=timeout)
+    event = run_tool('look', store_path, sent_path, settings=settings, timeout=timeout, fresh=False)
     if missing_slots(event, store) is not None:
         # (the Floor lacks a capture picture of this look: said once, not tried again until the look changes; with
         # tools of CONTRACT 2 the rest of the look went on, and its line carries the manifest it wrote)
@@ -1635,6 +1779,9 @@ def packs_state(library, memory, settings=None, art=None, launched_at=None, live
         if opens:
             chip['opens'] = True
     return {'choice': choice, 'rows': rows, 'follow': follow, 'drafts': drafts, 'draft': draft, 'blocks': blocks_on(settings),
+            # (the capture pictures go by store Model number on a Floor with a capture store, store_contents: the words
+            # say "Model N" there, "slot N" on a Floor without one)
+            'by_store': floor_store.has_store(settings),
             # (the live look runs: a look change goes to the Floor by itself, no Apply now; docs/LIVE_LOOK.md)
             'live': live_on, 'live_state': live if live_on else None,
             'floor': dict({k: side[k] for k in ('source', 'read_at', 'fresh', 'why', 'names', 'store')}, sent_at=(sent or {}).get('written'),

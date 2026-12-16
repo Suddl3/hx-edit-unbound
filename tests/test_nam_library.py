@@ -139,6 +139,37 @@ class LibraryTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 library.attach_original(own, original)            # a .nam entry needs none
 
+    def test_a_nam_already_attached_to_a_kept_wav_is_not_added_as_its_own_entry(self):
+        # the reverse of the one above: two rows would claim one Full on the Floor (full_cid)
+        import nam_library
+        import workbench
+        from nam_library import full_cid
+        with tempfile.TemporaryDirectory() as folder:
+            library = Library(Path(folder, 'library'))
+            library.folder.mkdir()
+            identity = 'cd' * 32
+            Path(library.folder, identity + '.wav').write_bytes(b'RIFF floor copy')
+            library._write({identity: dict(name='Mesa', irName='Mesa', format='.wav')})
+            original = Path(folder, 'Mesa.nam')
+            original.write_text('{"weights": [2]}', encoding='utf-8')
+            kept = library.attach_original(identity, original)
+            with self.assertRaisesRegex(ValueError, 'That .nam is already in the library'):
+                library.add(original)
+            entries = library.entries()
+            self.assertEqual((list(entries), entries[identity]['original']), ([identity], kept))
+            self.assertEqual([i for i, e in entries.items() if full_cid(i, e).hex() == kept[:32]], [identity])
+            other = Path(folder, 'Other.nam')
+            other.write_text('{"weights": [3]}', encoding='utf-8')
+            again = library.add(other)
+            self.assertEqual(library.add_data(other.read_bytes(), 'Other.nam'), (again, False))   # already in: as before
+            # an import of a folder holding both: the other is counted as there already, the import goes on
+            third = Path(folder, 'Third.nam')
+            third.write_text('{"weights": [4]}', encoding='utf-8')
+            with patch.object(nam_library, 'check_nam'):
+                stats = workbench.import_files(library, [original, third])
+            self.assertEqual((stats['added'], stats['same'], stats['bad']), (1, 1, []))
+            self.assertEqual(sorted(library.entries()), sorted([identity, again, library.add(third)]))
+
 
 if __name__ == '__main__':
     unittest.main()

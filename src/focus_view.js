@@ -22,12 +22,46 @@ const FOCUS_ENDS = Object.freeze(['inputA', 'inputB', 'split', 'join', 'outputA'
 const FOCUS_BLOCKS = 16;
 // HX Edit's IR blocks: their IR is a slot of the IR store, read as a NAM block's capture slot is (Index)
 const FOCUS_IR_MODEL = /^HD2_ImpulseResponse\d{3,4}[A-Za-z]*$/;
+// The NAM A2 Full (a store build with the Full): the Workbench's Captures drawer adds it on path 1 with its Model, a store
+// number 1 to 128, as one undo step (focus_view.checked_add; the Floor puts its engine on path 2 itself)
+const FOCUS_FULL_MODEL = 'HD2_AmpNAMA2Full';
+const FOCUS_FULL_ENGINE = 'HD2_AmpNAMEngine';
+const FOCUS_ENGINE_KEPT = 'The NAM A2 Full is gone and the Floor has removed its engine, but HX Edit still shows the engine on path 2. Select it and click \u201cRemove the unused engine\u201d.';
+
+// The NAM A2 Full's engine left in HX Edit's buffer: the reading before had a Full on path 1 (same preset), this one
+// has none at that block (deleted, its model changed, its add undone; in the Workbench or in HX Edit) and path 2
+// holds the engine alone. The Floor's route has removed it already; HX Edit's buffer keeps it. Its id, or null.
+function focusStaleEngine(before, now, samePreset) {
+  if (!samePreset || !Array.isArray(before) || !Array.isArray(now)) return null;
+  const chain = b => b && /^block\d{1,2}$/.test(String(b.id));
+  const fulls = before.filter(b => chain(b) && b.dsp === 0 && b.model === FOCUS_FULL_MODEL);
+  if (!fulls.length || now.some(b => chain(b) && b.dsp === 0 && b.model === FOCUS_FULL_MODEL)) return null;
+  const two = now.filter(b => chain(b) && b.dsp === 1);
+  if (two.length !== 1 || two[0].model !== FOCUS_FULL_ENGINE) return null;
+  // (HX Edit kept it: the same engine was there in the reading before)
+  return before.some(b => chain(b) && b.dsp === 1 && b.id === two[0].id && b.model === FOCUS_FULL_ENGINE) ? two[0].id : null;
+}
+const FOCUS_ENGINE_GAP_MS = 1500;
+// The rule's memory over the full readings: {blocks, key, seen: {id, at} | null, dropped: id | null} or null. key: the
+// preset as read now (null: unknown or the last good header standing in, never counted); busy: a knob drag, grid job,
+// follow or preset load open (no drop then: it could join that undo step). The engine is dropped when two readings at
+// least FOCUS_ENGINE_GAP_MS apart both find it stale against the same reading with the Full. still: an engine dropped
+// last time that the reading still shows (HX Edit took the remove but kept it). Returns {memory, drop, still}.
+function focusEngineStep(memory, blocks, key, now, busy) {
+  if (busy || key === null) return {memory, drop: null, still: null};
+  const still = memory && memory.dropped && memory.key === key && blocks.some(b => b && b.dsp === 1 && b.id === memory.dropped && b.model === FOCUS_FULL_ENGINE) ? memory.dropped : null;
+  const stale = memory ? focusStaleEngine(memory.blocks, blocks, memory.key === key) : null;
+  if (!stale) return {memory: {blocks, key, seen: null, dropped: null}, drop: null, still};
+  if (!memory.seen || memory.seen.id !== stale) return {memory: {...memory, seen: {id: stale, at: now}}, drop: null, still: null};
+  if (now - memory.seen.at < FOCUS_ENGINE_GAP_MS) return {memory, drop: null, still: null};
+  return {memory: {blocks, key, seen: null, dropped: stale}, drop: stale, still: null};
+}
 // A block's @type when it is an amp with its cab (HX Edit's Amp+Cab category; nam_catalog.BLOCK_TYPES)
 const FOCUS_AMP_CAB_TYPE = 3;
 
 // The preset as the pane draws it, from a reader peek(dsp, place, key). Pure: tests run it on a fake reader.
-//   blocks: [{dsp, id, model, position, path, enabled, slot, cab}] (slot: a NAM block's capture slot; cab: an amp with its
-//   cab in one block, HX Edit's Amp+Cab: @type 3)
+//   blocks: [{dsp, id, model, position, path, enabled, slot, fullModel, cab}] (slot: a NAM block's capture slot; fullModel:
+//   the NAM A2 Full's Model, a store number; cab: an amp with its cab in one block, HX Edit's Amp+Cab: @type 3)
 //   selected: {dsp, id} or null; values: the selected block's {parameter: value}
 function focusSnapshot(peek, cursor, parameters, namEngines) {
   const blocks = [];
@@ -57,6 +91,11 @@ function focusSnapshot(peek, cursor, parameters, namEngines) {
       if (namEngines.includes(model) || FOCUS_IR_MODEL.test(model)) {
         const slot = peek(dsp, id, 'Index');
         block.slot = Number.isInteger(slot) ? slot : null;
+      }
+      // (the NAM A2 Full's Model: a store number, its own field; never "slot", which names a User IR slot elsewhere)
+      if (model === FOCUS_FULL_MODEL) {
+        const number = peek(dsp, id, 'Index');
+        block.fullModel = Number.isInteger(number) ? number : null;
       }
       blocks.push(block);
     }
@@ -135,6 +174,10 @@ function focusValues(peek, blocks, cursor, parameters, namEngines) {
     if (namEngines.includes(block.model) || FOCUS_IR_MODEL.test(block.model)) {
       const slot = peek(block.dsp, block.id, 'Index');
       copy.slot = Number.isInteger(slot) ? slot : null;
+    }
+    if (block.model === FOCUS_FULL_MODEL) {
+      const number = peek(block.dsp, block.id, 'Index');
+      copy.fullModel = Number.isInteger(number) ? number : null;
     }
     return copy;
   });
@@ -260,12 +303,37 @@ function focusRoom(view, costs, now, next, dsp) {
          `Remove or change a block on Path ${dsp + 1} first.`;
 }
 // HX Edit's answer -8611 to an add or a model change: the DSP has no room for it by HX Edit's own count (focusRoom;
-// four of them live 2026-11-26 12:52-12:53). The words for the user, else null (another answer).
+// four of them live 2026-11-26 12:52-12:53). -2 to an add: the Floor did not take the block on that place (path 2 while
+// a NAM A2 Full is on path 1 gave it). A capture added whose slot could not be set after it (target_binding
+// addCapture): the block stays, as one undo step. The words for the user, else null (another answer).
 function focusRefusal(error, dsp) {
-  if (!/\(-8611\)/.test(String(error && error.message || error))) return null;
+  const message = String(error && error.message || error);
+  const unset = /the block was added but its (capture|IR) could not be set/.exec(message);
+  if (unset) return `The block was added, but its ${unset[1]} could not be set. Undo removes it.`;
+  if (/adding the block was rejected \(-2\)/.test(message)) return 'The Floor refused this block here (not enough DSP, or the place is taken).';
+  if (!/\(-8611\)/.test(message)) return null;
   const path = Number.isInteger(dsp) && dsp >= 0 && dsp <= 1 ? ' on DSP ' + (dsp + 1) : '';
   return `HX Edit refused it: not enough room${path} for that block by its own count. Remove or change a block` +
          (path ? ` on Path ${dsp + 1}` : '') + ' first.';
+}
+// The pane's chain changes the page is told about when HX Edit did not make them.
+const FOCUS_CHANGE_ACTIONS = ['add', 'remove', 'move', 'moveSplit', 'route', 'endpoint', 'assign', 'snapValue', 'splitType', 'redo', 'ir', 'undo', 'rename', 'snapColor'];
+// The notice for a pane command that failed (command: {action, dsp}), else null. liteStore: a Floor whose capture store
+// holds its NAM Lite captures (options.focusLiteStore). -8611 (no DSP room) in its own words (focusRefusal); there a
+// capture swap that failed is said too: -8200, the model change refused (seen once, an engine-changing swap), as such.
+function focusFailureNotice(error, command, liteStore) {
+  const refused = ['add', 'capture', 'model'].includes(command.action) ? focusRefusal(error, command.dsp) : null;
+  if (refused) return refused;
+  if (command.action === 'capture' && liteStore === true)
+    return /\(-8200\)/.test(String(error && error.message || error)) ? 'The Floor refused the change; try again.' : 'HX Edit did not make that change.';
+  return FOCUS_CHANGE_ACTIONS.includes(command.action) ? 'HX Edit did not make that change.' : null;
+}
+// Where a chain change that failed was going, for its trace line: an add's path, lane, place and what was added; an
+// IR change's block and slot. {} for anything else.
+function focusFailedTarget(command) {
+  const keys = command && command.action === 'add' ? ['dsp', 'lane', 'place', 'symbol', 'slot', 'engine'] :
+               command && command.action === 'ir' ? ['dsp', 'id', 'slot'] : [];
+  return Object.fromEntries(keys.filter(key => command[key] !== undefined).map(key => [key, command[key]]));
 }
 
 // What moves a block's controls and how its snapshots differ (the Workbench's Bypass and controllers / Snapshot
@@ -578,6 +646,9 @@ function installFocusView(options, parts) {
     try { focusChainProbe(base); } catch (error) { send({type: 'toneTrace', reason: 'chain-probe', stage: 'failed', error: String(error.message)}); }
   }
   const parameters = options.focusParameters || {}, namEngines = options.focusNamEngines || ['HD2_AmpNAMLite'];
+  // (a Floor whose capture store holds its NAM Lite captures, focus_view.STORE_CAPTURES: a capture's number is a store
+  // number, 1 to 128; everywhere else, and for a plain IR always, 1 to 127 as before: 128 is the preview slot)
+  const captureLast = options.focusLiteStore === true ? 128 : 127;
   const widgetOrigin = new NativeFunction(base.add(0x3b7e00), 'pointer', ['pointer', 'pointer'], 'thiscall');
   const point = Memory.alloc(8);
   const SFVC = 0x73667663, EDVW = 0x65647677, MAIN = 0x6d61696e;
@@ -628,7 +699,9 @@ function installFocusView(options, parts) {
       send({type: 'toneTrace', reason: 'focus-view', stage: 'hx-tab-edit', clicked});
     }
   }
+  let engineMemory = null;   // focusEngineStep's memory (the Full's engine HX Edit kept)
   let known = null, knownAt = 0, changed = true, wanted = null, onFloor = [], assign = null, assignTraced = '';
+  let presetFresh = false;   // the header's preset read now, not the last good one standing in
   let header = {preset: null, snapshots: [], snapshotColors: [], presets: null, tempo: null, topology: [null, null], setlists: null};   // the top bar's preset, snapshot names and preset list (full readings)
   // The Workbench's look at another setlist (focusLookStep), and a preset of another setlist asked of HX Edit's list.
   let looking = null, loadingIn = null;
@@ -786,7 +859,8 @@ function installFocusView(options, parts) {
   function presetHeader() {
     // The loaded preset's number and name (nam_view reads HX Edit's own header) and its snapshots' names.
     let preset = null;
-    try { const read = namView.presetHeader?.(); if (read) preset = {setlist: read.setlist, number: read.preset, name: read.name}; } catch (_) { preset = null; }
+    presetFresh = false;
+    try { const read = namView.presetHeader?.(); if (read) { preset = {setlist: read.setlist, number: read.preset, name: read.name}; presetFresh = read.standIn !== true; } } catch (_) { preset = null; }
     const snapshots = [], snapshotColors = [];
     const tempo = targetBinding.peekGlobal(editor, 'global', '@tempo');
     // Each path's routing as HX Edit keeps it: "A" one lane, "SABJ" split and mixer, "SAB" two outputs, "ABJ" two
@@ -871,16 +945,27 @@ function installFocusView(options, parts) {
       const full = focusRoom(typeof dspLoadsNow === 'undefined' ? null : dspLoadsNow[block.dsp], costsNow(), focusCostKey(block.model, block.slot, onFloor),
                              command.action === 'capture' ? focusCostKey(next, command.slot, onFloor) : next, block.dsp);
       if (full) { send({type: 'dspNotice', text: full}); send({type: 'toneTrace', reason: 'focus-view', stage: 'swap-no-room'}); return; }
-      // A capture on a block of another engine: the engine and its slot as ONE undo step (target_binding
-      // setModelCapture), as a capture added is. Two steps apart, one Undo left the block on IR slot 1.
-      if (command.action === 'capture') targetBinding.setModelCapture(editor, block.dsp, block.id, next, command.slot);
-      else targetBinding.setModel(editor, block.dsp, block.id, next, !!command.cab);
-    } else if (command.action === 'capture') {
-      // the same engine: the slot alone (one undo step)
-      targetBinding.setIndex(editor, block.dsp, block.id, command.slot);
     }
-    // A NAM block's capture at once: left on slot 1 (a plain IR) it would silence the Floor (tone_view drop-replace).
-    if (command.action === 'capture') finish(editor, block.dsp, block.id, 'Index', command.slot);
+    try {
+      if (next !== model || !sameKind) {
+        // A capture on a block of another engine: the engine and its slot as ONE undo step (target_binding
+        // setModelCapture), as a capture added is. Two steps apart, one Undo left the block on IR slot 1.
+        if (command.action === 'capture') targetBinding.setModelCapture(editor, block.dsp, block.id, next, command.slot);
+        else targetBinding.setModel(editor, block.dsp, block.id, next, !!command.cab);
+      } else if (command.action === 'capture') {
+        // the same engine: the slot alone (one undo step)
+        targetBinding.setIndex(editor, block.dsp, block.id, command.slot);
+      }
+      // A NAM block's capture at once: left on slot 1 (a plain IR) it would silence the Floor (tone_view drop-replace).
+      if (command.action === 'capture') finish(editor, block.dsp, block.id, 'Index', command.slot);
+    } catch (error) {
+      // (what was asked, for the trace of the failure: refresh's catch)
+      if (error && typeof error === 'object') {
+        error.swap = {from: model, to: next, slot: Number.isInteger(command.slot) ? command.slot : null,
+                      engine: typeof command.engine === 'string' ? command.engine.slice(0, 32) : null};
+      }
+      throw error;
+    }
     changed = true;
     send({type: 'toneTrace', reason: 'focus-view', stage: 'swap', action: command.action, to: next, undo: [before, undoIndex()]});
   }
@@ -962,7 +1047,9 @@ function installFocusView(options, parts) {
         if (made) {
           const added = undoIndex();
           finish(editor, command.dsp, made, 'Index', command.slot);
-          send({type: 'toneTrace', reason: 'focus-view', stage: 'add-capture-one-step', slot: command.slot, undo: [before, added, undoIndex()]});
+          // (reread: the new block's Index read right only after a short pause, target_binding setIndex)
+          const reread = targetBinding.lastReread ? targetBinding.lastReread() : null;
+          send({type: 'toneTrace', reason: 'focus-view', stage: 'add-capture-one-step', slot: command.slot, undo: [before, added, undoIndex()], ...(reread ? {reread} : {})});
         } else addFollow = {dsp: command.dsp, lane: command.lane, place: command.place, slot: command.slot, model: next, until: Date.now() + ADD_FOLLOW_MS};
       } else targetBinding.addModel(editor, command.dsp, command.lane, command.place, next, !!command.cab);
     } else if (command.action === 'moveSplit') {
@@ -1269,11 +1356,13 @@ function installFocusView(options, parts) {
       }
       catch (error) {
         drag = null; changed = true;
-        send({type: 'toneTrace', reason: 'focus-view', stage: command.action ? 'swap-failed' : 'write-failed', key: String(command.key || command.action).slice(0, 32), error: String(error.message)});
-        // (HX Edit's -8611, no room by its own count: said plainly, focusRefusal)
-        const refused = ['add', 'capture', 'model'].includes(command.action) ? focusRefusal(error, command.dsp) : null;
-        if (refused) send({type: 'dspNotice', text: refused});
-        else if (['add', 'remove', 'move', 'moveSplit', 'route', 'endpoint', 'assign', 'snapValue', 'splitType', 'redo', 'ir', 'undo', 'rename', 'snapColor'].includes(command.action)) send({type: 'dspNotice', text: 'HX Edit did not make that change.'});
+        // (a swap: what it asked, swap's error.swap: the block's model, the model asked, the capture's number and engine)
+        send({type: 'toneTrace', reason: 'focus-view', stage: command.action ? 'swap-failed' : 'write-failed', key: String(command.key || command.action).slice(0, 32), error: String(error.message),
+              ...focusFailedTarget(command), ...(error && error.swap && typeof error.swap === 'object' ? error.swap : {})});
+        // (HX Edit's -8611, no room by its own count, its -2 to an add, a capture added without its slot: said plainly,
+        // focusRefusal; a failed capture swap on a store Floor)
+        const notice = focusFailureNotice(error, command, options.focusLiteStore === true);
+        if (notice) send({type: 'dspNotice', text: notice});
         // (a look that could not be asked: the page says that setlist could not be read; a load: said at once)
         if (command.action === 'look') looking = {setlist: command.setlist, at: Date.now(), state: 'failed'};
         if (command.action === 'presetIn') { loadingIn = null; send({type: 'dspNotice', text: 'HX Edit did not load that preset: ' + String(error.message)}); }
@@ -1307,7 +1396,11 @@ function installFocusView(options, parts) {
       const full = !state;
       if (full) { state = focusSnapshot(peek, shown, parameters, namEngines); knownAt = began; changed = false; }
       known = state.blocks;
-      if (full && addFollow) { try { followAdd(known); } catch (error) { addFollow = null; send({type: 'toneTrace', reason: 'focus-view', stage: 'add-follow-failed', error: String(error.message)}); } }
+      if (full && addFollow) {
+        const follow = addFollow;
+        try { followAdd(known); }
+        catch (error) { addFollow = null; send({type: 'toneTrace', reason: 'focus-view', stage: 'add-follow-failed', error: String(error.message), ...focusFailedTarget({...follow, symbol: follow.model, action: 'add'})}); }
+      }
       if (downFollow) {
         try { followDown(known); }
         catch (error) { downFollow = null; send({type: 'toneTrace', reason: 'focus-view', stage: 'move-down-failed', error: String(error.message)}); send({type: 'dspNotice', text: 'HX Edit did not move the block down to the parallel lane.'}); }
@@ -1316,6 +1409,19 @@ function installFocusView(options, parts) {
       if (full) {
         onFloor = captures(onFloor); header = presetHeader(); plainIrs = readIrs(plainIrs); otherCaptures = readOthers(otherCaptures);
         versionCaptures = readVersions(versionCaptures);
+        // The Full's engine HX Edit kept after the Floor removed it (focusEngineStep): dropped from HX Edit's buffer, no
+        // undo step, once two full readings apart in time say so, never while a gesture or a load is open
+        const p = header.preset, presetKey = p && presetFresh ? `${editor}|${p.setlist}/${p.number}` : null;
+        const step = focusEngineStep(engineMemory, state.blocks, presetKey, began, !!(drag || gridJob || addFollow || downFollow || loadingIn));
+        engineMemory = step.memory;
+        if (step.still) { send({type: 'toneTrace', reason: 'focus-view', stage: 'engine-drop-unseen', id: step.still, preset: presetKey}); send({type: 'dspNotice', text: FOCUS_ENGINE_KEPT}); }
+        if (step.drop) {
+          try {
+            targetBinding.dropEngine(editor, step.drop);
+            send({type: 'toneTrace', reason: 'focus-view', stage: 'engine-drop', id: step.drop, preset: presetKey});
+            state.blocks = state.blocks.filter(b => !(b.dsp === 1 && b.id === step.drop)); known = state.blocks; changed = true;
+          } catch (error) { send({type: 'toneTrace', reason: 'focus-view', stage: 'engine-drop-failed', id: step.drop, error: String(error.message)}); send({type: 'dspNotice', text: FOCUS_ENGINE_KEPT}); }
+        }
         try { slot128 = namView.slotName?.(128) || ''; } catch (_) { slot128 = ''; }
       }
       state.captures = onFloor;
@@ -1333,7 +1439,8 @@ function installFocusView(options, parts) {
         try { if (setlists.shown() === renaming.setlist) { const rows = namView.presetNames?.(); if (Array.isArray(rows)) row = String(rows[renaming.number] ?? '').trim(); } } catch (_) { row = null; }
         if ((here && header.preset.name === renaming.name) || row === renaming.name) renaming = {...renaming, state: 'ok'};
         else if (Date.now() > renaming.until) renaming = {...renaming, state: 'failed', error: 'not seen'};
-        if (renaming.state !== 'asked') send({type: 'toneTrace', reason: 'focus-view', stage: 'preset-rename-' + renaming.state, header: here ? header.preset.name : null, row});
+        if (renaming.state !== 'asked') send({type: 'toneTrace', reason: 'focus-view', stage: 'preset-rename-' + renaming.state, header: here ? header.preset.name : null, row,
+                                                setlist: renaming.setlist, number: renaming.number, name: renaming.name});   // (the launcher: the Floor's preset number kept under the new name)
       }
       state.presetRename = renaming ? {setlist: renaming.setlist, number: renaming.number, name: renaming.name, state: renaming.state} : null;
       if (clearing) {
@@ -1566,7 +1673,7 @@ function installFocusView(options, parts) {
     if (was !== on && !on) namView.queueSidebarAction(() => { if (!on) keepStrip(false, 'classic'); });
     if (timer) { clearInterval(timer); timer = null; }
     lastState = ''; lastBounds = ''; queued = false; known = null; changed = true; wanted = null; onFloor = []; addFollow = null; downFollow = null;
-    pickKey = null; pickTries = 0;
+    pickKey = null; pickTries = 0; engineMemory = null;
     header = {preset: null, snapshots: [], snapshotColors: [], presets: null, tempo: null, topology: [null, null], setlists: null};
     looking = null; loadingIn = null; slot128 = ''; clearing = null; renaming = null;
     if (on) { timer = setInterval(ask, POLL_MS); ask(); }
@@ -1586,6 +1693,8 @@ function installFocusView(options, parts) {
       try {
         const name = eventName(args[0]);
         if (name !== 'EditBuffer_ParamChanged') changed = true;
+        // (a preset loaded or about to change, another device: the engine rule starts over)
+        if (/^EditBuffer_(?:DevicePresetChanged|TargetDeviceChanged|PresetContentsWillChange)$/.test(name)) engineMemory = null;
         if (name === 'EditBuffer_DevicePresetChanged' || name === 'EditBuffer_TargetDeviceChanged') {
           pickKey = null;                                   // a preset loaded, the same one too
           if (gridJob) gridJob.moved = name;                // a grid change under way is given up (gridStep)
@@ -1650,7 +1759,7 @@ function installFocusView(options, parts) {
       } else if (on && [0, 1].includes(value.dsp) && typeof value.id === 'string' && chainBlock.test(value.id) && writes.length < 32 &&
                  ((value.action === 'model' && typeof value.symbol === 'string' && modelSymbol.test(value.symbol) && !namEngines.includes(value.symbol) &&
                    [undefined, true].includes(value.cab)) ||
-                  (value.action === 'capture' && Number.isInteger(value.slot) && value.slot >= 1 && value.slot <= 127 &&
+                  (value.action === 'capture' && Number.isInteger(value.slot) && value.slot >= 1 && value.slot <= captureLast &&
                    (value.engine === undefined || namEngines.includes(value.engine))))) {
         writes.push({action: value.action, dsp: value.dsp, id: value.id, symbol: value.symbol, slot: value.slot, engine: value.engine});
         if (value.action === 'model' && value.cab === true) writes[writes.length - 1].cab = true;   // (an Amp+Cab row)
@@ -1659,8 +1768,10 @@ function installFocusView(options, parts) {
                  (value.action === 'add' && [0, 1].includes(value.lane) && Number.isInteger(value.place) && value.place >= 0 && value.place <= 7 &&
                   ((typeof value.symbol === 'string' && modelSymbol.test(value.symbol) && !namEngines.includes(value.symbol) && value.slot === undefined &&
                     [undefined, true].includes(value.cab)) ||
-                   ((value.symbol === undefined || (typeof value.symbol === 'string' && FOCUS_IR_MODEL.test(value.symbol))) && Number.isInteger(value.slot) && value.slot >= 1 && value.slot <= 127 &&
-                    (value.engine === undefined || (value.symbol === undefined && namEngines.includes(value.engine)))))) ||
+                   ((value.symbol === undefined || (typeof value.symbol === 'string' && FOCUS_IR_MODEL.test(value.symbol))) && Number.isInteger(value.slot) && value.slot >= 1 && value.slot <= (value.symbol === undefined ? captureLast : 127) &&
+                    (value.engine === undefined || (value.symbol === undefined && namEngines.includes(value.engine)))) ||
+                   (value.symbol === FOCUS_FULL_MODEL && value.dsp === 0 && Number.isInteger(value.slot) && value.slot >= 1 && value.slot <= 128 &&
+                    value.engine === undefined))) ||
                  (value.action === 'remove' && typeof value.id === 'string' && chainBlock.test(value.id)) ||
                  (value.action === 'move' && typeof value.id === 'string' && chainBlock.test(value.id) && [0, 1].includes(value.lane) &&
                   Number.isInteger(value.place) && value.place >= 0 && value.place <= 7 && (value.to === undefined || [0, 1].includes(value.to))))) {
@@ -1787,5 +1898,5 @@ function installFocusView(options, parts) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { focusGridStep, focusSameValue, focusStepsGone, focusPreviewSteps, focusPreviewChain, focusViewGuards, focusSnapshot, focusValues, focusChainPoint, focusFirstBlock, focusPaneBounds, focusPresetNames, focusLookStep, focusLookCrossed, focusLookSilent, focusRedoKey, focusQueue, focusRoom, focusMeasured, focusCostKey, focusAssign, focusCursor, focusCaptures, focusAddMade, focusRefusal, focusStripDue, focusStripTrace, FOCUS_STRIP_CHECK_MS, installFocusView };
+  module.exports = { focusGridStep, focusSameValue, focusStepsGone, focusPreviewSteps, focusPreviewChain, focusViewGuards, focusSnapshot, focusValues, focusChainPoint, focusFirstBlock, focusPaneBounds, focusPresetNames, focusLookStep, focusLookCrossed, focusLookSilent, focusRedoKey, focusQueue, focusRoom, focusMeasured, focusCostKey, focusAssign, focusCursor, focusCaptures, focusAddMade, focusRefusal, focusStripDue, focusStripTrace, FOCUS_STRIP_CHECK_MS, installFocusView, focusStaleEngine, focusEngineStep, FOCUS_ENGINE_GAP_MS, focusFailedTarget };
 }
