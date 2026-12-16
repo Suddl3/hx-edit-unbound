@@ -33,7 +33,12 @@ global.NativeFunction = function (at) {
   return (...a) => native.get(rva)(...a);
 };
 // (every listener on a function, in the order attached, as Frida calls them)
-global.Interceptor = {attach(at, callbacks) { const rva = at.value - 0x400000; hooks.set(rva, [...(hooks.get(rva) || []), callbacks]); }};
+// A hook changes the function's first bytes to a jump, as Frida's does.
+global.Interceptor = {attach(at, callbacks) {
+  const rva = at.value - 0x400000;
+  hooks.set(rva, [...(hooks.get(rva) || []), callbacks]);
+  bytes.set(at.value, 0xe9); bytes.set(at.value + 1, 0x11);
+}};
 
 function load(file, tableName, hashName) {
   const source = fs.readFileSync(path.join(__dirname, '..', 'src', file), 'utf8');
@@ -123,7 +128,24 @@ native.set(A.offline, () => offline);
 bytes.set(0x400000 + 0x5a7ed0 + 3, 0x90);
 assert.throws(() => live.installFloorSettingsLive({editors: () => [editor]}), /native guard failed at 5a7ed0/);
 assert.equal(hooks.size, 0);
+assert.equal(live.floorSettingsLiveGuard(), 'native guard failed at 5a7ed0');
 bytes.delete(0x400000 + 0x5a7ed0 + 3);
+
+// the launcher's order on a Floor with a capture store: the check, the store's hook on the same function, this sender.
+// The check made first is the one that counts; one made after the store's hook fails on the changed bytes.
+{
+  const guard = live.floorSettingsLiveGuard(), quiet = {editors: () => [editor], gate: {owner: ''}};
+  assert.equal(guard, '');
+  store.installFloorStoreLive({...quiet, busy: () => false});
+  assert.throws(() => live.installFloorSettingsLive(quiet), /native guard failed at 477410/);
+  assert.equal(hooks.get(A.request).length, 1);
+  const both = live.installFloorSettingsLive({...quiet, guard});
+  assert.equal(hooks.get(A.request).length, 2);
+  assert.equal(both.status().ready, true);
+  assert.throws(() => live.installFloorSettingsLive({...quiet, guard: 'native guard failed at 5a7ed0'}), /native guard failed at 5a7ed0/);
+  hooks.clear();
+  bytes.delete(0x400000 + A.request); bytes.delete(0x400000 + A.request + 1);
+}
 
 let editorsList = [editor], clock = 1000, slept = 0;
 const gate = {owner: ''};
@@ -238,6 +260,8 @@ assert.equal(sender.request(24, 18).rc, 0);
 
 // ---- the capture store's sender beside it, on the same function, sharing the gate
 native.set(S.ready, () => ready);
+// (installed second here, so the first hook's change of the bytes is taken off for its check; the launcher installs it first)
+bytes.delete(0x400000 + A.request); bytes.delete(0x400000 + A.request + 1);
 const storeSender = store.installFloorStoreLive({editors: () => editorsList, busy: () => false, gate, now: () => clock,
   sleep: seconds => { slept++; clock += seconds * 1000; }});
 assert.equal(listeners().length, 2);

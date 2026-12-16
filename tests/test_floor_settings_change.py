@@ -554,7 +554,10 @@ class WiringTests(unittest.TestCase):
         self.assertIn("const floorLinkGate = {owner: ''};", source)
         self.assertIn('" gate: floorLinkGate});"', source)                       # (the store's sender gets the gate)
         self.assertIn('installFloorSettingsLive({editors: () => namView.floorStoreEditors(),"\n'
-                      '                          " gate: floorLinkGate});', source)
+                      '                          " gate: floorLinkGate, guard: floorSettingsGuard});', source)
+        # its byte check runs before any hook goes in (the store's hook changes the bytes of the function both use)
+        self.assertLess(source.index('const floorSettingsGuard = floorSettingsLiveGuard();'), source.index("after = (f'\\nconnectNative"))
+        self.assertIn("initialize = '\\nconst floorSettingsGuard = floorSettingsLiveGuard();' + initialize", source)
         self.assertIn("Object.assign(rpc.exports, floorSettingsLiveExports(() => floorSettingsLive));", source)
         self.assertLess(source.index('rpc.exports = floorStoreLiveExports('), source.index('Object.assign(rpc.exports, floorSettingsLiveExports('))
         self.assertIn('job_lock=FLOOR_JOB, trace=trace)', source)

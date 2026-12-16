@@ -97,20 +97,34 @@ function floorSettingsLiveParams(command, id, value) {
   return Uint8Array.from(out);
 }
 
+// The byte check of every function the sender uses: '' when all match, or what does not. A hook changes the first bytes of
+// the function it is put on (at once or a little later), and the capture store's sender hooks the request function too,
+// so the launcher runs this before either hook goes in and hands the answer to the install (options.guard).
+function floorSettingsLiveGuard() {
+  try {
+    if (Process.arch !== 'ia32' || Process.pointerSize !== 4) return 'needs HX Edit x86';
+    for (const [rva, [hash, mask]] of Object.entries(floorSettingsLiveGuards)) {
+      const bytes = new Uint8Array(Process.mainModule.base.add(parseInt(rva, 16)).readByteArray(FLOOR_SETTINGS_GUARD_BYTES));
+      if (floorSettingsLiveHash(bytes, mask) !== hash) return `native guard failed at ${rva}`;
+    }
+    return '';
+  } catch (error) {
+    return `native guard failed: ${error.message}`;
+  }
+}
+
+// options.guard: floorSettingsLiveGuard()'s answer from before any hook went in; without it the check runs here.
 // options.editors(): HX Edit's editor-librarian objects as nam_view.js knows them (checked here by their vtable).
 // options.gate: {owner} shared with the capture store's sender. options.now / sleep: the clock (ms) and the hold's
 // sleep (s), for the probe; Date.now and Thread.sleep otherwise.
 function installFloorSettingsLive(options = {}) {
-  if (Process.arch !== 'ia32' || Process.pointerSize !== 4) throw new Error('Floor settings live: needs HX Edit x86');
+  const guard = typeof options.guard === 'string' ? options.guard : floorSettingsLiveGuard();
+  if (guard) throw new Error(`Floor settings live: ${guard}`);
   const editors = typeof options.editors === 'function' ? options.editors : () => [];
   const gate = options.gate && typeof options.gate === 'object' ? options.gate : {owner: ''};
   const now = typeof options.now === 'function' ? options.now : () => Date.now();
   const sleep = typeof options.sleep === 'function' ? options.sleep : seconds => Thread.sleep(seconds);
   const base = Process.mainModule.base, at = rva => base.add(rva);
-  for (const [rva, [hash, mask]] of Object.entries(floorSettingsLiveGuards)) {
-    const bytes = new Uint8Array(at(parseInt(rva, 16)).readByteArray(FLOOR_SETTINGS_GUARD_BYTES));
-    if (floorSettingsLiveHash(bytes, mask) !== hash) throw new Error(`Floor settings live: native guard failed at ${rva}`);
-  }
   const A = floorSettingsLiveAt;
   const request = new NativeFunction(at(A.request), 'int', ['pointer', 'uint', 'uint', 'pointer', 'pointer'], 'thiscall');
   const decode = new NativeFunction(at(A.decode), 'int', ['pointer', 'uint', 'pointer', 'int']);
@@ -289,5 +303,5 @@ function floorSettingsLiveExports(live) {
 
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {floorSettingsLiveAt, floorSettingsLiveGuards, floorSettingsLiveHash, floorSettingsLiveParams,
-    floorSettingsLiveToHex, installFloorSettingsLive, floorSettingsLiveExports, FLOOR_SETTINGS_LOCAL};
+    floorSettingsLiveToHex, floorSettingsLiveGuard, installFloorSettingsLive, floorSettingsLiveExports, FLOOR_SETTINGS_LOCAL};
 }

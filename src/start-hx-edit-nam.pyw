@@ -548,6 +548,9 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                           "try { installMenuRow(); } catch (error) { send({type: 'menuRow', event: 'unavailable', error: String(error.message)}); }\n"
                           # HX Edit's menu row drawn dark while a pane covers its screen (window_frame.py says when).
                           "try { installMenuDark(); } catch (error) { send({type: 'menuDark', event: 'unavailable', error: String(error.message)}); }\n")
+            if change_settings:
+                # (its byte check, before the capture store's hook goes on the same request function and changes its bytes)
+                initialize = '\nconst floorSettingsGuard = floorSettingsLiveGuard();' + initialize
             after = (f'\nconnectNativeExportLibrary({json.dumps(config)}, namView);'
                      '\nnamView.setLibraryOpener(window => toneView.openBrowser(window, {library:true, dockPanel:navigationBanner.dockPanel()}));'
                      '\ninstallNamSidebar(namView);'
@@ -565,7 +568,7 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
             if change_settings:
                 # (its hook on HX Edit's request function, and its two exports beside the store's)
                 after += ("\nlet floorSettingsLive = null; try { floorSettingsLive = installFloorSettingsLive({editors: () => namView.floorStoreEditors(),"
-                          " gate: floorLinkGate}); send({type: 'floorSettingsLive', event: 'ready'}); }"
+                          " gate: floorLinkGate, guard: floorSettingsGuard}); send({type: 'floorSettingsLive', event: 'ready'}); }"
                           " catch (error) { send({type: 'floorSettingsLive', event: 'unavailable', error: String(error.message)}); }"
                           "\nif (typeof rpc !== 'undefined') Object.assign(rpc.exports, floorSettingsLiveExports(() => floorSettingsLive));")
         from dsp_costs import NAM_ENGINES
