@@ -5621,6 +5621,28 @@ match `src`).
 - Suite: 2342 passed, 131 skipped, 13 failed, all for want of `_tkinter` in `.venv`'s Homebrew Python 3.13 (the
   same 13 fail without this record); those three files on the app's own Python (Tk 8.6): 155 passed. App still signed.
 
+### The firmware question skipped when the Floor's profile is known (2026-12-16; tmuka's item 3; the owner: "Yes")
+
+*Code read*: `start-hx-edit-nam-macos.py` `main` asks `launch_core.ask_firmware()` (the LT's three firmwares, shared
+with Windows) under the lock, then `floor_firmware_macos.detect`. When `catalog_profile(floor)` is not None (the Floor's
+own answer, a profile set by hand, or its last answer: `KNOWN`), the copy's NAM blocks follow that profile
+(`working_editor(floor=...)`) and TonePreview's blocks follow `preview_options(floor)`; the question's answer is then
+only saved (`namPedal` / `namLayers`) and traced (`firmwareAnswer`). Run s91 showed the Floor answering in 0.17 s.
+
+**Scope (Mac-only file, Windows untouched).** The launcher asks the Floor first; only when no profile is known
+(`catalog_profile` None: the first minute after power-on, a build without command 0x4f, nothing remembered) does it ask
+the question, as before. With a known profile it keeps the last answer unasked (as `--lt-nam`), and the startup line
+says `firmwareAsked: false`. `--hx-nam` and `--lt-nam` unchanged. Tests first (`test_mac_launcher.MacLauncherStartup`):
+the order becomes lock, floor, ask, editor for an assumed profile; a Floor answer and a remembered one ask nothing.
+
+**Record.** Tests first (`test_mac_launcher`: the order test now lock, floor, ask, editor and `firmwareAsked: true`; a
+new test, four subtests, for `floor` / `remembered` / `settings` / `environment`: nothing asked, `firmwareAnswer` the
+last answer, `firmwareAsked: false`, the copy still follows the profile; `--lt-nam` says `firmwareAsked: false`): 6
+failed before the change. `main` now leaves `firmware` None until after `detect`, then asks only when
+`catalog_profile(floor)` is None; the start-up read starts after that. Build signed, the bundled launcher matches `src`.
+Suite 2343 passed, 131 skipped, 13 failed (no `_tkinter` in `.venv`'s Python; those three files on the app's own
+Python: 155 passed). `test_windows_untouched` passes: no shared file changed.
+
 **Total:** roughly 4–6 weeks of calendar time, mostly set by Floor sessions. Phase 0 tells us whether that holds: if
 Frida or the re-signed HX Edit misbehaves on macOS 27, everything after it moves.
 

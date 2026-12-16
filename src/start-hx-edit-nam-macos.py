@@ -535,8 +535,10 @@ def main():
     from nam_inventory_macos import scan_profiles
 
     with single_instance(), tempfile.TemporaryDirectory(prefix='hx-edit-nam-') as work:
-        # As on Windows: which NAM firmware the unit runs (Cancel: the last answer), asked once the launch is ours.
-        firmware = 'plain' if args.hx_nam else last_firmware() if args.lt_nam else launch_core.ask_firmware()
+        # Which NAM firmware the unit runs (Cancel: the last answer), as on Windows, but asked only after the Floor (below)
+        # and only when it gives no known profile: with one, the copy and TONE3000 follow it and the answer changes
+        # nothing (tmuka's test of #63: the LT's firmwares offered on a Floor). --lt-nam: the last answer, unasked.
+        firmware = 'plain' if args.hx_nam else last_firmware() if args.lt_nam else None
         workspace = Path(work)
         # Which NAM blocks the Floor has (editor command 0x4f, slice 4-1), asked as the .pyw asks it: before HX Edit
         # takes the USB link and before its copy is made (4-1b), through the libusb HX Edit ships. Never stops a launch.
@@ -554,6 +556,13 @@ def main():
             floor = detect(CONVERTER.parent, editor_libusb(args.hx_edit_source))
             launch_core.trace(trace_line(floor, monotonic() - started))
             print(f'Floor firmware: {floor.describe()} ({floor.source})', file=sys.stderr, flush=True)
+        asked = firmware is None
+        if asked:
+            if catalog_profile(floor) is not None:
+                firmware, asked = last_firmware(), False
+            else:
+                firmware = launch_core.ask_firmware()
+        if floor is not None:
             # What the Floor holds, for Floor look's Art packs (slice 4-8a, the .pyw's floor_start_work), then a waiting
             # look (4-8b2): while the copy is made, after the question above and before the profile scan (each uses the
             # USB link in turn)
@@ -574,7 +583,8 @@ def main():
             notice('HX Edit Unbound could not read the NAM captures on the Helix, so their names are not shown. '
                    'If the Floor was just switched on, close HX Edit and start HX Edit Unbound again.')
         line = launch_core.startup_line(floor, None, None)
-        line.update(platform='macos', firmwareAnswer=firmware, profiles=len(profiles), scanFailed=scan_failed)
+        line.update(platform='macos', firmwareAnswer=firmware, firmwareAsked=asked, profiles=len(profiles),
+                    scanFailed=scan_failed)
         launch_core.trace(line)
         run_editor(editor, workspace, profiles, scan_failed, firmware=floor)
         if floor is not None:

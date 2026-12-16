@@ -141,10 +141,23 @@ class MacLauncherStartup(unittest.TestCase):
         return launcher, order, ask, [line for line in lines if line.get('type') == 'startup']
 
     def test_the_firmware_is_asked_once_the_launch_is_ours_and_traced(self):
+        # (no profile known: the Floor did not answer and nothing is remembered, so the question decides the copy)
         _, order, ask, startup = self.start([])
-        self.assertEqual(order, ['lock', 'ask', 'floor', 'editor', 'scan', 'run', 'unlock'])
+        self.assertEqual(order, ['lock', 'floor', 'ask', 'editor', 'scan', 'run', 'unlock'])
         self.assertEqual((startup[-1]['platform'], startup[-1]['firmwareAnswer'], startup[-1]['profiles'],
-                          startup[-1]['scanFailed']), ('macos', 'layers', 1, False))
+                          startup[-1]['scanFailed'], startup[-1]['firmwareAsked']), ('macos', 'layers', 1, False, True))
+
+    def test_a_floor_that_answers_is_not_asked_the_lt_question(self):
+        # (tmuka's test of #63: the LT's firmwares offered on a Floor; with a known profile the answer changes nothing)
+        from floor_firmware import FloorFirmware
+        for source in ('floor', 'remembered', 'settings', 'environment'):
+            with self.subTest(source=source):
+                answer = FloorFirmware(nam_cost=3250, pedal=True, source=source)
+                launcher, order, ask, startup = self.start([], floor=answer)
+                ask.assert_not_called()
+                self.assertNotIn('ask', order)
+                self.assertEqual((startup[-1]['firmwareAnswer'], startup[-1]['firmwareAsked']), ('plain', False))
+                self.assertIs(launcher.working_editor.call_args.kwargs['floor'], answer)
 
     def test_the_floor_is_asked_its_firmware_before_hx_edit_takes_the_link(self):
         # (slice 4-1: as the .pyw's floor_firmware.detect, through HX Edit's own libusb in the copy)
@@ -179,6 +192,7 @@ class MacLauncherStartup(unittest.TestCase):
         _, _, ask, startup = self.start(['--lt-nam'])
         ask.assert_not_called()
         self.assertEqual(startup[-1]['firmwareAnswer'], 'plain')           # (conftest: no saved settings)
+        self.assertFalse(startup[-1]['firmwareAsked'])
 
     def test_a_failed_scan_is_a_notice_not_a_stop(self):
         def scan(*_):
