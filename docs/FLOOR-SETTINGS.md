@@ -360,6 +360,20 @@ not go may be ticked again (a locked row never), and one **Done** stands in plac
 when something is ticked): Done answers as Leave them while the question is open, and shows the settings. A row that
 went stays listed with its result (the page keeps the rows it was shown; the launcher no longer lists them).
 
+### Tried on the test Floor (2026-12-16, a test copy of HX Edit, a made-up kept copy with the question open)
+
+- First start: `first`, the kept copy equal to the reading. Second: the dot on Settings, nothing opened by itself, the two
+  rows whose kept values had been made up (Tap Tempo LED and Pedal Position Display).
+- Put back: two changes ending `changed` (47 and 46 ms, 93 ms in all), `closed`. Read over USB with HX Edit closed: those two
+  of 152 values differed, nothing else.
+- Third start, the way back: one put back from the list with the other unticked, then the other set on the page itself,
+  with the mouse. The question closed. All 152 values were as before the first start, and the Floor's screen the same.
+- Fixed after the first run: when the last row went, the page lost the rows' values and said the new copy's day; the
+  button's count fell during the run; the focus was lost after it; and setting the last row from the page left the
+  question open with an empty list.
+
+Not tried: noticing a reset on a Floor (no Restore, no install), `ask` rows, a row that is refused or not known.
+
 ### To try on a Floor
 
 On a test copy of HX Edit, the switch on, and a Floor whose settings are worth nothing to anyone.
@@ -374,7 +388,7 @@ On a test copy of HX Edit, the switch on, and a Floor whose settings are worth n
 5. Leave them: `left`; the next start is `kept`.
 6. A real firmware install of the same build: `reset`, and our own rows (DSP meter) not listed.
 
-Not tried: anything on a Floor; a value the Floor gives as a number for an on / off row (it would be listed under "Set
+Also not tried: a value the Floor gives as a number for an on / off row (it would be listed under "Set
 these on the Floor").
 
 ### The design for putting settings back

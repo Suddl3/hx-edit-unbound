@@ -220,6 +220,7 @@
       title: 'Put your settings back?',
       titleRunning: 'Putting your settings back',
       titleDone: 'Your settings are back',
+      titleTicked: 'The settings you ticked are back',
       titlePart: 'Some settings didn’t go back',
       leadDone: 'Done clears this list.',
       reset: 'Your Floor’s settings are back at their defaults, as after a firmware install.',
@@ -352,7 +353,7 @@
     else if (b.notice) status = {words: W.notice[b.notice] || WORDS.whyElse, kind: 'warn'};
     else if (b.counts) status = {words: W.counts(b.counts.went, b.counts.ticked - (b.counts.same || 0)), kind: b.counts.notWent ? 'warn' : 'ok'};
     const state = ['asking', 'running', 'done'].includes(b.state) ? b.state : 'asking';
-    return {state, open: !!b.open, title: state === 'running' ? W.titleRunning : state !== 'done' ? W.title : b.counts && b.counts.notWent ? W.titlePart : W.titleDone,
+    return {state, open: !!b.open, title: state === 'running' ? W.titleRunning : state !== 'done' ? W.title : b.counts && b.counts.notWent ? W.titlePart : rows.some(r => r.offered) ? W.titleTicked : W.titleDone,
             lead: state === 'asking' ? W.reset : state === 'done' && (floorRows.length || rows.some(r => r.offered)) ? W.leadDone : '', had: W.had(copyDay(b.copyAt)), rows,
             floor: {heading: W.floor, note: W.floorNote, rows: floorRows}, status,
             results: results.map(r => ({id: r.id, name: String(r.name || ''), words: (result(r) || {words: ''}).words}))};
@@ -684,7 +685,7 @@
       left.append(make('h4', '', v.had), backRows(v, open, running, locked));
       const count = v.rows.filter(r => open && r.offered && !locked.has(r.id) && ticks.get(r.id)).length;
       const acts = make('div', 'fs-acts');
-      const putBack = make('button', 'fs-btn pri', WORDS.back.putBack(count));
+      const putBack = make('button', 'fs-btn pri', WORDS.back.putBack(running && data.putBack.progress ? data.putBack.progress.of : count));
       putBack.type = 'button';
       putBack._key = 'act:putBack';
       putBack.disabled = running || !open || !count;
@@ -844,7 +845,8 @@
       function finish() {
         for (const [k, top] of Object.entries(scrolled)) { const s = keyed(body, k); if (s) s.scrollTop = top; }
         if (focusKey) {
-          const n = keyed(el, focusKey);
+          // (after a run the focus goes from Put back to Done)
+          const n = (focusKey === 'act:putBack' && keyed(el, 'act:done')) || keyed(el, focusKey);
           if (n && !n.disabled && typeof n.focus === 'function') { n.focus({preventScroll: true}); if (focusKey === held) held = null; }
         }
       }

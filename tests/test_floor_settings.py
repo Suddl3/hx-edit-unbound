@@ -770,6 +770,28 @@ const page = () => S.Page(c => sent.push(c), m => back.push(m));
         self.assertEqual(got['all'], ['Your Floor’s settings are back at their defaults, as after a firmware install. Put your settings back', True])
         self.assertTrue(got['again'].startswith('Put your settings back?'))
 
+    def test_all_of_them_went(self):
+        """The rows stay listed as they were, the button keeps the run's count, and the focus goes to Done."""
+        base, none = self.data(), {'ticked': [], 'asked': [], 'floor': []}
+        ask = dict(self.BACK, groups=dict(none, ticked=self.BACK['groups']['ticked']))
+        first = {'id': 73, 'name': 'Snapshot Edits', 'state': 'changed'}
+        run = dict(ask, state='running', progress={'done': 1, 'of': 2, 'id': 18}, results=[first],
+                   counts={'ticked': 1, 'went': 1, 'same': 0, 'notWent': 0}, groups=dict(none, ticked=ask['groups']['ticked'][1:]))
+        done = dict(ask, state='done', open=False, groups=none, results=[first, {'id': 18, 'name': 'Preset Mode Switches', 'state': 'changed'}],
+                    counts={'ticked': 2, 'went': 2, 'same': 0, 'notWent': 0})
+        got = self.run_js("(() => { const p = page(); p.set(A); button(p.el, 'Put back 2 settings').focus();"
+                          " button(p.el, 'Put back 2 settings').onclick(); p.set(R);"
+                          " const running = !!button(p.el, 'Put back 2 settings'); window.document.activeElement = window.document.body; p.set(D);"
+                          " return {running, text: text(p.el), focused: window.document.activeElement._key}; })()",
+                          ' '.join(f'const {n} = {json.dumps(dict(base, putBack=b))};' for n, b in (('A', ask), ('R', run), ('D', done))))
+        self.assertTrue(got['running'])
+        self.assertTrue(got['text'].startswith('Your settings are back Show all settings What you had on December 14 '
+                                               'Snapshot Edits Put back. Recall → Discard '), got['text'])
+        self.assertEqual(got['focused'], 'act:done')
+        # one left unticked: the heading says only what went
+        left = dict(done, open=True, groups=dict(none, asked=[{'id': 0, 'name': '1/4" Outputs', 'now': 'Line', 'was': 'Instrument', 'ours': False}]))
+        self.assertEqual(self.run_js('S.backView(L).title', f'const L = {json.dumps(dict(base, putBack=left))};'), 'The settings you ticked are back')
+
     def test_while_it_runs_and_after(self):
         base = self.data(locked=(20,))
         running = dict(self.BACK, state='running', progress={'done': 1, 'of': 2, 'id': 18},

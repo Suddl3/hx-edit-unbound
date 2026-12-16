@@ -332,6 +332,25 @@ class PutBackTests(Folder):
         self.keep(floor.values)
         self.assertEqual(self.event, 'kept')
 
+    def test_after_the_last_one_the_view_keeps_the_day_of_the_copy_it_put_back(self):
+        # (seen on a Floor: the closed question's own new time made the page forget the rows it had listed)
+        made, floor = self.asking(own=dict(i127=0, i27=True))
+        before = made.view()['copyAt']
+        made.copy['at'] = before = '2026-12-14T19:42:05'
+        made.message({'do': 'putBack', 'ids': [127, 27], 'at': before})
+        self.assertEqual((made.view()['open'], made.view()['copyAt']), (False, before))
+        self.assertNotEqual(self.saved()['at'], before)                   # (the kept copy itself has moved on)
+
+    def test_setting_the_last_one_from_the_page_closes_the_question(self):
+        made, floor = self.asking(own=dict(i127=0, i27=True))
+        row = lambda sid: made.rows[sid]
+        self.assertTrue(made.changes.change(row(27), True, False).startswith('changed'))
+        self.assertTrue(made.asking)                                      # (127 still differs)
+        self.assertTrue(made.changes.change(row(127), 0, 1).startswith('changed'))
+        self.assertFalse(made.asking)
+        self.assertIsNone(made.view())
+        self.assertNotIn('question', self.saved())
+
     def test_it_stops_at_the_first_not_known(self):
         made, floor = self.asking(FakeFloor(stock_values(), after_write={'lost': True, 'why': 'no-answer'}))
         self.assertTrue(made.message({'do': 'putBack', 'ids': [65, 27, 127], 'at': made.view()['copyAt']}))

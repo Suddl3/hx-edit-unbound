@@ -239,6 +239,7 @@ class Keep:
         self.running = False
         self.progress = None            # {done, of, id} while a put-back runs
         self.results = None             # [{id, name, state, why?}] of this launch's last put-back
+        self.asked_at = None            # the kept copy's time that put-back was for (the copy's own moves on when it closes)
         self.notice = None              # why a Put back did not start ('serial', 'unavailable')
 
     # ---- helpers
@@ -333,10 +334,18 @@ class Keep:
             value = self.changes.values.get(sid)
             if self.state != 'ok' or self.copy is None or sid not in self.rows or value is None or not _value_ok(value):
                 return
-            if sid in self.copy['values'] and self.copy['values'][sid] == value and type(self.copy['values'][sid]) is type(value):
-                return
+            had = self.copy['values'].get(sid)
+            same = had is not None and had == value and type(had) is type(value)
             self.copy['values'][sid] = value
-            self._write()
+            # (the last one that differed, set from the page: nothing is left to ask)
+            closed = self.asking and not self.running and not any(self.groups().values())
+            if closed:
+                self.copy = {'at': self.now().isoformat(timespec='seconds'), 'values': self.current(), 'question': None}
+            if closed or not same:
+                self._write()
+        if closed:
+            self.trace({'type': 'floorSettingsKeep', 'event': 'closed', 'id': sid})
+            self.changed()
 
     # ---- the page
 
@@ -348,7 +357,8 @@ class Keep:
                 return None
             groups = self.groups() if self.asking else {name: [] for name in GROUPS}
             view = {'state': 'running' if self.running else 'done' if self.results is not None else 'asking',
-                    'open': self.asking, 'copyAt': self.copy['at'], 'groups': groups}
+                    'open': self.asking, 'copyAt': self.copy['at'] if self.asking else self.asked_at or self.copy['at'],
+                    'groups': groups}
             if self.running and self.progress:
                 view['progress'] = dict(self.progress)
             if self.results is not None:
@@ -429,7 +439,7 @@ class Keep:
             return False
         order = [row['id'] for row in self.listing['settings'] if row['id'] in set(ids)]
         with self.lock:
-            self.running, self.notice, self.results = True, None, []
+            self.running, self.notice, self.results, self.asked_at = True, None, [], self.copy['at']
             self.progress = {'done': 0, 'of': len(order), 'id': order[0] if order else None}
         changes.busy = True
         self.trace({'type': 'floorSettingsKeep', 'event': 'put-back', 'ids': order})
