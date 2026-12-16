@@ -173,8 +173,8 @@ on the same transport, or nothing is sent ("transport-changed").
 Reads first, then one harmless write. On a test copy of HX Edit, with the Floor's own menu open beside it.
 
 1. Turn the switch on, open HX Edit Unbound with the Floor: trace.log has `floorSettingsLive ready`; the page shows
-   controls on the 20 stock `ok` rows. Change nothing yet; note the script's `hx6` count after a minute (does HX Edit's
-   editor service talk all the time, and so how often is it busy).
+   controls on the 20 stock `ok` rows. Change nothing yet; each change's line in
+   trace.log has `hx6`, HX Edit's own requests so far (does its editor service talk all the time, and so how often is it busy).
 2. **A read only:** turn Tap Tempo LED on the Floor's own menu, then pick the other value on the page. Step 2 must say
    "It had changed on the Floor. Nothing was sent." and show the Floor's value: 24 worked, and 25 was not sent.
 3. **The first write:** Tap Tempo LED (26, on / off) from the page, then **Put back**. The LED and the Floor's menu follow;
@@ -183,7 +183,8 @@ Reads first, then one harmless write. On a test copy of HX Edit, with the Floor'
    Floor saves 300 ticks after a change).
 5. HX Edit's backup, then a change within a minute: "Not sent: HX Edit is backing up or restoring."
 6. A capture sent to the store, then a change, then another send: each goes, none says busy for long.
-7. Our own settings (61, 74, 122) on a build that has them.
+7. Our own settings (61, 74, 122) on a build that has them. Preset Numbering (27) too: the Floor tells an editor about a
+   change made by anyone but the PC, so HX Edit's own preset list may keep the old numbering until it is opened again.
 8. The Floor unplugged during a change: "Not known whether it changed", that row locked, the others still work after
    HX Edit reconnects.
 

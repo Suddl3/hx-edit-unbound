@@ -320,6 +320,34 @@ class FlowTests(unittest.TestCase):
         self.assertEqual(made.said[136], {'state': 'notSent', 'why': 'fault'})
         self.assertEqual(sum(1 for c in floor.calls if c[0] == 'floor_setting_request' and c[1] == 25), 1)
 
+    def test_a_fault_once_the_write_was_handed_over_is_never_said_to_be_not_sent(self):
+        # the script's fault after it called HX Edit's request; and a failure of this module's own after the write
+        for how in ('script', 'own'):
+            with self.subTest(how=how):
+                floor = FakeFloor(stock_values())
+                original = floor.__call__
+
+                def faulty(name, *args):
+                    if how == 'script' and name == 'floor_setting_request' and args[0] == 25:
+                        floor.calls.append((name, *args))
+                        return {'lost': True, 'why': 'fault'}
+                    return original(name, *args)
+                made = changes(floor)
+                made.exports = faulty
+                if how == 'own':
+                    read, reads = made.read, []
+
+                    def second_fails(sid, wait=None):
+                        reads.append(sid)
+                        if len(reads) == 2:
+                            raise RuntimeError('made up')
+                        return read(sid, wait)
+                    made.read = second_fails
+                made.ask({'id': 136, 'to': 1, 'from': 0})
+                self.assertEqual(made.said[136], {'state': 'unknown'})
+                self.assertIn(136, made.locked)
+                self.assertIsNone(made.checked({'id': 136, 'to': 1, 'from': 0}))
+
     def test_the_write_is_sent_at_most_once_whatever_the_answer(self):
         answers = [{'rc': 0, 'nil': True}, {'rc': -4}, {'rc': -28}, {'rc': 0, 'result': 'zz'}, None, 'raise', {'rc': 0, 'result': 'c0'}]
         for answer in answers:

@@ -280,7 +280,7 @@ assert.equal(sender.request(24, 18).rc, 0);
 
 // ---- a native fault: nothing more is sent through HX Edit, and the gate is let go
 answer = () => ({throws: true});
-assert.deepEqual(sender.request(24, 18), {refused: 'unavailable', why: 'fault'});
+assert.deepEqual(sender.request(24, 18), {lost: true, why: 'fault'});
 assert.equal(gate.owner, '');
 answer = () => ({rc: 0, result: Uint8Array.from([0x81, 0x77, 0x00])});
 before = requests.length;

@@ -115,7 +115,9 @@ class Changes:
         self.locked = set()             # rows whose last change is not known to have happened or not
         self.busy = False               # a change is running
         self._serial = threading.Lock()
-        self.writes = 0                 # writes sent (25), for the tests and trace.log
+        self.writes = 0                 # writes sent (25), for the tests
+        self._asked_write = False       # this change's write was asked of the script, and not refused
+        self.link = {}                  # the script's counts at the change's start (trace.log): how busy the link is
 
     # ---- the script
 
@@ -220,13 +222,18 @@ class Changes:
         """The four steps for one row (already checked); what its row says is left in said. Never raises."""
         sid, started = row['id'], self.clock()
         end = 'fault'
+        self._asked_write, self.link = False, {}
         try:
             end = self._change(row, target, current)
         except Exception as error:          # (never the launcher's trouble)
-            self.said[sid] = {'state': NOT_SENT, 'why': 'fault'}
+            if self._asked_write:           # (the write may have gone)
+                end = self._unknown(sid, 'fault')
+            else:
+                self.said[sid] = {'state': NOT_SENT, 'why': 'fault'}
             self.trace({'type': 'floorSettingsChange', 'event': 'failed', 'id': sid, 'error': f'{type(error).__name__}'[:80]})
         finally:
-            self.trace({'type': 'floorSettingsChange', 'id': sid, 'end': end, 'ms': round((self.clock() - started) * 1000)})
+            self.trace({'type': 'floorSettingsChange', 'id': sid, 'end': end, 'ms': round((self.clock() - started) * 1000),
+                        **self.link})
         return end
 
     def _change(self, row, target, current):
@@ -249,8 +256,10 @@ class Changes:
                 self.said[sid] = {'state': FLOOR_CHANGED}
                 return 'changed-on-floor'
             # 3. write it, once
+            self._asked_write = True
             answer = self.request(WRITE, sid, target)
             if answer.get('refused') is not None:          # (the script sent nothing)
+                self._asked_write = False
                 why = self.why(answer)
                 self.said[sid] = {'state': NOT_SENT, 'why': why}
                 return f'not-sent:{why}'
@@ -292,6 +301,7 @@ class Changes:
         if self.installed is not True:
             return False, 'unavailable'
         answer = self._call('floor_setting_status')
+        self.link = {key: answer[key] for key in ('hx6', 'held', 'heldMs') if isinstance(answer.get(key), int)}
         if answer.get('lost') or answer.get('refused') is not None:
             return False, str(answer.get('why') or 'not-ready')
         if answer.get('ready') is True:

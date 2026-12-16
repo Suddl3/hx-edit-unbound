@@ -218,7 +218,8 @@ function installFloorSettingsLive(options = {}) {
   // One request: command 24 (read one) or 25 (write one). Answers {rc: 0, result: hex} (the reply's result, msgpack),
   // {rc: 0, nil: true} (no result), {rc: N, local} (an error code; local: HX Edit's own), or {refused: kind, why} when
   // nothing was sent: busy (HX Edit, or the store's sender, is using the link now; a backup or restore of HX Edit's),
-  // not-ready, bad (not a request this sender makes), unavailable.
+  // not-ready, bad (not a request this sender makes), unavailable; or {lost: true, why} when a fault came once the
+  // request had been handed to HX Edit (it may have reached the Floor: never said to be not sent).
   function send(command, id, value) {
     if (broken) return {refused: 'unavailable', why: broken};
     if (sending) return {refused: 'in-flight'};
@@ -235,6 +236,7 @@ function installFloorSettingsLive(options = {}) {
     ownThread = Process.getCurrentThreadId();
     gate.owner = 'settings';
     const input = nilVariant(), output = nilVariant();
+    let gone = false;                         // the request was handed to HX Edit: it may have reached the Floor
     try {
       const buffer = Memory.alloc(params.length);
       buffer.writeByteArray(params);
@@ -248,6 +250,7 @@ function installFloorSettingsLive(options = {}) {
       if (backupLeft() > 0) return {refused: 'busy', why: 'backup'};
       if (inFlight.get(key)) return {refused: 'busy', why: 'hx-edit'};
       sent++;
+      gone = true;
       const rc = request(found.transport, FLOOR_SETTINGS_SERVICE, command, input, output);
       if (rc !== 0) return Object.prototype.hasOwnProperty.call(FLOOR_SETTINGS_LOCAL, String(rc)) ? {rc, local: FLOOR_SETTINGS_LOCAL[String(rc)]} : {rc};
       if (output.readU32() === FLOOR_SETTINGS_NIL) return {rc: 0, nil: true};
@@ -256,7 +259,7 @@ function installFloorSettingsLive(options = {}) {
       return {rc: 0, result: floorSettingsLiveToHex(bytes)};
     } catch (error) {
       broken = 'fault';                       // a native fault: nothing more is sent through HX Edit this launch
-      return {refused: 'unavailable', why: 'fault'};
+      return gone ? {lost: true, why: 'fault'} : {refused: 'unavailable', why: 'fault'};
     } finally {
       try { destroy(input); destroy(output); } catch (_) { broken = broken || 'fault'; }
       sending = false;

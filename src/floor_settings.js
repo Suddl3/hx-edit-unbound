@@ -175,11 +175,12 @@
   function Page(send) {
     style();
     const el = make('div', 'fst');
-    let data = null, only = false;
+    let data = null, only = false, held = null;    // held: the row whose control had the focus when it was picked
     const api = {el, data: null};
     const ask = change => { if (typeof send === 'function') send(change); };
     function draw() {
       const v = settingsView(data, only);
+      let refocus = null;
       if (!v) { el.replaceChildren(); return; }
       const kids = [];
       if (v.changedOnly) {
@@ -218,7 +219,8 @@
                 pick.value = String(r.pick.at);
                 pick.disabled = r.pick.disabled;
                 const at = r.pick.at, id = r.id;
-                pick.onchange = () => { const to = Number(pick.value); if (Number.isInteger(to) && to !== at) ask({id, to, from: at}); };
+                pick.onchange = () => { const to = Number(pick.value); if (Number.isInteger(to) && to !== at) { held = id; ask({id, to, from: at}); } };
+                if (held === id && !r.pick.disabled) refocus = pick;
                 dd.append(pick);
               }
               if (r.busy) row.setAttribute('aria-busy', 'true');
@@ -226,7 +228,7 @@
               if (r.back) {
                 const back = make('button', 'fs-back', WORDS.putBack), change = r.back;
                 back.disabled = !!(r.pick && r.pick.disabled);
-                back.onclick = () => ask(change);
+                back.onclick = () => { held = change.id; ask(change); };
                 dd.append(back);
               }
               row.append(dt, dd);
@@ -239,6 +241,12 @@
         kids.push(list);
       }
       el.replaceChildren(...kids);
+      // (a change draws the page again: its control gets the keyboard's focus back once it can be used, unless the
+      // focus went elsewhere meanwhile)
+      if (refocus) {
+        held = null;
+        if (refocus.focus && (!doc.activeElement || doc.activeElement === doc.body)) refocus.focus({preventScroll: true});
+      }
     }
     api.set = next => { data = next && typeof next === 'object' ? next : null; api.data = data; draw(); };
     draw();
