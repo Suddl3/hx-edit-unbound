@@ -350,7 +350,15 @@ class PageTests(unittest.TestCase):
         amps = {'shown': True, 'rows': {'a': row}, 'numbers': {'5': {'id': 'a', 'what': 'amp'}}}
         on = amp_js(f'ampOnBlock({json.dumps(amps)}, [{{"id": "a", "name": "Amp"}}], {{"model": "HD2_AmpNAMLite16", "slot": 5}})')
         self.assertEqual((on['state'], on['missing']), ('damaged', True))
-        self.assertEqual(amp_js('ampSilentWords("damaged", "Lite 16")'), 'Silent: Lite 16 is damaged on the Floor')
+        # (what a block plays without its version is not settled: silence or dry signal; nothing promises silence)
+        self.assertEqual(amp_js('ampSilentWords("damaged", "Lite 16")'), 'Lite 16 is damaged on the Floor')
+        self.assertEqual(amp_js('ampSilentWords("pc", "Lite 16")'), 'No Lite 16 on the Floor')
+
+    def test_no_new_text_promises_silence(self):
+        import re
+        source = (Path(workbench.__file__).parent / 'amp_send.js').read_text(encoding='utf-8')
+        texts = [t for t in re.findall(r"'([^'\n]*)'", source) if re.search(r'silen', t, re.I) and t != 'silent']
+        self.assertEqual(texts, [])
 
     def test_a_damaged_version_this_pc_cannot_send_is_not_up_to_date(self):
         row = amp(10, original='floor', light16='damagedx', light14='make', full='floor')

@@ -111,7 +111,8 @@ function ampNothingWords(n, still, touched) {
   return 'Nothing on the Floor changed' + (still ? ': number ' + n + ' still plays ' + still + '.' : '.');
 }
 // The title of a block that plays nothing of its amp
-const ampSilentWords = (state, name) => state === 'damaged' || state === 'damagedx' ? 'Silent: ' + name + ' is damaged on the Floor' : 'Silent: no ' + name + ' on the Floor';
+// (what the block plays then, silence or dry signal, is not settled with the Floor side: the words do not say)
+const ampSilentWords = (state, name) => state === 'damaged' || state === 'damagedx' ? name + ' is damaged on the Floor' : 'No ' + name + ' on the Floor';
 // A NAM block on a version Floor: {num, variant, id, name, icon, gear, state, words} or null
 function ampOnBlock(amps, rows, block) {
   if (!ampsShown({amps}) || !block) return null;
@@ -284,7 +285,7 @@ async function ampPicked(row, n) {
   const at = ampAt(lib.amps, n, row.id);
   const words = 'Move “' + row.name + '” from number ' + amp.num + ' to number ' + n + '? Its versions go to ' + n + ' and come off ' + amp.num + '. ' +
     (at.other ? 'It replaces ' + (at.other.name || 'the capture') + ' at number ' + n + ', which stays in your library. ' : '') +
-    'Presets that play number ' + amp.num + ' would be silent, so the move stops if a preset known to this editor plays it.';
+    'Presets that play number ' + amp.num + ' would lose it, so the move stops if a preset known to this editor plays it.';
   if (await confirmBox(words, at.other ? 'Replace and move to ' + n : 'Move to ' + n)) ampAsk('ampMove', row.id, {num: n, replace: !!at.other});
 }
 
@@ -547,7 +548,7 @@ function ampDrawGoing(d) {
     stop.setAttribute('role', 'alert');
     stop.append(el('b', '', verdict.words), el('br'),
       (on.length ? 'Number ' + n + ' plays ' + d.row.name + ' in ' + on.map(v => AMP_BLOCKS[v]).join(' and ') + ' blocks now. ' : '') +
-      'Nothing half-sent stays on the Floor: ' + left.map(v => AMP_BLOCKS[v]).join(' and ') + ' blocks on number ' + n + ' are silent until ' + left.map(v => AMP_NAMES[v]).join(' and ') + (left.length === 1 ? ' arrives.' : ' arrive.'));
+      'Nothing half-sent stays on the Floor: ' + left.map(v => AMP_BLOCKS[v]).join(' and ') + ' blocks on number ' + n + ' do not play it until ' + left.map(v => AMP_NAMES[v]).join(' and ') + (left.length === 1 ? ' arrives.' : ' arrive.'));
     parts.push(stop);
     const later = el('button', 'btn', 'Later'), again = el('button', 'btn pri', againWords(left.length === 1 ? AMP_NAMES[left[0]] : left.length + ' versions'));
     later.onclick = ampClose; again.onclick = () => ampSendNow(d.row, n, left, replaceAgain);
@@ -594,7 +595,7 @@ function ampPanel(block) {
     if (there.length) { const others = el('div', 'others'); others.append('On the Floor at number ' + on.num + ':', ...there.map(v => ampBadge(v))); box.append(others); }
   } else {
     const damaged = ((lib.amps.numbers || {})[String(on.num)] || {}).what === 'damaged';
-    const sil = el('div', 'silent'); sil.append(el('b', '', on.id ? 'Not known here' : damaged ? 'Silent: damaged files at number ' + on.num : 'Silent: number ' + on.num + ' is empty'), on.id ? 'A capture this library does not know is at number ' + on.num + '.' : damaged ? 'Number ' + on.num + ' holds damaged files whose amp cannot be read. Send an amp there with Replace, or pick another number.' : 'Pick an amp for this block, or send one to number ' + on.num + '.'); box.append(sil);
+    const sil = el('div', 'silent'); sil.append(el('b', '', on.id ? 'Not known here' : damaged ? 'Damaged files at number ' + on.num : 'Nothing at number ' + on.num), on.id ? 'A capture this library does not know is at number ' + on.num + '.' : damaged ? 'Number ' + on.num + ' holds damaged files whose amp cannot be read. Send an amp there with Replace, or pick another number.' : 'Pick an amp for this block, or send one to number ' + on.num + '.'); box.append(sil);
   }
   const nam = typeof costOf === 'function' ? costOf(costKey(block)) : NaN, view = typeof dsp !== 'undefined' && dsp && dsp[block.dsp], budget = view && view.budget ? view.budget : 75;
   if (Number.isFinite(nam) && nam > 0) {
@@ -634,8 +635,8 @@ function ampPickerCards(block, cards, query, seg) {
     if (here) t.append(el('span', 'use', 'on this block'));
     const small = el('small', has ? '' : 'miss');
     if (has) small.append(ampBadge(want), 'plays its ' + AMP_NAMES[want]);
-    else small.textContent = ['damaged', 'damagedx'].includes(s) ? 'Damaged: silent' : ['pc', 'bad', 'going'].includes(s) ? 'Not sent yet: silent' : s === 'no' ? (want === 'pedal' ? 'Not a pedal: silent' : 'No ' + AMP_NAMES[want] + ': silent') : 'Not made yet: silent';
-    if (!has) small.title = AMP_NAMES[want] + ' ' + ({pc: 'is on this PC, not sent to number ' + x.n, bad: 'did not arrive at number ' + x.n, going: 'is on its way to number ' + x.n, make: 'is not made yet: make it in the NAM library', noblock: 'has no block on this Floor'}[s] || 'is not a version of this amp') + '. This block is silent on it.';
+    else small.textContent = ['damaged', 'damagedx'].includes(s) ? 'Damaged' : ['pc', 'bad', 'going'].includes(s) ? 'Not sent yet' : s === 'no' ? (want === 'pedal' ? 'Not a pedal' : 'No ' + AMP_NAMES[want]) : 'Not made yet';
+    if (!has) small.title = AMP_NAMES[want] + ' ' + ({pc: 'is on this PC, not sent to number ' + x.n, bad: 'did not arrive at number ' + x.n, going: 'is on its way to number ' + x.n, make: 'is not made yet: make it in the NAM library', noblock: 'has no block on this Floor'}[s] || 'is not a version of this amp') + '. This block does not play it.';
     t.append(small);
     t.setAttribute('aria-label', 'Number ' + x.n + ', ' + x.row.name + ', ' + small.textContent);
     t.onclick = () => ampPickNumber(block, x.n, x.row);
@@ -654,7 +655,7 @@ function ampTileMark(block, strip) {
   const on = ampCapture(block);
   if (!on || !on.missing || !on.amp) return;
   const small = strip.querySelector('small');
-  if (small) { small.textContent = (on.state === 'damaged' || on.state === 'damagedx' ? 'Damaged' : 'No ' + AMP_NAMES[on.variant]) + ': silent'; small.classList.add('miss'); }
+  if (small) { small.textContent = on.state === 'damaged' || on.state === 'damagedx' ? 'Damaged' : 'No ' + AMP_NAMES[on.variant]; small.classList.add('miss'); }
 }
 
 if (typeof module !== 'undefined' && module.exports) {
