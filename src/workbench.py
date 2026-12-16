@@ -101,6 +101,13 @@ def checked_floor(value, entries):
         return f'{do}:{argument}' if isinstance(argument, str) and CAPTURE_ID.fullmatch(argument) and argument in entries else None
     if do == 'end':
         return 'end'
+    if do == 'floorPut':
+        # Put on the Floor for the library's selection: captures of the library, each once, up to REMOVE_MANY_MAX
+        ids = value.get('ids')
+        if (isinstance(ids, list) and 1 <= len(ids) <= REMOVE_MANY_MAX and len(set(ids)) == len(ids)
+                and all(isinstance(item, str) and CAPTURE_ID.fullmatch(item) and item in entries for item in ids)):
+            return 'floorPut:' + ','.join(ids)
+        return None
     if do == 'replace':
         return f'replace:{argument}' if isinstance(argument, int) and not isinstance(argument, bool) and 1 <= argument <= 128 else None
     # its versions (stage 5 part 3): the library page's own commands, for a capture of the library

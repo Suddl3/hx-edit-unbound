@@ -5523,9 +5523,32 @@ function libManySide(rows) {
     libPicked = new Set(); libSelected = '';
     drawLibrary();
   };
+  body.append(libManyFloor(rows));
   foot.append(clear, el('span', 'sp'), remove);
   side.append(hero, body, foot);
   return side;
+}
+// Put on the Floor for the selection: each capture not on the Floor yet goes into the lowest empty User IR slot
+// ("floorPut" {ids}: workbench.checked_floor -> tone_preview floor_put -> tone_view floorPut, one capture at a time).
+// No block or preset changes. A Floor whose store holds its captures has its own Put on Floor per version: not here.
+function libManyFloor(rows) {
+  const box = el('div'), fs = floorStatus || {}, busy = !!fs.busy, trial = fs.trial !== null && fs.trial !== undefined;
+  box.style.cssText = 'display:grid;gap:8px;margin-top:6px';
+  if (storeShown()) return box;
+  box.append(el('h5', '', 'On the Floor'));
+  if (!fs.navigation && levelSession !== 'open') { box.append(el('span', 'note2', levelSession ? 'Connecting to HX Edit…' : 'Not connected to HX Edit: the Floor actions are not available.')); return box; }
+  const todo = rows.filter(r => !(r.irSlots || []).length && !(r.pendingSlots || []).length);
+  const put = el('button', 'btn pri', todo.length ? 'Put ' + todo.length + ' on the Floor' : 'All on the Floor');
+  put.disabled = busy || trial || !todo.length;
+  put.title = trial ? 'End the preview first.' : 'Load each into the lowest empty User IR slot, one after another. No block or preset changes.';
+  put.onclick = () => {
+    const ids = todo.map(r => r.id);
+    for (let at = 0; at < ids.length; at += REMOVE_MANY) ask('levels', {do: 'floorPut', ids: ids.slice(at, at + REMOVE_MANY)});
+  };
+  const line = el('div', 'btnrow'); line.append(put);
+  box.append(line);
+  if (fs.text) box.append(el('span', 'note2', fs.text));
+  return box;
 }
 // ---- the Floor's slots (Batch 3): the library's second tab ---------------------------------------------------------
 // Every used slot of the Floor's 128 (captures and plain IRs share them: state.captures, state.irs; 128, the preview

@@ -160,6 +160,14 @@ class StatusWordsTests(unittest.TestCase):
                          'The Light version is off the Floor: slot 34 is empty now. It stays on this PC.')
         self.assertIn('slots 11, 34 are empty now', tone_preview.floor_removed_words('the original', [34, 11]))
 
+    def test_put_several(self):
+        self.assertEqual(tone_preview.floor_put_words([12, 9]),
+                         'Put 2 captures on the Floor: User IR 9, 12. They are checked on the Floor next. No preset changed.')
+        self.assertEqual(tone_preview.floor_put_words([5], skipped=2),
+                         'Put 1 capture on the Floor: User IR 5. It is checked on the Floor next. No preset changed. '
+                         '2 were on the Floor already.')
+        self.assertEqual(tone_preview.floor_put_words([], skipped=1), '1 was on the Floor already.')
+
 
 class PutOnBlockTests(unittest.TestCase):
     """Put on block from the Versions list is marked for the preset's round; Remove from Floor."""
