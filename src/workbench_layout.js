@@ -1103,7 +1103,9 @@ function workbenchStoreCaptures(storeSlots, rows) {
   const byId = new Map((Array.isArray(rows) ? rows : []).filter(r => r && typeof r.id === 'string').map(r => [r.id, r]));
   const items = (Array.isArray(storeSlots.slots) ? storeSlots.slots : []).filter(s => s && Number.isInteger(s.idx)).map(s => {
     const row = typeof s.id === 'string' ? byId.get(s.id) : null;
-    return {slot: s.idx, name: String((row && row.name) || s.name || ''), icon: (row && row.icon) || '', gear: (row && row.gear) || '',
+    // (a number no library capture holds: the picture and kind picked from its name, workbench.store_slots_view)
+    const own = row ? null : s;
+    return {slot: s.idx, name: String((row && row.name) || s.name || ''), icon: (row ? row.icon : own.icon) || '', gear: (row ? row.gear : own.gear) || '',
             id: typeof s.id === 'string' ? s.id : null, variant: s.variant || null, kindName: s.kindName || '', state: s.state || 'ok'};
   });
   return {read: true, items: items.sort((a, b) => a.slot - b.slot)};
