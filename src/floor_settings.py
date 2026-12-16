@@ -99,7 +99,7 @@ def build_list(source):
                    'default': own.get('default', item.get('default')), 'ours': True}
             pc, kind = own.get('pc', item.get('pc')), own.get('type', item.get('type'))
             low, high = own.get('min', 0), own.get('max', item.get('max'))
-            row.update(_rules(pc, kind, _may_change(pc, kind, low, high, own['words'])))
+            row.update(_rules(pc, kind, _may_change(pc, kind, low, high, own['words']), low, high, own.get('why', item.get('why'))))
             rows.append(row)
             continue
         if not item.get('page'):
@@ -117,7 +117,7 @@ def build_list(source):
             row['unit'] = item['unit']
         may = sid not in SECOND_STORE and bool(item.get('words')) and _may_change(
             item.get('pc'), item.get('type'), item.get('min'), item.get('max'), item['words'])
-        row.update(_rules(item.get('pc'), item.get('type'), may))
+        row.update(_rules(item.get('pc'), item.get('type'), may, item.get('min'), item.get('max'), item.get('why')))
         rows.append(row)
     order = {name: i for i, name in enumerate(CATEGORIES)}
     rows.sort(key=lambda r: (order[r['category']],
@@ -128,11 +128,19 @@ def build_list(source):
             'firmware': FIRMWARE, 'settings': rows}
 
 
-def _rules(pc, kind, may):
+def _rules(pc, kind, may, low=None, high=None, why=None):
+    """pc, type and change; for a row other than `ok` the firmware list's reason (why, written for developers: the page
+    has its own words, floor_settings.js WORDS); for an `ask` row that is a whole number or on / off, its range when the
+    firmware list knows it ([min, max], what a put-back after a firmware install checks: floor_settings_keep.sendable)."""
     rules = {'pc': pc or 'no'}
     if kind:
         rules['type'] = kind
     rules['change'] = bool(may)
+    if rules['pc'] != 'ok' and isinstance(why, str) and why:
+        rules['why'] = why
+    if rules['pc'] == 'ask' and kind in CHANGE_TYPES and all(isinstance(v, int) and not isinstance(v, bool) for v in (low, high)) \
+            and low <= high and (kind != 'bool' or (low, high) == (0, 1)):
+        rules['range'] = [low, high]
     return rules
 
 

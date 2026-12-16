@@ -437,6 +437,37 @@ class ListFileTests(unittest.TestCase):
         self.assertFalse(offered & {8, 31, 32, 0, 1, 150, 153, 159, 15})          # (phantom power, levels, floats, ask)
         self.assertEqual({i for i in offered if rows[i].get('ours')}, {61, 74, 118, 119, 122})
 
+    def test_ask_rows_carry_what_a_put_back_needs(self):
+        """A put-back after a firmware install (floor_settings_keep): an `ask` row that is a whole number or on / off has
+        its range and the firmware list's reason; `change` keeps its meaning (ok rows only)."""
+        def made_up(i, **more):
+            return dict({'id': i, 'label': f'Setting {i}', 'type': 'int', 'min': 0, 'max': 3, 'default': 0,
+                         'words': ['a', 'b', 'c', 'd'], 'pc': 'ask', 'why': 'a reason', 'page': 'Preferences 1', 'knob': i % 6 + 1}, **more)
+        source = {'settings': [
+            made_up(1), made_up(2, type='bool', max=1, words=['Off', 'On']), made_up(3, pc='ok', why=None),
+            made_up(4, pc='later'), made_up(5, pc='no'), made_up(6, type='float', min=20.0, max=240.0, words=None),
+            made_up(7, type='bool', max=2, words=['a', 'b', 'c']), made_up(8, why=None),
+            {'id': 159, 'group': 'dsp', 'label': 'Dest', 'page': 'Ins/Outs 1', 'knob': 5, 'default': 1, 'pc': 'ask', 'why': 'range'}]}
+        made = {r['id']: r for r in floor_settings.build_list(source)['settings']}
+        self.assertEqual({i: r.get('range') for i, r in made.items()},
+                         {1: [0, 3], 2: [0, 1], 3: None, 4: None, 5: None, 6: None, 7: None, 8: [0, 3], 159: None})
+        self.assertEqual({i: r.get('why') for i, r in made.items()},
+                         {1: 'a reason', 2: 'a reason', 3: None, 4: 'a reason', 5: 'a reason', 6: 'a reason', 7: 'a reason',
+                          8: None, 159: 'range'})
+        self.assertEqual({i for i, r in made.items() if r['change']}, {3})
+        # the file: every ask row of a whole number or on / off has its range and reason; nothing else has a range
+        for r in LISTING['settings']:
+            with self.subTest(id=r['id']):
+                if r['pc'] == 'ask' and r.get('type') in ('int', 'bool'):
+                    self.assertTrue(r['range'] and r['why'])
+                    self.assertEqual(len(r['words']), r['range'][1] - r['range'][0] + 1)
+                else:
+                    self.assertNotIn('range', r)
+                if r['pc'] == 'ok':
+                    self.assertNotIn('why', r)
+        self.assertEqual({r['id'] for r in LISTING['settings'] if 'range' in r},
+                         {0, 1, 2, 3, 4, 5, 6, 9, 10, 11, 12, 13, 14, 31, 32, 68, 69, 70, 76, 77, 79, 128, 135})
+
     @unittest.skipUnless(os.environ.get('HX_FLOOR_SETTINGS_LIST'), 'set HX_FLOOR_SETTINGS_LIST to the firmware repo\'s settings_list.json')
     def test_the_file_is_what_the_firmware_list_makes(self):
         source = json.loads(Path(os.environ['HX_FLOOR_SETTINGS_LIST']).read_text(encoding='utf-8'))
