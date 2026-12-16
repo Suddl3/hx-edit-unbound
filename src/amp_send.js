@@ -15,7 +15,8 @@ const AMP_BLOCKS = {original: 'NAM A2 Lite', light16: 'NAM Lite 16', light14: 'N
 const AMP_SIZES = {original: 8, light16: 8, light14: 8, pedal: 8, full: 48};       // KB on the Floor (floor_amps.SIZES)
 const AMP_MAKE = {light16: 'about 6 minutes', light14: 'about 5 minutes', pedal: 'about 25 seconds'};
 const AMP_ENGINES = {HD2_AmpNAMLite: 'original', HD2_AmpNAMLite16: 'light16', HD2_AmpNAMLite14: 'light14', HD2_AmpNAMPedal: 'pedal', HD2_AmpNAMA2Full: 'full'};
-const AMP_SENDABLE = ['pc', 'bad'];     // (a version that is made, not on the Floor, and has a block here)
+const AMP_SENDABLE = ['pc', 'bad', 'damaged'];     // (a version that is made, not on the Floor, and has a block here;
+                                                    // damaged: made here, damaged in its slot: the send replaces it)
 
 // Whether the page shows amps: the library message says so (only a version Floor's has `amps`)
 const ampsShown = library => !!(library && library.amps && typeof library.amps === 'object' && library.amps.shown === true);
@@ -43,6 +44,7 @@ function ampCell(row, v) {
   if (s === 'floor' || s === 'old') return {words: 'On the Floor', cls: 'floor', pip: 'on'};
   if (s === 'going') return {words: words || 'Waiting to go', cls: 'going', pip: 'out'};
   if (s === 'bad') return {words: 'Did not arrive', cls: 'bad', pip: 'bad'};
+  if (s === 'damaged' || s === 'damagedx') return {words: 'Damaged', cls: 'bad', pip: 'bad'};
   if (s === 'pc') return {words: row.num === null || row.num === undefined ? 'On this PC' : 'To send', cls: row.num === null || row.num === undefined ? 'here' : 'pc', pip: 'out'};
   if (s === 'make') return {words: 'Make', cls: 'make', pip: ''};
   if (s === 'noblock') return {words: 'Not on this Floor', cls: 'no', pip: ''};
@@ -108,6 +110,8 @@ function ampNothingWords(n, still, touched) {
   return 'Nothing on the Floor changed' + (still ? ': number ' + n + ' still plays ' + still + '.' : '.');
 }
 // A NAM block on a version Floor: {num, variant, id, name, icon, gear, state, words} or null
+// The title of a block that plays nothing of its amp
+const ampSilentWords = (state, name) => state === 'damaged' || state === 'damagedx' ? 'Silent: ' + name + ' is damaged on the Floor' : 'Silent: no ' + name + ' on the Floor';
 function ampOnBlock(amps, rows, block) {
   if (!ampsShown({amps}) || !block) return null;
   const variant = AMP_ENGINES[block.model];
@@ -432,7 +436,7 @@ function ampDrawAsk(d) {
   const r1 = el('div', 'row'), numrow = el('div', 'numrow'), nb = el('div');
   nb.style.cssText = 'display:grid;gap:10px';
   const pick = ampNumberPick(row.id, n, m => { if (m !== d.num) delete ampUsers[m]; d.num = m; d.draw(); }, {label: 'Number'});
-  numrow.append(pick, el('span', 'q', at.free ? 'free' : at.own ? 'its number' : at.other.what === 'unknown' ? 'holds a capture this library does not know' : 'holds another amp'));
+  numrow.append(pick, el('span', 'q', at.free ? 'free' : at.own ? 'its number' : at.other.what === 'unknown' ? 'holds a capture this library does not know' : at.other.what === 'damaged' ? 'holds damaged files' : 'holds another amp'));
   if (at.other && amps.nextFree && amps.nextFree !== n) {
     const free = el('button', 'btn sm', 'Use the next free number, ' + amps.nextFree);
     free.onclick = () => { delete ampUsers[amps.nextFree]; d.num = amps.nextFree; d.draw(); };
@@ -441,7 +445,7 @@ function ampDrawAsk(d) {
   nb.append(numrow);
   if (at.other) {
     const warn = el('div', 'warn'), ww = el('div'), other = at.other.id ? ampLibRow(at.other.id) : null;
-    const otherName = at.other.name || 'a capture this library does not know';
+    const otherName = at.other.name || (at.other.what === 'damaged' ? 'the damaged files' : 'a capture this library does not know');
     ww.append(el('b', '', 'Replaces ' + otherName + ' at number ' + n),
       el('small', '', (other ? 'Its versions come off the Floor; it stays in your library. ' : 'It comes off the Floor. ') + ampUsersWords(ampAskUsers(n), n, row.name)));
     warn.append(other ? image(libPicture(other.icon, other), '', true) : el('span'), ww);
@@ -458,7 +462,7 @@ function ampDrawAsk(d) {
     box.checked = d.ticked.has(v) || s === 'floor' || s === 'old';
     box.disabled = !AMP_SENDABLE.includes(s);
     box.onchange = () => { if (box.checked) d.ticked.add(v); else d.ticked.delete(v); d.draw(); };
-    const said = {floor: 'On the Floor at number ' + amp.num, old: 'On the Floor at number ' + amp.num, pc: 'For ' + AMP_BLOCKS[v] + ' blocks', bad: 'Did not arrive last time: send it again',
+    const said = {floor: 'On the Floor at number ' + amp.num, old: 'On the Floor at number ' + amp.num, pc: 'For ' + AMP_BLOCKS[v] + ' blocks', bad: 'Did not arrive last time: send it again', damaged: 'Damaged on the Floor: sending it replaces it', damagedx: 'Damaged on the Floor, and not on this PC',
                   going: 'Being sent', make: 'Not made yet: make it first, ' + (AMP_MAKE[v] || 'a few minutes') + ' on this PC', noblock: 'This Floor has no ' + AMP_BLOCKS[v] + ' block',
                   no: v === 'pedal' ? 'Not for amps' : 'Not for pedals'}[s] || '';
     words.append(el('b', '', AMP_NAMES[v]), el('small', '', said));
@@ -575,10 +579,11 @@ function ampPanel(block) {
     const p = el('p', 'plays'); p.append(ampBadge(on.variant), 'This ' + blockName + ' block plays its ' + name + '.'); box.append(p);
   } else if (on.amp) {
     const sil = el('div', 'silent'), why = {pc: 'It is on this PC, but not sent to number ' + on.num + ' yet.', bad: 'It is on this PC, but its send to number ' + on.num + ' did not arrive.',
+      damaged: 'Its file at number ' + on.num + ' is damaged. Send it again from this PC to replace it.', damagedx: 'Its file at number ' + on.num + ' is damaged, and this PC has no copy to send. Take the amp off, or replace it.',
       going: 'It is on its way to number ' + on.num + '.', make: 'It is not made yet: make it on this PC first.', noblock: 'This Floor has no ' + blockName + ' block.',
       no: 'This amp has no ' + name + ' version' + (on.variant === 'pedal' ? ': it is not a pedal.' : '.')}[on.state] || '';
     sil.setAttribute('role', 'status');
-    sil.append(el('b', '', 'Silent: no ' + name + ' on the Floor'), 'This ' + blockName + ' block plays the amp’s ' + name + ' version. ' + why);
+    sil.append(el('b', '', ampSilentWords(on.state, name)), 'This ' + blockName + ' block plays the amp’s ' + name + ' version. ' + why);
     box.append(sil);
     const row = el('div', 'btnrow');
     if (AMP_SENDABLE.includes(on.state) && on.row) { const go = el('button', 'btn pri', 'Send ' + name + ' to number ' + on.num); go.onclick = () => ampSendNow(on.row, on.num, [on.variant]); row.append(go); }
@@ -587,7 +592,8 @@ function ampPanel(block) {
     const there = AMP_VERSIONS.filter(v => ['floor', 'old'].includes(ampState(on.amp, v)));
     if (there.length) { const others = el('div', 'others'); others.append('On the Floor at number ' + on.num + ':', ...there.map(v => ampBadge(v))); box.append(others); }
   } else {
-    const sil = el('div', 'silent'); sil.append(el('b', '', on.id ? 'Not known here' : 'Silent: number ' + on.num + ' is empty'), on.id ? 'A capture this library does not know is at number ' + on.num + '.' : 'Pick an amp for this block, or send one to number ' + on.num + '.'); box.append(sil);
+    const damaged = ((lib.amps.numbers || {})[String(on.num)] || {}).what === 'damaged';
+    const sil = el('div', 'silent'); sil.append(el('b', '', on.id ? 'Not known here' : damaged ? 'Silent: damaged files at number ' + on.num : 'Silent: number ' + on.num + ' is empty'), on.id ? 'A capture this library does not know is at number ' + on.num + '.' : damaged ? 'Number ' + on.num + ' holds damaged files whose amp cannot be read. Send an amp there with Replace, or pick another number.' : 'Pick an amp for this block, or send one to number ' + on.num + '.'); box.append(sil);
   }
   const nam = typeof costOf === 'function' ? costOf(costKey(block)) : NaN, view = typeof dsp !== 'undefined' && dsp && dsp[block.dsp], budget = view && view.budget ? view.budget : 75;
   if (Number.isFinite(nam) && nam > 0) {
@@ -627,7 +633,7 @@ function ampPickerCards(block, cards, query, seg) {
     if (here) t.append(el('span', 'use', 'on this block'));
     const small = el('small', has ? '' : 'miss');
     if (has) small.append(ampBadge(want), 'plays its ' + AMP_NAMES[want]);
-    else small.textContent = ['pc', 'bad', 'going'].includes(s) ? 'Not sent yet: silent' : s === 'no' ? (want === 'pedal' ? 'Not a pedal: silent' : 'No ' + AMP_NAMES[want] + ': silent') : 'Not made yet: silent';
+    else small.textContent = ['damaged', 'damagedx'].includes(s) ? 'Damaged: silent' : ['pc', 'bad', 'going'].includes(s) ? 'Not sent yet: silent' : s === 'no' ? (want === 'pedal' ? 'Not a pedal: silent' : 'No ' + AMP_NAMES[want] + ': silent') : 'Not made yet: silent';
     if (!has) small.title = AMP_NAMES[want] + ' ' + ({pc: 'is on this PC, not sent to number ' + x.n, bad: 'did not arrive at number ' + x.n, going: 'is on its way to number ' + x.n, make: 'is not made yet: make it in the NAM library', noblock: 'has no block on this Floor'}[s] || 'is not a version of this amp') + '. This block is silent on it.';
     t.append(small);
     t.setAttribute('aria-label', 'Number ' + x.n + ', ' + x.row.name + ', ' + small.textContent);
@@ -647,9 +653,9 @@ function ampTileMark(block, strip) {
   const on = ampCapture(block);
   if (!on || !on.missing || !on.amp) return;
   const small = strip.querySelector('small');
-  if (small) { small.textContent = 'No ' + AMP_NAMES[on.variant] + ': silent'; small.classList.add('miss'); }
+  if (small) { small.textContent = (on.state === 'damaged' || on.state === 'damagedx' ? 'Damaged' : 'No ' + AMP_NAMES[on.variant]) + ': silent'; small.classList.add('miss'); }
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = {ampVerdict, ampNothingWords, ampChipCounts, ampCap, ampSentence, AMP_VERSIONS, AMP_NAMES, ampsShown, ampRow, ampWaiting, ampButton, ampCell, ampMeterLines, ampAt, ampSum, ampUsersWords, ampOutcome, ampOnBlock};
+  module.exports = {ampSilentWords, ampVerdict, ampNothingWords, ampChipCounts, ampCap, ampSentence, AMP_VERSIONS, AMP_NAMES, ampsShown, ampRow, ampWaiting, ampButton, ampCell, ampMeterLines, ampAt, ampSum, ampUsersWords, ampOutcome, ampOnBlock};
 }
