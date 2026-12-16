@@ -237,6 +237,32 @@ allowed commands stays as it is. The script takes commands 24 (read one) and 25 
 
 **trace.log** gets one line a change: the ID, how it ended and how long it took. Never the values.
 
+## Putting settings back after a firmware install (design, 2026-12-16)
+
+A firmware install resets the Floor's stock settings to their defaults (ours are kept by the firmware). The editor is closed
+during an install, so it can only put back what it wrote down at an earlier start.
+
+**The kept copy.** `floor-settings.json` beside settings.json: the last reading that was the player's own, with its time. On
+this PC only, never in trace.log or a report. A change made on the page goes into it too. Only while changing is turned on.
+
+**Noticing a reset.** The 0x4f answer has no build number, so the values say it: the settings the kept copy had changed are
+all at their defaults again (one setting alone counts only when every stock setting is at its default). Global Settings >
+Restore and the footswitch reset look the same, so the page says what it sees: "Your Floor's settings are back at their
+defaults, as after a firmware install." Until the player answers, the kept copy is not replaced.
+
+**Putting back.** A list of what differs: the name, what it is now, what it was.
+
+| Rows | In the list |
+|---|---|
+| `ok` | ticked |
+| `ask`, a whole number or on / off | not ticked, with the reason from the firmware list ("changes how loud the outputs are") |
+| `later`, `no`, or a value that is not a whole number | shown under "Set these on the Floor", with the old value; never sent |
+
+**Put back** sends the ticked rows one at a time, each with the same four steps as a single change. It stops at the first
+"not known", and says how many went and which did not. **Leave them** keeps the Floor as it is and makes that the kept copy.
+
+Never by itself: nothing is written without the click.
+
 ## Later steps, each its own decision
 
 1. **Refresh, and live values.** With HX Edit open, the request has to go through HX Edit's own link or the link bridge (whose
