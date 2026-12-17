@@ -600,12 +600,12 @@ const sent = [], back = [];
 const page = () => S.Page(c => sent.push(c), m => back.push(m));
 """
 
-    def run_js(self, expression, before=''):
+    def run_js(self, expression, before='', extra=''):
         import test_workbench_floor_send as packs_tests
         from test_workbench_floor_send import run_js_source
         if not packs_tests.NODE:
             self.skipTest('node is not installed')
-        return run_js_source(self.DOC + (ROOT / 'floor_settings.js').read_text(encoding='utf-8') + self.HELP + before, expression)
+        return run_js_source(self.DOC + (ROOT / 'floor_settings.js').read_text(encoding='utf-8') + self.HELP + extra + before, expression)
 
     def data(self, values=None, changing=True, said=None, locked=()):
         from test_floor_settings_change import FakeFloor, changes, reading as change_reading, stock_values as stock
@@ -716,6 +716,73 @@ const page = () => S.Page(c => sent.push(c), m => back.push(m));
                           " return [one && one._key, fresh, two && two._key, two === key(p.el, 'pick:20') && two !== sel]; })()",
                           f'const D = {json.dumps(data)}; const A = {json.dumps(after)}; const O = {json.dumps(other)};')
         self.assertEqual(got, ['pick:136:1', True, 'pick:20', True])
+
+    # what the columns need at each row height (33 px down to 28): made-up, of the size the Workbench's page measures
+    NEED = {'w': 1390, 'hs': [490, 479, 466, 455, 442, 431]}
+
+    def test_the_room_decides_the_arrangement_and_the_rows(self):
+        """Columns whenever the width has room: tighter rows first, then the columns scroll; the list by group only for a
+        width without room, or a height under two thirds of the tightest columns."""
+        rooms = {'tall': [1600, 600], 'exact': [1390, 490], 'short20': [1600, 470], 'tightest': [1600, 431],
+                 'scroll': [1600, 400], 'twoThirds': [1600, 288], 'tooLow': [1600, 287], 'narrow': [1389, 900],
+                 'noBar': [1395, 400], 'unmeasured': [0, 0]}
+        got = self.run_js(f"Object.fromEntries(Object.entries({json.dumps(rooms)}).map(([k, [w, h]]) => [k, S.choose({{w, h}}, N)]))"
+                          " ", f'const N = {json.dumps(self.NEED)};')
+        columns = lambda d, scroll=False: {'arrangement': 'columns', 'density': d, 'scroll': scroll}
+        groups = {'arrangement': 'groups', 'density': 0, 'scroll': False}
+        self.assertEqual(got['tall'], columns(0))
+        self.assertEqual(got['exact'], columns(0))
+        self.assertEqual(got['short20'], columns(2))                             # (466 fits 470: the least tightening)
+        self.assertEqual(got['tightest'], columns(5))
+        self.assertEqual(got['scroll'], columns(5, True))                        # (still short: the columns scroll)
+        self.assertEqual(got['twoThirds'], columns(5, True))
+        self.assertEqual(got['tooLow'], groups)
+        self.assertEqual(got['narrow'], groups)
+        self.assertEqual(got['noBar'], groups)                                   # (scrolling needs a scrollbar's width more)
+        self.assertIsNone(got['unmeasured'])
+        # one way only as the height grows: never back and forth at an edge
+        walk = self.run_js(f"Array.from({{length: 400}}, (_, k) => S.choose({{w: 1600, h: 200 + k}}, N)).map(c => c.arrangement + c.density + c.scroll)",
+                           f'const N = {json.dumps(self.NEED)};')
+        changes = [b for a, b in zip(walk, walk[1:]) if a != b]
+        self.assertEqual(changes, ['columns5true', 'columns5false', 'columns4false', 'columns3false', 'columns2false',
+                                   'columns1false', 'columns0false'])
+
+    SIZED = """
+const H = [490, 479, 466, 455, 442, 431], made = window.document.createElement;
+// (the stand-in document's sizes: the columns' copy as wide and tall as NEED says for its row height)
+window.document.createElement = t => Object.defineProperties(made(t), {
+  offsetWidth: {get() { return /fs-cols/.test(this.className) ? 1390 : 0; }},
+  offsetHeight: {get() { const d = /fs-d(\\d)/.exec(this.className); return /fs-cols/.test(this.className) ? H[d ? Number(d[1]) : 0] : 0; }}});
+const sized = (w, h) => { const p = page(); p.el.isConnected = true; const body = p.el.children[2]; body.clientWidth = w; body.clientHeight = h; return p; };
+const grid = p => key(p.el, 'scroll:cols');
+"""
+
+    def test_the_page_measures_each_row_height_and_tightens_in_place(self):
+        data = self.data(self.made_up())
+        got = self.run_js("(() => { const p = sized(1600, 470); p.set(D); const out = {need: p.need(), first: [p.fit(), grid(p).className]};"
+                          " const g = grid(p), sel = key(p.el, 'pick:20'); sel.focus();"
+                          " p.el.children[2].clientHeight = 600; p.arrange(null);"
+                          " out.taller = [p.fit(), grid(p).className, grid(p) === g, window.document.activeElement === sel];"
+                          " p.el.children[2].clientHeight = 400; p.arrange(null); out.scroll = [p.fit(), grid(p).className, grid(p) === g];"
+                          " p.el.children[2].clientHeight = 250; p.arrange(null); out.low = [p.fit(), tabs(p.el).length];"
+                          " p.el.children[2].clientHeight = 470; p.el.children[2].clientWidth = 1300; p.arrange(null); out.narrow = p.fit().arrangement;"
+                          " return out; })()", f'const D = {json.dumps(data)};', self.SIZED)
+        self.assertEqual(got['need'], {'w': 1390, 'h': 490, 'hs': [490, 479, 466, 455, 442, 431]})
+        self.assertEqual(got['first'], [{'arrangement': 'columns', 'density': 2, 'scroll': False}, 'fs-cols fs-d2'])
+        # (a new height: the same columns, their rows changed in place; the focus stays)
+        self.assertEqual(got['taller'], [{'arrangement': 'columns', 'density': 0, 'scroll': False}, 'fs-cols fs-d0', True, True])
+        self.assertEqual(got['scroll'], [{'arrangement': 'columns', 'density': 5, 'scroll': True}, 'fs-cols fs-d5', True])
+        self.assertEqual(got['low'], [{'arrangement': 'groups', 'density': 0, 'scroll': False}, 7])
+        self.assertEqual(got['narrow'], 'groups')
+
+    def test_the_scrolled_place_and_the_focus_survive_a_redraw_in_the_scrolling_columns(self):
+        data = self.data(self.made_up())
+        other = self.data({**self.made_up(), 136: 1, 26: False})
+        got = self.run_js("(() => { const p = sized(1600, 400); p.set(D); grid(p).scrollTop = 180; const sel = key(p.el, 'pick:20'); sel.focus();"
+                          " const g = grid(p); p.set(O); const now = window.document.activeElement;"
+                          " return [p.fit().scroll, grid(p) !== g, grid(p).scrollTop, now && now._key, now !== sel]; })()",
+                          f'const D = {json.dumps(data)}; const O = {json.dumps(other)};', self.SIZED)
+        self.assertEqual(got, [True, True, 180, 'pick:20', True])
 
     def test_nothing_is_drawn_again_when_nothing_changed(self):
         data = self.data(self.made_up())
