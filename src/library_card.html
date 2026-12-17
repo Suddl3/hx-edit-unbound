@@ -597,7 +597,7 @@ $genericPictures
   // floor_firmware.lite_store_status per version). With a NAM block selected in HX Edit a Lite version also goes on it
   // (its Model to the store number: "load:<id>:<variant>", TonePreview install_store); else, and for the Full, it goes
   // to the store only ("storeSend:<id>[:<variant>]"). Every other Floor: #install and #storeSend as before.
-  const PREVIEW_NOT_ON_STORE = 'This Floor’s NAM Lite blocks play from its capture store, not from User IR slots, so a preview through User IR 128 would be silent. Put it on the Floor to hear it.';
+  const PREVIEW_NOT_ON_STORE = 'This Floor’s NAM Lite blocks play from its capture store: a preview there goes through HX Edit’s link to it, which is not ready now. Put it on the Floor to hear it.';
   const STORE_VARIANTS = [['original', 'A2 Lite'], ['light16', 'Lite 16'], ['light14', 'Lite 14'], ['pedal', 'Pedal'], ['full', 'Full']];   // (named by their block: ENGINE_STORE_NAMES)
   const STORE_BLOCKS = {original: 'NAM A2 Lite', light16: 'NAM Lite 16', light14: 'NAM Lite 14', pedal: 'NAM Pedal', full: 'NAM Full'};
   const BLOCK_NAMES = {HD2_AmpNAMLite: 'NAM A2 Lite', HD2_AmpNAMLite16: 'NAM Lite 16', HD2_AmpNAMLite14: 'NAM Lite 14', HD2_AmpNAMPedal: 'NAM Pedal'};
@@ -1249,9 +1249,9 @@ $genericPictures
     q('.empty').textContent = rows.length ? 'No captures match this search and these filters.' :
       'No captures kept on this PC. Import your .nam files (Import, or drop files or a folder here), or browse TONE3000 and choose Save to PC.';
     audition.disabled = busy || !selected;
-    // (a Floor whose store holds its Lite captures: its Lite blocks do not read User IR 128, the preview slot, so a
-    // preview there would be silent; it waits for a firmware preview path for the store. Put on Floor to hear it.)
-    if (floorStore.lite) { audition.disabled = true; audition.title = PREVIEW_NOT_ON_STORE; } else audition.title = '';
+    // (a Floor whose store holds its Lite captures: its Lite blocks do not read User IR 128, the preview slot; a preview
+    // there borrows a free store number through HX Edit's link (floor_store_preview), so it waits for that link, live)
+    if (floorStore.lite && !floorStore.live) { audition.disabled = true; audition.title = PREVIEW_NOT_ON_STORE; } else audition.title = '';
     const capture = rows.find(row => row.id === selected);
     const verified = capture && ['verified', 'partial'].includes(capture.slotState) && capture.irSlots?.length;
     // (Use and Load stay told apart: a capture already in a slot is used from it, else it is loaded into a free one)

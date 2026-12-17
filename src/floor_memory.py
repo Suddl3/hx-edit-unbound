@@ -12,6 +12,9 @@ Two things, both small and both checked again against the device before they are
   a slot can name the presets that use it. Only presets opened here are known. On a Floor with a
   capture store, also the store numbers its NAM blocks play, so a Remove from Floor can name them.
 * the side (All / Guitar / Bass) last picked in each block picker category's dropdown.
+* the store numbers a preview borrowed on a Floor whose capture store holds a block's captures (floor_store_preview):
+  each number with the store id of the file put there, so a preview cut off by a close or a crash is emptied at the
+  next start, and only while the store still holds exactly that file.
 * the names this editor gave its own previews in User IR 128 (each carries a random tag), with the
   day each was made: a leftover of ours found in 128 is replaced without asking, anything else is
   asked about first (Batch 3, 2026-11-24).
@@ -94,6 +97,29 @@ def _store_numbers(value):
     return {model: sorted(set(numbers)) for model, numbers in sorted(value.items()) if numbers}
 
 
+def store_preview_record(value):
+    """A borrowed store number's record ({number, cid, kind, layers, variant}), or None when it is not one."""
+    if not isinstance(value, dict):
+        return None
+    number, cid, kind, layers, variant = (value.get(key) for key in ('number', 'cid', 'kind', 'layers', 'variant'))
+    if not (type(number) is int and 1 <= number <= 128 and isinstance(cid, str) and re.fullmatch('[0-9a-f]{32}', cid)
+            and type(kind) is int and 1 <= kind <= 3 and (layers is None or (type(layers) is int and 0 <= layers <= 255))
+            and isinstance(variant, str) and re.fullmatch('[a-z0-9]{1,12}', variant)):
+        return None
+    return {'number': number, 'cid': cid, 'kind': kind, 'layers': layers, 'variant': variant}
+
+
+def store_previews(folder):
+    """The borrowed store numbers' records as floor-memory.json in this folder has them now (nam_library leaves them out
+    of a LIST it reconciles, whichever Library reads it); [] when there are none or the file cannot be read."""
+    try:
+        data = json.loads((Path(folder) / 'floor-memory.json').read_text(encoding='utf-8-sig'))
+    except (OSError, ValueError):
+        return []
+    values = data.get('storePreviews') if isinstance(data, dict) else None
+    return [r for r in map(store_preview_record, values if isinstance(values, list) else ()) if r][:16]
+
+
 def preview_record(value):
     """The record as the native side sends it, or None when it is not one."""
     if (isinstance(value, dict) and value.get('dsp') in (0, 1) and type(value.get('dsp')) is int
@@ -114,6 +140,7 @@ class FloorMemory:
         self._favorites = {}  # HX Edit favorite name -> the capture slot it plays (saved from a NAM block here)
         self._looks = {}      # favorite name -> {slot, group, icon}: its picture before the slot check
         self._previews = {}   # a preview of ours: its slot name -> the day it was made (ISO), oldest first
+        self._store_previews = []   # store numbers a preview borrowed (floor_store_preview), until they are empty again
         self._load()
 
     def _load(self):
@@ -124,6 +151,8 @@ class FloorMemory:
         if not isinstance(data, dict):
             return
         self._preview = preview_record(data.get('preview'))
+        values = data.get('storePreviews')
+        self._store_previews = [r for r in map(store_preview_record, values if isinstance(values, list) else ()) if r][:16]
         slots = data.get('slots')
         if isinstance(slots, dict):
             for key, entry in slots.items():
@@ -164,6 +193,20 @@ class FloorMemory:
     def preview(self):
         with self.lock:
             return dict(self._preview) if self._preview else None
+
+    def store_previews(self):
+        """[{number, cid, kind, layers, variant}] of the store numbers a preview borrowed and that are not empty again."""
+        with self.lock:
+            return [dict(r) for r in self._store_previews]
+
+    def set_store_previews(self, records):
+        """Keep these borrowed numbers' records (floor_store_preview), written at once."""
+        clean = [r for r in map(store_preview_record, records or ()) if r][:16]
+        with self.lock:
+            if clean == self._store_previews:
+                return
+            self._store_previews = clean
+            self._save()
 
     def slots(self):
         """[[slot, name, contentId or None], …] for the native side's starting memory."""
@@ -293,6 +336,8 @@ class FloorMemory:
                 'favoriteSlots': dict(sorted(self._favorites.items())),
                 'favoriteLooks': dict(sorted(self._looks.items())),
                 'previewNames': dict(self._previews)}
+        if self._store_previews:
+            data['storePreviews'] = [dict(r) for r in self._store_previews]
         temporary = self.path.with_name(f'floor-memory.{os.getpid()}.tmp')
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
