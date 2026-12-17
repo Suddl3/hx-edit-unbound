@@ -288,6 +288,39 @@ if __name__ == '__main__':
     unittest.main()
 
 
+class EditorForward(unittest.TestCase):
+    """./start.sh or the .app: HX Edit comes to the front once its hooks are in, not behind the window it was started
+    from (the launcher starts it directly, as a background app)."""
+
+    def test_the_running_copy_is_opened_again(self):
+        launcher, lines = mac_launcher(), []
+        editor = Path('/t/HX Edit.app/Contents/MacOS/HX Edit')
+        process = MagicMock(**{'poll.return_value': None})
+        with patch.object(launcher.subprocess, 'run') as run:
+            launcher.bring_editor_forward(editor, process, lines.append)
+        self.assertEqual(run.call_args.args[0], ['/usr/bin/open', '/t/HX Edit.app'])
+        self.assertEqual(lines, [{'type': 'startup', 'event': 'editor-forward'}])
+
+    def test_a_failure_does_not_stop_the_launch(self):
+        launcher, lines = mac_launcher(), []
+        process = MagicMock(**{'poll.return_value': None})
+        with patch.object(launcher.subprocess, 'run', side_effect=TypeError('no')):
+            launcher.bring_editor_forward(Path('/t/HX Edit.app/Contents/MacOS/HX Edit'), process, lines.append)
+        self.assertEqual(lines[0]['event'], 'editor-forward-failed')
+
+    def test_nothing_is_opened_once_hx_edit_has_quit(self):
+        launcher = mac_launcher()
+        process = MagicMock(**{'poll.return_value': 0})
+        with patch.object(launcher.subprocess, 'run') as run:
+            launcher.bring_editor_forward(Path('/t/HX Edit.app/Contents/MacOS/HX Edit'), process, [].append)
+        run.assert_not_called()
+
+    def test_the_launcher_does_it_once_the_hooks_are_in(self):
+        text = (SRC / 'start-hx-edit-nam-macos.py').read_text(encoding='utf-8')
+        start = text.index("        if not ready.wait(5) or errors:")
+        self.assertIn('        bring_editor_forward(editor, process, record)', text[start:start + 600])
+
+
 class LibraryIndex(unittest.TestCase):
     """A capture put on the Floor is known as that capture again after a restart: the library's index is built at each
     launch (the .pyw's prime_library), in the background on the Mac, and the slot check is then given the metadata."""

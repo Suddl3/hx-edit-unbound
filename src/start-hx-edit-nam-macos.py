@@ -342,6 +342,21 @@ def index_library(floor, workspace, record):
     Thread(target=run, daemon=True, name='library-index').start()
 
 
+def bring_editor_forward(editor, process, record):
+    """HX Edit to the front once its hooks are in. The launcher starts it directly (DYLD_INSERT_LIBRARIES), not through
+    Launch Services, and the launcher itself is a background app, so macOS left HX Edit behind the Terminal or Finder
+    window it was started from. Opening its .app again goes through Launch Services, which brings the running copy
+    forward. Only while it runs: once it has quit, the same call would start a plain HX Edit without the hooks."""
+    if process.poll() is not None:
+        return
+    app = Path(editor).parents[2]
+    try:
+        subprocess.run(['/usr/bin/open', str(app)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
+        record({'type': 'startup', 'event': 'editor-forward'})
+    except Exception as error:    # (whatever it was, the launch goes on: HX Edit stays where it is)
+        record({'type': 'startup', 'event': 'editor-forward-failed', 'error': str(error)[:200]})
+
+
 def run_editor(editor, workspace, profiles, scan_failed, *, firmware=None):
     """firmware: the Floor's profile for this launch (floor_firmware_macos.detect, slice 4-1), or None (an HX Stomp /
     HX Effects launch, or a test): TonePreview then keeps its defaults."""
@@ -524,6 +539,7 @@ def run_editor(editor, workspace, profiles, scan_failed, *, firmware=None):
         if layouts is not None and layouts.start():
             # (slice 3-7c: the Workbench kept for this launch; HX Edit's window is covered until its page is up)
             record({'type': 'workbench', 'event': 'start', 'layout': 'workbench'})
+        bring_editor_forward(editor, process, record)
         if floor is not None and not floor.start():
             record({'type': 'startup', 'event': 'floor-watch-unavailable'})
         if floor is not None:
