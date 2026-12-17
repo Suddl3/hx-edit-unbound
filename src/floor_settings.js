@@ -8,11 +8,14 @@
 // Floor anything. Every word of the page is here; the launcher sends only facts ({state, readAt, changing, categories:
 // [{name, ours, pages: [{name, rows}]}], putBack}).
 // Two arrangements of the same rows, chosen by the page's own measured size (never the screen's):
-//   columns  every group on one screen, five columns (when the page has room for all of them without scrolling)
-//   groups   the list of groups on the left, the picked group's pages on the right (only that side scrolls)
+//   columns  every group on one screen, five columns, whenever the width has room for them: when the height is a little
+//            short the rows tighten (33 px down to 28), and when it is still short the columns scroll (choose)
+//   groups   the list of groups on the left, the picked group's pages on the right (only that side scrolls): when the
+//            width has no room for the columns, or the height shows less than two thirds of them
 // After a firmware install (floor_settings_keep.py, data.putBack) the put-back question shows in place of the settings.
 //   settingsView(data, changedOnly)  what the page shows, as data (the tests read it)
 //   columnsView(view) / groupsView(view, data)  the two arrangements of settingsView's sections
+//   choose(room, need)               the arrangement for the page's room ({w, h}) and what the columns need ({w, hs})
 //   lead(data)                       the line beside the page's title: when the values were read
 //   footView(data)                   the legend under the settings
 //   Page(send, sendBack)             {el, set(data), back(answer), arrange(name), onClose}: the page; send(change) for
@@ -22,6 +25,10 @@
 //   asking(data)                     whether the put-back question is open (the rail button's dot)
 (function () {
   const doc = typeof document !== 'undefined' ? document : window.document;
+  // the columns' row heights, from the drawing's 33 px down to 28: [row, gap after a group, padding above, below] (px)
+  const DENSITY = [[33, 15, 12, 10], [32, 14, 11, 9], [31, 12, 10, 8], [30, 11, 9, 7], [29, 9, 8, 6], [28, 8, 7, 5]];
+  const SCROLLBAR = 14;          // (the columns scrolling need a scrollbar's width more than they hold)
+  const LEAST = 2 / 3;           // (scrolling columns show at least two thirds of their tightest height)
   const STYLE = `
   .fst { --fs-u: var(--unbound, #b070e0); --fs-mark: #e8b04a; --fs-ok: #8fd18f; --fs-ro: #b9bec9; --fs-rule: #1d212a;
          position: relative; display: flex; flex-direction: column; height: 100%; min-width: 0; min-height: 0; overflow: hidden;
@@ -82,11 +89,16 @@
   .fst .fs-say .fs-link { margin-left: 8px; font-size: 12px; }
 
   /* columns: everything on one screen */
-  .fst .fs-cols { display: grid; grid-template-columns: repeat(5, minmax(max-content, 1fr)); gap: 0 28px; padding: 12px 22px 10px; align-content: start;
+  .fst .fs-cols { display: grid; grid-template-columns: repeat(5, minmax(max-content, 1fr)); gap: 0 28px; align-content: start;
+                 padding: var(--fs-pt, 12px) 22px var(--fs-pb, 10px);
                  min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #444 transparent; }
   .fst .fs-body > .fs-cols { flex: 1 1 0; }
   .fst .fs-col { min-width: 0; }
-  .fst .fs-g { margin-bottom: 15px; }
+  .fst .fs-g { margin-bottom: var(--fs-gg, 15px); }
+  .fst .fs-cols .fs-r { min-height: var(--fs-rh, 33px); }
+  /* (tighter rows when the height is a little short: the row, the gaps between groups and around them; the words and
+     the controls keep their size, a switch is 26 px and a drop-down 25) */
+  ${DENSITY.map(([rh, gg, pt, pb], d) => `.fst .fs-cols.fs-d${d} { --fs-rh: ${rh}px; --fs-gg: ${gg}px; --fs-pt: ${pt}px; --fs-pb: ${pb}px; }`).join('\n  ')}
   .fst .fs-g h4 { margin: 0 0 3px; font-size: 14px; font-weight: 600; white-space: nowrap; }
   .fst .fs-g h4 small { font-weight: 400; color: var(--dim, #8d93a0); font-size: 12px; margin-left: 4px; }
   .fst .fs-ub h4 { color: var(--fs-u); }
@@ -449,6 +461,26 @@
     return columns.filter(col => col.length);
   }
 
+  // The arrangement for the page's room (room: the body's {w, h}; need: what the columns need, measured from a hidden
+  // copy without any row's message, {w, hs: [height at each DENSITY]}): {arrangement, density (DENSITY's index),
+  // scroll}, or null before either is known.
+  // - the width has room for the five columns: the columns, with the loosest rows that fit the height in full;
+  // - none fits: the tightest rows, scrolling, as long as at least two thirds of them show (LEAST: below that the list
+  //   by group, one group at a time, shows more of each) and the width has a scrollbar's room more;
+  // - else the list by group.
+  // Both are measured, never the page's own drawing, so the choice never flickers at an edge.
+  function choose(room, need) {
+    if (!room || !need || !room.w || !need.w) return null;
+    const hs = Array.isArray(need.hs) && need.hs.length ? need.hs : [need.h];
+    const groups = {arrangement: 'groups', density: 0, scroll: false};
+    if (room.w < need.w) return groups;
+    const fit = hs.findIndex(h => room.h >= h);
+    if (fit >= 0) return {arrangement: 'columns', density: fit, scroll: false};
+    const tightest = hs[hs.length - 1];
+    if (room.w >= need.w + SCROLLBAR && room.h >= Math.ceil(tightest * LEAST)) return {arrangement: 'columns', density: hs.length - 1, scroll: true};
+    return groups;
+  }
+
   // The list by group: [{name, ours, changed (words or ''), pages: [{heading, rows}]}] (Changed only: only the groups
   // that have rows to show)
   function groupsView(view) {
@@ -483,6 +515,7 @@
     strip.hidden = true;
     el.append(head, strip, body, foot, measure);
     let data = null, only = false, held = null, group = null, forced = null, arrangement = 'columns', need = null;
+    let density = 0, scroll = false;
     let shown = '', shownMeasure = '', frame = 'half';
     // the put-back question: shown in place of the settings until "Show all settings" (hidden: the copy's time); the
     // player's ticks, the rows of earlier views (a run's rows that went stay listed), a finished question put away
@@ -491,13 +524,23 @@
     const ask = change => { if (typeof send === 'function') send(change); };
     api.back = answer => { if (typeof sendBack === 'function' && answer && typeof answer === 'object') sendBack(answer); };
 
-    // (the arrangement: columns when the page has room for all five without scrolling, else the list by group; decided
-    // by the page's own size against what the columns need, measured once per content, so it never flickers at the edge)
+    // (the arrangement and the columns' rows: choose, by the page's own size against what the columns need, measured
+    // once per content, so it never flickers at the edge; by hand, the columns still take the rows that fit)
     function fits() {
-      if (forced) return forced;
-      if (!need || !body.clientWidth) return arrangement;
-      return body.clientWidth >= need.w && body.clientHeight >= need.h ? 'columns' : 'groups';
+      const room = {w: body.clientWidth, h: body.clientHeight};
+      const got = choose(room, need);
+      if (forced === 'columns') {
+        const hs = need ? need.hs : [];
+        const fit = got ? hs.findIndex(h => room.h >= h) : 0;
+        density = fit >= 0 ? fit : hs.length - 1; scroll = fit < 0;
+        return 'columns';
+      }
+      if (forced) { density = 0; scroll = false; return forced; }
+      if (!got) return arrangement;
+      density = got.density; scroll = got.scroll;
+      return got.arrangement;
     }
+    const colsClass = () => 'fs-cols fs-d' + density;
 
     function control(r, wide) {
       if (!r.pick) {
@@ -588,7 +631,7 @@
 
     // (bare: without the lines under the rows, for the measure: a message never makes the page change its arrangement)
     function columnsEl(view, bare) {
-      const grid = make('div', 'fs-cols');
+      const grid = make('div', colsClass());
       grid._key = 'scroll:cols';
       for (const col of columnsView(view)) {
         const c = make('div', 'fs-col');
@@ -783,14 +826,23 @@
         const mkey = JSON.stringify([data, only, frame]);
         if (mkey !== shownMeasure) {
           measure.replaceChildren(columnsEl(v, true));
-          const grid = measure.firstChild;
-          if (grid && grid.offsetWidth) { need = {w: Math.ceil(grid.offsetWidth), h: Math.ceil(grid.offsetHeight)}; shownMeasure = mkey; }
+          const grid = measure.firstChild || measure.children[0];
+          if (grid && grid.offsetWidth) {
+            // (its height at each row height; the width is the same at all of them)
+            const w = Math.ceil(grid.offsetWidth), hs = DENSITY.map((_, d) => { grid.className = 'fs-cols fs-d' + d; return Math.ceil(grid.offsetHeight); });
+            need = {w, h: hs[0], hs}; shownMeasure = mkey;
+          }
           measure.replaceChildren();
         }
       }
       arrangement = fits();
       const key = JSON.stringify([data, only, arrangement, arrangement === 'groups' ? group : '', showBack, hidden, putAway, [...ticks], frame]);
-      if (!force && key === shown) return;
+      if (!force && key === shown) {
+        // (only the room changed: the columns' rows change in place; nothing is drawn again, the focus stays)
+        const grid = arrangement === 'columns' ? keyed(body, 'scroll:cols') : null;
+        if (grid && grid.className !== colsClass()) grid.className = colsClass();
+        return;
+      }
       shown = key;
       // (the focus and the scrolled place, kept across the redraw)
       const active = doc.activeElement;
@@ -862,13 +914,14 @@
     api.frame = name => { frame = name === 'full' ? 'full' : 'half'; draw(false); };
     api.arrangement = () => arrangement;
     api.need = () => need;
+    api.fit = () => ({arrangement, density: arrangement === 'columns' ? density : 0, scroll: arrangement === 'columns' && scroll});
     // (a new size: measured if it was not yet, and the arrangement chosen again; nothing is drawn when neither changes)
     if (typeof ResizeObserver === 'function') new ResizeObserver(() => draw(false)).observe(body);
     draw(true);
     return api;
   }
 
-  const out = {WORDS, settingsView, columnsView, groupsView, footView, lead, Page, backView, backMessage, asking};
+  const out = {WORDS, settingsView, columnsView, groupsView, choose, footView, lead, Page, backView, backMessage, asking};
   if (typeof window !== 'undefined') window.FloorSettings = out;
   if (typeof module !== 'undefined' && module.exports) module.exports = out;
 })();

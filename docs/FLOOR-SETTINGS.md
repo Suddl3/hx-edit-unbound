@@ -27,18 +27,29 @@ the Floor." (with changing off: "These can only be changed on the Floor.") and t
 
 Two arrangements of the same rows, chosen by the page's own measured size (never the screen's):
 
-- **Everything on one screen**, when it has room for all of it without scrolling: five columns, Ins/Outs pages 1 and 2 |
+- **Everything on one screen** whenever the width has room for it: five columns, Ins/Outs pages 1 and 2 |
   Ins/Outs pages 3 and 4, Displays | Preferences, Unbound | MIDI/Tempo | Footswitches, EXP Pedals. The columns are as
-  wide as their widest row needs and share what is left. The room they need is measured once for what they hold (a
-  hidden copy, without any row's message), so a message never makes the page change its arrangement and it does not
-  flicker at the edge.
-- **The list by group** otherwise: the groups on the left (each with "n changed"), the picked group's pages on the right
-  (Page 1, Page 2, ...: two columns when there is room). Only the right side scrolls. Names and values wrap; nothing is
-  cut. With very little height the legend makes room for the settings.
+  wide as their widest row needs and share what is left. When the height is a little short the rows tighten, from the
+  drawing's 33 px down to 28 (with smaller gaps between and around the groups; the words, switches and drop-downs keep
+  their size): the loosest rows that fit in full. When even 28 px rows do not fit, the columns keep their place and
+  scroll under the head, with the legend still under them; the scrolled place and the focus stay across a redraw.
+- **The list by group** when the width has no room for the five columns, or when the height shows less than two
+  thirds of the columns at their tightest (about 270 CSS pixels with the stock settings): below that a scrolling page
+  of five columns hides more than it shows, and the list, one group at a time, shows each group whole or nearly. The
+  groups on the left (each with "n changed"), the picked group's pages on the right (Page 1, Page 2, ...: two columns
+  when there is room). Only the right side scrolls. Names and values wrap; nothing is cut. With very little height the
+  legend makes room for the settings.
 
-With the Workbench's own two paths in the chain, everything on one screen needs a page of about 1390 x 490 CSS pixels:
-a window of about 1460 x 890 CSS pixels (1920 x 954 and 1600 x 900 at 100 %, 2560 x 1440 at 100 to 150 %); 1366 x 768,
-1280 x 720, and 1920 x 954 at 125 % get the list by group.
+The room the columns need is measured once for what they hold, at each row height (a hidden copy, without any row's
+message), so a message never makes the page change its arrangement, and a change of size only changes the rows in
+place: it does not flicker at an edge. Scrolling columns also need a scrollbar's width (14 px) more than they hold.
+
+With the stock settings and changing on, the columns need a page of about 1390 CSS pixels wide, and 489 high at 33 px
+rows, 405 at 28 px. With the Workbench's own two paths in the chain that is a window of about 1460 CSS pixels wide:
+1920 x 954 and 1920 x 975 at 100 % show everything on one screen, also with a split on path 1 (its lane B makes the
+chain about 110 px taller: the rows tighten to 31 px at 975 high, 30 px at 954); a lower window, or 1920 x 954 at
+125 % with a plain chain, scrolls the columns. 1366 x 768 and 1280 x 720 at 100 %, and 1920 x 954 at 125 % with a
+split, get the list by group.
 
 A row: its name, then its value. A row that can be changed here (changing on, below) has a control: two short choices
 are a switch (a radio group: the arrow keys move and pick, Tab goes in and out), more a drop-down (the system's own,
