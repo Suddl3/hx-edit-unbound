@@ -269,6 +269,29 @@ region (164,096 sectors) comes before any Floor write.
       unreadable damaged slots is taken ("holds damaged files", "Damaged versions" in the Floor slots tab), never free,
       and can be replaced or cleared. reconcile never turns a damaged version into On the Floor.
 
+## Planned: switching a block's version in HX Edit (asked for by the owner, 2026-12-16; not built)
+
+A **Version** choice on the selected NAM block: A2 Lite, Lite 16, Lite 14, Full (a pedal: Pedal and its Lite versions).
+It swaps the version while you play, without opening the picker. The Floor gets the same choice on the block's first
+knob (its Model knob today). Planned for the same release as "one amp, one number", or at least tested before it.
+
+- **What it does.** The number stays, the block's type changes (`BLOCK_VARIANTS`): the same change the Floor's knob
+  makes, so nothing new is stored in a preset and each side can show the other's change. `targetBinding.setModelCapture`
+  already sets type and number as one undo step.
+- **What it offers.** Every version of the amp, with the ones that cannot be picked greyed and saying why: not on the
+  Floor (with Send), not made yet (with Make), does not fit the DSP, or Full's own rules (path 1, path 2 empty,
+  Preset Spillover off).
+- **What must survive a switch.** Knob values, bypass, snapshots, footswitch and controller assignments, and the
+  block's own look. What does not carry over today is to be found out first.
+- **Depends on.** The version region on the Floor (several versions at one number). Before that a number holds one
+  version, so there is nothing to switch to.
+- **Same DSP, two Lite versions of one amp.** The lightest one is loaded and both blocks play it (agreed in issue 76):
+  the choice has to say so instead of looking as if nothing happened.
+
+To try on a Floor before release: switch A2 Lite to Lite 16 and back while playing (how long, any gap or click); undo;
+save, change preset and come back; turn the Floor's Version knob with HX Edit open and the other way round; a version
+that does not fit; Full.
+
 ## Safest first
 
 1. Extend `FakeFloor` (tests) into a simulated store with the version region: the slots, the amp id rule and its
