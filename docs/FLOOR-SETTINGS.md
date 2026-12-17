@@ -276,17 +276,25 @@ allowed commands stays as it is. The script takes commands 24 (read one) and 25 
 
 **State:** built and covered by offline tests (`tests/test_floor_settings_keep.py`: a temporary folder for the file, the
 stand-in Floor of the change tests; `tests/test_floor_settings.py` `PageLookTests` for what the page draws and sends).
-Not run on a Floor. The design as written is below
+Run on a Floor 2026-12-16 with a made-up copy, and one real install noticed (step 6 of
+[To try on a Floor](#to-try-on-a-floor)). The design as written is below
 ([The design](#the-design-for-putting-settings-back)).
 
 ### What was built
 
 - **The kept copy** (`src/floor_settings_keep.py`): `floor-settings.json` beside settings.json, `{version: 1, about, at,
-  values: {"ID": value}, question?}`; the values of the page's rows only (ours too), true / false, whole numbers and floats
-  as the Floor gave them. Written whole (a temporary file in the same folder, then a replace). A file that cannot be read,
-  does not parse, has a value of another kind or a version above 1 is **left alone** and means "no copy": nothing is read
-  from it and nothing written over it, a change on the page included (trace.log: `floorSettingsKeep` `damaged`, `newer`
-  or `unreadable`).
+  values: {"ID": value}, own, question?}`; the values of the page's rows only (ours too), true / false, whole numbers and
+  floats as the Floor gave them. Written whole (a temporary file in the same folder, then a replace). A file that cannot
+  be read, does not parse, has a value of another kind, an `own` that is not a list of IDs, or a version above 1 is
+  **left alone** and means "no copy": nothing is read from it and nothing written over it, a change on the page included
+  (trace.log: `floorSettingsKeep` `damaged`, `newer` or `unreadable`).
+- **Our own settings in the copy** (`own`): the IDs of ours the build had when the copy was kept (`floor_settings.own_ids`:
+  its marker and feature words). The values hold every row the answer had, so they can hold a raw value for one of ours
+  the build did not have; `own` says which were the player's. Each new copy (`first`, `kept`, `closed`, Leave them, the
+  end of a put-back, a page change that closes the question) records the build on the Floor then; `reset` keeps the old
+  copy's record; a change of one of ours from the page while the question is open adds that ID (its value is now this
+  build's). A copy written before `own` was added (main from PR 80 until this fix; no release had the kept copy) has
+  none: it is read as "none of ours known", so none of our rows is listed for it until the next copy is kept.
 - **Only with changing on:** the launcher (`floor_settings_kept`) reads and writes the file only when
   `floor_settings_changing()` is true (`"floorSettingsChange": true` and the page read at this start). With the switch off
   no file is read or written.
@@ -298,7 +306,10 @@ Not run on a Floor. The design as written is below
   the reading; when that is one row, every stock row the Floor gave is at its default too. Our own rows never count. A
   row missing from the answer is not "at its default".
 - **What differs** (`differences`), in the page's order, each `{id, name, now, was, ours}` (`now` and `was` in the
-  Floor's words; `now` null when the answer lacks it); our own rows only when the build has them:
+  Floor's words; `now` null when the answer lacks it); our own rows only when **both** builds have them: the one on the
+  Floor now and the one the copy was kept from (its `own`). An install from a build without one of ours to a build with
+  it never lists that row (the old value was not the player's); a copy without `own` lists none of ours. Stock rows are
+  unchanged by this:
 
   | Group | Rows |
   |---|---|
@@ -372,7 +383,7 @@ went stays listed with its result (the page keeps the rows it was shown; the lau
   button's count fell during the run; the focus was lost after it; and setting the last row from the page left the
   question open with an empty list.
 
-Not tried: noticing a reset on a Floor (no Restore, no install), `ask` rows, a row that is refused or not known.
+Not tried here: noticing a reset (a real install was noticed later, step 6 below), `ask` rows, a row that is refused or not known.
 
 ### To try on a Floor
 
@@ -386,7 +397,13 @@ On a test copy of HX Edit, the switch on, and a Floor whose settings are worth n
 4. Put back with only the ticked rows: two `floorSettingsChange` lines ending `changed`, then `put-back-end`; the Floor's
    menu shows them; Guitar In Pad still listed.
 5. Leave them: `left`; the next start is `kept`.
-6. A real firmware install of the same build: `reset`, and our own rows (DSP meter) not listed.
+6. A real firmware install: **noticed on a Floor 2026-12-16** (a test copy of HX Edit, from a build without the IR/NAM
+   Slot Filter to one with it): `reset`, and the three stock rows the install had reset were listed right and put back.
+   But "IR/NAM Slot Filter: On -> Off" was also ticked, and put back switched the new build's filter off: the kept copy
+   held the old build's raw 0 for a setting it did not have, and only the build on the Floor was checked. Fixed: the
+   copy records its build's own settings (`own`) and a row of ours is listed only when both builds have it
+   (`test_an_own_setting_the_old_build_did_not_have_is_not_listed`). Not yet tried again on a Floor: an install of the
+   same build (`reset`, our own rows not listed when they did not change), and one between two builds with the filter.
 
 Also not tried: a value the Floor gives as a number for an on / off row (it would be listed under "Set
 these on the Floor").
@@ -406,7 +423,9 @@ says nothing either way: the firmware starts it at another value than its reset 
 Restore and the footswitch reset look the same, so the page says what it sees: "Your Floor's settings are back at their
 defaults, as after a firmware install." Until the player answers, the kept copy is not replaced.
 
-**Putting back.** A list of what differs: the name, what it is now, what it was.
+**Putting back.** A list of what differs: the name, what it is now, what it was. One of our own settings only when the
+build on the Floor has it and so did the build the copy was kept from: a setting new in this build has no value of the
+player's to put back. A copy kept before the editor wrote down its build's own settings lists none of them.
 
 | Rows | In the list |
 |---|---|
