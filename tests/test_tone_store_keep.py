@@ -190,7 +190,7 @@ class StoreKeepTests(unittest.TestCase):
                 # (the classic card gets the trial, so its Put on Floor shows, and the line; no Keep: it is kept)
                 status = browser.statuses()[-1]
                 self.assertEqual((status['trial'], status['keep'], status['store_build']), (1, False, True))
-                self.assertTrue(status['text'].startswith('In your NAM library on this PC. Preview on this Floor comes later'))
+                self.assertTrue(status['text'].startswith('In your NAM library on this PC. Preview on this Floor needs HX Edit’s link'))
 
     def test_a_conversion_failure_keeps_nothing_and_offers_nothing(self):
         p, browser = self.make(LITE_READY)
@@ -348,7 +348,7 @@ class StoreKeepTests(unittest.TestCase):
             self.skipTest('node is not installed')
         shown = self.side(LITE_READY)
         self.assertEqual(shown['plays'], '')                                      # no Plays on: nothing plays
-        self.assertIn('In your NAM library on this PC. Preview on this Floor comes later', shown['card'])
+        self.assertIn('In your NAM library on this PC. Preview on this Floor needs HX Edit’s link', shown['card'])
         self.assertNotIn('Playing on', shown['card'])
         # (one Put on Floor a version the tone has, named by its block; no Stop, no Keep on this PC, no picker)
         self.assertTrue(shown['cardButtons'])

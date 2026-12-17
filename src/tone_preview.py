@@ -419,6 +419,8 @@ def card_floor_store(floor, live_store=None, listed=None, library=None):
     if listed is not None:
         store = floor.store
         taken = {entry.idx for entry in listed}
+        # (a number a preview borrowed is left out of the list shown, floor_store_preview.hide, but no send lands on it)
+        taken |= {record['number'] for record in getattr(live_store, 'borrowed', None) or ()}
         kept = floor_capture_store._migration_numbers(library, floor, listed) if library is not None else {}
         view.update(listRead=True, nextFree=floor_capture_store.fresh_number(store, taken, kept))
         if view['nextFree'] is None and set(kept) - taken:
@@ -433,7 +435,8 @@ def card_floor_store(floor, live_store=None, listed=None, library=None):
 TONE_PUT_VARIANTS = ('original', 'light16', 'light14', 'pedal', 'full')     # TONE3000's Put on Floor on a Lite-store Floor
 # Select Tone on a Lite-store Floor (no preview there yet): the tone is kept in the NAM library, nothing goes to the Floor
 STORE_READY_WORDS = 'Pick a tone on the site: it goes to your NAM library. Then choose a version and Put on Floor.'
-STORE_KEPT_WORDS = ('In your NAM library on this PC. Preview on this Floor comes later: choose a version and Put on Floor. '
+STORE_KEPT_WORDS = ('In your NAM library on this PC. Preview on this Floor needs HX Edit’s link to its capture store, which is '
+                    'not ready now: choose a version and Put on Floor. '
                     'Nothing was sent to the Floor.')
 
 
@@ -507,6 +510,9 @@ class TonePreview:
         # may queue "Put on Floor as Full (store slot)" / "Remove Full from Floor" (floor_firmware.store_status); None: not known.
         self.floor = floor
         self.live_store = None         # Send / Remove capture to Floor at once (floor_store_live.LiveStore; the launcher sets it)
+        # A Floor whose capture store holds a NAM block's captures: a preview on such a block borrows a free store number
+        # (floor_store_preview.StorePreview; the launcher sets it). None: every preview goes to User IR 128, as before.
+        self.store_preview = None
         # The store's last whole LIST ([StoreEntry] or None: not read), for the card's "→ Model N" on a Lite-store Floor
         # (the launcher sets it: through HX Edit, else this start's session)
         self.store_listing = lambda: None
@@ -775,12 +781,23 @@ class TonePreview:
             return True
         return False
 
+    def store_keeps(self):
+        """A Floor whose capture store holds its NAM Lite captures where a preview cannot borrow a store number this launch
+        (floor_store_preview: HX Edit's link to the store is not in place): Select Tone keeps the tone in the NAM library
+        instead (keep_download). False wherever a preview can play."""
+        return bool(self.library and floor_firmware.lite_store(self.floor)
+                    and not (self.store_preview is not None and self.store_preview.offered))
+
     def receive(self, payload):
         if payload['type'] == 'toneReply':
             self.replies.put(payload)
+        elif payload['type'] == 'storePreviewEnded':
+            # (tone_view.js: the block is off a borrowed store number, or keeps it: the number is emptied on a thread)
+            if self.store_preview is not None:
+                self.store_preview.ended(payload.get('number'), payload.get('cid'), payload.get('state'))
         elif payload['type'] == 'toneTarget':
             if payload['session'] == self.session and self.navigation:
-                if (self.library and floor_firmware.lite_store(self.floor) and payload.get('text')
+                if (self.library and self.store_keeps() and payload.get('text')
                         and not payload.get('preview') and not payload.get('quarantined')):
                     # (a Lite-store Floor: no preview there yet and no block needed, Select Tone keeps the tone in the
                     # NAM library: the session's words about hearing it on a block do not apply)
@@ -1303,10 +1320,27 @@ class TonePreview:
                 if self.navigation and (not self.navigation_state.get('bound') or
                                         self.navigation_state.get('version') != target_version):
                     return 'The selected block changed during download. Select the tone again to audition on the new block.'
+                store_number = None
+                block_model = self.navigation_state.get('blockModel') if self.navigation else None
+                if self.store_preview is not None and self.store_preview.target(block_model):
+                    # (a block whose Model is a store number on this Floor: the preview borrows a free one first, through
+                    # HX Edit's link; the one playing now ends before it: floor_store_preview)
+                    def end_previous():
+                        ended = self.command(session, 'storeRestore', targetVersion=target_version)
+                        if ended.get('error'):
+                            raise ToneError(ended['error'])
+                    store_number = self.store_preview.start(path, block_model, status, end_previous)
+                    if self.navigation_state.get('version') != target_version:
+                        self.store_preview.unplayed(store_number)
+                        return 'The selected block changed while the preview was sent. Select the tone again to hear it there.'
                 reply = self.command(session, 'audition', file=path,
                                      **({'targetVersion': target_version} if self.navigation else {}),
                                      **({'pedal': True} if play_mode[0] == 'pedal' else {}),
-                                     **({'replace': replace} if replace else {}))
+                                     **({'replace': replace} if replace else {}),
+                                     **({'store': store_number, 'cid': self.store_preview.current['cid']}
+                                        if store_number is not None else {}))
+                if store_number is not None and reply.get('storeFree'):
+                    self.store_preview.unplayed(store_number)       # (the block never played it: it comes off again)
                 slot = reply.get('slot')
                 free_slots = reply.get('freeSlots', [])
                 if reply.get('replace') and again:
@@ -1319,7 +1353,9 @@ class TonePreview:
                 kept = capture(path) if self.library else None
                 message = ('Previewing. Nothing is saved yet.' if self.navigation else
                            f'Auditioning in User IR {slot}.')
-                if not free_slots:
+                if store_number is not None:
+                    message = f'Previewing from Model {store_number} of the Floor’s capture store. Nothing is saved yet.'
+                elif not free_slots:
                     message += ' No other free slot to save to.'
             except (ValueError, ToneError, OSError) as error:
                 message = str(error)
@@ -1329,10 +1365,10 @@ class TonePreview:
             return message
 
         def keeps_download():
-            """A Floor whose capture store holds its NAM Lite captures (floor_firmware.lite_store): its Lite blocks play
-            store numbers, not User IR 128, so a TONE3000 tone is not previewed there yet. Select Tone downloads and
+            """A Floor whose capture store holds its NAM Lite captures (floor_firmware.lite_store) with no store preview
+            this launch (store_keeps: HX Edit's link to the store is not in place). Select Tone downloads and
             converts it, then keeps it in the NAM library (keep_download); Put on Floor sends the version chosen."""
-            return bool(self.navigation and self.library and floor_firmware.lite_store(self.floor))
+            return bool(self.navigation and self.store_keeps())
 
         def keep_download(prepare, capture):
             """keeps_download's Select Tone: the profile downloaded and converted (prepare), then kept in the NAM library
@@ -1618,6 +1654,28 @@ class TonePreview:
                 status(floor_removed_words(what, result.get('cleared') or slots))
             except (OSError, ValueError, ToneError) as error:
                 status(str(error))
+
+        def keep_store_preview():
+            """Put on Floor of the original while its preview plays from a borrowed store number: kept on this PC (keep),
+            then the block keeps the number (tone_view.js storeKeep) and the library records it there."""
+            current = self.store_preview.current
+            if not keep() or not kept or not kept.get('id'):
+                status('This preview\'s original capture is no longer available, so nothing was added. '
+                       'Preview the tone again, then choose Put on Floor.')
+                return
+            for item in tray:
+                if item.get('trial') == trial:
+                    item['kept'] = True
+            try:
+                reply = self.command(session, 'storeKeep', store=current['number'],
+                                     targetVersion=self.navigation_state.get('version'))
+            except ToneError as error:
+                status(str(error))
+                return
+            if reply.get('error'):
+                status(reply['error'])
+                return
+            status(self.store_preview.keep_on_floor(self.library, kept['id'], current))
 
         def keep():
             """Keep the auditioned capture on this PC. False: its original is not available to keep."""
@@ -2221,6 +2279,12 @@ class TonePreview:
                         # action as the library's for an imported .nam (floor_store_live.click: at once through HX
                         # Edit when it can, else queued; a capture that is not an A2 Full is refused there, with why)
                         tone_full(keep, kept, tray, trial, self.live_store, self.library, self.floor, status)
+                    elif (command == 'put' and argument.partition(':')[0] == str(trial)
+                          and argument.partition(':')[2] in TONE_PUT_VARIANTS and slot is not None
+                          and self.store_preview is not None and self.store_preview.promotes(argument.partition(':')[2])):
+                        # (the same version's preview plays from a borrowed store number: that number becomes the
+                        # capture's, the block keeps it, no second upload: floor_store_preview.keep_on_floor)
+                        keep_store_preview()
                     elif (command == 'put' and argument.partition(':')[0] == str(trial)
                           and argument.partition(':')[2] in TONE_PUT_VARIANTS):
                         # Put on Floor on a Floor whose store holds Lite captures: the version chosen (Lite, Light 16,

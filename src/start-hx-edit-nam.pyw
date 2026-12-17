@@ -643,6 +643,11 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
             # (the look's store numbers no library capture holds are named from the same LIST: floor_store.store_list)
             import floor_store
             floor_store.set_store_list(lambda: live_store.listing(FLOOR_STORE_SESSION)[0])
+            if (floor_firmware.lite_store(FLOOR_SEEN) or floor_firmware.pedal_store(FLOOR_SEEN)) and library is not None:
+                # (a NAM block whose Model is a store number: its preview borrows a free store number through HX Edit's
+                # link, remembered in floor-memory.json until it is empty again; floor_store_preview)
+                from floor_store_preview import StorePreview
+                preview.store_preview = StorePreview(live_store, library, FLOOR_SEEN, memory, trace=trace)
             if change_settings:
                 # A Floor setting changed from the Workbench's Floor settings page, through HX Edit's own link
                 # (floor_settings_change: checked here, read, written once, read again; FLOOR_JOB held for it)
@@ -1594,6 +1599,9 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                 settings_change.note(payload)
             if live_store is not None:
                 live_store.note(payload)
+                if (payload.get('type') == 'floorStoreLive' and payload.get('event') == 'ready'
+                        and preview is not None and preview.store_preview is not None):
+                    preview.store_preview.clean()     # (numbers an earlier launch left borrowed: emptied when unused)
                 if (payload.get('type') == 'floorStoreLive' and payload.get('event') == 'ready' and library is not None
                         and os.environ.get('HX_UNBOUND_LIVE_SELF_CHECK') == '1'):
                     # one read-only LIST through HX Edit, compared with this start's (trace.log: self-check)
@@ -1689,7 +1697,8 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     save_setting('sidebarWidth', int(payload['width']))
                 except (OSError, TypeError, ValueError, KeyError) as error:
                     print(f'Could not save the sidebar width: {error}')
-            if payload.get('type') in {'toneStart', 'toneBounds', 'toneReply', 'toneDismiss', 'toneTarget', 'toneFocus', 'toneAction'}:
+            if payload.get('type') in {'toneStart', 'toneBounds', 'toneReply', 'toneDismiss', 'toneTarget', 'toneFocus', 'toneAction',
+                                       'storePreviewEnded'}:
                 preview.receive(payload)
             if payload.get('type') in {'convert', 'validateImport', 'stageTone'}:
                 try:

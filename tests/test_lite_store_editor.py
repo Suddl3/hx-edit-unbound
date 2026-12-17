@@ -707,17 +707,18 @@ class PreviewTests(unittest.TestCase):
 
     def test_a_preview_on_a_store_number_block_is_refused_with_why(self):
         view = source('tone_view.js')
-        self.assertIn("if (request.action === 'audition' && active.storeTarget) {", view)
+        # (a preview there borrows a store number, floor_store_preview: one that comes without it is refused)
+        self.assertIn("if (request.action === 'audition' && active.storeTarget && !Number.isInteger(request.store)) {", view)
         # (a Lite store's blocks, and a Pedal-only store's NAM Pedal block: words that fit both)
-        self.assertIn("throw new Error('Preview on this Floor comes later: this block plays from the Floor’s capture store, "
-                      "not from User IR 128. Put the capture on the Floor from the NAM library.');", view)
+        self.assertIn("throw new Error('This block plays from the Floor’s capture store, not from User IR 128, and no store "
+                      "number was ready for the preview. Nothing was changed.');", view)
         self.assertNotIn('would be silent. Put it on the Floor', view)      # (no red text sending to a missing button)
         # (the IR 128 path itself is untouched: it is still the preview slot everywhere else)
         self.assertIn("const transfer = namView.importPreview(request.file, slot, true);", view)
 
     def test_the_cards_preview_is_greyed_out_there_only(self):
         card = source('library_card.html')
-        self.assertIn("if (floorStore.lite) { audition.disabled = true; audition.title = PREVIEW_NOT_ON_STORE; } else audition.title = '';", card)
+        self.assertIn("if (floorStore.lite && !floorStore.live) { audition.disabled = true; audition.title = PREVIEW_NOT_ON_STORE; } else audition.title = '';", card)
         start = card.index('const PREVIEW_NOT_ON_STORE')
         self.assertNotIn('$', card[start:card.index('\n', start)])
 

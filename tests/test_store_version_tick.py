@@ -46,6 +46,11 @@ class TickTests(unittest.TestCase):
 class FloorHeadingTests(unittest.TestCase):
     def test_no_empty_on_the_floor_heading_on_a_store_build(self):
         lib = dict(names.StorePageTests.LIB, rows=[C30])
+        # (HX Edit's link to the store in place, live: the section is the store preview's Preview row alone, no heading)
+        found = node_value(page_prelude(lib, dict(STATUS, text='')) + '\n' + _piece('function libFloorActions(row) {'),
+                           f'libFloorActions({json.dumps(C30)}).children.map(c => c.tag).join(",")')
+        self.assertEqual(found, 'div')
+        lib = dict(lib, floorStore=dict(lib['floorStore'], live=False))
         found = node_value(page_prelude(lib, dict(STATUS, text='')) + '\n' + _piece('function libFloorActions(row) {'),
                            f'libFloorActions({json.dumps(C30)}).children.length')
         self.assertEqual(found, 0)

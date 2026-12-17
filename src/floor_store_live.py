@@ -327,6 +327,9 @@ class LiveStore:
         self.list_problem = None                # why the last LIST through HX Edit could not be used (shown on the Floor view)
         self.list_stale = False                 # a click changed the store and no LIST was read after it (listing: none)
         self.stuck = None                       # a call into HX Edit never came back: nothing more is sent this launch
+        # the store numbers a preview borrowed (floor_store_preview: [{number, cid, kind, layers}]): left out of what the
+        # pages are shown of the store (listing), so a preview is never "on the Floor"
+        self.borrowed = []
         self.transport_factory = transport_factory or (
             lambda progress: LiveTransport(self._request, on_progress=progress, on_hung=self._hung))
         self.run = run or floor_capture_store.run_store_session
@@ -411,13 +414,14 @@ class LiveStore:
     def listing(self, session=None):
         """What the Floor view shows of the store: (entries, source). The last whole LIST read through HX Edit ('live'),
         else the one of this launch's start session (session: floor_capture_store.SessionReport, 'start'), else (None,
-        None)."""
+        None). The numbers a preview borrowed are left out (borrowed: floor_store_preview.hide)."""
+        import floor_store_preview
         if self.listed is not None:
-            return self.listed, 'live'
+            return floor_store_preview.hide(self.listed, self.borrowed), 'live'
         if self.list_stale:                     # (a click changed the store and its LIST was not read: none is known)
             return None, None
         if session is not None and getattr(session, 'listed', None) is not None:
-            return session.listed, 'start'
+            return floor_store_preview.hide(session.listed, self.borrowed), 'start'
         return None, None
 
     def read_list(self, library, firmware, done=None, *, check=None):
@@ -583,7 +587,7 @@ class LiveStore:
             return f'Model {idx} was not removed: the Floor refused it (error {code}: {ERROR_TEXT.get(code, "refused")})'
         return f'Model {idx} was not removed: {STATUS_WORDS.get(getattr(result, "status", None), "it did not go through")}'
 
-    def run_job(self, firmware, work, *, writes=True):
+    def run_job(self, firmware, work, *, writes=True, progress=None):
         """A Floor job of many requests through HX Edit (HX Edit Unbound's Lite migration, lite_migration_ui), under the
         same locks as a click: one session at a time (the serial lock first), Unbound's own slot reads paused, HX Edit
         ready (a moment's wait while an import of ours ends), the launcher's one-Floor-job lock. work(client) gets a
@@ -592,7 +596,8 @@ class LiveStore:
         cannot be read (list_stale), as after a click. Runs on the caller's thread (give it QUEUE_THREAD's name, so the
         close waits for it). Returns (work's value, None), or (None, why in plain words) when nothing was run.
         writes=False: work only reads (the migration's Review). A LIST after it that cannot be read then changes nothing
-        (the list known before stays, as read_list keeps it) and the value comes back with why it was not read."""
+        (the list known before stays, as read_list keeps it) and the value comes back with why it was not read.
+        progress(op, done): told what is sent, as a click's row is (LiveTransport on_progress; a preview's words)."""
         store = getattr(firmware, 'store', None)
         if store is None:
             return None, STATUS_WORDS['no-store']
@@ -613,7 +618,7 @@ class LiveStore:
             if self.job_lock is not None and not self.job_lock.acquire(timeout=self.job_wait):
                 return None, plain('job')
             try:
-                transport = self.transport_factory(None)
+                transport = self.transport_factory(progress)
                 client = floor_capture_store.StoreClient(transport, store, time_cap=None)
                 try:
                     value = work(client)

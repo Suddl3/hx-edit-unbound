@@ -553,7 +553,8 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
       selected: selected ? selected.label : '', canBind: payloadCanBind(selected),
       preview: !!active.transfer || !!active.orphanTransfer || !!active.pendingTransfer, quarantined: !!active.quarantined,
       ends: active.previewEnds || 0,
-      text: text || (bound ? active.transfer ? 'Auditioning in User IR 128. Input and EQ stay with this block.' :
+      text: text || (bound ? active.transfer?.store ? `Previewing from Model ${active.transfer.slot} of the Floor’s capture store. Input and EQ stay with this block.` :
+        active.transfer ? 'Auditioning in User IR 128. Input and EQ stay with this block.' :
         active.onPreviewSlot ? 'This block is still on the preview slot (User IR 128). Pick a capture for it in the NAM tab, then preview.' :
         'Ready to audition on this NAM block.' :
         active.cleanupRequested ? 'Restoring the previous block and clearing its preview…' :
@@ -4051,8 +4052,10 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
         if (this.ours) invalidate(event);
         return;
       }
+      // (a preview from a store number has no typed binding: its block is addressed by its edit-buffer name, which a
+      // snapshot recall keeps as well)
       if (event === 'EditBuffer_HelixSnapshotWillChange' && active?.navigation && active.transfer &&
-          active.nativeTarget?.valid && active.context === contextVersion && !active.deviceSaved) {
+          (active.nativeTarget?.valid || active.transfer.store) && active.context === contextVersion && !active.deviceSaved) {
         // A snapshot recall keeps the preset's blocks, so the typed DSP/block binding still
         // addresses the previewed block. End the preview on it once the recall has settled
         // (restore writes only while that block still reads 128) instead of stranding it.
@@ -4726,7 +4729,7 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
     if (!active.navigation || !transfer || active.pendingTransfer || active.applying || active.restoring ||
         active.inserting || active.cleanupRequested || active.quarantined || command || workflowRequest ||
         active.undoAfter === undefined || !targetOnScreen()) { leftPreviewSince = 0; return; }
-    const slot = namView.modelSlot();
+    const slot = transfer.store ? storeSlotNow(transfer) : namView.modelSlot();
     if (!Number.isInteger(slot) || slot === transfer.slot) { leftPreviewSince = 0; return; }
     const now = Date.now();
     if (!leftPreviewSince) { leftPreviewSince = now; return; }
@@ -4737,6 +4740,7 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
   }
 
   function playing(transfer) {
+    if (transfer?.store) return atTarget() && storeSlotNow(transfer) === transfer.slot;
     return transfer && atTarget() && active.undoAfter !== undefined &&
       namView.modelSlot() === transfer.slot && !!namView.previewName(transfer);
   }
@@ -4812,7 +4816,9 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
   const dispatch = new NativeFunction(commandAddress, 'uint8', ['pointer', 'pointer'], 'thiscall');
   Interceptor.replace(commandAddress, new NativeCallback(function (app, event) {
     if (active && active.transfer && !event.isNull() && event.readU32() === 0x1b) {
-      messageBox(active.window, Memory.allocUtf16String(active.navigation ?
+      messageBox(active.window, Memory.allocUtf16String(active.transfer.store ?
+        `A preview is playing from Model ${active.transfer.slot} of the Floor’s capture store. Choose Put on Floor to keep this capture, or End preview, before saving the preset.` :
+        active.navigation ?
         'A preview is playing from User IR 128. Choose ' + (profile.storeShown ? 'Put on Floor as Lite (IR slot)' : 'Load on Floor') + ' to keep this capture, or End preview, before saving the preset.' :
         'Use Save to Helix in TONE3000 before saving a preset with an audition profile.'), title, 0x40);
       return 0;
@@ -4868,6 +4874,7 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
         ...(!['end','close','autoEnd'].includes(request.action) ? {error:message} : {})});
     };
     if (!transfer || !origin) return completed();
+    if (transfer.store) return restoreStorePreview(request, completed, retained);
     cleanupTrace(request, 'requested');
     if (active.deviceSaved) {
       return retained('preset-saved', 'The preset was saved while this preview was playing, so the saved preset uses User IR 128. Nothing was restored or cleared.');
@@ -5075,6 +5082,119 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
       active.previewEnds = (active.previewEnds || 0) + 1;
       return completed();
     }, explicit ? 6000 : 4000);
+  }
+
+  // --- A preview from a borrowed store number (a Floor whose capture store holds this block's captures, active.storeTarget:
+  // its Model N plays store number N, not User IR N). TonePreview has put the preview in the store at request.store, a
+  // number no capture of the player's held (floor_store_preview); only the block's Model changes, by its typed edit-buffer
+  // write (as Put on block does: targetBinding.setIndex), and back. Its end puts the block back on its own number FIRST,
+  // then says so (storePreviewEnded); only then does TonePreview empty the number. transfer: {store, slot: the number,
+  // cid, editor, dsp, block}; active.origin.slot: the block's own number.
+  function storeSlotNow(transfer) {
+    try { return targetBinding.peekSlot(transfer.editor, transfer.dsp, transfer.block); } catch (_) { return null; }
+  }
+
+  function auditionStore(request) {
+    const number = request.store;
+    if (number < 1 || number > 128) throw new Error('Unknown store number. Nothing was changed.');
+    if (!active.storeTarget || !targetBinding) throw new Error('This block does not play from the Floor’s capture store. Nothing was changed.');
+    if (active.transfer || active.pendingTransfer || active.orphanTransfer) throw new Error('End the current preview first. Nothing was changed.');
+    if (request.targetVersion !== active.targetVersion) throw new Error('The selected NAM target changed. Nothing was changed.');
+    const editor = active.controller.add(0x34).readPointer(), dsp = active.controller.add(0x80).readS32(), name = active.block;
+    const own = targetBinding.peekSlot(editor, dsp, name);
+    if (!Number.isInteger(own)) throw new Error('Could not read the block’s Model. Nothing was changed.');
+    const transfer = {store: true, slot: number, cid: typeof request.cid === 'string' ? request.cid : null, editor, dsp, block: name};
+    const undoBefore = undoIndex();
+    if (own !== number) {
+      active.applying = true;
+      try { targetBinding.setIndex(editor, dsp, name, number); }
+      finally { active.applying = false; }
+    }
+    if (undoBefore !== (active.previewChain ?? undoBefore)) active.previewTainted = true;
+    active.origin = {undo: undoBefore, slot: own, block: name, position: active.position, structural: false};
+    active.transfer = transfer;
+    poll(request, expired => {
+      if (storeSlotNow(transfer) !== number) {
+        if (!expired) return null;
+        // (not confirmed: back on its own number, so the preview never played and its number can be emptied)
+        active.applying = true;
+        try { if (storeSlotNow(transfer) !== own) targetBinding.setIndex(editor, dsp, name, own); } catch (_) { /* read below */ }
+        finally { active.applying = false; }
+        if (storeSlotNow(transfer) !== number) { active.transfer = null; active.origin = null; }
+        throw new Error(`HX Edit did not confirm Model ${number} on the block. Check it in HX Edit.`);
+      }
+      active.model = active.tile.block;
+      active.undoAfter = undoIndex();
+      return {slot: number, store: true, freeSlots: []};
+    }, 3500);
+  }
+
+  function restoreStorePreview(request, completed, retained) {
+    const {transfer, origin} = active;
+    cleanupTrace(request, 'requested');
+    const ended = (state, notice) => {
+      send({type: 'storePreviewEnded', number: transfer.slot, cid: transfer.cid, state});
+      cleanupTrace(request, 'store-' + state, transfer.slot);
+      if (state === 'restored' && Number.isInteger(origin.undo)) {
+        // (the preview's two steps, to the number and back: the Workbench's Undo steps over them, as for User IR 128)
+        let after = null;
+        try { after = undoIndex(); } catch (_) { after = null; }
+        if (Number.isInteger(after) && after !== origin.undo) {
+          const steps = {from: origin.undo, to: after, tainted: !!active.previewTainted, context: contextVersion, at: Date.now()};
+          previewStepsList = previewStepsList.filter(s => s.context === contextVersion && !(s.from === steps.from && s.to === steps.to))
+            .concat([steps]).slice(-16);
+          if (['end', 'close', 'autoEnd'].includes(request.action) && !active.previewTainted) previewEnd = {from: origin.undo, to: after, at: Date.now()};
+          active.previewChain = after;
+        }
+      }
+      active.transfer = null;
+      active.origin = null;
+      active.undoAfter = undefined;
+      active.restoring = false;
+      active.previewEnds = (active.previewEnds || 0) + 1;
+      return completed(notice);
+    };
+    // (a preset saved while it played the number keeps it, as a saved preset keeps User IR 128: the capture stays there)
+    if (active.deviceSaved) {
+      return ended('kept', `The preset was saved while this preview played, so it keeps Model ${transfer.slot}: the capture stays in the Floor’s capture store.`);
+    }
+    // (another preset, device or chain: the edit with the preview went with it; TonePreview asks HX Edit whether any preset
+    // it knows plays the number before emptying it)
+    if (active.context !== contextVersion) return ended('detached');
+    const now = storeSlotNow(transfer);
+    if (now !== transfer.slot || origin.slot === transfer.slot) return ended('restored');   // (already off it: an Undo, a Model chosen)
+    active.applying = true;
+    let accepted = false;
+    try { accepted = targetBinding.setIndex(transfer.editor, transfer.dsp, transfer.block, origin.slot); }
+    catch (error) { accepted = false; }
+    finally { active.applying = false; }
+    if (!accepted) return retained('restore-rejected', `The block could not be put back on its own Model. The preview stays on Model ${transfer.slot}.`);
+    active.restoring = true;
+    poll(request, expired => {
+      if (storeSlotNow(transfer) === transfer.slot) {
+        if (!expired) return null;
+        return retained('restore-not-confirmed', `The block did not confirm its own Model. The preview stays on Model ${transfer.slot}.`);
+      }
+      return ended('restored');
+    }, 3500);
+  }
+
+  function keepStorePreview(request) {
+    // Put on Floor of the version playing from a borrowed number: the block keeps the number, which is the capture's now
+    // (TonePreview records it in the library). The preview ends without a step back.
+    const transfer = active.transfer;
+    if (!transfer?.store || transfer.slot !== request.store) throw new Error('This preview is no longer playing. Nothing was changed.');
+    if (active.context !== contextVersion || storeSlotNow(transfer) !== transfer.slot) {
+      throw new Error('The block no longer plays the preview. Nothing was changed.');
+    }
+    send({type: 'storePreviewEnded', number: transfer.slot, cid: transfer.cid, state: 'kept'});
+    active.transfer = null;
+    active.origin = null;
+    active.undoAfter = undefined;
+    active.previewTainted = true;           // (the block keeps a new capture: a real change)
+    active.previewEnds = (active.previewEnds || 0) + 1;
+    publishTarget();
+    return reply(request, {kept: transfer.slot});
   }
 
   function restoreBoundPreview(request) {
@@ -5612,27 +5732,39 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
         if (!active.transfer) return afterRestore(request, {});
         return restoreBoundPreview(request);
       }
+      // (a preview from a borrowed store number: the next one ends it first, the session stays on its block; Put on Floor
+      // keeps the number on the block: tone_preview floor_store_preview)
+      if (request.action === 'storeRestore') {
+        if (!active.transfer) return reply(request, {ended: true});
+        if (!active.transfer.store) throw new Error('A preview through User IR 128 is playing. End it first.');
+        return restoreStorePreview(request, notice => { reply(request, {ended: true, ...(notice ? {notice} : {})}); return {}; },
+          (reason, message) => { cleanupTrace(request, 'retained', null, reason); active.restoring = false;
+            active.quarantined = true; publishTarget(message); reply(request, {error: message}); return {}; });
+      }
+      if (request.action === 'storeKeep') return keepStorePreview(request);
       if (!active.bound || active.quarantined || !atTarget() || request.targetVersion !== active.targetVersion) {
         throw new Error('The selected NAM target changed. Select the tone again for the current block.');
       }
       // (a Lite-store Floor: no preview there yet, its Lite blocks play store numbers. TONE3000 never asks there: Select
       // Tone keeps the tone in the NAM library, tone_preview keep_download; this is the backstop, said calmly)
-      if (request.action === 'audition' && active.storeTarget) {
-        throw new Error('Preview on this Floor comes later: this block plays from the Floor’s capture store, not from User IR 128. Put the capture on the Floor from the NAM library.');
+      if (request.action === 'audition' && active.storeTarget && !Number.isInteger(request.store)) {
+        throw new Error('This block plays from the Floor’s capture store, not from User IR 128, and no store number was ready for the preview. Nothing was changed.');
       }
       // (a NAM Pedal block plays pedal versions only: a full A2 Lite capture is not previewed on it, from TONE3000 or
       // the library; U6, 2026-11-25)
       if (request.action === 'audition' && request.pedal !== true && boundModel() === 'HD2_AmpNAMPedal') {
         throw new Error('This is a NAM Pedal block: it plays pedal versions only. Pick a NAM A2 Lite block, or the Pedal version of this capture.');
       }
-      // (a NAM Lite 16 / 14 block plays 16- / 14-layer captures only: a full capture there is silence)
+      // (a NAM Lite 16 / 14 block plays 16- / 14-layer captures only: a full capture there is silence. A preview from a
+      // store number was checked against the block already: floor_store_preview sends only a version it plays)
       const lite = boundModel();
-      if (request.action === 'audition' && (lite === 'HD2_AmpNAMLite16' || lite === 'HD2_AmpNAMLite14')) {
+      if (request.action === 'audition' && !Number.isInteger(request.store) && (lite === 'HD2_AmpNAMLite16' || lite === 'HD2_AmpNAMLite14')) {
         throw new Error(`This is a ${NAM_BLOCKS[lite]} block: it plays lighter versions only. Pick a NAM A2 Lite block to hear a tone here.`);
       }
     }
     if (request.action === 'save') {
       const trial = active.transfer;
+      if (trial?.store) throw new Error('This preview plays from the Floor’s capture store: choose Put on Floor to keep it there. Nothing was changed.');
       if (!playing(trial) || active.deviceSaved) {
         throw new Error('The audition changed. Reopen TONE3000 on the desired block.');
       }
@@ -5655,6 +5787,7 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
     if (active.navigation && (request.action === 'load' || request.action === 'use')) return installPermanent(request);
     if (request.action === 'audition') {
       if (!atTarget()) throw targetChanged('run', 'The target changed. Select TONE3000 again on the desired block.');
+      if (Number.isInteger(request.store)) return auditionStore(request);
       return audition(request);         // the next tone replaces the current audition: nothing is undone
     }
     restore(request);                   // close
@@ -5711,7 +5844,7 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
       command = null;
       try {
         if (!next) return run(request);
-        if (active.navigation && !finishImport && !['close', 'end', 'bind', 'autoEnd'].includes(request.action) &&
+        if (active.navigation && !finishImport && !['close', 'end', 'bind', 'autoEnd', 'storeRestore'].includes(request.action) &&
             request.targetVersion !== active.targetVersion) throw new Error('The NAM target changed; pending work was stopped. Check User IR128.');
         const result = next(Date.now() >= deadline);
         if (result === null) setTimeout(check, 75);
@@ -5719,6 +5852,10 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
       } catch (error) {
         const result = { error: String(error.message) };
         if (error.replace) result.replace = error.replace;
+        // (a preview from a store number that did not start: its block is not on that number, so TonePreview empties it)
+        if (request.action === 'audition' && Number.isInteger(request.store)) {
+          result.storeFree = !(active.transfer?.store && active.transfer.slot === request.store);
+        }
         // (a library capture whose block changed its model for it, then failed: the block goes back first)
         if (request.rollback) result.error = rollBack(request, result.error);
         else if (request.uploaded && !result.error.includes('User IR')) result.error += ` The capture stays in User IR ${request.uploaded}.`;
