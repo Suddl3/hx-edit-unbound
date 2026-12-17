@@ -121,3 +121,54 @@ IDENTIFY_FMT = 1               # the reply's own top-level `fmt`: the identify f
 STORE_FMT = 2                  # the `store` table's `fmt` = the store's file format (1: the first store format, user numbers 8..71)
 SLOT_LO, SLOT_HI = 1, 128      # the user numbers of the store: Model N plays the capture stored at number N
 SLOT_N = SLOT_HI - SLOT_LO + 1
+
+# --- One amp, one number: the version region ----------------------------------------------------------------------------
+# PROPOSED, NOT SETTLED (hx-unbound-floor#76 part 3, 2026-12-16): every key, code and size in this section is the editor's
+# proposal to the Floor side, built against a simulated store only. Nothing here is sent unless the Floor's 0x4f `store`
+# table carries STORE_VERSIONS = VERSIONS_FMT (floor_firmware.version_store); without it the editor is exactly the
+# v0.10.0 one. A number that changes on the Floor side changes here and nowhere else.
+#
+# An amp is one library row; its versions (A2 Lite, Lite 16, Lite 14, Pedal, Full) each have a slot of their own under the
+# amp's number n, in a region apart from the store's files (file n, kept for v0.10.0 captures). Every version file carries
+# the amp id; the Floor refuses a version of another amp at a number (AMP_OTHER).
+STORE_VERSIONS = 'versions'     # [proposed] the 0x4f `store` table's key: the version region's format
+VERSIONS_FMT = 1                # [proposed] the one format this editor writes; any other value: no version region
+OP_SUMMARY = 0x0A               # [proposed] SUMMARY: per used number, which places are filled and the amp id there
+OP['SUMMARY'] = OP_SUMMARY      # (a store operation, not a debug one: the live sender lets it through on a version Floor only)
+# [proposed] Today's firmware ignores request keys 16 and up (savedadodo, #76): a DELETE with a place would delete
+# file n there. So keys 15, 16 and 17 never leave the editor unless the Floor's 0x4f says versions 1 (StoreClient
+# refuses them, LiveTransport too: tests/test_amp_request_keys.py).
+P.update(amp=15,                # [proposed] BEGIN: the amp id (32 bits, never 0). With it the file goes to the version
+                                # region at number idx (key 11, never -1), the slot chosen by the Floor from the kind word;
+                                # without it the file goes to file n as on v0.10.0
+         places=16,             # [proposed] LIST: 1 = the version region too (each entry with its place and amp id), and
+                                # with idx (key 11) only the files at that number; absent = file n only, as on v0.10.0
+         place=17)              # [proposed] DELETE: the place of the file (1..5, a version slot); absent = file n
+R.update(place=42,              # [proposed] LIST entry: 0 file n, 1..5 a version slot (VERSION_PLACES) (not 36 / 37:
+                                # INFO's on Lite builds, savedadodo #76)
+         amp=43,                # [proposed] LIST / SUMMARY entry: the amp id (0 or absent for file n)
+         mask=38,               # [proposed] SUMMARY entry: bit 0 file n, bit k version slot k is filled
+         vmounted=39,           # [proposed] INFO: the version region's own mount (1 mounted, 0 not)
+         vfree=40,              # [proposed] INFO: free version slots
+         bad=41)                # [proposed] SUMMARY entry: bit k version slot k is damaged (always a subset of mask)
+AMP_OTHER = -69                 # [proposed] BEGIN / COMMIT: another amp's versions are at this number
+ERROR_TEXT[AMP_OTHER] = 'another amp is at this number'
+PLACE_FILE_N = 0
+# [proposed] the slot of each version under a number (the Floor picks it from the kind word; the editor reads it in LIST)
+VERSION_PLACES = {'original': 1, 'light16': 2, 'light14': 3, 'pedal': 4, 'full': 5}
+VERSION_ORDER = ('original', 'light16', 'light14', 'pedal', 'full')     # the order a send goes in (A2 Lite first)
+VERSION_REGION = (0x3C8100, 0x3F0200)   # [proposed] sectors of the region (v0.10.0 does not see it): VERSION_FILES files
+VERSION_SLOT_SECTORS = 0x100            # [proposed] one slot: two safety copies of 65,524 bytes
+VERSION_FILES = 641                     # [proposed] file 0 the region's descriptor (first, as in the store), then the slots
+VERSION_SLOTS = 640                     # the usable slots, for room counts: 128 numbers x 5 places
+# [proposed] A damaged version slot (agreed with the Floor side, #76 part 3):
+# - LIST: the entry carries idx, place and state damaged as file n's does today; amp id, store id, name and kind only
+#   when the header can be read. Such an entry, and only such an entry, is read without them (its kind is its place's).
+# - SUMMARY: `bad` marks the damaged places; amp = the id of any readable slot, 0 when none can be read. A number whose
+#   filled version slots are all bad may come without an amp id; an entry that cannot be read still fails the reply.
+# - DELETE by idx + place: the store id is sent when LIST gave one and must then match; without one the Floor clears
+#   only a slot it holds as damaged (the editor checks LIST first).
+# - BEGIN / COMMIT: a damaged slot whose amp id cannot be read is not another amp; REPLACE writes over that place.
+AMP_ID_HEADER = (0x1C, 0x20)            # [proposed] the amp id's bytes in a version file's header (inside its CRC)
+SUMMARY_MAX = SLOT_N                    # entries in one SUMMARY reply (one per used number)
+REGION_REQUEST_KEYS = (P['amp'], P['places'], P['place'])     # [proposed] sent only to a Floor with versions 1

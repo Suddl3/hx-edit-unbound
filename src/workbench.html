@@ -1197,6 +1197,7 @@
 <script src="pane_controls.js"></script>
 <script src="workbench_layout.js"></script>
 <script src="engine_badge.js"></script>
+<script src="amp_send.js"></script>
 <script src="generic_pictures.js"></script>
 <script src="floor_packs.js"></script>
 <script src="floor_settings.js"></script>
@@ -1304,6 +1305,7 @@ function storeFull(block) {
   return block.model === WORKBENCH_FULL && !!workbenchStoreCaptures(lib && lib.storeSlots, lib && lib.rows);
 }
 function capture(block) {
+  const amp = typeof ampCapture === 'function' && ampCapture(block); if (amp) return amp;      // (a version Floor: the amp at the block's number, amp_send.js)
   // (a Floor whose store holds its captures: a NAM block's Model is a store number, workbenchStoreCaptures; the Full's
   // too, fullCapture: workbenchStoreBlockCapture, as Focus Mode names them)
   const store = workbenchStoreCaptures(lib && lib.storeSlots, lib && lib.rows);
@@ -1520,6 +1522,7 @@ function drawPath(p, g, now) {
     if (block.model === WORKBENCH_FULL) button.classList.add('full-drop');      // (a Full row of the Captures drawer)
     const led = el('span', 'led' + (block.enabled ? '' : ' off'));
     const strip = el('div', 'strip', title(block)); strip.append(el('small', '', kindOf(block)));
+    if (typeof ampTileMark === 'function') ampTileMark(block, strip);                              // (a version not at the block's number: said, amp_send.js)
     // (the stage: the gear as Floor look and Focus Mode show it, sized for what is shown; elsewhere the small picture)
     button.append(led, layout === 'stage' ? image(stagePictures(block), 'pic', false, true) : image(smallPictures(block), 'pic'), strip);
     if (pv) button.append(el('span', 'pvtag', 'PREVIEW'));
@@ -2027,6 +2030,7 @@ function routeChoice(block) {
   return choices[block.id] || null;
 }
 function capturePanel(block) {
+  const ampBox = typeof ampPanel === 'function' && ampPanel(block); if (ampBox) return ampBox;     // (a version Floor: "Amp on this block", amp_send.js)
   const taken = capture(block), box = el('aside', 'capt');
   // (its number and kind: a store number and its block on a Floor whose store holds its Lite captures, workbenchCaptureOnBlock)
   const on = workbenchCaptureOnBlock(taken.slot, taken, namKind(taken), !!workbenchStoreCaptures(lib && lib.storeSlots, lib && lib.rows));
@@ -2778,6 +2782,7 @@ function drawPicker(block) {
   reusable = gather(panel);
   try {
     cards.append(...pickItems(block, s).map(item => item.h ? el('h6', '', item.h) : item.p ? el('p', '', item.p) : pickChoice(block, s, item, 'card')));
+    if (typeof ampPickerCards === 'function' && (pickedTab === 'captures' || pickedTab === 'all')) ampPickerCards(block, cards, pickQuery, top.seg);   // (a version Floor: amps by number)
     const grid = el('div', 'pgrid'); grid.append(head, cards);
     panel.replaceChildren(card(block, true), cats, grid);
   } finally { reusable = null; }
@@ -5102,6 +5107,7 @@ function storeVariantFacts(row, store) {
   });
 }
 function libStoreActions(row) {
+  if (typeof ampsOn === 'function' && ampsOn()) return ampSideBox(row);          // (a version Floor: the amp's number, versions and one button, amp_send.js)
   // (a Floor whose store holds its captures: each version row has its own Put on Floor / Put on block, libStoreRowActs)
   // (a Floor without a store: none of the store's parts, as before it: floor_firmware.store_shown)
   if (!storeShown() || (lib && lib.floorStore && lib.floorStore.lite)) return el('div');
@@ -5332,7 +5338,7 @@ function askStoreRow(doing, row, key) {
   libAsk(doing, row, key === 'full' ? null : key);
 }
 function libStoreRowActs(row, f, {connected, busy, canInstall, reason, use, playing = false}, acts) {
-  if (!f) return [];
+  if (!f || (typeof ampsOn === 'function' && ampsOn())) return [];                 // (a version Floor: the amp's own box sends, ampSideBox)
   const held = f.held, waiting = held && held.queued ? held.queued : '', now = !!(held && held.live);
   const resend = !!held && ['needs-resend', 'damaged'].includes(held.state) && !waiting, whys = [];
   const heldText = f.key === 'full' ? row.floorStoreText || '' : (held && held.text) || '';
@@ -5827,7 +5833,9 @@ function storeSide(idx) {
   inner.append(h, facts, el('div', 'saywhat', ss.lite ? 'The NAM block of its kind plays Model ' + idx + ' with its Model knob; a block of another kind skips it. Captures go to the first free number.'
     : 'The NAM Full block plays Model ' + idx + ' with its Model knob. Captures go to the first free number.'));
   const foot = el('div', 'foot');
-  if (libRow && ss.lite && slot && slot.variant && slot.variant !== 'full') {
+  if (slot && slot.versions) {      // (one amp, one number: an amp's versions; it is changed from its row: amp_send.js)
+    inner.append(el('p', 'note2', 'This number holds an amp’s versions. Send, take off or change its number from the amp’s row in the NAM library.'));
+  } else if (libRow && ss.lite && slot && slot.variant && slot.variant !== 'full') {
     const remove = el('button', 'btn danger', 'Remove from Floor'), store = lib.floorStore || {}, held = storeHeld(libRow, slot.variant);
     const ready = ['ready', 'no-block'].includes(((store.variants || {})[slot.variant] || {}).state);   // (no-block: a copy this build does not offer)
     remove.disabled = !ready || !!(held && (held.queued === 'remove' || held.live));
@@ -6079,6 +6087,7 @@ function drawLibrary() {
     meter.append(el('b', '', (caps + irs) + ' of 128 slots used'), bar, keys, el('span', '', 'Captures and IRs share the Floor’s 128 IR slots.'));
   }
   filters.append(el('span', 'grow'), meter);
+  if (typeof ampMeter === 'function') ampMeter(meter);                               // (a version Floor: numbers holding an amp, amp_send.js)
   body.querySelector('.lf').replaceWith(filters);
   // the captures: pictures or a list
   let list;
@@ -6115,6 +6124,7 @@ function drawLibrary() {
   const said = workbenchLibraryWords(lib, all.length, rows.length, LIBRARY_WORDS);
   if (said.trouble) list.prepend(troubleNote(said.trouble, lib.problem.folder));
   if (said.empty) list.append(el('p', 'note2', said.empty));
+  if (typeof ampFrame === 'function') list = ampFrame(list, rows);                   // (a version Floor's List: amps by number, amp_send.js)
   const old = body.querySelector('.cg5, .lrows'), scroll = old ? old.scrollTop : 0;
   reusable = gather(body);
   try {
@@ -6523,6 +6533,8 @@ function receive(message) {
   else if (message.type === 'session' && message.kind === 'toolOpen') { toolArrived(); return; }
   else if (message.type === 'session' && message.kind === 'toolFailed') { send2page('tone-failed', String(message.data && message.data.text || '') || 'Its window could not start.'); return; }
   else if (message.type === 'session' && message.kind === 'presentation') { toolPresentation(message.data && message.data.mode); return; }
+  else if (message.type === 'session' && message.kind === 'ampUsers') { if (typeof ampUsersArrived === 'function') ampUsersArrived(message.data); return; }
+  else if (message.type === 'session' && message.kind === 'ampDone') { if (typeof ampDoneArrived === 'function') ampDoneArrived(message.data); return; }
   else if (message.type === 'session' && message.kind === 'notice') { stickyNote(message.data && message.data.text); return; }
   else if (message.type === 'session') { levelSessionMessage(message.kind, message.data || {}); return; }
 
