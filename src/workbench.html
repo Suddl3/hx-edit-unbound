@@ -6497,12 +6497,12 @@ function receive(message) {
     if (picking && picking.empty && !picking.adding && state.blocks.some(b => b.dsp === picking.dsp && /^block/.test(b.id) && b.position === picking.place && b.path === picking.lane)) picking = false;
     settleUndo(); settleStep();
     settleReplaced();
-    if (typeof ampSwitchReading === 'function') ampSwitchReading(state);     // (a version switch seen, or the Floor's own: amp_send.js)
     if (addFollow && catalog) {                                    // (the block just added: picked once it is there)
       const next = workbenchAddSelect(addFollow, state, catalog.nam[0], Date.now());
       if (next.done) addFollow = null;
       if (next.select) pickBlock(next.select, true);
     }
+    if (typeof ampSwitchReading === 'function') ampSwitchReading(state);     // (a version switch seen, or the Floor's own: amp_send.js)
   }
   else if (message.type === 'dsp') { dsp = message.dsp; shownChain = ''; }
   else if (message.type === 'dspCosts') { costs = message.costs && typeof message.costs === 'object' ? message.costs : {}; shownPanel = ''; }
