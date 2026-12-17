@@ -153,6 +153,7 @@ def default_mode(gear, pedal):
 # holds one line. Values go in as arguments, never into the script's text.
 MAC_CHOOSER = (
     'on run argv',
+    'activate',   # (the launcher is a background helper: without this the list opens behind other windows)
     'set d to (item 3 of argv) as integer',
     'set choices to items 4 thru -1 of argv',
     'set picked to choose from list choices with title (item 1 of argv) with prompt (item 2 of argv) '
