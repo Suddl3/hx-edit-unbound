@@ -221,6 +221,9 @@ def store_slots_view(store, listed, source, entries, problem=None, contents=None
             # (no library row on this PC: its store id, which the page's Remove from Floor sends back, so only the
             # capture it showed at that number comes off: checked_store_remove, floor_store_live.remove_number)
             slot['cid'] = bytes(entry.cid).hex()
+            # (and its picture and kind picked from the LIST's name, as an IR-slot capture's: floor_store.store_slots)
+            import capture_icons
+            slot.update(icon=capture_icons.pick(slot['name']), gear=capture_icons.gear_of(slot['name']) or '')
         if lite:
             layers = getattr(entry, 'layers', None)
             slot.update(kind=kind, variant=floor_lite_store.variant_of_entry(kind, layers),

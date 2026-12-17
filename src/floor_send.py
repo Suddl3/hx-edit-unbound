@@ -540,16 +540,19 @@ def store_contents(library, memory, settings=None, models=None):
     # The capture pictures go by a NAM block's Model number: on a Floor with a capture store every NAM block plays from
     # it, so by store number, from the library's store records (as the store's last LIST left them); else by User IR slot.
     by_store = floor_store.has_store(settings)
-    slots, payloads = floor_store.capture_slots(library, memory, by_store)
+    listed = floor_store.store_list() if by_store else None
+    slots, payloads = floor_store.capture_slots(library, memory, by_store, listed or [])
     store = floor_store.build(slots, payloads, pictures=getattr(library, 'pictures', None), look=look)
     # A look changes only the capture slots its file lists (hx-unbound-floor CONTRACT 2): a slot this editor does not
     # remember (renamed on the Floor and not read back yet, or no floor-memory.json) keeps the picture it has there. A
     # slot it remembers that has no capture picture now (another IR, or a capture without a picture) is listed as null,
-    # so it shows the model's picture, as before. By store number every number is listed: one no library capture holds
-    # (empty, or another tool's capture) is null, which also clears what an earlier look put there by IR slot.
-    listed = store['nam']['slots']
-    for slot in (range(1, 129) if by_store else slots):
-        listed.setdefault(str(slot), None)
+    # so it shows the model's picture, as before. By store number, once the store's LIST of this launch is known
+    # (floor_store.store_list), every number is listed: one it shows held by no library capture has the picture picked
+    # from its name (store_slots), an empty or damaged one is null, which also clears what an earlier look put there by
+    # IR slot. Before that LIST is in, only the library's numbers are listed: a number not heard about keeps its picture.
+    named = store['nam']['slots']
+    for slot in (range(1, 129) if by_store and listed is not None else () if by_store else slots):
+        named.setdefault(str(slot), None)
     backgrounds = store.get('backgrounds')
     if not backgrounds:
         raise SendError('This editor has no backgrounds folder (src/focus_backgrounds).')

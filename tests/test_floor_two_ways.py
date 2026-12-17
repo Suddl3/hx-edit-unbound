@@ -295,6 +295,7 @@ class FloorViewTests(unittest.TestCase):
         return StoreEntry(idx=idx, cid=cid, name=name, state=state)
 
     def test_the_store_slots_view(self):
+        import capture_icons
         import workbench
         from test_floor_capture_store import STORE
         entries = self.library.entries()
@@ -310,7 +311,9 @@ class FloorViewTests(unittest.TestCase):
         self.assertEqual((read['state'], read['source']), ('read', 'live'))
         self.assertEqual(read['slots'], [{'idx': 3, 'name': 'Capture 1', 'state': 'ok', 'id': self.a},
                                          {'idx': 9, 'name': 'From another PC', 'state': 'ok', 'id': None,
-                                          'cid': '00' * 16}])     # (no library row: its store id, for its Remove)
+                                          'cid': '00' * 16,       # (no library row: its store id, for its Remove)
+                                          'icon': capture_icons.pick('From another PC'),    # (and its name's picture)
+                                          'gear': capture_icons.gear_of('From another PC') or ''}])
 
     def test_the_library_view_carries_it_with_the_fourth_value(self):
         import workbench

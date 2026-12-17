@@ -640,6 +640,9 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
             preview.live_store = live_store
             # (the card's "→ Model N" on a Lite-store Floor: the store's last whole LIST, through HX Edit or this start's)
             preview.store_listing = lambda: live_store.listing(FLOOR_STORE_SESSION)[0]
+            # (the look's store numbers no library capture holds are named from the same LIST: floor_store.store_list)
+            import floor_store
+            floor_store.set_store_list(lambda: live_store.listing(FLOOR_STORE_SESSION)[0])
             if change_settings:
                 # A Floor setting changed from the Workbench's Floor settings page, through HX Edit's own link
                 # (floor_settings_change: checked here, read, written once, read again; FLOOR_JOB held for it)
@@ -2068,6 +2071,10 @@ def main():
             print(f'Floor firmware: {floor.describe()} ({floor.source})')
             import focus_view                  # (a Lite-store Floor: no IR slot on a Lite block from the start; its LIST comes later)
             focus_view.set_store_captures(floor_firmware.lite_store(floor), pedal=floor_firmware.pedal_store(floor))
+            # (the store's LIST for the look, until HX Edit's live one is in place: this launch's start session's, read
+            # before the start's look is written; none read yet: a look clears no number it has not heard about)
+            import floor_store
+            floor_store.set_store_list(lambda: getattr(FLOOR_STORE_SESSION, 'listed', None))
             # (after that question, which uses the same link: the capture store's queue, then the Floor read for Art packs
             # and a waiting look change, one after the other on this thread, so nobody waits for them and only one of
             # them holds the Floor's link at a time; apply_floor_look)
