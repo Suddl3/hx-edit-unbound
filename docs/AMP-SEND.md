@@ -299,6 +299,12 @@ knob (its Model knob today). Planned for the same release as "one amp, one numbe
   DSP's room with this block's share, `room` / `workbenchNamLoad`), or the Full's rules (path 1 only, no other Full,
   path 2 empty but for its engine, Preset Spillover off as Floor settings read it at this start, setting 128; not read:
   the Full is offered and its tooltip says it needs Spillover off).
+- **Beside a NAM A2 Full on path 1** (the Floor's rules, `helix-floor/floor/fullnam_cost.py` PRE_DOC_FN6A, FN6b with
+  PRE_LAYERS_BESIDE_FULL; follow-up 2026-12-17): one A2 Lite, Lite 16 or Lite 14 may sit beside it, a NAM Pedal may
+  not, and a block becomes a Full only while path 1 holds no NAM Pedal (that block included: delete it first) and at
+  most one other Lite. The row greys those with the reason; one rule (`workbenchFullBeside`, workbench_layout.js) also
+  greys the picker's cards and a Full row of the Captures drawer, and the launcher (`FocusView._full_beside`) refuses a
+  version, a model, a capture or an add with the same words. Only on a Floor with the NAM Full.
 - **A change on the Floor or in HX Edit.** The row is drawn from the block's type in each reading, so a type changed
   under it shows at once; one that lands while a switch is in flight wins over it.
 - **Same DSP, two Lite versions of one amp.** The lightest one is loaded and both blocks play it (agreed in issue 76):

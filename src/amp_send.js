@@ -164,7 +164,8 @@ const ampLightest = variants => AMP_LITE_ORDER.find(v => variants.includes(v)) |
 // The row: {num, current, segments: [{v, name, block, current, can, why, offer: 'send' | 'make' | null, plays}], note,
 // busy}. on: ampOnBlock's answer for the block; ctx: {block, blocks (state.blocks), room ({left, budget} | null: the DSP's
 // room with this block's own share, the picker's room()), need (engine => what HX Edit needs free for that block, the
-// picker's figure), models (catalog.models), spill, pending (the switch in flight for this block, or null)}.
+// picker's figure), models (catalog.models), spill, pending (the switch in flight for this block, or null), beside (engine =>
+// why the block may not become it beside a NAM A2 Full on path 1, '': workbenchFullBeside)}.
 // null when there is nothing to switch between (not an amp of this library, or one version only).
 function ampVersionChoices(on, ctx) {
   if (!on || !on.amp || !on.row) return null;
@@ -185,6 +186,9 @@ function ampVersionChoices(on, ctx) {
     if (!['floor', 'old'].includes(s)) { seg.why = v === 'pedal' ? 'Not for amps' : 'Not a version of this amp'; return seg; }
     if (ctx.models && !ctx.models[engine]) { seg.why = 'HX Edit has no ' + AMP_BLOCKS[v] + ' block'; return seg; }
     if (v === 'full') { const why = ampFullWhy(block, ctx.blocks, ctx.spill); if (why) { seg.why = why; return seg; } }
+    // (beside a NAM A2 Full on path 1: no NAM Pedal, one Lite; the Full not beside a Pedal or two Lites: workbenchFullBeside)
+    const beside = typeof ctx.beside === 'function' ? ctx.beside(engine) : '';
+    if (beside) { seg.why = beside; return seg; }
     const need = typeof ctx.need === 'function' ? ctx.need(engine) : NaN;
     if (ctx.room && Number.isFinite(need) && need > ctx.room.left + 1e-6) {
       seg.why = 'Does not fit DSP ' + (block.dsp + 1) + ': HX Edit needs ' + pct(need) + ' free for it, ' + pct(ctx.room.left) + ' is free';
@@ -749,7 +753,8 @@ function ampVersionFacts(block, on) {
   const space = typeof room === 'function' ? room(block) : null;
   const need = engine => typeof workbenchNamLoad === 'function' ? workbenchNamLoad(catalog && catalog.loads, engine) : NaN;
   const pending = ampSwitch && ampSwitch.dsp === block.dsp && ampSwitch.id === block.id ? ampSwitch : null;
-  return ampVersionChoices(on, {block, blocks: state && state.blocks, room: space, need, models: catalog && catalog.models, spill: ampSpillover(), pending});
+  const beside = engine => typeof workbenchFullBeside === 'function' ? workbenchFullBeside(engine, block, state && state.blocks, catalog && catalog.models) : '';
+  return ampVersionChoices(on, {block, blocks: state && state.blocks, room: space, need, models: catalog && catalog.models, spill: ampSpillover(), pending, beside});
 }
 // The row (null when it has nothing to switch between): one segment per version, its reasons and its notes
 function ampVersionRow(block, on) {

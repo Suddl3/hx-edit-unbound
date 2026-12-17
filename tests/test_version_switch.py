@@ -320,6 +320,158 @@ class OnlyOnAVersionFloorTests(unittest.TestCase):
         self.assertLess(body.index('if library is None or not floor_firmware.version_store(FLOOR_SEEN):'), body.index('focus_view.set_version_captures(summary)'))
 
 
+LAYOUT = (ROOT / 'workbench_layout.js').read_text(encoding='utf-8')
+# workbench_layout.js's rule for the Lite kind beside a NAM A2 Full (workbenchFullBeside), on its own for the row's harness
+BESIDE = ("const WORKBENCH_FULL = 'HD2_AmpNAMA2Full';\n" +
+          LAYOUT[LAYOUT.index('const WORKBENCH_LITE_KIND'):LAYOUT.index('if (typeof module', LAYOUT.index('function workbenchFullBeside('))])
+WORDS = {k: v for k, v in focus_view.BESIDE_FULL_SAYS.items()}       # (the launcher's words: the page's, with a full stop)
+
+
+def page_words():
+    return js(BESIDE, 'WORKBENCH_BESIDE_FULL_WORDS')
+
+
+@unittest.skipUnless(NODE, 'node is not installed')
+class BesideFullTests(unittest.TestCase):
+    """Follow-up: the Floor's rules for the Lite kind beside a NAM A2 Full on path 1 (helix-floor/floor/fullnam_cost.py
+    PRE_DOC_FN6A, FN6b, PRE_LAYERS_BESIDE_FULL True): one A2 Lite, Lite 16 or Lite 14 beside it, never a NAM Pedal; a
+    Full not while path 1 holds a NAM Pedal (that block itself included) or two Lites. Greyed with the reason in the
+    Version row, the picker and a Full row; refused with the same words by the launcher (the Captures drawer's drop too)."""
+
+    def beside(self, symbol, target, blocks, models=MODELS):
+        return js(BESIDE, f'workbenchFullBeside({json.dumps(symbol)}, {json.dumps(target)}, {json.dumps(blocks)}, {json.dumps(models)})')
+
+    def test_the_launcher_says_the_pages_words(self):
+        self.assertEqual({k: v + '.' for k, v in page_words().items()}, WORDS)
+
+    def test_the_rule(self):
+        full = nam(FULL, place=3, slot=7)
+        place = {'dsp': 0, 'lane': 0, 'place': 5}
+        w = page_words()
+        cases = ((PEDAL, place, [full], w['pedal']),
+                 (PEDAL, nam(LITE), [nam(LITE), full], w['pedal']),                 # (a Lite becoming a Pedal there)
+                 (LITE, place, [full], ''),                                          # one Lite beside it
+                 (L14, place, [nam(L16), full], w['second']),                       # a second one
+                 (L14, nam(L16), [nam(L16), full], ''),                              # the one Lite changing version
+                 (L14, nam(L16), [nam(L16), nam(LITE, place=2), full], w['second']),
+                 (FULL, place, [nam(PEDAL)], w['fullPedal']),
+                 (FULL, nam(PEDAL), [nam(PEDAL)], w['fullOwnPedal']),
+                 (FULL, place, [nam(LITE), nam(L16, place=2)], w['fullLites']),
+                 (FULL, nam(LITE), [nam(LITE), nam(L16, place=2)], ''),               # (it is one of the two)
+                 (FULL, place, [nam(LITE)], ''),
+                 (PEDAL, {'dsp': 1, 'lane': 0, 'place': 1}, [full], ''),             # (path 2: the Full's lock, not this rule)
+                 (PEDAL, place, [], ''))                                             # no Full, any mix
+        for symbol, target, blocks, words in cases:
+            self.assertEqual(self.beside(symbol, target, blocks), words, (symbol, target, blocks))
+
+    def test_nothing_changes_on_a_floor_without_the_full(self):
+        models = {m: {} for m in ('HD2_AmpNAMLite', L16, L14, PEDAL)}
+        self.assertEqual(self.beside(PEDAL, {'dsp': 0, 'lane': 0, 'place': 5}, [nam(FULL, place=3)], models), '')
+        self.assertEqual(self.beside(FULL, {'dsp': 0, 'lane': 0, 'place': 5}, [nam(PEDAL)], models), '')
+
+    def test_a_full_row_of_the_drawer(self):
+        item = {'variant': 'full', 'slot': 7, 'state': 'ok', 'name': 'Copper'}
+        source = LAYOUT + '\nconst models = ' + json.dumps(MODELS) + ';\n'
+        place = {'dsp': 0, 'lane': 0, 'place': 5}
+        got = js(source, f'[workbenchFullDrop({json.dumps(item)}, {json.dumps(place)}, {json.dumps([nam(PEDAL)])}, models), '
+                         f'workbenchFullWhy({json.dumps(item)}, {json.dumps(place)}, {json.dumps([nam(PEDAL)])}, models), '
+                         f'workbenchFullWhy({json.dumps(item)}, {json.dumps(place)}, {json.dumps([nam(LITE), nam(L14, place=2)])}, models), '
+                         f'workbenchFullDrop({json.dumps(item)}, {json.dumps(place)}, {json.dumps([nam(LITE)])}, models).action]')
+        self.assertEqual(got, [None, page_words()['fullPedal'], page_words()['fullLites'], 'add'])
+
+    def row(self, states, blocks, **kw):
+        got = js(DOM + BESIDE + BADGE + AMP + world(states, blocks, **kw) + 'const b = state.blocks[0], on = ampCapture(b); let r = ampVersionRow(b, on);\n',
+                 '{seg: seg(r).map(o => ({v: o.dataset.v, disabled: o.attrs["aria-disabled"] || null, label: o.attrs["aria-label"]})), text: text(r)}')
+        return {s['v']: (s['disabled'], s['label']) for s in got['seg']}, got['text']
+
+    def test_the_version_row_greys_the_pedal_beside_a_full(self):
+        facts, words = self.row(dict(original='floor', pedal='floor'), [nam(LITE), nam(FULL, place=3, slot=7)], gear='pedal')
+        self.assertEqual(facts['pedal'][0], 'true')
+        self.assertIn(page_words()['pedal'], facts['pedal'][1])
+        self.assertIn(page_words()['pedal'], words)
+
+    def test_the_version_row_greys_the_full_beside_a_pedal_or_two_lites(self):
+        facts, _ = self.row(ALL, [nam(L16), nam(PEDAL, place=2, slot=9)])
+        self.assertEqual(facts['full'][0], 'true')
+        self.assertIn(page_words()['fullPedal'], facts['full'][1])
+        facts, _ = self.row(ALL, [nam(L16), nam(LITE, place=2, slot=9), nam(L14, place=3, slot=8)])
+        self.assertIn(page_words()['fullLites'], facts['full'][1])
+        facts, _ = self.row(ALL, [nam(L16), nam(LITE, place=2, slot=9)])             # one other Lite: the Full may come
+        self.assertIsNone(facts['full'][0])
+        facts, _ = self.row(ALL, [nam(L16), nam(FULL, place=3, slot=7)])             # the one Lite beside a Full may switch
+        self.assertIsNone(facts['light14'][0])
+
+    def test_the_picker_asks_the_rule(self):
+        facts = PAGE[PAGE.index('function choiceFacts('):PAGE.index('// Why a block on path 1 may not become')]
+        self.assertEqual(facts.count('besideFull('), 2)                  # (a model card and a capture card)
+        self.assertIn("because = inUse ? '' : besideFull(item.symbol, block);", facts)
+        # (the Captures drawer's drop or click asks the launcher, which refuses it with the same words, said as a notice)
+        self.assertIn("else if (message.type === 'notice') {", PAGE)
+        self.assertIn("if (f.full) { toast(f.because ? f.name + ': ' + f.because", PAGE)      # (a greyed card picked: said)
+
+
+class BesideFullLauncherTests(unittest.TestCase):
+    """The launcher refuses the same with the same words (focus_view._full_beside): the Version row, a model, a capture
+    and an add; nothing changes on a Floor without the NAM Full."""
+
+    def setUp(self):
+        self.addCleanup(focus_view.set_version_captures, None)
+        self.addCleanup(focus_view.set_store_captures, False)
+        focus_view.set_store_captures(True, [])
+        focus_view.set_version_captures(Summary({5: (0b110111, 0x1234)}))   # 5: A2 Lite, Lite 16, Pedal, Full
+
+    @staticmethod
+    def view(blocks, models=(FULL, ENGINE, LITE, L16, L14, PEDAL)):
+        return CheckedTests.view(blocks, models)
+
+    @staticmethod
+    def notices(view):
+        return CheckedTests.notices(view)
+
+    def test_the_version_row(self):
+        view = self.view([nam(LITE), nam(FULL, place=3, slot=7)])
+        self.assertIsNone(view.checked_version({'dsp': 0, 'id': 'block1', 'slot': 5, 'engine': PEDAL}))
+        self.assertEqual(self.notices(view), [WORDS['pedal']])
+        view = self.view([nam(LITE), nam(PEDAL, place=2, slot=9)])
+        self.assertIsNone(view.checked_version({'dsp': 0, 'id': 'block1', 'slot': 5, 'engine': FULL}))
+        self.assertEqual(self.notices(view), [WORDS['fullPedal']])
+        view = self.view([nam(PEDAL)])
+        self.assertIsNone(view.checked_version({'dsp': 0, 'id': 'block1', 'slot': 5, 'engine': FULL}))
+        self.assertEqual(self.notices(view), [WORDS['fullOwnPedal']])
+        view = self.view([nam(LITE), nam(L16, place=2, slot=9), nam(L14, place=3, slot=8)])
+        self.assertIsNone(view.checked_version({'dsp': 0, 'id': 'block1', 'slot': 5, 'engine': FULL}))
+        self.assertEqual(self.notices(view), [WORDS['fullLites']])
+        view = self.view([nam(LITE), nam(L16, place=2, slot=9)])                       # one other Lite: allowed
+        self.assertEqual(view.checked_version({'dsp': 0, 'id': 'block1', 'slot': 5, 'engine': FULL})['engine'], FULL)
+        view = self.view([nam(LITE), nam(FULL, place=3, slot=7)])                      # the one Lite changes version
+        self.assertEqual(view.checked_version({'dsp': 0, 'id': 'block1', 'slot': 5, 'engine': L16})['engine'], L16)
+
+    def test_a_model_a_capture_and_an_add(self):
+        full = nam(FULL, place=3, slot=7)
+        view = self.view([nam(LITE), full])
+        view._offered = lambda cab: {PEDAL, LITE, L16, FULL}
+        self.assertIsNone(view.checked_model({'dsp': 0, 'id': 'block1', 'symbol': PEDAL}))
+        self.assertIsNone(view.checked_add({'dsp': 0, 'lane': 0, 'place': 5, 'symbol': PEDAL}))
+        self.assertIsNone(view.checked_add({'dsp': 0, 'lane': 0, 'place': 5, 'symbol': L16}))          # a second Lite
+        self.assertEqual(self.notices(view), [WORDS['pedal'], WORDS['pedal'], WORDS['second']])
+        view = self.view([full, {'dsp': 0, 'id': 'block2', 'model': 'HD2_DelaySimple', 'position': 2, 'path': 0}])
+        view._offered = lambda cab: {PEDAL, LITE}
+        self.assertEqual(view.checked_add({'dsp': 0, 'lane': 0, 'place': 5, 'symbol': LITE})['symbol'], LITE)    # the one Lite
+        view._capture_engine = lambda slot, engine: PEDAL
+        self.assertIsNone(view.checked_capture({'dsp': 0, 'id': 'block2', 'slot': 5}))                 # a capture on a Pedal
+        self.assertEqual(self.notices(view), [WORDS['pedal']])
+        view = self.view([nam(PEDAL), {'dsp': 0, 'id': 'block2', 'model': 'HD2_DelaySimple', 'position': 2, 'path': 0}])
+        view._offered = lambda cab: {FULL}
+        self.assertIsNone(view.checked_model({'dsp': 0, 'id': 'block2', 'symbol': FULL}))
+        self.assertEqual(self.notices(view), [WORDS['fullPedal']])
+
+    def test_nothing_changes_on_a_floor_without_the_full(self):
+        view = self.view([nam(LITE), nam(L16, place=2, slot=9), nam(PEDAL, place=3)], models=(LITE, L16, PEDAL))
+        view._offered = lambda cab: {PEDAL, LITE}
+        self.assertEqual(view.checked_add({'dsp': 0, 'lane': 0, 'place': 5, 'symbol': PEDAL})['symbol'], PEDAL)
+        self.assertEqual(self.notices(view), [])
+
+
 class CheckedTests(unittest.TestCase):
     """2. The launcher's check (focus_view.checked_version): the number kept, a version whole at that number, the Full's
     rules; the command is a capture swap that keeps the knobs (keep)."""

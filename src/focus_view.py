@@ -53,6 +53,19 @@ FULL_ENGINE_SAYS = ('The NAM Full\u2019s engine comes and goes with the NAM A2 F
 FULL_ENGINE_LEFT_SAYS = 'This is the NAM Full engine. Use \u201cRemove the unused engine\u201d to remove it.'
 # Why a block does not become a NAM A2 Full there (FocusView._full_room)
 FULL_PLACE_SAYS = 'A NAM A2 Full goes only on path 1, with path 2 empty and no other NAM A2 Full in the preset.'
+# The Lite kind beside a NAM A2 Full on path 1 (FocusView._full_beside; the Floor's rules, helix-floor/floor/fullnam_cost.py
+# PRE_DOC_FN6A with FN6b and PRE_LAYERS_BESIDE_FULL): one NAM A2 Lite, Lite 16 or Lite 14 beside the Full, never a NAM Pedal;
+# a Full only while path 1 holds no NAM Pedal and at most one Lite. The page's own words (workbench_layout.js
+# WORKBENCH_BESIDE_FULL_WORDS), with a full stop.
+LITE_KIND = ('HD2_AmpNAMLite', 'HD2_AmpNAMLite16', 'HD2_AmpNAMLite14', 'HD2_AmpNAMPedal')
+NAM_PEDAL = 'HD2_AmpNAMPedal'
+BESIDE_FULL_SAYS = {
+    'pedal': 'A NAM Pedal does not go beside a NAM A2 Full on path 1: use an A2 Lite, Lite 16 or Lite 14 block there.',
+    'second': 'One Lite block goes beside a NAM A2 Full on path 1, and this preset has one there already.',
+    'fullPedal': 'Not while path 1 holds a NAM Pedal block: delete it first, then add the Full.',
+    'fullOwnPedal': 'A NAM Pedal block does not become a NAM A2 Full: delete it, then add the Full.',
+    'fullLites': 'Path 1 holds two Lite blocks: a NAM A2 Full takes only one beside it, so delete one first.',
+}
 # A Floor whose capture store holds its NAM Lite captures (floor_firmware.lite_store; set by the launcher as soon as the
 # Floor answered, set_store_captures): a Lite block's capture is then a store number of a variant its kernel plays
 # (floor_store_contract.BLOCK_VARIANTS), never an IR slot; list: [(number, variant)] from the store's last whole LIST,
@@ -1227,7 +1240,7 @@ class FocusView:
         engine = self._capture_engine(slot, value.get('engine') if isinstance(value, dict) else None)
         if not block or not str(block.get('id', '')).startswith('block') or engine is None:
             return None
-        if self._full_refused(block['dsp'], block=block, becomes=engine or None):
+        if self._full_refused(block['dsp'], block=block, becomes=engine or (None if block.get('model') in LITE_KIND else LITE_KIND[0])):
             return None
         if engine is False and STORE_CAPTURES['pedal'] and block.get('model') == self.VERSION_ENGINES['pedal']:
             return None                 # (a Pedal-only store: a NAM Pedal block's Model is a store number, not IR slot N)
@@ -1311,7 +1324,7 @@ class FocusView:
         if symbol is None and (whole or stored):
             # (a capture: its original on NAM A2 Lite, or its default version on that version's block: _capture_engine)
             engine = self._capture_engine(slot, value.get('engine'))
-            if engine is None or self._full_refused(where[0], becomes=engine or None):
+            if engine is None or self._full_refused(where[0], becomes=engine or LITE_KIND[0]):
                 return None
             return {**command, 'slot': slot, 'engine': engine} if engine else {**command, 'slot': slot}
         # a NAM A2 Full with a Full of the capture store as its Model (the Captures drawer, workbench_layout workbenchFullDrop)
@@ -1348,6 +1361,27 @@ class FocusView:
         return (dsp == 0 and not any(b.get('model') == FULL_MODEL for b in chain)
                 and not any(b.get('dsp') == 1 and b.get('model') != FULL_ENGINE for b in chain))
 
+    def _full_beside(self, dsp, block, becomes):
+        """Why a block on path dsp+1 may not become becomes beside a NAM A2 Full (BESIDE_FULL_SAYS), None when it may:
+        block: the block changed (None: a new one). workbench_layout.js workbenchFullBeside, the same rules and words."""
+        if dsp != 0 or (block is not None and block.get('model') == becomes):
+            return None
+        state = self.state if isinstance(self.state, dict) else {}
+        others = [b for b in state.get('blocks') or [] if isinstance(b, dict) and b.get('dsp') == 0
+                  and re.fullmatch(r'block\d{1,2}', str(b.get('id', ''))) and not (block is not None and b.get('id') == block.get('id'))]
+        lites = [b for b in others if b.get('model') in LITE_KIND]
+        if becomes == FULL_MODEL:
+            if block is not None and block.get('model') == NAM_PEDAL:
+                return BESIDE_FULL_SAYS['fullOwnPedal']
+            if any(b.get('model') == NAM_PEDAL for b in lites):
+                return BESIDE_FULL_SAYS['fullPedal']
+            return BESIDE_FULL_SAYS['fullLites'] if len(lites) > 1 else None
+        if becomes not in LITE_KIND or not any(b.get('model') == FULL_MODEL for b in others):
+            return None
+        if becomes == NAM_PEDAL:
+            return BESIDE_FULL_SAYS['pedal']
+        return BESIDE_FULL_SAYS['second'] if lites else None
+
     def _full_refused(self, dsp, *, block=None, becomes=None, remove=False):
         """The NAM A2 Full's rules, for every request that changes a block's model, adds, moves or removes a block (Focus
         Mode, the Workbench and its layouts alike): True, with the words shown, when the request breaks one. dsp: the
@@ -1356,7 +1390,8 @@ class FocusView:
         - the engine (HD2_AmpNAMEngine, path 2) is never changed or moved; it is removed only when no Full is on path 1
           (the Workbench's "Remove the unused engine")
         - nothing is added, changed or moved onto path 2 while a Full is on path 1 (_full_locked)
-        - a block becomes a NAM A2 Full only on path 1, with path 2 empty and no other Full (_full_room)"""
+        - a block becomes a NAM A2 Full only on path 1, with path 2 empty and no other Full (_full_room)
+        - beside a Full on path 1: one Lite, no NAM Pedal; a Full not beside a NAM Pedal or two Lites (_full_beside)"""
         if FULL_MODEL not in (self.catalog().get('models') or {}):
             return False
         words = None
@@ -1367,6 +1402,8 @@ class FocusView:
         elif (becomes == FULL_MODEL and not (block is not None and block.get('model') == FULL_MODEL)
               and not self._full_room(dsp, block)):
             words = FULL_PLACE_SAYS
+        elif becomes is not None:
+            words = self._full_beside(dsp, block, becomes)
         if words:
             self.notice(words)
         return bool(words)

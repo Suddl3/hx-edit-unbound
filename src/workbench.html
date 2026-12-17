@@ -2581,9 +2581,11 @@ function choiceFacts(block, space, item) {
   if (item.symbol) {
     const m = catalog.models[item.symbol], cost = costOf(item.symbol), need = admitOf(item.symbol);
     inUse = item.symbol === block.model && !!item.cab === !!block.cab; full = !inUse && !!space && Number.isFinite(need) && need > space.left + 1e-6;
+    because = inUse ? '' : besideFull(item.symbol, block);         // (a NAM Pedal, a second Lite or a Full on path 1: workbenchFullBeside)
+    if (because) full = true;
     pics = m.pictures; tintOf = m.tint; name = m.name; share = costText(cost); mark = inUse ? 'in use' : share;
-    if (full) why = needs(need);
-    words = m.name + (full ? ': not enough room (' + why + ')' : '');
+    if (full) why = because || needs(need);
+    words = m.name + (full ? (because ? ': ' + because : ': not enough room (' + why + ')') : '');
   } else {
     // (each card at the cost of the block it goes on, cardEngine: on a NAM block that already is that block a capture is
     // its Index, nothing more to fit; elsewhere that block, new or in place of this one. A Full: its own rule first,
@@ -2591,7 +2593,8 @@ function choiceFacts(block, space, item) {
     const c = item.capture, engine = cardEngine(block, c), fullRow = c.variant === 'full', loads = catalog.loads;
     const kept = fullRow ? block.model === WORKBENCH_FULL : isNam(block) && block.model === engine;
     const cost = kept ? 0 : workbenchNamLoad(loads, engine), need = cost;
-    because = fullRow ? workbenchFullWhy(c, block.isPlace ? {dsp: block.dsp, lane: block.lane, place: block.place} : block, state.blocks, catalog.models) : '';
+    because = fullRow ? workbenchFullWhy(c, block.isPlace ? {dsp: block.dsp, lane: block.lane, place: block.place} : block, state.blocks, catalog.models)
+      : kept ? '' : besideFull(engine, block);
     inUse = fullRow ? kept && (Number.isInteger(block.fullModel) ? block.fullModel === c.slot
                                 : !!state.selected && same(state.selected, block) && !!state.values && state.values.Index === c.slot) : isNam(block) && block.slot === c.slot;
     full = !inUse && (!!because || (!!space && Number.isFinite(need) && need > space.left + 1e-6));
@@ -2604,6 +2607,10 @@ function choiceFacts(block, space, item) {
   }
   return {pics, tintOf, name, mark, inUse, full, words, share, why, because};
 }
+// Why a block on path 1 may not become symbol beside a NAM A2 Full ('' when it may): workbenchFullBeside, for a block or a
+// "+" (block.isPlace). Only on a Floor with the NAM Full.
+const besideFull = (symbol, block) => !catalog || !state || !block ? '' :
+  workbenchFullBeside(symbol, block.isPlace ? {dsp: block.dsp, lane: block.lane, place: block.place} : block, state.blocks, catalog.models);
 // The NAM block a picker card's capture goes on, nothing said (captureVersion says it once it is picked): a store row,
 // the block that plays its version (workbenchStoreEngine; a Full, its own block); else its default version's block.
 function cardEngine(block, c) {
