@@ -2612,9 +2612,9 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
     floorStoreEditors() {
       const found = [presetEditor];
       try {
-        const worker = irController.isNull() ? NULL : irController.add(0x270).readPointer();
-        const owner = worker.isNull() ? NULL : worker.add(4).readPointer();
-        if (!owner.isNull()) found.push(owner.add(0x100).readPointer());
+        const worker = irController.isNull() ? NULL : L.irManager(irController);
+        const owner = worker.isNull() ? NULL : L.managerOwner(worker);
+        if (!owner.isNull()) found.push(L.ownerEditor(owner));
       } catch (_) { /* not there yet */ }
       return found;
     },
