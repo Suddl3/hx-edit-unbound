@@ -389,7 +389,7 @@ class LibraryCardLayoutTests(unittest.TestCase):
         piece = text[text.index("list = el('div', 'cg5');"):text.index("\n  } else {\n    list = el('div', 'lrows');")]
         prelude = (FAKE_DOM + (ROOT / 'engine_badge.js').read_text(encoding='utf-8').replace("'use strict';", '') +
                    '\nconst image = () => el("img"), libPicture = () => "", storeModelsWords = () => "Model 8, 9", libFromWords = () => "file", '
-                   'libCardPill = () => "", drawLibrary = () => {}, libSelected = null, rows = [' + json.dumps(row) + '];\n'
+                   'libCardPill = () => "", drawLibrary = () => {}, libSelected = null, libPicked = new Set(), libPick = () => {}, rows = [' + json.dumps(row) + '];\n'
                    f'const liteSlotPage = () => {json.dumps(store)}, libFloorFull = () => false;\n' + between(text, 'function libCardBadges(row)', '\n') +
                    '\n' + between(text, 'function badged(tag, cls, name, badges)', '\n') + '\nfunction build() { let list;\n' + piece + '\nreturn list; }\n')
         return js('(() => { const card = build().children[0]; '

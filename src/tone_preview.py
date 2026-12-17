@@ -490,6 +490,23 @@ def version_status(what, block, destination):
     return f'{what[0].upper()}{what[1:]} plays in User IR {destination} on a {block} block. Preset remains unsaved.'
 
 
+def floor_put_words(slots, skipped=0, failed=()):
+    """After Put on the Floor for several captures: where they went, that they are being checked, and which could not be
+    made ready on this PC (failed: (name, reason) pairs)."""
+    slots = sorted(slot for slot in slots if type(slot) is int)
+    text = ''
+    if slots:
+        where = f'User IR {slots[0]}' if len(slots) == 1 else f'User IR {", ".join(map(str, slots))}'
+        one = len(slots) == 1
+        text = (f'Put {len(slots)} {"capture" if one else "captures"} on the Floor: {where}. '
+                f'{"It is" if one else "They are"} checked on the Floor next. No preset changed.')
+    if skipped:
+        text += f' {skipped} {"was" if skipped == 1 else "were"} on the Floor already.'
+    if failed:
+        text += ' Not put on the Floor: ' + '; '.join(f'{name} ({reason})' for name, reason in failed) + '.'
+    return text.strip()
+
+
 def floor_removed_words(what, slots):
     """After Remove from Floor: which slots are empty now, and that the PC copy stays."""
     slots = sorted(slot for slot in slots if type(slot) is int)
@@ -1619,6 +1636,45 @@ class TonePreview:
             except (OSError, ValueError, ToneError) as error:
                 status(str(error))
 
+        def floor_put(identities):
+            """Put on the Floor for the NAM library's selection: each capture's original into the lowest empty User IR
+            slot, one after another (tone_view floorPut). No block or preset changes. Captures already on the Floor are
+            left as they are. A capture that cannot be made ready on this PC (its export or conversion refused) is
+            skipped and named at the end; a refusal from HX Edit or the Floor stops the rest and says how far it got."""
+            entries = self.library.entries()
+            # (a slot still being checked counts: a second click, or the next 50, must not put it on the Floor again)
+            todo = [identity for identity in identities if identity in entries
+                    and not entries[identity].get('irSlots') and not entries[identity].get('pendingSlots')]
+            skipped = len(identities) - len(todo)
+            if not todo:
+                status('They are all on the Floor already.' if identities else 'Nothing selected.')
+                return
+            placed, failed = [], []
+            try:
+                for number, identity in enumerate(todo, 1):
+                    name = entries[identity].get('name') or 'capture'
+                    status(f'Putting {number} of {len(todo)} on the Floor: {name}…', busy=True)
+                    try:
+                        folder = tempfile.mkdtemp(prefix='library-', dir=self.workspace)
+                        path = convert_batch([self.library.export(identity, folder)], self.workspace, self.converter)[0]
+                    except (OSError, ValueError) as error:
+                        failed.append((name, str(error)))
+                        continue
+                    self.register_payload(identity, path)
+                    result = self.command(session, 'floorPut', identity=identity, file=str(path))
+                    if result.get('error'):
+                        raise ToneError(result['error'])
+                    slot = result.get('loadedSlot') or result.get('usedSlot')
+                    if not isinstance(slot, int) or not 1 <= slot <= 127:
+                        raise ToneError('HX Edit did not confirm the slot.')
+                    if result.get('loadedSlot'):
+                        self.library.mark_pending(identity, slot)
+                    placed.append(slot)
+                status(floor_put_words(placed, skipped, failed))
+            except (OSError, ValueError, ToneError) as error:
+                done = floor_put_words(placed, skipped, failed)
+                status(f'{done} Stopped at {number} of {len(todo)}: {error}'.strip())
+
         def keep():
             """Keep the auditioned capture on this PC. False: its original is not available to keep."""
             if not kept:
@@ -2290,6 +2346,9 @@ class TonePreview:
                             status('The Pedal version needs NAM Pedal firmware on the Floor.')
                         else:
                             install_local(identity, capture_version=None if value == 'original' else value, version_pick=True)
+                    elif self.navigation and command == 'floorPut':
+                        # Put on the Floor for several captures (the library's selection, checked by workbench)
+                        floor_put([item for item in argument.split(',') if item])
                     elif self.navigation and command == 'floorRemove' and identity in self.library.entries():
                         # Remove from Floor: a version (or the original) that no preset uses; the PC copy stays
                         if value in ('original', 'pedal', 'light16', 'light14'):

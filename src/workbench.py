@@ -101,6 +101,13 @@ def checked_floor(value, entries):
         return f'{do}:{argument}' if isinstance(argument, str) and CAPTURE_ID.fullmatch(argument) and argument in entries else None
     if do == 'end':
         return 'end'
+    if do == 'floorPut':
+        # Put on the Floor for the library's selection: captures of the library, each once, up to REMOVE_MANY_MAX
+        ids = value.get('ids')
+        if (isinstance(ids, list) and 1 <= len(ids) <= REMOVE_MANY_MAX and len(set(ids)) == len(ids)
+                and all(isinstance(item, str) and CAPTURE_ID.fullmatch(item) and item in entries for item in ids)):
+            return 'floorPut:' + ','.join(ids)
+        return None
     if do == 'replace':
         return f'replace:{argument}' if isinstance(argument, int) and not isinstance(argument, bool) and 1 <= argument <= 128 else None
     # its versions (stage 5 part 3): the library page's own commands, for a capture of the library
@@ -172,7 +179,8 @@ def checked_unsaved(value):
 
 # The Workbench's NAM library (stage 5, part 1): the library on this PC, read and changed here, not in a session.
 # Nothing here touches the Floor. A file or a folder is chosen in the pane's own dialog ("choose" -> "chosen").
-LIBRARY_EDITS = ('gear', 'instrument', 'icon', 'iconDelete', 'remove', 'openSource', 'storeSend', 'storeRemove')
+LIBRARY_EDITS = ('gear', 'instrument', 'icon', 'iconDelete', 'remove', 'removeMany', 'openSource', 'storeSend', 'storeRemove')
+REMOVE_MANY_MAX = 50                      # removeMany: ids in one message (64 characters each: the panes take 4096 bytes)
 CHOOSE = ('nam', 'namFolder', 'picture', 'export')
 TONE3000_HOSTS = ('www.tone3000.com', 'tone3000.com')
 
@@ -388,6 +396,12 @@ def checked_library(value, entries):
     do, identity, choice = value['do'], value.get('id'), value.get('value')
     if do == 'iconDelete':
         return (do, None, choice) if isinstance(choice, str) and nam_library.UPLOADED.fullmatch(choice) else None
+    if do == 'removeMany':
+        # (the multi-select Delete, in messages of up to REMOVE_MANY_MAX: captures in the library, each once)
+        if (not isinstance(choice, list) or not 1 <= len(choice) <= REMOVE_MANY_MAX
+                or not all(isinstance(one, str) and one in entries for one in choice) or len(set(choice)) != len(choice)):
+            return None
+        return do, None, tuple(choice)
     if not isinstance(identity, str) or identity not in entries:
         return None
     if do == 'gear':
