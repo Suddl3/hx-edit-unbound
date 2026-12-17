@@ -1025,6 +1025,7 @@
   .params .capline b { color: var(--ink); font-weight: 600; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .params .capline button { color: var(--dim); text-decoration: underline; text-underline-offset: 3px; }
   .params .capline .sp { flex: 1; }
+  .params .capvers { margin: 0 18px 8px; display: grid; gap: 8px; } .params .capvers > .capline { margin: 0; }
   .sliders { overflow-y: auto; min-height: 0; padding: 0 18px 10px; scrollbar-width: thin; scrollbar-color: #444 transparent; }
   .srow { display: grid; grid-template-columns: minmax(80px, 120px) minmax(0, 1fr) 76px; align-items: center; gap: 14px; min-height: 31px; }
   .srow > label { color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; gap: 6px; }
@@ -1235,7 +1236,7 @@ const costKey = block => {
 };
 // (the page's own changes to the loaded preset, for the unsaved mark: what HX Edit does by itself right after a load
 // is not one of them; see receive)
-const EDIT_ASKS = new Set(['set', 'model', 'capture', 'add', 'remove', 'move', 'moveSplit', 'route', 'endpoint', 'assign', 'snapValue', 'splitType', 'ir', 'rename', 'undo', 'redo', 'snapshot']);
+const EDIT_ASKS = new Set(['set', 'model', 'capture', 'version', 'add', 'remove', 'move', 'moveSplit', 'route', 'endpoint', 'assign', 'snapValue', 'splitType', 'ir', 'rename', 'undo', 'redo', 'snapshot']);
 let editAskedAt = 0;
 const ask = (name, value) => {
   if (EDIT_ASKS.has(name)) editAskedAt = Date.now();
@@ -2073,7 +2074,9 @@ function captureLineWords(block, taken) {
   const on = workbenchCaptureOnBlock(taken.slot, taken, namKind(taken), !!workbenchStoreCaptures(lib && lib.storeSlots, lib && lib.rows));
   const cost = costOf(costKey(block)), view = dsp && dsp[block.dsp], budget = view && view.budget ? view.budget : 75;
   const fullDsp = block.model === WORKBENCH_FULL ? workbenchFullBlockDsp(workbenchNamLoad(catalog.loads, WORKBENCH_FULL), workbenchNamLoad(catalog.loads, WORKBENCH_FULL_ENGINE)) : '';
-  return on.sub + ' · ' + on.num + (fullDsp ? ' · this block ' + fullDsp
+  // (a version Floor: the amp's number, as its panel says it, amp_send.js ampOnBlock; it has no slot)
+  const num = typeof ampsOn === 'function' && ampsOn() && Number.isInteger(taken.num) && taken.slot === undefined ? 'Number ' + taken.num : on.num;
+  return on.sub + ' · ' + num + (fullDsp ? ' · this block ' + fullDsp
     : Number.isFinite(cost) && cost > 0 ? ' · this block ' + Math.round(100 * cost / budget) + '% of DSP ' + (block.dsp + 1) : '');
 }
 function removeBlock(block) {
@@ -2933,6 +2936,9 @@ function editParams(block, list) {
     open.onclick = () => setView('open', 'library');
     line.append(open);
   }
+  // (a version Floor: the block's Version row under it, amp_send.js; nothing on any other Floor)
+  const versions = taken && typeof ampVersionLine === 'function' ? ampVersionLine(block) : null;
+  if (versions) { const wrap = el('div', 'capvers'); wrap.append(line, versions); line = wrap; }
   const rows = el('div', 'sliders');
   rows.append(...list.map(p => {
     const item = sliderRow(p);
@@ -6491,6 +6497,7 @@ function receive(message) {
     if (picking && picking.empty && !picking.adding && state.blocks.some(b => b.dsp === picking.dsp && /^block/.test(b.id) && b.position === picking.place && b.path === picking.lane)) picking = false;
     settleUndo(); settleStep();
     settleReplaced();
+    if (typeof ampSwitchReading === 'function') ampSwitchReading(state);     // (a version switch seen, or the Floor's own: amp_send.js)
     if (addFollow && catalog) {                                    // (the block just added: picked once it is there)
       const next = workbenchAddSelect(addFollow, state, catalog.nam[0], Date.now());
       if (next.done) addFollow = null;
@@ -6518,6 +6525,7 @@ function receive(message) {
     // (the answer to a version row's Remove from Floor: on that row too, while it is still on the Floor)
     if (storeRowAsked && Date.now() - storeRowAsked.at < 30000) { storeRowSaid[storeRowAsked.id + ':' + storeRowAsked.key] = String(message.text || ''); storeRowAsked = null; shownLib = ''; drawLibrary(); }
     addFollow = null; swapAsked = null; replaced = null; toast(message.text);
+    if (typeof ampSwitchRefused === 'function') ampSwitchRefused(message.text);   // (a version switch refused: said on its row, amp_send.js)
     snapHeld.clear(); shownPanel = ''; render(); return;
   }
   else if (message.type === 'shown') {

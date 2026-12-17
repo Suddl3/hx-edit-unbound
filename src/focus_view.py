@@ -60,7 +60,7 @@ FULL_PLACE_SAYS = 'A NAM A2 Full goes only on path 1, with path 2 empty and no o
 # pedal: a store that takes Pedal captures without the Lite kind (floor_firmware.pedal_store): the NAM Pedal block's Model
 # is a store number there, so a Pedal version's User IR slot is never put on it (_capture_engine); the Lite blocks keep
 # their IR slots.
-STORE_CAPTURES = {'lite': False, 'list': None, 'pedal': False}
+STORE_CAPTURES = {'lite': False, 'list': None, 'pedal': False, 'versions': None}
 
 
 def set_store_captures(lite, listed=None, *, pedal=False):
@@ -72,6 +72,22 @@ def set_store_captures(lite, listed=None, *, pedal=False):
     STORE_CAPTURES['list'] = None if not lite or listed is None else [
         (entry.idx, floor_lite_store.variant_of_entry(entry.kind, entry.layers)) for entry in listed
         if getattr(entry, 'state', 'ok') == 'ok']
+
+
+def set_version_captures(summary):
+    """One amp, one number (docs/AMP-SEND.md): the versions each number holds whole in the version region, from the
+    store's last whole SUMMARY ({number: (mask, amp id)}, its `bad` the damaged places), for the Workbench's Version row
+    (checked_version). None: not a Floor with the version region, or SUMMARY not read: then no switch is accepted."""
+    from floor_store_contract import VERSION_PLACES
+    if not isinstance(summary, dict):
+        STORE_CAPTURES['versions'] = None
+        return
+    bad = getattr(summary, 'bad', None) or {}
+    STORE_CAPTURES['versions'] = {
+        number: frozenset(v for v, place in VERSION_PLACES.items() if mask & (1 << place) and not bad.get(number, 0) & (1 << place))
+        for number, (mask, _amp) in summary.items()}
+
+
 NAM_TINT = (0xB0, 0x70, 0xE0)          # nam_catalog.NAM_CATEGORY_COLOR: HX Edit shows NAM blocks in this colour
 # The kinds of NAM capture, as the block picker's NAM categories file them by a capture's gear (tone_view.js
 # captureGroup; the names are nam_catalog.NAM_CATEGORY_GROUPS). A gear in none of them is "NAM Other".
@@ -1217,6 +1233,43 @@ class FocusView:
             return None                 # (a Pedal-only store: a NAM Pedal block's Model is a store number, not IR slot N)
         command = {'action': 'capture', 'dsp': block['dsp'], 'id': block['id'], 'slot': slot}
         return {**command, 'engine': engine} if engine else command
+
+    # Why a Version switch is not made (checked_version), as the page's row says it
+    VERSION_NOT_READ = 'The Floor\u2019s numbers are not read yet, so the version could not be switched. Nothing was changed.'
+    VERSION_NOT_THERE = 'The {name} version is not at number {n} on the Floor. Nothing was changed.'
+    VERSION_NAMES = {'original': 'A2 Lite', 'light16': 'Lite 16', 'light14': 'Lite 14', 'pedal': 'Pedal', 'full': 'Full'}
+
+    def checked_version(self, value):
+        """The Workbench's Version row (amp_send.js): a NAM block of the chain switched to another version of the amp at
+        its number, the number kept and the type changed (the same change the Floor's knob makes), as the command for
+        focus_view.js: a capture swap whose knobs are kept in the same undo step (keep, target_binding setModelCapture).
+        Only on a Floor whose store keeps every version at a number (set_version_captures from its SUMMARY), only to a
+        version that is whole at that number (or the number's v0.10.0 file n of that kind), on a block HX Edit has, and
+        within the NAM A2 Full's rules. None (and the reason said, where there is one) for anything else."""
+        from floor_store_contract import BLOCK_VARIANTS
+        import floor_lite_store
+        versions = STORE_CAPTURES.get('versions')
+        block = self._block(value)
+        if not isinstance(value, dict) or not block or not re.fullmatch(r'block\d{1,2}', str(block.get('id', ''))):
+            return None
+        engine, slot, model = value.get('engine'), value.get('slot'), block.get('model')
+        variant = {b: v for v, b in floor_lite_store.VARIANT_BLOCKS.items()}.get(engine)
+        if (variant is None or model not in BLOCK_VARIANTS or engine == model or isinstance(slot, bool)
+                or not isinstance(slot, int) or not 1 <= slot <= 128 or engine not in (self.catalog().get('models') or {})):
+            return None
+        number = block.get('fullModel') if model == FULL_MODEL else block.get('slot')
+        if number != slot:
+            return None                 # (the number stays: a block on another number is not this switch)
+        if versions is None:
+            self.notice(self.VERSION_NOT_READ)
+            return None
+        old = {(n, v) for n, v in STORE_CAPTURES.get('list') or ()}
+        if variant not in versions.get(slot, ()) and (slot, variant) not in old:
+            self.notice(self.VERSION_NOT_THERE.format(name=self.VERSION_NAMES[variant], n=slot))
+            return None
+        if self._full_refused(block['dsp'], block=block, becomes=engine):
+            return None
+        return {'action': 'capture', 'dsp': block['dsp'], 'id': block['id'], 'slot': slot, 'engine': engine, 'keep': True}
 
     def _empty(self, dsp, lane, place):
         """Whether a place of a path's lane is empty in the state the page was shown."""

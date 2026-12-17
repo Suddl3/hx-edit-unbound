@@ -127,6 +127,107 @@ function ampOnBlock(amps, rows, block) {
           gear: libRow ? libRow.gear || '' : '', row: libRow, amp: row, state, missing: !['floor', 'old'].includes(state)};
 }
 
+// ---- a block's Version (docs/AMP-SEND.md "Switching a block's version") ---------------------------------------------
+// One row of segments on the selected NAM block: every version of its amp, the block's own marked. A pick keeps the
+// number and changes the block's type (the Floor's knob makes the same change): the launcher's "version" ask
+// (focus_view.checked_version), then target_binding setModelCapture, the type, the number and the knobs as one undo
+// step. Only where the block panel itself is amp_send's (ampsOn: a Floor whose store keeps every version at a number).
+const AMP_VERSION_BLOCK = {original: 'HD2_AmpNAMLite', light16: 'HD2_AmpNAMLite16', light14: 'HD2_AmpNAMLite14', pedal: 'HD2_AmpNAMPedal', full: 'HD2_AmpNAMA2Full'};
+const AMP_FULL_ENGINE = 'HD2_AmpNAMEngine';
+// The Lite blocks one DSP loads one version for (issue 76): lightest first
+const AMP_LITE_ORDER = ['light14', 'light16', 'original'];
+// A switch asked and not seen yet is given up after this long (the block is then as HX Edit's reading shows it)
+const AMP_SWITCH_MS = 6000;
+// The segments' order: an amp's A2 Lite, Lite 16, Lite 14, Full; a pedal's Pedal first, then its other versions
+function ampVersionOrder(row, current) {
+  const pedal = ampState(row, 'pedal') !== 'no' || current === 'pedal';
+  const order = pedal ? ['pedal', 'original', 'light16', 'light14', 'full'] : ['original', 'light16', 'light14', 'full'];
+  return order.filter(v => v === current || ampState(row, v) !== 'no');
+}
+// The Full's own rules for this block (the Workbench's, workbenchFullDrop / focus_view._full_refused): path 1 only, no
+// other NAM A2 Full in the preset, path 2 holding nothing but the Full's engine; and Preset Spillover off (spill: the
+// Floor's setting as Floor settings read it, 'On' / 'Off', null when not read). '' when it may be a Full.
+function ampFullWhy(block, blocks, spill) {
+  const chain = (Array.isArray(blocks) ? blocks : []).filter(b => b && /^block\d{1,2}$/.test(String(b.id)));
+  if (block.dsp !== 0) return 'A Full goes on path 1 only';
+  if (chain.some(b => b.model === AMP_VERSION_BLOCK.full && !(b.dsp === block.dsp && b.id === block.id))) return 'This preset has a NAM A2 Full already (one per preset)';
+  if (chain.some(b => b.dsp === 1 && b.model !== AMP_FULL_ENGINE)) return 'Path 2 must be empty: the Full’s engine takes all of DSP 2';
+  if (spill === 'On') return 'Preset Spillover is on: a Full needs it off (Floor settings)';
+  return '';
+}
+// The other Lite blocks of the same number on the block's DSP: their versions (issue 76: one DSP loads the lightest)
+function ampLiteMates(block, blocks, num) {
+  return (Array.isArray(blocks) ? blocks : []).filter(b => b && b !== block && /^block\d{1,2}$/.test(String(b.id)) && b.dsp === block.dsp &&
+    !(b.id === block.id) && AMP_LITE_ORDER.includes(AMP_ENGINES[b.model]) && b.slot === num).map(b => AMP_ENGINES[b.model]);
+}
+const ampLightest = variants => AMP_LITE_ORDER.find(v => variants.includes(v)) || null;
+// The row: {num, current, segments: [{v, name, block, current, can, why, offer: 'send' | 'make' | null, plays}], note,
+// busy}. on: ampOnBlock's answer for the block; ctx: {block, blocks (state.blocks), room ({left, budget} | null: the DSP's
+// room with this block's own share, the picker's room()), need (engine => what HX Edit needs free for that block, the
+// picker's figure), models (catalog.models), spill, pending (the switch in flight for this block, or null)}.
+// null when there is nothing to switch between (not an amp of this library, or one version only).
+function ampVersionChoices(on, ctx) {
+  if (!on || !on.amp || !on.row) return null;
+  const row = on.amp, block = ctx.block, current = on.variant, num = on.num;
+  const order = ampVersionOrder(row, current);
+  if (order.length < 2) return null;
+  const mates = AMP_LITE_ORDER.includes(current) ? ampLiteMates(block, ctx.blocks, num) : [];
+  const pct = units => Math.max(0, Math.round(100 * units / ctx.room.budget)) + '%';
+  const segments = order.map(v => {
+    const s = ampState(row, v), engine = AMP_VERSION_BLOCK[v], seg = {v, name: AMP_NAMES[v], block: AMP_BLOCKS[v], current: v === current, can: false, why: '', offer: null, plays: ''};
+    if (AMP_LITE_ORDER.includes(v) && mates.length) { const both = ampLightest([v, ...mates]); if (both !== v) seg.plays = both; }
+    if (seg.current) { seg.why = ['floor', 'old'].includes(s) ? 'This block plays it' : ampSilentWords(s, AMP_NAMES[v]); return seg; }
+    if (s === 'pc' || s === 'bad' || s === 'damaged') { seg.why = s === 'damaged' ? 'Damaged on the Floor: send it again' : s === 'bad' ? 'Did not arrive on the Floor: send it again' : 'Not on the Floor yet'; seg.offer = 'send'; return seg; }
+    if (s === 'damagedx') { seg.why = 'Damaged on the Floor, and not on this PC'; return seg; }
+    if (s === 'going') { seg.why = 'On its way to the Floor'; return seg; }
+    if (s === 'make') { seg.why = 'Not made yet (' + (AMP_MAKE[v] || 'a few minutes') + ' on this PC)'; seg.offer = 'make'; return seg; }
+    if (s === 'noblock') { seg.why = 'This Floor has no ' + AMP_BLOCKS[v] + ' block'; return seg; }
+    if (!['floor', 'old'].includes(s)) { seg.why = v === 'pedal' ? 'Not for amps' : 'Not a version of this amp'; return seg; }
+    if (ctx.models && !ctx.models[engine]) { seg.why = 'HX Edit has no ' + AMP_BLOCKS[v] + ' block'; return seg; }
+    if (v === 'full') { const why = ampFullWhy(block, ctx.blocks, ctx.spill); if (why) { seg.why = why; return seg; } }
+    const need = typeof ctx.need === 'function' ? ctx.need(engine) : NaN;
+    if (ctx.room && Number.isFinite(need) && need > ctx.room.left + 1e-6) {
+      seg.why = 'Does not fit DSP ' + (block.dsp + 1) + ': HX Edit needs ' + pct(need) + ' free for it, ' + pct(ctx.room.left) + ' is free';
+      return seg;
+    }
+    seg.can = true;
+    seg.why = 'Switch this block to ' + AMP_BLOCKS[v] + ', number ' + num + (v === 'full' && ctx.spill !== 'Off' && ctx.spill !== 'On' ? ' (a Full needs Preset Spillover off)' : '');
+    return seg;
+  });
+  // (two Lite blocks of this amp on one DSP: the Floor loads the lightest version and both play it, issue 76)
+  const lightest = mates.length ? ampLightest([current, ...mates]) : null;
+  const note = lightest ? (mates.length === 1 ? 'Two Lite blocks' : (mates.length + 1) + ' Lite blocks') + ' of this amp on DSP ' + (block.dsp + 1) +
+    ': the Floor loads its lightest version, ' + AMP_NAMES[lightest] + ', and they all play it.' : '';
+  return {num, current, segments, note: mates.length === 1 ? note.replace('and they all play it', 'and both play it') : note, busy: !!ctx.pending};
+}
+// A switch in flight, after a reading of the chain: {pending, said}. pending {dsp, id, from, to, at} stays until the block
+// is seen on the type asked (said: ''), seen on another type than both (a change made on the Floor or in HX Edit: that
+// one wins, said ''), gone, or too long (said why). block: the block as the reading has it now (undefined: not there)
+function ampSwitchSettle(pending, block, now) {
+  if (!pending) return {pending: null, said: ''};
+  if (!block) return {pending: null, said: ''};
+  if (block.model === pending.to) return {pending: null, said: '', landed: true};
+  if (block.model !== pending.from) return {pending: null, said: ''};
+  if (now - pending.at > AMP_SWITCH_MS) return {pending: null, said: 'HX Edit did not switch the block. It is as it was.'};
+  return {pending, said: ''};
+}
+// What HX Edit did not keep across a switch, as the Workbench reads a selected block's assignments (state.assign,
+// focus_view.js focusAssign): before and after, each {controls, footswitch, snapshots} or null (not read: nothing said)
+function ampSwitchLost(before, after) {
+  if (!before || !after || typeof before !== 'object' || typeof after !== 'object') return [];
+  const lost = [], b = before.controls || {}, a = after.controls || {};
+  if (before.footswitch && Number.isInteger(before.footswitch.index) && before.footswitch.index > 0 &&
+      (!after.footswitch || after.footswitch.index !== before.footswitch.index)) lost.push('its footswitch');
+  const moved = Object.keys(b).filter(k => b[k] && b[k].controller && (!a[k] || a[k].controller !== b[k].controller));
+  if (moved.length) lost.push('the controller on ' + moved.join(', '));
+  const snaps = s => Array.isArray(s) ? s : [];
+  const keys = new Set(snaps(before.snapshots).flatMap(s => Object.keys(s.values || {})));
+  const changed = [...keys].filter(k => snaps(before.snapshots).some((s, i) => (s.values || {})[k] !== ((snaps(after.snapshots)[i] || {}).values || {})[k]));
+  if (changed.length) lost.push('its snapshot values of ' + changed.join(', '));
+  if (snaps(before.snapshots).some((s, i) => 'on' in s && s.on !== (snaps(after.snapshots)[i] || {}).on)) lost.push('its on / off in snapshots');
+  return lost;
+}
+
 // ---- the page --------------------------------------------------------------------------------------------------------
 const AMP_CSS = `
 .lib2.amps { grid-template-columns: 196px minmax(0, 1fr); } .lib2.amps > .cd { display: none; }
@@ -212,6 +313,25 @@ button.vc { background: none; border: 0; padding: 0; font: inherit; cursor: poin
 .at small.miss { color: #b98a5a; } .at.miss img { filter: grayscale(.8) brightness(.55); } .at.miss b { color: var(--dim); }
 .at.on { border-color: #b070e0; box-shadow: 0 0 0 1px #b070e0; background: #1b1723; } .at .use { position: absolute; right: 8px; top: 6px; font-size: 11px; color: #c99cf0; }
 .tile .strip small.miss { color: #e9a65a; }
+.vsw-box { display: grid; gap: 6px; min-width: 0; container-type: inline-size; }
+.vsw-h { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 12px; color: var(--dim); }
+.vsw-h .vsw-l { color: var(--ink); font-weight: 600; font-size: 12.5px; } .vsw-n { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vsw { display: grid; grid-template-columns: repeat(var(--n, 4), minmax(0, 1fr)); gap: 2px; padding: 2px; border-radius: 8px; background: #121419; border: 1px solid var(--line); min-width: 0; }
+.vsw > button { height: 30px; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 5px; padding: 0 4px; border: 0; border-radius: 6px;
+  background: none; color: var(--ink); font: inherit; font-size: 12px; white-space: nowrap; overflow: hidden; cursor: pointer; }
+.vsw > button .w { overflow: hidden; text-overflow: ellipsis; } .vsw .pip { display: inline-block; width: 9px; height: 9px; border-radius: 2px; flex: none; }
+.vsw > button:hover:not(.no):not(.on) { background: rgb(255 255 255 / .06); }
+.vsw > button.on { background: rgb(176 112 224 / .2); box-shadow: inset 0 0 0 1px #b070e0; font-weight: 600; cursor: default; }
+.vsw > button.no { color: #5d6370; cursor: not-allowed; } .vsw > button.no .pip { opacity: .6; } .vsw > button.going { color: #f0c94a; box-shadow: inset 0 0 0 1px rgb(240 201 74 / .6); }
+.vsw[aria-busy=true] > button:not(.on) { cursor: progress; }
+.vsw > button:focus-visible { outline: 2px solid #b070e0; outline-offset: 1px; }
+@container (max-width: 230px) { .vsw > button { font-size: 11px; gap: 3px; } }
+.vsw-why { display: grid; gap: 3px; font-size: 11.5px; color: var(--dim); }
+.vsw-why > div { display: flex; align-items: center; gap: 2px; min-height: 22px; min-width: 0; }
+.vsw-why > div > span { flex: 1 1 auto; min-width: 0; line-height: 1.35; overflow-wrap: anywhere; }
+.vsw-why .btn.sm { flex: none; height: 22px; padding: 0 8px; font-size: 11.5px; }
+.vsw-note { margin: 0; font-size: 12px; line-height: 1.4; color: #c99cf0; }
+.vsw-said { margin: 0; font-size: 12px; line-height: 1.4; } .vsw-said.refused { color: #ff8a80; } .vsw-said.lost { color: #f0c94a; }
 `;
 if (typeof document !== 'undefined' && document.head && !document.getElementById('ampSendStyle')) {
   const style = document.createElement('style'); style.id = 'ampSendStyle'; style.textContent = AMP_CSS; document.head.append(style);
@@ -576,6 +696,7 @@ function ampPanel(block) {
   const who = el('div', 'who'), w = el('div');
   w.append(el('b', '', on.id ? on.name : 'Nothing at number ' + on.num), el('small', '', on.row ? (on.row.gearLabel || 'Unsorted') + (libFromWords(on.row) === 'tone3000' ? ' · from TONE3000' : '') : on.id ? 'A capture this library does not know' : 'No amp is at this number'));
   who.append(image(on.row ? libPicture(on.row.icon, on.row) : [], '', true), w); box.append(who);
+  const versions = ampVersionRow(block, on); if (versions) box.append(versions);     // (its Version: every version of the amp)
   const name = AMP_NAMES[on.variant], blockName = AMP_BLOCKS[on.variant];
   if (!on.missing) {
     const p = el('p', 'plays'); p.append(ampBadge(on.variant), 'This ' + blockName + ' block plays its ' + name + '.'); box.append(p);
@@ -609,6 +730,107 @@ function ampPanel(block) {
   row.append(change, lib2); box.append(row);
   return box;
 }
+// ---- the Version row on the block (Workbench and Rig on stage: in ampPanel; Classic+: under its capture line) ----------
+let ampSwitch = null;           // the switch in flight: {dsp, id, from, to, num, at, assign}
+let ampSwitchSaid = null;       // what the last switch left to say on that block: {dsp, id, text, kind: 'refused' | 'lost'}
+// The Floor's Preset Spillover as Floor settings read it at this start ('On', 'Off', or null: not read)
+function ampSpillover() {
+  const view = typeof options !== 'undefined' && options && options.floorSettings;
+  for (const c of (view && Array.isArray(view.categories) ? view.categories : [])) for (const p of c.pages || []) for (const r of p.rows || []) {
+    if (r && r.id === 128 && !r.missing && !r.unknown) return r.value === 'On' || r.value === 'Off' ? r.value : null;
+  }
+  return null;
+}
+function ampVersionFacts(block, on) {
+  const space = typeof room === 'function' ? room(block) : null;
+  const need = engine => typeof workbenchNamLoad === 'function' ? workbenchNamLoad(catalog && catalog.loads, engine) : NaN;
+  const pending = ampSwitch && ampSwitch.dsp === block.dsp && ampSwitch.id === block.id ? ampSwitch : null;
+  return ampVersionChoices(on, {block, blocks: state && state.blocks, room: space, need, models: catalog && catalog.models, spill: ampSpillover(), pending});
+}
+// The row (null when it has nothing to switch between): one segment per version, its reasons and its notes
+function ampVersionRow(block, on) {
+  const facts = ampVersionFacts(block, on);
+  if (!facts) return null;
+  const box = el('div', 'vsw-box'), seg = el('div', 'vsw'), label = el('span', 'vsw-l', 'Version'), options_ = [];
+  label.id = 'vswLabel-' + block.dsp + '-' + block.id;
+  seg.setAttribute('role', 'listbox'); seg.setAttribute('aria-labelledby', label.id); seg.setAttribute('aria-orientation', 'horizontal');
+  seg.style.setProperty('--n', String(facts.segments.length));
+  if (facts.busy) seg.setAttribute('aria-busy', 'true');
+  for (const s of facts.segments) {
+    const o = el('button', 'vs-' + s.v + (s.current ? ' on' : '') + (s.can || s.current ? '' : ' no') + (facts.busy && ampSwitch.to === AMP_VERSION_BLOCK[s.v] ? ' going' : ''));
+    o.setAttribute('role', 'option'); o.setAttribute('aria-selected', String(s.current));
+    if (!s.can && !s.current) o.setAttribute('aria-disabled', 'true');
+    o.tabIndex = s.current ? 0 : -1; o.dataset.v = s.v;
+    o.append(ampPip(s.v, s.can || s.current ? 'on' : 'out'), el('span', 'w', s.name));
+    const plays = s.plays ? ' Both blocks play ' + AMP_NAMES[s.plays] + ': the Floor loads the lightest version.' : '';
+    o.title = s.block + (s.current ? ' · on this block' : '') + ': ' + s.why + '.' + plays;
+    o.setAttribute('aria-label', s.name + (s.current ? ', on this block' : s.can ? '' : ', ' + s.why) + '.' + plays);
+    o.onclick = () => ampVersionPick(block, on, s);
+    options_.push(o); seg.append(o);
+  }
+  seg.onkeydown = e => {
+    const at = options_.indexOf(document.activeElement), go = i => { const o = options_[Math.max(0, Math.min(options_.length - 1, i))]; options_.forEach(x => { x.tabIndex = -1; }); o.tabIndex = 0; o.focus(); };
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') go(at + 1); else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') go(at - 1);
+    else if (e.key === 'Home') go(0); else if (e.key === 'End') go(options_.length - 1);
+    else if (e.key === 'Enter' || e.key === ' ') { if (at >= 0) options_[at].click(); } else return;
+    e.preventDefault(); e.stopPropagation();
+  };
+  const head = el('div', 'vsw-h'); head.append(label, el('span', 'vsw-n', facts.busy ? 'Switching…' : 'Number ' + facts.num + ' stays'));
+  box.append(head, seg);
+  // (the versions that cannot be picked: why, and the Send or Make that would change it)
+  const why = el('div', 'vsw-why');
+  for (const s of facts.segments.filter(x => !x.can && !x.current)) {
+    const line = el('div'); line.append(ampBadge(s.v, true), el('span', '', s.name + ': ' + s.why));
+    if (s.offer === 'send' && on.row) { const b = el('button', 'btn sm', 'Send'); b.setAttribute('aria-label', 'Send ' + s.name + ' to number ' + facts.num); b.onclick = () => ampSendNow(on.row, facts.num, [s.v]); line.append(b); }
+    if (s.offer === 'make' && on.row) { const b = el('button', 'btn sm', 'Make'); b.setAttribute('aria-label', 'Make ' + s.name); b.onclick = () => ampMake(on.row, s.v); line.append(b); }
+    why.append(line);
+  }
+  if (why.childElementCount) box.append(why);
+  if (facts.note) { const n = el('p', 'vsw-note', facts.note); n.setAttribute('role', 'note'); box.append(n); }
+  const said = ampSwitchSaid && ampSwitchSaid.dsp === block.dsp && ampSwitchSaid.id === block.id ? ampSwitchSaid : null;
+  if (said) { const s = el('p', 'vsw-said ' + said.kind, said.text); s.setAttribute('role', said.kind === 'refused' ? 'alert' : 'status'); box.append(s); }
+  return box;
+}
+// A segment picked: nothing while a switch is in flight, nothing for the version on the block or one that cannot be
+// picked (its line says why); else the launcher's "version" ask, the block's type changed with its number kept
+function ampVersionPick(block, on, s) {
+  if (ampSwitch && Date.now() - ampSwitch.at <= AMP_SWITCH_MS) return false;
+  if (s.current || !s.can) return false;
+  const assign = state && state.assign && state.assign.dsp === block.dsp && state.assign.id === block.id ? state.assign : null;
+  ampSwitch = {dsp: block.dsp, id: block.id, from: block.model, to: AMP_VERSION_BLOCK[s.v], num: on.num, at: Date.now(), assign};
+  ampSwitchSaid = null;
+  ask('version', {dsp: block.dsp, id: block.id, slot: on.num, engine: AMP_VERSION_BLOCK[s.v]});
+  if (typeof shownPanel !== 'undefined') shownPanel = '';
+  if (typeof drawPanel === 'function' && catalog && state) drawPanel();
+  return true;
+}
+// Each reading of the chain (workbench.html receive): a switch seen, or a change made on the Floor or in HX Edit
+function ampSwitchReading(now) {
+  if (!ampSwitch || !now) return;
+  const block = (now.blocks || []).find(b => b && b.dsp === ampSwitch.dsp && b.id === ampSwitch.id);
+  const was = ampSwitch, next = ampSwitchSettle(ampSwitch, block, Date.now());
+  ampSwitch = next.pending;
+  if (next.said) ampSwitchSaid = {dsp: was.dsp, id: was.id, text: next.said, kind: 'refused'};
+  if (next.landed) {
+    // (what HX Edit did not keep, once its reading of the block's assignments came with the new type)
+    const after = now.assign && now.assign.dsp === was.dsp && now.assign.id === was.id ? now.assign : null;
+    const lost = ampSwitchLost(was.assign, after);
+    if (lost.length) ampSwitchSaid = {dsp: was.dsp, id: was.id, kind: 'lost', text: 'HX Edit did not keep ' + lost.join(', ') + '. Undo puts the block back as it was.'};
+  }
+  if (was !== ampSwitch && typeof shownPanel !== 'undefined') shownPanel = '';
+}
+// A notice from the launcher or HX Edit while a switch is in flight: the switch was refused, the block is as it was
+function ampSwitchRefused(text) {
+  if (!ampSwitch) return;
+  ampSwitchSaid = {dsp: ampSwitch.dsp, id: ampSwitch.id, kind: 'refused', text: 'Not switched: ' + String(text || 'HX Edit did not make that change.')};
+  ampSwitch = null;
+}
+// Classic+'s Edit area: the same row under the capture line (null without amps, or with nothing to switch)
+function ampVersionLine(block) {
+  const on = ampCapture(block);
+  return on ? ampVersionRow(block, on) : null;
+}
+
 // The picker's captures on a version Floor: every amp with a number, as a tile, said what this block plays of it
 // The picker's chips count the amp tiles (kinds: ['', ...kind names], in the chips' order)
 function ampChipCounts(rows, kinds, kindOf) {

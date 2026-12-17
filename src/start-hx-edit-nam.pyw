@@ -414,12 +414,15 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
         # version_store; None on every other Floor, whose library message stays exactly as it was)
         try:
             import floor_firmware
+            import focus_view
+            focus_view.set_version_captures(None)          # (the Version row's numbers: set below, on a version Floor only)
             if library is None or not floor_firmware.version_store(FLOOR_SEEN):
                 return None
             import floor_amps
             summary = getattr(live_store, 'summary', None)
             if summary is None:
                 summary = getattr(FLOOR_STORE_SESSION, 'summary', None)
+            focus_view.set_version_captures(summary)       # (the Workbench's Version row: what each number holds)
             listed = (live_store.listing(FLOOR_STORE_SESSION)[0] if live_store is not None
                       else getattr(FLOOR_STORE_SESSION, 'listed', None))
             return floor_amps.amps_view(library, FLOOR_SEEN, summary, listed)
@@ -1144,12 +1147,14 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     # A block clicked in the pane's chain: HX Edit selects it, and the pane follows.
                     if shown and not detached.is_set():
                         script.post({'type': 'focusCommand', 'payload': {'action': 'select', 'dsp': value['dsp'], 'id': value['id'][:16]}})
-                elif name in ('set', 'snapshot', 'preset', 'model', 'capture', 'add', 'remove', 'move', 'moveSplit', 'route', 'endpoint', 'assign', 'snapValue', 'splitType', 'ir', 'rename', 'snapColor', 'setlist'):
+                elif name in ('set', 'snapshot', 'preset', 'model', 'capture', 'version', 'add', 'remove', 'move', 'moveSplit', 'route', 'endpoint', 'assign', 'snapValue', 'splitType', 'ir', 'rename', 'snapColor', 'setlist'):
                     # A knob, a switch or the bypass (inside the model's own range: view.checked_set), another snapshot,
                     # another preset of the loaded setlist (focus_view.js first closes a drag left open, then asks back:
                     # 'load'), or another model or a capture for the block the pane shows.
                     check = {'set': view.checked_set, 'snapshot': view.checked_snapshot, 'preset': view.checked_preset,
                              'model': view.checked_model, 'capture': view.checked_capture,
+                             # the Workbench's Version row: another version of the amp at the block's number (amp_send.js)
+                             'version': view.checked_version,
                              # the Workbench's changes to the chain: a block added, removed or moved (HX Edit's own entries)
                              'add': view.checked_add, 'remove': view.checked_remove, 'move': view.checked_move,
                              'moveSplit': view.checked_split, 'route': view.checked_route, 'assign': view.checked_assign,

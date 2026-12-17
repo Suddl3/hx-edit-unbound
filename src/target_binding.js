@@ -664,16 +664,23 @@ function installTargetBinding(options = {}) {
     }
     return true;
   }
-  function setModelCapture(editor, dsp, blockName, symbol, slot) {
+  function setModelCapture(editor, dsp, blockName, symbol, slot, keep = null) {
     // A block of the chain to another NAM engine with its capture as ONE undo step: the model (@model) and then the
     // slot (Index) inside an undo step of their own (+0xd4 opens it, +0xd8 closes it with the outcome, the writes
     // inside with flags 0: as addCapture). Two steps apart (setModel, then setIndex), the first Undo left the block on
     // the new engine and IR slot 1 (seen 2026-12-06). The slot after the model: a new model gets HX Edit's defaults.
-    if (!editorReady(editor) || ![0, 1].includes(dsp) || !/^block\d{1,2}$/.test(blockName) || !engines.has(symbol) ||
+    // keep (the Workbench's Version row, docs/AMP-SEND.md): the block's own values before the switch ({key: number |
+    // boolean}, its knobs, bypass and Polarity, never a model, a place or the slot); each one the new model has too, of
+    // the same kind, whose default differs, is written back inside the same undo step (flags 0, as setValues writes
+    // its own step), then once more with the refresh flag alone for HX Edit's own views. Returns the keys written back
+    // (true without keep). The NAM A2 Full too (its number is its Index as well, setIndex): a Version switch only.
+    if (!editorReady(editor) || ![0, 1].includes(dsp) || !/^block\d{1,2}$/.test(blockName) || !(engines.has(symbol) || (keep && symbol === FULL_MODEL)) ||
         !Number.isInteger(slot) || slot < 1 || slot > lastSlot(symbol)) fail('unsupported block, engine or slot');
+    const kept = keep && typeof keep === 'object' ? Object.keys(keep).filter(k => keyPattern.test(k) && !fixedKeys.has(k) && k !== 'Index').slice(0, 32) : [];
     const open = new NativeFunction(editorEntry(editor, 0xd4, 0x4ffa80, 'undo-open'), 'int', ['pointer', 'uint'], 'thiscall');
     const close = new NativeFunction(editorEntry(editor, 0xd8, 0x5044b0, 'undo-close'), 'int', ['pointer', 'int'], 'thiscall');
     let block = null, key = null, value = null, result = -1;
+    const back = {};
     try {
       block = string(blockName); key = string('@model'); value = string(symbol);
       open(editor, 0x80000000);
@@ -682,6 +689,16 @@ function installTargetBinding(options = {}) {
         // (a slot refused after the model: the step is closed with the model's outcome, so one Undo still puts the
         // old block back)
         if (result >= 0) setIndex(editor, dsp, blockName, slot, 0);
+        // (the knobs after the slot, in the same step: what HX Edit gave the new model is read, and only what differs
+        // and fits goes back; a knob that does not is left on the new model's default, never failing the switch)
+        for (const name of result >= 0 ? kept : []) {
+          const was = keep[name];
+          let now;
+          try { now = parameter({editor, dsp, blockName}, name); } catch (_) { continue; }
+          const fits = typeof was === 'boolean' ? now.type === 11 : Number.isFinite(was) && [4, 5, 8].includes(now.type);
+          if (!fits || now.value === was) continue;
+          if (writeTyped(editor, dsp, blockName, name, now.type, was, 0) >= 0) back[name] = now.type;
+        }
       } finally {
         close(editor, result);
       }
@@ -691,7 +708,8 @@ function installTargetBinding(options = {}) {
       if (key) destroyVariant(key);
       if (block) destroyVariant(block);
     }
-    return true;
+    for (const name of Object.keys(back)) { try { writeTyped(editor, dsp, blockName, name, back[name], keep[name], WRITE_FLAGS.refresh); } catch (_) { /* its views only */ } }
+    return keep ? Object.keys(back) : true;
   }
   function addModel(editor, dsp, row, col, symbol, withCab = false) {
     if (!editorReady(editor) || ![0, 1].includes(dsp) || ![0, 1].includes(row) || !Number.isInteger(col) ||

@@ -49,8 +49,8 @@ Offline, against the simulated store; no Floor, no HX Edit run. Pictures of the 
   `src/DEV-SIM-STORE.txt` both set to `simulated store, not a Floor` put the simulated store behind the real engine
   and give the launch a version Floor (`HX_UNBOUND_DEV_SIM_TESTS` = the repo's tests folder when it is not beside src).
 
-Differences from the pictures: the library keeps its "Floor slots" tab name (not "Floor numbers"); the block panel
-does not offer "play it now in another block type".
+Differences from the pictures: the library keeps its "Floor slots" tab name (not "Floor numbers"). Playing it in
+another block type is the block's Version row ([Switching a block's version](#switching-a-blocks-version-asked-for-by-the-owner-2026-12-16-built-2026-12-16-on-branch-featversion-switch)).
 
 ### After the review (2026-12-16, `tests/test_amp_review.py`)
 
@@ -90,6 +90,7 @@ before and after (`firmware-tests`). Two or three steps a part:
    half-written shows in LIST; send again finishes it.
 6. Replace: send another amp to that number with a preset using it opened in HX Edit; the dialog names it.
 7. Take off and Change number with and without a preset playing the number.
+8. The block's Version row: the list at the end of [Switching a block's version](#what-survives-a-switch-from-the-code-and-tests-2026-12-16).
 
 ## What exists and is reused
 
@@ -269,28 +270,65 @@ region (164,096 sectors) comes before any Floor write.
       unreadable damaged slots is taken ("holds damaged files", "Damaged versions" in the Floor slots tab), never free,
       and can be replaced or cleared. reconcile never turns a damaged version into On the Floor.
 
-## Planned: switching a block's version in HX Edit (asked for by the owner, 2026-12-16; not built)
+## Switching a block's version (asked for by the owner, 2026-12-16; built 2026-12-16 on branch `feat/version-switch`)
 
-A **Version** choice on the selected NAM block: A2 Lite, Lite 16, Lite 14, Full (a pedal: Pedal and its Lite versions).
+Built offline, against the simulated store's SUMMARY and the Workbench page drawn by Edge headless; no Floor, no HX Edit
+run. Pictures of the real panel (made-up amps) are in `research/version-switch/` outside the repository.
+
+A **Version** row on the selected NAM block: A2 Lite, Lite 16, Lite 14, Full (a pedal: Pedal, then its other versions).
 It swaps the version while you play, without opening the picker. The Floor gets the same choice on the block's first
 knob (its Model knob today). Planned for the same release as "one amp, one number", or at least tested before it.
 
+- **Where.** `amp_send.js` `ampVersionRow`: in the "Amp on this block" panel (Workbench and Rig on stage) and under
+  Classic+'s capture line (`ampVersionLine`, one guarded line in `workbench.html` `editParams`). Classic is HX Edit's
+  own and has no Workbench panel. One row of segments (the version's colour square and its name, the block's own
+  marked), listbox and option roles, one tab stop, arrows / Home / End move, Enter or Space picks, as the number
+  picker. Fits at 1366 x 768 and at 1366 at 125 % in the three layouts (`tests/test_version_switch.py` FitTests, Edge).
 - **What it does.** The number stays, the block's type changes (`BLOCK_VARIANTS`): the same change the Floor's knob
-  makes, so nothing new is stored in a preset and each side can show the other's change. `targetBinding.setModelCapture`
-  already sets type and number as one undo step.
-- **What it offers.** Every version of the amp, with the ones that cannot be picked greyed and saying why: not on the
-  Floor (with Send), not made yet (with Make), does not fit the DSP, or Full's own rules (path 1, path 2 empty,
-  Preset Spillover off).
-- **What must survive a switch.** Knob values, bypass, snapshots, footswitch and controller assignments, and the
-  block's own look. What does not carry over today is to be found out first.
-- **Depends on.** The version region on the Floor (several versions at one number). Before that a number holds one
-  version, so there is nothing to switch to.
+  makes, so nothing new is stored in a preset and each side can show the other's change. The page asks `version`
+  {dsp, id, slot, engine}; the launcher checks it (`focus_view.checked_version`: a NAM block of the chain, the number
+  it has now, a version whole at that number in the last SUMMARY (`set_version_captures`, damaged slots left out) or a
+  v0.10.0 copy of that kind at file n, a block HX Edit has, the Full's rules) and sends a capture swap with `keep`;
+  `focus_view.js` checks the DSP room as for any swap, then `targetBinding.setModelCapture` writes the type, the
+  number and the knobs as **one undo step**. A refusal at any step is a notice: the row says "Not switched: ..." and
+  the block and the row stay as they were. A second pick while one is in flight is ignored (given up after 6 s
+  without an answer, and said).
+- **What it offers.** Every version of the amp; the ones that cannot be picked stay, greyed, with why: not on the Floor
+  or did not arrive (with the existing Send), not made yet (with the existing Make), damaged, on its way, no block for
+  it on this Floor or in HX Edit, does not fit the DSP (the picker's own figure: HX Edit's catalog cost against the
+  DSP's room with this block's share, `room` / `workbenchNamLoad`), or the Full's rules (path 1 only, no other Full,
+  path 2 empty but for its engine, Preset Spillover off as Floor settings read it at this start, setting 128; not read:
+  the Full is offered and its tooltip says it needs Spillover off).
+- **A change on the Floor or in HX Edit.** The row is drawn from the block's type in each reading, so a type changed
+  under it shows at once; one that lands while a switch is in flight wins over it.
 - **Same DSP, two Lite versions of one amp.** The lightest one is loaded and both blocks play it (agreed in issue 76):
-  the choice has to say so instead of looking as if nothing happened.
+  the row says "Two Lite blocks of this amp on DSP n: the Floor loads its lightest version, Lite 14, and both play it",
+  and each segment's tooltip says what both would play.
+- **Only on a version Floor.** Drawn only inside amp_send's panel (`ampsOn`: the library message has `amps`, which the
+  launcher adds only when 0x4f says `versions: 1`); the launcher's numbers are None on every other Floor, so a
+  `version` ask is refused there. Tests prove the page draws no row and today's "Capture on this block" panel.
+
+### What survives a switch (from the code and tests, 2026-12-16)
+
+| What | Today through `setModelCapture` | Now |
+|---|---|---|
+| Position | Kept: the type is written on the same block (its name and place); nothing moves | Kept |
+| The number | Kept: written in the same step (Index; the Full's Model is its Index too) | Kept |
+| Knob values | **Lost**: HX Edit gives a new model its defaults (live 2026-11-30, Input 10 to 5, Bass 0.4 to 5; `tone_view` `keepKnobs` writes them back as a step of its own, the Workbench's capture swap did not) | **Fixed**: Drive, Bass, Mid, Treble, Presence, Ch Vol, Polarity written back inside the same undo step, only those that differ and fit (`setModelCapture` keep) |
+| Bypass (on / off, bypass level) | Not known whether a type change resets them | Written back with the knobs when they differ |
+| Snapshot values and on / off in snapshots, footswitch, controller assignments | Not touched by our code; what HX Edit does with them on a type change is not known | The page compares the block's assignments read before and after (`state.assign`) and says what HX Edit did not keep, with "Undo puts the block back as it was" |
+| The block's own look | Kept between A2 Lite, Lite 16, Lite 14 and Pedal: a NAM block's look is keyed by its number (`slot:N`, `lookBlockKey`) | **Open**: the Full's is keyed by its model (it has no `slot`), so a switch to or from the Full does not carry it. Changing the key touches saved looks and the Floor's block table: not done here |
+
+Only a real HX Edit (and Floor) can show: that the knobs written inside the step come back with one Undo and are not
+a second step; what HX Edit does to snapshots, the footswitch and controllers on a type change; whether the knobs kept
+are written into the current snapshot only; whether the Floor puts the Full's engine on path 2 when a block becomes a
+Full by a type change (not an add), and takes it away when it stops being one ("Remove the unused engine" covers one
+left over); the sound during a switch.
 
 To try on a Floor before release: switch A2 Lite to Lite 16 and back while playing (how long, any gap or click); undo;
 save, change preset and come back; turn the Floor's Version knob with HX Edit open and the other way round; a version
-that does not fit; Full.
+that does not fit; Full; a block with a footswitch, a controller and snapshot values on its knobs (does the row say
+something was not kept?); two Lite blocks of one amp on one DSP.
 
 ## Safest first
 

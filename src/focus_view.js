@@ -914,6 +914,18 @@ function installFocusView(options, parts) {
   // (HX Edit's own figures for what a new block needs, and what the meter measured for what a block uses: focusRoom)
   const costsNow = () => ({admit: estimates, real: measured});
   const chainBlock = /^block\d{1,2}$/, modelSymbol = /^[A-Za-z0-9_]{3,64}$/;
+  // A NAM block's own values a Version switch keeps (as tone_view.js VERSION_KNOBS: every NAM block has these), read
+  // before the type changes; one that cannot be read is left out (the new model's default stays)
+  const FOCUS_VERSION_KNOBS = ['Drive', 'Bass', 'Mid', 'Treble', 'Presence', 'ChVol', 'Polarity', '@enabled', '@bypassvolume'];
+  function focusVersionKnobs(target, block) {
+    const values = {};
+    for (const key of FOCUS_VERSION_KNOBS) {
+      let value;
+      try { value = targetBinding.peekValue(target, block.dsp, block.id, key); } catch (_) { value = undefined; }
+      if (typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value))) values[key] = value;
+    }
+    return values;
+  }
   function swap(command) {
     // Another model, or a capture, for a block of the chain: refused with a word by the DSP meter when the DSP
     // has no room (HX Edit itself would answer with an error box).
@@ -933,7 +945,9 @@ function installFocusView(options, parts) {
     // (a capture: the NAM block its version plays in when the page names one, command.engine, focus_view.checked_capture;
     // else the block's own NAM engine, or NAM A2 Lite for another block)
     const engine = command.action === 'capture' && namEngines.includes(command.engine) ? command.engine : null;
-    const next = command.action === 'capture' ? (engine || (isNam ? model : namEngines[0])) : command.symbol;
+    // (keep: the Workbench's Version row, focus_view.checked_version: the NAM A2 Full is one of its versions too)
+    const fullVersion = command.action === 'capture' && command.keep === true && command.engine === FOCUS_FULL_MODEL;
+    const next = command.action === 'capture' ? (engine || (fullVersion ? FOCUS_FULL_MODEL : isNam ? model : namEngines[0])) : command.symbol;
     if (next === model && sameKind && (command.action !== 'capture' || (fresh && fresh.index === command.slot))) {
       send({type: 'toneTrace', reason: 'focus-view', stage: 'swap-same', action: command.action, to: next});
       return;
@@ -950,7 +964,12 @@ function installFocusView(options, parts) {
       if (next !== model || !sameKind) {
         // A capture on a block of another engine: the engine and its slot as ONE undo step (target_binding
         // setModelCapture), as a capture added is. Two steps apart, one Undo left the block on IR slot 1.
-        if (command.action === 'capture') targetBinding.setModelCapture(editor, block.dsp, block.id, next, command.slot);
+        // A Version switch (command.keep) keeps the block's knobs, bypass and Polarity in that same step: HX Edit gives a
+        // new model its defaults (target_binding setModelCapture's keep).
+        if (command.action === 'capture' && command.keep === true) {
+          const kept = targetBinding.setModelCapture(editor, block.dsp, block.id, next, command.slot, focusVersionKnobs(editor, block));
+          send({type: 'toneTrace', reason: 'focus-view', stage: 'version-knobs', kept: Array.isArray(kept) ? kept : []});
+        } else if (command.action === 'capture') targetBinding.setModelCapture(editor, block.dsp, block.id, next, command.slot);
         else targetBinding.setModel(editor, block.dsp, block.id, next, !!command.cab);
       } else if (command.action === 'capture') {
         // the same engine: the slot alone (one undo step)
