@@ -220,7 +220,7 @@ def dialog(text, confirm=False, note=False):
     buttons = ('buttons {"Cancel", "Continue"} default button "Continue" cancel button "Cancel"' if confirm
                else 'as informational' if note else 'as critical')
     result = subprocess.run(
-        ['/usr/bin/osascript', '-e', 'on run argv',
+        ['/usr/bin/osascript', '-e', 'on run argv', '-e', 'activate',   # (to the front: the launcher is a background helper)
          '-e', f'display alert "{TITLE}" message (item 1 of argv) {buttons}', '-e', 'end run',
          '--', str(text)],
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
