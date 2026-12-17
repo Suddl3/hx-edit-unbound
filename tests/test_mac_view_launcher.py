@@ -154,7 +154,7 @@ class TheComposition(unittest.TestCase):
 class TheViewsMessages(unittest.TestCase):
     def test_records_keep_structure_only(self):
         launcher, lines = mac_launcher(), []
-        payload = {'type': 'toneTrace', 'reason': 'import-batch', 'files': ['/Users/p/a.nam'], 'name': 'Clean',
+        payload = {'type': 'toneTrace', 'reason': 'import-batch', 'files': ['/Volumes/Work/a.nam'], 'name': 'Clean',
                    'path': '/x', 'file': '/y', 'text': 'Saved.', 'captures': 1}
         self.assertTrue(launcher.view_message(payload, lines.append))
         self.assertEqual(lines, [{'type': 'toneTrace', 'reason': 'import-batch', 'captures': 1}])

@@ -232,7 +232,7 @@ class ChainTests(unittest.TestCase):
         page = (ROOT / 'workbench.html').read_text(encoding='utf-8')
         self.assertIn('reusable = gather(board);', page)
         self.assertIn('reusable = gather(panel);', page)
-        self.assertIn("paths = workbenchPaths(shownBlocks(), catalog, state.topology)", page)
+        self.assertIn("paths = workbenchPaths(workbenchFullEngineShown(shownBlocks(), catalog.models), catalog, state.topology)", page)   # (the Full engine's stand-in: test_store_full_lock)
         for action in ('move', 'remove', 'add'):
             self.assertIn(f"chainAsk('{action}', ", page)
 
@@ -410,6 +410,24 @@ class SizeTests(unittest.TestCase):
         self.assertEqual(self.run_view([['rail', 'look'], ['expand', 'look'], ['goto', None]], {'drawer': 'irs'})[-1], ['', '', ''])
         # the tool's window closed by itself: its frame closes, wherever it was
         self.assertEqual(self.run_view([['rail', 'look'], ['expand', 'look'], ['close', 'look']])[-1], ['', '', ''])
+        # Floor settings gives way to the block's panel, as Levels does
+        self.assertEqual(self.run_view([['rail', 'settings'], ['select', None]])[-1], ['', '', ''])
+
+    def test_floor_settings_opens_under_the_chain_and_on_the_stage_in_full(self):
+        # its own rail button: under the chain (one size: no expand), closed by its button, Close and Esc; a side list
+        # and it are never open together
+        self.assertEqual(self.run_view([['rail', 'settings'], ['expand', 'settings'], ['rail', 'settings']]),
+                         [['', 'settings', ''], ['', 'settings', ''], ['', '', '']])
+        self.assertEqual(self.run_view([['rail', 'settings'], ['close', 'settings']])[-1], ['', '', ''])
+        self.assertEqual(self.run_view([['rail', 'settings'], ['escape', None]])[-1], ['', '', ''])
+        self.assertEqual(self.run_view([['rail', 'captures'], ['rail', 'settings'], ['rail', 'irs']]),
+                         [['captures', '', ''], ['', 'settings', ''], ['irs', '', '']])
+        self.assertEqual(self.run_view([['rail', 'look'], ['rail', 'settings']])[-1], ['', 'settings', ''])
+        # the stage has no lower half: its full view there; a switch of layout takes it along
+        stage = run_js(['workbench_layout.js'], "[workbenchView({}, 'rail', 'settings', 'stage'), workbenchSwitch({half: 'settings'}, 'stage'),"
+                                               " workbenchSwitch({full: 'settings'}, 'workbench'), workbenchView({drawer: 'presets'}, 'rail', 'settings', 'classicplus')]")
+        self.assertEqual([[v['drawer'], v['half'], v['full']] for v in stage],
+                         [['', '', 'settings'], ['', '', 'settings'], ['', '', ''], ['presets', 'settings', '']])
 
     def test_the_rail_lights_what_shows(self):
         on = lambda view, name: run_js(['workbench_layout.js'], f'workbenchRailOn({json.dumps(view)}, {json.dumps(name)})')
@@ -424,7 +442,7 @@ class SizeTests(unittest.TestCase):
         self.assertIn("if (!name) { if (toolShown && !toolPopped) { if (toolShown === 'tone') toneGone(); toolShown = ''; ask('toolClose'); } return; }", page)
         self.assertIn("else if (message.type === 'toolClosed') { toolClosed(); return; }", page)
         self.assertIn("else if (view.full || view.half) setView('escape');", page)
-        self.assertIn("if (view.half === 'level' && !view.full) setView('select');", page)
+        self.assertIn("if ((view.half === 'level' || view.half === 'settings') && !view.full) setView('select');", page)
         launcher = (ROOT / 'start-hx-edit-nam.pyw').read_text(encoding='utf-8')
         self.assertIn("preview.close_window('workbench')", launcher)
         self.assertIn('workbench.tool_closed()', launcher)
@@ -1076,11 +1094,11 @@ class SplitMoveTests(unittest.TestCase):
         body = page[page.index('const DRAWERS = {'):page.index('// ---- everything together')]
         # onto an empty place: a block with it (checked_add with a slot; an IR with the IR block's model); onto a
         # block of the drawer's kind: its capture or its IR
-        self.assertIn("add: (place, c) => { const v = captureVersion(c); chainAsk('add', {...place, slot: v.slot, engine: v.engine}); },", body)   # (the capture's default version since 2026-12-04: test_leftovers_capture_version)
+        self.assertIn("add: (place, c) => { if (fullEntry(c)) { putFull(place, c); return; } const v = captureVersion(c); if (v.slot !== null) chainAsk('add', {...place, slot: v.slot, engine: v.engine}); },", body)   # (the capture's default version since 2026-12-04: test_leftovers_capture_version)
         self.assertIn("add: (place, i) => chainAsk('add', {...place, symbol: IR_BLOCK, slot: i.slot}),", body)
-        self.assertIn("swap: (block, c) => { const v = captureVersion(c); ask('capture', {dsp: block.dsp, id: block.id, slot: v.slot, engine: v.engine}); },", body)
+        self.assertIn("swap: (block, c) => { if (fullEntry(c)) { putFull(block, c); return; } const v = captureVersion(c, block.model); if (v.slot !== null) ask('capture', {dsp: block.dsp, id: block.id, slot: v.slot, engine: v.engine}); },", body)
         self.assertIn("swap: (block, i) => ask('ir', {dsp: block.dsp, id: block.id, slot: i.slot}),", body)
-        self.assertIn("under.closest('.tile.' + kind.tile)", body)                 # only blocks of its kind take a swap
+        self.assertIn("under.closest('.tile.' + look.tile)", body)                 # only blocks of its kind take a swap (a Full row: test_store_full_drag)
         self.assertIn('fitsOn(engine, Number(target.dataset.dsp))', body)          # a path without room is greyed
         put = page[page.index('function putLibrary('):page.index('function liftLibrary(')]
         self.assertIn('!kind.fits(block)', put)                                  # a click never changes a block's kind
@@ -1121,7 +1139,7 @@ class SplitMoveTests(unittest.TestCase):
         self.assertIn("editorEntry(editor, 0xd8, 0x5044b0, 'undo-close')", body)
         # inside the opened step: the add and the slot with flags 0 (no step of their own), closed with the outcome
         self.assertLess(body.index('open(editor, 0x80000000);'), body.index('result = add(editor, dsp, value, cell, 0);'))
-        self.assertLess(body.index('result = add(editor, dsp, value, cell, 0);'), body.index('setIndex(editor, dsp, made.name, slot, 0);'))
+        self.assertLess(body.index('result = add(editor, dsp, value, cell, 0);'), body.index('setIndex(editor, dsp, made.name, slot, 0, true);'))
         self.assertIn('close(editor, result);', body)
         self.assertIn('!(engines.has(symbol) || IR_MODEL.test(symbol))', body)   # only a NAM engine or an IR block
         script = (ROOT / 'focus_view.js').read_text(encoding='utf-8')
@@ -1539,7 +1557,8 @@ class ChainChangeTests(unittest.TestCase):
         self.assertIn('targetBinding.moveBlock(editor, follow.dsp, follow.down, follow.lane, follow.place);', follow)
         self.assertIn('if (moved && moved.down) downFollow = ', script)
         self.assertIn('downFollow = null;', script[script.index('function set('):])
-        self.assertIn("send({type: 'dspNotice', text: 'HX Edit did not make that change.'})", script)   # a refusal is told
+        self.assertIn("return FOCUS_CHANGE_ACTIONS.includes(command.action) ? 'HX Edit did not make that change.' : null;", script)
+        self.assertIn("if (notice) send({type: 'dspNotice', text: notice});", script)                   # a refusal is told
         self.assertIn('targetBinding.setIndex(editor, made.dsp, made.id, follow.slot)', script)         # a capture is never left on slot 1
         launcher = (ROOT / 'start-hx-edit-nam.pyw').read_text(encoding='utf-8')
         self.assertIn("'add': view.checked_add, 'remove': view.checked_remove, 'move': view.checked_move", launcher)
@@ -1618,7 +1637,7 @@ class WiringTests(unittest.TestCase):
             self.assertIn(script, page)
         import re
         asked = set(re.findall(r"(?:ask|chainAsk|askUndo)\('([a-zA-Z]+)'", page + (ROOT / 'pane_controls.js').read_text(encoding='utf-8')))
-        self.assertEqual(asked, {'select', 'set', 'model', 'capture', 'snapshot', 'preset', 'undo', 'redo', 'save', 'menu', 'add', 'remove', 'move', 'moveSplit', 'route', 'assign', 'snapValue', 'splitType', 'ir', 'tool', 'toolPlace', 'toolClose', 'toolDock', 'toolFront', 'pin', 'export', 'look', 'levels', 'prefs', 'unsavedNote', 'library', 'choose', 'tray', 'menuBar', 'rename', 'snapColor', 'setlist', 'clear', 'layout', 'scenePin', 'endpoint', 'floor'})
+        self.assertEqual(asked, {'select', 'set', 'model', 'capture', 'snapshot', 'preset', 'undo', 'redo', 'save', 'menu', 'add', 'remove', 'move', 'moveSplit', 'route', 'assign', 'snapValue', 'splitType', 'ir', 'tool', 'toolPlace', 'toolClose', 'toolDock', 'toolFront', 'pin', 'export', 'look', 'levels', 'prefs', 'unsavedNote', 'library', 'choose', 'tray', 'menuBar', 'rename', 'snapColor', 'setlist', 'clear', 'layout', 'scenePin', 'drawerWidth', 'endpoint', 'floor', 'floorSetting', 'floorSettingsBack'})
 
     def test_the_menu_is_the_logo_and_holds_the_layout_and_hx_edits_menu_bar(self):
         # Batch 1 (Nick, 2026-11-23): the app icon top left opens the menu, the "Unbound" button is gone, and the menu
@@ -1658,7 +1677,7 @@ class WiringTests(unittest.TestCase):
         # (Reveal B9: one category list, "NAM captures" after the stock ones; its kinds are the head row's tabs:
         # test_reveal_polish)
         self.assertIn("models.append(el('h6', '', 'Models'), ...rows.models, el('hr'), ...rows.caps);", picker)
-        self.assertIn("captures.filter(c => !pickedKind || namKind(c) === pickedKind)", picker)
+        self.assertIn("shown.items.filter(c => !pickedKind || namKind(c) === pickedKind)", picker)
         self.assertIn('cats.append(models);', picker)
         # a NAM block's picker opens on its capture's own NAM category
         opener = page[page.index('function pickHome(block, tab) {'):page.index('function closePicker() {')]

@@ -51,6 +51,8 @@ DATA_FILES = ('real_names.csv', 'native_mac.js', 'target_binding.js', 'target_bi
               'nam_import.js', 'tone_card.html', 'level_view.js', 'tone_macos.js',
               'library_slot_state.js', 'automatic_slot_discovery.js', 'native_export_observer.js',
               'library_card.html', 'floor_packs.js',
+              # (the library card's scripts beside it, nam_library: main's tests/test_macos_library_files.py)
+              'engine_badge.js', 'generic_pictures.js',
               # (slice 4-8b2: Send to Floor's window, started by path from floor_send.start_window, never imported)
               'floor_send_window.pyw',
               # the Workbench and Focus Mode (slice 3-5): their script, the pane bridge, the pages and their scripts, and

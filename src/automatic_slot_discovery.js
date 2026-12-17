@@ -199,7 +199,8 @@ function installAutomaticSlotDiscovery(namView, observer, options={}) {
       coordinator.tick(null); // Deadline bookkeeping does not need native rows.
       if(coordinator.needsSnapshot()){
         if(!observer.available())coordinator.fault('native-observer-unavailable');
-        else coordinator.tick(namView.discoverySnapshot(observer.revision()));
+        // (none while a click's store session goes through HX Edit: namView.setFloorStorePause, floor_store_live.js)
+        else if(!namView.floorStorePaused?.())coordinator.tick(namView.discoverySnapshot(observer.revision()));
       }
       // The last tick commits display evidence after its snapshot. Also
       // present idle invalidations/metadata without requesting a new scan.

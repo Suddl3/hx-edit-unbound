@@ -52,6 +52,76 @@ In Classic, some of HX Edit's own controls work differently from stock HX Edit. 
 - **A padlock on the Model control** keeps a NAM block on its capture. Click it to unlock.
 
 
+## The Floor's capture store (NAM Full and NAM Lite)
+
+An HX Unbound Floor build with the NAM store keeps NAM captures in its own **capture store**: 128 numbered places on the Floor. A NAM block's Model knob then plays store number N. HX Edit Unbound writes to the store, lists it and reads it back through HX Edit's own USB link while HX Edit is open. If a send cannot go that way at all, it waits and goes at the next close or start of HX Edit Unbound.
+
+### What firmware you need
+
+A [HX Unbound Floor](https://github.com/Suddl3/hx-unbound-floor) build with **the NAM store**: tick **NAM store (preview)** in its builder, or NAM Full, which includes it. A capture plays from the store in the blocks the build has: NAM A2 Lite in every build, NAM Pedal, NAM Lite 16 and NAM Lite 14 in the builds with those blocks, and NAM Full in the builds with NAM Full. The Floor says what it has when HX Edit Unbound starts (its answer to the editor's 0x4f identify command includes a store table), and the editor goes by that answer, not by a version number:
+
+- **No store table** (stock firmware, or a build from before the store): there is no capture store. Captures go to User IR slots, as before.
+- **A store for the Full only** (the store table lists no capture kinds): the NAM Full goes to the store. NAM Lite captures still go to User IR slots.
+- **A store that also lists the Lite kinds** (NAM Lite, its Light 16 and Lighter 14 versions, and the NAM Pedal): every version the build offers goes to the store, and a NAM Lite block's Model N plays store number N, not User IR slot N. A NAM Lite n block plays any capture of at most n layers, so on a build with the NAM Lite 16 and 14 blocks a Light 16 version also plays in a NAM A2 Lite block, and a Lighter 14 version in a NAM Lite 16 or NAM A2 Lite block. A build without those blocks does not offer the Light 16 and Lighter 14 versions, because they save no DSP there; a build without the NAM Pedal block does not offer the Pedal, and one without the NAM Full block does not offer the Full.
+- **A store this editor cannot write to** (an older or a newer store format): the library says which side to update, the Floor's firmware or HX Edit Unbound, and sends nothing.
+
+### Put on Floor and Remove from Floor
+
+The words follow the firmware. A Floor without a store keeps the library as it was before the store. When the Floor did not answer at start, the store's parts show only if the last Floor that answered had a store:
+
+| The Floor has | Put on Floor | Remove from Floor |
+|---|---|---|
+| No store | **Load on Floor**: the lowest free User IR slot (**Use on Floor** for a capture already in one). No store buttons, menu items or notes | **Remove from Floor** empties the version's IR slot when no preset uses it |
+| A store for the Full only | **Put on Floor as Lite (IR slot)** for the Lite, **Put on Floor as Full (store slot)** for the Full | **Remove Full from Floor** takes the Full out of the store when no preset plays its number |
+| A store with the Lite kinds | One **Put on Floor**. The version it goes as (Lite, Light 16, Lighter 14, Pedal or Full) is chosen beside it, with the store number it will land on | **Remove from Floor** empties that version's store number when no preset plays it. The copy on this PC stays |
+
+Remove from Floor is refused, naming the presets, while a preset plays what it would remove: the loaded preset, or one opened in this editor, with a block or a snapshot on that IR slot, or on that store number with a NAM block that plays the capture there (NAM A2 Full for a Full; NAM A2 Lite, Lite 16, Lite 14 or Pedal for the versions each plays). Presets never opened in this editor are not known; open one to have it checked. A freed store number is reused, lowest first, by the next send, so a preset never opened in this editor (for example one on another setlist) that still points at that number then plays the capture sent there.
+
+Where a version lives is shown under it in the library: "Model 5" for a store number, "On the Floor: slot 11" for an IR slot, "Only on this PC" when it is not on the Floor. A version that the firmware has no block for is greyed out, with the reason.
+
+A capture's picture on the Floor (Focus View and the chain icon) goes by its NAM block's Model number: the store number on a Floor with a capture store, and the User IR slot on a Floor without one. After a switch between a build with a store and one without, the pictures need one look update from the editor, because the numbers they go by change. The editor makes it when it next starts with the Floor connected (once this PC has sent the Floor its look). On a Floor with a store, the look clears the picture of any number that holds no capture from your library. The words about these pictures follow the same numbers: "Model 5's picture" in Art packs, the send window and the Floor look page on a Floor with a store, "slot 5's picture" on one without.
+
+On a Floor whose store holds the Lite kinds:
+
+- **Put on block** loads the version and sets the selected NAM block's Model to its store number. The block keeps its model and knobs when it plays that version: a Light version put on a NAM A2 Lite block stays there, and the status line says that a NAM Lite 16 block plays it with less DSP. Otherwise the block becomes the smallest NAM block of the firmware that plays it (a Lighter 14 version put on a NAM Pedal block: NAM Lite 14). A capture picked or dragged onto a block in the Workbench, or dragged from HX Edit's own list, goes on the same way.
+- A version made again from the same capture goes back to the number the old copy had, so presets that point at it keep playing it. Where the Floor would not keep that number, the send says so before anything is deleted.
+- A capture sent to the store keeps off the numbers that Lites still in IR slots will move to (see the next section), so a preset on Model N keeps playing the capture it played. A Lite that is itself still in IR slot N goes to number N when it is free, so it is then where the migration would have put it; the library shows that number beside it. When every free number is one of those, the send is refused and says so: move those Lites first, or remove a capture from the store.
+- A version that is in the store but that this build does not offer (a Light 16 sent from a build with the NAM Lite 16 block, on a build without it) is not offered here and cannot be sent again, but **Remove from Floor** still takes it out, so it no longer takes one of the 128 numbers.
+- A capture in the store with no entry in this PC's library (deleted here, or sent from another PC) is listed under Floor slots as "not in your library". Pick its Model number: **Remove from Floor** takes it out, at once through HX Edit while it is connected to the Floor, after asking, unless a preset plays that number (as for any Remove from Floor). This PC has no copy of it to put back.
+- A preview through User IR slot 128 would be silent for a Lite, because the Lite blocks play from the store: put it on the Floor to hear it.
+
+### Moving the Lite captures you already have
+
+A Floor whose store holds the Lite kinds no longer plays a Lite from its IR slot: a Lite still in IR slot N is silent until the same capture is in the store at number N. Each capture keeps its number, so presets, snapshots and controller values do not change.
+
+HX Edit Unbound notices captures that are still in IR slots and says so on the Workbench ("3 Lite captures are still in IR slots"). Nothing runs by itself:
+
+- **Review** reads the store and shows the plan, one row per IR slot with a short status ("Model 3", "already there", or "blocked: …") and the whole reason on the line below. Nothing is sent. A slot that was only remembered from an earlier connection is listed to read back first, not planned. **Check Floor slots** reads the slots back while the Review waits ("Checked n of N"), then shows the plan again. If HX Edit stops the check part way, the Review says so and plans nothing from the slots.
+- **Move N captures into the store** sends them one at a time. First, a copy of each capture goes to the `Migration` folder next to your library (`%LOCALAPPDATA%\HX Edit NAM\Migration`) with a record of the run (`lite-to-store.json`). Each capture is then checked against the store's list. Keep HX Edit and the Floor connected until it ends.
+- **Stop after this capture** ends the run when the capture in hand is done. Review again to carry on: what is already in the store shows as "already there", and the rest is sent. A run that was cut short (a closed window, a lost link) is taken up the same way.
+- **Not now** hides the notice for this launch.
+
+The store keeps each capture at one number only: it refuses a capture that it already holds at another number. So an IR slot that holds the same capture as an earlier one, or a capture that is already in the store at another number, stays blocked, and its row says which presets to change, for example "same capture as IR 70: set presets that use Model 71 to Model 70" or "already in the store at Model 2: set presets that use Model 127 to Model 2". Until you change them, those presets play an empty number, which is silent.
+
+HX Edit Unbound never moves a Full capture. If a Full sits at a number a Lite needs, that row is blocked and says so. The command-line tool can move the Full out of the way. Close HX Edit first and read the plan before sending anything:
+
+```powershell
+.\.venv\Scripts\python.exe src\floor_lite_migration.py --dry-run
+.\.venv\Scripts\python.exe src\floor_lite_migration.py
+```
+
+The dry run reads the IR slots and the store and prints the plan. The real run asks you to type `YES`, moves a Full that is in the way to a free number (a copy first, checked afterwards), sends the Lites, and names the presets known to use the Full's old number. A preset with a NAM Full block on that number needs the new one, and presets this PC has not seen may exist too. `--deep-verify` reads every sent capture back and compares it. `--restore <copy>` puts a Full the tool moved back at its old number. The tool finds helix-lt-nam's `tools` folder next to the editor folder (setup puts it there); `--tools` names another.
+
+### Clearing the IR slots afterwards
+
+The migration never clears an IR slot. In **Floor slots**, an old Lite capture in an IR slot is marked "Old Lite capture · migrate", and **Clear** takes it only when the store's last list shows the same capture, of the same kind, at the number of its slot. Otherwise the slot is kept, the page says "not in the store yet", and a button goes back to the Review. A slot whose version this build does not offer (a Light 16 or Lighter 14 on a build without that block, a Pedal on one without the NAM Pedal) is kept too: the build cannot store or play it, so the slot holds the only copy on the Floor, and the page says so. A slot the open preset uses is refused, as for any slot. Your HX Edit favorites stay: on this build they play the store number, which the migration kept.
+
+**Keep the IR-slot Lites until you are sure you will stay on a build with the Lite store.** A firmware without it plays its Lites from the IR slots, so a cleared slot is silent there until you put the capture on the Floor again. Your library and the copies in the Migration folder stay on this PC either way.
+
+### What has been checked
+
+The store client, the choice between IR slot and store, the migration and the guarded Clear are covered by the offline test suite, which runs against a simulated Floor: no device and no HX Edit. [What's new](CHANGES.md) says what has run on a real Floor.
+
 ## Status, November 14
 
 Added on this branch since November 13, each checked on one Helix Floor:
@@ -99,6 +169,8 @@ Added on this branch since November 13, each checked on one Helix Floor:
   computer, or under a name used twice are left alone (the Floor does not tell the editor which
   slot a favorite plays). Checked on the Floor: a test favorite on a test slot went when the slot
   was cleared; the others stayed.
+  On a Floor with the Lite store, a NAM Lite favorite plays the store number, not the IR slot, so
+  clearing an IR slot keeps it.
 - **NAM Cab in the block picker.** Cab captures (set by hand to "Cab capture") have their own
   category; they used to land in NAM Other.
 - **Guitar, bass or both.** Each capture is Guitar, Bass or Both. Automatic: Bass when the name

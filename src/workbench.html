@@ -51,7 +51,11 @@
   /* TONE3000 popped out into its own window: a small mark on its button (a click brings it back) */
   button.out { position: relative; color: var(--ink); }
   button.out::after { content: ''; position: absolute; top: 5px; right: 7px; width: 7px; height: 7px; border-radius: 50%; background: #2fbf9f; box-shadow: 0 0 6px #2fbf9f; }
-  .drawer { grid-column: 2; grid-row: 2 / 4; width: 268px; border-right: 1px solid var(--line); display: grid; grid-template-rows: auto auto auto minmax(0, 1fr) auto; min-height: 0; padding-top: 12px; }
+  .drawer { grid-column: 2; grid-row: 2 / 4; width: var(--drawer-w, 328px); border-right: 1px solid var(--line); display: grid; grid-template-rows: auto auto auto minmax(0, 1fr) auto; min-height: 0; padding-top: 12px; }
+  /* its right edge, a thin grab handle to drag the drawer's width (only where the drawer is this column: not Classic+, Rig on stage, or a full view) */
+  .dgrip { grid-column: 2; grid-row: 2 / 4; justify-self: end; width: 8px; margin-right: -4px; z-index: 6; cursor: col-resize; touch-action: none; }
+  .dgrip:hover, .dgrip.drag, .dgrip:focus-visible { background: rgb(176 112 224 / .35); outline: 0; }
+  .drawer[hidden] ~ .dgrip, .app.full > .dgrip, .lay-classicplus .dgrip, .lay-stage .dgrip { display: none; }
   .drawer h3 { margin: 0 14px 8px; font-size: 17px; font-weight: 600; font-stretch: 86%; display: flex; justify-content: space-between; align-items: baseline; }
   .drawer h3 span { font-size: 12px; color: var(--dim); font-weight: 400; font-stretch: 100%; }
   .drawer .find { margin: 0 10px 8px; height: 32px; border-radius: 8px; background: var(--raise); display: flex; align-items: center; gap: 8px; padding: 0 10px; color: var(--faint); }
@@ -68,7 +72,7 @@
   .caprow:hover { background: var(--raise); }
   .caprow img { width: 38px; height: 38px; object-fit: contain; filter: drop-shadow(0 3px 3px rgb(0 0 0 / .5)); }
   .caprow b { display: block; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .caprow small { color: var(--dim); font-size: 11.5px; }
+  .caprow small { display: block; color: var(--dim); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .caprow em { font-style: normal; color: var(--faint); font-size: 11.5px; }
   .caprow.on { background: rgb(176 112 224 / .16); box-shadow: inset 2px 0 0 #b070e0; } .caprow.on em { color: #c99cf0; }
   .caprow.lifted { opacity: .4; }
@@ -77,6 +81,7 @@
   /* a capture dragged onto the chain: the places it can go, and the NAM blocks whose capture it can take */
   .board.dragging.capture-drag .tile.nam-drop { box-shadow: 0 0 0 1px rgb(176 112 224 / .55); }
   .board.dragging.ir-drag .tile.ir-drop { box-shadow: 0 0 0 1px rgb(242 48 145 / .55); }
+  .board.dragging.full-drag .tile.full-drop { box-shadow: 0 0 0 1px rgb(176 112 224 / .55); }
   .caprow .irwave, .ghost .irwave { width: 38px; height: 38px; display: grid; place-items: center; color: #f23091; }
   .caprow .irwave svg { width: 26px; height: 26px; } .ghost .irwave svg { width: 44px; height: 44px; }
   .board.dragging .tile.over { border-color: #f0c94a; box-shadow: 0 0 0 2px #f0c94a, 0 10px 30px rgb(240 201 74 / .25); }
@@ -169,6 +174,10 @@
   /* ---- Floor look: the scene behind each kind of block (Focus Mode's looks), lower half and full view ------------- */
   .lkrow { display: flex; align-items: center; gap: 12px; min-width: 0; }
   .tool.look { grid-template-columns: 372px minmax(0, 1fr); }
+  .tool.settings { grid-template-columns: minmax(0, 1fr); }      /* (Floor settings: the whole width under the chain) */
+  .tool.settings > .card { display: none; }
+  .rail button .railbox { position: relative; display: grid; }
+  .rail button .ap-tabdot { position: absolute; top: -2px; right: -7px; margin: 0; }
   .tool.look .card { padding: 14px 16px; grid-template-rows: auto auto 1fr auto; gap: 10px; background: none; }
   .flhead { margin: 0; font-size: 11.5px; font-weight: 500; color: var(--dim); display: flex; justify-content: space-between; gap: 8px; }
   .flstage { position: relative; aspect-ratio: 5 / 3; border-radius: 10px; overflow: hidden; background: #000 center / cover no-repeat; box-shadow: 0 0 0 1px var(--line), 0 14px 34px rgb(0 0 0 / .55); }
@@ -189,7 +198,7 @@
   .flwho { display: grid; min-width: 0; flex: 1 1 220px; line-height: 1.3; }
   .flwho b { font-size: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .flwho small { color: var(--dim); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .flside { display: flex; align-items: center; gap: 8px; flex: 0 1 auto; min-width: 0; max-width: 100%; margin-left: auto; }
+  .flside { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; flex: 0 1 auto; min-width: 0; max-width: 100%; margin-left: auto; }
   .flside .fchip { min-width: 0; }
   .flside .btn { flex: none; white-space: nowrap; }
   .flside .btn.on { border-color: var(--ink); }
@@ -314,12 +323,13 @@
   .lm2 .head .search { width: 250px; height: 34px; }
   .lm2 .head .sp { flex: 1; }
   .cg5 { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; align-content: start; overflow-y: auto; min-height: 0; padding-bottom: 16px; scrollbar-width: thin; scrollbar-color: #444 transparent; }
-  .cc { position: relative; height: 172px; border-radius: 11px; background: #15181e; border: 1px solid var(--line); display: grid; grid-template-rows: 1fr auto auto; justify-items: center; padding: 10px 10px 9px; min-width: 0; text-align: center; }
+  .cc { position: relative; height: 172px; border-radius: 11px; background: #15181e; border: 1px solid var(--line); display: grid; grid-template-rows: 1fr auto auto auto; justify-items: center; padding: 10px 10px 9px; min-width: 0; text-align: center; }
   .cc:hover { border-color: #4a5060; }
   .cc img { height: 82px; width: 100%; object-fit: contain; align-self: center; filter: drop-shadow(0 8px 6px rgb(0 0 0 / .55)); }
   .cc b { font-weight: 600; font-size: 13.5px; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cc .engs { display: flex; justify-content: center; flex-wrap: wrap; max-width: 100%; margin-bottom: 2px; } .cc .engs .eng:last-child { margin-right: 0; }
   .cc small { color: var(--dim); font-size: 11.5px; }
-  .cc .where { position: absolute; left: 8px; top: 8px; height: 19px; padding: 0 7px; border-radius: 5px; font-size: 11px; display: flex; align-items: center; color: var(--faint); border: 1px solid #2a2e38; }
+  .cc .where { position: absolute; left: 8px; top: 8px; height: 19px; padding: 0 7px; border-radius: 5px; font-size: 11px; display: block; line-height: 17px; max-width: calc(100% - 16px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--faint); border: 1px solid #2a2e38; }
   .cc .where.fl { color: #d9bcf5; border-color: rgb(176 112 224 / .5); background: rgb(176 112 224 / .14); }
   .cc .lt { position: absolute; right: 8px; top: 8px; height: 19px; padding: 0 6px; border-radius: 5px; font-size: 11px; display: flex; align-items: center; color: #8fd3c2; border: 1px solid rgb(99 192 168 / .4); }
   .cc.on { border-color: #b070e0; box-shadow: 0 0 0 1px #b070e0; background: #1b1723; }
@@ -352,7 +362,8 @@
   .ver.on .rd { border-color: #b070e0; background: radial-gradient(#b070e0 45%, transparent 50%); }
   .ver b { font-weight: 600; display: block; line-height: 1.2; } .ver small { color: var(--dim); font-size: 11.5px; }
   .ver small.vplace { display: block; } .ver small.vplace.floor { color: #c9b3e6; }
-  .ver em { font-style: normal; color: var(--ink); font-size: 12.5px; text-align: right; line-height: 1.2; } .ver em small { display: block; }
+  .ver em { font-style: normal; color: var(--ink); font-size: 12.5px; text-align: right; line-height: 1.2; max-width: 11em; } .ver em small { display: block; }
+  .ver small.vfull { display: block; }
   .cd .foot { border-top: 1px solid var(--line); padding: 12px 18px; display: flex; gap: 8px; }
   .cd .foot .sp { flex: 1; }
   .btn.sm { height: 26px; padding: 0 9px; font-size: 12px; }
@@ -641,6 +652,12 @@
   .board.dragging .slot.spot { color: transparent; border: 1.5px solid #6b7180; background: #101216; transform: scale(.5); opacity: .55; transition: transform .12s, opacity .12s; }
   .board.dragging .slot.spot.over { color: var(--ink); border-color: #f0c94a; background: rgb(240 201 74 / .2); transform: scale(1.45); opacity: 1; }
   .board.dragging .slot.off-path { opacity: .12; }
+  /* path 2 while a NAM A2 Full is on path 1: its engine's (workbenchFullLock); the engine's stand-in until HX Edit shows it */
+  .slot.locked { opacity: .25; border-style: dotted; cursor: not-allowed; }
+  .tile.standin { cursor: default; opacity: .7; border-style: dashed; }
+  .tile .pic.enginepic, .card .pic.enginepic { display: grid; place-items: center; }
+  .tile .pic.enginepic svg { width: 48px; height: 48px; } .card .pic.enginepic svg { width: 110px; height: 110px; }
+  .tag .lock { display: block; color: var(--faint); font-size: 10px; }
   /* under the lit place of a one-lane path: a dotted branch, the shape a split would take, ending in a small circle:
      dropped there, the block goes on a parallel lane (lane B) at that place */
   .lane-branch { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; z-index: 1; }
@@ -673,6 +690,22 @@
             padding: 8px 10px 8px 14px; border-radius: 9px; border: 1px solid rgb(240 180 60 / .5); background: #1f1a10;
             box-shadow: 0 12px 30px rgb(0 0 0 / .6); color: var(--ink); font-size: 12.5px; line-height: 1.4; }
   .fwnote span { flex: 1; }
+  /* the Lite migration (lite_migration_ui): its one line above the firmware's, and its Review */
+  .fwnote.litemig { bottom: 62px; border-color: rgb(176 112 224 / .55); background: #1a1424; }
+  /* (the Review: large, up to most of the window; the rows scroll; each row's status on one line, its reason below.
+     .ask3.litemigbox: above .ask3's own width, list height and row layout, which come later) */
+  .modal .ask3.litemigbox { width: min(1100px, calc(100% - 40px)); max-height: calc(100vh - 40px); overflow-y: auto; display: flex; flex-direction: column; }
+  .modal .ask3.litemigbox .btnrow { position: sticky; bottom: -18px; margin-bottom: -18px; padding: 10px 0 18px; background: #15171c; }
+  .modal .ask3.litemigbox > * { flex: none; }
+  .modal .ask3.litemigbox ul { flex: 1 1 auto; min-height: 80px; max-height: none; overflow-y: auto; }
+  .modal .ask3.litemigbox li { display: grid; grid-template-columns: 8px 52px minmax(0, 1fr) auto; column-gap: 10px; align-items: baseline; }
+  .modal .ask3.litemigbox li span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .modal .ask3.litemigbox li em { font-style: normal; white-space: nowrap; color: var(--ink); text-align: right; }
+  .modal .ask3.litemigbox li small { grid-column: 3 / -1; color: var(--dim); font-size: 12px; }
+  .modal .ask3.litemigbox li.lm-ok i { background: #5fcf80; } .modal .ask3.litemigbox li.lm-bad i { background: #e0604f; }
+  .modal .ask3.litemigbox li.lm-bad em, .modal .ask3.litemigbox li.lm-bad small { color: #f0a090; }
+  .modal .ask3.litemigbox li.lm-ok em { color: #8fdca6; }
+  .modal .ask3.litemigbox .litemigsum { color: var(--ink); font-weight: 600; } .modal .litemigbox .litemigerr { color: #f0a090; }
   .btn.danger.fill { background: #c2413f; border-color: #c2413f; color: #fff; }
   .btn.danger svg { width: 14px; height: 14px; }
   .libtabs { display: flex; gap: 2px; padding: 3px; border-radius: 9px; background: #0e1014; border: 1px solid var(--line); flex: none; }
@@ -1079,6 +1112,8 @@
   .lay-stage .board.dragging.capture-drag .tile.gear.nam-drop, .lay-stage .board.dragging.ir-drag .tile.gear.ir-drop { box-shadow: none; }
   .lay-stage .board.dragging.capture-drag .tile.gear.nam-drop .strip { box-shadow: 0 0 0 1px #b070e0; }
   .lay-stage .board.dragging.ir-drag .tile.gear.ir-drop .strip { box-shadow: 0 0 0 1px #f23091; }
+  .lay-stage .board.dragging.full-drag .tile.gear.full-drop { box-shadow: none; }
+  .lay-stage .board.dragging.full-drag .tile.gear.full-drop .strip { box-shadow: 0 0 0 1px #b070e0; }
   /* the dock: the selected block, its three tabs and its controls (the Workbench's own panel, docked) */
   .lay-stage > .insp { grid-column: 1; grid-row: 3; position: relative; z-index: 2; margin: 0 14px 14px; height: clamp(168px, 26vh, 236px); overflow: hidden; border-radius: 14px;
                        background: rgb(10 11 14 / .74); border: 1px solid rgb(255 255 255 / .12); backdrop-filter: blur(16px); grid-template-columns: 290px minmax(0, 1fr); }
@@ -1140,6 +1175,7 @@
     <nav class="rail" id="rail" aria-label="Library"></nav>
     <aside class="drawer" id="drawer" aria-label="On the Floor" hidden></aside>
     <div class="toolbox" id="toolbox" aria-label="Tools" hidden></div>
+    <div class="dgrip" id="dgrip" role="separator" aria-orientation="vertical" aria-label="Drawer width" tabindex="0" title="Drag to change the drawer's width"></div>
   </div>
 
   <section class="board" id="board" aria-label="Signal chain"></section>
@@ -1155,11 +1191,15 @@
     <div class="vbody" id="vbody"></div>
   </section>
   <div class="fwnote" id="fwnote" role="status" hidden><span></span><button class="btn sm" id="fwnoteOk">OK</button></div>
+  <div class="fwnote litemig" id="litemig" role="status" hidden><span></span></div>
 </div>
 
 <script src="pane_controls.js"></script>
 <script src="workbench_layout.js"></script>
+<script src="engine_badge.js"></script>
+<script src="generic_pictures.js"></script>
 <script src="floor_packs.js"></script>
+<script src="floor_settings.js"></script>
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
@@ -1179,8 +1219,8 @@ const costOf = key => {
 };
 // Whether a block's DSP figure is the firmware's declared one (a NAM block), not measured on the Floor's meter
 const declaredCost = block => !!(catalog && catalog.nam.includes(block.model));
-// Units of a DSP's 75 (the meter's, the firmware's cost / 100) as the share the picker and the Floor show:
-// 32.5 -> 43, 36 -> 48, 7.5 -> 10 (floor_firmware.share; not the units themselves as a %)
+// A block's load (the firmware's cost / 100, from the Floor's 0x4f answer) as the share of a DSP the Floor's meter shows:
+// a DSP is 75 load units (7,500 cost), so 36 -> 48, 28 -> 37, 25.75 -> 34, 7.5 -> 10 (floor_firmware.share)
 const unitShare = units => Math.round(units / 75 * 100);
 // What HX Edit needs free to add a model or change a block to it: its own catalog figure (catalog.loads; a NAM block:
 // the firmware's declared cost, whatever the capture then uses), as focus_view.js focusRoom checks it. A model with no
@@ -1209,6 +1249,16 @@ const el = (tag, cls, words) => { const node = document.createElement(tag); if (
 const floorAsk = (doing, more) => ask('floor', {do: doing, ...(more || {})});
 const packsBox = FloorPacks.ArtPacks(floorAsk), floorChip = FloorPacks.FloorChip(floorAsk, {ownPacks: true});   // (the page's one Art packs button)
 const packsDot = el('span', 'ap-tabdot'); packsDot.hidden = true;
+// Floor settings (floor_settings.js): the Floor's Global Settings as the launcher read them at this start
+// (options.floorSettings, floor_settings.page_view); its own rail button, below Library (in Classic+ the tools' box), only
+// when the launcher made a page (a Floor launch, a Helix Floor). It opens under the chain at full width (a full view on
+// the stage). A row's value is a control only when the launcher sent its choices (changing is on in settings.json): a
+// pick goes back as "floorSetting" {id, to, from}, checked there (floor_settings_change).
+// (Put back / Leave them / Done after a firmware install go back as "floorSettingsBack", checked by floor_settings_keep;
+// while that question is open the rail button has a dot, and nothing opens by itself)
+const settingsBox = FloorSettings.Page(change => ask('floorSetting', change), answer => ask('floorSettingsBack', answer));
+settingsBox.onClose = () => setView('close', 'settings');
+const settingsDot = () => { const dot = el('span', 'ap-tabdot'); dot.title = FloorSettings.WORDS.back.title; return dot; };
 let floorNow = null;                                           // (the last Art packs state: whether the live look runs)
 function floorState(floor) {
   const notes = f => ['live', 'drafts', 'draft'].map(k => !!(f && f[k])).join();
@@ -1243,16 +1293,43 @@ function namKind(taken) {
   const kinds = namKinds();
   return (kinds.find(kind => kind.gears.includes((taken && taken.gear) || '')) || kinds[kinds.length - 1]).name;
 }
+// The NAM A2 Full block's capture on a store build: the store's Full entry at its Model (workbenchFullOnBlock), shown as
+// a Lite block's capture is; null on every other build (its Model knob, as before)
+function fullCapture(block) {
+  return block.model === WORKBENCH_FULL ? workbenchFullOnBlock(block, workbenchStoreCaptures(lib && lib.storeSlots, lib && lib.rows), lib && lib.rows) : null;
+}
+// Whether a block is the NAM A2 Full on a store build: no Model knob there, its Model read or not (as a Lite block's
+// Index, its slot read or not), and its picker lists the store's Full captures
+function storeFull(block) {
+  return block.model === WORKBENCH_FULL && !!workbenchStoreCaptures(lib && lib.storeSlots, lib && lib.rows);
+}
 function capture(block) {
+  // (a Floor whose store holds its captures: a NAM block's Model is a store number, workbenchStoreCaptures; the Full's
+  // too, fullCapture: workbenchStoreBlockCapture, as Focus Mode names them)
+  const store = workbenchStoreCaptures(lib && lib.storeSlots, lib && lib.rows);
+  if (store) return workbenchStoreBlockCapture(block, store, lib && lib.rows, catalog.nam);
   if (!isNam(block) || !Number.isInteger(block.slot)) return null;
   // (a version's slot: its capture's name, "Deluxe Reverb (Light)", and picture: state.versionCaptures)
   return (state.captures || []).find(c => c.slot === block.slot) || (state.versionCaptures || []).find(c => c.slot === block.slot)
     || {slot: block.slot, name: 'IR slot ' + block.slot, icon: ''};
 }
-const captureUrls = c => c && c.icon ? catalog.captures.pictures.map(url => url.replace('{icon}', encodeURIComponent(c.icon))) : [];
+// A store entry's block badge (engine_badge.js), or null for anything else
+const engineBadge = c => engineBadgeNode(c && c.variant, el);
+engineBadgeStyle(document);
+// A capture's pictures: its own (the art pack's, by its icon) and, last, the generic drawing of its kind
+// (generic_pictures.js: image() keeps it last however a list is reversed). Only {} (no capture) has none.
+const captureUrls = c => genericCapturePictures(!!c && (!!c.icon || !!c.name || 'icon' in c),
+  c && c.icon ? catalog.captures.pictures.map(url => url.replace('{icon}', encodeURIComponent(c.icon))) : [], c && c.gear ? namKind(c) : 'NAM Other');
 function pictures(block) {
   const taken = capture(block);
-  return taken && taken.icon ? captureUrls(taken).concat(model(block).pictures) : model(block).pictures;
+  return taken ? genericPicturesLast(captureUrls(taken).concat(taken.icon ? model(block).pictures : [])) : model(block).pictures;
+}
+// The small picture (the chain's tile, the capture card, Classic+'s header, a drag): the capture's own small one first,
+// then its large one, and the block's own pictures only behind them, smallest first. (One list reversed put a block's
+// own small picture before the capture's: the NAM A2 Full showed its stock amp, not its capture's art.)
+function smallPictures(block) {
+  const taken = capture(block), own = model(block).pictures.slice().reverse();
+  return taken ? genericPicturesLast(captureUrls(taken).reverse().concat(taken.icon ? own : [])) : own;
 }
 const tint = block => isNam(block) ? NAM_TINT : model(block).tint || NEUTRAL;
 function title(block) {
@@ -1307,6 +1384,7 @@ function image(urls, cls, small, lazy) {
   const img = el('img', cls), list = (urls || []).slice();
   img.dataset.pics = key;
   if (small) list.reverse();
+  list.splice(0, list.length, ...genericPicturesLast(list));      // (the generic drawing only when nothing else loads)
   img.alt = ''; img.draggable = false;
   if (lazy) img.loading = 'lazy';                               // (only the picker's many cards wait until they are in view)
   img.onerror = () => { if (list.length) img.src = list.shift(); else img.style.visibility = 'hidden'; };
@@ -1358,13 +1436,13 @@ function shownBlocks() {
 }
 const same = (a, b) => !!a && !!b && a.dsp === b.dsp && a.id === b.id;
 function drawChain(force) {
-  const board = $('board'), paths = workbenchPaths(shownBlocks(), catalog, state.topology), sizes = chainSizes(paths);
+  const board = $('board'), paths = workbenchPaths(workbenchFullEngineShown(shownBlocks(), catalog.models), catalog, state.topology), sizes = chainSizes(paths);
   const style = getComputedStyle(board), width = workbenchChainWidth(board.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - sizes.TAG);
   // (while an add's "Adding ..." card shows, the coming tile is the lit one, not the block picked before)
   const now = picking && picking.adding ? state.blocks.find(b => b.dsp === picking.dsp && /^block/.test(b.id) && b.position === picking.place && b.path === picking.lane) || {dsp: picking.dsp, id: 'pending'} : current();
   const key = JSON.stringify([width, layout, sizes, paths.map(p => [p.a, p.b, p.from, p.to, p.split, p.join, p.inputB, p.outputB, p.input, p.output].map(x => JSON.stringify(x))),
                               now && [now.dsp, now.id], (state.captures || []).map(c => [c.slot, c.name, c.icon]), (state.irs || []).map(i => [i.slot, i.name]), dsp,
-                              layout === 'stage' ? stageKey() : null, previewKey()]);
+                              layout === 'stage' ? stageKey() : null, previewKey(), fullLocked()]);
   if (!force && key === shownChain) return;
   if (dragging) return;                                         // (redrawn when the drag ends)
   shownChain = key;
@@ -1400,9 +1478,9 @@ function previewBanner() {
   const back = el('button', 'btn sm', 'Back to TONE3000');
   back.title = toolPopped ? 'Bring the TONE3000 window forward' : 'Open TONE3000 again';
   back.onclick = () => { if (toolPopped) ask('toolFront'); else setView('rail', 'tone'); };
-  const load = el('button', 'btn sm pri', 'Load on Floor'); load.style.setProperty('--c', '176 112 224');
+  const load = el('button', 'btn sm pri', storeShown() ? 'Put on Floor as Lite (IR slot)' : 'Load on Floor'); load.style.setProperty('--c', '176 112 224');
   load.disabled = !p.free.length;
-  load.title = p.free.length ? 'Load it into slot ' + p.free[0] + ' (the lowest free one) and keep it on this block. The preset is not saved.' : 'No free slot on the Floor: free one in the NAM library first.';
+  load.title = p.free.length ? 'Load it into User IR slot ' + p.free[0] + ' (the lowest free one) and keep it on this block (NAM Lite). The preset is not saved.' : 'No free slot on the Floor: free one in the NAM library first.';
   load.onclick = () => ask('tray', {do: 'save', trial: p.trial, slot: p.free[0]});
   bar.append(back, load);
   if (!p.kept) { const keep = el('button', 'btn sm', 'Keep on this PC'); keep.onclick = () => ask('tray', {do: 'keep', trial: p.trial}); bar.append(keep); }
@@ -1428,7 +1506,9 @@ function flowHead() {
 }
 function drawPath(p, g, now) {
   const two = !!p.b, out = [], wires = [`<path d="M32 ${YA}H${g.width - 32}"/>`];
+  const locked = p.dsp === 1 && fullLocked();
   const tileOf = (block, place, y) => {
+    if (block.standIn || isFullEngine(block)) return fullEngineTile(block, g, place, y, now);
     const real = block;                                     // (the block itself: its clicks and drags)
     const button = el('button', 'tile' + (block.enabled ? '' : ' off') + (same(block, now) ? ' on' : '') + (block.id === 'pending' ? ' coming' : ''));
     const previewed = previewNow(), pv = previewed && same(block, previewed.block);   // (the block a TONE3000 preview plays on)
@@ -1437,10 +1517,11 @@ function drawPath(p, g, now) {
     if (layout === 'stage') button.classList.add(...gearClass(block));
     button.dataset.dsp = p.dsp; button.dataset.lane = y === YA ? 0 : 1; button.dataset.place = place;   // (laneBranch)
     button.dataset.id = block.id; if (isNam(block)) button.classList.add('nam-drop'); if (isIr(block)) button.classList.add('ir-drop');   // (from a drawer)
+    if (block.model === WORKBENCH_FULL) button.classList.add('full-drop');      // (a Full row of the Captures drawer)
     const led = el('span', 'led' + (block.enabled ? '' : ' off'));
     const strip = el('div', 'strip', title(block)); strip.append(el('small', '', kindOf(block)));
     // (the stage: the gear as Floor look and Focus Mode show it, sized for what is shown; elsewhere the small picture)
-    button.append(led, layout === 'stage' ? image(stagePictures(block), 'pic', false, true) : image(pictures(block), 'pic', true), strip);
+    button.append(led, layout === 'stage' ? image(stagePictures(block), 'pic', false, true) : image(smallPictures(block), 'pic'), strip);
     if (pv) button.append(el('span', 'pvtag', 'PREVIEW'));
     button.title = title(block) + (capture(block) ? ' (' + model(block).name + ')' : '') + (block.enabled ? '' : ', bypassed');
     button.onclick = () => { if (!dragDone) pickBlock(real); };
@@ -1456,6 +1537,11 @@ function drawPath(p, g, now) {
     plus.title = 'Add a block here (Path ' + (p.dsp + 1) + ', lane ' + (lane ? 'B' : 'A') + ', place ' + (place + 1) + ')';
     plus.setAttribute('aria-label', plus.title);
     plus.onclick = () => openPlacePicker(p.dsp, lane, place);
+    if (locked) {                                            // (path 2, the NAM Full's engine's: no add, no drop)
+      plus.className = 'slot locked'; plus.disabled = true; plus.onclick = null;
+      plus.title = FULL_LOCK_SAYS;
+      plus.setAttribute('aria-label', plus.title);
+    }
     return plus;
   };
   const io = (end, y, right) => {
@@ -1512,6 +1598,7 @@ function drawPath(p, g, now) {
   const view = dsp && dsp[p.dsp], share = view && typeof view.used === 'number' && view.budget ? Math.round(100 * view.used / view.budget) : null;
   tag.append(el('b', '', 'Path ' + (p.dsp + 1)), el('small', 'num', 'DSP ' + (p.dsp + 1) + (share === null ? '' : ' · ' + share + '%')));
   if (share !== null) { const meter = el('span', 'meter ' + (view.level || '')); meter.append(el('i')); meter.firstChild.style.width = Math.min(100, share) + '%'; tag.append(meter); }
+  if (locked) tag.append(el('small', 'lock', WORKBENCH_FULL_LOCK_WORDS));
   tag.title = two ? 'Lanes ' + (p.dsp + 1) + 'A and ' + (p.dsp + 1) + 'B' : '';
   grid.style.height = (two ? YB : YA) + TILE_H - TILE_TOP + 'px';
   grid.dataset.two = two ? '1' : '';
@@ -1522,9 +1609,48 @@ function drawPath(p, g, now) {
   row.append(tag, grid);
   return row;
 }
+// Whether path 2 is the NAM Full engine's now (workbenchFullLock): nothing is added, dropped or moved there
+const fullLocked = () => !!catalog && !!state && workbenchFullLock(state.blocks, catalog.models);
+const FULL_LOCK_SAYS = WORKBENCH_FULL_LOCK_WORDS + ': nothing else goes on path 2 while the NAM A2 Full is on path 1.';
+// ---- the NAM Full's engine on path 2 (HD2_AmpNAMEngine) ----------------------------------------------------------
+// The Floor puts it there for the NAM A2 Full on path 1 and takes it away with that block: never changed, moved or
+// deleted here. Its tile (HX Edit's own block, or the stand-in until HX Edit shows it: workbenchFullEngineShown) is
+// read-only, with a picture of its own (no Line 6 picture: a chip in the Full badge's colour); selected, a short note.
+const FULL_ENGINE_SVG = '<svg viewBox="0 0 64 64" fill="none" stroke="#e0a050" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">' +
+  '<rect x="10" y="14" width="44" height="36" rx="6" fill="#16131a"/><path d="M16 33h6l4-10 6 19 6-15 4 6h6"/>' +
+  '<path d="M22 14V8M32 14V8M42 14V8M22 50v6M32 50v6M42 50v6"/></svg>';
+const FULL_ENGINE_WORDS = 'Runs the NAM A2 Full on path 1. It comes and goes with that block.';
+const isFullEngine = block => !!block && block.model === WORKBENCH_FULL_ENGINE;
+function fullEnginePicture(cls) { const pic = el('div', cls + ' enginepic'); pic.innerHTML = FULL_ENGINE_SVG; return pic; }
+// Its tile at place (g: the path's geometry, now: the block picked): not draggable; HX Edit's own engine is picked by a
+// click (its note), the stand-in is no block of HX Edit's and is not.
+function fullEngineTile(block, g, place, y, now) {
+  const real = !block.standIn, button = el('button', 'tile ' + (real ? 'engine' : 'standin') + (real && same(block, now) ? ' on' : ''));
+  button.style.cssText = `--c:224 160 80;left:${g.px(place)}px;top:${y - TILE_TOP}px;width:${g.tile}px;height:${TILE_H}px`;
+  if (layout === 'stage') button.classList.add('gear', 'small');
+  const strip = el('div', 'strip', 'NAM Full engine'); strip.append(el('small', '', 'Path 2 \u00b7 all of DSP 2'));
+  button.append(el('span', 'led'), fullEnginePicture('pic'), strip);
+  button.title = 'NAM Full engine: ' + FULL_ENGINE_WORDS + (real ? '' : ' HX Edit shows it after its next change of the chain.');
+  if (real) { button.dataset.dsp = block.dsp; button.dataset.id = block.id; button.onclick = () => pickBlock(block); }
+  return button;
+}
+// What the panel shows for it: its name and its note, nothing to change; an engine left with no Full on path 1
+// (workbenchOrphanEngine) says so and can be removed with one click (one undo step)
+function fullEngineInfo(block) {
+  const box = el('div', 'card engineinfo'), head = el('div'), orphan = !!block && same(workbenchOrphanEngine(state.blocks, catalog.models), block);
+  head.append(el('h4', '', 'NAM Full engine'), el('p', '', 'Path 2 \u00b7 all of DSP 2'));
+  box.append(fullEnginePicture('pic'), head, el('span', 'hint', orphan ? 'No NAM A2 Full is on path 1: this engine is left over and still takes all of DSP 2.' : FULL_ENGINE_WORDS));
+  if (orphan) {
+    const row = el('div', 'btnrow'), remove = el('button', 'btn pri', 'Remove the unused engine');
+    remove.onclick = () => chainAsk('remove', {dsp: block.dsp, id: block.id});
+    row.append(remove); box.append(row);
+  }
+  return box;
+}
 // ---- moving a block: drag it onto an empty place of its own path or of the other path ----------------------------
 // The other path takes it only with room on its DSP for the block's model (the driver checks again).
 function fitsOn(block, path) {
+  if (path === 1 && fullLocked()) return false;                // (path 2, the NAM Full's engine's: workbenchFullLock)
   if (path === block.dsp) return true;
   const view = dsp && dsp[path], cost = costOf(costKey(block));
   return !view || typeof view.used !== 'number' || !Number.isFinite(cost) || view.used + cost <= view.budget;
@@ -1546,7 +1672,7 @@ function liftBlock(event, block, tile) {
       dragging.grab = {x: Math.max(0, Math.min(size, (start.x - r.left) * size / r.width)), y: Math.max(0, Math.min(size, (start.y - r.top) * size / r.height))};
       const ghost = el('div', 'ghost'); ghost.style.setProperty('--c', tint(block).join(' '));
       ghost.style.transformOrigin = dragging.grab.x + 'px ' + dragging.grab.y + 'px';
-      ghost.append(image(pictures(block), '', true));
+      ghost.append(image(smallPictures(block), ''));
       document.body.append(ghost); dragging.ghost = ghost;
     }
     dragging.ghost.style.left = (e.clientX - dragging.grab.x) + 'px'; dragging.ghost.style.top = (e.clientY - dragging.grab.y) + 'px';
@@ -1649,7 +1775,7 @@ function splitFormat(split) {
 let picking = false, shownPanel = '', pickedCategory = '', pickedTab = '', pickQuery = '';
 let pickedKind = '';                                          // the NAM category picked in the picker's Captures column ('' = all captures)
 function controlsOf(block) {
-  return model(block).params.filter(p => !(isNam(block) && p.id === 'Index'));
+  return model(block).params.filter(p => !((isNam(block) || storeFull(block)) && p.id === 'Index'));
 }
 const ARC_FROM = -225, ARC_TO = 45, RING = 38;
 function arc(from, to) {
@@ -1802,7 +1928,7 @@ function drawEndpointPicker(block) {
 function swapBox(block, item, shape) {
   const f = choiceFacts(block, room(block), item), box = el('div', shape === 'card' ? 'swapbox' : 'swapline'), words = el('div');
   words.append(el('small', '', 'Replace with'), el('b', '', f.name),
-    el('span', '', f.full ? 'Not enough room on DSP ' + (block.dsp + 1) : (f.share ? f.share + ' of DSP ' : 'DSP ') + (block.dsp + 1)));
+    el('span', '', f.full ? f.because || 'Not enough room on DSP ' + (block.dsp + 1) : (f.share ? f.share + ' of DSP ' : 'DSP ') + (block.dsp + 1)));
   box.append(image(f.pics, 'swappic', true), words);
   const go = el('button', 'btn pri swapgo', 'Replace');
   go.disabled = f.full; go.title = f.full ? 'It does not fit: ' + f.why :'Replace ' + title(block) + ' (Enter)';
@@ -1902,10 +2028,14 @@ function routeChoice(block) {
 }
 function capturePanel(block) {
   const taken = capture(block), box = el('aside', 'capt');
-  const h = el('h5', '', 'Capture on this block'); h.append(el('span', 'num', 'IR slot ' + block.slot)); box.append(h);
+  // (its number and kind: a store number and its block on a Floor whose store holds its Lite captures, workbenchCaptureOnBlock)
+  const on = workbenchCaptureOnBlock(taken.slot, taken, namKind(taken), !!workbenchStoreCaptures(lib && lib.storeSlots, lib && lib.rows));
+  const h = el('h5', '', 'Capture on this block'); h.append(el('span', 'num', on.num)); box.append(h);
   const who = el('div', 'who'), words = el('div');
-  words.append(el('b', '', taken.name), el('small', '', 'gear' in taken ? namKind(taken) : 'Not in the NAM library'));
-  who.append(image(captureUrls(taken).concat(model(block).pictures), 'pic', true), words); box.append(who);
+  const named = el('b'), badge = engineBadge(taken);
+  if (badge) named.append(badge);
+  named.append(taken.name); words.append(named, el('small', '', on.sub));
+  who.append(image(smallPictures(block), 'pic'), words); box.append(who);
   // This block's DSP: a NAM block's is the Floor firmware's declared figure, the same for every capture (costOf; the
   // Floor's meter counts declared costs); another's as the Floor's meter measured it (dsp_costs.py: the path's change
   // when this model came or went). Then the whole path's figure.
@@ -1913,10 +2043,15 @@ function capturePanel(block) {
   const cost = nam ? costOf(costKey(block)) : Number(costs[costKey(block)]);
   facts.append(el('dt', '', 'Engine'), el('dd', '', model(block).name));
   const budget = view && view.budget ? view.budget : 75;
-  facts.append(el('dt', '', 'This block'), Number.isFinite(cost) && cost > 0
-    ? el('dd', 'num', Math.round(100 * cost / budget) + '% of DSP ' + (block.dsp + 1) + (nam ? ' (the same for every capture)' : ' (measured)'))
-    : el('dd', '', 'Not measured yet (remove it, then Undo)'));
-  if (!(Number.isFinite(cost) && cost > 0)) facts.lastChild.title = "The Floor only reports DSP for a whole path: the Workbench measures a block from the change when it comes or goes.";
+  // (the NAM A2 Full on a store build: its block on path 1 and its engine, all of DSP 2, as the Floor declares them)
+  const fullDsp = block.model === WORKBENCH_FULL ? workbenchFullBlockDsp(workbenchNamLoad(catalog.loads, WORKBENCH_FULL), workbenchNamLoad(catalog.loads, WORKBENCH_FULL_ENGINE)) : '';
+  if (fullDsp) facts.append(el('dt', '', 'This block'), el('dd', 'num', fullDsp));
+  else {
+    facts.append(el('dt', '', 'This block'), Number.isFinite(cost) && cost > 0
+      ? el('dd', 'num', Math.round(100 * cost / budget) + '% of DSP ' + (block.dsp + 1) + (nam ? ' (the same for every capture)' : ' (measured)'))
+      : el('dd', '', 'Not measured yet (remove it, then Undo)'));
+    if (!(Number.isFinite(cost) && cost > 0)) facts.lastChild.title = "The Floor only reports DSP for a whole path: the Workbench measures a block from the change when it comes or goes.";
+  }
   if (view && typeof view.used === 'number' && view.budget) facts.append(el('dt', '', 'DSP ' + (block.dsp + 1) + ' in all'), el('dd', 'num', Math.round(100 * view.used / view.budget) + '% in use'));
   box.append(facts);
   const row = el('div', 'btnrow'), change = el('button', 'btn pri');
@@ -1928,9 +2063,18 @@ function capturePanel(block) {
   later.append(open); box.append(later);
   return box;
 }
+// Classic+'s capture line under its name: kind, number (a store number, "Model N", on a store build; else its IR slot)
+// and this block's DSP, as capturePanel says them (the NAM A2 Full: its block and its engine on path 2)
+function captureLineWords(block, taken) {
+  const on = workbenchCaptureOnBlock(taken.slot, taken, namKind(taken), !!workbenchStoreCaptures(lib && lib.storeSlots, lib && lib.rows));
+  const cost = costOf(costKey(block)), view = dsp && dsp[block.dsp], budget = view && view.budget ? view.budget : 75;
+  const fullDsp = block.model === WORKBENCH_FULL ? workbenchFullBlockDsp(workbenchNamLoad(catalog.loads, WORKBENCH_FULL), workbenchNamLoad(catalog.loads, WORKBENCH_FULL_ENGINE)) : '';
+  return on.sub + ' · ' + on.num + (fullDsp ? ' · this block ' + fullDsp
+    : Number.isFinite(cost) && cost > 0 ? ' · this block ' + Math.round(100 * cost / budget) + '% of DSP ' + (block.dsp + 1) : '');
+}
 function removeBlock(block) {
-  if (!block || !isChain(block)) return;
-  chainAsk('remove', {dsp: block.dsp, id: block.id});
+  if (!block || !isChain(block) || isFullEngine(block)) return;      // (the NAM Full's engine: the Floor's, never deleted here)
+  chainAsk('remove', {dsp: block.dsp, id: block.id});     // (the NAM A2 Full: the Floor removes its engine on path 2 itself)
   if (picking) closePicker();
 }
 function placeTarget() {
@@ -1942,6 +2086,14 @@ function drawPanel() {
   if (picking && picking.empty && picking.adding) { editFor = ''; drawAdding(placeTarget()); return; }   // (every layout)
   if (picking && picking.endpoint) { if (block && isEnd(block)) { editFor = ''; drawEndpointPicker(block); return; } picking = false; }
   if (layout === 'classicplus') { drawEdit(block); return; }        // (Batch 4: the Edit area with its lists in place)
+  if (!(picking && picking.empty) && isFullEngine(block)) {          // (the NAM Full's engine: its note only)
+    picking = false;
+    const key = 'engine:' + block.dsp + ':' + block.id + ':' + !!workbenchOrphanEngine(state.blocks, catalog.models);
+    if (shownPanel === key) return;
+    shownPanel = key; panel.className = 'insp'; panel.style.removeProperty('--c');
+    panel.replaceChildren(fullEngineInfo(block));
+    return;
+  }
   if (picking && picking.empty) { drawPicker(placeTarget()); return; }
   if (!block) {
     picking = false;
@@ -1957,7 +2109,7 @@ function drawPanel() {
   }
   if (picking) { drawPicker(block); return; }
   const list = controlsOf(block), nam = !!capture(block);
-  const key = JSON.stringify(['block', block.dsp, block.id, block.model, block.enabled, block.slot ?? 0, title(block), nam && (state.captures || []).length, irOn(block) && irOn(block).name, dsp && dsp[block.dsp], costOf(costKey(block)) || null,
+  const key = JSON.stringify(['block', block.dsp, block.id, block.model, block.enabled, block.slot ?? 0, block.fullModel ?? 0, title(block), nam && (state.captures || []).length, irOn(block) && irOn(block).name, dsp && dsp[block.dsp], costOf(costKey(block)) || null,
                               panelTab, panelTab === 'controls' ? null : [state.assign, state.snapshots, state.snapshot, state.values]]);
   panel.style.setProperty('--c', tint(block).join(' '));
   panel.classList.toggle('off', !block.enabled);
@@ -2176,6 +2328,7 @@ function categoryOf(block) {
 }
 let lastCategory = '';
 function openPlacePicker(dsp, lane, place) {
+  if (dsp === 1 && fullLocked()) { toast(FULL_LOCK_SAYS); return; }
   if (picking && picking.adding) addFollow = null;              // (another "+" meanwhile: the earlier add is not picked)
   picking = {empty: true, dsp, lane, place};   // (empty, not place: place 0 is a place too) pickQuery = '';
   pickedCategory = lastCategory || ((catalog.lists || [])[0] || {}).name || ''; pickedTab = ''; pickedKind = '';
@@ -2186,13 +2339,14 @@ function pickHome(block, tab) {
   // The lists open on the block's own category. A NAM block's on "NAM captures" with its capture's own kind picked
   // (All when its kind is not known), as is "Change capture" (Reveal B9: the captures are one category of their own).
   pickQuery = '';
-  const taken = isNam(block) ? capture(block) : null;
+  const taken = isNam(block) || fullCapture(block) ? capture(block) : null;
   pickedKind = taken && 'gear' in taken ? namKind(taken) : '';
   pickedCategory = tab === 'captures' || isNam(block) ? '' : categoryOf(block);
   pickedTab = tab === 'captures' || isNam(block) ? 'all' : '';
+  if (storeFull(block)) { pickedCategory = ''; pickedTab = 'all'; }      // (the NAM A2 Full on a store build: as a NAM block)
 }
 function openPicker(tab) {
-  const block = current(); if (!block || !isChain(block)) return;
+  const block = current(); if (!block || !isChain(block) || isFullEngine(block)) return;
   lined = replaced = null;
   // (Classic+: the lists are in place under the chain, no dialog: they go to the block's own category)
   if (layout !== 'classicplus') picking = {block: true};
@@ -2217,7 +2371,12 @@ function room(block) {
 // its lists in place. One list of choices, one way to pick (pickModel, pickCapture): the same asks, the same DSP room
 // check (room, the "full" mark; focus_view.js checks again) and the same undo step, in every layout.
 function pickChoices(block) {
-  const lists = catalog.lists || [], captures = state.captures || [];
+  const lists = catalog.lists || [];
+  // (a Floor whose store holds its Lite captures: the store's entries, read once through HX Edit when it can)
+  const found = workbenchPickerCaptures(lib && lib.storeSlots, lib && lib.rows, state.captures), captures = found.items;
+  if (!found.read && lib.floorStore && lib.floorStore.live && !storeAsked) { storeAsked = true; ask('library', {do: 'storeList'}); }
+  // (the NAM A2 Full block on a store build: the store's Full captures only, workbenchFullCaptures)
+  const shown = !block.isPlace && storeFull(block) ? workbenchFullCaptures(found) : found;
   if (pickedKind && !namKinds().some(kind => kind.name === pickedKind)) pickedKind = '';
   const group = lists.find(g => g.name === pickedCategory);
   // (Reveal B9: the captures are one category of their own, "NAM captures" (pickedTab 'all', pickedKind its kind
@@ -2229,8 +2388,8 @@ function pickChoices(block) {
     const own = folders.find(f => f.models.includes(block.model));
     pickedTab = own ? own.name : folders.length ? folders[0].name : '';
   }
-  const mine = pickedTab === 'all' ? captures.filter(c => !pickedKind || namKind(c) === pickedKind) : [];
-  return {lists, captures, space: room(block), namCost: costOf(catalog.nam[0]), group, kinds, mine, folders};
+  const mine = pickedTab === 'all' ? shown.items.filter(c => !pickedKind || namKind(c) === pickedKind) : [];
+  return {lists, captures: shown.items, found: shown, space: room(block), namCost: costOf(catalog.nam[0]), group, kinds, mine, folders};
 }
 // The two category columns: HX Edit's own categories, and the captures on the Floor by NAM category (the classic
 // picker's NAM Amp, NAM Amp + cab, NAM Cab, NAM Pedal, NAM Other), each with how many it holds; Remove block last.
@@ -2245,8 +2404,8 @@ function pickCategoryRows(block, s, redraw, cls) {
   // one row for the captures, after the stock categories (HX Edit's own order ends with Looper): its kinds are tabs
   // in the head row (pickHead), as Mono | Stereo | Legacy are for a stock category
   const nam = el('button', [cls, pickedTab === 'all' ? 'on' : ''].join(' ').trim()); nam.style.setProperty('--c', NAM_TINT.join(' '));
-  nam.append(el('span', 'led'), el('span', '', 'NAM captures'), el('b', 'num', String(s.captures.length)));
-  nam.title = 'The NAM captures on the Floor';
+  nam.append(el('span', 'led'), el('span', '', 'NAM captures'), el('b', 'num', s.found.count));
+  nam.title = s.found.title;
   nam.onclick = () => { if (pickedTab === 'all') return; pickedCategory = ''; pickedTab = 'all'; pickedKind = ''; pickQuery = ''; redraw(); };
   const caps = [nam];
   let remove = null;
@@ -2303,14 +2462,50 @@ function pickModel(block, symbol, cab) {
 }
 // A capture goes on the chain as its default version, as Load and Use on Floor put it (workbenchCaptureVersion): that
 // version's slot and NAM block. A default version not on the Floor yet: the original, said so.
-function captureVersion(c) {
+function captureVersion(c, model = null) {
+  if (lib && lib.floorStore && lib.floorStore.lite) return storeCaptureVersion(c, model);
   const v = workbenchCaptureVersion(c, lib && lib.rows, state && state.versionCaptures, catalog && catalog.models);
   if (v.missing) toast('The ' + ((VERSION_INFO[v.missing] || {}).name || v.missing) + ' version of ' + (c.name || 'this capture') +
-                       ' is not on the Floor yet, so the original is used. Load on Floor in the NAM library puts it there.');
+                       ' is not on the Floor yet, so the original is used. ' + (storeShown() ? 'Put on Floor as Lite (IR slot)' : 'Load on Floor') + ' in the NAM library puts it there.');
   return v;
 }
+// On a Floor whose store holds its Lite captures (lib.floorStore.lite): the store number of the capture's default
+// version, else of a version of it that is in the store and that this Floor offers, on the block Put on block would
+// choose (workbenchStoreEngine: the block's own model when it plays the version, else the smallest block that does;
+// model: the block's model, null for a new block); one not in the store is said so and nothing is asked (the Workbench
+// never puts an IR slot on a Lite block there).
+function storeCaptureVersion(c, model = null) {
+  if (c && typeof c.variant === 'string' && Number.isInteger(c.slot)) {
+    // (a row of the Captures drawer: a store number itself, on the block that plays its version, workbenchStoreEngine;
+    // an entry no block plays, a damaged one say: said why, nothing asked)
+    const refused = workbenchStoreRowRefusal(c);
+    if (refused) { toast(refused); return {slot: null, engine: null}; }
+    const engine = c.variant === 'full' ? null : workbenchStoreEngine(lib && lib.floorStore ? lib.floorStore.variants : null, c.variant, model);
+    if (!engine) { toast(c.variant === 'full' ? workbenchFullCaptureWords(c) : 'This Floor offers no block for ' + (c.kindName || c.variant) + ' captures.'); return {slot: null, engine: null}; }
+    return {slot: c.slot, engine};
+  }
+  const row = ((lib && lib.rows) || []).find(r => r.id === c.id) || c, want = row.defaultVersion || 'original';
+  const variants = lib && lib.floorStore ? lib.floorStore.variants : null, name = key => ({original: 'A2 Lite', light16: 'Lite 16', light14: 'Lite 14', pedal: 'Pedal'})[key] || key;   // (a store Floor: named by its block)
+  for (const key of [want, 'original', 'light16', 'light14', 'pedal']) {
+    const held = storeHeld(row, key), engine = workbenchStoreEngine(variants, key, model);
+    if (engine && held && held.state === 'on-floor' && Number.isInteger(held.idx)) {
+      const note = workbenchStoreNote(key, engine);    // (kept on a larger block: its own would save the DSP)
+      if (key !== want) toast('The ' + name(want) + ' version of ' + (c.name || 'this capture') + (workbenchStoreEngine(variants, want, model)
+        ? ' is not in the Floor’s capture store' : ' is not offered on this Floor’s firmware') + ', so its ' + name(key) + ' version (Model ' + held.idx + ') is used.' + (note ? ' ' + note : ''));
+      else if (note) toast('The ' + name(key) + ' version of ' + (c.name || 'this capture') + ' goes on as Model ' + held.idx + '. ' + note);
+      return {slot: held.idx, engine};
+    }
+  }
+  toast((c.name || 'This capture') + ' is not in the Floor’s capture store yet: Put on Floor in the NAM library puts it there.');
+  return {slot: null, engine: workbenchStoreEngine(variants, want, model) || WORKBENCH_VERSION_ENGINES.original, missing: want};
+}
 function pickCapture(block, c) {
-  const v = captureVersion(c);
+  if (fullEntry(c)) {                                // (a Full: its own block on a place of path 1, or its block's Model: putFull)
+    if (putFull(block.isPlace ? {dsp: block.dsp, lane: block.lane, place: block.place} : block, c) === 'add' && block.isPlace) { startAdding(c.name, captureUrls(c)); drawPanel(); }
+    return;
+  }
+  const v = captureVersion(c, block.isPlace ? null : block.model);
+  if (v.slot === null) return;                       // (a Lite-store Floor: not in the store yet, said so)
   if (block.isPlace) { startAdding(c.name, captureUrls(c)); chainAsk('add', {dsp: block.dsp, lane: block.lane, place: block.place, slot: v.slot, engine: v.engine}); drawPanel(); }
   else if (!(isNam(block) && block.slot === v.slot && block.model === v.engine) && !workbenchSwapRepeat(swapAsked, block, {slot: v.slot}, Date.now())) {
     swapAsked = {dsp: block.dsp, id: block.id, slot: v.slot, at: Date.now()};
@@ -2354,7 +2549,7 @@ function pickItems(block, s) {
   const query = pickQuery.trim().toLowerCase();
   if (pickedTab === 'captures' || pickedTab === 'all') {
     const list = s.mine.filter(c => !query || c.name.toLowerCase().includes(query));
-    if (!list.length) return [{p: s.mine.length ? 'No capture here matches.' : 'No ' + (pickedTab === 'all' && pickedKind ? pickedKind + ' ' : '') + 'capture on the Floor yet. Put one there from the NAM library.'}];
+    if (!list.length) return [{p: s.mine.length ? 'No capture here matches.' : s.found.read && pickedTab === 'all' && pickedKind ? s.found.empty.replace(/^No capture/, 'No ' + pickedKind + ' capture') : s.found.empty}];
     if (pickedTab === 'all' && !pickedKind && !query) {
       return namKinds().flatMap(kind => { const these = list.filter(c => namKind(c) === kind.name); return these.length ? [{h: kind.name}, ...these.map(capture => ({capture}))] : []; });
     }
@@ -2375,7 +2570,7 @@ function choiceFacts(block, space, item) {
   // uses, costOf. A NAM capture measured at 36% still needs 48% free to go in: live 2026-11-26, preset 006)
   const needs = need => 'HX Edit needs ' + costText(need) + ' of DSP ' + (block.dsp + 1) + ' free for it, ' +
     Math.max(0, Math.round(100 * space.left / space.budget)) + '% is free';
-  let pics, tintOf, name, mark, inUse, full, words, share, why = '';
+  let pics, tintOf, name, mark, inUse, full, words, share, why = '', because = '';
   if (item.symbol) {
     const m = catalog.models[item.symbol], cost = costOf(item.symbol), need = admitOf(item.symbol);
     inUse = item.symbol === block.model && !!item.cab === !!block.cab; full = !inUse && !!space && Number.isFinite(need) && need > space.left + 1e-6;
@@ -2383,14 +2578,32 @@ function choiceFacts(block, space, item) {
     if (full) why = needs(need);
     words = m.name + (full ? ': not enough room (' + why + ')' : '');
   } else {
-    // (on a NAM block a capture is its Index: nothing more to fit; elsewhere a new NAM block)
-    const c = item.capture, cost = isNam(block) ? 0 : costOf(captureKey(c)), need = isNam(block) ? 0 : admitOf(catalog.nam[0]);
-    inUse = isNam(block) && block.slot === c.slot; full = !inUse && !!space && Number.isFinite(need) && need > space.left + 1e-6;
-    pics = captureUrls(c); tintOf = NAM_TINT; name = c.name; share = isNam(block) ? '' : costText(cost); mark = inUse ? 'in use' : isNam(block) ? 'slot ' + c.slot : share;
-    if (full) why = needs(need);
-    words = c.name + ' (' + namKind(c) + ', IR slot ' + c.slot + ')' + (full ? ': not enough room (' + why + ')' : '');
+    // (each card at the cost of the block it goes on, cardEngine: on a NAM block that already is that block a capture is
+    // its Index, nothing more to fit; elsewhere that block, new or in place of this one. A Full: its own rule first,
+    // workbenchFullWhy, then its 1% of path 1; its engine on path 2 is the Floor's)
+    const c = item.capture, engine = cardEngine(block, c), fullRow = c.variant === 'full', loads = catalog.loads;
+    const kept = fullRow ? block.model === WORKBENCH_FULL : isNam(block) && block.model === engine;
+    const cost = kept ? 0 : workbenchNamLoad(loads, engine), need = cost;
+    because = fullRow ? workbenchFullWhy(c, block.isPlace ? {dsp: block.dsp, lane: block.lane, place: block.place} : block, state.blocks, catalog.models) : '';
+    inUse = fullRow ? kept && (Number.isInteger(block.fullModel) ? block.fullModel === c.slot
+                                : !!state.selected && same(state.selected, block) && !!state.values && state.values.Index === c.slot) : isNam(block) && block.slot === c.slot;
+    full = !inUse && (!!because || (!!space && Number.isFinite(need) && need > space.left + 1e-6));
+    pics = captureUrls(c); tintOf = NAM_TINT; name = c.name + (typeof c.variant === 'string' ? ' · ' + workbenchStoreEngineName(c.variant) : '');
+    share = kept || !space ? '' : workbenchNamShare(engine, cost, space.budget);
+    mark = inUse ? 'in use' : kept || isNam(block) ? (typeof c.variant === 'string' ? 'Model ' : 'slot ') + c.slot : share;
+    if (full) why = because || needs(need);
+    words = c.name + ' (' + workbenchStoreKindWords(namKind(c), c) + (typeof c.variant === 'string' ? ', Model ' : ', IR slot ') + c.slot + ')' +
+      (full ? (because ? ': ' + because : ': not enough room (' + why + ')') : '');
   }
-  return {pics, tintOf, name, mark, inUse, full, words, share, why};
+  return {pics, tintOf, name, mark, inUse, full, words, share, why, because};
+}
+// The NAM block a picker card's capture goes on, nothing said (captureVersion says it once it is picked): a store row,
+// the block that plays its version (workbenchStoreEngine; a Full, its own block); else its default version's block.
+function cardEngine(block, c) {
+  if (c && typeof c.variant === 'string') {
+    return c.variant === 'full' ? WORKBENCH_FULL : workbenchStoreEngine(lib && lib.floorStore ? lib.floorStore.variants : null, c.variant, block.isPlace ? null : block.model) || catalog.nam[0];
+  }
+  return workbenchCaptureVersion(c, lib && lib.rows, state && state.versionCaptures, catalog && catalog.models).engine;
 }
 const choiceKey = item => item.symbol ? 'm:' + item.symbol + (item.cab ? '+cab' : '') : 'c:' + item.capture.slot;
 // One choice as a card (the picker) or a row (Classic+): its picture, name, mark and what a click does (pickRule)
@@ -2398,8 +2611,11 @@ function pickChoice(block, s, item, shape) {
   const f = choiceFacts(block, s.space, item), sel = isLined(block, item);
   const choice = el('button', (shape === 'row' ? 'mrow' : 'mc') + (f.inUse ? ' on' : '') + (f.full ? ' full' : '') + (sel ? ' sel' : ''));
   choice.style.setProperty('--c', f.tintOf.join(' '));
-  if (shape === 'row') choice.append(image(f.pics, '', true, true), el('span', '', f.name), el('i', 'num', f.mark));
-  else choice.append(image(f.pics, 'pic', true, true), el('i', 'num', f.mark), el('span', '', f.name));
+  const named = el('span'), badge = item.capture ? engineBadge(item.capture) : null;
+  if (badge) named.append(badge);
+  named.append(f.name);
+  if (shape === 'row') choice.append(image(f.pics, '', true, true), named, el('i', 'num', f.mark));
+  else choice.append(image(f.pics, 'pic', true, true), el('i', 'num', f.mark), named);
   choice.dataset.choice = choiceKey(item);
   choice.title = f.words + (block.isPlace || f.inUse ? '' : '\nClick to line it up, double-click to replace at once');
   choice.onclick = () => pickRule(block, item, 'click');         // (a second click on it: its double-click, choiceDouble)
@@ -2417,7 +2633,8 @@ const isLined = (block, item) => !!lined && same(lined, block) && (item.symbol ?
 function linedItem() {
   if (!lined) return null;
   if (lined.symbol) return catalog.models[lined.symbol] ? (lined.cab ? {symbol: lined.symbol, cab: true} : {symbol: lined.symbol}) : null;
-  const c = (state.captures || []).find(x => x.slot === lined.slot);
+  // (the picker's own list: on a Floor whose store holds its Lite captures, the store's entries, workbenchPickerCaptures)
+  const c = workbenchPickerCaptures(lib && lib.storeSlots, lib && lib.rows, state.captures).items.find(x => x.slot === lined.slot);
   return c ? {capture: c} : null;
 }
 // The second click on the same choice of the same block: its double-click (workbenchSecondClick). The list is redrawn by
@@ -2429,11 +2646,12 @@ function choiceDouble(block, key) {
   return next.double;
 }
 function pickRule(block, item, how) {
+  if (block.isPlace && block.dsp === 1 && fullLocked()) { toast(FULL_LOCK_SAYS); return; }
   if (block.isPlace) {
     // (a choice that does not fit is not asked of HX Edit: the reason instead, live 2026-11-26 12:53: HX Edit refused
     // it and the page said only "HX Edit did not make that change.")
     const f = choiceFacts(block, room(block), item);
-    if (f.full) { toast(f.name + ' does not fit: ' + f.why + '. Remove or change a block on Path ' + (block.dsp + 1) + ' first.'); return; }
+    if (f.full) { toast(f.because ? f.name + ': ' + f.because + '.' : f.name + ' does not fit: ' + f.why + '. Remove or change a block on Path ' + (block.dsp + 1) + ' first.'); return; }
     item.symbol ? pickModel(block, item.symbol, item.cab) : pickCapture(block, item.capture);
     return;
   }
@@ -2456,10 +2674,14 @@ function replaceLined() {
 }
 function replaceWith(block, item, f) {
   if (f.full || f.inUse) return;
+  // (a Full card on the NAM A2 Full block: its Model, fullModel, as a capture is a Lite block's slot)
+  const fullOn = !item.symbol && item.capture.variant === 'full' && block.model === WORKBENCH_FULL;
   replaced = {dsp: block.dsp, id: block.id, was: title(block), symbol: item.symbol || null, slot: item.capture ? item.capture.slot : null,
-              until: Date.now() + 4000};
-  noteStep(block, item.symbol ? {model: block.model} : {model: block.model, slot: block.slot ?? null},
-           item.symbol ? {model: item.symbol} : {model: isNam(block) ? block.model : catalog.nam[0], slot: item.capture.slot});
+              until: Date.now() + 4000, full: fullOn};
+  if (fullOn) {
+    noteStep(block, {model: block.model, fullModel: block.fullModel ?? null}, {model: block.model, fullModel: item.capture.slot});
+  } else noteStep(block, item.symbol ? {model: block.model} : {model: block.model, slot: block.slot ?? null},
+                  item.symbol ? {model: item.symbol} : {model: isNam(block) ? block.model : catalog.nam[0], slot: item.capture.slot});
   lined = null;
   item.symbol ? pickModel(block, item.symbol, item.cab) : pickCapture(block, item.capture);
   redrawPick();
@@ -2526,6 +2748,7 @@ function settleReplaced() {
   const block = state.blocks.find(b => same(b, replaced)), now = current();
   if (!block || !now || !same(now, replaced)) { replaced = null; return; }
   const holds = replaced.route !== undefined ? endpointNow(block) === replaced.route
+    : replaced.full ? block.model === WORKBENCH_FULL && block.fullModel === replaced.slot
     : replaced.symbol ? block.model === replaced.symbol : isNam(block) && block.slot === replaced.slot;
   if (replaced.at === undefined) {                                // (waiting for HX Edit's reading to show it)
     if (holds) replaced.at = state.undoAt;
@@ -2536,7 +2759,7 @@ function settleReplaced() {
 }
 function drawPicker(block) {
   const panel = $('insp'), s = pickChoices(block);
-  const key = JSON.stringify(['pick', block.dsp, block.id, block.lane ?? '', block.place ?? '', block.model, block.slot ?? 0, pickedCategory, pickedTab, pickedKind, pickQuery, s.space, s.captures.map(c => [c.slot, c.name, c.icon, c.gear]), lined, replaced]);
+  const key = JSON.stringify(['pick', block.dsp, block.id, block.lane ?? '', block.place ?? '', block.model, block.slot ?? 0, block.fullModel ?? 0, pickedCategory, pickedTab, pickedKind, pickQuery, s.space, s.found.read, s.captures.map(c => [c.slot, c.name, c.icon, c.gear, c.state]), lined, replaced]);
   panel.style.setProperty('--c', tint(block).join(' '));
   if (key === shownPanel) return;
   const typing = document.activeElement && document.activeElement.id === 'pickSearch';
@@ -2589,13 +2812,21 @@ function drawEdit(block) {
     panel.replaceChildren(editTabs(false), box);
     return;
   }
+  if (!target.isPlace && isFullEngine(target)) {                     // (the NAM Full's engine: its note only)
+    editFor = '';
+    const key = 'edit-engine:' + target.dsp + ':' + target.id + ':' + !!workbenchOrphanEngine(state.blocks, catalog.models);
+    if (shownPanel === key) return;
+    shownPanel = key; panel.className = 'insp edit'; panel.style.removeProperty('--c');
+    panel.replaceChildren(editTabs(false), fullEngineInfo(target));
+    return;
+  }
   editHome(target);
   const chain = target.isPlace || isChain(target), list = target.isPlace ? [] : controlsOf(target);
   const s = chain ? pickChoices(target) : null, tab = target.isPlace ? 'controls' : panelTab;
   const assignKey = state.assign ? list.map(p => (state.assign.controls[p.id] || {}).controller ?? 0) : null;
-  const key = JSON.stringify(['edit', target.dsp, target.id, target.lane ?? '', target.place ?? '', target.model, target.enabled, target.slot ?? 0, title(target),
+  const key = JSON.stringify(['edit', target.dsp, target.id, target.lane ?? '', target.place ?? '', target.model, target.enabled, target.slot ?? 0, target.fullModel ?? 0, title(target),
                               tab, tab === 'controls' ? assignKey : [state.assign, state.snapshots, state.snapshot, state.values],
-                              chain ? [pickedCategory, pickedTab, pickedKind, pickQuery, s.space, s.captures.map(c => [c.slot, c.name, c.icon, c.gear]), lined, replaced] : null,
+                              chain ? [pickedCategory, pickedTab, pickedKind, pickQuery, s.space, s.found.read, s.captures.map(c => [c.slot, c.name, c.icon, c.gear, c.state]), lined, replaced] : null,
                               irOn(target) && irOn(target).name, dsp && dsp[target.dsp], target.isPlace ? null : costOf(costKey(target)) || null, (state.irs || []).length]);
   panel.style.setProperty('--c', tint(target).join(' '));
   panel.classList.toggle('off', !target.isPlace && !target.enabled);
@@ -2663,7 +2894,7 @@ function editParams(block, list) {
     return box;
   }
   const m = model(block), taken = capture(block);
-  if (isChain(block)) name.append(image(pictures(block), '', true));
+  if (isChain(block)) name.append(image(smallPictures(block), ''));
   name.append(el('span', '', title(block)), el('small', '', [taken ? m.name : kindOf(block), m.bypass ? (block.enabled ? 'on' : 'bypassed') : ''].filter(Boolean).join(' · ')));
   name.title = title(block);
   if (isChain(block) && m.bypass) {
@@ -2691,10 +2922,8 @@ function editParams(block, list) {
   let line = el('div');
   if (taken) {
     line = el('div', 'capline');
-    const cost = costOf(costKey(block)), view = dsp && dsp[block.dsp], budget = view && view.budget ? view.budget : 75;
     line.title = taken.name;
-    line.append('Capture', el('b', '', taken.name), ('gear' in taken ? namKind(taken) : 'Not in the NAM library') + ' · IR slot ' + block.slot +
-      (Number.isFinite(cost) && cost > 0 ? ' · this block ' + Math.round(100 * cost / budget) + '% of DSP ' + (block.dsp + 1) : ''), el('span', 'sp'));
+    line.append('Capture', el('b', '', taken.name), captureLineWords(block, taken), el('span', 'sp'));
     const open = el('button', '', 'NAM library'); open.title = 'Its light version, its level and A/B compare: the NAM library';
     open.onclick = () => setView('open', 'library');
     line.append(open);
@@ -3247,7 +3476,7 @@ function stagePictures(block) {
   // stretched, soft beside the stock gear (S4, 031's EVH 5150III). A capture with no large picture falls back to it.)
   const taken = capture(block), small = taken && taken.icon && !given ? 120 : 240;
   const big = TILE_TOP * (window.devicePixelRatio || 1) > small;
-  return big ? urls.concat(own) : urls.slice().reverse().concat(own.slice().reverse());
+  return big ? urls.concat(own) : urls.slice().reverse().concat(own.slice().reverse());      // (image() keeps a generic drawing last)
 }
 const scenePinned = () => options.scenePin !== false;
 // The scene the picked block brings (the pin off): its own in this preset, else the preset's, else its kind's default
@@ -3361,6 +3590,101 @@ function toast(words) {
   clearTimeout(toastTimer); toastTimer = setTimeout(() => { line.hidden = true; }, 6000);
 }
 
+// ---- the Lite migration (lite_migration_ui, lib.liteMigration) ----------------------------------------------------------
+// A Floor whose store holds its Lite captures: those still in IR slots are said in one line (Review / Not now). Review
+// opens the plan (nothing is sent), Move sends it (the engine, through HX Edit), then the result and where to clear the
+// IR slots. Nothing runs by itself: each step is the player's click. The state lives in the launcher (Not now included).
+const LITE_MIG_WHY = 'On this Floor a NAM Lite block’s Model N plays capture-store number N, so a Lite capture still in IR slot N is silent until it is in the store. Each one goes to the number of its own IR slot, so presets keep playing it. HX Edit Unbound never moves a Full capture: a Full in the way is left where it is.';
+let liteMigShade = null;
+function liteMigAsk(value) { ask('library', {do: 'liteMigration', value}); }
+// One row: the dot, IR n, the capture (cut short, never wrapped), its short status, and the whole reason on a line below.
+function liteMigRow(li, where, name, status, detail) {
+  const said = el('em', 'lmstat', status);
+  said.title = detail || '';
+  li.append(el('i'), el('b', '', where), el('span', '', name), said);
+  if (detail) li.append(el('small', 'lmwhy', detail));
+}
+function drawLiteMigration() {
+  const m = lib && lib.liteMigration && typeof lib.liteMigration === 'object' ? lib.liteMigration : null;
+  const banner = $('litemig'), words = workbenchLiteBanner(m);
+  if (!banner.built) {
+    banner.built = true;
+    const review = el('button', 'btn sm', 'Review'), later = el('button', 'btn sm', 'Not now');
+    review.onclick = () => liteMigAsk('review'); later.onclick = () => liteMigAsk('notNow');
+    banner.append(review, later);
+  }
+  banner.querySelector('span').textContent = words; banner.hidden = !words;
+  if (!m || !['checking', 'reading', 'review', 'moving', 'done'].includes(m.state)) {
+    if (liteMigShade) { liteMigShade.remove(); liteMigShade = null; }
+    return;
+  }
+  const shade = el('div', 'modal'), box = el('div', 'ask3 litemigbox'), rows = Array.isArray(m.rows) ? m.rows : [];
+  box.append(el('h4', '', m.state === 'done' ? 'Lite captures moved into the store' : 'NAM Lite captures in IR slots'));
+  if (m.state !== 'done') box.append(el('p', '', LITE_MIG_WHY));
+  if (m.state === 'reading') box.append(el('p', '', 'Reading the Floor’s store…'));
+  if (m.state === 'checking') {
+    // (Check Floor slots: the slot checker reads each IR slot, about half a second each; the Review is made again when
+    // it ends)
+    const c = m.checking && typeof m.checking === 'object' ? m.checking : {};
+    const checked = Number.isInteger(c.checked) ? c.checked : 0;
+    box.append(el('p', 'litemigsum', 'Reading the Floor’s IR slots – please wait'),
+               el('p', '', 'Checked ' + checked + (Number.isInteger(c.of) ? ' of ' + c.of : '') + (c.paused ? ' (paused while HX Edit is busy)' : '') + '. The Review is made again when it ends.'),
+               el('p', '', 'Keep HX Edit and the Floor connected until it ends.'));
+  }
+  if (m.state === 'moving' && m.progress) {
+    box.append(el('p', '', 'Moving ' + Math.min(m.progress.done + 1, m.progress.of) + ' of ' + m.progress.of + '…'),
+               el('p', '', 'Keep HX Edit and the Floor connected until it ends.'));
+  }
+  const listed = !['reading', 'checking'].includes(m.state);
+  if (listed && m.summary) box.append(el('p', 'litemigsum', m.summary));
+  if (listed && (rows.length || (m.unread || []).length)) {
+    const list = el('ul');
+    for (const r of rows) {
+      const shown = workbenchLiteRow(r), li = el('li', shown.tone ? 'lm-' + shown.tone : '');
+      liteMigRow(li, shown.where, (r.name || 'Capture') + ' · ' + (r.kind || '?'), shown.status, shown.detail);
+      list.append(li);
+    }
+    for (const u of m.unread || []) {
+      const li = el('li', 'lm-warn');
+      liteMigRow(li, 'IR ' + u.slot, '(not read)', 'not read yet', u.why || '');
+      list.append(li);
+    }
+    box.append(list);
+  }
+  if (m.error) box.append(el('p', 'litemigerr', m.error));
+  if (m.note) box.append(el('p', '', m.note));
+  if (m.state === 'review' && m.sends) box.append(el('p', '', 'Before anything is sent, a copy of each capture goes to ' + m.folder + ', with a record of the run (lite-to-store.json): a run that stops is taken up by the next Review.'));
+  if (m.state === 'done') {
+    for (const line of m.lines || []) if (!String(line).startsWith('IR ')) box.append(el('p', '', line));
+    box.append(el('p', '', 'Copies and the record of this run: ' + m.folder));
+  }
+  const row = el('div', 'btnrow');
+  if (m.state === 'review' || m.state === 'done' || m.state === 'checking') {
+    const close = el('button', 'btn', 'Close'); close.onclick = () => liteMigAsk('close');
+    row.append(close, el('span', 'sp'));
+  }
+  if (m.state === 'review' && (m.unread || []).length) {
+    const check = el('button', 'btn', 'Check Floor slots'); check.onclick = () => liteMigAsk('check'); row.append(check);
+  }
+  if (m.state === 'moving') {
+    // (asked before the next send: the capture in hand is finished, the rest wait for the next Review)
+    const stop = el('button', 'btn', m.stopping ? 'Stopping after this capture…' : 'Stop after this capture');
+    stop.disabled = !!m.stopping;
+    stop.onclick = () => { stop.disabled = true; liteMigAsk('stop'); };
+    row.append(stop);
+  }
+  if (m.state === 'review' && m.sends) {
+    const move = el('button', 'btn pri', 'Move ' + m.sends + (m.sends === 1 ? ' capture' : ' captures') + ' into the store');
+    move.onclick = () => { move.disabled = true; liteMigAsk('move'); };
+    row.append(move);
+  }
+  if (row.children.length) box.append(row);
+  shade.append(box);
+  if (liteMigShade) liteMigShade.replaceWith(shade); else document.body.append(shade);
+  liteMigShade = shade;
+}
+// ---- end of the Lite migration
+
 // ---- the library rail and its drawers: Captures, IRs ---------------------------------------------------------------
 // The rail: Captures and IRs open a drawer beside the chain; the tools still open on HX Edit's own screen (as the
 // Unbound menu's). A drawer lists what is on the Floor: the captures (state.captures, by kind) or the plain IRs
@@ -3375,6 +3699,7 @@ const RAIL_ICON = {
   level: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M5 16V9M10 16V4M15 16v-5"/></svg>',
   library: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M3 4.5h4v11H3zM8 4.5h4v11H8z"/><path d="M13 5.2l3.7-1 2.6 10.6-3.7 1z"/></svg>',
   presets: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3.5 5h13M3.5 10h13M3.5 15h8"/></svg>',
+  settings: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3.5 6h7.5M16 6h.5M3.5 14h1M9.5 14h7"/><circle cx="13.5" cy="6" r="2.2"/><circle cx="7" cy="14" r="2.2"/></svg>',
 };
 Object.assign(ICON, {
   expand: svg('<path d="M9.5 2.5h4v4M13.5 2.5 9 7M6.5 13.5h-4v-4M2.5 13.5 7 9"/>'),
@@ -3396,10 +3721,16 @@ const DRAWERS = {
     hint: 'The captures on the Floor: drag one onto the chain',
     foot: 'Drag a capture onto a "+" to add a NAM block, or onto a NAM block to swap its capture. Click: put it on the selected NAM block. Undo takes it back.',
     empty: 'No captures on the Floor yet. Add some with the NAM library (in the rail).', none: 'No capture matches.',
-    items: () => state.captures || [], model: () => catalog.nam[0], fits: block => isNam(block),
-    words: c => [c.name || 'IR slot ' + c.slot, namKind(c)], picture: c => image(captureUrls(c), '', true, true), kinds: true,
-    swap: (block, c) => { const v = captureVersion(c); ask('capture', {dsp: block.dsp, id: block.id, slot: v.slot, engine: v.engine}); },
-    add: (place, c) => { const v = captureVersion(c); chainAsk('add', {...place, slot: v.slot, engine: v.engine}); },
+    // (a Floor whose store holds its captures: the store's LIST, workbenchStoreCaptures; else the User IR slots)
+    items: () => { const store = workbenchStoreCaptures(lib && lib.storeSlots, lib && lib.rows); return store ? store.items : state.captures || []; },
+    model: () => catalog.nam[0], fits: (block, c) => fullEntry(c) ? block.model === WORKBENCH_FULL : isNam(block),
+    // (a Full row: its own targets, the NAM A2 Full blocks and the places of path 1 that take one: putFull)
+    look: c => fullEntry(c) ? {tile: 'full-drop', drag: 'full-drag'} : {tile: 'nam-drop', drag: 'capture-drag'},
+    spot: (c, path) => fullEntry(c) ? !!workbenchFullDrop(c, {dsp: path, lane: 0, place: 0}, state.blocks, catalog.models) && fitsOn({model: WORKBENCH_FULL, dsp: -1}, path)
+                                    : fitsOn({model: catalog.nam[0], dsp: -1}, path),
+    words: c => [c.name || (c.variant ? 'Model ' : 'IR slot ') + c.slot, workbenchStoreKindWords(namKind(c), c)], picture: c => image(captureUrls(c), '', true, true), kinds: true,
+    swap: (block, c) => { if (fullEntry(c)) { putFull(block, c); return; } const v = captureVersion(c, block.model); if (v.slot !== null) ask('capture', {dsp: block.dsp, id: block.id, slot: v.slot, engine: v.engine}); },
+    add: (place, c) => { if (fullEntry(c)) { putFull(place, c); return; } const v = captureVersion(c); if (v.slot !== null) chainAsk('add', {...place, slot: v.slot, engine: v.engine}); },
     select: 'Select a NAM block first, or drag the capture onto the chain.',
   },
   irs: {
@@ -3430,6 +3761,7 @@ const THINGS = {
           hint: 'The amp stays silent while it measures (the Floor plays to USB only). Nothing changes until you Apply.', shrink: 'Show under the chain'},
   library: {title: 'NAM library', sub: 'Every capture you have, on the Floor or only on this PC', icon: 'library'},
   tone: {title: 'TONE3000', sub: 'Find captures and send them to the Floor', icon: 'cloud'},
+  settings: {title: 'Floor settings', sub: "The Floor's Global Settings", icon: 'settings'},
 };
 // The tools still shown by their old page (library_card.html in the TONE3000 window), which the launcher places over
 // the frame's body (TonePreview.place_over) until each has its own view here.
@@ -3492,7 +3824,7 @@ function pickBlock(block, added) {
   }
   ask('select', {dsp: block.dsp, id: block.id});
   settleAdding();
-  if (view.half === 'level' && !view.full) setView('select');
+  if ((view.half === 'level' || view.half === 'settings') && !view.full) setView('select');
   else if (catalog && state && !view.full) { if (layout === 'stage') { drawPanel(); drawChain(); } else { drawChain(); drawPanel(); } }
   else if (catalog && state && view.full) drawMini();
   markComing();
@@ -3508,6 +3840,7 @@ function drawFrames() {
   app.classList.toggle('with-drawer', !!places.drawer);           // (the stage makes room for a glass drawer)
   $('vw').hidden = !full; $('tool').hidden = !half;
   $('tool').classList.toggle('look', half === 'look');   // (Floor look's own card: the picked block on its scene)
+  $('tool').classList.toggle('settings', half === 'settings');   // (Floor settings: no card, the page at full width)
   const key = JSON.stringify([full, half]);
   if (key === shownFrame) return;
   shownFrame = key;
@@ -3524,8 +3857,10 @@ function drawFrames() {
     if (full === 'look') { shownLook = ''; drawLook(); }
     if (full === 'level') { shownLevels = ''; drawLevels(); }
     if (full === 'library') { shownLib = ''; drawLibrary(); }
+    if (full === 'settings') { settingsBox.frame('full'); $('vbody').replaceChildren(settingsBox.el); }
     if (full === 'tone') { const t3 = el('div', 't3v'), web = el('div', 't3web'); web.append(el('div', 'waiting', 'Opening TONE3000\u2026')); t3.append(web, el('aside', 'tray')); $('vbody').replaceChildren(t3); shownTray = ''; drawTray(); }
   } else if (half) {
+    if (half === 'settings') { settingsBox.frame('half'); $('toolCard').replaceChildren(); $('toolBody').replaceChildren(settingsBox.el); return; }
     const thing = THINGS[half], box = $('toolCard'), icon = el('div', 'bigicon'), words = el('div'), row = el('div', 'btnrow');
     icon.innerHTML = RAIL_ICON[thing.icon];
     words.append(el('h4', '', thing.title), el('p', '', thing.half));
@@ -3566,7 +3901,7 @@ function miniButton(block, now) {
   const b = el('button', (block.enabled ? '' : 'off') + (same(block, now) ? ' on' : '') + (target ? ' tgt' : ''));
   b.style.setProperty('--c', tint(block).join(' '));
   b.title = title(block) + (target ? ' (the preview plays on this block)' : '') + ': back to the chain with this block';
-  b.append(image(pictures(block), '', true));
+  b.append(image(smallPictures(block), ''));
   b.onclick = () => { setView('goto'); pickBlock(block); };
   return b;
 }
@@ -3660,7 +3995,7 @@ function toolClosed() {
   if (was) setView('close', was);
 }
 function drawRail() {
-  const key = JSON.stringify([view, !!options.level, layout, toolPopped]);
+  const key = JSON.stringify([view, !!options.level, layout, toolPopped, !!settingsBox.data, FloorSettings.asking(settingsBox.data)]);
   if (key === shownRail) return;
   shownRail = key;
   const button = (name, words, icon, cls, title) => {
@@ -3669,6 +4004,17 @@ function drawRail() {
     b.onclick = () => setView('rail', name);
     if (name === 'tone' && toolPopped) { b.classList.add('out'); b.title = 'TONE3000 is in its own window. Click to bring it back here, with what you heard.'; }
     return b;
+  };
+  // (Floor settings: only with a page from the launcher; a dot while the put-back question is open)
+  const settings = cls => {
+    if (!settingsBox.data) return [];
+    const b = button('settings', FloorSettings.WORDS.rail, 'settings', cls, FloorSettings.WORDS.railTitle);
+    if (FloorSettings.asking(settingsBox.data)) {
+      const icon = el('span', 'railbox'); icon.innerHTML = RAIL_ICON.settings; icon.append(settingsDot());
+      b.firstChild.replaceWith(icon);
+      b.setAttribute('aria-description', FloorSettings.WORDS.back.title);
+    }
+    return [b];
   };
   $('toolbox').hidden = layout !== 'classicplus';
   if (layout === 'classicplus') {
@@ -3679,7 +4025,7 @@ function drawRail() {
     const tools = [button('tone', 'TONE3000', 'cloud', 'plain', 'Find captures on TONE3000'),
       button('look', 'Floor look', 'floor', '', 'Floor look: in place of the Edit area'),
       ...(options.level ? [button('level', 'Levels', 'level', '', 'Levels: in place of the Edit area')] : []),
-      button('library', 'Library', 'library', '', 'The NAM library: every capture you have')];
+      button('library', 'Library', 'library', '', 'The NAM library: every capture you have'), ...settings('')];
     $('toolbox').replaceChildren(el('h3', '', 'Tools'), ...tools);
     return;
   }
@@ -3690,7 +4036,7 @@ function drawRail() {
     button('tone', 'TONE3000', 'cloud', '', 'Find captures on TONE3000 (the whole work area)'), el('div', 'sep'),
     button('look', 'Floor look', 'floor', 'un', 'Floor look: under the chain'),
     ...(options.level ? [button('level', 'Levels', 'level', 'un', 'Levels: under the chain')] : []),
-    button('library', 'Library', 'library', 'un', 'The NAM library: every capture you have (the whole work area)'));
+    button('library', 'Library', 'library', 'un', 'The NAM library: every capture you have (the whole work area)'), ...settings('un'));
 }
 function drawDrawer() {
   const box = $('drawer'), drawer = workbenchPlaces(layout, view).drawer, kind = DRAWERS[drawer];
@@ -3700,7 +4046,10 @@ function drawDrawer() {
   box.setAttribute('aria-label', kind.title + ' on the Floor');
   const all = kind.items().filter(c => c && Number.isInteger(c.slot)).slice().sort((a, b) => a.slot - b.slot);
   const now = current(), inUse = now && kind.fits(now) ? now.slot : null;
-  const key = JSON.stringify([drawer, all.map(c => [c.slot, c.name, c.icon, c.gear]), capKind, capQuery, inUse, drawer === 'captures' && lib && lib.problem]);
+  const storeList = drawer === 'captures' ? workbenchStoreCaptures(lib && lib.storeSlots, lib && lib.rows) : null;
+  // (the store not read yet: read once through HX Edit when it can; nothing is claimed meanwhile)
+  if (storeList && !storeList.read && lib.floorStore && lib.floorStore.live && !storeAsked) { storeAsked = true; ask('library', {do: 'storeList'}); }
+  const key = JSON.stringify([drawer, all.map(c => [c.slot, c.name, c.icon, c.gear, c.variant]), capKind, capQuery, inUse, drawer === 'captures' && lib && lib.problem, storeList && storeList.read]);
   if (key === shownDrawer) return;
   shownDrawer = key;
   const groupOf = c => kind.kinds ? namKind(c) : '';
@@ -3716,7 +4065,7 @@ function drawDrawer() {
     find.append(input);
     box.replaceChildren(el('h3'), find, el('div', 'kindchips'), el('div', 'caplist'), el('div', 'dfoot', kind.foot));
   }
-  const head = el('h3', '', kind.title); head.append(el('span', '', all.length + ' on the Floor'));
+  const head = el('h3', '', kind.title); head.append(el('span', '', workbenchDrawerCount(all.length, storeList)));
   if (drawer === 'captures') head.lastChild.append(expander('Manage them in the NAM library', () => setView('open', 'library')));
   const chips = el('div', 'kindchips');
   const chip = (words, group, count) => {
@@ -3735,6 +4084,7 @@ function drawDrawer() {
   }
   // (the library's trouble, not "No captures on the Floor yet", while it cannot be used: v0.7.2)
   const said = workbenchLibraryWords(drawer === 'captures' ? lib : null, all.length, shown.length, kind);
+  if (storeList && !storeList.read && !said.trouble) said.empty = 'The Floor’s capture store is not read yet. It is read at each start that has something to send, and with Read the Floor’s store (NAM library, Floor slots).';
   if (said.trouble) list.prepend(el('div', 'none libtrouble', said.trouble));
   if (said.empty) list.append(el('div', 'none', said.empty));
   const scroll = box.querySelector('.caplist').scrollTop;
@@ -4051,11 +4401,13 @@ function blockScene(block) {
 // A block's own look in this preset ({scene, picture}); a picture given to it there; the picture it has by itself
 const ownLook = block => { const mine = presetLook(); return (mine && mine.blocks[lookBlockKey(block)]) || {}; };
 const givenPicture = block => { const id = ownLook(block).picture; return id && catalog.pictures && catalog.pictures[id] ? id : null; };
+// (the NAM A2 Full keeps its own picture here: Floor look shows what the Floor shows, fullCapture)
 function ownPictureId(block) {
-  const taken = capture(block);
+  const taken = isNam(block) ? capture(block) : null;
   return taken && taken.icon ? 'capture:' + taken.icon : model(block).picture || null;
 }
-const lookPictures = block => { const given = givenPicture(block); return given ? catalog.pictures[given].urls.concat(pictures(block)) : pictures(block); };
+const lookOwnPictures = block => fullCapture(block) ? model(block).pictures : pictures(block);
+const lookPictures = block => { const given = givenPicture(block); return given ? catalog.pictures[given].urls.concat(lookOwnPictures(block)) : lookOwnPictures(block); };
 const lookBlock = () => { const now = current(); return now && isChain(now) ? now : null; };
 // A picture for a kind: its block picked in the chain, else one of its blocks in this preset, else a model of that kind
 function kindPicture(key) {
@@ -4094,7 +4446,7 @@ function lookStage(big) {
   const stage = el('div', 'flstage' + (big ? ' big' : '')), sc = catalog.scenes[scene], cap = el('div', 'cap');
   stage.style.backgroundImage = sc ? `url("${big ? sc.pictures[sc.pictures.length - 1] : sceneThumb(scene)}")` : '';
   if (pic.urls.length) stage.append(image(pic.urls, ''));
-  cap.append(el('b', '', pic.name || 'No block picked'), el('small', '', fits ? kindLabel(kindFor(block)) : byKind ? sceneName(scene) : ''));
+  cap.append(el('b', '', pic.name || 'No block picked'), el('small', '', fits ? kindLabel(kindFor(block)) : ''));
   stage.append(cap);
   return stage;
 }
@@ -4581,13 +4933,17 @@ function drawLevels() {
 // launcher ("library" {do, id, value}: workbench.checked_library), files and folders are chosen in the pane's own
 // dialogs ("choose" {kind, id}). Nothing here touches the Floor; putting a capture on it comes next (part 2).
 let lib = null, libWhere = 'all', libGear = null, libInstrument = '', libQuery = '', libSort = 'newest', libLayout = 'pictures', libSelected = '', shownLib = '';
-function libPicture(ident) {
-  // a picture id: an uploaded one (a data: URI in the message), else one of the built-in capture pictures
-  if (!ident) return [];
-  if (lib && lib.pictures && lib.pictures[ident]) return [lib.pictures[ident]];
-  return captureUrls({icon: ident});
+function libPicture(ident, row) {
+  // a picture id: an uploaded one (a data: URI in the message), else one of the built-in capture pictures; a library
+  // capture (row) whose picture is none or not found has the generic drawing of its gear (generic_pictures.js)
+  const own = !ident ? [] : lib && lib.pictures && lib.pictures[ident] ? [lib.pictures[ident]] : captureUrls({icon: ident});
+  return row ? genericCapturePictures(true, own, row.gear) : own;
 }
-const onFloor = row => (row.irSlots || []).length > 0;
+// (on the Floor: in a User IR slot or in its capture store, workbenchOnFloor; a Floor whose store holds its captures has
+// them there, not in IR slots)
+const onFloor = row => workbenchOnFloor(row);
+// The Model numbers of a capture's copies in the Floor's capture store, as a short line ("Model 3, 8"), '' for none
+const storeModelsWords = row => { const n = [...new Set(Object.values((row && row.floorModels) || {}).filter(Number.isInteger))].sort((a, b) => a - b); return n.length ? 'Model ' + n.join(', ') : ''; };
 const libDate = when => { const d = new Date(when + 'T12:00:00'); return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString(undefined, {day: 'numeric', month: 'short'}); };
 function libRows() {
   const rows = ((lib && lib.rows) || []).filter(row =>
@@ -4597,9 +4953,11 @@ function libRows() {
   const by = {newest: (a, b) => String(b.added).localeCompare(String(a.added)) || a.name.localeCompare(b.name),
               name: (a, b) => a.name.localeCompare(b.name),
               kind: (a, b) => String(a.gearLabel).localeCompare(String(b.gearLabel)) || a.name.localeCompare(b.name),
-              slot: (a, b) => ((a.irSlots || [])[0] || 999) - ((b.irSlots || [])[0] || 999) || a.name.localeCompare(b.name)}[libSort];
+              slot: (a, b) => floorFirst(a) - floorFirst(b) || a.name.localeCompare(b.name)}[libSort];
   return rows.sort(by);
 }
+// (By Floor slot: its first IR slot, else its first store number)
+const floorFirst = row => (row.irSlots || [])[0] || Math.min(999, ...Object.values(row.floorModels || {}).filter(Number.isInteger));
 const libAsk = (doing, row, value) => ask('library', {do: doing, id: row ? row.id : null, value});
 function libFromWords(row) {
   const source = String(row.source || '');
@@ -4660,14 +5018,23 @@ function ask128(name) {
 function libFloorActions(row) {
   const box = el('div'), fs = floorStatus || {}, busy = !!fs.busy, trial = fs.trial !== null && fs.trial !== undefined;
   box.style.cssText = 'display:grid;gap:8px';
+  // (a Floor whose store holds its captures: where it is is the capture's "On the Floor" field already; this section
+  // has its actions only)
+  const liteFloor = !!(lib && lib.floorStore && lib.floorStore.lite);
+  // (a store Floor with nothing to say here: no heading either, the version rows below have the actions)
+  if (liteFloor && !fs.text && !(!fs.navigation && levelSession !== 'open')) return box;
   box.append(el('h5', '', 'On the Floor'));
+  if (!liteFloor && storeShown()) box.append(el('span', 'note2 where', row.floorWhere || 'Not on the Floor'));
   if (!fs.navigation && levelSession !== 'open') { box.append(el('span', 'note2', levelSession ? 'Connecting to HX Edit…' : 'Not connected to HX Edit: the Floor actions are not available. Open the library again to retry.')); return box; }
+  // (a Floor whose store holds its captures: no IR-slot Put and no preview through User IR 128, which a NAM block there
+  // does not play; the store's own Put on Floor follows: libStoreActions)
+  if (liteFloor) { if (fs.text) box.append(el('span', 'note2', fs.text)); return box; }
   const verified = ['verified', 'partial'].includes(row.slotState) && (row.irSlots || []).length, pending = (row.pendingSlots || []).length > 0;
-  const line = el('div', 'btnrow'), put = el('button', 'btn pri', verified ? 'Use on the selected block' : 'Put on the Floor');
+  const line = el('div', 'btnrow'), put = el('button', 'btn pri', storeShown() ? 'Put on Floor as Lite (IR slot)' : verified ? 'Use on the selected block' : 'Put on the Floor');
   put.disabled = busy || !fs.can_install || pending;
   put.title = pending ? 'It is still being checked on the Floor.' : !fs.can_install ? (trial ? 'End the preview first.' : 'Select a NAM block in the chain first (Back to the chain), then come back.')
-    : verified ? 'Put this capture (already in slot ' + row.irSlots.join(', ') + ') on the selected NAM block. The preset is not saved.'
-    : 'Load it into the lowest empty slot of the Floor and put it on the selected NAM block. The preset is not saved.';
+    : verified ? 'It is already in IR slot ' + row.irSlots.join(', ') + ': put it on the selected NAM block (NAM Lite). The preset is not saved.'
+    : 'Load it into the lowest empty User IR slot of the Floor and put it on the selected NAM block (NAM Lite). The preset is not saved.';
   put.onclick = () => ask('levels', {do: verified ? 'use' : 'load', arg: row.id});
   const hear = el('button', 'btn', trial ? 'End preview' : 'Preview');
   hear.disabled = busy || (!trial && !fs.can_audition);
@@ -4700,9 +5067,72 @@ function libFloorActions(row) {
     box.append(el('span', 'note2', 'Every slot on the Floor is taken. Choose one to replace:'), r);
   }
   // (why the two buttons are dimmed, said on the page: a disabled button shows no tooltip)
-  if (!busy && !trial && !fs.can_install && !fs.can_audition) box.append(el('span', 'note2', 'Put on the Floor and Preview work on the NAM block selected in the chain. Select one there (Back to the chain), then come back.'));
+  if (!busy && !trial && !fs.can_install && !fs.can_audition) box.append(el('span', 'note2', (storeShown() ? 'Put on Floor as Lite (IR slot)' : 'Put on the Floor') + ' and Preview work on the NAM block selected in the chain. Select one there (Back to the chain), then come back.'));
   if (!taken.length) asked128 = '';
   if (fs.text) box.append(el('span', 'note2', fs.text));
+  return box;
+}
+// A NAM Full capture on the Floor's own store (floor_capture_store): "Put on Floor as Full (store slot)" / "Remove Full from Floor"
+// go at once through HX Edit's own link when it can (lib.floorStore.live, floor_store_live: the row shows the progress, then
+// "Model N" or why not), else they are queued for when HX Edit Unbound closes or next starts; the row says "Model N" once
+// it is there. Offered when the Floor itself said at this start that it has a store this editor writes and the NAM Full block
+// (lib.floorStore: state 'ready'); otherwise the buttons are dimmed and the line says why, e.g. a Floor firmware to update.
+// A Floor whose store holds NAM Lite captures too (lib.floorStore.lite, its 0x4f store table's kinds marker): each
+// version row has its own Put on Floor / Put on block (libStoreRowActs), the versions named by the block that plays them
+// (A2 Lite, Lite 16, Lite 14, Pedal, Full: ENGINE_STORE_NAMES), each with the store number it lands on (the lowest free
+// one, lib.storeSlots.nextFree) or the one it has. Each variant is its own store file (row.floorLite / row.floorStore);
+// what this Floor or this capture cannot do is greyed out with why.
+const STORE_VARIANTS = [['original', 'A2 Lite'], ['light16', 'Lite 16'], ['light14', 'Lite 14'], ['pedal', 'Pedal'], ['full', 'Full']];   // (ENGINE_STORE_NAMES)
+// Whether this Floor shows the store's parts at all (lib.floorStore.shown: floor_firmware.store_shown). A Floor without a
+// store sees the library as before it: "Put on the Floor" / "Load on Floor", and no store buttons, rows or notes.
+function storeShown() { return !!(lib && lib.floorStore && lib.floorStore.shown === true); }
+function storeHeld(row, variant) { return variant === 'full' ? row.floorStore || null : (row.floorLite || {})[variant] || null; }
+function storeVariantFacts(row, store) {
+  const variants = store.variants || {}, versions = (row.versions || []).map(v => v.key), ss = lib && lib.storeSlots;
+  // (the numbers this capture's versions hold: a LIST read before one of them was sent still names one of those as the
+  // next free one, and "-> Model 8" beside "Model 8" read as both versions being there)
+  const mine = new Set(STORE_VARIANTS.map(([key]) => storeHeld(row, key)).filter(h => h && Number.isInteger(h.idx) && ['on-floor', 'needs-resend', 'damaged'].includes(h.state)).map(h => h.idx));
+  const next = n => Number.isInteger(n) && !mine.has(n) ? '\u2192 Model ' + n : '\u2192 next free Model';
+  return STORE_VARIANTS.map(([key, name]) => {
+    const held = storeHeld(row, key), stored = !!held && ['on-floor', 'needs-resend', 'damaged'].includes(held.state);
+    // (the Full: unless the capture is no A2 Full capture, nam_library.full_capable; the converter decides at the send)
+    const notFull = key === 'full' && row.fullCapable === false && !stored;
+    const has = key === 'original' || (key === 'full' && !notFull) || versions.includes(key);
+    const ready = key === 'full' ? store.state === 'ready' : (variants[key] || {}).state === 'ready';
+    // (a stored copy of a version this Floor does not offer can still come off: it takes a number)
+    const removable = ready || (key !== 'full' && stored && (variants[key] || {}).state === 'no-block');
+    const why = notFull ? 'Not an A2 Full capture (8 channels needed)' : !has ? 'This capture has no ' + name + ' version yet (Versions: make one).' : !ready ? (key === 'full' ? store.words : (variants[key] || {}).words) || 'Not on this Floor' : '';
+    const lands = stored && Number.isInteger(held.idx) ? 'Model ' + held.idx : held && held.queued === 'send' ? 'waiting' : ss && Number.isInteger((ss.ownFree || {})[row.id + ':' + key]) ? next(ss.ownFree[row.id + ':' + key]) : ss && Number.isInteger(ss.nextFree) ? next(ss.nextFree) : ss && ss.state === 'read' ? (ss.keptFree ? 'free numbers kept for the migration' : 'store full') : '\u2192 first free Model';
+    return {key, name, held, stored, has, ready, removable, why, lands};
+  });
+}
+function libStoreActions(row) {
+  // (a Floor whose store holds its captures: each version row has its own Put on Floor / Put on block, libStoreRowActs)
+  // (a Floor without a store: none of the store's parts, as before it: floor_firmware.store_shown)
+  if (!storeShown() || (lib && lib.floorStore && lib.floorStore.lite)) return el('div');
+  const box = el('div'), store = (lib && lib.floorStore) || {state: 'unknown', words: ''}, held = row.floorStore || null;
+  box.style.cssText = 'display:grid;gap:8px';
+  const ready = store.state === 'ready', stored = !!held && ['on-floor', 'needs-resend', 'damaged'].includes(held.state);
+  const waiting = held && held.queued ? held.queued : '', now = !!(held && held.live), live = store.live === true;
+  const send = el('button', 'btn', 'Put on Floor as Full (store slot)'), remove = el('button', 'btn', 'Remove Full from Floor');
+  send.dataset.act = 'storeSend'; remove.dataset.act = 'storeRemove';
+  const cancels = waiting === 'send' && !stored;      // taking a waiting send back touches nothing: always allowed
+  // (a copy to re-send that is not queued: a send through HX Edit that did not go, clicked again to retry)
+  const resend = !!held && ['needs-resend', 'damaged'].includes(held.state) && !waiting;
+  send.disabled = now || !ready || (stored && !resend) || waiting === 'send';
+  remove.disabled = now || !(ready || cancels) || !(stored || waiting === 'send') || waiting === 'remove';
+  send.title = now ? 'Going to the Floor now.' : !ready ? store.words : resend ? 'Send it again: the Floor holds an older or damaged copy of it' + (held.idx ? ' (Model ' + held.idx + ')' : '') + '.' : stored ? 'It is already on the Floor.' : waiting === 'send' ? 'It is waiting to go.'
+    : live ? 'Put this capture in the Floor’s capture store now, for the NAM Full block’s Model knob (an A2 Full capture).'
+    : 'Put this capture in the Floor’s capture store, for the NAM Full block’s Model knob (an A2 Full capture). It goes when HX Edit Unbound closes, or at its next start.';
+  remove.title = now ? 'Wait for it to finish.' : !(ready || cancels) ? store.words : waiting === 'remove' ? 'It is waiting to come off.' : stored ? 'Take this capture out of the Floor’s capture store. It stays on this PC.'
+    : waiting === 'send' ? 'Cancel the send.' : 'It is not on the Floor.';
+  send.onclick = () => libAsk('storeSend', row);
+  remove.onclick = () => libAsk('storeRemove', row);
+  const line = el('div', 'btnrow'); line.append(send, remove);
+  box.append(line);
+  const words = row.floorStoreText || '';
+  if (words) box.append(el('span', 'note2', words));
+  if (!ready && store.words) box.append(el('span', 'note2', store.words));
   return box;
 }
 // A capture's versions (stage 5 part 3): the library page's own, run in the session. The original and the lighter ones
@@ -4715,56 +5145,92 @@ const VERSION_INFO = {
   pedal: {name: 'Pedal', detail: 'A small model of the capture. Plays in a NAM Pedal block (pedal firmware).'},
   light16: {name: 'Light', detail: 'The same NAM model with 16 of its 23 layers. Plays in a NAM Lite 16 block, which needs a Floor firmware that skips the unused layers.'},
   light14: {name: 'Lighter', detail: 'The same NAM model with 14 of its 23 layers. Plays in a NAM Lite 14 block, which needs a Floor firmware with that block.'},
+  full: {name: 'Full', detail: 'The capture as it is, in a NAM A2 Full block on path 1. The Floor puts its engine on path 2.'},
 };
-const share1 = units => unitShare(units) + '% of a DSP';     // (units of 75: 32.5 -> "43% of a DSP")
+const share1 = units => unitShare(units) + '% of a DSP';     // (the Floor's meter: 36 -> "48% of a DSP")
 function libVersions(row) {
   const fs = floorStatus || {}, connected = !!fs.navigation && levelSession === 'open', busy = !!fs.busy;
   const namLoad = Number.isFinite(fs.nam_load) ? fs.nam_load : 36, pedalLoad = Number.isFinite(fs.pedal_load) ? fs.pedal_load : 7.5, pedalBlock = fs.pedal_block === true;
-  const lite16Load = Number.isFinite(fs.lite16_load) ? fs.lite16_load : 27.5, lite16Block = fs.lite16_block === true;
-  const lite14Load = Number.isFinite(fs.lite14_load) ? fs.lite14_load : 25.5, lite14Block = fs.lite14_block === true;
-  const notYet = key => key === 'pedal' && !pedalBlock ? 'Needs the pedal firmware' : key === 'light16' && !lite16Block ? 'Needs a firmware that skips layers'
+  const lite16Load = Number.isFinite(fs.lite16_load) ? fs.lite16_load : 28, lite16Block = fs.lite16_block === true;
+  const lite14Load = Number.isFinite(fs.lite14_load) ? fs.lite14_load : 25.75, lite14Block = fs.lite14_block === true;
+  // (a Floor whose store holds its Lite captures: what this Floor offers per version, lib.floorStore.variants, with its
+  // reason, floor_firmware.lite_store_status: a Light / Lighter version saves no DSP without its own block)
+  const storeFloor = !!(lib && lib.floorStore && lib.floorStore.lite), offered = (lib && lib.floorStore && lib.floorStore.variants) || {};
+  const notYet = key => storeFloor && key !== 'original' && offered[key] ? (offered[key].state === 'ready' ? '' : offered[key].words || 'Not on this Floor')
+    : key === 'pedal' && !pedalBlock ? 'Needs the pedal firmware' : key === 'light16' && !lite16Block ? 'Needs a firmware that skips layers'
     : key === 'light14' && !lite14Block ? 'Needs a firmware with the NAM Lite 14 block' : '';
+  const usesWord = storeFloor ? 'Put on block' : storeShown() ? 'Put on Floor as Lite (IR slot)' : 'Put on the Floor';
   const chosen = row.defaultVersion || 'original', plays = chosen !== 'original' && notYet(chosen) ? 'original' : chosen;
   // (the original's DSP: the Floor firmware's declared NAM cost, the same for every capture; a Light version's is the
-  // NAM Lite 16 block's when the firmware has it, else an estimate, the LT's 29-of-36 ratio applied to it)
-  const meta = key => key === 'light14' ? (lite14Block ? share1(lite14Load) : '~' + unitShare(namLoad * 27.7 / 36) + '% after a firmware update')
-    : key === 'original' ? share1(namLoad) : key === 'pedal' ? share1(pedalLoad) : lite16Block ? share1(lite16Load) : '~' + unitShare(namLoad * 29 / 36) + '% after a firmware update';
+  // NAM Lite 16 block's when the firmware has it, else what that block costs on the Floor (2800, lite16_load), as after
+  // a firmware update that brings it; the Lighter version's likewise, the NAM Lite 14 block's 2575)
+  const meta = key => key === 'light14' ? (lite14Block ? share1(lite14Load) : '~' + unitShare(lite14Load) + '% after a firmware update')
+    : key === 'original' ? share1(namLoad) : key === 'pedal' ? share1(pedalLoad) : lite16Block ? share1(lite16Load) : '~' + unitShare(lite16Load) + '% after a firmware update';
   const ask2 = (doing, key) => ask('levels', {do: doing, arg: row.id, key});
   const loadedPreset = state && state.preset ? {setlist: setlistOf(), number: state.preset.number} : null;
   const blockSlots = ((state && state.blocks) || []).map(b => b.slot).filter(Number.isInteger);
   const listening = fs.listen && fs.listen.id === row.id ? fs.listen : null, source = typeof fs.listen_source === 'string' ? fs.listen_source : null;
   const box = el('div'); box.style.cssText = 'display:grid;gap:7px';
-  box.append(el('h5', '', 'Versions \u00b7 Put on the Floor uses the ticked one'));
+  box.append(el('h5', '', storeFloor ? 'Versions \u00b7 drags use the ticked one' : 'Versions \u00b7 ' + usesWord + ' uses the ticked one'));
   const vers = el('div', 'vers');
   // the version the selected block plays, when it plays this capture (its model and slot; a version is a payload of its
   // own in its own slot: versionSlots): marked "On the block", whatever the default is
   const onBlock = (() => {
     const slot = fs.block_slot, model = fs.block_model, slots = row.versionSlots || {};
     if (!Number.isInteger(slot)) return null;
+    if (storeFloor) {      // (a store number is one file of one version: the one at the block's Model number)
+      if (model === 'HD2_AmpNAMA2Full') return (row.floorModels || {}).full === slot ? 'full' : null;
+      const held = Object.entries(row.floorModels || {}).find(([key, n]) => key !== 'full' && n === slot);
+      return held ? held[0] : null;
+    }
     const version = {HD2_AmpNAMPedal: 'pedal', HD2_AmpNAMLite16: 'light16', HD2_AmpNAMLite14: 'light14'}[model];
     if (version) return (slots[version] || []).includes(slot) ? version : null;
     return model === 'HD2_AmpNAMLite' && (row.irSlots || []).includes(slot) ? 'original' : null;
   })();
-  for (const v of [{key: 'original'}, ...(row.versions || []).filter(v => VERSION_INFO[v.key])]) {
-    const info = VERSION_INFO[v.key], reason = notYet(v.key), words = el('div');
+  // (a Full: this Floor has the NAM A2 Full and this capture's Full is in its store; on a store Floor the Full is a row of
+  // its own, where this Floor has it and the capture can be one: libShowsFull)
+  const fullRow = storeFloor && libShowsFull(row), models = row.floorModels || {};
+  const isFull = !storeFloor && Number.isFinite(fs.full_load) && Number.isInteger(models.full);
+  const listed = [{key: 'original'}, ...(row.versions || []).filter(v => VERSION_INFO[v.key]), ...(fullRow ? [{key: 'full'}] : [])];
+  // (a store Floor: in the badges' order, as its card, engine_badge.js, each with its own Put on Floor / Put on block: libStoreRowActs)
+  const shown = storeFloor ? engineBadgeOrder(listed.map(v => v.key), models).map(key => listed.find(v => v.key === key)) : listed;
+  const facts = storeFloor ? storeVariantFacts(row, lib.floorStore) : [];
+  for (const v of shown) {
+    const info = VERSION_INFO[v.key], reason = notYet(v.key), words = el('div'), name = versionName(v.key);
     const line = el('div', 'ver' + (v.key === plays ? ' on' : '') + (connected && v.key === onBlock ? ' playing' : ''));
-    const radio = el('button', 'rd'); radio.disabled = !connected || busy || !!reason;
-    radio.title = reason || 'Put on the Floor uses the ' + (v.key === 'original' ? 'original' : info.name + ' version');
+    const radio = el('button', 'rd'); radio.disabled = !connected || busy || !!reason || v.key === 'full';
+    // (the Full row: no tick, drags of the capture use a Lite version; a Full goes on from the Captures panel's Full entry)
+    if (v.key === 'full') { radio.style.visibility = 'hidden'; radio.setAttribute('aria-hidden', 'true'); }
+    radio.title = v.key === 'full' ? 'A Full goes on a block from this row or from the Captures drawer.'
+      : reason || (storeFloor ? 'Drags and the Captures drawer use the ' + name + ' version' : usesWord + ' uses the ' + (v.key === 'original' ? 'original' : info.name + ' version'));
     radio.onclick = () => { if (v.key !== plays) ask2('versionDefault', v.key); };
-    const verdict = v.key === 'original' ? 'as it came' : v.quality === 'same' ? 'sounds the same' : v.quality === 'different' ? 'may sound different' : 'not compared';
+    const verdict = v.key === 'original' || v.key === 'full' ? 'as it came' : v.quality === 'same' ? 'sounds the same' : v.quality === 'different' ? 'may sound different' : 'not compared';
     // where it lives: on the Floor (its slot and the presets seen using it) or only on this PC (workbenchVersionPlace)
-    const place = workbenchVersionPlace(v.key === 'original' ? row.irSlots : (row.versionSlots || {})[v.key], usage, loadedPreset, blockSlots);
-    const where = el('small', 'vplace' + (place.slots.length ? ' floor' : ''), place.text);
-    where.title = place.slots.length ? 'Presets opened in this editor that use ' + (place.slots.length === 1 ? 'this slot' : 'these slots') + '; presets not opened here are not known.' : 'Kept in the library on this PC. Put on block puts it on the Floor.';
-    words.append(el('b', '', info.name), el('small', '', verdict + (reason ? ' \u00b7 ' + reason.toLowerCase() : '')), where);
+    // (a Floor whose store holds its captures: this version's own store file and its Model number, workbenchStoreVersionPlace)
+    const place = storeFloor ? workbenchStoreVersionPlace(row, v.key, fullRow)
+      : workbenchVersionPlace(v.key === 'original' ? row.irSlots : (row.versionSlots || {})[v.key], usage, loadedPreset, blockSlots);
+    const where = el('small', 'vplace' + (place.slots.length || (place.models || []).length ? ' floor' : ''), place.text);
+    where.title = storeFloor ? 'Each version is its own file in the Floor’s capture store, at its own Model number: Put on Floor (above) puts the chosen one there.'
+      : place.slots.length ? 'Presets opened in this editor that use ' + (place.slots.length === 1 ? 'this slot' : 'these slots') + '; presets not opened here are not known.' : 'Kept in the library on this PC. Put on block puts it on the Floor.';
+    // (the block it plays in, so the original is not read as the Full: workbenchVersionBlock)
+    // (on a store Floor its block's badge in front, the Full's too where the original is a Full: engine_badge.js)
+    // (a store Floor: its own badge, solid on the Floor, outlined only on this PC)
+    const blockName = badged('b', '', name, storeFloor ? [engineBadgeNodeAt(v.key, Number.isInteger(models[v.key]), el)] : []);
+    blockName.append(el('small', 'vblock', ' \u00b7 ' + workbenchVersionBlock(v.key, isFull)));
+    words.append(blockName, el('small', '', verdict + (reason ? ' \u00b7 ' + reason.charAt(0).toLowerCase() + (reason.endsWith('.') ? reason.slice(1, -1) : reason.slice(1)) : '')), where);
     words.title = info.detail + (Number.isFinite(v.error) ? ' Error ' + (100 * v.error).toFixed(1) + '% against the original.' : '');
-    const right = el('em'); right.append(meta(v.key));
+    const right = el('em'); right.append(v.key === 'full' ? '' : meta(v.key));
+    // (the Full's DSP under the name, in the row's wide column: beside it, in the narrow right one, it squeezed the name
+    // and its blocks into a word a line)
+    const fullDsp = (v.key === 'original' && isFull) || v.key === 'full' ? workbenchFullDsp(fs.full_load, fs.engine_load) : '';
+    if (fullDsp) words.append(el('small', 'vfull', (v.key === 'full' ? '' : 'As a Full: ') + fullDsp));
+    if (v.key === 'full') words.append(el('small', 'vfull', 'Drag the Full from the Captures panel.'));
     const acts = el('div', 'btnrow'); acts.style.cssText = 'grid-column:2 / -1;gap:6px';
-    if (connected && source) {
+    if (connected && source && v.key !== 'full') {
       const now = listening && (listening.running ? listening.which : listening.playing);
       const active = !!listening && (v.key === 'original' ? now === 'original' : listening.key === v.key && now === 'pedal');
       const hear = el('button', 'btn sm', active ? '\u25a0 Stop' : '\u25b6 Hear'); hear.disabled = busy && !active;
-      hear.title = active ? 'Stop playing' : 'Play your ' + source + ' recording through the ' + (v.key === 'original' ? 'original' : info.name + ' version') + ' on this PC, not the Floor.';
+      hear.title = active ? 'Stop playing' : 'Play your ' + source + ' recording through the ' + (v.key === 'original' && !storeFloor ? 'original' : name + ' version') + ' on this PC, not the Floor.';
       hear.onclick = () => active ? ask('levels', {do: 'listenStop'}) : ask2('listen', v.key);
       acts.append(hear);
     }
@@ -4772,6 +5238,14 @@ function libVersions(row) {
       const here = el('span', 'note2', '\u25cf On the block'); here.style.cssText = 'color:#7fd48a;font-weight:600;align-self:center';
       here.title = 'The selected block plays this version now.';
       acts.append(here);
+    }
+    let said = [];
+    if (storeFloor) {
+      // (on the selected block: its mark in place of Put on block, its Remove from Floor still there)
+      said = libStoreRowActs(row, facts.find(f => f.key === v.key), {connected, busy, canInstall: !!fs.can_install, reason,
+        use: key => ask2('useVersion', key), playing: connected && onBlock === v.key}, acts);
+    } else if (connected && onBlock === v.key) {
+      // (an IR-slot Floor: the mark only, as before)
     } else if (connected && (v.key === 'original' ? (row.versions || []).some(x => VERSION_INFO[x.key] && !notYet(x.key)) : !reason)) {
       const use = el('button', 'btn sm', 'Put on block'); use.disabled = busy || !fs.can_install;
       use.title = !fs.can_install ? 'Select a NAM block in the chain first.' : v.key === 'pedal' ? 'Put the Pedal version on the selected block (HX Edit makes it a NAM Pedal block). The preset is not saved.'
@@ -4781,7 +5255,7 @@ function libVersions(row) {
       use.onclick = () => ask2('useVersion', v.key);
       acts.append(use);
     }
-    if (connected && place.removable) {
+    if (connected && place.removable && !storeFloor) {
       // (on the Floor and no preset seen using it: its slot emptied, the version kept on this PC)
       const off = el('button', 'btn sm', 'Remove from Floor'); off.disabled = busy;
       const name = v.key === 'original' ? 'the original' : 'the ' + info.name + ' version', slotWords = (place.slots.length === 1 ? 'slot ' : 'slots ') + place.slots.join(', ');
@@ -4789,11 +5263,13 @@ function libVersions(row) {
       off.onclick = async () => { if (await confirmBox('Remove ' + name + ' of “' + row.name + '” from the Floor? ' + slotWords[0].toUpperCase() + slotWords.slice(1) + (place.slots.length === 1 ? ' is' : ' are') + ' emptied. No preset opened in this editor uses it; presets not opened here are not known. It stays on this PC, so you can put it back.', 'Remove from Floor')) ask2('floorRemove', v.key); };
       acts.append(off);
     }
-    if (connected && v.key !== 'original') {
-      const del = el('button', 'vx', '\u2715'); del.disabled = busy;
-      del.title = 'Delete the ' + info.name + ' version from this PC'; del.setAttribute('aria-label', del.title);
-      del.onclick = async () => { if (await confirmBox('Delete the ' + info.name + ' version from this PC? The original capture stays, and you can make it again.', 'Delete version')) ask2('versionRemove', v.key); };
+    if ((connected || storeFloor) && v.key !== 'original' && v.key !== 'full') {
+      // (a store Floor: said in words, beside its Remove from Floor; greyed with why while HX Edit is not connected)
+      const del = storeFloor ? el('button', 'btn sm', 'Delete from PC') : el('button', 'vx', '\u2715'); del.disabled = busy || !connected;
+      del.title = 'Delete the ' + name + ' version from this PC'; del.setAttribute('aria-label', del.title);
+      del.onclick = async () => { if (await confirmBox('Delete the ' + name + ' version from this PC? The original capture stays, and you can make it again.', 'Delete version')) ask2('versionRemove', v.key); };
       acts.append(del);
+      if (!connected && !said.includes(LINK_WHY)) acts.append(el('span', 'note2 vwhy', LINK_WHY));
     }
     line.append(radio, words, right);
     if (acts.childElementCount) line.append(acts);
@@ -4814,7 +5290,7 @@ function libVersions(row) {
   const light = fs.light && (fs.light.running || fs.light.id === row.id) ? fs.light : null;
   const make = el('div', 'btnrow'), tools = fs.tools || null;
   if (fs.can_optimize && row.canTrain !== false) {
-    const b = el('button', 'btn sm', '\uff0b Make a lighter version\u2026'); b.disabled = busy || !!(opt && opt.running) || !!(light && light.running) || !!(tools && tools.running);
+    const b = el('button', 'btn sm', storeFloor ? '\uff0b Make another version\u2026' : '\uff0b Make a lighter version\u2026'); b.disabled = busy || !!(opt && opt.running) || !!(light && light.running) || !!(tools && tools.running);
     b.onclick = () => chooseLighter(row, {namLoad, pedalLoad, pedalBlock, lite16Load, lite16Block, lite14Load, lite14Block, tools});
     make.append(b);
   }
@@ -4833,7 +5309,7 @@ function libVersions(row) {
   if (make.childElementCount) box.append(make);
   if (opt && opt.running) {
     const line = el('div', 'btnrow'), cancel = el('button', 'btn sm', 'Cancel'); cancel.onclick = () => ask('levels', {do: 'optimizeCancel'});
-    line.append(el('span', 'note2', 'Making a ' + ((VERSION_INFO[opt.key] || {}).name || 'Pedal') + ' version\u2026 step ' + (opt.step || 0) + ' of ' + (opt.steps || 400)), cancel); box.append(line);
+    line.append(el('span', 'note2', 'Making a ' + (VERSION_INFO[opt.key] ? versionName(opt.key) : 'Pedal') + ' version\u2026 step ' + (opt.step || 0) + ' of ' + (opt.steps || 400)), cancel); box.append(line);
   } else if (opt && opt.error && opt.id === row.id) box.append(el('span', 'note2', 'Could not make the version: ' + opt.error));
   if (light) {
     const pct = v => Number.isFinite(v) ? (100 * v).toFixed(2) + '%' : '';
@@ -4847,10 +5323,77 @@ function libVersions(row) {
   }
   return box;
 }
+// A version row's own action on a Floor whose store holds its captures (f: storeVariantFacts' entry for it): only on this
+// PC, Put on Floor at the number it lands on; on the Floor, Put on block (the Full: putFull, as the Captures drawer) and
+// Remove from Floor; waiting, going or held as an older copy, said so. A greyed button says why on the row.
+// A row's Remove from Floor goes through the launcher's guarded remove (floor_store_live users_refusal: not while a preset
+// or the edit buffer plays its number, nor while that cannot be told); its answer comes back as a notice, and while the
+// version is still on the Floor it is said on that row too. storeRowAsked: the row asked last; storeRowSaid: its words.
+let storeRowAsked = null;
+const storeRowSaid = {};
+function askStoreRow(doing, row, key) {
+  delete storeRowSaid[row.id + ':' + key];
+  storeRowAsked = doing === 'storeRemove' ? {id: row.id, key, at: Date.now()} : null;
+  libAsk(doing, row, key === 'full' ? null : key);
+}
+function libStoreRowActs(row, f, {connected, busy, canInstall, reason, use, playing = false}, acts) {
+  if (!f) return [];
+  const held = f.held, waiting = held && held.queued ? held.queued : '', now = !!(held && held.live);
+  const resend = !!held && ['needs-resend', 'damaged'].includes(held.state) && !waiting, whys = [];
+  const heldText = f.key === 'full' ? row.floorStoreText || '' : (held && held.text) || '';
+  const button = (words, why, act) => {
+    const b = el('button', 'btn sm', words); b.disabled = !!why; b.title = why || ''; b.onclick = act;
+    if (why && !whys.includes(why)) whys.push(why);
+    acts.append(b);
+    return b;
+  };
+  const note = words => acts.append(el('span', 'note2 vwhy', words));
+  if (now) { note(waiting === 'remove' ? 'Coming off the Floor now\u2026' : 'Going to the Floor now\u2026'); return whys; }
+  if (waiting === 'remove') { note('Waiting to come off the Floor.'); return whys; }
+  if (waiting === 'send' && !f.stored) {
+    note(heldText || 'Waiting to go to the Floor.');
+    button('Cancel', '', () => askStoreRow('storeRemove', row, f.key)).title = 'Take the send back.';
+    return whys;
+  }
+  if (!f.stored) {
+    const unnumbered = {'store full': 'The Floor\u2019s capture store is full.', 'free numbers kept for the migration': 'The free numbers are kept for the migration.',
+                        '\u2192 first free Model': 'The Floor\u2019s capture store is not read yet.'}[f.lands] || '';
+    const why = !f.has ? f.why : !f.ready ? f.why || 'This Floor has no block for it.' : unnumbered;
+    button(why || !f.lands.startsWith('\u2192') ? 'Put on Floor' : 'Put on Floor ' + f.lands, why, () => askStoreRow('storeSend', row, f.key)).title =
+      why || 'Put the ' + versionName(f.key) + ' version in the Floor\u2019s capture store (' + f.lands + ').';
+    if (held && heldText && !why) note(heldText);
+  } else {
+    if (resend) {
+      button('Put on Floor again', '', () => askStoreRow('storeSend', row, f.key)).title = 'The Floor holds an older or damaged copy of it (' + f.lands + '): send it again.';
+      note('The Floor holds an older or damaged copy (' + f.lands + ').');
+    }
+    if (!playing) {
+      const why = !connected ? LINK_WHY : busy ? 'Wait for the current job to finish.' : reason ? reason
+        : f.key !== 'full' && !canInstall ? 'Select a NAM block in the chain to use this.' : '';
+      const put = button('Put on block', why, () => {
+        if (f.key !== 'full') { use(f.key); return; }
+        if (!catalog || !state) { toast('The chain is not read yet. Try again in a moment.'); return; }
+        const block = current();
+        putFull(block && isChain(block) ? block : null, {slot: held.idx, variant: 'full', id: row.id, name: row.name, state: 'ok'});
+      });
+      put.title = why || (f.key === 'full' ? 'Set the selected NAM A2 Full block to this Full (its Model). To add a Full, drag it from the Captures drawer onto path 1. The preset is not saved.'
+        : 'Put the ' + versionName(f.key) + ' version on the selected block (HX Edit makes it a ' + ENGINE_BADGES[f.key][1] + ' block if need be). The preset is not saved.');
+    }
+    const offWhy = f.removable ? '' : f.why || 'This Floor cannot take it off.';
+    button('Remove from Floor', offWhy, () => askStoreRow('storeRemove', row, f.key)).title = offWhy || 'Take the ' + versionName(f.key) + ' version out of the Floor\u2019s capture store. It stays on this PC.';
+    const said = storeRowSaid[row.id + ':' + f.key];
+    if (said) note(said);          // (its Remove from Floor refused: why, on the row)
+  }
+  for (const why of whys) note(why);
+  return whys;
+}
+const LINK_WHY = 'Connect HX Edit to use this.';
 // "Make a lighter version": Pedal (about 30 s, pedals only) or Light (about 10 min, any capture)
-function chooseLighter(row, {namLoad, pedalLoad, pedalBlock, lite16Load = 27.5, lite16Block = false, lite14Load = 25.5, lite14Block = false, tools = null}) {
+function chooseLighter(row, {namLoad, pedalLoad, pedalBlock, lite16Load = 28, lite16Block = false, lite14Load = 25.75, lite14Block = false, tools = null}) {
   const shade = el('div', 'modal'), box = el('div'), close = () => shade.remove();
   const pedalSuits = row.gear === 'pedal', full = unitShare(namLoad) + '%';
+  // (a store Floor names a version by its block: versionName)
+  const lite16Name = versionName('light16'), lite14Name = versionName('light14');
   const option = (key, title, words, enabled) => {
     const b = el('button', 'btn'); b.style.cssText = 'height:auto;display:grid;justify-items:start;gap:3px;padding:10px 12px;text-align:left;white-space:normal';
     const made = (row.versions || []).find(v => v.key === key);
@@ -4867,11 +5410,11 @@ function chooseLighter(row, {namLoad, pedalLoad, pedalBlock, lite16Load = 27.5, 
     row2.append(remove);
   }
   row2.append(cancel);
-  box.append(el('p', '', 'Make a lighter version of \u201c' + row.name + '\u201d. The original is kept.'),
+  box.append(el('p', '', (liteSlotPage() ? 'Make another version of \u201c' : 'Make a lighter version of \u201c') + row.name + '\u201d. The original is kept.'),
     option('pedal', 'Pedal version', (pedalSuits ? '' : 'Pedal captures only. ') + 'About 30 seconds. ' + share1(pedalLoad) + ' instead of ' + full + '. Very close for boosts and overdrives, not for fuzz. ' + (pedalBlock ? 'Plays in the NAM Pedal block on your Floor.' : 'Plays once the Floor has the pedal firmware.'), pedalSuits),
-    option('light16', 'Light version', 'About 10 minutes. Works for any capture. ' + (lite16Block ? share1(lite16Load) + ' instead of ' + full + '. Plays in the NAM Lite 16 block on your Floor.' : 'Saves nothing on the Floor until a firmware update; then about ' + share1(namLoad * 29 / 36) + ' instead of ' + full + '.'), true),
+    option('light16', lite16Name + ' version', 'About 10 minutes. Works for any capture. ' + (lite16Block ? share1(lite16Load) + ' instead of ' + full + '. Plays in the NAM Lite 16 block on your Floor.' : 'Saves nothing on the Floor until a firmware update; then about ' + share1(lite16Load) + ' instead of ' + full + '.'), true),
     // (the Lighter one only where the Floor has the NAM Lite 14 block)
-    ...(lite14Block ? [option('light14', 'Lighter version', 'About 10 minutes, like Light, with 2 layers fewer. ' + share1(lite14Load) + ' instead of ' + full + '. Plays in the NAM Lite 14 block on your Floor.', true)] : []),
+    ...(lite14Block ? [option('light14', lite14Name + ' version', 'About 10 minutes, like ' + lite16Name + ', with 2 layers fewer. ' + share1(lite14Load) + ' instead of ' + full + '. Plays in the NAM Lite 14 block on your Floor.', true)] : []),
     row2);
   shade.append(box); shade.onclick = e => { if (e.target === shade) close(); };
   document.body.append(shade);
@@ -4897,7 +5440,7 @@ function offerTools(tools) {
 function chooseLayers(row) {
   const shade = el('div', 'modal'), box = el('div'), close = () => shade.remove();
   const layers = el('select', 'lvpick'), quality = el('select', 'lvpick');
-  for (const [v, w] of [['23', '23 \u00b7 ~48% DSP \u00b7 refine'], ['20', '20 \u00b7 ~44% DSP'], ['16', '16 \u00b7 ~39% DSP'], ['14', '14 \u00b7 ~37% DSP']]) layers.append(new Option(w, v, false, v === '16'));
+  for (const [v, w] of [['23', '23 \u00b7 ~48% DSP \u00b7 refine'], ['20', '20 \u00b7 ~44% DSP'], ['16', '16 \u00b7 ~37% DSP'], ['14', '14 \u00b7 ~34% DSP']]) layers.append(new Option(w, v, false, v === '16'));
   for (const [v, w] of [['quick', 'Quick \u00b7 ~1.5 min'], ['standard', 'Standard \u00b7 ~10 min'], ['deep', 'Deep \u00b7 ~30 min']]) quality.append(new Option(w, v, false, v === 'standard'));
   const go = el('button', 'btn pri', 'Train'), fast = el('button', 'btn', 'Pedal \u00b7 fast'), cancel = el('button', 'btn', 'Cancel');
   go.style.setProperty('--c', '176 112 224');
@@ -4908,7 +5451,7 @@ function chooseLayers(row) {
   const picks = el('div', 'btnrow'); picks.append(el('span', 'note2', 'Layers'), layers, el('span', 'note2', 'Training'), quality);
   const buttons = el('div', 'btnrow'); buttons.style.justifyContent = 'flex-end'; buttons.append(cancel, fast, go);
   box.append(el('p', '', 'Train a lighter copy of \u201c' + row.name + '\u201d that keeps only the first layers, against the capture\u2019s own bigger model (the .nam file must hold one).'), picks,
-    el('span', 'note2', 'The Light share is an estimate from a Helix LT; the saving needs a firmware that skips the unused layers.'), buttons);
+    el('span', 'note2', (liteSlotPage() ? 'The DSP share' : 'The Light share') + ' is an estimate from a Helix LT; the saving needs a firmware that skips the unused layers.'), buttons);
   shade.append(box); shade.onclick = e => { if (e.target === shade) close(); };
   document.body.append(shade);
 }
@@ -4918,7 +5461,7 @@ function libSide(row) {
   const hero = el('div', 'hero'), change = el('button', 'btn', 'Change picture…');
   hero.style.backgroundImage = catalog.scenes.studio ? `url("${sceneThumb('studio')}")` : '';
   change.onclick = () => picturePicker(row);
-  hero.append(image(libPicture(row.icon), '', false), change);
+  hero.append(image(libPicture(row.icon, row), '', false), change);
   const body = el('div', 'body'), h = el('h3', '', row.name);
   h.append(el('span', '', row.added ? 'added ' + libDate(row.added) : ''));
   const kv = el('dl', 'kv2'), gear = el('select'), inst = el('select');
@@ -4932,18 +5475,26 @@ function libSide(row) {
   if (kind === 'tone3000') { from.append('TONE3000 · '); const link = el('button', 'linkish', 'open its page'); link.onclick = () => libAsk('openSource', row); from.append(link); }
   else from.append(kind === 'file' ? 'A file on this PC' : kind ? row.source : '—');
   const slots = row.irSlots || [], floor = el('dd');
-  if (slots.length) { const b = el('b', '', (slots.length > 1 ? 'Slots ' : 'Slot ') + slots.join(', ')); b.style.fontWeight = '600'; floor.append(b); if (row.slotState && row.slotState !== 'verified') floor.append(el('span', 'note2', '(being checked)'));
+  // (a Floor whose store holds its captures, or a capture in the store: where it is, as its "On the Floor" section says)
+  if (slots.length && !(lib.floorStore && lib.floorStore.lite) && !Object.keys(row.floorModels || {}).length) { const b = el('b', '', (slots.length > 1 ? 'Slots ' : 'Slot ') + slots.join(', ')); b.style.fontWeight = '600'; floor.append(b); if (row.slotState && row.slotState !== 'verified') floor.append(el('span', 'note2', '(being checked)'));
     else if ((row.rememberedSlots || []).length) floor.append(el('span', 'note2', '(remembered; read again before use)')); }
-  else floor.append(el('span', 'note2', (row.pendingSlots || []).length ? 'Going to slot ' + row.pendingSlots.join(', ') + '…' : 'Not on the Floor yet'));
+  else floor.append(el('span', 'note2', (row.pendingSlots || []).length ? 'Going to slot ' + row.pendingSlots.join(', ') + '…'
+    : row.floorWhere && row.floorWhere !== 'Not on the Floor' ? row.floorWhere : 'Not on the Floor yet'));
+  if (liteSlotPage()) floor.prepend(...storeBadges(row));    // (the blocks its stored copies play in)
+  // (a Floor without a store: copies the catalog remembers in an earlier Floor's store, which this one does not play)
+  if (row.storeUnused === true) floor.append(el('div', 'note2', 'In the Floor’s store, not used by this firmware'));
   const gearDd = el('dd'); gearDd.append(gear, inst);
   kv.append(el('dt', '', 'Kind'), gearDd, el('dt', '', 'From'), from, el('dt', '', 'On the Floor'), floor);
-  const floorBox = libFloorActions(row);
+  const floorBox = libFloorActions(row), storeBox = libStoreActions(row);
   const versBox = libVersions(row);
-  body.append(h, kv, floorBox, versBox);
+  // (a store Floor: shown only when it has something; its actions are on the version rows)
+  const floorShown = floorBox.childElementCount > 0 || storeBox.childElementCount > 0;
+  floorBox.append(storeBox);                // one "On the Floor" section: Lite (an IR slot) and Full (the store)
+  body.append(h, kv, ...(floorShown ? [floorBox] : []), versBox);
   const foot = el('div', 'foot'), exp = el('button', 'btn', 'Export…'), remove = el('button', 'btn danger', 'Delete from this PC…'), sp = el('span', 'sp');
   exp.title = 'Copy the capture’s .nam file to a folder of your choice'; exp.onclick = () => ask('choose', {kind: 'export', id: row.id});
   remove.title = 'Delete it from the library on this PC. The Floor keeps what it has: its slot is not cleared.';
-  remove.onclick = async () => { if (await confirmBox('Delete “' + row.name + '” from the library on this PC? Its file and its versions are deleted here. ' + (slots.length ? 'The Floor keeps it in slot ' + slots.join(', ') + ': that slot is not cleared.' : 'It is not on the Floor.'), 'Delete')) libAsk('remove', row); };
+  remove.onclick = async () => { if (await confirmBox('Delete “' + row.name + '” from the library on this PC? Its file and its versions are deleted here. ' + (slots.length ? 'The Floor keeps it in slot ' + slots.join(', ') + ': that slot is not cleared.' : storeModelsWords(row) ? 'The Floor keeps it in its capture store (' + storeModelsWords(row) + '). To take it off, use Remove from Floor first, or later on its Model number under Floor slots.' : 'It is not on the Floor.'), 'Delete')) libAsk('remove', row); };
   foot.append(sp, exp, remove);
   side.append(hero, body, foot);
   return side;
@@ -4956,6 +5507,8 @@ function libSide(row) {
 // then "clear" {slots} (workbench.checked_clear -> nam_view clearSlotsChecked: HX Edit's own Clear, never a slot the
 // loaded preset uses). previews: the previews this editor put in 128 (a leftover of ours is replaced without asking).
 let libTab = 'captures', slotFilter = 'all', slotQuery = '', slotSelected = null, shownSlots = '';
+let storeSelected = null, storeAsked = false;   // the Floor view's Full store: the Model number picked; its LIST asked for once
+let storeRemoving = null;   // the store number whose Remove from Floor (no library row) was sent: until the next library message
 let usage = [], previews = [];
 const slotChecked = new Set();
 const TICK = '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 6.5l2.6 2.6L10 3.4"/></svg>';
@@ -4972,7 +5525,11 @@ const presetWords = u => number3(u.preset) + ' ' + u.name + (u.setlist !== setli
 function slotFacts() {
   // what the view lists: the used slots with their kind, who uses them, and the library's capture for each
   const rows = workbenchSlotRows(state.captures, state.irs, state.otherCaptures), here = new Map();
-  for (const b of state.blocks || []) if (Number.isInteger(b.slot)) here.set(b.slot, 'Path ' + (b.dsp + 1));
+  // (a Floor whose store holds its Lite captures: a NAM block's Model is a store number, so only IR blocks use IR slots,
+  // and a capture in an IR slot is an old Lite capture: row.old, workbenchLiteSlots)
+  const liteSlots = workbenchLiteSlots(rows, (state.blocks || []).map(b => ({slot: b.slot, nam: isNam(b)})), liteSlotPage());
+  for (const b of state.blocks || []) if (Number.isInteger(b.slot) && liteSlots.here.includes(b.slot) && !(liteSlotPage() && isNam(b))) here.set(b.slot, 'Path ' + (b.dsp + 1));
+  liteSlots.rows.forEach((row, i) => { if (row.old) rows[i].old = true; });
   const loaded = state.preset ? {setlist: setlistOf(), number: state.preset.number} : null;
   // (a slot holding a Pedal, Light or Lighter version of a library capture: state.versionCaptures, row.version)
   const versions = new Map((state.versionCaptures || []).filter(v => v && Number.isInteger(v.slot)).map(v => [v.slot, v]));
@@ -4988,13 +5545,76 @@ function slotFacts() {
   }
   return {rows, here};
 }
+// The Floor's store holds its NAM Lite captures (lib.floorStore.lite): the IR slots page lists IRs, and old Lite captures
+function liteSlotPage() { return !!(lib && lib.floorStore && lib.floorStore.lite); }
+// The blocks a capture's copies in the capture store play in, as badges in front of its name (engine_badge.js; a Floor
+// whose store holds its Lite captures only), and a name with them
+function storeBadges(row) { return liteSlotPage() ? engineBadgeKeys(row && row.floorModels).map(key => engineBadgeNode(key, el)) : []; }
+// ---- library versions: one name and one choice ------------------------------------------------------------------------
+// A Floor whose store holds its captures names a version by the block that plays it (ENGINE_STORE_NAMES: A2 Lite, Lite 16,
+// Lite 14, Pedal, Full); other Floors keep Original, Light, Lighter, Pedal (VERSION_INFO).
+function versionName(key) { return liteSlotPage() ? ENGINE_STORE_NAMES[key] || key : (VERSION_INFO[key] || {}).name || key; }
+// This Floor has the NAM A2 Full (its store's Full is ready), and a capture's Full is offered: the Floor has it and the
+// capture can be one (row.fullCapable, nam_library.full_capable, not false), or its Full is stored
+function libFloorFull() { return liteSlotPage() && lib.floorStore.state === 'ready'; }
+function libShowsFull(row) { return liteSlotPage() && ((libFloorFull() && row.fullCapable !== false) || Number.isInteger((row.floorModels || {}).full)); }
+// A card's badges: on a store Floor every version the capture has (engineBadgeVersions), solid on the Floor, outlined
+// only on this PC; none on other Floors
+function libCardBadges(row) { return liteSlotPage() ? engineBadgeVersions(row, libFloorFull()).map(b => engineBadgeNodeAt(b.key, b.onFloor, el)) : []; }
+// A card's pill: the ticked version, when it is not the original ('' for none). A store Floor has none: the card's
+// badges name every version, and its one pill says where it is ("Floor · Model 8, 9")
+function libCardPill(row) {
+  const made = (row.versions || []).find(v => v.key === row.defaultVersion);
+  return !made || liteSlotPage() ? '' : made.label;
+}
+// ---- end of library versions
+function badged(tag, cls, name, badges) { const node = el(tag, cls); node.append(...badges, name); return node; }
+const OLD_LITE = 'Old Lite capture \u00b7 migrate';
+const OLD_LITE_WHY = 'A NAM Lite capture in a User IR slot, from before this Floor’s capture store held them: its Lite blocks play from the store, so none plays this slot now. Move it into the store with the Workbench’s “Lite captures are still in IR slots” notice (Review), then clear it here.';
 function slotUseWords(row) {
   if (workbenchUnusedVersions([row]).length) return ['Unused version', 'spare'];
   if (row.here) return ['This preset' + (row.users.length ? ' + ' + row.users.length + ' more' : ''), 'now'];
   return [row.users.length ? row.users.length + ' preset' + (row.users.length === 1 ? '' : 's') : 'None found', ''];
 }
+function askClearHeld(split) {
+  // A Floor whose store holds its Lite captures: old Lite captures the store does not show at their numbers are kept
+  // (workbenchOldLiteClear): said, with the others offered on their own
+  const shade = el('div', 'modal'), box = el('div', 'ask3'), list = el('ul'), one = split.held.length === 1;
+  const done = () => { shade.remove(); removeEventListener('keydown', keys, true); };
+  const keys = e => { if (e.key === 'Escape') { e.stopPropagation(); done(); } };
+  // (cannot: a version this build does not offer, so its store cannot hold it: the slot keeps the only copy on the Floor)
+  const cannot = split.held.filter(r => r.cannot), later = split.held.filter(r => !r.cannot);
+  box.append(el('h4', '', !cannot.length ? (one ? 'Slot ' + split.held[0].slot + ' is not in the store yet' : split.held.length + ' slots are not in the store yet')
+    : one ? 'Slot ' + split.held[0].slot + ' is kept' : split.held.length + ' slots are kept'));
+  for (const r of split.held) { const li = el('li'); li.append(el('i'), el('b', '', 'Slot ' + r.slot), el('span', '', (r.name || 'Capture') + (r.cannot ? ' · this firmware cannot store or play it' : ' · not in the store yet'))); list.append(li); }
+  box.append(list);
+  if (later.length) {
+    const once = later.length === 1;
+    box.append(el('p', '', (once ? 'This old Lite capture is' : 'These old Lite captures are') + ' not in the Floor’s capture store at ' + (once ? 'its number' : 'their numbers') +
+      ' yet, so clearing ' + (once ? 'it' : 'them') + ' could lose ' + (once ? 'it' : 'them') + '. Move ' + (once ? 'it' : 'them') + ' into the store first (Review below), then clear ' + (once ? 'it' : 'them') + ' here.'));
+  }
+  if (cannot.length) {
+    const once = cannot.length === 1;
+    box.append(el('p', '', 'This firmware cannot store or play the version in ' + (once ? 'slot ' : 'slots ') + cannot.map(r => r.slot).join(', ') +
+      ' (it has no block for it), so ' + (once ? 'that slot keeps' : 'those slots keep') + ' the only copy on the Floor and ' + (once ? 'is' : 'are') + ' not cleared.'));
+  }
+  const row = el('div', 'btnrow'), keep = el('button', 'btn', 'Keep ' + (one ? 'it' : 'them'));
+  keep.onclick = () => done();
+  row.append(keep, el('span', 'sp'));
+  if (lib && lib.liteMigration) { const move = el('button', 'btn', 'Review the move…'); move.onclick = () => { done(); liteMigAsk('review'); }; row.append(move); }
+  if (split.clear.length) {
+    const rest = el('button', 'btn danger', 'Clear the other ' + (split.clear.length === 1 ? 'slot…' : split.clear.length + ' slots…'));
+    rest.onclick = () => { done(); askClear(split.clear); };
+    row.append(rest);
+  }
+  box.append(row); shade.append(box); shade.onclick = e => { if (e.target === shade) done(); };
+  addEventListener('keydown', keys, true);
+  document.body.append(shade); keep.focus();
+}
 function askClear(rows) {
   // the question before a Clear (the mock-up's words); its answer is the only way to "clear"
+  // (a Floor whose store holds its Lite captures: an old Lite only when the store shows it at its number)
+  if (liteSlotPage()) { const split = workbenchOldLiteClear(rows, lib && lib.storeSlots); if (split.held.length) { askClearHeld(split); return; } }
   const one = rows.length === 1, users = [...new Map(rows.flatMap(r => r.users).map(u => [u.setlist + ':' + u.preset, u])).values()];
   const shade = el('div', 'modal'), box = el('div', 'ask3'), what = el('p');
   const done = go => { shade.remove(); removeEventListener('keydown', keys, true); if (go) { ask('clear', {slots: rows.map(r => r.slot)}); rows.forEach(r => slotChecked.delete(r.slot)); shownSlots = ''; drawLibrary(); } };
@@ -5057,9 +5677,195 @@ function preview128() {
   } else strip.append(el('span'));
   return strip;
 }
+// The Floor view's two ways for a library capture, the same as its own "On the Floor" section: Lite (a User IR slot, on
+// the NAM block selected in the chain) and Full (the Floor's capture store). Not for what is not in the library.
+// A Floor whose store holds its Lite captures (offer.lite): TONE3000's Put on Floor with every version (A2 Lite, Lite 16,
+// Lite 14, Pedal, Full), each with the number it lands on (offer.nextFree), as the library card and the Workbench
+// library have it. A fresh download has only its original (A2 Lite, and Full when it is an A2 Full capture): the others are
+// greyed out with why until the library keeps such a version (versions: tone_preview.kept_versions).
+const TONE_PUT = [['original', 'A2 Lite'], ['light16', 'Lite 16'], ['light14', 'Lite 14'], ['pedal', 'Pedal'], ['full', 'Full']];   // (named by their block: ENGINE_STORE_NAMES)
+// (kept: the tone is in the NAM library already, as Select Tone keeps it on a Lite-store Floor)
+function tonePutChoices(offer, versions, kept) {
+  const variants = offer.variants || {}, have = versions || [];
+  const lands = Number.isInteger(offer.nextFree) ? ' \u00b7 \u2192 Model ' + offer.nextFree : offer.listRead ? (offer.keptFree ? ' \u00b7 free numbers kept for the migration' : ' \u00b7 store full') : '';
+  return TONE_PUT.map(([key, name]) => {
+    const status = key === 'full' ? offer : variants[key] || (key === 'original' ? offer.lite : null) || {};
+    const has = key === 'original' || key === 'full' || have.includes(key), ready = status.state === 'ready';
+    const why = !has ? 'This download has no ' + name + ' version yet: ' + (kept ? '' : 'keep it on this PC, then ') + 'make one in the NAM library (Versions).'
+      : !ready ? status.words || 'Not on this Floor' : '';
+    return {key, name, ok: has && ready, why, label: name + lands};
+  });
+}
+// ---- TONE3000 store buttons
+// A Floor whose store holds its captures (as the library's version rows): one Put on Floor per version the tone has (its
+// A2 Lite, each version the library keeps of it, the Full on a Full build), named by its block, with the number it lands
+// on; one on the Floor says where instead, one on its way says so. libRow: the library's row of the kept capture.
+// [{key, name, label, ok, why, on, note}]
+function toneStoreButtons(offer, versions, libRow) {
+  const have = versions || [], variants = offer.variants || {}, own = offer.ownFree || {};
+  const keys = ['original', ...['light16', 'light14', 'pedal'].filter(k => have.includes(k)), ...(offer.state === 'ready' ? ['full'] : [])];
+  return keys.map(key => {
+    const name = TONE_PUT.find(p => p[0] === key)[1], status = key === 'full' ? offer : variants[key] || (key === 'original' ? offer.lite : null) || {};
+    const held = libRow ? (key === 'full' ? libRow.floorStore : (libRow.floorLite || {})[key]) || null : null;
+    const stored = !!held && ['on-floor', 'needs-resend', 'damaged'].includes(held.state) && Number.isInteger(held.idx);
+    const going = !!held && !stored && (!!held.live || held.queued === 'send');
+    // (an older or damaged copy on the Floor: sent again, as on the capture page)
+    const again = stored && ['needs-resend', 'damaged'].includes(held.state) && !held.live && !held.queued;
+    const next = libRow && Number.isInteger(own[libRow.id + ':' + key]) ? own[libRow.id + ':' + key] : offer.nextFree;
+    const why = status.state !== 'ready' ? status.words || 'Not on this Floor'
+      : Number.isInteger(next) || !offer.listRead ? '' : offer.keptFree ? 'The free numbers are kept for the migration.' : 'The Floor\u2019s capture store is full.';
+    const text = key === 'full' ? libRow && libRow.floorStoreText : held && held.text;
+    if (again) return {key, name, label: 'Put on Floor again', ok: status.state === 'ready', why: status.state === 'ready' ? '' : status.words || 'Not on this Floor', on: '',
+                       note: 'The Floor holds an older or damaged copy of the ' + name + ' version (Model ' + held.idx + ').'};
+    return {key, name, label: 'Put on Floor as ' + name + (!why && Number.isInteger(next) ? ' \u2192 Model ' + next : ''), ok: !why && !stored && !going, why,
+            on: stored ? 'On the Floor: Model ' + held.idx + ' (' + name + ')' : going ? 'Going to the Floor\u2026' : '',
+            note: held && !stored && !going && text ? text : ''};
+  });
+}
+// The tray's free count: on a store build the store's free numbers (as the library's meter counts them), else the
+// User IR slots free (irFree). [words, number]
+function trayFreeWords(storeBuild, irFree) {
+  const ss = lib && lib.storeSlots;
+  if (storeBuild && ss && ss.lite) return ['Free store numbers ', ss.state === 'read' && Number.isInteger(ss.free) ? String(ss.free) : '\u2026'];
+  return ['Free slots on the Floor ', String(irFree)];
+}
+// ---- end of TONE3000 store buttons
+function floorTwoWays(libRow) {
+  if (libRow && lib && lib.floorStore && lib.floorStore.lite) {
+    // (a Floor whose store holds Lite captures: one Put on Floor, the capture's default version, to the store)
+    const store = lib.floorStore, facts = storeVariantFacts(libRow, store), want = libRow.defaultVersion || 'original';
+    const f = facts.find(x => x.key === want && x.has) || facts[0], put = el('button', 'btn', 'Put on Floor');
+    put.disabled = !f.ready || f.stored || !!(f.held && (f.held.queued === 'send' || f.held.live));
+    put.title = f.why || (f.stored ? 'It is already on the Floor (' + f.lands + ').' : 'Put the ' + f.name + ' version in the Floor’s capture store (' + f.lands + ').');
+    put.onclick = () => libAsk('storeSend', libRow, f.key === 'full' ? null : f.key);
+    return [put];
+  }
+  // (a Floor without a store: the IR-slot Put with the words from before the store, and no Full button: floor_firmware.store_shown)
+  const shown = storeShown(), verified = !!libRow && ['verified', 'partial'].includes(libRow.slotState) && (libRow.irSlots || []).length;
+  const lite = el('button', 'btn', shown ? 'Put on Floor as Lite (IR slot)' : verified ? 'Use on the selected block' : 'Put on the Floor');
+  const full = shown ? el('button', 'btn', 'Put on Floor as Full (store slot)') : null, two = full ? [lite, full] : [lite];
+  if (!libRow) { for (const b of two) { b.disabled = true; b.title = 'Not a capture of the library on this PC'; } return two; }
+  const fs = floorStatus || {};
+  const connected = fs.navigation || levelSession === 'open', pending = (libRow.pendingSlots || []).length > 0;
+  lite.disabled = !connected || !!fs.busy || !fs.can_install || pending;
+  lite.title = !connected ? 'Not connected to HX Edit.' : pending ? 'It is still being checked on the Floor.'
+    : !fs.can_install ? 'Select a NAM block in the chain first (Back to the chain), then come back.'
+    : verified ? 'It is already in IR slot ' + libRow.irSlots.join(', ') + ': put it on the selected NAM block (NAM Lite). The preset is not saved.'
+    : 'Load it into the lowest empty User IR slot of the Floor and put it on the selected NAM block (NAM Lite). The preset is not saved.';
+  lite.onclick = () => ask('levels', {do: verified ? 'use' : 'load', arg: libRow.id});
+  if (!full) return two;
+  const store = (lib && lib.floorStore) || {state: 'unknown', words: ''}, held = libRow.floorStore || null;
+  const stored = !!held && ['on-floor', 'needs-resend', 'damaged'].includes(held.state);
+  const resend = !!held && ['needs-resend', 'damaged'].includes(held.state) && !held.queued;    // (clicked again to retry)
+  full.disabled = store.state !== 'ready' || (stored && !resend) || !!(held && (held.queued === 'send' || held.live));
+  full.title = held && held.live ? 'Going to the Floor now.' : store.state !== 'ready' ? store.words : resend ? 'Send it again: the Floor holds an older or damaged copy of it' + (held.idx ? ' (Model ' + held.idx + ')' : '') + '.' : stored ? 'It is already on the Floor.'
+    : held && held.queued === 'send' ? 'It is waiting to go.' : 'Put this capture in the Floor’s capture store, for the NAM Full block’s Model knob (an A2 Full capture).'
+      + (store.live ? '' : ' It goes when HX Edit Unbound closes, or at its next start.');
+  full.onclick = () => libAsk('storeSend', libRow);
+  return [lite, full];
+}
+const STORE_STATE_WORDS = {ok: 'Stored', damaged: 'Damaged', foreign: 'Not from this PC', 'needs-resend': 'To re-send', 'needs-fix': 'Needs a fix'};
+// The Full store's rows (the NAM Full block's Model numbers), under the User IR slots: every number with its capture or
+// "empty", as the store's LIST says (read through HX Edit now, or as this start read it); nothing is claimed unread.
+function storeSlotRows(list) {
+  const ss = lib && lib.storeSlots, store = (lib && lib.floorStore) || {};
+  if (!storeShown()) return 0;
+  const head = el('div', 'free fullhead');
+  if (!ss || ss.state === 'none') {
+    head.append(el('span', '', 'Full store'), el('span', '', store.words || 'This Floor has no capture store this editor writes.'));
+    list.append(head);
+    return 0;
+  }
+  const read = el('button', 'btn sm', 'Read the Floor’s store');
+  read.disabled = !store.live;
+  read.title = store.live ? 'Read what the Floor’s capture store holds now, through HX Edit' : 'Reading it now needs HX Edit’s link to the Floor; it is read at each start that has something to send.';
+  read.onclick = () => ask('library', {do: 'storeList'});
+  head.append(el('span', '', (ss.lite ? 'Capture store' : 'Full store') + ' · Model ' + ss.lo + ' to ' + ss.hi
+    + (ss.lite && ss.state === 'read' ? ' · ' + ss.used + ' used · ' + ss.free + ' free' : '') + (ss.state !== 'read' ? ' · not read yet'
+    : ss.source === 'live' ? ' · read through HX Edit' : ' · as read at this start') + (ss.problem ? ' · ' + ss.problem : '')), read);
+  list.append(head);
+  // (a LIST through HX Edit that came back short or unreadable: nothing was changed from it, and it is not shown)
+  if (ss.problem) list.append(el('p', 'note2', 'The last read through HX Edit could not be used (' + ss.problem + '): nothing was changed from it. Read the Floor’s store to try again.'));
+  if (ss.state !== 'read') {
+    list.append(el('p', 'note2', 'What the Floor’s store holds is not known yet: Read the Floor’s store, or it is read at the next start.'));
+    if (store.live && !storeAsked) { storeAsked = true; ask('library', {do: 'storeList'}); }
+    return 0;
+  }
+  const by = new Map((ss.slots || []).map(slot => [slot.idx, slot]));
+  let shown = 0;
+  for (let idx = ss.lo; idx <= ss.hi; idx++) {
+    const slot = by.get(idx), libRow = slot && slot.id ? (lib.rows || []).find(r => r.id === slot.id) : null;
+    if (slotQuery && !(slot && slot.name.toLowerCase().includes(slotQuery)) && String(idx) !== slotQuery) continue;
+    shown++;
+    const line = el('div', 'r' + (storeSelected === idx ? ' on' : '')), kind = el('span', 'kind'), dot = el('i');
+    if (ss.lite) {               // (one store for every kind: each number says which)
+      // (the block it plays in, as its badge's tooltip names it: engine_badge.js)
+      if (slot) { dot.style.background = slot.kind === 1 ? '#e0a040' : slot.kind === 3 ? '#60a0e0' : '#b070e0'; kind.append(dot, (engineBadgeFacts(slot.variant) || {}).block || slot.kindName || 'Full'); }
+    } else { dot.style.background = '#e0a040'; kind.append(dot, 'Full'); }
+    line.append(el('span'), el('span', 'no', String(idx)), libRow ? image(captureUrls(libRow), '', true, true) : el('span'),
+      slot && ss.lite ? badged('b', '', slot.name || 'A capture with no name', [engineBadgeNode(slot.variant, el)].filter(Boolean))
+        : el('b', '', slot ? slot.name || 'A capture with no name' : 'empty'), kind,
+      el('span', 'use', slot ? (STORE_STATE_WORDS[slot.state] || String(slot.state)) + (libRow ? '' : ' · not in your library') : ''), el('span'));
+    line.onclick = () => { storeSelected = idx; drawLibrary(); };
+    list.append(line);
+  }
+  return shown;
+}
+// The side of a store Floor's store list with nothing to show: the store not read yet, or nothing in it
+function storeEmptySide(ss) {
+  const side = el('aside', 'side');
+  side.append(el('div'), el('div', 'body', ss && ss.state === 'read' ? 'Nothing in the Floor’s capture store yet.' : 'What the Floor’s capture store holds is not known yet.'));
+  return side;
+}
+function storeSide(idx) {
+  const side = el('aside', 'side'), ss = lib.storeSlots, slot = (ss.slots || []).find(s => s.idx === idx);
+  const libRow = slot && slot.id ? (lib.rows || []).find(r => r.id === slot.id) : null;
+  const inner = el('div', 'body'), facts = el('div', 'facts'), block = ss.lite && slot ? (engineBadgeFacts(slot.variant) || {}).block : '';
+  const h = ss.lite && slot ? badged('h3', '', slot.name || 'A capture with no name', [engineBadgeNode(slot.variant, el)].filter(Boolean))
+    : el('h3', '', slot ? slot.name || 'A capture with no name' : 'Empty');
+  h.append(el('span', '', 'Model ' + idx));
+  facts.append(el('span', '', 'Kind'), el('b', '', block ? 'A ' + block + ' capture, in the Floor’s capture store' : ss.lite && slot ? 'NAM ' + (slot.kindName || 'Full') + ' capture, in the Floor’s capture store' : 'NAM Full capture, in the Floor’s capture store'),
+    el('span', '', 'On the Floor'), el('b', '', slot ? (STORE_STATE_WORDS[slot.state] || String(slot.state)) : 'Nothing at this number'),
+    el('span', '', 'In your library'), el('b', '', !slot ? '—' : libRow ? 'Yes, on this PC' : 'Not found on this PC'));
+  // (the LIST shows it here, whatever this PC's records say yet)
+  if (libRow) facts.append(el('span', '', 'Everywhere'), el('b', '', libRow.floorWhere && libRow.floorWhere !== 'Not on the Floor' ? libRow.floorWhere : 'Model ' + idx));
+  inner.append(h, facts, el('div', 'saywhat', ss.lite ? 'The NAM block of its kind plays Model ' + idx + ' with its Model knob; a block of another kind skips it. Captures go to the first free number.'
+    : 'The NAM Full block plays Model ' + idx + ' with its Model knob. Captures go to the first free number.'));
+  const foot = el('div', 'foot');
+  if (libRow && ss.lite && slot && slot.variant && slot.variant !== 'full') {
+    const remove = el('button', 'btn danger', 'Remove from Floor'), store = lib.floorStore || {}, held = storeHeld(libRow, slot.variant);
+    const ready = ['ready', 'no-block'].includes(((store.variants || {})[slot.variant] || {}).state);   // (no-block: a copy this build does not offer)
+    remove.disabled = !ready || !!(held && (held.queued === 'remove' || held.live));
+    remove.title = remove.disabled ? (((store.variants || {})[slot.variant] || {}).words || 'It is waiting to come off.') : 'Take it out of the Floor’s capture store. It stays on this PC.';
+    remove.onclick = () => libAsk('storeRemove', libRow, slot.variant);
+    foot.append(...floorTwoWays(libRow), el('span', 'sp'), remove);
+  } else if (libRow) {
+    const remove = el('button', 'btn danger', 'Remove Full from Floor'), store = lib.floorStore || {};
+    remove.disabled = store.state !== 'ready' || !!(libRow.floorStore && (libRow.floorStore.queued === 'remove' || libRow.floorStore.live));
+    remove.title = remove.disabled ? (store.words || 'It is waiting to come off.') : 'Take it out of the Floor’s capture store. It stays on this PC.';
+    remove.onclick = () => libAsk('storeRemove', libRow);
+    foot.append(...floorTwoWays(libRow), el('span', 'sp'), remove);
+  } else if (slot && slot.cid) {
+    // (no library row on this PC: deleted here, or put there from another PC. It comes off at once through HX Edit, and
+    // only the capture shown here: the launcher checks the number and its store id against the Floor's own list)
+    // (not while the library on this PC cannot be used: then whether it is one of its captures is not known)
+    const remove = el('button', 'btn danger', 'Remove from Floor'), live = !!(lib.floorStore || {}).live, trouble = !!lib.problem;
+    remove.disabled = !live || trouble || storeRemoving === idx;
+    remove.title = trouble ? 'Your NAM library on this PC cannot be read now, so whether this is one of its captures is not known.'
+      : !live ? 'It can come off only through HX Edit’s link to the Floor, which is not in place now.'
+      : storeRemoving === idx ? 'It is coming off.' : 'Take it out of the Floor’s capture store. This PC has no copy of it.';
+    remove.onclick = () => confirmBox('Remove Model ' + idx + ' (“' + (slot.name || 'A capture with no name') + '”) from the Floor? '
+      + 'This PC has no copy of it, so it cannot be put back from here. Presets that use Model ' + idx + ' lose it.', 'Remove')
+      .then(ok => { if (!ok) return; storeRemoving = idx; ask('library', {do: 'storeRemoveNumber', value: {idx, cid: slot.cid}}); drawLibrary(); });
+    foot.append(el('span', 'sp'), remove);
+  }
+  side.append(el('div'), inner, foot);
+  return side;
+}
 function drawFloorSlots() {
   const body = $('vbody'), {rows} = slotFacts(), clearing = new Set(state.clearing || []);
-  const key = JSON.stringify([rows.map(r => [r.slot, r.name, r.kind, r.icon, r.here, r.users, !!r.libRow, r.version]), state.slot128, previews, slotFilter, slotQuery, slotSelected, [...slotChecked], [...clearing], state.preset && [state.preset.setlist, state.preset.number]]);
+  const key = JSON.stringify([lib && lib.storeSlots, lib && lib.floorStore, lib && (lib.rows || []).map(r => [r.id, r.floorStore, r.floorWhere]), storeSelected, storeRemoving, lib && !!lib.problem,
+                              floorStatus && [floorStatus.busy, floorStatus.can_install, floorStatus.navigation], levelSession, rows.map(r => [r.slot, r.name, r.kind, r.icon, r.here, r.users, !!r.libRow, r.version]), state.slot128, previews, slotFilter, slotQuery, slotSelected, [...slotChecked], [...clearing], state.preset && [state.preset.setlist, state.preset.number]]);
   if (key === shownSlots && body.querySelector('.fs')) return;
   shownSlots = key;
   if (!body.querySelector('.fs')) {
@@ -5078,16 +5884,34 @@ function drawFloorSlots() {
   const free = 127 - rows.length, filters = el('aside', 'lf');
   const fr = (words, n, on, pick) => { const b = el('button', 'fr' + (on ? ' on' : '')); b.append(el('span', '', words), el('em', 'num', String(n))); b.onclick = () => { slotFilter = pick; drawLibrary(); }; return b; };
   const shows = {all: () => true, captures: r => r.kind === 'capture', irs: r => r.kind === 'ir', free: () => false, here: r => r.here, none: r => !r.here && !r.users.length,
-                 spare: r => workbenchUnusedVersions([r]).length > 0};
-  filters.append(el('h5', '', 'Floor slots'), fr('In use', rows.length + (state.slot128 ? 1 : 0), slotFilter === 'all', 'all'),
-    fr('Captures', rows.filter(shows.captures).length, slotFilter === 'captures', 'captures'), fr('IRs', rows.filter(shows.irs).length, slotFilter === 'irs', 'irs'),
+                 spare: r => workbenchUnusedVersions([r]).length > 0, full: () => false};
+  const ss = lib && lib.storeSlots, fullCount = ss && ss.state === 'read' ? (ss.slots || []).length : 0;
+  // (a Floor whose store holds its Lite captures: its store's list, and its IR slots only while old Lite captures are
+  // still there to clear: workbenchStoreSlotPage)
+  const storePage = workbenchStoreSlotPage(ss, rows.filter(shows.captures).length, slotFilter);
+  if (storePage) slotFilter = storePage.filter;
+  // (its store list: Model numbers, no preview strip, a store number's side: workbenchStoreListView)
+  const listView = workbenchStoreListView(storePage, slotFilter, ss, storeSelected);
+  if (listView.store) storeSelected = listView.selected;
+  if (storePage) {
+    for (const [heading, entries] of storePage.groups) filters.append(el('h5', '', heading), ...entries.map(([words, n, pick]) => fr(words, n, slotFilter === pick, pick)));
+  } else filters.append(el('h5', '', 'Floor slots'), fr('In use', rows.length + (state.slot128 ? 1 : 0), slotFilter === 'all', 'all'),
+    fr(liteSlotPage() ? 'Old Lite captures' : 'Captures', rows.filter(shows.captures).length, slotFilter === 'captures', 'captures'), fr('IRs', rows.filter(shows.irs).length, slotFilter === 'irs', 'irs'),
     fr('Free', free, slotFilter === 'free', 'free'), el('h5', '', 'Used by'), fr('This preset', rows.filter(shows.here).length, slotFilter === 'here', 'here'),
-    fr('None found', rows.filter(shows.none).length, slotFilter === 'none', 'none'), fr('Unused versions', rows.filter(shows.spare).length, slotFilter === 'spare', 'spare'));
+    fr('None found', rows.filter(shows.none).length, slotFilter === 'none', 'none'), fr('Unused versions', rows.filter(shows.spare).length, slotFilter === 'spare', 'spare'),
+    ...(storeShown() ? [el('h5', '', ss && ss.lite ? 'Capture store' : 'Full store'), fr(ss && ss.lite ? 'In the store' : 'Stored', fullCount, slotFilter === 'full', 'full')] : []));
   const caps = rows.filter(shows.captures).length + (state.slot128 ? 1 : 0), irs = rows.filter(shows.irs).length, meter = el('div', 'slots'), bar = el('u'), ci = el('i'), ii = el('s');
+  if (storePage) {
+    const m = storePage.meter;
+    ci.style.width = (100 * m.used / m.total) + '%'; bar.append(ci);
+    meter.append(el('b', '', m.text), bar, ...m.lines.map(line => el('span', '', line)));
+  } else {
   ci.style.width = (100 * caps / 128) + '%'; ii.style.width = (100 * irs / 128) + '%'; bar.append(ci, ii);
   const keys = el('span'), k1 = el('i', 'key'), k2 = el('i', 'key'); k1.style.background = '#b070e0'; k2.style.background = '#f23091';
-  keys.append(k1, caps + ' captures  ', k2, irs + ' IRs');
-  meter.append(el('b', '', (rows.length + (state.slot128 ? 1 : 0)) + ' of 128 slots used'), bar, keys, el('span', '', 'Captures and IRs share the Floor’s 128 IR slots. Who uses a slot is known only for presets opened in this editor.'));
+  keys.append(k1, caps + (liteSlotPage() ? ' old Lite captures  ' : ' captures  '), k2, irs + ' IRs');
+  meter.append(el('b', '', (rows.length + (state.slot128 ? 1 : 0)) + ' of 128 slots used'), bar, keys, el('span', '',
+      'Captures and IRs share the Floor’s 128 IR slots. Who uses a slot is known only for presets opened in this editor.'));
+  }
   filters.append(el('span', 'grow'), meter);
   body.querySelector('.fs .lf').replaceWith(filters);
   // the head's "Clear N selected…"
@@ -5097,10 +5921,10 @@ function drawFloorSlots() {
   const spare = workbenchUnusedVersions(rows);
   if (spare.length) { const b = el('button', 'btn'); b.append('Clear unused versions (' + spare.length + ')…'); b.disabled = clearing.size > 0; b.title = 'Empty the slots holding a Pedal, Light or Lighter version that no preset uses. The versions stay on this PC.'; b.onclick = () => askClearUnused(spare); many.append(b); }
   body.querySelector('.fs .head .many').replaceWith(many);
-  body.querySelector('.fs .pv128').replaceWith(preview128());
+  body.querySelector('.fs .pv128').replaceWith(listView.preview ? preview128() : el('div', 'pv128'));
   // the rows: every used slot, the free ones folded into a line between them
   const list = el('div', 'rows'), q = slotQuery, header = el('div', 'r h');
-  for (const w of ['', 'Slot', '', 'Name', 'Kind', 'Used by', '']) header.append(el('span', '', w));
+  for (const w of ['', listView.number, '', 'Name', 'Kind', listView.use, '']) header.append(el('span', '', w));
   list.append(header);
   const match = r => (!q || r.name.toLowerCase().includes(q) || String(r.slot) === q) && shows[slotFilter === 'free' ? 'all' : slotFilter](r);
   const gap = (from, to) => {
@@ -5123,19 +5947,33 @@ function drawFloorSlots() {
     chk.onclick = e => { e.stopPropagation(); if (row.here) return; if (slotChecked.has(row.slot)) slotChecked.delete(row.slot); else slotChecked.add(row.slot); drawLibrary(); };
     const pic = row.kind === 'ir' ? image(irPictures(), '', true, true) : image(captureUrls(row), '', true, true);
     const kind = el('span', 'kind'), dot = el('i'); dot.style.background = row.kind === 'ir' ? '#f23091' : '#b070e0'; kind.append(dot, row.kind === 'ir' ? 'IR' : 'Capture' + (VERSION_INFO[row.version] && row.version !== 'original' ? ' · ' + VERSION_INFO[row.version].name : ''));
+    if (row.old) { kind.replaceChildren(dot, OLD_LITE); kind.title = OLD_LITE_WHY; dot.style.background = '#808080'; }
     const clear = el('button', 'btn sm', clearing.has(row.slot) ? 'Clearing…' : 'Clear…');
     clear.disabled = row.here || clearing.size > 0;
     clear.title = row.here ? 'The loaded preset uses this slot: load another preset to clear it (as HX Edit’s own Clear)' : 'Take it off the Floor (asks first)';
     clear.onclick = e => { e.stopPropagation(); askClear([row]); };
     const use = el('span', 'use ' + cls, words); use.title = [row.here ? 'The loaded preset' : '', ...row.users.map(presetWords)].filter(Boolean).join('\n');
     line.append(chk, el('span', 'no', String(row.slot)), pic, el('b', '', row.name), kind, use, clear);
-    line.onclick = () => { slotSelected = row.slot; drawLibrary(); };
+    line.onclick = () => { slotSelected = row.slot; storeSelected = null; drawLibrary(); };
     list.append(line);
   }
-  if (!shown && slotFilter !== 'free' && slotFilter !== 'all') list.append(el('p', 'note2', 'No slot matches.'));
+  // the Full store's numbers, under the IR slots (with everything, or on their own)
+  if (['all', 'full'].includes(slotFilter)) shown += storeSlotRows(list);
+  if (workbenchNoSlotMatch(shown, slotFilter, ss)) list.append(el('p', 'note2', 'No slot matches.'));
   const old = body.querySelector('.fs .rows'), scroll = old.scrollTop;
   old.replaceWith(list); list.scrollTop = scroll;
-  // the side: the picked slot
+  // the side: the picked slot (a Full store number: its own side)
+  // (a store Floor's store list: a store number's side, never an IR slot's; the first stored one when none is picked)
+  if (listView.store) {
+    body.querySelector('.fs .side').replaceWith(storeSelected !== null ? storeSide(storeSelected) : storeEmptySide(ss));
+    $('vhead').querySelector('.sub').textContent = workbenchFloorSlotsHead(ss);
+    return;
+  }
+  if (storeSelected !== null && ss && ss.state === 'read' && ['all', 'full'].includes(slotFilter)) {
+    body.querySelector('.fs .side').replaceWith(storeSide(storeSelected));
+    $('vhead').querySelector('.sub').textContent = workbenchFloorSlotsHead(ss);
+    return;
+  }
   if (!rows.some(r => r.slot === slotSelected)) slotSelected = rows.length ? rows[0].slot : null;
   const sel = rows.find(r => r.slot === slotSelected), side = el('aside', 'side');
   if (sel) {
@@ -5148,24 +5986,25 @@ function drawFloorSlots() {
     for (const u of sel.users) users.append(el('li', '', presetWords(u)));
     if (!users.childElementCount) users.append(el('li', '', 'None found'));
     const gear = sel.libRow ? sel.libRow.gearLabel : sel.gear;
-    facts.append(el('span', '', 'Kind'), el('b', '', sel.kind === 'ir' ? 'Impulse response (IR)' : 'NAM capture' + (gear ? ' · ' + String(gear).toLowerCase() : '')),
+    facts.append(el('span', '', 'Kind'), el('b', '', sel.kind === 'ir' ? 'Impulse response (IR)' : sel.old ? OLD_LITE + (gear ? ' · ' + String(gear).toLowerCase() : '') : 'NAM capture' + (gear ? ' · ' + String(gear).toLowerCase() : '')),
       el('span', '', 'In your library'), el('b', '', sel.kind === 'ir' ? 'No (a plain IR)' : sel.libRow ? 'Yes, on this PC' : 'Not found on this PC'),
       el('span', '', 'Used by'), users, el('span', '', 'Last checked'), el('b', '', 'each preset when it was last opened here'));
     const say = el('div', 'saywhat');
     say.append(el('b', '', 'Clear'), ' empties the slot on the Floor. ' + (sel.libRow ? 'The capture stays in your library on this PC, so you can put it back. ' : sel.kind === 'ir' ? 'HX Edit Unbound keeps no copy of a plain IR. ' : '') +
       'Presets that use slot ' + sel.slot + ' play nothing through that block until the slot is filled again.');
     inner.append(h, facts, say);
+    if (sel.old) inner.append(el('div', 'saywhat', OLD_LITE_WHY));
     const foot = el('div', 'foot'), show = el('button', 'btn', 'Show in the library'), clear = el('button', 'btn danger');
     show.disabled = !sel.libRow; show.title = sel.libRow ? 'The capture in the NAM library' : 'Not a capture of the library on this PC';
     show.onclick = () => { libTab = 'captures'; libSelected = sel.libRow.id; libWhere = 'all'; libGear = null; libInstrument = ''; libQuery = ''; shownLib = ''; drawLibrary(); };
     clear.innerHTML = ICON.trash; clear.append('Clear slot ' + sel.slot + '…');
     clear.disabled = sel.here || clearing.size > 0; clear.title = sel.here ? 'The loaded preset uses this slot: load another preset to clear it' : '';
     clear.onclick = () => askClear([sel]);
-    foot.append(show, el('span', 'sp'), clear);
+    foot.append(show, ...(sel.libRow ? floorTwoWays(sel.libRow) : []), el('span', 'sp'), clear);
     side.append(hero, inner, foot);
   } else side.append(el('div'), el('div', 'body', 'Nothing on the Floor yet.'));
   body.querySelector('.fs .side').replaceWith(side);
-  $('vhead').querySelector('.sub').textContent = 'What is in each of the Floor’s 128 slots';
+  $('vhead').querySelector('.sub').textContent = workbenchFloorSlotsHead(ss);
 }
 // What the library page says where it lists no capture (workbenchLibraryWords; the Captures drawer has its own, DRAWERS)
 const LIBRARY_WORDS = {empty: 'No captures yet. Import .nam files, or find some on TONE3000.', none: 'No capture matches.'};
@@ -5233,8 +6072,17 @@ function drawLibrary() {
   const caps = slotCount.captures + (state.slot128 ? 1 : 0), irs = slotCount.irs, meter = el('div', 'slots'), bar = el('u'), ci = el('i'), ii = el('s');
   ci.style.width = (100 * caps / 128) + '%'; ii.style.width = (100 * irs / 128) + '%'; bar.append(ci, ii);
   const keys = el('span'), k1 = el('i', 'key'), k2 = el('i', 'key'); k1.style.background = '#b070e0'; k2.style.background = '#f23091';
-  keys.append(k1, caps + ' captures  ', k2, irs + ' IRs');
-  meter.append(el('b', '', (caps + irs) + ' of 128 slots used'), bar, keys, el('span', '', 'Captures and IRs share the Floor’s 128 IR slots.'));
+  // (a Floor whose store holds its captures: the store's numbers, and the IR slots apart: workbenchStoreMeter)
+  const storeMeter = workbenchStoreMeter(lib.storeSlots);
+  if (storeMeter) {
+    // (the store only: no IR totals; old Lite copies only while some are left, workbenchStoreMeterLines)
+    const said = workbenchStoreMeterLines(lib.storeSlots, slotCount.captures, 'Floor slots → Clean-up');
+    ci.style.width = (100 * said.used / said.total) + '%'; ii.style.width = '0%';
+    meter.append(el('b', '', said.text), bar, ...said.lines.map(line => el('span', '', line)));
+  } else {
+    keys.append(k1, caps + ' captures  ', k2, irs + ' IRs');
+    meter.append(el('b', '', (caps + irs) + ' of 128 slots used'), bar, keys, el('span', '', 'Captures and IRs share the Floor’s 128 IR slots.'));
+  }
   filters.append(el('span', 'grow'), meter);
   body.querySelector('.lf').replaceWith(filters);
   // the captures: pictures or a list
@@ -5243,10 +6091,16 @@ function drawLibrary() {
     list = el('div', 'cg5');
     for (const row of rows) {
       const card = el('button', 'cc' + (row.id === libSelected ? ' on' : '')), slots = row.irSlots || [];
-      card.append(el('span', 'where' + (slots.length ? ' fl' : ''), slots.length ? 'Floor · slot ' + slots.join(', ') : (row.pendingSlots || []).length ? 'Going to the Floor…' : 'On this PC'));
-      const light = (row.versions || []).find(v => v.key === row.defaultVersion);
-      if (light) card.append(el('span', 'lt', light.label));
-      card.append(image(libPicture(row.icon), '', true, true), el('b', '', row.name), el('small', '', (row.gearLabel || 'Unsorted') + (libFromWords(row) === 'tone3000' ? ' · from TONE3000' : libFromWords(row) === 'file' ? ' · from a file' : '')));
+      const models = storeModelsWords(row), placed = [slots.length ? 'slot ' + slots.join(', ') : '', models].filter(Boolean).join(' · ');
+      const where = el('span', 'where' + (placed ? ' fl' : ''), placed ? 'Floor · ' + placed : (row.pendingSlots || []).length ? 'Going to the Floor…' : 'On this PC');
+      where.title = where.textContent || '';      // (a long list is cut short on the card: all of it on hover)
+      card.append(where);
+      const pill = libCardPill(row);
+      if (pill) card.append(el('span', 'lt', pill));
+      const versions = libCardBadges(row), strip = el('span', 'engs'), name = el('b', '', row.name);
+      strip.append(...versions);
+      name.title = row.name;      // (the badges have a line of their own, so the name has the card's whole width; all of a long one on hover)
+      card.append(image(libPicture(row.icon, row), '', true, true), ...(versions.length ? [strip] : []), name, el('small', '', (row.gearLabel || 'Unsorted') + (libFromWords(row) === 'tone3000' ? ' · from TONE3000' : libFromWords(row) === 'file' ? ' · from a file' : '')));
       card.title = row.name;
       card.onclick = () => { libSelected = row.id; drawLibrary(); };
       list.append(card);
@@ -5256,8 +6110,8 @@ function drawLibrary() {
     const h = el('div', 'lr2 h'); for (const w of ['', 'Name', 'Kind', 'Instrument', 'On the Floor', 'Added']) h.append(el('span', '', w)); list.append(h);
     for (const row of rows) {
       const line = el('button', 'lr2' + (row.id === libSelected ? ' on' : ''));
-      line.append(image(libPicture(row.icon), '', true, true), el('b', '', row.name), el('span', '', row.gearLabel || 'Unsorted'),
-        el('span', '', (lib.instruments || {})[row.instrument] || row.instrument || ''), el('span', 'num', (row.irSlots || []).length ? 'slot ' + row.irSlots.join(', ') : '—'), el('span', '', row.added ? libDate(row.added) : ''));
+      line.append(image(libPicture(row.icon, row), '', true, true), badged('b', '', row.name, libCardBadges(row)), el('span', '', row.gearLabel || 'Unsorted'),
+        el('span', '', (lib.instruments || {})[row.instrument] || row.instrument || ''), el('span', 'num', [(row.irSlots || []).length ? 'slot ' + row.irSlots.join(', ') : '', storeModelsWords(row)].filter(Boolean).join(' · ') || '—'), el('span', '', row.added ? libDate(row.added) : ''));
       line.onclick = () => { libSelected = row.id; drawLibrary(); };
       list.append(line);
     }
@@ -5280,6 +6134,7 @@ function drawLibrary() {
 // window sits in the Workbench: getting ready (downloading, converting), ready (previewing on the selected NAM block:
 // Load on Floor, Keep on this PC: the window's own commands, "tray" -> TonePreview.tone_action), on the Floor.
 let toneTray = null, shownTray = '';
+const STORE_TRAY_HEAD = 'Click a tone on the site to add it to your NAM library. Then choose a version and Put on Floor.';
 // The Floor's IR slots in use: this PC's captures, the other captures on the Floor (not in this PC's library: on a
 // fresh install, all of them) and the plain IRs; free: of slots 1-127 (128 is kept for previews). Before, the other
 // captures were not counted: a fresh install's tray said 120 free while the Floor slots view said 30 of 128 used (J3).
@@ -5290,11 +6145,15 @@ function drawTray() {
   const box = view.full === 'tone' ? $('vbody').querySelector('.tray') : null;
   if (!box || !catalog || !state) return;
   const t = toneTray || {tray: []};
+  // (a store build: the library's row of each kept capture, where its versions are, and the store's free numbers)
+  const libOf = item => item && item.libId && lib ? (lib.rows || []).find(r => r.id === item.libId) || null : null;
   const key = JSON.stringify([t, (state.captures || []).length, (state.irs || []).length, (state.otherCaptures || []).length,
+                              lib && lib.storeSlots, (t.tray || []).map(i => { const r = libOf(i); return r && [r.floorModels, r.floorLite, r.floorStore, r.floorStoreText]; }),
                               (t.choices || []).map(c => { const b = (state.blocks || []).find(x => same(x, c)); return b ? b.slot : null; })]);
   if (key === shownTray && box.childElementCount) return;
   shownTray = key;
-  const head = el('div'); head.append(el('b', '', 'From TONE3000'), el('div', 'note2', 'Click a tone on the site to hear it. Nothing changes for good until you say so.'));
+  // (a Lite-store Floor, t.storeBuild: no preview there yet, a tone goes to the NAM library and nothing plays: no Plays on)
+  const head = el('div'); head.append(el('b', '', 'From TONE3000'), el('div', 'note2', t.storeBuild ? STORE_TRAY_HEAD : 'Click a tone on the site to hear it. Nothing changes for good until you say so.'));
   head.firstChild.style.cssText = 'font-size:16px;font-weight:600';
   const list = el('div', 'list'), all = t.tray || [], free = Array.isArray(t.free_slots) ? t.free_slots : [];
   // The one playing now, in a card of its own: what it is, which block plays it, and what Stop does. The preview plays
@@ -5322,14 +6181,14 @@ function drawTray() {
       // (a NAM Pedal block plays pedal versions only: shown, dimmed, never the target, U6)
       tile.title = c.pedal ? 'NAM Pedal block: plays pedal versions only' : on ? 'The preview plays on this block' :
         'Play the preview on ' + name + ', Path ' + (c.dsp + 1) + (c.enabled === false ? ' (this block is off: switch it on to hear it)' : '');
-      tile.append(image(block ? pictures(block) : captureUrls({}), '', true), name, el('small', '', c.pedal ? 'NAM Pedal block' : 'Path ' + (c.dsp + 1)));
+      tile.append(block ? image(smallPictures(block), '') : image(captureUrls({}), '', true), name, el('small', '', c.pedal ? 'NAM Pedal block' : 'Path ' + (c.dsp + 1)));
       if (!on && !c.pedal) tile.onclick = () => ask('tray', {do: 'target', dsp: c.dsp, id: c.id});
       tiles.append(tile);
     }
     plays.append(tiles);
     if (t.target && choices.length > 1) plays.append(el('div', 'note2', 'Picked the wrong one? Click the other block: the preview moves there and this block gets its own capture back.'));
   }
-  list.append(plays);
+  if (!t.storeBuild) list.append(plays);
   // The tone's card: the one place for its actions (T3): playing (what, where, Stop / Load on Floor / Keep on this PC),
   // or picked with several profiles (its Profile list: the window's bottom bar no longer shows it in the Workbench).
   const tone = t.tone || null, profiles = tone && Array.isArray(tone.profiles) ? tone.profiles : [];
@@ -5346,15 +6205,44 @@ function drawTray() {
     const where = aim ? title(aim) + ', Path ' + (aim.dsp + 1) : 'the NAM block';
     const card = el('div', 'np'), row = el('div', 'row'), words = el('div'), acts = el('div', 'acts'), line = el('small'), eq = el('span', 'eq');
     for (const height of [5, 10, 7]) { const bar = el('i'); bar.style.height = height + 'px'; eq.append(bar); }
-    line.append(eq, 'Playing on ', el('em', '', where), '. Nothing is saved.' + (playing.kept ? ' It is in your library.' : ''));
+    // (a Lite-store Floor: no preview there yet, so the tone is kept in the NAM library at Select and nothing plays)
+    if (playing.noPreview) line.append('In your NAM library on this PC. Preview on this Floor comes later: choose a version and Put on Floor.');
+    else line.append(eq, 'Playing on ', el('em', '', where), '. Nothing is saved.' + (playing.kept ? ' It is in your library.' : ''));
     words.append(el('b', '', playing.name), line);
     row.append(image(captureUrls({icon: playing.icon}), '', true, true), words);
     const stop = el('button', 'btn', 'Stop'); stop.title = 'End the preview: the block plays its own capture again';
     stop.onclick = () => ask('tray', {do: 'end', trial: t.trial});
-    const load = el('button', 'btn pri', free.length ? 'Load on Floor \u00b7 slot ' + free[0] : 'Load on Floor'); load.style.setProperty('--c', '176 112 224');
-    load.disabled = !free.length; load.title = free.length ? 'Load it into slot ' + free[0] + ' (the lowest free one) and keep it on this block. The preset is not saved.' : 'No free slot on the Floor: free one in the NAM library first.';
+    const store = t.full || {state: 'unknown', words: ''};
+    const load = el('button', 'btn pri', store.shown ? 'Put on Floor as Lite (IR slot)' : free.length ? 'Load on Floor \u00b7 slot ' + free[0] : 'Load on Floor'); load.style.setProperty('--c', '176 112 224');
+    load.disabled = !free.length; load.title = free.length ? 'Load it into User IR slot ' + free[0] + ' (the lowest free one) and keep it on this block (NAM Lite). The preset is not saved.' : 'No free slot on the Floor: free one in the NAM library first.';
     load.onclick = () => ask('tray', {do: 'save', trial: t.trial, slot: free[0]});
-    acts.append(stop, load);
+    // Put on Floor as Full (store slot): kept on this PC, then as the library's own (an A2 Full capture; refused with why)
+    const full = el('button', 'btn', 'Put on Floor as Full (store slot)');
+    full.disabled = store.state !== 'ready';
+    full.title = store.state !== 'ready' ? (store.words || 'The Floor has no capture store this editor writes.') :
+      'Keep it on this PC and put it in the Floor’s capture store, for the NAM Full block’s Model knob (an A2 Full capture).' +
+      (store.live ? ' It goes now.' : ' It goes when HX Edit Unbound closes, or at its next start.');
+    full.onclick = () => ask('tray', {do: 'full', trial: t.trial});
+    acts.append(stop, load, ...(store.shown ? [full] : []));     // (a Floor without a store: no Full button)
+    if (store.lite) {             // (a Lite-store Floor: one Put on Floor a version, as the library's version rows)
+      const row = libOf(playing), notes = [];
+      acts.replaceChildren(...(playing.noPreview ? [] : [stop]));
+      for (const b of toneStoreButtons(store, t.keptVersions, row)) {
+        if (b.on) { notes.push(b.on); continue; }
+        const put = el('button', 'btn pri', b.label); put.style.setProperty('--c', '176 112 224');
+        put.disabled = !b.ok;
+        put.title = b.why || 'Keep it on this PC and put its ' + b.name + ' version in the Floor\u2019s capture store.' + (store.live ? ' It goes now.' : ' It goes when HX Edit Unbound closes, or at its next start.');
+        put.onclick = () => ask('tray', {do: 'put', trial: t.trial, variant: b.key});
+        acts.append(put);
+        if (b.why) notes.push(b.why);
+        if (b.note) notes.push(b.note);
+      }
+      // (Lite 16, Lite 14 and Pedal versions are made in the library: Versions)
+      const open = el('button', 'btn', 'Open in the library'); open.title = 'Its page in the NAM library: make a Lite 16, Lite 14 or Pedal version there.';
+      open.disabled = !row; open.onclick = () => { libSelected = row.id; setView('open', 'library'); };
+      acts.append(open);
+      for (const words of notes) acts.append(el('small', 'note2', words));
+    }
     if (!playing.kept) { const keep = el('button', 'btn wide', 'Keep on this PC'); keep.title = 'Add it to your library on this PC. Nothing changes on the Floor.'; keep.onclick = () => ask('tray', {do: 'keep', trial: t.trial}); acts.append(keep); }
     card.append(row);
     if (profiles.length > 1) card.append(profileList());
@@ -5362,7 +6250,7 @@ function drawTray() {
     list.append(card);
   } else if (tone && profiles.length > 1) {
     const card = el('div', 'np'), row = el('div', 'row'), words = el('div');
-    words.append(el('b', '', tone.title), el('small', '', 'Pick a profile to hear it.'));
+    words.append(el('b', '', tone.title), el('small', '', t.storeBuild ? 'Pick a profile to add it to your NAM library.' : 'Pick a profile to hear it.'));
     row.append(image(captureUrls({}), '', true, true), words);
     card.append(row, profileList());
     list.append(card);
@@ -5382,7 +6270,7 @@ function drawTray() {
   }
   const offers = el('div', 'row2');
   if (t.can_retry) { const retry = el('button', 'btn sm', 'Try again'); retry.onclick = () => ask('tray', {do: 'retry'}); offers.append(retry); }
-  if (tone && !playing && t.bound && !t.busy) { const again = el('button', 'btn sm', 'Preview'); again.title = 'Hear the tone picked on the block again'; again.onclick = () => ask('tray', {do: 'preview'}); offers.append(again); }
+  if (tone && !playing && t.bound && !t.busy && !t.storeBuild) { const again = el('button', 'btn sm', 'Preview'); again.title = 'Hear the tone picked on the block again'; again.onclick = () => ask('tray', {do: 'preview'}); offers.append(again); }
   if (tone) { const page = el('button', 'link', 'View on TONE3000'); page.title = "Open this tone's page on TONE3000"; page.onclick = () => ask('tray', {do: 'source'}); offers.append(page); }
   if (offers.childElementCount) list.append(offers);
   const item = (it, hot) => {
@@ -5392,58 +6280,89 @@ function drawTray() {
     if (it.state === 'getting') { sub.textContent = 'downloading and fitting it to the Floor'; const u = el('u'); u.append(el('i')); act.append(el('span', 'wait', 'Getting ready'), u); }
     else if (it.state === 'failed') { sub.textContent = 'did not get ready'; act.append(el('span', 'bad', it.text || 'Something went wrong. Pick it again on the site.')); }
     else if (it.state === 'floor') { sub.textContent = 'in your library'; act.append(el('span', 'ok', '\u2713 Slot ' + it.slot + ' \u00b7 in the Captures drawer')); }
+    else if (stored(it)) {
+      const models = libOf(it).floorModels;
+      sub.textContent = 'in your library';
+      act.append(el('span', 'ok', '\u2713 ' + engineBadgeOrder(Object.keys(models), models).map(k => 'Model ' + models[k] + ' (' + ENGINE_STORE_NAMES[k] + ')').join(', ')));
+    }
     else { sub.textContent = it.kept ? 'in your library' : 'heard, not kept'; }
     if (it.gear) sub.textContent = (catalog && lib && lib.gears && lib.gears[it.gear] ? lib.gears[it.gear] : it.gear) + ' \u00b7 ' + sub.textContent;
     row.append(sub, act);
     return row;
   };
+  // (a store build: a tone whose kept capture has a version in the store is on the Floor, with its Model numbers)
+  const stored = i => t.storeBuild && !!libOf(i) && Object.keys(libOf(i).floorModels || {}).length > 0;
   const groups = [['Getting ready', items.filter(i => i.state === 'getting' || i.state === 'failed')],
-                  ['Heard this session', items.filter(i => i.state === 'ready')], ['On the Floor', items.filter(i => i.state === 'floor')]];
+                  [t.storeBuild ? 'Added this session' : 'Heard this session', items.filter(i => i.state === 'ready' && !stored(i))],
+                  ['On the Floor', all.filter(i => i.state === 'floor' || (i.state === 'ready' && stored(i)))]];
   for (const [title, these] of groups) if (these.length) list.append(el('h5', '', title), ...these.map(i => item(i, false)));
-  if (!all.length) list.append(el('span', 'note2', 'Pick a tone on the site. It shows here while it gets ready; then you can load it on the Floor. ' +
+  if (!all.length && t.storeBuild) list.append(el('span', 'note2', 'Pick a tone on the site. It shows here while it gets ready.'));
+  else if (!all.length) list.append(el('span', 'note2', 'Pick a tone on the site. It shows here while it gets ready; then you can load it on the Floor. ' +
     (t.ask || t.none ? '' : aim && !t.bound ? 'It plays on ' + title(aim) + ', Path ' + (aim.dsp + 1) + '.' : t.bound === false ? 'Select a NAM block in the chain first: the preview plays on it.' : '')));
   if (t.text && !t.said) list.append(el('span', 'note2', t.text));
   const bar = el('div', 'bar'), open = el('button', 'btn sm', 'Open the library');
   open.onclick = () => setView('open', 'library');
-  const n = el('b', 'num', String(floorFree()));
-  bar.append('Free slots on the Floor ', n, el('span', 'sp'), open);
+  const [freeWords, freeCount] = trayFreeWords(!!t.storeBuild, floorFree());
+  const n = el('b', 'num', freeCount);
+  bar.append(freeWords, n, el('span', 'sp'), open);
   reusable = gather(box);
   try { box.replaceChildren(head, list, bar); } finally { reusable = null; }
 }
 function libraryRow(kind, c, on) {
   const row = el('button', 'caprow' + (on ? ' on' : '')), [name, sub] = kind.words(c);
-  const words = el('div'); words.append(el('b', '', name), el('small', '', sub));
-  row.append(kind.picture(c), words, el('em', 'num', on ? 'in use' : 'slot ' + c.slot));
-  row.title = name + ' (IR slot ' + c.slot + ')';
+  const words = el('div'), title = el('b'), badge = engineBadge(c);
+  if (badge) title.append(badge);
+  title.append(name); words.append(title, el('small', '', sub));
+  // (a store entry, c.variant: its store number, "Model 2", and why no block plays it when none does; an IR, or a
+  // capture in a User IR slot: "slot 12")
+  const store = typeof c.variant === 'string', refused = store ? workbenchStoreRowRefusal(c) : '';
+  row.append(kind.picture(c), words, el('em', 'num', on ? 'in use' : (store ? 'Model ' : 'slot ') + c.slot));
+  row.title = name + (store ? ' (Model ' + c.slot + ' in the Floor’s capture store)' : ' (IR slot ' + c.slot + ')') + (refused ? '\n' + refused : '');
   row.onpointerdown = event => liftLibrary(event, kind, c, row);
   return row;
 }
 function putLibrary(kind, c) {
   // a click: on the selected block of the drawer's kind only (never turns another block into one of that kind)
   const block = current();
+  if (kind === DRAWERS.captures && fullEntry(c)) { putFull(block && isChain(block) ? block : null, c); return; }   // (a Full row: its block only)
   if (!block || !isChain(block) || !kind.fits(block)) { toast(kind.select); return; }
   if (block.slot !== c.slot) kind.swap(block, c);
+}
+// A Full row of the capture store (workbenchFullEntry: a store build with the NAM A2 Full) onto target: on a place of path
+// 1 a NAM A2 Full block with Model = its number, added as the block picker adds one (the Floor then puts the Full's
+// engine on path 2 itself) with its Model in the same undo step; onto a NAM A2 Full block its Model, as its own knob
+// (workbenchFullDrop). Where it cannot go, said why as before (storeCaptureVersion). The selected block is left alone
+// when it plays that number already (its values are read; another block's Model is not).
+const fullEntry = c => !!catalog && workbenchFullEntry(c, catalog.models);
+function putFull(target, c) {
+  const drop = workbenchFullDrop(c, target, state.blocks, catalog.models);
+  if (!drop || (drop.action === 'add' && !fitsOn({model: WORKBENCH_FULL, dsp: -1}, drop.value.dsp))) { storeCaptureVersion(c); return ''; }
+  if (drop.action === 'add') { chainAsk('add', drop.value); return 'add'; }
+  if (state.selected && same(state.selected, target) && state.values && state.values.Index === c.slot) return '';
+  ask('set', drop.value);
+  return 'set';
 }
 // A capture or an IR dragged from the drawer: onto an empty place (a block with it, where its path has room) or onto
 // a block of its kind (swapped). As a block's drag, nothing opens while it is held.
 function liftLibrary(event, kind, c, row) {
   if (event.button !== 0) return;
   const start = {x: event.clientX, y: event.clientY}, engine = {model: kind.model(), dsp: -1};
+  const look = kind.look ? kind.look(c) : kind;                 // (the row's targets: a Full row's are its own, kind.spot)
   let held = null, over = null;
   const board = $('board');
   const move = e => {
     if (!held) {
       if (Math.hypot(e.clientX - start.x, e.clientY - start.y) < 7) return;
       held = true; dragging = {library: c};
-      board.classList.add('dragging', kind.drag); row.classList.add('lifted');
-      for (const target of board.querySelectorAll('.slot.spot')) target.classList.toggle('off-path', !fitsOn(engine, Number(target.dataset.dsp)));
+      board.classList.add('dragging', look.drag); row.classList.add('lifted');
+      for (const target of board.querySelectorAll('.slot.spot')) target.classList.toggle('off-path', !(kind.spot ? kind.spot(c, Number(target.dataset.dsp)) : fitsOn(engine, Number(target.dataset.dsp))));
       const ghost = el('div', 'ghost'); ghost.style.setProperty('--c', kind.tint.join(' '));
       ghost.append(kind.picture(c));
       document.body.append(ghost); held = ghost;
     }
     held.style.left = (e.clientX - 46) + 'px'; held.style.top = (e.clientY - 46) + 'px';
     const under = document.elementFromPoint(e.clientX, e.clientY);
-    let near = under && (under.closest('.tile.' + kind.tile) || under.closest('.slot.spot:not(.off-path)'));
+    let near = under && (under.closest('.tile.' + look.tile) || under.closest('.slot.spot:not(.off-path)'));
     if (near && near.style.visibility === 'hidden') near = null;
     let best = Infinity;
     if (!near) for (const slot of board.querySelectorAll('.slot.spot:not(.off-path)')) {
@@ -5459,11 +6378,11 @@ function liftLibrary(event, kind, c, row) {
     if (!held) { putLibrary(kind, c); return; }                  // (not moved: a click)
     held.remove(); row.classList.remove('lifted');
     if (over) over.classList.remove('over');
-    board.classList.remove('dragging', kind.drag);
+    board.classList.remove('dragging', look.drag);
     dragging = null;
     if (over && over.classList.contains('tile')) {
       const block = state.blocks.find(b => b.dsp === Number(over.dataset.dsp) && b.id === over.dataset.id);
-      if (block && kind.fits(block) && block.slot !== c.slot) kind.swap(block, c);
+      if (block && kind.fits(block, c) && block.slot !== c.slot) kind.swap(block, c);
     } else if (over) kind.add({dsp: Number(over.dataset.dsp), lane: Number(over.dataset.lane), place: Number(over.dataset.place)}, c);
     drawChain(true);
   };
@@ -5577,11 +6496,22 @@ function receive(message) {
   else if (message.type === 'dspCosts') { costs = message.costs && typeof message.costs === 'object' ? message.costs : {}; shownPanel = ''; }
   else if (message.type === 'options') {
     options = message.options || {};
+    // (the Floor settings page: given its data only when it changes, so an options message about something else never
+    // draws it again (an open drop-down stays open) and a change made on it keeps the page's place and the control's
+    // focus; without a page its rail button goes, and the page closes)
+    const settingsNow = JSON.stringify(options.floorSettings || null);
+    if (settingsNow !== JSON.stringify(settingsBox.data || null)) {
+      settingsBox.set(options.floorSettings);
+      if (!settingsBox.data && [view.half, view.full].includes('settings')) setView('close', 'settings');
+    }
+    setDrawerWidth(options.drawerWidth);
     // (the kept layout; an answer to an earlier pick that crosses a newer one is not followed)
     if (!(layoutAsked && Date.now() - layoutAsked.at < 2000 && options.layout !== layoutAsked.name)) setLayout(options.layout, false);
     drawFirmwareNote(); drawRail(); return;
   }
   else if (message.type === 'notice') {                         // (a change refused: shown as it is)
+    // (the answer to a version row's Remove from Floor: on that row too, while it is still on the Floor)
+    if (storeRowAsked && Date.now() - storeRowAsked.at < 30000) { storeRowSaid[storeRowAsked.id + ':' + storeRowAsked.key] = String(message.text || ''); storeRowAsked = null; shownLib = ''; drawLibrary(); }
     addFollow = null; swapAsked = null; replaced = null; toast(message.text);
     snapHeld.clear(); shownPanel = ''; render(); return;
   }
@@ -5592,7 +6522,7 @@ function receive(message) {
     return;
   }
   else if (message.type === 'toolClosed') { toolClosed(); return; }
-  else if (message.type === 'library') { lib = message.library && typeof message.library === 'object' ? message.library : null; shownLib = ''; shownDrawer = ''; drawLibrary(); drawDrawer(); return; }
+  else if (message.type === 'library') { lib = message.library && typeof message.library === 'object' ? message.library : null; storeRemoving = null; shownLib = ''; shownDrawer = ''; drawLibrary(); drawDrawer(); drawLiteMigration(); drawTray(); return; }
   else if (message.type === 'session' && message.kind === 'toneEnded') { toneGone(); shownChain = ''; if (state && catalog) drawChain(); return; }
   else if (message.type === 'session' && message.kind === 'tone') { toolArrived(); toneTray = message.data || null; shownTray = ''; drawTray(); drawMini(); drawChain(); return; }
   else if (message.type === 'session' && message.kind === 'toolOpen') { toolArrived(); return; }
@@ -5674,7 +6604,26 @@ if (window.ResizeObserver) {
     cancelAnimationFrame(resizing); resizing = requestAnimationFrame(() => { if (catalog && state && !view.full) drawChain(); });
   }).observe($('board'));
 }
-addEventListener('resize', () => { cancelAnimationFrame(resizing); resizing = requestAnimationFrame(() => { if (catalog && state && !view.full) drawChain(); syncTool(); }); });
+// The Captures drawer's width: kept in settings.json (options.drawerWidth, the launcher), held to workbenchDrawerWidth's range
+// for this window; dragged by its right edge (#dgrip), asked once when the drag ends (or a key press moves it).
+function setDrawerWidth(width) { document.documentElement.style.setProperty('--drawer-w', workbenchDrawerWidth(width, innerWidth) + 'px'); }
+(() => {
+  const grip = $('dgrip'), drawer = $('drawer');
+  let from = null, dragged = false;
+  const keep = width => { const kept = workbenchDrawerWidth(width, innerWidth); options = {...options, drawerWidth: kept}; ask('drawerWidth', kept); };
+  grip.onpointerdown = event => { from = event.pointerId; dragged = false; grip.setPointerCapture(from); grip.classList.add('drag'); event.preventDefault(); };
+  grip.onpointermove = event => { if (from !== null) { dragged = true; setDrawerWidth(event.clientX - drawer.getBoundingClientRect().left); } };
+  grip.onpointerup = grip.onpointercancel = event => {
+    if (from === null) return;
+    from = null; grip.classList.remove('drag');
+    if (event.type === 'pointerup' && dragged) keep(event.clientX - drawer.getBoundingClientRect().left); else setDrawerWidth(options.drawerWidth);
+  };
+  grip.onkeydown = event => {
+    const step = event.key === 'ArrowLeft' ? -16 : event.key === 'ArrowRight' ? 16 : 0;
+    if (step) { event.preventDefault(); keep(drawer.getBoundingClientRect().width + step); setDrawerWidth(options.drawerWidth); }
+  };
+})();
+addEventListener('resize', () => { setDrawerWidth(options.drawerWidth); cancelAnimationFrame(resizing); resizing = requestAnimationFrame(() => { if (catalog && state && !view.full) drawChain(); syncTool(); }); });
 </script>
 </body>
 </html>

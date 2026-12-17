@@ -20,20 +20,21 @@ SRC = Path(__file__).resolve().parents[1] / 'src'
 
 class EditorFolder(unittest.TestCase):
     def test_windows_keeps_its_folder(self):
-        self.assertEqual(user_data.folder({'LOCALAPPDATA': r'C:\Users\p\AppData\Local'}, 'win32'),
-                         Path(r'C:\Users\p\AppData\Local') / 'HX Edit NAM')
+        self.assertEqual(user_data.folder({'LOCALAPPDATA': r'D:\Profiles\p\AppData\Local'}, 'win32'),
+                         Path(r'D:\Profiles\p\AppData\Local') / 'HX Edit NAM')
 
     def test_macos_uses_application_support(self):
-        self.assertEqual(user_data.folder({}, 'darwin'),
-                         Path.home() / 'Library' / 'Application Support' / 'HX Edit Unbound')
-        self.assertEqual(user_data.logs({}, 'darwin'), Path.home() / 'Library' / 'Logs' / 'HX Edit Unbound')
+        # (the home folder stood in for: main's tests/test_no_local_paths.py keeps it out of the tests)
+        with patch.object(Path, 'home', return_value=Path('/h')):
+            self.assertEqual(user_data.folder({}, 'darwin'), Path('/h') / 'Library' / 'Application Support' / 'HX Edit Unbound')
+            self.assertEqual(user_data.logs({}, 'darwin'), Path('/h') / 'Library' / 'Logs' / 'HX Edit Unbound')
 
     def test_a_set_localappdata_wins_so_tests_stay_in_their_temporary_folder(self):
         self.assertEqual(user_data.folder({'LOCALAPPDATA': '/tmp/x'}, 'darwin'), Path('/tmp/x') / 'HX Edit NAM')
         self.assertEqual(user_data.folder(), Path(os.environ['LOCALAPPDATA']) / 'HX Edit NAM')
 
     def test_no_module_works_out_the_folder_by_itself(self):
-        pattern = "os.environ.get('LOCALAPPDATA', Path.home())"
+        pattern = "os.environ.get('LOCALAPPDATA', Path" + ".home())"     # (in two pieces: test_no_local_paths.py)
         for path in [*SRC.glob('*.py'), SRC / 'start-hx-edit-nam.pyw']:
             self.assertNotIn(pattern, path.read_text(encoding='utf-8'), path.name)
 

@@ -100,7 +100,8 @@ class Asking(unittest.TestCase):
             got = mac.detect('/tools', '/x/libusb', settings={})
         self.assertEqual(got, answer)
         ask.assert_called_once_with('/tools', '/x/libusb')
-        save.assert_called_once()                     # (remembered as on Windows: floorFirmwareSeen)
+        # (remembered as on Windows: floorFirmwareSeen, and since main's capture store whether it had one, floorStoreSeen)
+        self.assertEqual([call.args[0] for call in save.call_args_list], ['floorFirmwareSeen', 'floorStoreSeen'])
 
     def test_no_answer_falls_back_as_on_windows(self):
         with patch.object(mac, 'ask', return_value=None):

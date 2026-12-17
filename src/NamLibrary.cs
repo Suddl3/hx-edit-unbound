@@ -540,6 +540,7 @@ class NamLibrary : Form
             resizeTimer.Dispose();
             gripHint.Dispose();
             typeMenu.Dispose();
+            storeMenu.Dispose();
             filterMenu.Dispose();
             if(addedParentClipping&&IsWindow(parent))SetWindowLong(parent,-16,GetWindowLong(parent,-16)&~ClipChildren);
         };
@@ -811,14 +812,36 @@ class NamLibrary : Form
         if(row.TryGetValue("displaySlots",out value)&&value is IEnumerable)foreach(var slot in (IEnumerable)value)return true;
         return false;
     }
+    // The button's words (HX Edit Unbound's "Put on Floor as Lite (IR slot)", shortened to fit its 130 px; its
+    // tooltip says the rest). Use and Load stay two words: an installed capture is used from its slot, never loaded twice.
+    public const string LiteLoadLabel="Put on Floor as Lite", LiteUseLabel="Use as Lite (IR slot)";
+    // A Floor without a store (the row's storeShown false: floor_firmware.store_shown) keeps the words it always had.
+    public const string PlainLoadLabel="Load on Floor", PlainUseLabel="Use on Floor";
+    static bool StoreShown(Dictionary<string,object> row){object value;return row!=null&&row.TryGetValue("storeShown",out value)&&value is bool&&(bool)value;}
+    // A Floor whose capture store holds its NAM Lite captures (the Floor's own 0x4f kinds marker; nam_sidebar gives each
+    // row storeVariants then, one per version: {key,label,enabled,why}): the button is one "Put on Floor", and its menu
+    // picks the version (Lite, Light 16, Lighter 14, Pedal), each with the store number it has or lands on, as the
+    // Workbench library has it. The version goes into the store and on the selected NAM block (its Model: that number).
+    public const string StoreLoadLabel="Put on Floor";
+    static List<Dictionary<string,object>> StoreVariants(Dictionary<string,object> row){
+        var list=new List<Dictionary<string,object>>();
+        object value;
+        if(row!=null&&row.TryGetValue("storeVariants",out value)&&value is IEnumerable&&!(value is string))
+            foreach(var item in (IEnumerable)value){var variant=item as Dictionary<string,object>;if(variant!=null&&TextOf(variant,"key").Length>0)list.Add(variant);}
+        return list;
+    }
     public static string LoadLabel(Dictionary<string,object> row){
         if(row==null)return "Select a capture";
+        if(StoreVariants(row).Count>0){
+            string stored=TextOf(row,"fileStatus");
+            return stored=="missing"||stored=="invalid"?"File missing":StoreLoadLabel;
+        }
         string state=TextOf(row,"deviceStatus");
         // A capture whose slot is being re-checked is still an installed capture: never offer
         // to load a second copy of it while the check runs.
-        if(state=="verified"||(state=="checking"&&HasShownSlots(row)))return "Use on Floor";
+        if(state=="verified"||(state=="checking"&&HasShownSlots(row)))return StoreShown(row)?LiteUseLabel:PlainUseLabel;
         string file=TextOf(row,"fileStatus");
-        return file=="missing"?"File missing":file=="invalid"?"File unavailable":file=="unchecked"?"File not checked":"Load on Floor";
+        return file=="missing"?"File missing":file=="invalid"?"File unavailable":file=="unchecked"?"File not checked":StoreShown(row)?LiteLoadLabel:PlainLoadLabel;
     }
     // Why the selected capture cannot be loaded or used right now; "" when it can.
     public static string BlockedReason(Dictionary<string,object> row,bool waiting,bool busy,bool pendingConfirmation,bool targetReady){
@@ -876,12 +899,40 @@ class NamLibrary : Form
         changeType.Enabled=!classificationWaiting&&row!=null&&TextOf(row,"categoryRevision").Length==64;
         gripHint.SetToolTip(changeType,row==null?"Select a capture":CategoryDetail(row));
         gripHint.SetToolTip(load,reason.Length>0?reason:TextOf(row,"fileDetail")+"\n"+TextOf(row,"locationDetail"));}
+    readonly ContextMenuStrip storeMenu=new ContextMenuStrip{ShowItemToolTips=true};
+    // The Put on Floor menu of a Lite-store Floor (StoreVariants): one item per version with its number; one the capture
+    // lacks or this Floor cannot play is greyed out and its tooltip says why.
+    public static List<ToolStripMenuItem> StoreMenuItems(Dictionary<string,object> row){
+        var items=new List<ToolStripMenuItem>();
+        foreach(var variant in StoreVariants(row))
+            items.Add(new ToolStripMenuItem(TextOf(variant,"label")){Enabled=Flag(variant,"enabled"),ToolTipText=TextOf(variant,"why"),
+                                                                    Tag=TextOf(variant,"key")});
+        return items;
+    }
+    void ShowStoreMenu(Dictionary<string,object> row){
+        storeMenu.Items.Clear();
+        foreach(var item in StoreMenuItems(row)){
+            string key=(string)item.Tag;
+            item.Click+=(sender,args)=>RequestStoreCapture(row,key);
+            storeMenu.Items.Add(item);
+        }
+        storeMenu.Show(load,new Point(0,load.Height));
+    }
+    void RequestStoreCapture(Dictionary<string,object> row,string key){
+        if(row!=Selected()||waiting)return;
+        loadConfirmation.Clear();waiting=true;RefreshLoad();status.Text="Putting it on the Floor…";noticeUntil=0;
+        output.WriteLine(json.Serialize(new{type="action",action="load",contentId=TextOf(row,"contentId"),variant=key}));
+    }
     void RequestCapture(bool installedOnly){
         var row=Selected();
         string reason=BlockedReason(row,waiting,busy,loadConfirmation.Pending,targetReady);
         if(reason.Length>0){
             // Double-click on a row is a shortcut, not a request the user is waiting on.
             if(!installedOnly&&!waiting){status.Text=reason;noticeUntil=resizeClock.ElapsedMilliseconds+6000;}
+            return;
+        }
+        if(StoreVariants(row).Count>0){          // (a Lite-store Floor: the version first, from the button's menu)
+            if(!installedOnly)ShowStoreMenu(row);
             return;
         }
         bool installed=TextOf(row,"deviceStatus")=="verified";
@@ -1142,7 +1193,7 @@ class NamLibrary : Form
             pane.Apply(new Dictionary<string,object>{{"type","state"},{"state",new Dictionary<string,object>{{"visible",false},{"discoveryStatus","disconnected"}}}});
             if(pane.loadConfirmation.Pending||pane.noticeUntil!=0||!pane.status.Text.Contains("disconnected"))throw new Exception("Disconnect feedback persists without rows");
             loaded["reused"]=true;pane.Apply(loaded);
-            if(pane.loadConfirmation.Pending||pane.noticeUntil<=0||!pane.status.Text.Contains("Selected slot 17"))throw new Exception("Use on Floor does not wait for an unnecessary scan");
+            if(pane.loadConfirmation.Pending||pane.noticeUntil<=0||!pane.status.Text.Contains("Selected slot 17"))throw new Exception("Use as Lite does not wait for an unnecessary scan");
             pane.Apply(new Dictionary<string,object>{{"type","result"},{"error","Load failed"}});
             if(pane.loadConfirmation.Pending||pane.status.Text!="Load failed"||pane.noticeUntil!=0)throw new Exception("Load errors remain explicit");
         }
@@ -1190,17 +1241,32 @@ class NamLibrary : Form
         var absentFile=new Dictionary<string,object>{{"title","Match Brave Hi"},{"fileStatus","missing"}};
         if(CaptureTitle(absentFile)!="Match Brave Hi [file missing]"||LoadLabel(absentFile)!="File missing")throw new Exception("Missing file must be explicit");
         absentFile["deviceStatus"]="verified";
-        if(LoadLabel(absentFile)!="Use on Floor")throw new Exception("Installed copy usable without local file");
+        if(LoadLabel(absentFile)!=PlainUseLabel||PlainUseLabel!="Use on Floor")throw new Exception("Installed copy usable without local file");
+        absentFile["storeShown"]=true;
+        if(LoadLabel(absentFile)!=LiteUseLabel||LiteUseLabel!="Use as Lite (IR slot)")throw new Exception("Installed copy usable without local file (store Floor)");
         absentFile["deviceStatus"]="local-only";absentFile["fileStatus"]="ready";
-        if(CaptureTitle(absentFile)!="Match Brave Hi"||LoadLabel(absentFile)!="Load on Floor")throw new Exception("Ready file presentation");
+        if(CaptureTitle(absentFile)!="Match Brave Hi"||LoadLabel(absentFile)!=LiteLoadLabel||LiteLoadLabel!="Put on Floor as Lite")throw new Exception("Ready file presentation");
+        absentFile["storeShown"]=false;
+        if(LoadLabel(absentFile)!=PlainLoadLabel||PlainLoadLabel!="Load on Floor")throw new Exception("Ready file presentation (no store)");
         if(LoadLabel(null)!="Select a capture")throw new Exception("No selection must not offer an action");
+        // A Lite-store Floor: one Put on Floor, its menu one item per version with its number, greyed with why
+        var storeRow=new Dictionary<string,object>{{"title","Match Brave Hi"},{"fileStatus","available"},{"deviceStatus","verified"},
+            {"storeVariants",new ArrayList{new Dictionary<string,object>{{"key","original"},{"label","Lite · Model 12"},{"enabled",true},{"why",""}},
+                                         new Dictionary<string,object>{{"key","light16"},{"label","Light 16 · → Model 3"},{"enabled",false},
+                                                                       {"why","This Floor firmware has no NAM Lite 16 block."}}}}};
+        if(LoadLabel(storeRow)!=StoreLoadLabel||StoreLoadLabel!="Put on Floor")throw new Exception("A Lite-store Floor offers one Put on Floor");
+        var storeItems=StoreMenuItems(storeRow);
+        if(storeItems.Count!=2||storeItems[0].Text!="Lite · Model 12"||!storeItems[0].Enabled||(string)storeItems[0].Tag!="original"||
+           storeItems[1].Enabled||storeItems[1].ToolTipText!="This Floor firmware has no NAM Lite 16 block.")
+            throw new Exception("The Put on Floor menu: each version with its number, greyed with why");
+        if(StoreVariants(absentFile).Count!=0||StoreMenuItems(null).Count!=0)throw new Exception("Every other Floor: no version menu");
         var numericFlag=new Dictionary<string,object>{{"targetReady",1},{"busy",0},{"visible",true}};
         if(!Flag(numericFlag,"targetReady")||Flag(numericFlag,"busy")||!Flag(numericFlag,"visible")||Flag(numericFlag,"absent"))
             throw new Exception("A native 1 is a true flag");
         if(!DiscoveryProgress("verifying","7","26").Contains("7 of 26")||DiscoveryProgress("verifying","","")!="Checking Floor slots…"||
            DiscoveryProgress("complete","26","26").Length!=0)throw new Exception("Slot check progress text");
         var rechecking=new Dictionary<string,object>{{"deviceStatus","checking"},{"displaySlots",new object[]{9}},{"fileStatus","ready"},{"canLoad",false}};
-        if(LoadLabel(rechecking)!="Use on Floor")throw new Exception("An installed capture being re-checked must not offer a second upload");
+        if(LoadLabel(rechecking)!=PlainUseLabel)throw new Exception("An installed capture being re-checked must not offer a second upload");
         if(!BlockedReason(rechecking,false,false,false,true).Contains("Checking"))throw new Exception("Re-check reason");
         var ready=new Dictionary<string,object>{{"deviceStatus","verified"},{"fileStatus","missing"},{"canLoad",true}};
         if(BlockedReason(ready,false,false,false,true).Length!=0)throw new Exception("A verified copy is usable");
@@ -1237,6 +1303,8 @@ class NamLibrary : Form
                 pane.ClientSize=new Size(width,700);pane.LayoutPane();
                 if(pane.table.Bottom>pane.footer.Top||pane.footer.Bottom!=700)throw new Exception("Overlapping footer");
                 if(pane.status.Right>pane.footer.Width||pane.load.Bottom>pane.footer.Height)throw new Exception("Footer clipping");
+                foreach(string label in new[]{LiteLoadLabel,LiteUseLabel,StoreLoadLabel})
+                    if(TextRenderer.MeasureText(label,pane.load.Font).Width>pane.load.Width-6)throw new Exception("The button's words do not fit: "+label);
                 if(pane.grip.Left!=width-GripWidth||pane.grip.Right!=width)throw new Exception("Resize grip");
                 if(pane.footer.Height!=38)throw new Exception("Idle footer not compact");
                 pane.table.Columns[0].Width=50;pane.table.Columns[1].Width=50;pane.table.Columns[3].Width=50;

@@ -198,7 +198,10 @@ class TheWiring(unittest.TestCase):
     def test_the_save_preset_guard_says_windows_sentence(self):
         sentence = ('A preview is playing from User IR 128. Choose Load on Floor to keep this capture, or End preview, '
                     'before saving the preset.')
-        self.assertIn(sentence, VIEW)
+        # (main: on Windows "Load on Floor" becomes "Put on Floor as Lite (IR slot)" where the capture store is shown,
+        # profile.storeShown; the Mac shows no store yet, so its sentence is the plain one)
+        self.assertIn("'A preview is playing from User IR 128. Choose ' + (profile.storeShown ? 'Put on Floor as Lite (IR slot)' "
+                      ": 'Load on Floor') + ' to keep this capture, or End preview, before saving the preset.'", VIEW)
         self.assertIn(sentence, TONE)
         self.assertNotIn('Use Save to Helix in TONE3000', TONE)
 

@@ -818,10 +818,18 @@ function installTargetBindingMac(options = {}, symbols = macSymbols) {
   function clearUndo() { fail('look sync\'s undo clear is not on the Mac yet'); }
   function setSnapshotColor() { fail('snapshot colours are not on the Mac yet'); }
 
+  // Main's NAM A2 Full rules (target_binding.js fullRefusal / dropEngine, options.fullBlock) and its second-read trace
+  // (lastReread): the Mac launcher offers no NAM Full block yet, so these answer as Windows does without one: no
+  // refusal, no reread, and the Full's engine is never dropped here.
+  const fullBlock = false;
+  const fullRefusal = () => null;
+  const lastReread = () => null;
+  function dropEngine() { fail('the NAM Full engine is not handled on macOS yet'); }
   return {capture, read, restore, release, peekSlot, peekModel, peekValue, peekGlobal, peekTree, writeTree, recallSnapshot,
-    renameSnapshot, setValue, setValues, setIndex, setModel, setModelCapture, addModel, addCapture, insertBlock, undo, redo,
-    canRedo, canUndo, removeBlock, moveBlock, moveAcross, moveSplit, selectNode, removeNode, restoreNode,
-    markChanged, clearUndo, setSnapshotColor, editorReady, editBufferRead, editBufferWrite, saveEditBufferTo};
+    renameSnapshot, setValue, setValues, setIndex, setModel, setModelCapture, addModel, addCapture, lastReread, insertBlock,
+    undo, redo, canRedo, canUndo, removeBlock, dropEngine, moveBlock, moveAcross, moveSplit, selectNode, removeNode,
+    restoreNode, fullRefusal, fullBlock, markChanged, clearUndo, setSnapshotColor, editorReady, editBufferRead,
+    editBufferWrite, saveEditBufferTo};
 }
 
 if (typeof module !== 'undefined' && module.exports) {

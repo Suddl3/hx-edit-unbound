@@ -174,7 +174,7 @@ result.target = mainQueue.length === 0 && names.has('_dispatch_main_q');
 const native = createNamViewNativeMac({at}), api = installNamImport(createNamImportApiMac({at}));
 replies.push({profiles: {128: 'tone'}});
 native.later(() => {
-  toneImport = {file: '/Users/me/Library/tone.wav', slot: 128, controller};
+  toneImport = {file: '/Volumes/Work/Library/tone.wav', slot: 128, controller};
   namImportController = controller; native.fn.importIr(controller);
 });
 drain();

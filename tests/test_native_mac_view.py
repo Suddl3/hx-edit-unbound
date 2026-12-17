@@ -343,13 +343,13 @@ result.other = native.arraySlots(other);
 
     def test_export_arguments_are_an_index_array_and_a_string_array(self):
         out = self.run_operations(r"""
-const call = native.exportArguments(5, '/Users/me/IR 5.wav');
+const call = native.exportArguments(5, '/Volumes/Work/IR 5.wav');
 const indices = header(call.indices), paths = header(call.paths);
 const string = paths.data;
 result.indices = {...indices, data: indices.data.readU32()};
 result.paths = {...paths, data: symbolAt.get(string.readPointer().n)};
 const assigned = calls.find(c => c[0] === O.assignString);
-result.assigned = assigned[1] === string.n && memory.get(assigned[2]) === '/Users/me/IR 5.wav';
+result.assigned = assigned[1] === string.n && memory.get(assigned[2]) === '/Volumes/Work/IR 5.wav';
 call.release();
 result.released = calls.at(-1)[0] === O.destroyString && calls.at(-1)[1] === string.n;
 """)

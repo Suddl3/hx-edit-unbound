@@ -70,6 +70,19 @@ RELEASE_HOLD = (
     "ms: held >= 0 ? held : null});\n"
     "}\n")
 
+# The Floor's firmware profile for this launch (floor_firmware_macos.detect, set by main), when a launch learns it: None
+# otherwise (an HX Stomp / HX Effects launch), and HX Edit's IR import works as before.
+FLOOR_SEEN = None
+
+
+def refuse_floor_store_import(floor, files):
+    """A .nam through HX Edit's own IR import (dropped on its IR list or chosen in its import dialog: nam_import.js
+    "convert") on a Floor whose store holds its Lite captures is refused before anything is converted, with what to do
+    instead (floor_firmware.refuse_store_import, the same words as on Windows). floor None: nothing to refuse."""
+    if floor is not None:
+        import floor_firmware
+        floor_firmware.refuse_store_import(floor, files)
+
 
 def script_text(name):
     """One of VIEW_SCRIPTS as the script gets it: tone_macos.js with level_view.js before it (TONE_SCRIPTS)."""
@@ -474,6 +487,7 @@ def run_editor(editor, workspace, profiles, scan_failed, *, firmware=None):
                 try:
                     if kind == 'convert':
                         # No mode chooser on macOS: the lighter versions need the training tools, phase 4.
+                        refuse_floor_store_import(FLOOR_SEEN, payload['files'])
                         result = {'files': convert_batch(payload['files'], workspace, CONVERTER)}
                     elif kind == 'stageTone':
                         staged = stage_tone_import(payload['file'], workspace, audition=payload['audition'])
@@ -586,6 +600,8 @@ def main():
         line.update(platform='macos', firmwareAnswer=firmware, firmwareAsked=asked, profiles=len(profiles),
                     scanFailed=scan_failed)
         launch_core.trace(line)
+        global FLOOR_SEEN
+        FLOOR_SEEN = floor                       # (HX Edit's own .nam import is refused on a Lite-store Floor, as on Windows)
         run_editor(editor, workspace, profiles, scan_failed, firmware=floor)
         if floor is not None:
             # (once HX Edit has let the link go: a waiting look, then what the next start shows first; nothing when the

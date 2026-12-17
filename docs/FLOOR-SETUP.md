@@ -133,6 +133,7 @@ On firmware built without Live look (preview), nothing goes through HX Edit's li
 - A Floor slot used by the open preset cannot be cleared until you leave the preset (Clear is greyed out, "Used by: This preset").
 - Without the art pack the editor uses the smaller pictures kept in git (up to 256 px). Folders named in `settings.json` (`"focusArt": {"models", "captures", "scenes"}`) come before `art\`.
 - The TONE3000 key is saved in `%LOCALAPPDATA%\HX Edit NAM\tone3000-publishable-key`. The `T3K_PUBLISHABLE_KEY` environment variable, if set, wins.
+- **NAM Lite captures still in IR slots** on a Floor whose capture store holds Lite captures are silent until they are moved into the store: the Workbench says so, and Review / Move does it. Keep the IR-slot copies until you are sure you will stay on a build with the Lite store. See [the Floor's capture store](FLOOR-WORKFLOW.md#the-floors-capture-store-nam-full-and-nam-lite).
 - Stock HX Edit's export/backup has omitted NAM data before. Keep your own copies of NAM presets.
 - **Lighter versions and Hear need the training tools**, downloaded the first time you use them: the editor asks first. They are PyTorch (CPU) and Neural Amp Modeler in `%LOCALAPPDATA%\HX Edit NAM	rain-venv` (about 1.4 GB, pinned in `requirements-train.txt`) and helix-lt-nam's helper scripts in `helix-lt-nam-fit` next to the converter. **Remove the training tools** in the Make a lighter version window frees the space. Set `HX_EDIT_NO_OPTIMIZE=1` to hide both features.
 
@@ -145,6 +146,7 @@ On firmware built without Live look (preview), nothing goes through HX Edit's li
 | Component | This release |
 |---|---|
 | Floor firmware | HX Unbound Floor's NAM A2 Lite block (HD2_AmpNAMLite, id 380) on Helix Floor 3.80.0 |
+| Floor capture store (optional) | A HX Unbound Floor build with the NAM store (**NAM store (preview)** in its builder, or NAM Full, which includes it). Without it, captures stay in User IR slots |
 | Desktop | Windows HX Edit 3.82 (`HX Edit.exe` SHA-256 `f7faac4996164f9039c9ae3ca8d85cd135c5bceae8a511c8921a1244046cab66`) |
 | Desktop (Mac) | macOS HX Edit 3.82 (`HX Edit.app/Contents/MacOS/HX Edit` SHA-256 `92d22d28d89936795108ca9a20f73de2364d00f3eaf06953fbd0d7562eccb119`); run on macOS 27 |
 | Converter | andreidevs/helix-lt-nam at `c94834768546393420692794fdbb27c9cc31d718` (tools only; never flash LT firmware onto a Floor) |

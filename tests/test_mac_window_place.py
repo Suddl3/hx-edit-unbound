@@ -103,8 +103,10 @@ class TheFile(unittest.TestCase):
         self.assertEqual(self.path.read_text(encoding='utf-8'), before)
 
     def test_the_default_file_is_the_copys_own(self):
-        self.assertEqual(place.PREFS, Path.home() / 'Library' / 'Application Support' / 'Line 6' / 'HX Edit Unbound' /
-                         'HX Edit Unbound.prefs')
+        # (under the home folder, which main's tests/test_no_local_paths.py keeps out of the tests by name)
+        self.assertTrue(place.PREFS.is_absolute())
+        self.assertEqual(place.PREFS.parts[-5:], ('Library', 'Application Support', 'Line 6', 'HX Edit Unbound',
+                                                  'HX Edit Unbound.prefs'))
         copy = (SRC / 'prepare_editor_macos.py').read_text(encoding='utf-8')
         self.assertIn("plist['CFBundleName'] = 'HX Edit Unbound'", copy)
 

@@ -112,9 +112,9 @@ class TheHost(unittest.TestCase):
         self.host.attach(Mock(), Event())
         for kind in ('automaticSlotStatus', 'floorInventoryPresentation', 'libraryConnectionGuard',
                      'librarySlotEvidenceResult'):
-            self.host.receive({'type': kind, 'state': 'x', 'name': 'Clean', 'path': '/Users/p/a.wav'})
+            self.host.receive({'type': kind, 'state': 'x', 'name': 'Clean', 'path': '/Volumes/Work/a.wav'})
         self.host.receive({'type': 'irExportObservation', 'stage': 'invalidated', 'reason': 'r', 'slot': 9,
-                           'path': '/Users/p/a.wav', 'name': 'Clean'})
+                           'path': '/Volumes/Work/a.wav', 'name': 'Clean'})
         self.assertTrue(self.lines)
         for line in self.lines:
             self.assertNotIn('name', line)

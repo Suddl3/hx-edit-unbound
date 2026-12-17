@@ -98,7 +98,7 @@ const result = {};
 
     def test_the_batch_is_read_as_importIRs_reads_it(self):
         out = self.run_mac(r'''
-const {batch, data} = batchOf(['/Users/me/a.wav', '/Users/me/b.wav']);
+const {batch, data} = batchOf(['/Volumes/Work/a.wav', '/Volumes/Work/b.wav']);
 result.files = api.batchFiles(batch);
 batch.add(A.end).writeU32(0); result.empty = api.batchFiles(batch);
 batch.add(A.end).writeU32(2); data.add(0x18).writePointer(NULL);
@@ -106,7 +106,7 @@ try { api.batchFiles(batch); } catch (e) { result.error = e.message; }
 result.row = api.irRow(new P(0x700), 3).n; result.list = api.irList(new P(0x900)).n;
 result.flags = [api.convertsInBatch];
 ''')
-        self.assertEqual(out['files'], ['/Users/me/a.wav', '/Users/me/b.wav'])
+        self.assertEqual(out['files'], ['/Volumes/Work/a.wav', '/Volumes/Work/b.wav'])
         self.assertEqual(out['empty'], [])
         self.assertIn('Could not read the file', out['error'])
         self.assertEqual(out['row'], 0x50003)
@@ -127,7 +127,7 @@ result.imported = calls.filter(c => c[0] === S.importIRs).map(c => [c[1], c[3]])
 
     def test_the_tone_import_is_handed_to_the_gate_in_place_of_the_dialog(self):
         out = self.run_mac(r'''
-const tone = {file: '/Users/me/Library/tone.wav', slot: 128};
+const tone = {file: '/Volumes/Work/Library/tone.wav', slot: 128};
 api.onFileDialog({plan: () => ({nam: true, tone})});
 let seen;
 api.onImportBatch((controller, b, first) => { seen = {controller: controller.n, first, files: api.batchFiles(b),
@@ -137,7 +137,7 @@ result.seen = seen;
 result.dialogShown = calls.some(c => c[0] === S.doFileDialog);
 result.released = calls.filter(c => c[0] === S.destroyString).length;
 ''')
-        self.assertEqual(out['seen'], {'controller': 0x900, 'first': 127, 'files': ['/Users/me/Library/tone.wav'],
+        self.assertEqual(out['seen'], {'controller': 0x900, 'first': 127, 'files': ['/Volumes/Work/Library/tone.wav'],
                                        'vtable': '__ZTV7L6ArrayI8L6StringE+0x10', 'supplied': True})
         self.assertFalse(out['dialogShown'])
         self.assertEqual(out['released'], 1)

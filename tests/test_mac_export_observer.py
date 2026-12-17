@@ -207,9 +207,9 @@ class TheDecoderReadsArm64Variants(unittest.TestCase):
         result = mac_decoder(r'''
 const d = createNativeExportDecoderMac();
 const indices = larray([126], 4, (p, v) => p.writeU32(v), 2);       // (a begin past 0, as HX Edit's arrays may have)
-const paths = larray(['/Users/me/IR 127.wav'], 0x10, (p, text) => copyInto(p, lstring(text)), 1);
+const paths = larray(['/Volumes/Work/IR 127.wav'], 0x10, (p, text) => copyInto(p, lstring(text)), 1);
 result.submission = d.submission([indices, paths]);
-const job = vDict({operation: vInt(0x19), indices: vArray([vUint(126)]), filePaths: vArray([vString('/Users/me/IR 127.wav')]),
+const job = vDict({operation: vInt(0x19), indices: vArray([vUint(126)]), filePaths: vArray([vString('/Volumes/Work/IR 127.wav')]),
   silenceDialogs: vBool(false)});
 result.job = d.job(job);
 const out = vDict({operation: vInt(0x19), indices: vArray([vUint(126)]), filePaths: vArray([vString('/x.wav')]),
@@ -219,8 +219,8 @@ const worker = alloc(0x100); worker.add(0x88).writeU32(0x210001); worker.add(0x8
 result.worker = [d.device(worker), d.cancelled(worker)];
 worker.add(0x80).writeU8(0); result.running = d.cancelled(worker);
 ''')
-        self.assertEqual(result['submission'], {'indices': [126], 'paths': ['/Users/me/IR 127.wav']})
-        self.assertEqual(result['job'], {'indices': [126], 'paths': ['/Users/me/IR 127.wav']})
+        self.assertEqual(result['submission'], {'indices': [126], 'paths': ['/Volumes/Work/IR 127.wav']})
+        self.assertEqual(result['job'], {'indices': [126], 'paths': ['/Volumes/Work/IR 127.wav']})
         self.assertEqual(result['result'], {'result': -6, 'details': [0]})
         self.assertEqual(result['worker'], [0x210001, True])
         self.assertFalse(result['running'])
@@ -275,13 +275,13 @@ const hooks = {}, events = [];
 const api = {...createNativeExportDecoderMac(),
   attach: (name, handlers) => { hooks[name] = handlers; return {detach() {}}; },
   emit: event => events.push(event), now: () => 1000, identity: p => p.toString(), setTimer: () => 1, clearTimer() {}};
-installNativeExportObserver({request: 'r', slot: 127, path: '/Users/me/IR 127.wav'}, api);
+installNativeExportObserver({request: 'r', slot: 127, path: '/Volumes/Work/IR 127.wav'}, api);
 const worker = alloc(0x100); worker.add(0x88).writeU32(0x210001);
 const call = (name, self, args, leave) => { const context = {self}; hooks[name].onEnter.call(context, args);
   if (leave) hooks[name].onLeave.call(context, NULL); };
-const indices = larray([126], 4, (p, v) => p.writeU32(v)), paths = larray(['/Users/me/IR 127.wav'], 0x10, (p, t) => copyInto(p, lstring(t)));
+const indices = larray([126], 4, (p, v) => p.writeU32(v)), paths = larray(['/Volumes/Work/IR 127.wav'], 0x10, (p, t) => copyInto(p, lstring(t)));
 call('submit', worker, [indices, paths]);
-const job = vDict({indices: vArray([vUint(126)]), filePaths: vArray([vString('/Users/me/IR 127.wav')])});
+const job = vDict({indices: vArray([vUint(126)]), filePaths: vArray([vString('/Volumes/Work/IR 127.wav')])});
 const lock = value => [lstring('Device_SettingChanged'), vDict({setting: vString('UILockout'), value: vBool(value),
   onDevice: vBool(false), isUndo: vBool(false)})];
 const out = vDict({result: vInt(0), detailedResults: vArray([vDict({result: vInt(0)})])});
@@ -321,7 +321,7 @@ result.target = recorded.target.name; result.seen = seen;
 
 @unittest.skipUnless(NODE, 'node is not installed')
 class TheExportFileRule(unittest.TestCase):
-    PATHS = ['/Users/me/Library/Caches/IR 5.wav', '/tmp/a.WAV', 'C:\\Users\\me\\IR 5.wav', 'E:\\private\\fresh.wav',
+    PATHS = ['/Volumes/Work/Library/Caches/IR 5.wav', '/tmp/a.WAV', 'C:\\Work\\me\\IR 5.wav', 'E:\\private\\fresh.wav',
              '/a/../b.wav', 'relative/a.wav', '/a.nam', '/a\u0000b.wav', 42]
 
     def rule(self, source, start):

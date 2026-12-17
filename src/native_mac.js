@@ -355,6 +355,10 @@ const MAC_VIEW_LAYOUT_EVIDENCE = {
 const MAC_LAYOUT_UNUSED = {
   bindingRadio: 'radioBind is an operation on macOS (slice 5c): GetMaxVal at setTabControllers+0x28, no radio write',
   radioMaximum: 'radioBind is an operation on macOS (slice 5c)',
+  // (main's capture store while HX Edit is open, floor_store_live.js: Windows only so far; nam_view's floorStoreEditors
+  // then finds no editor-librarian beside the preset editor here)
+  managerOwner: 'the capture store through HX Edit (floor_store_live.js) is not on macOS yet',
+  ownerEditor: 'the capture store through HX Edit (floor_store_live.js) is not on macOS yet',
 };
 
 function createNamViewLayoutMac() {
