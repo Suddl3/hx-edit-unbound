@@ -698,7 +698,11 @@ function ampPanel(block) {
   who.append(image(on.row ? libPicture(on.row.icon, on.row) : [], '', true), w); box.append(who);
   const versions = ampVersionRow(block, on); if (versions) box.append(versions);     // (its Version: every version of the amp)
   const name = AMP_NAMES[on.variant], blockName = AMP_BLOCKS[on.variant];
-  if (!on.missing) {
+  // (two Lite blocks of this amp on its DSP: the Version row says which version both play, issue 76)
+  const two = AMP_LITE_ORDER.includes(on.variant) && ampLiteMates(block, typeof state !== 'undefined' && state ? state.blocks : [], on.num).length > 0;
+  if (!on.missing && two && versions) {
+    // (said by the row's note)
+  } else if (!on.missing) {
     const p = el('p', 'plays'); p.append(ampBadge(on.variant), 'This ' + blockName + ' block plays its ' + name + '.'); box.append(p);
   } else if (on.amp) {
     const sil = el('div', 'silent'), why = {pc: 'It is on this PC, but not sent to number ' + on.num + ' yet.', bad: 'It is on this PC, but its send to number ' + on.num + ' did not arrive.',

@@ -279,6 +279,13 @@ class TwoLiteTests(unittest.TestCase):
         self.assertNotIn('Both blocks', labels['light14'])
         self.assertNotIn('Both blocks', labels['full'])
 
+    def test_the_panel_does_not_say_the_other_version_plays(self):
+        got = js(DOM + BADGE + AMP + world(ALL, [nam(L16), nam(L14, place=3)]), 'text(ampPanel(state.blocks[0]))')
+        self.assertNotIn('This NAM Lite 16 block plays its Lite 16.', got)
+        self.assertIn('both play it', got)
+        got = js(DOM + BADGE + AMP + world(ALL, [nam(L16)]), 'text(ampPanel(state.blocks[0]))')
+        self.assertIn('This NAM Lite 16 block plays its Lite 16.', got)
+
     def test_not_said_on_another_dsp_or_number_or_for_a_pedal(self):
         for blocks in ([nam(L16), nam(L14, dsp=1, place=0)], [nam(L16), nam(L14, place=3, slot=6)], [nam(L16), nam(PEDAL, place=3)]):
             self.assertNotIn('Lite blocks of this amp', row(ALL, blocks)['text'], blocks)
