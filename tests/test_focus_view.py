@@ -638,7 +638,8 @@ def run_js_source(source, expression):
     with tempfile.TemporaryDirectory() as folder:
         script = Path(folder) / 'piece.cjs'
         script.write_text(source + f'\nprocess.stdout.write(JSON.stringify({expression}));', encoding='utf-8')
-        return json.loads(subprocess.run(['node', str(script)], capture_output=True, text=True, check=True, timeout=30).stdout)
+        return json.loads(subprocess.run(['node', str(script)], capture_output=True, text=True, encoding='utf-8',
+                                         check=True, timeout=30).stdout)
 
 
 def run_js(files, expression):
@@ -648,7 +649,7 @@ def run_js(files, expression):
     with tempfile.TemporaryDirectory() as folder:
         script = Path(folder, 'run.cjs')
         script.write_text(source + f'\nprocess.stdout.write(JSON.stringify({expression}));', encoding='utf-8')
-        result = subprocess.run([NODE, str(script)], capture_output=True, text=True, timeout=30)
+        result = subprocess.run([NODE, str(script)], capture_output=True, text=True, encoding='utf-8', timeout=30)
     if result.returncode:
         raise AssertionError(result.stderr)
     return json.loads(result.stdout)
@@ -939,7 +940,8 @@ class ScriptTests(unittest.TestCase):
         self.assertIsNone(run_js(['focus_view.js'], 'focusPaneBounds({x:318,y:45,w:300,h:100}, {x:308,y:0,w:300,h:200}, {x:0,y:0,w:500,h:240})'))
 
     def test_the_script_checks_the_same_native_bytes_as_the_hooks_it_shares(self):
-        guards = run_js(['focus_view.js', 'nav_banner.js'], '[focusViewGuards, navigationBannerGuards]')
+        # (the guard moved with the reads to native_win.js createFocusViewNativeWin, slice 3-4)
+        guards = run_js(['native_win.js', 'nav_banner.js'], '[focusViewGuardsWin(), navigationBannerGuards]')
         self.assertEqual(guards[0]['3b7e00'], guards[1]['3b7e00'])
         # 0x218a00 is already hooked when this script installs (its bytes are Frida's jump): never guarded here.
         self.assertEqual(list(guards[0]), ['3b7e00'])

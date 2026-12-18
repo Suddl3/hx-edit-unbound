@@ -41,26 +41,32 @@ class ToneTests(unittest.TestCase):
             state = self.params['state'][0]
 
             def respond():
+                # Any other failure is kept and shown below (run 50283265024 on macOS lost it with the thread).
                 try:
-                    urlopen(f'{redirect}?state=bad&code=wrong&tone_id=1', timeout=3).close()
-                except HTTPError as error:
-                    self.status = error.code
-                valid_url = f'{redirect}?{urlencode(dict(state=state, **reply))}'
-                with urlopen(valid_url, timeout=3) as response:
-                    self.result = response.status
-                try:
-                    urlopen(valid_url, timeout=1).close()
-                    self.replayed = True
-                except OSError:
-                    self.replayed = False
+                    try:
+                        urlopen(f'{redirect}?state=bad&code=wrong&tone_id=1', timeout=10).close()
+                    except HTTPError as error:
+                        self.status = error.code
+                    valid_url = f'{redirect}?{urlencode(dict(state=state, **reply))}'
+                    with urlopen(valid_url, timeout=10) as response:
+                        self.result = response.status
+                    try:
+                        urlopen(valid_url, timeout=1).close()
+                        self.replayed = True
+                    except OSError:
+                        self.replayed = False
+                except Exception as error:
+                    self.failure = error
 
             worker = Thread(target=respond)
             workers.append(worker)
             worker.start()
             return True
 
+        self.status = self.result = self.failure = None
+        self.replayed = None
         stopped = Event()
-        watchdog = Timer(5, stopped.set)
+        watchdog = Timer(20, stopped.set)
         watchdog.start()
         try:
             with patch('tone3000.read_url', read):
@@ -68,7 +74,8 @@ class ToneTests(unittest.TestCase):
         finally:
             watchdog.cancel()
             for worker in workers:
-                worker.join(timeout=3)
+                worker.join(timeout=10)
+        self.assertIsNone(self.failure)
         self.assertEqual((self.status, self.result), (400, 200))
         self.assertFalse(self.replayed)
         return result

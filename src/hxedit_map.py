@@ -28,7 +28,7 @@ MAP = ROOT / 'docs' / 'hxedit-addresses.json'
 DOC = ROOT / 'docs' / 'HXEDIT-ADDRESSES.md'
 SOURCES = ROOT / 'src'
 # Scripts for the macOS build of HX Edit: other addresses, another executable (listed in the map, not checked).
-MACOS_SCRIPTS = ('nam_macos.js', 'tone_macos.js')
+MACOS_SCRIPTS = ('nam_macos.js', 'tone_macos.js', 'native_mac.js')
 SIGNATURE_BYTES = 8
 
 

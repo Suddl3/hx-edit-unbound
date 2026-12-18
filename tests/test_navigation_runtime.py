@@ -7,6 +7,7 @@ import shutil
 import subprocess
 from threading import Event
 import unittest
+from win_layout import WIN_LAYOUT
 from unittest.mock import Mock, patch
 
 from tone_preview import TonePreview
@@ -233,7 +234,8 @@ def function(name):
 
 
 def js(source):
-    return json.loads(subprocess.run(['node', '-e', source], capture_output=True, text=True,
+    # (on stdin, as UTF-8: with WIN_LAYOUT a script is more than a Windows command line may hold)
+    return json.loads(subprocess.run(['node'], input=source, capture_output=True, text=True, encoding='utf-8',
                                     check=True, timeout=10).stdout)
 
 
@@ -593,7 +595,7 @@ class NavigationNativeTests(unittest.TestCase):
         # HX Edit's IR list paints its rows itself; the marks recolour them.
         view = (Path(__file__).resolve().parents[1] / 'src' / 'nam_view.js').read_text(encoding='utf-8')
         body = view[view.index('  function irListRow('):view.index('  function installIrMarks(')]
-        result = json.loads(subprocess.run(['node', '-e', '''
+        result = js(WIN_LAYOUT + '''
           const P = n => ({n, isNull: () => n === 0, equals: o => o.n === n,
             add: k => ({readU32: () => rows[n] && k === 0x10c ? 1 : 0, readS32: () => k === 0x100 ? rows[n] - 1 : 0,
                         readU8: () => selected[n] || 0})});
@@ -608,7 +610,7 @@ class NavigationNativeTests(unittest.TestCase):
           writeMarkColour(out, P(1));
           irDots = false; marked.push(irListRow(P(1), 0));
           console.log(JSON.stringify({marked, bytes}));
-        '''], capture_output=True, text=True, check=True, timeout=10).stdout)
+        ''')
         self.assertEqual(result['marked'], [17, 0, 0, 0])      # its NAM slot only; not another list; not when off
         self.assertEqual(result['bytes'], [255, 128, 176, 255])  # stored B, G, R, A like selected_text_color
 

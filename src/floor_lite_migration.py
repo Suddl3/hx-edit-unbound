@@ -35,16 +35,16 @@ IR slot 128 is the editor's preview slot: never a capture of the user's, never m
 import argparse
 from dataclasses import asdict, dataclass, field
 import json
-import os
 from pathlib import Path
 import sys
 import time
 
 import floor_firmware
 import floor_lite_store as fls
+import user_data
 from floor_store_contract import KIND_FULL, VARIANTS
 
-FOLDER = Path(os.environ.get('LOCALAPPDATA', Path.home())) / 'HX Edit NAM' / 'Migration'
+FOLDER = user_data.folder() / 'Migration'       # (the editor's own folder, user_data.py: the same one on Windows)
 MAPPING = 'lite-to-store.json'
 PREVIEW_SLOT = 128                      # tone_view.js AUDITION_SLOT
 STOPPING = ('locked', 'busy', 'time-cap', 'full', 'no-store', 'not-mounted')
