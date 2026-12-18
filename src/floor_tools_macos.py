@@ -88,15 +88,21 @@ def apply(trace, cap=APPLY_CAP):
         return None
 
 
-def _start(trace):
+def _start(trace, before=None):
+    if before is not None:
+        try:
+            before()
+        except Exception as error:
+            trace({'type': 'floorLook', 'event': 'failed', 'error': str(error)[:300]})
     read(trace, START_CAP)
     apply(trace)
 
 
-def start_read(trace):
+def start_read(trace, before=None):
     """The start-up reading, then a waiting look, on their own thread while HX Edit's copy is made (the .pyw's
-    floor_start_work): joined before anything else uses the USB link."""
-    work = Thread(target=_start, args=(trace,), daemon=True)
+    floor_start_work): joined before anything else uses the USB link. before: what goes first on the same thread, one
+    link at a time (the capture store's session, the .pyw's run_launch_store_session; slice 8-4)."""
+    work = Thread(target=_start, args=(trace, before), daemon=True)
     work.start()
     return work
 

@@ -27,6 +27,8 @@ PAGE_ADDRESS = re.compile(r'^https://app\.focus\.example/(workbench\.html|focus_
 # WebView2's virtual hosts (focus_view.HOSTS) are https; the Mac pane serves the same names on its own scheme.
 HTTPS_HOST = re.compile(r'https://([a-z]+)\.focus\.example/')
 NOT_HERE = 'Not on this Mac yet.'
+# The library page's capture store actions (floor_store_macos.STORE_ACTIONS, slice 8-4)
+STORE_ACTIONS = ('storeSend', 'storeRemove', 'storeList', 'storeRemoveNumber')
 
 
 def mac_address(text):
@@ -282,7 +284,7 @@ class MacLayouts:
         self.open_page = open_page or (lambda url: subprocess.run(['/usr/bin/open', url], check=False))
         # The NAM library on this Mac (slice 4-7, attach_library), or None; library_view: what the page draws of it
         self.library = None
-        self.library_view = lambda library: workbench.library_view(library, workbench.library_problem(library))
+        self.library_view = self._library_view
         self.workbench_on = self.focus_on = False
         self._cover = None              # the start-up cover (slice 3-7c): None, armed, shown, off
         self.panes = None
@@ -311,6 +313,9 @@ class MacLayouts:
         # The Floor settings page (slice 8-2, floor_settings_macos.FloorSettingsMac), handed in by the launcher, or None:
         # its page in the options, the page's floorSetting / floorSettingsBack to it
         self.floor_settings = None
+        # The Floor's capture store (slice 8-4, floor_store_macos.FloorStoreMac), handed in by the launcher, or None: its
+        # state on the library page, and the page's Send / Remove capture to Floor and the Floor view's store actions
+        self.store = None
 
     def classic_shown(self):
         """Whether Classic is what HX Edit's window shows: no Workbench, no Focus Mode, no start-up cover; before
@@ -343,6 +348,14 @@ class MacLayouts:
         library.subscribe(self._library_changed)
         self._library_changed()
 
+    def _library_view(self, library):
+        """What the page draws of the library (the .pyw's library_view with library_store and store_shown): the store's
+        parts only with this launch's store."""
+        store = self.store
+        return workbench.library_view(library, workbench.library_problem(library),
+                                      store.library_store() if store is not None else None,
+                                      shown=store.shown() if store is not None else False)
+
     def _library_changed(self):
         try:
             self.workbench.show_library(self.library_view(self.library))
@@ -351,12 +364,18 @@ class MacLayouts:
 
     def _library_request(self, value, shown):
         """The page's library edit (the .pyw's workbench_action 'library'): only what checked_library allows, of a
-        capture in the library. Nothing touches the Floor."""
+        capture in the library. Nothing else touches the Floor; the store's own actions go to the store (slice 8-4)."""
         library = self.library
         if library is None or not shown or not isinstance(value, dict):
             return
         if value.get('do') == 'view':
             self._library_changed()
+            return
+        if value.get('do') in STORE_ACTIONS:
+            # (the capture store's, slice 8-4: Send / Remove capture to Floor, the Floor view's read and Remove by number,
+            # as the .pyw routes them; nothing without this launch's store)
+            if self.store is not None:
+                self.store.library_action(value, library, self.workbench.notice, self._library_changed)
             return
         edit = workbench.checked_library(value, library.entries())
         if edit is None:

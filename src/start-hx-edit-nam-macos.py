@@ -373,10 +373,11 @@ def bring_editor_forward(editor, process, record):
         record({'type': 'startup', 'event': 'editor-forward-failed', 'error': str(error)[:200]})
 
 
-def run_editor(editor, workspace, profiles, scan_failed, *, firmware=None, floor_settings_now=None):
+def run_editor(editor, workspace, profiles, scan_failed, *, firmware=None, floor_settings_now=None, store_now=None):
     """firmware: the Floor's profile for this launch (floor_firmware_macos.detect, slice 4-1), or None (an HX Stomp /
     HX Effects launch, or a test): TonePreview then keeps its defaults. floor_settings_now: this launch's Floor settings
-    (floor_settings_macos.FloorSettingsMac, slice 8-2), or None."""
+    (floor_settings_macos.FloorSettingsMac, slice 8-2), or None. store_now: this launch's capture store
+    (floor_store_macos.FloorStoreMac, slice 8-4), or None."""
     import frida
     from nam_convert import convert_batch, stage_tone_import, validate_import
     from tone_browser_macos import MacToneBrowser
@@ -453,6 +454,8 @@ def run_editor(editor, workspace, profiles, scan_failed, *, firmware=None, floor
         if layouts is not None:
             # (slice 8-2: the Floor settings page in the Workbench's options, its two messages to the settings)
             layouts.floor_settings = floor_settings_now
+            # (slice 8-4: the capture store's state on the library page, its Send / Remove and the Floor view's actions)
+            layouts.store = store_now
             if floor_settings_now is not None:
                 layouts.workbench.show_options(layouts.options())
             layouts.on_classic = meter.set_classic
@@ -469,12 +472,16 @@ def run_editor(editor, workspace, profiles, scan_failed, *, firmware=None, floor
                           floor.slot_check_config())
         from nam_catalog import load_settings
         options = view_options(options, load_settings(), resources)
+        if store_now is not None:
+            options.update(store_now.view_options())     # (the store's words and models, as the .pyw's; slice 8-4)
+        # The Floor link through HX Edit (floor_link_macos.js): once, for the capture store's sender and, when changing,
+        # the settings' (slices 8-2, 8-4)
+        import floor_store_macos
         floor_link = None
-        if floor_settings_now is not None:
-            try:
-                floor_link = floor_settings_now.script_link(ROOT)
-            except OSError as error:
-                record({'type': 'floorSettingsLive', 'event': 'unavailable', 'error': str(error)[:200]})
+        try:
+            floor_link = floor_store_macos.link_script(ROOT, store_now, floor_settings_now)
+        except OSError as error:
+            record({'type': 'floorLink', 'event': 'unavailable', 'error': str(error)[:200]})
         script = session.create_script(compose_script(scripts, profiles, sidebar_width(), ir_parameters(resources),
                                                       options, slot_check, tone_options=tone_options,
                                                       focus_options=focus_options, floor_link=floor_link,
@@ -485,6 +492,12 @@ def run_editor(editor, workspace, profiles, scan_failed, *, firmware=None, floor
             # floor_link_macos.js); the page drawn again as a change goes
             floor_settings_now.attach(lambda name, *args: getattr(script.exports_sync, name)(*args), detached,
                                       on_change=layouts.floor_settings_changed if layouts is not None else None)
+        if store_now is not None and floor_link is not None:
+            # Send / Remove capture to Floor at once through HX Edit's own link (floor_store_live.LiveStore over
+            # floor_link_macos.js), as the .pyw's live_store
+            store_now.attach(lambda name, *args: getattr(script.exports_sync, name)(*args), detached,
+                             library=floor.library if floor is not None else None,
+                             notice=layouts.workbench.notice if layouts is not None else None)
         if floor is not None:
             floor.attach(script, detached)
         key = os.environ.get('T3K_PUBLISHABLE_KEY', '').strip()
@@ -531,6 +544,8 @@ def run_editor(editor, workspace, profiles, scan_failed, *, firmware=None, floor
             kind = payload.get('type')
             if floor_settings_now is not None:
                 floor_settings_now.note(payload)     # (the settings' sender's own word on its install, slice 8-2)
+            if store_now is not None:
+                store_now.note(payload)              # (the store's sender's own word on its install, slice 8-4)
             if meter.receive(payload):
                 return
             if floor is not None and floor.receive(payload) and kind not in TRACED:
@@ -626,7 +641,7 @@ def main():
         workspace = Path(work)
         # Which NAM blocks the Floor has (editor command 0x4f, slice 4-1), asked as the .pyw asks it: before HX Edit
         # takes the USB link and before its copy is made (4-1b), through the libusb HX Edit ships. Never stops a launch.
-        floor = reading = floor_settings_now = None
+        floor = reading = floor_settings_now = store_now = None
         if not args.hx_nam:
             from floor_firmware_macos import catalog_profile, detect, trace_line
             from floor_tools_macos import (keep_awake_during_sends, prepare as prepare_floor_tools, read_after_close,
@@ -643,6 +658,10 @@ def main():
             floor = detect(CONVERTER.parent, editor_libusb(args.hx_edit_source), then=floor_settings_now.then)
             launch_core.trace(trace_line(floor, monotonic() - started))
             floor_settings_now.after_question()
+            # (slice 8-4: the capture store's sessions on the question's libusb link, sharing the settings' Floor job)
+            from floor_store_macos import FloorStoreMac
+            store_now = FloorStoreMac(floor, libusb=editor_libusb(args.hx_edit_source), firmware_tools=CONVERTER.parent,
+                                      trace=launch_core.trace, job=floor_settings_now.job)
             print(f'Floor firmware: {floor.describe()} ({floor.source})', file=sys.stderr, flush=True)
         asked = firmware is None
         if asked:
@@ -654,7 +673,7 @@ def main():
             # What the Floor holds, for Floor look's Art packs (slice 4-8a, the .pyw's floor_start_work), then a waiting
             # look (4-8b2): while the copy is made, after the question above and before the profile scan (each uses the
             # USB link in turn)
-            reading = start_read(launch_core.trace)
+            reading = start_read(launch_core.trace, before=store_now.launch_session)
         # (the copy's NAM blocks follow the Floor's known profile, as on Windows' Floor launch; slice 4-1b)
         editor = working_editor(args.hx_edit_source, workspace, args.hx_nam,
                                 floor=catalog_profile(floor) if floor is not None else None)
@@ -676,8 +695,12 @@ def main():
         launch_core.trace(line)
         global FLOOR_SEEN
         FLOOR_SEEN = floor                       # (HX Edit's own .nam import is refused on a Lite-store Floor, as on Windows)
-        run_editor(editor, workspace, profiles, scan_failed, firmware=floor, floor_settings_now=floor_settings_now)
-        if floor is not None:
+        run_editor(editor, workspace, profiles, scan_failed, firmware=floor, floor_settings_now=floor_settings_now,
+                   store_now=store_now)
+        # (slice 8-4: the capture store's queue once more after HX Edit let the link go, before the look and the
+        # reading; a session cut off by its watchdog may still hold the link: they wait for the next start, as the .pyw)
+        closed = store_now.close() if store_now is not None else None
+        if floor is not None and not (closed is not None and closed.worker_alive):
             # (once HX Edit has let the link go: a waiting look, then what the next start shows first; nothing when the
             # send window has the link, 4-8b2)
             read_after_close(launch_core.trace)

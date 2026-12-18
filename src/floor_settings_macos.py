@@ -14,18 +14,25 @@ from threading import Lock
 # The scripts the link needs in HX Edit, after native_mac.js: Windows' two for their pure parts (the exports, the
 # settings' params), then the Mac's sender
 LINK_SCRIPTS = ('floor_store_live.js', 'floor_settings_live.js', 'floor_link_macos.js')
-# The settings' sender, installed once namView is (its editor-librarian), with the exports the launcher calls
-# (floor_settings_change: floor_setting_status / floor_setting_request). One sender through HX Edit's link at a time:
-# floorLinkGate, shared with the capture store's (slice 8-4).
-SETTINGS_INSTALL = (
+# The link through HX Edit, made once namView is (its editor-librarian): one sender through it at a time, the capture
+# store's (floor_store_macos, slice 8-4) or the settings' (floorLinkGate). floorLinkFault: why the link is not there,
+# said by whichever sender could not be installed.
+LINK_HEAD = (
     "const floorLinkGate = {owner: ''};\n"
-    "let floorLinkMac = null, floorSettingsLive = null;\n"
-    "try { floorLinkMac = createFloorLinkMac({editors: () => namView.floorStoreEditors()});"
-    " floorSettingsLive = installFloorSettingsLiveMac({link: floorLinkMac, gate: floorLinkGate});"
+    "let floorLinkMac = null, floorLinkFault = '';\n"
+    "try { floorLinkMac = createFloorLinkMac({editors: () => namView.floorStoreEditors()}); }"
+    " catch (error) { floorLinkFault = 'the link: ' + String(error.message); }\n")
+# The settings' sender, after LINK_HEAD, with the exports the launcher calls (floor_settings_change:
+# floor_setting_status / floor_setting_request).
+SETTINGS_BODY = (
+    "let floorSettingsLive = null;\n"
+    "try { floorSettingsLive = installFloorSettingsLiveMac({link: floorLinkMac, gate: floorLinkGate});"
     " send({type: 'floorSettingsLive', event: 'ready'}); }"
-    " catch (error) { send({type: 'floorSettingsLive', event: 'unavailable', error: String(error.message)}); }\n"
+    " catch (error) { send({type: 'floorSettingsLive', event: 'unavailable',"
+    " error: floorLinkFault || String(error.message)}); }\n"
     "if (typeof rpc !== 'undefined') rpc.exports = Object.assign(rpc.exports || {},"
     " floorSettingsLiveExports(() => floorSettingsLive));\n")
+SETTINGS_INSTALL = LINK_HEAD + SETTINGS_BODY
 
 
 class FloorSettingsMac:

@@ -5783,6 +5783,31 @@ follows the new argument. No shared file changed.
 path 1, try adding a block on path 2 from the NAM sidebar and from HX Edit's model list: the DSP meter says the lock
 sentence and nothing changes. Undo every edit, save nothing, Workbench on, quit with HX Edit's own Quit.
 
+**Slice 8-4 record.** `floor_store_macos.FloorStoreMac` holds the .pyw's store parts for the Mac launcher:
+`launch_session` is `run_launch_store_session` (the same choices: only with something queued, a Lite / Pedal store's LIST
+at every start, the self-check's read, the close's watchdog; the same trace line) with the Mac's transport handed in
+(`PrelaunchTransport` on `floor_firmware_macos.find_floor` / `open_link`, opened at the first request only); it runs at
+the start first on the Floor reading's thread (`floor_tools_macos.start_read(before=...)`) and at the close after HX Edit
+lets the link go (`close`: a click still running is waited for, nothing when a send window has the link, the Floor job
+lock, then the queue; a session cut off by its watchdog leaves the look and the reading for the next start).
+`library_store` / `shown` are the .pyw's, so the library page shows Put on Floor as Full / Remove from Floor and the Floor
+view as Windows does; `view_options` gives `nam_view.js` `storeShown` and `storeModels`. While HX Edit is open:
+`link_script` installs the 8-1 link once (`LINK_HEAD`, now shared with the settings' body) with
+`installFloorStoreLiveMac` (busy, pause, the gate, a Remove's presets from `namView.storeUsers` with the binding's
+`peekValue`) behind `floorStoreLiveExports`, only on a Floor that reported a store; `attach` makes Windows' `LiveStore`
+on the script's exports with the Floor job lock the settings use; `library_action` routes `storeSend` / `storeRemove`
+(`floor_store_live.click`), `storeList` and `storeRemoveNumber` as the .pyw does. `MacLayouts`: the store on the library
+page and those four actions to it. Tests first (`tests/test_mac_floor_store.py`, 23: the sessions, the trace line and the
+library state checked against the .pyw's own functions, the link and the install run in Node, the routing, the order of
+the USB jobs). No shared file changed.
+*Not in this slice*: TONE3000's Put on Floor and the NAM sidebar's store card (TonePreview gets no `floor` on the Mac
+yet), the Lite migration, the Lite store's `liteStore` / `pedalStore` / `storeBlocks` view options (a Lite block's Model
+read as a store number) and their binding options (8-3 has the binding side). They need a Lite-store Floor run first.
+*Floor run (a store build only; not the owner's Floor today)*: check the Helix is connected; from the Workbench's
+library, Put on Floor as Full one capture: the row says it went through HX Edit, the Floor view lists it; Remove it again
+the same way; trace.log has `floorStoreLive` `ready` and each click's steps; quit (the close's queue has nothing to do).
+Undo every edit, save nothing, Workbench on, quit with HX Edit's own Quit.
+
 **Total:** roughly 4–6 weeks of calendar time, mostly set by Floor sessions. Phase 0 tells us whether that holds: if
 Frida or the re-signed HX Edit misbehaves on macOS 27, everything after it moves.
 
