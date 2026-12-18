@@ -19,6 +19,7 @@ import traceback
 
 import floor_capture_store
 import floor_firmware
+from floor_store_preview import FULL_MODEL
 from nam_convert import IR_NAME_LIMIT, convert_batch, keep_end
 from nam_library import check_nam, render_library
 import nam_light
@@ -793,6 +794,15 @@ class TonePreview:
             return None
         return model
 
+    def full_target(self):
+        """settings.json "optimizedPreview", E3 part 2: whether the bound block is a NAM A2 Full on a Floor whose store holds
+        its Lite captures and a store preview can play (the tone goes to a borrowed Full number)."""
+        import nam_catalog
+        state = self.navigation_state if self.navigation else {}
+        return (state.get('blockModel') == FULL_MODEL and self.store_preview is not None and self.store_preview.offered
+                and floor_firmware.lite_store(self.floor) and floor_firmware.store_variant(self.floor, 'full')
+                and nam_catalog.load_settings().get('optimizedPreview') is True)
+
     def store_keeps(self):
         """A Floor whose capture store holds its NAM Lite captures where a preview cannot borrow a store number this launch
         (floor_store_preview: HX Edit's link to the store is not in place): Select Tone keeps the tone in the NAM library
@@ -1147,6 +1157,7 @@ class TonePreview:
         browse_failed = [False]     # TONE3000's catalog did not open: the side panel offers Try again
         play_mode = ['original']    # the conversion of the audition being played (a NAM Pedal block takes 'pedal' only)
         as_lite = [False]           # (settings optimizedPreview: this audition plays "as Lite" on an optimized block)
+        full_source = [None]        # (settings optimizedPreview: the profile's .nam bytes, for a NAM A2 Full block)
         kept_trial = [None]         # the trial kept in the library with no preview (a Lite-store Floor: keeps_download)
         prepared_files = {}         # (tone:profile, conversion) -> the file prepared for it this session
         if self._in_workbench():
@@ -1347,7 +1358,23 @@ class TonePreview:
                     block_model = 'HD2_AmpNAMLite'      # (as Lite: the preview's file is the A2 Lite's, the block is made one)
                 elif self.navigation and self.navigation_state.get('blockOwnModel'):
                     block_model = self.navigation_state['blockOwnModel']   # (an "as Lite" playing ends first: its own model)
-                if self.store_preview is not None and self.store_preview.target(block_model):
+                if self.store_preview is not None and block_model == FULL_MODEL and self.full_target():
+                    # (settings optimizedPreview: a NAM A2 Full block plays it from a borrowed Full number, about 8 s to
+                    # send; its own number back, and the borrowed one emptied, at the end, as any store preview)
+                    def end_previous():
+                        ended = self.command(session, 'storeRestore', targetVersion=target_version)
+                        if ended.get('error'):
+                            raise ToneError(ended['error'])
+                    if full_source[0] is None:
+                        return 'This preview plays on a NAM A2 Full block from a TONE3000 profile only.'
+                    with tempfile.TemporaryDirectory(prefix='tone-full-', dir=self.workspace) as folder:
+                        nam = Path(folder, Path(path).stem + '.nam')
+                        nam.write_bytes(full_source[0]())
+                        store_number = self.store_preview.start_full(nam, status, end_previous)
+                    if self.navigation_state.get('version') != target_version:
+                        self.store_preview.unplayed(store_number)
+                        return 'The selected block changed while the preview was sent. Select the tone again to hear it there.'
+                elif self.store_preview is not None and self.store_preview.target(block_model):
                     # (a block whose Model is a store number on this Floor: the preview borrows a free one first, through
                     # HX Edit's link; the one playing now ends before it: floor_store_preview)
                     def end_previous():
@@ -1479,7 +1506,9 @@ class TonePreview:
                 return
             as_lite[0] = False
             optimized = self.optimized_target()
-            if optimized:
+            if self.full_target():
+                mode = 'original'       # (a NAM A2 Full block: the capture as it is, sent as a Full; no question)
+            elif optimized:
                 # (settings optimizedPreview, E3: a NAM Lite 16 / 14 or NAM Pedal block: a version it plays, made or
                 # already made, or the tone "as Lite"; asked once per tone and block)
                 mode = optimized_mode(f'tone:{tone.get("id")}', tone.get('title') or 'TONE3000 profile', optimized,
@@ -1518,6 +1547,7 @@ class TonePreview:
 
             remember_link(models[index]['id'], tone_url(tone))   # the profile's name ends with this model ID
             play_mode[0] = mode
+            full_source[0] = lambda: read_url(models[index]['model_url'], token=token)
 
             def prepared():
                 # (the same profile and conversion again, e.g. a preview moved to another block: the file made before)
@@ -1557,6 +1587,7 @@ class TonePreview:
                 return
             status('Loading the capture from the library…', busy=True)
             play_mode[0] = mode
+            as_lite[0], full_source[0] = False, None    # (a library capture: no TONE3000 source, never "as Lite")
 
             def prepare():
                 folder = tempfile.mkdtemp(prefix='library-', dir=self.workspace)

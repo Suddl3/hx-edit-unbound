@@ -411,9 +411,22 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
     try {
       const editor = controller.add(0x34).readPointer(), dsp = controller.add(0x80).readS32(), name = block(controller);
       if (!liteStore && targetBinding.peekModel(editor, dsp, name)?.model !== 'HD2_AmpNAMPedal') return null;
-      const slot = targetBinding.peekSlot(editor, dsp, name);
-      return Number.isInteger(slot) && slot >= 1 && slot <= 128 ? slot : null;
+      return storeNumberAt(editor, dsp, name);
     } catch (_) { return null; }
+  }
+  function fullSelected(controller) {
+    try {
+      return targetBinding.peekModel(controller.add(0x34).readPointer(), controller.add(0x80).readS32(), block(controller))?.model === 'HD2_AmpNAMA2Full';
+    } catch (_) { return false; }
+  }
+  // A store block's Model (its Index, a store number 1..128): a NAM Lite or Pedal block's (peekSlot), and with
+  // optimizedTargets the NAM A2 Full's too (its Index read as it is). null when it is neither, or unreadable.
+  function storeNumberAt(editor, dsp, name) {
+    let slot = targetBinding.peekSlot(editor, dsp, name);
+    if (!Number.isInteger(slot) && optimizedTargets && targetBinding.peekModel(editor, dsp, name)?.model === 'HD2_AmpNAMA2Full') {
+      slot = targetBinding.peekValue(editor, dsp, name, 'Index');
+    }
+    return Number.isInteger(slot) && slot >= 1 && slot <= 128 ? slot : null;
   }
 
   function boundTargetLabel(binding, slot) {
@@ -527,6 +540,8 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
     try {
       if (!controllerReady(selectedController)) return null;
       let slot = namView.modelSlot(), storeTarget = false;
+      // (optimizedTargets: a NAM A2 Full block's Model is a store number always, whatever HX Edit's own widget reads)
+      if (optimizedTargets && fullSelected(selectedController)) { slot = storeSlotOf(selectedController); storeTarget = slot !== null; }
       if (!Number.isInteger(slot) && liteStore) { slot = storeSlotOf(selectedController); storeTarget = slot !== null; }
       if (!Number.isInteger(slot) && pedalStore) { slot = storeSlotOf(selectedController); storeTarget = slot !== null; }
       if (!Number.isInteger(slot) || slot < 1 || slot > 128) return null;
@@ -796,7 +811,9 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
       send({type:'toneTrace', reason:'preview-target', stage:'hold-back', block: back});
       return {page: back, click: back};
     }
-    const nams = (reading.nams || []).filter(b => b && [0, 1].includes(b.dsp) && /^block\d{1,2}$/.test(b.id))
+    // (settings optimizedPreview: the NAM A2 Full blocks too, reading.fulls: a Full borrows a Full number of the store)
+    const nams = (reading.nams || []).concat(optimizedTargets ? (reading.fulls || []).map(b => ({...b, full: true})) : [])
+      .filter(b => b && [0, 1].includes(b.dsp) && /^block\d{1,2}$/.test(b.id))
       .map(b => ({dsp: b.dsp, id: b.id, slot: Number.isInteger(b.slot) ? b.slot : null, lane: b.path === 1 ? 1 : 0,
                   position: Number.isInteger(b.position) ? b.position : null, name: blockName(b), own: ownSlot(b), enabled: b.enabled !== false,
                   pedal: b.pedal === true && !optimizedTargets, light: b.light === true && !optimizedTargets}));
@@ -5100,7 +5117,7 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
   // then says so (storePreviewEnded); only then does TonePreview empty the number. transfer: {store, slot: the number,
   // cid, editor, dsp, block}; active.origin.slot: the block's own number.
   function storeSlotNow(transfer) {
-    try { return targetBinding.peekSlot(transfer.editor, transfer.dsp, transfer.block); } catch (_) { return null; }
+    try { return storeNumberAt(transfer.editor, transfer.dsp, transfer.block); } catch (_) { return null; }
   }
 
   function auditionStore(request) {
@@ -5110,7 +5127,7 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
     if (active.transfer || active.pendingTransfer || active.orphanTransfer) throw new Error('End the current preview first. Nothing was changed.');
     if (request.targetVersion !== active.targetVersion) throw new Error('The selected NAM target changed. Nothing was changed.');
     const editor = active.controller.add(0x34).readPointer(), dsp = active.controller.add(0x80).readS32(), name = active.block;
-    const own = targetBinding.peekSlot(editor, dsp, name);
+    const own = storeNumberAt(editor, dsp, name);
     if (!Number.isInteger(own)) throw new Error('Could not read the block’s Model. Nothing was changed.');
     const transfer = {store: true, slot: number, cid: typeof request.cid === 'string' ? request.cid : null, editor, dsp, block: name};
     const undoBefore = undoIndex();
@@ -5119,7 +5136,7 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
     const ownModel = asLite ? boundModel() : null;
     // (the version sent must be one the block plays: a block changed since, e.g. back from "as Lite", plays nothing else)
     if (!asLite && typeof request.variant === 'string' && optimizedTargets &&
-        !(STORE_BLOCK_VERSIONS[boundModel()] || []).includes(request.variant)) {
+        !({...STORE_BLOCK_VERSIONS, HD2_AmpNAMA2Full: ['full']}[boundModel()] || []).includes(request.variant)) {
       throw new Error('The block changed while the preview was sent. Select the tone again to hear it there. Nothing was changed.');
     }
     if (asLite && !(ownModel in NAM_BLOCKS)) throw new Error('Could not read the block’s model. Nothing was changed.');

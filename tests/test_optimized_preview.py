@@ -103,5 +103,53 @@ class SourceTests(unittest.TestCase):
         self.assertIn("invalidate('saved-as-lite');", tone)
 
 
+class FullPreviewTests(unittest.TestCase):
+    """E3 part 2: a NAM A2 Full block: the .nam converted to the Full's values and sent to a free number as a Full."""
+    def harness(self):
+        from test_store_preview import Harness
+        case = type('H', (Harness,), {'runTest': lambda self: None})()
+        case.setUp()
+        self.addCleanup(case.doCleanups)
+        return case
+
+    def convert(self, path, timeout):
+        from test_floor_capture_store import STORE
+        raw = b'full values ' * 50
+        return raw, {'layout': STORE.layout, 'vmap': STORE.vmap, 'crc32': __import__('zlib').crc32(raw), 'cid': b'F' * 16,
+                     'name': 'Full preview'}
+
+    def test_it_borrows_a_number_as_a_full_and_gives_it_back(self):
+        h = self.harness()
+        nam = h.tmp / 'Tone.nam'
+        nam.write_text('{}')
+        number = h.preview.start_full(nam, h.status, convert=self.convert)
+        self.assertEqual(h.floor.files[number]['kind'], 1)               # (KIND_FULL)
+        self.assertEqual(h.preview.current['variant'], 'full')
+        self.assertTrue(any('about 8 seconds' in said for said in h.said))
+        self.assertEqual([r['variant'] for r in h.records()], ['full'])
+
+    def test_refusals_change_nothing(self):
+        h = self.harness()
+        def broken(path, timeout):
+            raise RuntimeError('no torch')
+        with self.assertRaises(floor_store_preview.PreviewRefused) as caught:
+            h.preview.start_full(h.tmp / 'Tone.nam', h.status, convert=broken)
+        self.assertIn('could not be converted for the NAM A2 Full', str(caught.exception))
+        self.assertEqual(h.writes(), [])
+        none = floor_store_preview.StorePreview(h.live, h.library, h.preview.floor.__class__(store=None), h.memory)
+        with self.assertRaises(floor_store_preview.PreviewRefused):
+            none.start_full(h.tmp / 'Tone.nam', h.status, convert=self.convert)
+
+    def test_wired_behind_the_switch(self):
+        preview = text('tone_preview.py')
+        self.assertIn("and nam_catalog.load_settings().get('optimizedPreview') is True)", preview)
+        self.assertIn("    store_number = self.store_preview.start_full(nam, status, end_previous)", preview)
+        self.assertIn("full_source[0] = lambda: read_url(models[index]['model_url'], token=token)", preview)
+        focus = text('focus_view.js')
+        self.assertIn("const steer = toneView.steerPreview({nams, fulls, cursor: mine});", focus)
+        tone = text('tone_view.js')
+        self.assertIn("concat(optimizedTargets ? (reading.fulls || []).map(b => ({...b, full: true})) : [])", tone)
+
+
 if __name__ == '__main__':
     unittest.main()

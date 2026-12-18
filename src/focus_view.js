@@ -1598,7 +1598,9 @@ function installFocusView(options, parts) {
       .map(block => block.model === 'HD2_AmpNAMPedal' ? {...block, pedal: true} :
         ['HD2_AmpNAMLite16', 'HD2_AmpNAMLite14'].includes(block.model) ? {...block, pedal: true, light: true} : block);
     const mine = cursor && cursor.block ? {dsp: cursor.dsp, id: cursor.block} : null;
-    const steer = toneView.steerPreview({nams, cursor: mine});
+    // (the NAM A2 Full blocks too, apart: a preview target only with settings optimizedPreview, tone_view optimizedTargets)
+    const fulls = known.filter(block => block.model === FOCUS_FULL_MODEL && block.dsp === 0 && /^block\d{1,2}$/.test(block.id));
+    const steer = toneView.steerPreview({nams, fulls, cursor: mine});
     if (!steer) return {shown, steerTo};
     const page = steer.page;
     if (!(page ? mine && page.dsp === mine.dsp && page.id === mine.id : !mine)) {
