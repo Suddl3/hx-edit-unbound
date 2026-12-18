@@ -77,5 +77,9 @@ assert.deepEqual(writes, [
 writes = [];
 assert.throws(() => api.setModel(editor, 0, 'split', 'HD2_AppDSPFlowSplitY', true), /unsupported block or model/);
 assert.deepEqual(writes, []);
+// A Stereo tile (issue #86): the add with 0x300, as HX Edit's own picker gives it (seen on the Mac's add).
+writes = [];
+assert.equal(api.addModel(editor, 0, 1, 4, 'HD2_DelaySimpleDelay', false, true), true);
+assert.deepEqual(writes, [{call: 'add', dsp: 0, value: 'HD2_DelaySimpleDelay', cell: (1 << 16) | 4, flags: 0x80000300}]);
 assert.equal(constructions, destructions, 'every native string made for it is destroyed');
 console.log('amp cab probe passed');
