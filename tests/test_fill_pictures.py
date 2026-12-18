@@ -101,6 +101,13 @@ class ThePage(unittest.TestCase):
         self.assertIn("container-type: size", page)
         self.assertIn("body.fillpics .tile:not(.gear) .pic.crop", page)
 
+    def test_the_on_light_moves_off_the_picture(self):
+        # (with the switch on, the light goes left of the block's kind, as the card's own line has it; off: as designed)
+        page = (SRC / 'workbench.html').read_text(encoding='utf-8')
+        self.assertIn("const lit = options.fillPictures === true && layout !== 'stage';\n    if (lit) kind.prepend(led);", page)
+        self.assertIn("button.append(...(lit ? [] : [led]),", page)
+        self.assertIn(".tile .strip small .led { position: static;", page)
+
     def test_the_view_sends_the_outlines_once_measured(self):
         view = (SRC / 'focus_view.py').read_text(encoding='utf-8')
         self.assertIn("self._write('P', {'type': 'boxes', 'boxes': self.boxes})", view)

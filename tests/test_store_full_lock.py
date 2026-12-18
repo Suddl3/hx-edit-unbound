@@ -90,7 +90,7 @@ function el(tag, cls = '', text = '') {
 }
 const toasts = [], asks = [];
 const toast = t => toasts.push(t), ask = (n, v) => asks.push([n, v]), chainAsk = ask;
-const image = () => el('img'), gearPicture = () => el('img'), ICON = {jack: ''}, NEUTRAL = [0, 0, 0], NAM_TINT = [9, 9, 9];
+const image = () => el('img'), gearPicture = () => el('img'), options = {}, ICON = {jack: ''}, NEUTRAL = [0, 0, 0], NAM_TINT = [9, 9, 9];
 let picking = null, layout = 'classicplus', costs = {}, shownPanel = '', shownChain = '', lastCategory = '', pickedCategory = '', pickedTab = '', pickedKind = '', pickQuery = '';
 const previewNow = () => null, same = (a, b) => !!a && !!b && a.dsp === b.dsp && a.id === b.id, pickBlock = () => {}, liftBlock = () => {};
 const isNam = b => catalog.nam.includes(b.model), isIr = () => false, capture = () => null, kindOf = () => '', title = b => b.model;

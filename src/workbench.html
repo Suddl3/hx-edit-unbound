@@ -653,6 +653,7 @@
   .tile.off .pic { filter: grayscale(.9) brightness(.45); } .tile.off .strip { border-top-color: #3a3e48; color: var(--faint); } .tile.off .strip small { color: var(--faint); }
   .tile.on { border-color: rgb(var(--c)); box-shadow: 0 0 0 1px rgb(var(--c)), 0 10px 30px rgb(var(--c) / .22); background: linear-gradient(#1b1e26, #15181e); }
   .tile .led { position: absolute; top: 7px; left: 7px; }
+  .tile .strip small .led { position: static; display: inline-block; width: 6px; height: 6px; margin: 0 4px 1px 0; vertical-align: middle; }
   .tile.io { width: 64px; height: 80px; background: #101216; border-style: dashed; padding: 10px 2px 0; }
   .tile.io svg { width: 32px; height: 32px; color: #9aa1ae; }
   .tile.io .strip { background: none; border-top-color: transparent; color: var(--dim); font-size: 11px; width: 100%; margin: 0; padding: 2px 0 6px; }
@@ -1532,9 +1533,12 @@ function drawPath(p, g, now) {
     button.dataset.id = block.id; if (isNam(block)) button.classList.add('nam-drop'); if (isIr(block)) button.classList.add('ir-drop');   // (from a drawer)
     if (block.model === WORKBENCH_FULL) button.classList.add('full-drop');      // (a Full row of the Captures drawer)
     const led = el('span', 'led' + (block.enabled ? '' : ' off'));
-    const strip = el('div', 'strip', title(block)); strip.append(el('small', '', kindOf(block)));
+    const strip = el('div', 'strip', title(block)), kind = el('small', '', kindOf(block)); strip.append(kind);
+    // (Larger gear pictures: the on light moves off the picture, left of the block's kind, as the card's own line has it)
+    const lit = options.fillPictures === true && layout !== 'stage';
+    if (lit) kind.prepend(led);
     // (the stage: the gear as Floor look and Focus Mode show it, sized for what is shown; elsewhere the small picture)
-    button.append(led, layout === 'stage' ? image(stagePictures(block), 'pic', false, true) : gearPicture(smallPictures(block)), strip);
+    button.append(...(lit ? [] : [led]), layout === 'stage' ? image(stagePictures(block), 'pic', false, true) : gearPicture(smallPictures(block)), strip);
     if (pv) button.append(el('span', 'pvtag', 'PREVIEW'));
     button.title = title(block) + (capture(block) ? ' (' + model(block).name + ')' : '') + (block.enabled ? '' : ', bypassed');
     button.onclick = () => { if (!dragDone) pickBlock(real); };
