@@ -275,6 +275,27 @@ class StorePreview:
         return (f'Put on Floor: Model {current["number"]} in the Floor’s capture store. This block plays it now; '
                 'save the preset to keep it there.')
 
+    def as_lite(self, number, dsp, block, model, slot):
+        """tone_view.js (settings optimizedPreview): the preview at number plays on a block made a NAM A2 Lite for it, which
+        was model on slot. Kept in its record until the preview ends, for the words after a close or a crash during it."""
+        record = self._ours(number)
+        if record is None:
+            return
+        self._add({**record, 'asLite': {'dsp': dsp, 'block': block, 'model': model, 'slot': slot}})
+
+    def leftover_words(self):
+        """After a close or a crash during a preview "as Lite": what was left changed in the Floor's edit buffer ('' when
+        nothing was). Its borrowed number stays while that preset plays it."""
+        with self._records_lock:
+            lefts = [r['asLite'] for r in self.records if isinstance(r.get('asLite'), dict)]
+        if not lefts:
+            return ''
+        names = floor_firmware.BLOCK_NAMES
+        parts = [f'path {x["dsp"] + 1}, {names.get(x["model"], "NAM")} on Model {x["slot"]}' for x in lefts[:3]]
+        return ('HX Edit Unbound closed while a preview played “as Lite”: the block it played on is still a NAM A2 Lite in '
+                'the preset loaded then (it was ' + '; '.join(parts) + '). Load that preset again without saving to get it '
+                'back, or change the block back in HX Edit.')
+
     def ended(self, number, cid, state):
         """tone_view.js: the block no longer plays the preview (state 'restored' or 'detached'), or it keeps it ('kept': a
         preset saved while it played, or Put on Floor). From Frida's message thread: the number is emptied on a thread

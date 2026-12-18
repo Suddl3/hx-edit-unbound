@@ -401,6 +401,11 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
   // (a store that takes Pedal captures, kind 3, without the Lite kind: profile.pedalStore. Its NAM Pedal block's Model is
   // the store number, as a Lite block's is on a Lite store; NAM Lite blocks stay on User IR slots there)
   const pedalStore = profile.pedalStore === true && !liteStore;
+  // (settings.json "optimizedPreview", off unless true, on a Lite-store Floor only: profile.optimizedTargets. A NAM Lite
+  // 16 / 14 or NAM Pedal block is a preview target too: tone_preview converts the tone to a version the block plays, or
+  // plays it "as Lite" (request.asLite: the block made a NAM A2 Lite for the preview and put back at its end). E3,
+  // 2026-12-17; not run on a Floor yet)
+  const optimizedTargets = profile.optimizedTargets === true && liteStore;
   function storeSlotOf(controller) {
     if (!(liteStore || pedalStore) || !targetBinding || !controller || controller.isNull()) return null;
     try {
@@ -550,6 +555,8 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
       ask: !!steer?.ask && !bound, none: !!steer?.none, held: !!steer?.held,
       // What the bound block plays (the library's Original | Pedal switch shows it): its model and capture slot.
       blockModel: bound ? boundModel() : null, blockSlot: bound ? boundSlot() : null,
+      // (a preview "as Lite" playing: the block's own model, which it goes back to, optimizedTargets)
+      ...(bound && active.transfer?.store && active.origin?.model ? {blockOwnModel: active.origin.model} : {}),
       selected: selected ? selected.label : '', canBind: payloadCanBind(selected),
       preview: !!active.transfer || !!active.orphanTransfer || !!active.pendingTransfer, quarantined: !!active.quarantined,
       ends: active.previewEnds || 0,
@@ -792,7 +799,7 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
     const nams = (reading.nams || []).filter(b => b && [0, 1].includes(b.dsp) && /^block\d{1,2}$/.test(b.id))
       .map(b => ({dsp: b.dsp, id: b.id, slot: Number.isInteger(b.slot) ? b.slot : null, lane: b.path === 1 ? 1 : 0,
                   position: Number.isInteger(b.position) ? b.position : null, name: blockName(b), own: ownSlot(b), enabled: b.enabled !== false,
-                  pedal: b.pedal === true, light: b.light === true}));
+                  pedal: b.pedal === true && !optimizedTargets, light: b.light === true && !optimizedTargets}));
     // (a NAM Pedal block plays pedal versions only, a NAM Lite 16 / 14 block its Light / Lighter versions only: shown,
     // never a target, U6)
     const playable = nams.filter(b => !b.pedal);
@@ -4031,6 +4038,8 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
       this.ours = active && active.controller.equals(this.context.ecx);
       // A save with no preview playing stores nothing of ours: it must not block the next preview.
       if (this.ours && event === 'EditBuffer_PresetSavedToDevice') active.deviceSaved = !!active.transfer;
+      // (a preview "as Lite" saved: it ends at once, the block back on its own model; the save is to be made again)
+      if (this.ours && event === 'EditBuffer_PresetSavedToDevice' && active.transfer && active.origin && active.origin.model) invalidate('saved-as-lite');
       if (event === 'EditBuffer_PresetSavedToDevice') levelSavedAt = Date.now();   // Level's Save, or any save
       if (profile.namCategory && contextEvent.test(event)) {
         if (lockEventReports-- > 0) send({type: 'toneTrace', reason: 'model-lock', stage: 'context', event, entries: modelLocks.size});
@@ -5105,20 +5114,43 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
     if (!Number.isInteger(own)) throw new Error('Could not read the block’s Model. Nothing was changed.');
     const transfer = {store: true, slot: number, cid: typeof request.cid === 'string' ? request.cid : null, editor, dsp, block: name};
     const undoBefore = undoIndex();
-    if (own !== number) {
+    // (as Lite, optimizedTargets: the block's own model kept to go back to; the NAM A2 Lite with the number as ONE step)
+    const asLite = request.asLite === true && optimizedTargets;
+    const ownModel = asLite ? boundModel() : null;
+    // (the version sent must be one the block plays: a block changed since, e.g. back from "as Lite", plays nothing else)
+    if (!asLite && typeof request.variant === 'string' && optimizedTargets &&
+        !(STORE_BLOCK_VERSIONS[boundModel()] || []).includes(request.variant)) {
+      throw new Error('The block changed while the preview was sent. Select the tone again to hear it there. Nothing was changed.');
+    }
+    if (asLite && !(ownModel in NAM_BLOCKS)) throw new Error('Could not read the block’s model. Nothing was changed.');
+    if (asLite && ownModel !== 'HD2_AmpNAMLite') {
+      active.applying = true;
+      try { targetBinding.setModelCapture(editor, dsp, name, 'HD2_AmpNAMLite', number); }
+      catch (error) {
+        throw new Error(/-8611/.test(String(error && error.message || error))
+          ? 'There is no room on this DSP for a NAM A2 Lite: preview it as its own version instead, or free some room. Nothing was changed.'
+          : 'HX Edit did not make the block a NAM A2 Lite for the preview. Nothing was changed.');
+      }
+      finally { active.applying = false; }
+    } else if (own !== number) {
       active.applying = true;
       try { targetBinding.setIndex(editor, dsp, name, number); }
       finally { active.applying = false; }
     }
     if (undoBefore !== (active.previewChain ?? undoBefore)) active.previewTainted = true;
-    active.origin = {undo: undoBefore, slot: own, block: name, position: active.position, structural: false};
+    active.origin = {undo: undoBefore, slot: own, block: name, position: active.position, structural: false,
+                     ...(asLite && ownModel !== 'HD2_AmpNAMLite' ? {model: ownModel} : {})};
+    if (active.origin.model) send({type: 'storePreviewAsLite', number, block: name, dsp, model: ownModel, slot: own});
     active.transfer = transfer;
     poll(request, expired => {
       if (storeSlotNow(transfer) !== number) {
         if (!expired) return null;
         // (not confirmed: back on its own number, so the preview never played and its number can be emptied)
         active.applying = true;
-        try { if (storeSlotNow(transfer) !== own) targetBinding.setIndex(editor, dsp, name, own); } catch (_) { /* read below */ }
+        try {
+          if (active.origin && active.origin.model) putBackModel(transfer, active.origin);
+          else if (storeSlotNow(transfer) !== own) targetBinding.setIndex(editor, dsp, name, own);
+        } catch (_) { /* read below */ }
         finally { active.applying = false; }
         if (storeSlotNow(transfer) !== number) { active.transfer = null; active.origin = null; }
         throw new Error(`HX Edit did not confirm Model ${number} on the block. Check it in HX Edit.`);
@@ -5154,6 +5186,8 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
       active.previewEnds = (active.previewEnds || 0) + 1;
       return completed(notice);
     };
+    // (as Lite: the block's own model and number back at every end, a save included, putBackModel)
+    if (origin.model) return restoreAsLite(request, transfer, origin, ended, retained);
     // (a preset saved while it played the number keeps it, as a saved preset keeps User IR 128: the capture stays there)
     if (active.deviceSaved) {
       return ended('kept', `The preset was saved while this preview played, so it keeps Model ${transfer.slot}: the capture stays in the Floor’s capture store.`);
@@ -5179,11 +5213,50 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
     }, 3500);
   }
 
+  // A preview "as Lite" put back (optimizedTargets): the block's own model with its own number. HX Edit's own Undo when
+  // nothing else was done since (the block's controls come back as they were); else the model and the number as one
+  // step (the block's controls at HX Edit's defaults then: said so). Another preset or chain: nothing to put back there.
+  function putBackModel(transfer, origin) {
+    const now = undoIndex();
+    if (Number.isInteger(now) && Number.isInteger(active.undoAfter) && now === active.undoAfter && now !== origin.undo) {
+      targetBinding.undo(transfer.editor);
+      return 'undo';
+    }
+    targetBinding.setModelCapture(transfer.editor, transfer.dsp, transfer.block, origin.model, origin.slot);
+    return 'model';
+  }
+  function restoreAsLite(request, transfer, origin, ended, retained) {
+    if (active.context !== contextVersion) return ended('detached');
+    let model = null;
+    try { model = boundModel(); } catch (_) { model = null; }
+    if (model === origin.model && storeSlotNow(transfer) === origin.slot) return ended('restored');   // (an Undo did it)
+    let how = null;
+    active.applying = true;
+    try { how = putBackModel(transfer, origin); } catch (_) { how = null; }
+    finally { active.applying = false; }
+    if (!how) return retained('restore-rejected', `The block could not be put back to ${NAM_BLOCKS[origin.model] || 'its own model'}. It stays a NAM A2 Lite on Model ${transfer.slot}.`);
+    active.restoring = true;
+    const saved = active.deviceSaved;
+    poll(request, expired => {
+      let back = null;
+      try { back = boundModel(); } catch (_) { back = null; }
+      if (back !== origin.model || storeSlotNow(transfer) !== origin.slot) {
+        if (!expired) return null;
+        return retained('restore-not-confirmed', `The block did not confirm ${NAM_BLOCKS[origin.model] || 'its own model'} again. Check it in HX Edit.`);
+      }
+      const words = [saved ? 'The preset was saved while it played as a NAM A2 Lite: the block is back now, so save again to keep it so.' : '',
+                     how === 'model' ? `The block is ${NAM_BLOCKS[origin.model]} again, with its controls at HX Edit’s defaults (other changes were made during the preview).` : '']
+        .filter(Boolean).join(' ');
+      return ended('restored', words || undefined);
+    }, 3500);
+  }
+
   function keepStorePreview(request) {
     // Put on Floor of the version playing from a borrowed number: the block keeps the number, which is the capture's now
     // (TonePreview records it in the library). The preview ends without a step back.
     const transfer = active.transfer;
     if (!transfer?.store || transfer.slot !== request.store) throw new Error('This preview is no longer playing. Nothing was changed.');
+    if (active.origin && active.origin.model) throw new Error('This preview plays as a NAM A2 Lite in place of the block’s own model: end it, then Put on Floor. Nothing was changed.');
     if (active.context !== contextVersion || storeSlotNow(transfer) !== transfer.slot) {
       throw new Error('The block no longer plays the preview. Nothing was changed.');
     }
@@ -5752,7 +5825,7 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
       }
       // (a NAM Pedal block plays pedal versions only: a full A2 Lite capture is not previewed on it, from TONE3000 or
       // the library; U6, 2026-11-25)
-      if (request.action === 'audition' && request.pedal !== true && boundModel() === 'HD2_AmpNAMPedal') {
+      if (request.action === 'audition' && request.pedal !== true && request.asLite !== true && boundModel() === 'HD2_AmpNAMPedal') {
         throw new Error('This is a NAM Pedal block: it plays pedal versions only. Pick a NAM A2 Lite block, or the Pedal version of this capture.');
       }
       // (a NAM Lite 16 / 14 block plays 16- / 14-layer captures only: a full capture there is silence. A preview from a

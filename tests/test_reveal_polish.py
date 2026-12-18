@@ -829,7 +829,7 @@ class PreviewTargetTests(unittest.TestCase):
     its target there with a click on HX Edit's chain, and the Workbench keeps showing its own block."""
 
     STUBS = """
-const AUDITION_SLOT = 128;
+const AUDITION_SLOT = 128, optimizedTargets = false;   // (settings optimizedPreview off: E3)
 let active = {navigation: true, id: 1}, command = null, workflowRequest = null, toneImport = null;
 const traces = [], replies = [];
 const send = m => traces.push(m), reply = (r, v) => replies.push(v), publishTarget = () => {};
@@ -1376,7 +1376,7 @@ class NickTryTests(unittest.TestCase):
         self.assertEqual(out['refused'], 'That is a NAM Pedal block: it plays pedal versions only.')
         self.assertTrue(out['pick'])                                                       # a pedal block picked: only shown
         run = between(tone, '  function run(request) {', "    if (request.action === 'save') {")
-        self.assertIn("if (request.action === 'audition' && request.pedal !== true && boundModel() === 'HD2_AmpNAMPedal') {", run)
+        self.assertIn("if (request.action === 'audition' && request.pedal !== true && request.asLite !== true && boundModel() === 'HD2_AmpNAMPedal') {", run)
         preview = text('tone_preview.py')
         self.assertIn("**({'pedal': True} if play_mode[0] == 'pedal' else {}),", preview)
         self.assertEqual(preview.count('play_mode[0] = mode'), 2)                           # TONE3000 and the library's preview

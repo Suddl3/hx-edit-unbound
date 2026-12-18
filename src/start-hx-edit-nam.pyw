@@ -458,6 +458,10 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
             # the block Put on block would choose, floor_firmware.store_block)
             options['storeBlocks'] = {variant: list(floor_firmware.store_blocks(FLOOR_SEEN, variant))
                                       for variant in ('original', 'light16', 'light14', 'pedal')}
+            # (settings.json "optimizedPreview", off unless true: a NAM Lite 16 / 14 or NAM Pedal block is a TONE3000
+            # preview target too, tone_view.js optimizedTargets; not run on a Floor yet)
+            if nam_catalog.load_settings().get('optimizedPreview') is True:
+                options['optimizedTargets'] = True
         elif floor_firmware.pedal_store(FLOOR_SEEN):
             # (a store that takes Pedal captures, kind 3, without the Lite kind: the NAM Pedal block's Model is a store
             # number; the Lite blocks keep User IR slots)
@@ -1601,7 +1605,10 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                 live_store.note(payload)
                 if (payload.get('type') == 'floorStoreLive' and payload.get('event') == 'ready'
                         and preview is not None and preview.store_preview is not None):
+                    left = preview.store_preview.leftover_words()       # (a preview "as Lite" left in the edit buffer)
                     preview.store_preview.clean()     # (numbers an earlier launch left borrowed: emptied when unused)
+                    if left and workbench is not None:
+                        workbench.notice(left)
                 if (payload.get('type') == 'floorStoreLive' and payload.get('event') == 'ready' and library is not None
                         and os.environ.get('HX_UNBOUND_LIVE_SELF_CHECK') == '1'):
                     # one read-only LIST through HX Edit, compared with this start's (trace.log: self-check)
@@ -1698,7 +1705,7 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                 except (OSError, TypeError, ValueError, KeyError) as error:
                     print(f'Could not save the sidebar width: {error}')
             if payload.get('type') in {'toneStart', 'toneBounds', 'toneReply', 'toneDismiss', 'toneTarget', 'toneFocus', 'toneAction',
-                                       'storePreviewEnded'}:
+                                       'storePreviewEnded', 'storePreviewAsLite'}:
                 preview.receive(payload)
             if payload.get('type') in {'convert', 'validateImport', 'stageTone'}:
                 try:

@@ -106,7 +106,15 @@ def store_preview_record(value):
             and type(kind) is int and 1 <= kind <= 3 and (layers is None or (type(layers) is int and 0 <= layers <= 255))
             and isinstance(variant, str) and re.fullmatch('[a-z0-9]{1,12}', variant)):
         return None
-    return {'number': number, 'cid': cid, 'kind': kind, 'layers': layers, 'variant': variant}
+    record = {'number': number, 'cid': cid, 'kind': kind, 'layers': layers, 'variant': variant}
+    # (a preview "as Lite", settings optimizedPreview: the block made a NAM A2 Lite for it, and what it was, for the words
+    # after a close or a crash during it)
+    lite = value.get('asLite')
+    if (isinstance(lite, dict) and lite.get('dsp') in (0, 1) and isinstance(lite.get('block'), str) and re.fullmatch(r'block\d{1,2}', lite['block'])
+            and isinstance(lite.get('model'), str) and re.fullmatch(r'HD2_AmpNAM[A-Za-z0-9]{1,16}', lite['model'])
+            and type(lite.get('slot')) is int and 1 <= lite['slot'] <= 128):
+        record['asLite'] = {key: lite[key] for key in ('dsp', 'block', 'model', 'slot')}
+    return record
 
 
 def store_previews(folder):

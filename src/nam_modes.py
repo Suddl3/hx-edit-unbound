@@ -214,6 +214,47 @@ def choose_tile_mode(name, keys, owner=0, default=None, window='HX Edit Unbound 
                [(k, t, d) for k, _, _, t, d in MODES if k in keys], default or keys[0], owner)
 
 
+# A TONE3000 preview on a NAM Lite 16 / 14 or NAM Pedal block (settings.json "optimizedPreview", E3, 2026-12-17): the
+# versions each block plays (floor_store_contract.BLOCK_VARIANTS, as conversions), and the preview "as Lite" (AS_LITE:
+# the tone as it is, the block a NAM A2 Lite while it plays and put back at the end).
+OPTIMIZED_MODES = {'HD2_AmpNAMLite16': ('16-quick', '16-standard', '14-standard'), 'HD2_AmpNAMLite14': ('14-standard',),
+                   'HD2_AmpNAMPedal': ('pedal',)}
+AS_LITE = 'as-lite'
+VARIANT_OF = {'original': 'original', 'pedal': 'pedal', '16-quick': 'light16', '16-standard': 'light16', '14-standard': 'light14'}
+OPTIMIZED_WORDS = {'pedal': ('Make the Pedal version', 'about 40 seconds'),
+                   '16-quick': ('Make the Lite 16 version (fast)', 'about 3 minutes'),
+                   '16-standard': ('Make the Lite 16 version (best)', 'about 7 minutes'),
+                   '14-standard': ('Make the Lite 14 version', 'about 6-7 minutes')}
+
+
+def cached_mode(capture_bytes, keys):
+    """The first of keys whose conversion of this capture (its bytes) is in the cache already (train copies it from
+    there at once), or None."""
+    digest = sha256(capture_bytes).hexdigest()[:32]
+    for key in keys:
+        layers = next((m[1] for m in MODES if m[0] == key), None)
+        if layers is not None and (CACHE / key / (digest + ('.nam' if layers else '.wav'))).is_file():
+            return key
+    return None
+
+
+def optimized_options(block_name, keys):
+    """The question's choices for a preview on an optimized block: each version to make, with its measured time, then
+    the preview as Lite. [(key, title, detail)]."""
+    options = [(k, f'{OPTIMIZED_WORDS[k][0]} · {OPTIMIZED_WORDS[k][1]}',
+                f'Then it plays on this {block_name} block. The version is kept for next time.') for k in keys if k in OPTIMIZED_WORDS]
+    options.append((AS_LITE, 'Preview as Lite · now',
+                    f'The tone as it is: this block becomes a NAM A2 Lite while you listen and goes back to {block_name} with '
+                    'its own capture when the preview ends. It needs room on the DSP for a NAM A2 Lite (about 48%).'))
+    return options
+
+
+def choose_optimized(name, block_name, keys, owner=0, window='HX Edit Unbound · TONE3000'):
+    """The key picked for a preview on an optimized block (a MODES key or AS_LITE), or None (Cancel)."""
+    return ask(window, f'This is a {block_name} block. How should it play this tone?', name,
+               optimized_options(block_name, keys), keys[0] if keys else AS_LITE, owner)
+
+
 def choose_firmware(current='plain'):
     """The firmware key the user picks (Enter: current), or None (Cancel: keep the current one)."""
     return ask('HX Edit Unbound', 'Which NAM firmware is on your Helix?',

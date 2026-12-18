@@ -441,7 +441,7 @@ class ScriptSourceTests(unittest.TestCase):
         self.assertIn("if (transfer.store) return restoreStorePreview(request, completed, retained);", self.view)
         self.assertIn("['close', 'end', 'bind', 'autoEnd', 'storeRestore']", self.view)
         launcher = (SRC / 'start-hx-edit-nam.pyw').read_text(encoding='utf-8')
-        self.assertIn("'storePreviewEnded'}", launcher)
+        self.assertIn("'storePreviewEnded', 'storePreviewAsLite'}", launcher)
         self.assertIn('preview.store_preview.clean()', launcher)
 
     def test_the_script_parses(self):
