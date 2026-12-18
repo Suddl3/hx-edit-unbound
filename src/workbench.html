@@ -1785,11 +1785,13 @@ function arc(from, to) {
 }
 // A list setting with more than two choices: a drop-down (turning a dial through a long list of inputs was hard to
 // find, seen 2026-11-23); two choices stay a switch or a dial, a time that can follow the tempo stays a dial.
-// (an IR block's IR Select: the Floor's IRs by name, as the IRs drawer lists them; HX Edit's own list has no names)
-const irSelect = p => p.id === 'Index' && !!current() && isIr(current());
+// (an IR block's IR Select: the Floor's IRs by name, as the IRs drawer lists them; HX Edit's own list has no names.
+// A dual IR has two, IR Select A (Index) and IR Select B (Index_1): both ir_select, both named; #86)
+const irSelect = p => (p.id === 'Index' || p.display === 'ir_select') && !!current() && isIr(current());
 function choices(p) {
   if (irSelect(p)) {
-    const list = (state.irs || []).map(i => [i.slot, i.slot + ': ' + i.name]), now = current().slot;
+    const other = p.id !== 'Index' && !!state.values && Number.isInteger(state.values[p.id]) ? state.values[p.id] : null;
+    const list = (state.irs || []).map(i => [i.slot, i.slot + ': ' + i.name]), now = p.id === 'Index' ? current().slot : other;
     if (Number.isInteger(now) && !list.some(([slot]) => slot === now)) list.unshift([now, now + ': (not in the list)']);
     return list;
   }
