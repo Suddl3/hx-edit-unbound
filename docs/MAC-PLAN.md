@@ -5737,6 +5737,17 @@ HelixCore path is another protocol).
 **Shared files.** None planned: the shared scripts are loaded for their pure parts (the exports, `floorSettingsLiveParams`)
 as `dsp_meter.js` and `setlists.js` are. If one turns out to need a change it is asked first.
 
+**Slice 8-1 record.** `floor_link_macos.js`: `createFloorLinkMac` (the send, `isServiceOnline(true)` .. `DispatchCommand` ..
+`unlock`, the counting hook through `macAttach`), `installFloorStoreLiveMac` and `installFloorSettingsLiveMac` with
+Windows' answers, refusals and `floorLinkGate`; only 0x13 on the librarian service and 24 / 25 on the editor service can
+be sent. 42 instruction words of evidence, all matching the pinned build (checked here against a copy of the installed
+binary; the test checks them again on the Mac). 14 symbols added to the fixture. Tests first
+(`tests/test_mac_floor_link.py`, 22: the order mutex, request, unlock; every refusal sends nothing and leaves the mutex
+free; a reconnect under the mutex; a native fault off for the launch; HX Edit's backup holds the settings a minute and
+not the store; the gate; both senders driven through the shared exports). Not loaded by the launcher yet (8-2, 8-4).
+*Not known until a Floor run*: that the Floor takes a store request or a setting this way from the Mac (the same bytes as
+Windows by construction, not yet seen), and that the counting hook's cost on every request of HX Edit's is not felt.
+
 **Total:** roughly 4–6 weeks of calendar time, mostly set by Floor sessions. Phase 0 tells us whether that holds: if
 Frida or the re-signed HX Edit misbehaves on macOS 27, everything after it moves.
 
