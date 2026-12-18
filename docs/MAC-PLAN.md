@@ -5766,6 +5766,14 @@ a display setting) from the page, see the Floor's own menu follow, change it bac
 `floorSettingsLive` `ready`, then each change's steps. Put the settings file back byte-identical, Workbench on, quit
 with HX Edit's own Quit.
 
+*Floor run s94 (2026-12-18, the owner's Floor; every log is the third-party NAM Lite build from 3.80.0, not stock
+3.80)*: no Floor settings page. Two causes: the first launches ran the app built before these commits (`./start.sh` opens
+`src/build/HX Edit NAM.app`: rebuild with `src/build-macos.py` after pulling); the rebuilt app read the firmware
+(`floorFirmware` source floor, 0.05 s) and said `floorStoreLive` unavailable, no store, as expected, but logged no
+`floorSettings` line: `Reading.take` knows a Floor by its device path's `pid_4248` (`floor_settings.is_floor`), and the
+Mac's question hands it the pyusb device. Fix: `FloorSettingsMac.then` names the device as Windows' path does
+(`usb_name`, from its `idProduct`); test first (`test_then_hands_the_reading_the_macs_usb_device_as_a_floor`).
+
 **Slice 8-3 record.** `target_binding_macos.js` now has `target_binding.js`'s NAM A2 Full rules: `fullRefusal` (the same
 four sentences and rules, read from the edit buffer through the Mac `peekModel`; null on a copy without the Full),
 `dropEngine` (the engine off path 2 through `removeEditBufferItem` with flags 0, only when path 2's block is

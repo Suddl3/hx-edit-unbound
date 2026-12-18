@@ -35,6 +35,14 @@ SETTINGS_BODY = (
 SETTINGS_INSTALL = LINK_HEAD + SETTINGS_BODY
 
 
+def usb_name(device):
+    """A pyusb device as Windows' device path names it ("vid_0e41&pid_4248"); a path or anything else as it is."""
+    product = getattr(device, 'idProduct', None)
+    if isinstance(product, int) and not isinstance(product, bool):
+        return f'usb#vid_{getattr(device, "idVendor", 0x0E41) or 0x0E41:04x}&pid_{product:04x}'
+    return device
+
+
 class FloorSettingsMac:
     """This launch's Floor settings: made before the question (then), told after it (after_question), attached once
     HX Edit's script runs (attach). trace: launch_core.trace's kind; load_settings: settings.json."""
@@ -62,8 +70,15 @@ class FloorSettingsMac:
 
     @property
     def then(self):
-        """The question's `then`: the settings request on its channel, right after a 0x4f answer; None without a reading."""
-        return self.reading.take if self.reading is not None else None
+        """The question's `then`: the settings request on its channel, right after a 0x4f answer; None without a reading.
+        The Mac's question gives the pyusb device where Windows gives a device path, and the reading knows a Floor by
+        its path (floor_settings.is_floor): the device is named by its product id, as Windows' path spells it."""
+        return self._take if self.reading is not None else None
+
+    def _take(self, channel, device, identity):
+        reading = self.reading
+        if reading is not None:
+            reading.take(channel, usb_name(device), identity)
 
     def after_question(self):
         """Once the question is done: the page (the .pyw's floor_settings_view) and, when changing, the kept copy

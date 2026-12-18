@@ -87,9 +87,23 @@ class TheLaunchsSettings(unittest.TestCase):
         self.assertEqual(mac.view, {'state': 'off'})
         self.assertFalse(mac.changing())
 
-    def test_then_is_the_readings_take(self):
+    def test_then_hands_the_reading_the_macs_usb_device_as_a_floor(self):
+        # (the Mac's question gives `then` the pyusb device, not Windows' device path: the reading knows a Floor by its
+        # path's "pid_4248", so the device is named by its product id. Floor run 2026-12-18: no page without it)
         mac = floor_settings_macos.FloorSettingsMac(trace=Traces(), load_settings=lambda: {})
-        self.assertEqual(mac.then, mac.reading.take)
+        seen = []
+        mac.reading.take = lambda channel, path, identity: seen.append((channel, path, identity))
+        floor, lt = type('Device', (), {'idProduct': 0x4248})(), type('Device', (), {'idProduct': 0x424A})()
+        mac.then('channel', floor, {'feat': []})
+        mac.then('channel', lt, None)
+        mac.then('channel', r'\\?\usb#vid_0e41&pid_4248#1', None)       # (a path, as Windows gives it: as it is)
+        import floor_settings
+        self.assertTrue(floor_settings.is_floor(seen[0][1]))
+        self.assertFalse(floor_settings.is_floor(seen[1][1]))
+        self.assertEqual(seen[2][1], r'\\?\usb#vid_0e41&pid_4248#1')
+        self.assertEqual((seen[0][0], seen[0][2]), ('channel', {'feat': []}))
+        mac.reading = None
+        self.assertIsNone(mac.then)
 
     def test_changing_is_offered_only_with_the_switch_and_a_page_read(self):
         with tempfile.TemporaryDirectory() as folder, \
