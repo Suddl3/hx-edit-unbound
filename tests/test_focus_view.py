@@ -701,6 +701,16 @@ class ScriptTests(unittest.TestCase):
         idle = run_js(['focus_view.js'], f'focusValues({self.READER}, {json.dumps(blocks)}, {{dsp: -1, block: ""}}, {{}}, [])')
         self.assertIsNone(idle['selected'])
 
+    def test_a_cab_b_changed_on_the_floor_reads_everything_again(self):
+        # (#86: a dual cab's Cab B is its own group, "cab0"; a change made on the Floor shows in no block's "@model")
+        dual = [{'dsp': 0, 'id': 'block0', 'model': 'HD2_Cab2x12Interstate', 'position': 0, 'path': 0, 'enabled': True,
+                 'cabB': {'id': 'cab0', 'model': 'HD2_Cab2x12BlueBell'}}]
+        values = {'cab0': 'HD2_Cab2x12BlueBell', 'block0': 'HD2_Cab2x12Interstate'}
+        call = lambda cab_b: run_js(['focus_view.js'], 'focusValues((dsp, place, key) => key === "@model" ? %s[place] : undefined, '
+                                    '%s, null, {}, [])' % (json.dumps(dict(values, cab0=cab_b)), json.dumps(dual)))
+        self.assertEqual(call('HD2_Cab2x12BlueBell')['blocks'][0]['cabB'], dual[0]['cabB'])
+        self.assertIsNone(call('HD2_Cab4x12Greenback25'))
+
     def test_captures_stay_named_while_hx_edit_rechecks_the_slots(self):
         before = [{'slot': 16, 'name': 'Klon'}, {'slot': 25, 'name': 'Tweed'}, {'slot': 30, 'name': 'Gone'}]
         call = lambda found, inventory: run_js(['focus_view.js'], f'focusCaptures({json.dumps(found)}, {json.dumps(before)}, {json.dumps(inventory)})')

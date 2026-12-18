@@ -178,8 +178,11 @@ function focusCursor(panel, dsp, group) {
 
 // Between full readings, only what a knob, a switch or a footswitch changes: each block's bypass (and a NAM
 // block's capture slot) and the selected block's values. null when the blocks themselves are no longer the same
-// (the selected block's model changed, or the cursor is on a block not seen yet): read everything again.
+// (the selected block's model changed, a dual cab's Cab B changed, or the cursor is on a block not seen yet): read
+// everything again.
 function focusValues(peek, blocks, cursor, parameters, namEngines) {
+  // (Cab B is a group of its own, so no block's "@model" shows a change made on the Floor or in Classic; #86)
+  if (blocks.some(block => block.cabB && peek(block.dsp, block.cabB.id, '@model') !== block.cabB.model)) return null;
   const next = blocks.map(block => {
     const copy = {...block, enabled: peek(block.dsp, block.id, '@enabled') !== false};
     if (namEngines.includes(block.model) || FOCUS_IR_MODEL.test(block.model)) {
