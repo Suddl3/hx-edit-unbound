@@ -39,6 +39,8 @@ class Harness(unittest.TestCase):
         self.floor = LiteFloor()
         self.script = FakeScript(self.floor)
         self.users = {}             # store number -> words of a preset that plays it (floor_store_users)
+        self.busy = {}              # store number -> how many times it answers "preset-busy" first
+        self.asked = []
         self.said = []
         self.live = self.live_store()
         self.preview = StorePreview(self.live, self.library, LITE_READY, self.memory)
@@ -51,6 +53,10 @@ class Harness(unittest.TestCase):
                 return True
             if name == 'floor_store_users':
                 number = args[0]
+                self.asked.append(number)
+                if self.busy.get(number):
+                    self.busy[number] -= 1
+                    return {'state': 'unknown', 'reason': 'preset-busy'}
                 if number in self.users:
                     return {'state': 'known', 'presets': [[0, 1, self.users[number]]], 'beside': 0}
                 return {'state': 'known', 'presets': [], 'beside': 0}
@@ -156,6 +162,20 @@ class BorrowTests(Harness):
     def test_a_number_a_preset_plays_is_skipped(self):
         self.users[128] = 'Clean'
         self.assertEqual(self.start(), 127)
+
+    def test_a_preset_being_read_is_waited_for_not_skipped(self):
+        # (on the Floor, 2026-12-17: the first borrow after an End skipped 128 and 127 for "preset-busy")
+        self.busy[128] = 5
+        with patch.object(floor_store_live, 'USERS_STEP', 0.01):
+            self.assertEqual(self.start(), 128)
+        self.assertEqual(self.asked.count(128), 6)
+        self.assertNotIn(127, self.asked)
+
+    def test_a_preset_busy_for_long_moves_on(self):
+        self.busy[128] = 50
+        with patch.object(floor_store_live, 'USERS_STEP', 0.01):
+            self.assertEqual(self.start(), 127)
+        self.assertEqual(self.asked.count(128), fsp.BUSY_TRIES)
 
     def test_numbers_a_known_preset_plays_are_kept(self):
         self.assertTrue(self.memory.receive({'type': 'presetUsage', 'setlist': 0, 'preset': 2, 'name': 'Lead', 'slots': [],

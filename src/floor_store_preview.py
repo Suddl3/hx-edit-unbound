@@ -35,6 +35,10 @@ from floor_store_contract import BLOCK_VARIANTS
 
 FULL_MODEL = 'HD2_AmpNAMA2Full'     # (no preview of the Full is offered: its block is never a preview's)
 NUMBER_CHECKS = 3                   # free numbers asked about (namView.storeUsers) before giving up
+# A preset being read just then (namView.storeUsers: preset-busy, preset-changing, no-header; seen on the Floor right
+# after an End, 2026-12-17) is asked again this many times, USERS_STEP (0.3 s) apart, before the next number is tried:
+# a moment's wait, so a nearly full store is not refused for it
+BUSY_TRIES = 10
 PREVIEWING = 'Putting the preview in the Floor’s capture store'
 STORING = 'Storing the preview on the Floor…'
 NOT_PREVIEWED = 'Not previewed'
@@ -209,7 +213,7 @@ class StorePreview:
                 return 'held', sorted(set(free) & (kept | held))
             chosen = refused = None
             for number in choices[:NUMBER_CHECKS]:
-                refused = self.live.number_refusal(number, variant, self.floor)
+                refused = self.live.number_refusal(number, variant, self.floor, tries=BUSY_TRIES)
                 if not refused:
                     chosen = number
                     break
