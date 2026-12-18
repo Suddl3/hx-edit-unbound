@@ -98,7 +98,7 @@ setTimeout(() => {
     (e.querySelector('.eng') || {}).textContent || '', e.querySelectorAll('img, svg').length]);
   const browse = [...panel.querySelectorAll('.cards > .tonego')][0];
   if (['browse', 'tonerefused'].includes(kind) && browse) browse.click();
-  const lite = [...panel.querySelectorAll('.cards > *')].find(e => e.textContent.startsWith('NAM A2 Lite'));
+  const lite = [...panel.querySelectorAll('.cards > *')].find(e => e.textContent.includes('NAM A2 Lite') && !e.classList.contains('tonego'));   // (its badge comes first)
   if (kind === 'refused' && lite) lite.click();
   let after = null;
   if (['refused', 'tonerefused'].includes(kind)) {
