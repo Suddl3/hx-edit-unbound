@@ -5,7 +5,7 @@ The firmware describes them itself: the 0x4f identify reply ends with "set", the
 Floor (read_table), nil from a build without settings, and no key at all from an older one (from_identity). The editor
 holds no list of them: a setting the build has is shown, changed and backed up from what its table says.
 
-A setting's value is a field of one of two pack words, the Floor's Global Settings 58 and 59 (value, insert): the word is
+A setting's value is a field of a pack word, one of the Floor's Global Settings (WORDS; value, insert): the word is
 valid only with 0xA in bits 30..27, else every field in it reads as its default; a field holds its value XORed with its
 default. A setting's vid (its virtual ID) is what names it, the same in every build that has it, so it is the key of
 the settings file (export, read_file, plan): a file made on one build is put back on another, setting by setting.
@@ -16,7 +16,9 @@ import struct
 from dataclasses import dataclass
 
 FORMAT = 1                          # the table's format this editor reads
-WORDS = (58, 59)                    # the pack words: the Floor's Global Settings that store the values
+# The Global Settings that may hold a pack word: the firmware's fixed storage order (hx-unbound-floor settings.py,
+# STORAGE_ORDER: append only, taken from the front), so a build that needs more words is read without a new format.
+WORDS = (58, 59, 62, 63, 120, 121, 123, 124, 125, 129, 130, 131, 132, 61, 74, 122, 118, 119)
 MAGIC = 0xA                         # bits 30..27 of a valid pack word (bit 31 clear)
 EMPTY_WORD = MAGIC << 27            # a valid word with every field at its default
 DATA_BITS = 27
@@ -46,7 +48,7 @@ class Newer(Unreadable):
 @dataclass(frozen=True)
 class Setting:
     vid: int
-    word: int                       # 58 or 59
+    word: int                       # the pack word's setting ID, one of WORDS
     lsb: int
     width: int
     number: bool
@@ -67,6 +69,10 @@ class Setting:
 class Table:
     settings: dict                  # vid -> Setting
     pages: tuple                    # ((title, (vid, ...)), ...): the Unbound pages, in the Floor's order and slots
+
+    def words(self):
+        """The pack words the shown settings are stored in."""
+        return sorted({s.word for s in self.shown()})
 
     def shown(self):
         """The settings this build shows: its Unbound pages' in their order, then the ones on no Unbound page."""

@@ -77,7 +77,11 @@ assert.equal(hex(P(25, 300, 200)), '8276cd012c77cc' + 'c8');
 for (const bad of [[0x13, 1], [23, 1], [26, 1, 1], [85, 0], [86, 0], [24, -1], [24, 0x10000], [24, 1.5], [24, '1'], [24, 1, 0],
                    [25, 1], [25, 1, null], [25, 1, 1.5], [25, 1, -1], [25, 1, 0x10000], [25, 1, '1'], [25, true, 1]])
   assert.equal(P(...bad), null, JSON.stringify(bad));
-// (the Unbound settings' pack words: only on 58 and 59, only with the pack magic in bits 31..27)
+// (the Unbound settings' pack words: only on the settings of the storage order, only with the magic in bits 31..27)
+for (const id of [58, 59, 62, 63, 120, 121, 123, 124, 125, 129, 130, 131, 132, 61, 74, 122, 118, 119])
+  assert.notEqual(P(25, id, 0x50000000), null, String(id));
+for (const id of [0, 57, 60, 64, 73, 75, 117, 126, 128, 133, 204])
+  assert.equal(P(25, id, 0x50000000), null, String(id));
 assert.equal(hex(P(25, 58, 0x50000000)), '82763a77ce50000000');
 assert.equal(hex(P(25, 59, 0x57ffffff)), '82763b77ce57ffffff');
 assert.equal(hex(P(25, 58, 512)), '82763a77cd0200');

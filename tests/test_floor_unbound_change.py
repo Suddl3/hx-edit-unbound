@@ -21,7 +21,7 @@ from floor_unbound_files import Files  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent / 'src'
 from test_floor_settings_change import (LISTING, OWN_MARKER, WHEN, FakeFloor, changes, reading, rows_of,  # noqa: E402
                                         stock_values, writes)
-from test_floor_unbound import BLOCKS, FILTER, MODEL_LIST, NAME_ENTRY, PATHS, TABLES  # noqa: E402
+from test_floor_unbound import BLOCKS, FILTER, MODEL_LIST, NAME_ENTRY, PATHS, TABLES, made as made_table  # noqa: E402
 
 BLOCKS_ROW, PATHS_ROW, FILTER_ROW = (unbound.ROW_BASE + v for v in (BLOCKS, PATHS, FILTER))
 
@@ -134,6 +134,23 @@ class ChangeTests(unittest.TestCase):
                                 (unbound.ROW_BASE + NAME_ENTRY, 1, 0)):
             made.ask({'id': row_id, 'to': to, 'from': was})
         self.assertEqual({sid for _, sid, _ in floor.sent}, {58})
+
+
+class LaterWordTests(unittest.TestCase):
+    def test_a_setting_in_a_later_word_is_changed_and_read_again_for_a_backup(self):
+        stock = stock_values(k58=0, k62=0x50000000)
+        floor = FakeFloor(stock)
+        launch = reading(dict(stock))
+        launch.table_state = 'table'
+        launch.table = unbound.read_table(made_table([(0xD1, 62, 0, 1, 0x80, 0, 1, 0, 'A\nB', ('x', 'y'))],
+                                                     pages=[('Unbound: Later', [0xD1])]))
+        made = fsc.Changes(launch, floor, listing=LISTING, run=lambda work: work(), sleep=lambda s: None)
+        made.note({'type': 'floorSettingsLive', 'event': 'ready'})
+        self.assertTrue(made.read_words())
+        self.assertEqual({sid for _, sid, _ in floor.sent}, {62})           # (only the words the build uses)
+        made.ask({'id': unbound.ROW_BASE + 0xD1, 'to': 1, 'from': 0})
+        self.assertEqual(floor.values[62], 0x50000001)
+        self.assertEqual([sid for c, sid, _ in floor.sent if c == fsc.WRITE], [62])
 
 
 class RestoreTests(unittest.TestCase):

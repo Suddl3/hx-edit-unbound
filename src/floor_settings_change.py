@@ -326,7 +326,7 @@ class Changes:
                 if not self.status()[0]:
                     return False
                 found = {}
-                for at in floor_unbound.WORDS:
+                for at in self.table.words():
                     raw, why = self.read(at)
                     if why is not None or isinstance(raw, bool) or not isinstance(raw, int):
                         return False

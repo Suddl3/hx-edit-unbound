@@ -120,8 +120,8 @@ HX Edit is not open yet, so that cannot happen; the later Refresh button has to 
 
 The settings our own firmware features add (hx-unbound-floor `helix-floor/docs/SETTINGS.md`, which also gives the
 table's format). The editor keeps no list of them: the Floor's 0x4f answer ends with `set`, the settings table of the
-build on it, with each setting's name, choices or range, default, place in the two pack words (Global Settings 58 and
-59) and the Unbound pages with their titles.
+build on it, with each setting's name, choices or range, default, place in a pack word (a Global Setting:
+58 and 59 today) and the Unbound pages with their titles.
 
 | The answer's `set` | What the page shows |
 |---|---|
@@ -134,7 +134,7 @@ build on it, with each setting's name, choices or range, default, place in the t
 - **Where:** the **Unbound** group of the page, in the Floor's page order with its page titles (in the columns the word
   "Unbound:" is left off each title). Look A's two switches are on Preferences page 2, as on the Floor, tagged
   "Unbound". The old rows for 61, 74, 122, 118 and 119 are not shown for a build that sends the table.
-- **Values:** the two pack words come with the other settings (command 85). A word is valid only with its mark in bits
+- **Values:** the pack words come with the other settings (command 85). A word is valid only with its mark in bits
   30..27; a bad word, or a value above a setting's range, reads as the default, as on the Floor.
 - **Changing** needs `"floorSettingsChange": true`, as for the other rows. A choice is a switch or a drop-down, a number
   a box with its range. One change: read the word (24) right then, check the setting still has the value the page
@@ -149,7 +149,7 @@ The file is chosen in Windows' own dialog.
 - The file is JSON: `{"kind": "hx-unbound-floor-settings", "format": 1, "settings": {"0xCD": {"value": 2, "name":
   "DSP Meter Paths", "page": "Unbound: DSP Meter", "legacy": 122}, ...}}`. A setting is named by its **vid**, which is
   the same in every build that has it and is never reused; name, page and `legacy` (the plain ID older builds used) are
-  only for a person reading it. With changing on the two words are read again first; otherwise the file holds the values
+  only for a person reading it. With changing on the words are read again first; otherwise the file holds the values
   read when HX Edit opened, and the page says so.
 - Restore changes only the settings the build on the Floor shows. A value outside the range is held inside it, one that
   is not a whole number becomes the default, and settings of the file the build lacks are listed. Settings the file does
@@ -235,7 +235,7 @@ tried on one is under [To try on a Floor](#to-try-on-a-floor-before-the-switch-g
   has a word, `from` equal to that value, `to` one of the words; sent as `true` / `false` for a bool row and as a whole
   number for an int row. Anything else never reaches the script.
 - **The sender** (`floor_settings_live.js`): makes the params itself from (command, ID, value); any command but 24 and 25
-  is refused before anything is sent. A value is true / false or a whole number up to 0xffff; 58 and 59 also take a pack
+  is refused before anything is sent. A value is true / false or a whole number up to 0xffff; the settings that may hold a pack word also take a pack
   word of the Unbound settings. The same byte guards, in-flight count, hold and fault rule as the capture store's
   sender, the transport walked to before every request, and nothing for 60 s after an 85 or 86 of HX Edit's own (counted
   from the start and the end of it).

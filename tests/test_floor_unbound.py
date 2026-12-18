@@ -93,6 +93,18 @@ class TableTests(unittest.TestCase):
             with self.assertRaises(unbound.Unreadable, msg=str(change)):
                 unbound.read_table(made([entry]))
 
+    def test_a_pack_word_may_be_any_setting_of_the_storage_order_and_no_other(self):
+        order = (58, 59, 62, 63, 120, 121, 123, 124, 125, 129, 130, 131, 132, 61, 74, 122, 118, 119)
+        self.assertEqual(unbound.WORDS, order)
+        sender = (Path(__file__).resolve().parent.parent / 'src' / 'floor_settings_live.js').read_text(encoding='utf-8')
+        self.assertIn(f'const FLOOR_SETTINGS_WORDS = Object.freeze([{", ".join(map(str, order))}]);', sender)
+        entry = lambda vid, word: (vid, word, 0, 1, 0x80, 0, 1, 0, 'A\nB', ('x', 'y'))
+        found = unbound.read_table(made([entry(0xD1 + k, word) for k, word in enumerate(order)]))
+        self.assertEqual(found.words(), sorted(order))
+        for word in (0, 57, 60, 64, 117, 126, 133, 204):
+            with self.assertRaises(unbound.Unreadable, msg=str(word)):
+                unbound.read_table(made([entry(0xD1, word)]))
+
     def test_a_number_setting(self):
         level = unbound.read_table(NUMBERS).settings[0xD1]
         self.assertEqual((level.number, level.minimum, level.maximum, level.default, level.choices), (True, 10, 30, 12, ()))

@@ -4,8 +4,9 @@
 // Each request goes out through HX Edit's own request sender on its editor service (service 6), as HX Edit's own
 // Global Settings page does, and its answer comes back the same way. Two commands only, and no others: 24 (0x18, read
 // one setting, params {118: id}) and 25 (0x19, write one, params {118: id, 119: value}). The params are made here from
-// (command, id, value), never taken as bytes. A value is true / false or a whole number up to 0xffff; settings 58 and 59
-// also take a pack word of the Unbound settings (floor_unbound.py: bits 31..27 01010). HX Edit 3.82 x86 only. Installed only with settings.json
+// (command, id, value), never taken as bytes. A value is true / false or a whole number up to 0xffff; the settings that
+// may hold the Unbound settings (FLOOR_SETTINGS_WORDS) also take a pack word (floor_unbound.py: bits 31..27 01010).
+// HX Edit 3.82 x86 only. Installed only with settings.json
 // "floorSettingsChange": true.
 //
 // What it relies on (offsets from the module's base; the same functions as floor_store_live.js, checked the same way):
@@ -59,7 +60,8 @@ const FLOOR_SETTINGS_BACKUP = Object.freeze([0x55, 0x56]);   // HX Edit's own re
 const FLOOR_SETTINGS_NIL = 9, FLOOR_SETTINGS_GUARD_BYTES = 24;
 const FLOOR_SETTINGS_MAX_RESULT = 4096;     // one answer: {119: value} (and 118)
 const FLOOR_SETTINGS_MAX_VALUE = 0xffff;    // a value of the list's words (the largest is 7), or an Unbound number
-const FLOOR_SETTINGS_WORDS = Object.freeze([58, 59]);       // the settings that hold the Unbound settings' pack words
+// the settings that may hold the Unbound settings' pack words: the firmware's storage order (floor_unbound.WORDS)
+const FLOOR_SETTINGS_WORDS = Object.freeze([58, 59, 62, 63, 120, 121, 123, 124, 125, 129, 130, 131, 132, 61, 74, 122, 118, 119]);
 const FLOOR_SETTINGS_PACK = 0xa;            // bits 31..27 of a pack word
 const FLOOR_SETTINGS_HOLD_MAX = 6.0;        // s: an HX Edit request on our transport is held at most this long (5 s wait + 1)
 const FLOOR_SETTINGS_HOLD_STEP = 0.001;
@@ -94,8 +96,8 @@ function floorSettingsLivePackWord(id, value) {
 }
 
 // The params of one request, as msgpack bytes, or null when they are not ones this sender makes: command 24 with
-// {118: id}, or 25 with {118: id, 119: value}, value true / false or a whole number 0..0xffff (for 58 and 59 also a
-// pack word).
+// {118: id}, or 25 with {118: id, 119: value}, value true / false or a whole number 0..0xffff (for
+// FLOOR_SETTINGS_WORDS also a pack word).
 function floorSettingsLiveParams(command, id, value) {
   if (command !== FLOOR_SETTINGS_READ && command !== FLOOR_SETTINGS_WRITE) return null;
   if (!Number.isInteger(id) || id < 0 || id > 0xffff) return null;
