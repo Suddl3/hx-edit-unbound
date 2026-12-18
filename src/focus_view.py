@@ -798,8 +798,12 @@ def catalog(resources, settings=None, shown=None, names=None):
             elif str(folder.get('name') or '') == 'All' and len(category.get('subcategories') or []) > 1:
                 continue
             stereo = folder is not category and str(folder.get('name') or '') == 'Stereo'
+            # (a Stereo tile may borrow another folder's tile: no name of its own, "use_subcategory" naming the folder
+            # whose tile HX Edit shows for it, as Distortion's 44 and Delay's Multi Pass are listed; kept as well.
+            # Elsewhere a borrowed tile (Cab's Dual Legacy) needs a flag of its own not known yet, so it is left out.)
             symbols = [entry['id'] for entry in folder.get('models') or []
-                       if isinstance(entry, dict) and entry.get('id') in models and entry.get('name')
+                       if isinstance(entry, dict) and entry.get('id') in models
+                       and (entry.get('name') or (stereo and entry.get('use_subcategory') is not None))
                        and entry['id'] not in NAM_ENGINES and entry['id'] != FULL_ENGINE
                        and (entry['id'] not in seen or stereo)]
             symbols = list(dict.fromkeys(symbols))

@@ -133,9 +133,11 @@ class StereoAddTests(unittest.TestCase):
         row = lambda symbol: {'id': symbol, 'name': symbol, 'image': 'X.png', 'params': []}
         tree = {'categories': [{'name': 'Delay', 'id': 7, 'color': '0x00CC00', 'subcategories': [
             {'name': 'Mono', 'id': 1, 'models': [row('HD2_DelaySimpleDelay')]},
-            {'name': 'Stereo', 'id': 2, 'models': [row('HD2_DelaySimpleDelay'), row('HD2_DelayPingPong')]},
-            {'name': 'Legacy', 'id': 3, 'models': [row('HD2_DelayOld')]}]}]}
-        definitions = [{'symbolicID': s, 'name': s, 'params': []} for s in ('HD2_DelaySimpleDelay', 'HD2_DelayPingPong', 'HD2_DelayOld')]
+            {'name': 'Stereo', 'id': 2, 'models': [row('HD2_DelaySimpleDelay'), row('HD2_DelayPingPong'),
+                                                   {'id': 'HD2_DelayMultiPass', 'use_subcategory': 1}]},
+            {'name': 'Legacy', 'id': 3, 'models': [row('HD2_DelayOld'), {'id': 'HD2_DelayOld2', 'use_subcategory': 1}]}]}]}
+        definitions = [{'symbolicID': s, 'name': s, 'params': []}
+                       for s in ('HD2_DelaySimpleDelay', 'HD2_DelayPingPong', 'HD2_DelayOld', 'HD2_DelayMultiPass', 'HD2_DelayOld2')]
         (res / 'HelixModelDefs.bin').write_bytes(msgpack.packb(nul(definitions), use_single_float=True))
         (res / 'HX_ModelCatalog.bin').write_bytes(msgpack.packb(nul(tree), use_single_float=True))
         (res / 'HelixControls.json').write_text('{}', encoding='utf-8')
@@ -145,7 +147,9 @@ class StereoAddTests(unittest.TestCase):
         lists = focus_view.catalog(self.res, {})['lists']
         self.assertEqual(lists[0]['folders'], [
             {'name': 'Mono', 'models': ['HD2_DelaySimpleDelay']},
-            {'name': 'Stereo', 'models': ['HD2_DelaySimpleDelay', 'HD2_DelayPingPong'], 'stereo': True},
+            # (a Stereo tile that borrows the Mono tile, as Multi Pass does, is listed too; a borrowed tile elsewhere
+            # is not: Cab's Dual Legacy needs a flag of its own)
+            {'name': 'Stereo', 'models': ['HD2_DelaySimpleDelay', 'HD2_DelayPingPong', 'HD2_DelayMultiPass'], 'stereo': True},
             {'name': 'Legacy', 'models': ['HD2_DelayOld']}])
 
     def test_a_stereo_add_is_checked_and_passed_on(self):
