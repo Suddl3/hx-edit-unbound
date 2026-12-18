@@ -718,6 +718,12 @@ function workbenchPlainNotice(words) {
   return text.replace(symbol, s => WORKBENCH_NOTICE_NAMES[s] || 'the block');
 }
 
+// How long the page's toast stays: about 8 s, 50 ms more a character past 80, at most 15 s.
+function workbenchToastMs(words) {
+  const length = String(words || '').length;
+  return Math.min(15000, 8000 + Math.max(0, length - 80) * 50);
+}
+
 function workbenchFirmwareNote(options, dismissed) {
   const text = options && typeof options === 'object' && typeof options.firmwareNotice === 'string' ? options.firmwareNotice : '';
   return text && text !== dismissed ? text : '';

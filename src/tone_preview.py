@@ -1004,6 +1004,7 @@ class TonePreview:
     def run(self, session, window):
         browser = None
         notice = None
+        calm = False                # (the notice is plain information: a toast on the page)
         slot = None
         opened = False
         started = monotonic()
@@ -1087,6 +1088,7 @@ class TonePreview:
                         reason = 'helper-disconnected'
                     reply = self.command(session, 'close', reason=reason)
                     if reply.get('notice'):
+                        calm = not notice and reply.get('calm') is True
                         notice = notice or (reply['notice'], 0x40)
                 except (ToneError, OSError) as error:
                     notice = notice or (str(error), 0x10)
@@ -1133,7 +1135,9 @@ class TonePreview:
                 self.receive(queued)
             notice = notice and plain_notice(notice[0]) and (plain_notice(notice[0]), notice[1])
             if notice and to_page:
-                self._to_workbench('notice', {'text': notice[0]})
+                # (calm: plain information, "Back to NAM Lite 16.": the page's toast, gone by itself; else the notice
+                # with OK, for what must not be missed)
+                self._to_workbench('notice', {'text': notice[0], **({'calm': True} if calm else {})})
             elif notice:
                 self.message(*notice)
 

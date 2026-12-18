@@ -300,9 +300,6 @@ class FullByClickTests(unittest.TestCase):
         self.assertIn('remove the NAM Pedal first', got['toasts'][0])
 
 
-if __name__ == '__main__':
-    unittest.main()
-
 
 # Nick's Floor run notes (2026-12-17): the playing card's rows, the second tone's card, the block named while it plays,
 # the optimized block's question in the tray (no native dialog), and the add offered only when it fits
@@ -425,3 +422,69 @@ class TrayRunNotesTests(unittest.TestCase):
         self.assertTrue(any('Path 1 has no free place' in n for n in got['notes']), got['notes'])
         self.assertFalse(any('would fit' in n for n in got['notes']))
 
+
+
+# (Floor run 2026-12-18: "Back to NAM Lite 16." with an OK sat over the block panel's Polarity switch and stayed. Plain
+# information is the page's one toast now, gone by itself and closed by a click; a failure keeps the notice with OK)
+NOTICE = r"""
+const kind = ((location.hash.slice(1).split('/')[1]) || 'calm').split('-')[0], keep = location.hash.includes('-keep');
+feedCatalog();
+feedState([nb(0, 'block1', 'HD2_AmpNAMLite16', 0, {slot: 1})]);
+receive({type: 'dsp', dsp: [{used: 28, budget: 75}, {used: 0, budget: 75}]});
+if (kind === 'calm') receive({type: 'session', kind: 'notice', data: {text: 'Back to NAM Lite 16.', calm: true}});
+if (kind === 'sticky') receive({type: 'session', kind: 'notice', data: {text: 'The block did not confirm NAM Lite 16 again. Check it in HX Edit.'}});
+if (kind === 'symbol') receive({type: 'session', kind: 'notice', data: {text: 'HD2_AmpNAMLite16'}});
+setTimeout(() => {
+  const toastLine = document.getElementById('toast'), sticky = document.querySelector('.sticky');
+  const facts = {toast: toastLine.hidden ? null : toastLine.textContent, sticky: sticky ? sticky.textContent : null,
+                 ok: !!(sticky && sticky.querySelector('button')), ms: [workbenchToastMs('Back to NAM Lite 16.'), workbenchToastMs('x'.repeat(200)), workbenchToastMs('x'.repeat(900))]};
+  if (!toastLine.hidden) {
+    // (the toast covers no control: nothing clickable under its middle and corners)
+    const r = toastLine.getBoundingClientRect(), points = [[r.left + 2, r.top + 2], [r.right - 2, r.top + 2], [r.left + r.width / 2, r.top + r.height / 2], [r.left + 2, r.bottom - 2], [r.right - 2, r.bottom - 2]];
+    facts.covers = points.map(([x, y]) => { toastLine.style.visibility = 'hidden'; const under = document.elementFromPoint(x, y); toastLine.style.visibility = '';
+                                            return under && under.closest('button, input, select, [role="switch"], .knob, .sw') ? (under.textContent || under.className).trim().slice(0, 40) : null; })
+                                .filter(Boolean);
+    toastLine.click();
+    facts.afterClick = !toastLine.hidden;
+    if (keep) toastLine.hidden = false;           // (the picture shows it where it sits)
+  }
+  done(facts);
+}, 500);
+"""
+
+
+@unittest.skipUnless(EDGE, 'Microsoft Edge is not installed (the page is drawn by it headless)')
+class NoticeToastTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.page = Page(NOTICE)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.page.close()
+
+    def test_plain_information_is_the_toast_that_goes_by_itself(self):
+        got = self.page.facts('workbench/calm')
+        self.assertEqual(got['errors'], [])
+        self.assertEqual(got['toast'], 'Back to NAM Lite 16.')
+        self.assertIsNone(got['sticky'])                                         # (no OK to click)
+        self.assertEqual(got['covers'], [])
+        self.assertFalse(got['afterClick'])                                      # (a click closes it)
+        self.assertEqual(got['ms'], [8000, 14000, 15000])
+        if SAVE:
+            self.page.picture(PICTURES / 'notice-toast.png', 'workbench/calm-keep')
+
+    def test_a_failure_keeps_the_notice_with_ok(self):
+        got = self.page.facts('workbench/sticky')
+        self.assertIsNone(got['toast'])
+        self.assertTrue(got['sticky'].startswith('The block did not confirm NAM Lite 16 again.'))
+        self.assertTrue(got['ok'])
+
+    def test_a_bare_model_symbol_is_never_shown(self):
+        got = self.page.facts('workbench/symbol')
+        self.assertIsNone(got['toast'])
+        self.assertIsNone(got['sticky'])
+
+
+if __name__ == '__main__':
+    unittest.main()

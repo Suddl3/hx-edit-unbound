@@ -4861,8 +4861,13 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
     return dispatch(app, event);
   }, 'uint8', ['pointer', 'pointer'], 'thiscall'));
 
+  // (the words of an end that are plain information, nothing to decide or miss: "Back to NAM Lite 16." The reply says
+  // calm, and the page shows them as its toast, gone by itself, never the notice with OK; Nick, Floor run 2026-12-18)
+  let calmWords = null;
   function afterRestore(request, result) {
     // Close finished (or could not bring the block back, see keep): end the session.
+    if (result.notice && !result.retained && result.notice === calmWords) result = {...result, calm: true};
+    calmWords = null;
     active.restoring = false;
     namView.stopPreview();
     if (active.navigation && request.action !== 'close') {
@@ -5326,6 +5331,7 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
     try { model = boundModel(); } catch (_) { model = null; }
     // (a visible sign of the way back, 2026-12-17: "Back to NAM Lite 16.")
     const back = `Back to ${NAM_BLOCKS[origin.model] || 'its own block'}.`;
+    calmWords = back;           // (plain information: the page shows it as a toast that goes by itself, afterRestore)
     if (model === origin.model && storeSlotNow(transfer) === origin.slot) return ended('restored', back);   // (an Undo did it)
     let how = null;
     active.applying = true;

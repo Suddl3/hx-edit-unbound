@@ -623,7 +623,7 @@
   .drop.menu .th { width: 96px; height: 58px; border-radius: 7px; border: 1px solid var(--line); overflow: hidden; display: block; background: #0c0d10; }
   .drop.menu p.same { margin: 2px 8px 4px; color: var(--faint); font-size: 11.5px; line-height: 1.45; }
   .toast { position: absolute; left: 50%; top: 66px; z-index: 10; transform: translateX(-50%); max-width: 600px; padding: 10px 16px; border-radius: 10px;
-           background: #15171c; box-shadow: 0 0 0 1px #3a3f4b, 0 18px 40px rgb(0 0 0 / .7); font-size: 14px; line-height: 1.35; text-align: center; }
+           background: #15171c; box-shadow: 0 0 0 1px #3a3f4b, 0 18px 40px rgb(0 0 0 / .7); font-size: 14px; line-height: 1.35; text-align: center; cursor: pointer; }
 
   /* ---- the chain: two paths of eight places, lane B under lane A ------------------------------------------- */
   .board { position: relative; padding: 12px 14px 10px; display: grid; align-content: start; gap: 16px; min-width: 0;
@@ -1180,7 +1180,7 @@
     <div class="drop" id="presetList" hidden></div>
     <div class="drop menu" id="menu" hidden></div>
     <div class="drop colors" id="snapColors" hidden></div>
-    <div class="toast" id="toast" role="status" hidden></div>
+    <div class="toast" id="toast" role="status" title="Click to close" hidden></div>
   </header>
 
   <!-- (the side: the rail and the drawer; Classic+'s sidebar holds them, with its tools at the foot: Batch 4) -->
@@ -3672,10 +3672,12 @@ function drawFirmwareNote() {
   const text = workbenchFirmwareNote(options, fwDismissed), note = $('fwnote');
   note.querySelector('span').textContent = text; note.hidden = !text;
 }
+// (plain information: gone by itself, about 8 s, longer for a long sentence up to 15 s, workbenchToastMs; a click
+// takes it away sooner. Nick, Floor run 2026-12-18)
 function toast(words) {
   const line = $('toast');
   line.textContent = workbenchPlainNotice(words); line.hidden = !line.textContent;
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => { line.hidden = true; }, 6000);
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { line.hidden = true; }, workbenchToastMs(line.textContent));
 }
 
 // ---- the Lite migration (lite_migration_ui, lib.liteMigration) ----------------------------------------------------------
@@ -6792,7 +6794,12 @@ function receive(message) {
   else if (message.type === 'session' && message.kind === 'toolOpen') { toolArrived(); return; }
   else if (message.type === 'session' && message.kind === 'toolFailed') { send2page('tone-failed', String(message.data && message.data.text || '') || 'Its window could not start.'); return; }
   else if (message.type === 'session' && message.kind === 'presentation') { toolPresentation(message.data && message.data.mode); return; }
-  else if (message.type === 'session' && message.kind === 'notice') { stickyNote(message.data && message.data.text); return; }
+  else if (message.type === 'session' && message.kind === 'notice') {
+    // (calm: plain information, "Back to NAM Lite 16.": the toast. The rest report what must not be missed: the notice
+    // with OK)
+    if (message.data && message.data.calm === true) toast(message.data.text); else stickyNote(message.data && message.data.text);
+    return;
+  }
   else if (message.type === 'session') { levelSessionMessage(message.kind, message.data || {}); return; }
 
   else if (message.type === 'prefs') {
@@ -6815,6 +6822,7 @@ window.workbenchReceive = receive;                              // (tests and th
 document.body.insertAdjacentHTML('beforeend', '<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><radialGradient id="kg" cx="35%" cy="28%" r="80%"><stop offset="0" stop-color="#4a4f5b"/><stop offset=".55" stop-color="#23262e"/><stop offset="1" stop-color="#15171c"/></radialGradient></defs></svg>');
 
 $('undo').onclick = () => askUndo('undo');
+$('toast').onclick = () => { clearTimeout(toastTimer); $('toast').hidden = true; };
 $('fwnoteOk').onclick = () => { fwDismissed = String(options.firmwareNotice || ''); drawFirmwareNote(); };
 $('redo').onclick = () => askUndo('redo');
 $('save').onclick = savePreset;
