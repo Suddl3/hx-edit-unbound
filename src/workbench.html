@@ -3654,7 +3654,7 @@ let toastTimer = 0;
 // A word that stays on screen until OK (the launcher no longer shows a box of its own for the Workbench's session): a
 // Clear that did not happen, what a preview left behind. A newer word replaces it.
 function stickyNote(words) {
-  const text = String(words || '').trim();
+  const text = workbenchPlainNotice(words);
   if (!text) return;
   let note = document.querySelector('.sticky');
   if (!note) {
@@ -3674,7 +3674,7 @@ function drawFirmwareNote() {
 }
 function toast(words) {
   const line = $('toast');
-  line.textContent = String(words || ''); line.hidden = !line.textContent;
+  line.textContent = workbenchPlainNotice(words); line.hidden = !line.textContent;
   clearTimeout(toastTimer); toastTimer = setTimeout(() => { line.hidden = true; }, 6000);
 }
 
@@ -6352,7 +6352,10 @@ function drawTray() {
   const list = el('div', 'list'), all = t.tray || [], free = Array.isArray(t.free_slots) ? t.free_slots : [];
   // The one playing now, in a card of its own: what it is, which block plays it, and what Stop does. The preview plays
   // on the NAM block that was selected when the tone was picked (the banner over the site names it).
-  const playing = all.find(i => i.state === 'ready' && i.trial === t.trial) || null, items = all.filter(i => i !== playing);
+  // (only while a preview really plays, t.preview: a start that failed after the one before ended is a failed row with
+  // Try again, never a card saying "Playing on" with Stop; Floor run 2026-12-18. A Lite-store Floor's kept tone plays
+  // nothing and says so, noPreview)
+  const playing = all.find(i => i.state === 'ready' && i.trial === t.trial && (t.preview || i.noPreview)) || null, items = all.filter(i => i !== playing);
   // Which block plays it (Batch 2 rules): the session names its target; with two or more NAM blocks and none picked the
   // tray asks once (a pick lasts until TONE3000 is closed or another preset loads); with none, it says so.
   const aim = toneTarget(true);
@@ -6515,7 +6518,14 @@ function drawTray() {
     row.append(image(captureUrls({icon: it.icon}), '', true, true), el('b', '', it.name));
     const act = el('div', 'act'), sub = el('small');
     if (it.state === 'getting') { sub.textContent = 'downloading and fitting it to the Floor'; const u = el('u'); u.append(el('i')); act.append(el('span', 'wait', 'Getting ready'), u); }
-    else if (it.state === 'failed') { sub.textContent = 'did not get ready'; act.append(el('span', 'bad', it.text || 'Something went wrong. Pick it again on the site.')); }
+    else if (it.state === 'failed') {
+      sub.textContent = 'did not get ready'; act.append(el('span', 'bad', it.text || 'Something went wrong. Pick it again on the site.'));
+      // (Try again: the same tone and profile once more, as Play again; Floor run 2026-12-18)
+      if (!t.storeBuild && /^\d{1,12}:\d{1,12}$/.test(String(it.key || ''))) {
+        const retry = el('button', 'btn sm', 'Try again'); retry.title = 'Get it ready and play it on the block again';
+        retry.onclick = () => ask('tray', {do: 'again', key: it.key}); act.append(retry);
+      }
+    }
     else if (it.state === 'floor') { sub.textContent = 'in your library'; act.append(el('span', 'ok', '\u2713 Slot ' + it.slot + ' \u00b7 in the Captures drawer')); }
     else if (stored(it)) {
       const models = libOf(it).floorModels;

@@ -707,6 +707,17 @@ function workbenchLibraryWords(lib, total, shown, words) {
 }
 // The firmware notice (workbench.firmware_notice: the Floor did not say which firmware it runs this launch), until its
 // OK: '' when there is none, or it was dismissed (the same words).
+// The words of a notice or a toast as the page shows them: never a raw model symbol ("HD2_AmpNAMLite16" reached the
+// notice on its own, Floor run 2026-12-18; tone_preview plain_notice is the same). A symbol in a sentence becomes its
+// block's name; words that are nothing but a symbol are no notice ('').
+const WORKBENCH_NOTICE_NAMES = {HD2_AmpNAMLite: 'NAM A2 Lite', HD2_AmpNAMLite16: 'NAM Lite 16', HD2_AmpNAMLite14: 'NAM Lite 14',
+                                HD2_AmpNAMPedal: 'NAM Pedal', HD2_AmpNAMA2Full: 'NAM A2 Full'};
+function workbenchPlainNotice(words) {
+  const text = String(words == null ? '' : words).trim(), symbol = /\bHD2_[A-Za-z0-9_]+/g;
+  if (!text.replace(symbol, '').replace(/[\s.:'"]/g, '')) return '';
+  return text.replace(symbol, s => WORKBENCH_NOTICE_NAMES[s] || 'the block');
+}
+
 function workbenchFirmwareNote(options, dismissed) {
   const text = options && typeof options === 'object' && typeof options.firmwareNotice === 'string' ? options.firmwareNotice : '';
   return text && text !== dismissed ? text : '';

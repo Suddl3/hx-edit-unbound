@@ -336,6 +336,10 @@ if (kind === 'question') data = Object.assign({}, base, {choices: [{dsp: 0, id: 
             {key: '16-standard', title: 'Make the Lite 16 version (best) · about 7 minutes', detail: 'Then it plays on this NAM Lite 16 block. Kept for next time.'},
             {key: '14-standard', title: 'Make the Lite 14 version · about 6-7 minutes', detail: 'Then it plays on this NAM Lite 16 block. Kept for next time.'}]}});
 if (kind === 'noroom' || kind === 'noplace') data = Object.assign({}, base, {choices: [], target: null, bound: false, none: true});
+// (Floor run 2026-12-18: the next profile did not start after the one before ended: nothing plays, so no card)
+if (kind === 'failed') data = Object.assign({}, base, {trial: 2, preview: false, tray: [
+  {key: '10:20', state: 'ready', trial: 2, kept: false, name: 'Plexi Crunch – Bright', icon: ''},
+  {key: '10:21', state: 'failed', trial: null, text: 'HX Edit did not confirm Model 5 on the block, so it is back to NAM Lite 16.', name: 'Plexi Crunch – Dark', icon: ''}]});
 receive({type: 'session', kind: 'tone', data});
 setTimeout(() => {
   const tray = document.querySelector('.tray'), card = tray && tray.querySelector('.np:not(.ask)'), ask = tray && tray.querySelector('.np.ask');
@@ -400,6 +404,16 @@ class TrayRunNotesTests(unittest.TestCase):
         self.assertEqual(got['question'][-1], 'Cancel')
         if SAVE:
             self.page.picture(PICTURES / 'tone-tray-question.png', 'workbench/question')
+
+    def test_6_nothing_playing_is_never_a_playing_card_and_a_failed_start_has_try_again(self):
+        got = self.page.facts('workbench/failed')
+        self.assertEqual(got['errors'], [])
+        self.assertIsNone(got['rows'])                                          # (no "Playing on" card, no Stop)
+        self.assertNotIn('playing on', got['tile'] or '')
+        self.assertIn(['Plexi Crunch – Bright', ['Play again']], got['heard'])
+        self.assertIn(['Plexi Crunch – Dark', ['Try again']], got['heard'])
+        if SAVE:
+            self.page.picture(PICTURES / 'tone-tray-failed-start.png', 'workbench/failed')
 
     def test_5_no_room_or_no_place_offers_no_add_and_says_why(self):
         got = self.page.facts('workbench/noroom')

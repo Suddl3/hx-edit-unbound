@@ -503,6 +503,20 @@ def floor_removed_words(what, slots):
     return f'{what[0].upper()}{what[1:]} is off the Floor: {where} empty now. It stays on this PC.'
 
 
+SYMBOL = re.compile(r'\bHD2_[A-Za-z0-9_]+')
+
+
+def plain_notice(text):
+    """The words of a notice as the page shows them: never a raw model symbol ("HD2_AmpNAMLite16" reached the Workbench's
+    notice on its own, Floor run 2026-12-18). A symbol in a sentence becomes its block's name; a notice that is nothing
+    but a symbol is no notice ('')."""
+    words = str(text or '').strip()
+    if not words or SYMBOL.sub('', words).strip(' .:\'"') == '':
+        return ''
+    return SYMBOL.sub(lambda m: floor_firmware.BLOCK_NAMES.get(m.group(0), 'NAM A2 Full' if m.group(0) == FULL_MODEL else 'the block'),
+                      words)
+
+
 class TonePreview:
     def __init__(self, script, workspace, converter, detached, message, *, browser_factory=ToneBrowser, client_id='',
                  library=None, payload_callback=None, trace_callback=None, optimize=False, pedal_block=False,
@@ -812,6 +826,14 @@ class TonePreview:
             return None
         return model
 
+    def as_lite_playing(self):
+        """A preview "as Lite" plays now on the bound block (tone_view.js blockOwnModel: the block was made a NAM A2 Lite for
+        it). The next tone or profile then plays as Lite too, on the same temporary block, with no question and no trip
+        back to its own model in between (tone_view.js swapAsLite); Floor run 2026-12-18."""
+        state = self.navigation_state if self.navigation else {}
+        return bool(state.get('bound') and state.get('preview') and state.get('blockOwnModel')
+                    and self.optimized_target() is not None)
+
     def full_target(self):
         """settings.json "optimizedPreview", E3 part 2: whether the bound block is a NAM A2 Full on a Floor whose store holds
         its Lite captures and a store preview can play (the tone goes to a borrowed Full number)."""
@@ -1109,8 +1131,9 @@ class TonePreview:
                     queued, self.queued = self.queued, None
             if queued:
                 self.receive(queued)
+            notice = notice and plain_notice(notice[0]) and (plain_notice(notice[0]), notice[1])
             if notice and to_page:
-                self._to_workbench('notice', {'text': str(notice[0])})
+                self._to_workbench('notice', {'text': notice[0]})
             elif notice:
                 self.message(*notice)
 
@@ -1175,6 +1198,7 @@ class TonePreview:
         browse_failed = [False]     # TONE3000's catalog did not open: the side panel offers Try again
         play_mode = ['original']    # the conversion of the audition being played (a NAM Pedal block takes 'pedal' only)
         as_lite = [False]           # (settings optimizedPreview: this audition plays "as Lite" on an optimized block)
+        swap = [False]              # (and an "as Lite" plays already: the block only changes number, tone_view swapAsLite)
         full_source = [None]        # (settings optimizedPreview: the profile's .nam bytes, for a NAM A2 Full block)
         question = [None]           # (optimizedPreview: the tray's open question for an optimized block, and what it plays)
         kept_trial = [None]         # the trial kept in the library with no preview (a Lite-store Floor: keeps_download)
@@ -1382,6 +1406,7 @@ class TonePreview:
                                         self.navigation_state.get('version') != target_version):
                     return 'The selected block changed during download. Select the tone again to audition on the new block.'
                 store_number = None
+                swap[0] = False
                 block_model = self.navigation_state.get('blockModel') if self.navigation else None
                 if as_lite[0]:
                     block_model = 'HD2_AmpNAMLite'      # (as Lite: the preview's file is the A2 Lite's, the block is made one)
@@ -1410,7 +1435,10 @@ class TonePreview:
                         ended = self.command(session, 'storeRestore', targetVersion=target_version)
                         if ended.get('error'):
                             raise ToneError(ended['error'])
-                    store_number = self.store_preview.start(path, block_model, status, end_previous)
+                    # (as Lite after as Lite: the playing one is not ended, the block keeps the temporary A2 Lite and
+                    # moves to the new number, swap; its earlier number is given back once it is off it)
+                    swap[0] = bool(as_lite[0] and self.as_lite_playing())
+                    store_number = self.store_preview.start(path, block_model, status, None if swap[0] else end_previous)
                     if self.navigation_state.get('version') != target_version:
                         self.store_preview.unplayed(store_number)
                         return 'The selected block changed while the preview was sent. Select the tone again to hear it there.'
@@ -1418,6 +1446,7 @@ class TonePreview:
                                      **({'targetVersion': target_version} if self.navigation else {}),
                                      **({'pedal': True} if play_mode[0] == 'pedal' else {}),
                                      **({'asLite': True} if as_lite[0] else {}),
+                                     **({'swap': True} if swap[0] else {}),
                                      **({'replace': replace} if replace else {}),
                                      **({'store': store_number, 'cid': self.store_preview.current['cid'],
                                          'variant': self.store_preview.current['variant']}
@@ -1549,6 +1578,8 @@ class TonePreview:
             optimized = self.optimized_target()
             if self.full_target():
                 mode = 'original'       # (a NAM A2 Full block: the capture as it is, sent as a Full; no question)
+            elif optimized and self.as_lite_playing():
+                as_lite[0], mode = True, 'original'     # (the choice carries over while the temporary A2 Lite plays)
             elif optimized:
                 # (settings optimizedPreview, E3: a NAM Lite 16 / 14 or NAM Pedal block: a version it plays, made or
                 # already made, or the tone "as Lite"; asked once per tone and block)

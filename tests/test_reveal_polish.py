@@ -1411,8 +1411,9 @@ class NickTryLiveTests(unittest.TestCase):
         tone = text('tone_view.js')
         detached = between(tone, "cleanupTrace(request, 'completed-detached');", 'return completed();')
         self.assertIn('active.previewEnds = (active.previewEnds || 0) + 1;', detached)
-        # (and the two ends of a preview from a store number: restoreStorePreview, keepStorePreview)
-        self.assertEqual(tone.count('active.previewEnds = (active.previewEnds || 0) + 1;'), 4)
+        # (and the ends of a preview from a store number: restoreStorePreview, keepStorePreview, and a swap "as Lite"
+        # that was not confirmed, swapAsLite)
+        self.assertEqual(tone.count('active.previewEnds = (active.previewEnds || 0) + 1;'), 5)
 
 
 class StatusStripColourTests(unittest.TestCase):

@@ -575,7 +575,7 @@ class LiveCheckFixTests(unittest.TestCase):
         self.assertIn('return irNameMatches(name, transfer.name) ? name : \'\';', reader)
         preview = (ROOT / 'tone_preview.py').read_text(encoding='utf-8')
         self.assertIn("to_page = bool(self.workbench_sink) and (self.workbench or self.bounds_override is not None)", preview)
-        self.assertIn("if notice and to_page:\n                self._to_workbench('notice', {'text': str(notice[0])})", preview.replace('\r\n', '\n'))
+        self.assertIn("if notice and to_page:\n                self._to_workbench('notice', {'text': notice[0]})", preview.replace('\r\n', '\n'))
         source = page()
         self.assertIn("else if (message.type === 'session' && message.kind === 'notice') { stickyNote(message.data && message.data.text); return; }", source)
         # the slot 128 question opens by itself once for each thing found there, not again when the status changes

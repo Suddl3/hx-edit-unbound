@@ -5133,6 +5133,13 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
     const number = request.store;
     if (number < 1 || number > 128) throw new Error('Unknown store number. Nothing was changed.');
     if (!active.storeTarget || !targetBinding) throw new Error('This block does not play from the Floor’s capture store. Nothing was changed.');
+    // (a preview "as Lite" playing and the next one as Lite too, request.swap: a profile changed, another tone picked. The
+    // block stays the temporary NAM A2 Lite and only its number changes; it goes back to its own model at a real end
+    // only. Floor run 2026-12-18: the end in between put it back to Lite 16 and the next preview then failed)
+    const playingAsLite = !!(active.transfer?.store && active.origin?.model);
+    const swap = request.swap === true && request.asLite === true && optimizedTargets && playingAsLite &&
+      !active.pendingTransfer && !active.orphanTransfer && !active.restoring && active.context === contextVersion;
+    if (swap) return swapAsLite(request, number);
     if (active.transfer || active.pendingTransfer || active.orphanTransfer) throw new Error('End the current preview first. Nothing was changed.');
     if (request.targetVersion !== active.targetVersion) throw new Error('The selected NAM target changed. Nothing was changed.');
     const editor = active.controller.add(0x34).readPointer(), dsp = active.controller.add(0x80).readS32(), name = active.block;
@@ -5184,6 +5191,56 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
       active.model = active.tile.block;
       active.undoAfter = undoIndex();
       return {slot: number, store: true, freeSlots: []};
+    }, 3500);
+  }
+
+  // The next preview "as Lite" on the block a preview "as Lite" plays on now (auditionStore, request.swap): the block,
+  // still the NAM A2 Lite, moves to the new number as one step; its own model and number (origin) stay the way back,
+  // and the steps taken are kept (origin.trail) so the real end's Undo goes back over all of them. The earlier number
+  // is given back once the block is off it. Not confirmed: the block goes back to its own model, the preview ends.
+  function swapAsLite(request, number) {
+    const previous = active.transfer, origin = active.origin;
+    if (request.targetVersion !== active.targetVersion) throw new Error('The selected NAM target changed. Nothing was changed.');
+    const {editor, dsp, block: name} = previous;
+    let model = null;
+    try { model = boundModel(); } catch (_) { model = null; }
+    if (model !== 'HD2_AmpNAMLite' || storeSlotNow(previous) !== previous.slot) {
+      throw new Error('The block changed while the preview played. Select the tone again to hear it there. Nothing was changed.');
+    }
+    const transfer = {store: true, slot: number, cid: typeof request.cid === 'string' ? request.cid : null, editor, dsp, block: name};
+    const stepBefore = active.undoAfter;
+    if (previous.slot !== number) {
+      active.applying = true;
+      try { targetBinding.setIndex(editor, dsp, name, number); }
+      finally { active.applying = false; }
+    }
+    // (the step just taken, after the ones before it: Undo goes back over each, swapUndo)
+    origin.trail = [...(origin.trail || []), stepBefore];
+    active.transfer = transfer;
+    send({type: 'storePreviewAsLite', number, block: name, dsp, model: origin.model, slot: origin.slot});
+    const giveBack = () => {
+      if (previous.slot !== number) send({type: 'storePreviewEnded', number: previous.slot, cid: previous.cid, state: 'restored'});
+    };
+    poll(request, expired => {
+      if (storeSlotNow(transfer) !== number) {
+        if (!expired) return null;
+        // (not confirmed: the block goes back to its own model and number, the preview ends for good)
+        active.applying = true;
+        let how = null;
+        try { how = putBackModel(transfer, origin); } catch (_) { how = null; }
+        finally { active.applying = false; }
+        giveBack();
+        send({type: 'storePreviewEnded', number, cid: transfer.cid, state: 'restored'});
+        if (how) { active.transfer = null; active.origin = null; active.undoAfter = undefined; }
+        active.previewEnds = (active.previewEnds || 0) + 1;
+        publishTarget();
+        throw new Error(how ? `HX Edit did not confirm Model ${number} on the block, so it is back to ${NAM_BLOCKS[origin.model] || 'its own model'}.`
+                            : `HX Edit did not confirm Model ${number} on the block. Check it in HX Edit.`);
+      }
+      giveBack();
+      active.model = active.tile.block;
+      active.undoAfter = undoIndex();
+      return {slot: number, store: true, freeSlots: [], swapped: true};
     }, 3500);
   }
 
@@ -5245,8 +5302,20 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
   function putBackModel(transfer, origin) {
     const now = undoIndex();
     if (Number.isInteger(now) && Number.isInteger(active.undoAfter) && now === active.undoAfter && now !== origin.undo) {
-      targetBinding.undo(transfer.editor);
-      return 'undo';
+      // (each step of the preview, from the last: the number changes of a swap, swapAsLite, then the change to the A2
+      // Lite. One that does not land where it was before falls back to the model put back as one step)
+      const trail = Array.isArray(origin.trail) ? origin.trail : [];
+      if (trail.every(Number.isInteger)) {
+        let landed = true;
+        for (let i = trail.length - 1; i >= 0 && landed; i--) {
+          targetBinding.undo(transfer.editor);
+          landed = undoIndex() === trail[i];
+        }
+        if (landed) {
+          targetBinding.undo(transfer.editor);
+          return 'undo';
+        }
+      }
     }
     targetBinding.setModelCapture(transfer.editor, transfer.dsp, transfer.block, origin.model, origin.slot);
     return 'model';
@@ -5266,9 +5335,11 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
     active.restoring = true;
     const saved = active.deviceSaved;
     poll(request, expired => {
-      let back = null;
-      try { back = boundModel(); } catch (_) { back = null; }
-      if (back !== origin.model || storeSlotNow(transfer) !== origin.slot) {
+      // (the model read back: never the words. Named "back" it hid the sentence above, and the raw symbol
+      // "HD2_AmpNAMLite16" reached the page's notice; Floor run 2026-12-18)
+      let now = null;
+      try { now = boundModel(); } catch (_) { now = null; }
+      if (now !== origin.model || storeSlotNow(transfer) !== origin.slot) {
         if (!expired) return null;
         return retained('restore-not-confirmed', `The block did not confirm ${NAM_BLOCKS[origin.model] || 'its own model'} again. Check it in HX Edit.`);
       }

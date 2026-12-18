@@ -954,7 +954,7 @@ class ToneTrayTests(unittest.TestCase):
         # on which block, that nothing is saved, and has Stop preview beside Load on Floor and Keep on this PC.
         page = (ROOT / 'workbench.html').read_text(encoding='utf-8')
         tray = page[page.index('function drawTray() {'):page.index('function libraryRow(')]
-        self.assertIn("const playing = all.find(i => i.state === 'ready' && i.trial === t.trial) || null, items = all.filter(i => i !== playing);", tray)
+        self.assertIn("const playing = all.find(i => i.state === 'ready' && i.trial === t.trial && (t.preview || i.noPreview)) || null, items = all.filter(i => i !== playing);", tray)
         # (T1/T3, 2026-11-25: "Playing on <block>, Path n. Nothing is saved." with Stop, Load on Floor, Keep on this PC)
         for words in ("'Playing on '", "el('em', '', where), '. Nothing is saved.'", "el('button', 'btn', 'Stop')",
                       "ask('tray', {do: 'end', trial: t.trial});", "ask('tray', {do: 'keep', trial: t.trial});"):
