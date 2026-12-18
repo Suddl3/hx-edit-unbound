@@ -261,7 +261,8 @@ function installTargetBinding(options = {}) {
   // Focus Mode: any value of a block, an input, an output, the split or the join, read from the edit
   // buffer by its name in HX Edit's model definitions ("Drive", "@enabled", "@model", …). Read-only.
   // A number, a string or a boolean; undefined when the block or the value is not there.
-  const placePattern = /^(?:block\d{1,2}|input[AB]|output[AB]|split|join)$/, keyPattern = /^@?[A-Za-z0-9_ ]{1,48}$/;
+  // (cab\d: a dual cab's second cab, Cab B, a group of its own named by the block's "@cab"; #86)
+  const placePattern = /^(?:block\d{1,2}|cab\d{1,2}|input[AB]|output[AB]|split|join)$/, keyPattern = /^@?[A-Za-z0-9_ ]{1,48}$/;
   function peekValue(editor, dsp, blockName, key) {
     try {
       if (!editorReady(editor) || ![0, 1].includes(dsp) || !placePattern.test(blockName) || !keyPattern.test(key)) return undefined;
@@ -652,9 +653,10 @@ function installTargetBinding(options = {}) {
   // (the split's own type is its model too, as HX Edit's panel offers it: Split Y, A/B, Crossover, Dynamic)
   const SPLIT_MODELS = ['HD2_AppDSPFlowSplitY', 'HD2_AppDSPFlowSplitAB', 'HD2_AppDSPFlowSplitXOver', 'HD2_AppDSPFlowSplitDyn'];
   function setModel(editor, dsp, blockName, symbol, withCab = false, picked = 0) {
-    const split = blockName === 'split' && SPLIT_MODELS.includes(symbol);
-    if (!editorReady(editor) || ![0, 1].includes(dsp) || !(split || /^block\d{1,2}$/.test(blockName)) || !symbolPattern.test(symbol) ||
-        (withCab && split) || !pickedOk(picked) || (picked && (withCab || split))) {
+    // (a cab group, Cab B of a dual cab: its own "@model", flags 0 and no cab, as HX Edit's picker writes it; #86)
+    const split = blockName === 'split' && SPLIT_MODELS.includes(symbol), cabB = /^cab\d{1,2}$/.test(blockName);
+    if (!editorReady(editor) || ![0, 1].includes(dsp) || !(split || cabB || /^block\d{1,2}$/.test(blockName)) || !symbolPattern.test(symbol) ||
+        (withCab && (split || cabB)) || !pickedOk(picked) || (picked && (withCab || split || cabB))) {
       fail('unsupported block or model');
     }
     let block = null, key = null, value = null;
