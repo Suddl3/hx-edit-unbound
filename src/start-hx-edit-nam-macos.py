@@ -525,8 +525,13 @@ def run_editor(editor, workspace, profiles, scan_failed, *, firmware=None, floor
                               library=floor.library if floor is not None else None,
                               payload_callback=floor.payloads_changed if floor is not None else None,
                               slot_usage=floor.slot_usage if floor is not None else None, **blocks,
+                              # (what TONE3000's Put on Floor may do: this launch's Floor answer, as the .pyw's floor=;
+                              # slice 8-5)
+                              floor=firmware if floor is not None else None,
                               **training_options(floor is not None, CONVERTER),
                               **level_options(floor is not None, ROOT))
+        if store_now is not None:
+            store_now.attach_preview(preview)      # (TONE3000's Put on Floor through HX Edit's link, slice 8-5)
         if layouts is not None:
             # (slice 3-6: TONE3000 over the Workbench's lower panel, its tray and the Plays on row)
             layouts.attach_preview(preview)

@@ -5773,6 +5773,10 @@ with HX Edit's own Quit.
 `floorSettings` line: `Reading.take` knows a Floor by its device path's `pid_4248` (`floor_settings.is_floor`), and the
 Mac's question hands it the pyusb device. Fix: `FloorSettingsMac.then` names the device as Windows' path does
 (`usb_name`, from its `idProduct`); test first (`test_then_hands_the_reading_the_macs_usb_device_as_a_floor`).
+After the fix (rebuilt app, 12:18): `floorSettings` read, 152 values, 20 ms; `floorSettingsKeep` first;
+`floorSettingsLive` ready; the owner changed setting 18 from the Workbench's Settings page (134 ms) and back (116 ms),
+both seen on the Floor's own menu; no unexpected error; Workbench on; quit with HX Edit's own Quit (closing the window
+leaves HX Edit running: only its Quit ends it). settings.json put back byte-identical. **8-2 passes on the Floor.**
 
 **Slice 8-3 record.** `target_binding_macos.js` now has `target_binding.js`'s NAM A2 Full rules: `fullRefusal` (the same
 four sentences and rules, read from the edit buffer through the Mac `peekModel`; null on a copy without the Full),
@@ -5815,6 +5819,12 @@ read as a store number) and their binding options (8-3 has the binding side). Th
 library, Put on Floor as Full one capture: the row says it went through HX Edit, the Floor view lists it; Remove it again
 the same way; trace.log has `floorStoreLive` `ready` and each click's steps; quit (the close's queue has nothing to do).
 Undo every edit, save nothing, Workbench on, quit with HX Edit's own Quit.
+
+**Slice 8-5 record (TONE3000's Put on Floor).** `TonePreview` gets this launch's Floor answer (`floor=`, as the .pyw's
+`floor=FLOOR_SEEN`) and, through `FloorStoreMac.attach_preview`, the live sender (`preview.live_store`) and the store's
+last whole LIST (`preview.store_listing`, `floor_store.set_store_list`), so its card offers Put on Floor as Full and
+Send / Remove through HX Edit as on Windows. Tests first (`test_mac_floor_store.TheTone3000Card`, 3). *Floor run*: a
+store build, as 8-4. Still open: the Lite store's parts (view and binding options, the migration, the sidebar's card).
 
 **Total:** roughly 4–6 weeks of calendar time, mostly set by Floor sessions. Phase 0 tells us whether that holds: if
 Frida or the re-signed HX Edit misbehaves on macOS 27, everything after it moves.

@@ -284,6 +284,37 @@ class TheLiveStore(unittest.TestCase):
         store.note({'type': 'floorStoreLive', 'event': 'ready'})            # (nothing to tell)
 
 
+class TheTone3000Card(unittest.TestCase):
+    """TONE3000's Put on Floor (slice 8-5): TonePreview gets the Floor's answer, the live sender and the store's last
+    LIST, as the .pyw hands them (preview.live_store, preview.store_listing, floor_store.set_store_list)."""
+
+    def test_the_preview_gets_the_live_store_and_its_listing(self):
+        store, _ = mac(READY)
+        live = store.live = mock.Mock()
+        live.listing.return_value = (['listed'], 'live')
+        store.session = 'session'
+        preview = type('Preview', (), {'live_store': None, 'store_listing': staticmethod(lambda: None)})()
+        import floor_store
+        with mock.patch.object(floor_store, 'set_store_list') as kept:
+            store.attach_preview(preview)
+        self.assertIs(preview.live_store, live)
+        self.assertEqual(preview.store_listing(), ['listed'])
+        live.listing.assert_called_with('session')
+        self.assertEqual(kept.call_args.args[0](), ['listed'])
+
+    def test_without_the_live_sender_the_preview_is_left_as_it_was(self):
+        store, _ = mac(READY)
+        preview = type('Preview', (), {'live_store': None})()
+        store.attach_preview(preview)
+        self.assertIsNone(preview.live_store)
+
+    def test_the_launcher_hands_the_floor_and_the_store_to_tone3000(self):
+        self.assertTrue("floor=firmware if floor is not None else None" in LAUNCHER)
+        self.assertTrue('store_now.attach_preview(preview)' in LAUNCHER)
+        run = LAUNCHER[LAUNCHER.index('def run_editor('):]
+        self.assertLess(run.index('preview = TonePreview('), run.index('store_now.attach_preview(preview)'))
+
+
 class Store:
     """What MacLayouts asks of FloorStoreMac."""
 

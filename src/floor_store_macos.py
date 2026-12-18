@@ -210,6 +210,22 @@ class FloorStoreMac:
             self._trace({'type': 'floorStoreLive', 'event': 'attach-failed', 'error': f'{type(error).__name__}: {error}'[:200]})
         return self.live
 
+    def attach_preview(self, preview):
+        """TONE3000's card (TonePreview, slice 8-5): its Put on Floor through the live sender, and the store's last whole
+        LIST for its "→ Model N" and the look's names (floor_store.set_store_list), as the .pyw hands them. Without the
+        live sender the preview stays as it was (its Put on Floor queues for the close, as a launch without the script)."""
+        live = self.live
+        if live is None or preview is None:
+            return
+        listing = lambda: live.listing(self.session)[0]
+        preview.live_store = live
+        preview.store_listing = listing
+        try:
+            import floor_store
+            floor_store.set_store_list(listing)
+        except Exception as error:
+            self._trace({'type': 'floorStoreLive', 'event': 'store-list-unavailable', 'error': f'{type(error).__name__}'[:80]})
+
     def note(self, payload):
         """Every script message: the sender's word on its install (LiveStore.note), and the self-check the .pyw runs on
         its ready when HX_UNBOUND_LIVE_SELF_CHECK=1."""
