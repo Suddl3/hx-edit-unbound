@@ -868,6 +868,20 @@ result.addPlain = attempt(() => b.addModel(editor, 1, 0, 1, 'HD2_AmpBritPlexiBrt
         self.check_strings(out['counts'])
         self.assertIn('const AMP_CAB_FLAG = 0x200;', WIN)
 
+    def test_a_stereo_tile_adds_with_the_flags_hx_edits_picker_gives_it(self):
+        # Issue #86: HX Edit's own picker adds a Stereo tile's model with 0x300 (watched on addEditBufferItem with a
+        # Floor, 2026-12-17: Simple Delay 0x80000000 from Mono, 0x80000300 from Stereo; Ping Pong 0x80000300).
+        out = self.run_js(self.SETUP + """
+result.stereo = attempt(() => b.addModel(editor, 1, 0, 2, 'HD2_DelaySimpleDelay', false, true));
+result.mono = attempt(() => b.addModel(editor, 1, 0, 3, 'HD2_DelaySimpleDelay', false, false));
+""")
+        r, chain = out['result'], out['chainLog']
+        self.assertEqual((r['stereo'], r['mono']), ({'value': True},) * 2)
+        self.assertEqual([(c['op'], c['item'], c['cell'], c['flags']) for c in chain],
+                         [('add', 'HD2_DelaySimpleDelay', 2, 0x80000300), ('add', 'HD2_DelaySimpleDelay', 3, 0x80000000)])
+        self.check_strings(out['counts'])
+        self.assertIn('const STEREO_FLAG = 0x300;', WIN)
+
     def test_the_model_methods_take_windows_arguments(self):
         for name in ('setModel', 'addModel'):
             win = re.search(r'function %s\(([^)]*)\)' % name, WIN).group(1)

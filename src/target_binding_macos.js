@@ -57,7 +57,9 @@ const MAC_BINDING_TAGS = Object.freeze({small: 1, int: 4, uint: 5, int64: 6, uin
 // (setEditBufferParam's flags, as Windows' WRITE_FLAGS: bit 31 an undo step, bit 30 a refresh, the low nibble a drag's
 // begin 1 / end 2 / move 3)
 const MAC_WRITE_FLAGS = Object.freeze({single: 0x80000000, begin: 0x80000001, move: 0x80000003, end: 0x80000002,
-  refresh: 0x40000000, ampCab: 0x200});
+  refresh: 0x40000000, ampCab: 0x200,
+  // (a Stereo tile of HX Edit's own picker adds with 0x300: issue #86, watched on addEditBufferItem 2026-12-17)
+  stereo: 0x300});
 
 // The kind a tree value is written in (target_binding.js writeTree): an 'enum' always as HX Edit writes it (tag 1);
 // otherwise the kind already stored there (4, 5, 8, 10, 11), or the kind's own.
@@ -609,12 +611,14 @@ function installTargetBindingMac(options = {}, symbols = macSymbols) {
     if (result < 0) fail(`model change was rejected (${result})`);
     return true;
   }
-  function addModel(editor, dsp, row, col, symbol, withCab = false) {
-    // A block on an empty cell, as the block picker adds one: one undo step (an amp with its cab: withCab, as setModel).
+  function addModel(editor, dsp, row, col, symbol, withCab = false, stereo = false) {
+    // A block on an empty cell, as the block picker adds one: one undo step (an amp with its cab: withCab, as setModel;
+    // the stereo block of a Stereo tile: stereo, as HX Edit's own picker adds it).
     if (!editorReady(editor) || ![0, 1].includes(dsp) || ![0, 1].includes(row) || !Number.isInteger(col) ||
         col < 0 || col > 15 || !symbolPattern.test(symbol)) fail('unsupported cell or model');
     onMain();
-    const result = addItem(editor, dsp, symbol, cellOf(row, col), modelFlags(withCab));
+    const flags = stereo && !withCab ? (MAC_WRITE_FLAGS.single | MAC_WRITE_FLAGS.stereo) >>> 0 : modelFlags(withCab);
+    const result = addItem(editor, dsp, symbol, cellOf(row, col), flags);
     if (result < 0) fail(`adding the block was rejected (${result})`);
     return true;
   }
