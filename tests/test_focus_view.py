@@ -170,7 +170,7 @@ class CatalogTests(unittest.TestCase):
         # "All" repeats the folders beside it and is left out; Stereo is kept whole, as HX Edit lists it, and marked:
         # a model added from it is added as the stereo block (issue #86)
         self.assertEqual(lists[0]['folders'], [{'name': 'Mono', 'models': ['HD2_DelayTest', 'HD2_DelayOther']},
-                                               {'name': 'Stereo', 'models': ['HD2_DelayOther', 'HD2_DelayWide'], 'stereo': True}])
+                                               {'name': 'Stereo', 'models': ['HD2_DelayTest', 'HD2_DelayOther', 'HD2_DelayWide'], 'stereo': True}])
         self.assertEqual(focus_view.model_loads(self.res), {'HD2_DelayOther': 30.0, 'HD2_DelayWide': 4.5})
         # (the lists must not disturb the pictures' addresses: a capture's picture comes from these)
         self.assertEqual(focus_view.catalog(self.res, {})['captures']['pictures'], ['https://captures.focus.example/{icon}.png'])
