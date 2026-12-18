@@ -514,7 +514,7 @@ class SwitchTests(unittest.TestCase):
         self.assertIn('            if change_settings:\n                # A Floor setting changed', source)
         self.assertEqual(source.count('installFloorSettingsLive('), 1)
         self.assertIn("if settings_change is not None:\n                        settings_change.ask(value)", source)
-        self.assertIn("'floorSettings': FLOOR_SETTINGS if settings_change is None else settings_page()", source)
+        self.assertIn("'floorSettings': FLOOR_SETTINGS if settings_change is None and unbound_files is None else settings_page()", source)
         # no switch in any menu: the setting is read from settings.json only, here
         for name in ('workbench.html', 'focus_view.html', 'nam_catalog.py', 'workbench.py', 'window_frame.py'):
             self.assertNotIn('floorSettingsChange', (ROOT / name).read_text(encoding='utf-8'), name)

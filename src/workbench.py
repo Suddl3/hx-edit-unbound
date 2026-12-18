@@ -424,6 +424,25 @@ def checked_store_remove(value):
     return idx, bytes.fromhex(cid)
 
 
+SETTINGS_CHOICES = ('settingsSave', 'settingsOpen')       # the Floor settings page's Back up and Restore
+
+
+def checked_settings_chosen(value):
+    """The settings file the pane's own dialog chose ({kind, paths}), checked: (kind, Path), or None. settingsSave: a
+    .json path in a folder that is there; settingsOpen: a .json file."""
+    if not isinstance(value, dict) or value.get('kind') not in SETTINGS_CHOICES:
+        return None
+    paths = value.get('paths')
+    if not isinstance(paths, list) or len(paths) != 1 or not isinstance(paths[0], str):
+        return None
+    path = Path(paths[0])
+    if path.suffix.lower() != '.json' or not path.is_absolute():
+        return None
+    if not (path.parent.is_dir() if value['kind'] == 'settingsSave' else path.is_file()):
+        return None
+    return value['kind'], path
+
+
 def checked_chosen(value, entries, temp_folder):
     """What the pane's own dialog chose ({kind, id, paths}), checked: (kind, capture id or None, [Path]), or None.
     nam: .nam files; namFolder: one folder; picture: the PNG the pane made in the temp folder; export: one folder."""

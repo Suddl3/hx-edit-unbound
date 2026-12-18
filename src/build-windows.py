@@ -34,7 +34,7 @@ APP_FILES = (
     'nam_sidebar.py', 'nam_sidebar.js', 'NamLibrary.cs', 'floor_memory.py', 'capture_icons.py',
     'dsp_meter.py', 'dsp_meter.js', 'window_keep.js', 'menu_row.js', 'menu_dark.js', 'setlists.js', 'floor_store.py',
     'focus_view.py', 'focus_view.js', 'focus_view.cs', 'focus_view.html',
-    'pane_controls.js', 'floor_packs.js', 'floor_settings.py', 'floor_settings.js', 'floor_settings_list.json', 'floor_settings_change.py', 'floor_settings_live.js', 'floor_settings_keep.py', 'workbench.py', 'workbench.html', 'workbench_layout.js', 'engine_badge.js', 'generic_pictures.js', 'dsp_costs.py', 'window_frame.py',
+    'pane_controls.js', 'floor_packs.js', 'floor_settings.py', 'floor_settings.js', 'floor_settings_list.json', 'floor_settings_change.py', 'floor_settings_live.js', 'floor_settings_keep.py', 'floor_unbound.py', 'floor_unbound_files.py', 'workbench.py', 'workbench.html', 'workbench_layout.js', 'engine_badge.js', 'generic_pictures.js', 'dsp_costs.py', 'window_frame.py',
     # Send to Floor, its window, the live look, look sync and the link bridge (main() imports link_proxy at every start),
     # the training tools' finder (nam_light) and what the launcher imports, followed through (the Lite migration).
     # tests/test_package_files.py and tests/test_macos_library_files.py check the list is complete.

@@ -1257,6 +1257,7 @@ const packsDot = el('span', 'ap-tabdot'); packsDot.hidden = true;
 // (Put back / Leave them / Done after a firmware install go back as "floorSettingsBack", checked by floor_settings_keep;
 // while that question is open the rail button has a dot, and nothing opens by itself)
 const settingsBox = FloorSettings.Page(change => ask('floorSetting', change), answer => ask('floorSettingsBack', answer));
+settingsBox.onFile = kind => ask('choose', {kind});           // (the pane's own dialog: a settings file to write or read)
 settingsBox.onClose = () => setView('close', 'settings');
 const settingsDot = () => { const dot = el('span', 'ap-tabdot'); dot.title = FloorSettings.WORDS.back.title; return dot; };
 let floorNow = null;                                           // (the last Art packs state: whether the live look runs)
