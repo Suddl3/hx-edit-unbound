@@ -1217,6 +1217,9 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                         settings_change.ask(value)
                     return
                 if name == 'floorSettingsBack':
+                    # (first the answer to a settings file's "Restore these?": {do: 'restore' | 'cancel', seq})
+                    if unbound_files is not None and unbound_files.answer(value):
+                        return
                     # Put back / Leave them after a firmware install: {do, ids?, at}, checked by floor_settings_keep; nothing
                     # without the switch and a kept copy (no Keep then), nothing sent without the changes' sender
                     if settings_change is not None and FLOOR_SETTINGS_KEEP is not None:

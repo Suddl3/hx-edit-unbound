@@ -16,9 +16,10 @@ import struct
 from dataclasses import dataclass
 
 FORMAT = 1                          # the table's format this editor reads
-# The Global Settings that may hold a pack word: the firmware's fixed storage order (hx-unbound-floor settings.py,
-# STORAGE_ORDER: append only, taken from the front), so a build that needs more words is read without a new format.
-WORDS = (58, 59, 62, 63, 120, 121, 123, 124, 125, 129, 130, 131, 132, 61, 74, 122, 118, 119)
+# The Global Settings that may hold a pack word: the firmware's pack words (hx-unbound-floor settings.py, PACK_WORDS), so
+# a build that uses more of them is read without a new format. Not 129, which HX Edit's own restore writes over (the
+# firmware's NO_SETTINGS_IN), and none of the IDs older builds kept a plain value in.
+WORDS = (58, 59, 62, 63, 120, 121, 123, 124, 125, 130, 131, 132)
 MAGIC = 0xA                         # bits 30..27 of a valid pack word (bit 31 clear)
 EMPTY_WORD = MAGIC << 27            # a valid word with every field at its default
 DATA_BITS = 27
@@ -300,14 +301,17 @@ def read_file(data):
 
 
 def plan(table, entries):
-    """({vid: value}, [names skipped]) for putting a file's entries on this build: only settings the build shows, each
-    value held inside its range; a value that is not a whole number becomes the default."""
+    """({vid: value}, [names this build does not have], [names without a usable value]) for putting a file's entries on
+    this build: only settings the build shows, and only whole numbers inside the setting's range."""
     have = {key(s.vid): s for s in table.shown()}
-    targets, skipped = {}, []
+    targets, skipped, bad = {}, [], []
     for name_key, found, name in entries:
         setting = have.get(name_key)
         if setting is None:
             skipped.append(name)
             continue
-        targets[setting.vid] = max(setting.minimum, min(setting.maximum, found)) if _whole(found) else setting.default
-    return targets, skipped
+        if _whole(found) and setting.minimum <= found <= setting.maximum:
+            targets[setting.vid] = found
+        else:
+            bad.append(name)
+    return targets, skipped, bad

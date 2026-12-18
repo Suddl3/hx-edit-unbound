@@ -93,15 +93,15 @@ class TableTests(unittest.TestCase):
             with self.assertRaises(unbound.Unreadable, msg=str(change)):
                 unbound.read_table(made([entry]))
 
-    def test_a_pack_word_may_be_any_setting_of_the_storage_order_and_no_other(self):
-        order = (58, 59, 62, 63, 120, 121, 123, 124, 125, 129, 130, 131, 132, 61, 74, 122, 118, 119)
+    def test_a_pack_word_may_be_any_of_the_firmwares_and_no_other(self):
+        order = (58, 59, 62, 63, 120, 121, 123, 124, 125, 130, 131, 132)
         self.assertEqual(unbound.WORDS, order)
         sender = (Path(__file__).resolve().parent.parent / 'src' / 'floor_settings_live.js').read_text(encoding='utf-8')
         self.assertIn(f'const FLOOR_SETTINGS_WORDS = Object.freeze([{", ".join(map(str, order))}]);', sender)
         entry = lambda vid, word: (vid, word, 0, 1, 0x80, 0, 1, 0, 'A\nB', ('x', 'y'))
         found = unbound.read_table(made([entry(0xD1 + k, word) for k, word in enumerate(order)]))
         self.assertEqual(found.words(), sorted(order))
-        for word in (0, 57, 60, 64, 117, 126, 133, 204):
+        for word in (0, 57, 60, 61, 64, 74, 117, 118, 119, 122, 126, 129, 133, 204):
             with self.assertRaises(unbound.Unreadable, msg=str(word)):
                 unbound.read_table(made([entry(0xD1, word)]))
 
@@ -173,23 +173,23 @@ class FileTests(unittest.TestCase):
     def test_a_file_goes_to_a_build_with_fewer_settings(self):
         full, small = table('SMNLIV'), table('SPMNV')
         data = json.dumps(unbound.export(full, self.values(full, paths=2, blocks=0, filter=0, view=0))).encode()
-        targets, skipped = unbound.plan(small, unbound.read_file(data))
+        targets, skipped, _ = unbound.plan(small, unbound.read_file(data))
         self.assertEqual(targets, {BLOCKS: 0, PATHS: 2})
         self.assertEqual(skipped, ['IR/NAM Slot Filter', 'Model List View', 'Name Entry Keyboard'])
 
     def test_a_file_from_a_build_with_fewer_settings_leaves_the_rest_alone(self):
         small, full = table('SPMNV'), table('SMNLIV')
         data = json.dumps(unbound.export(small, self.values(small, paths=0))).encode()
-        targets, skipped = unbound.plan(full, unbound.read_file(data))
-        self.assertEqual((sorted(targets), skipped), ([BLOCKS, PATHS], []))
+        targets, skipped, bad = unbound.plan(full, unbound.read_file(data))
+        self.assertEqual((sorted(targets), skipped, bad), ([BLOCKS, PATHS], [], []))
 
-    def test_values_are_held_in_range_and_bad_ones_become_the_default(self):
+    def test_values_out_of_range_and_bad_ones_are_left_out_and_named(self):
         t = table()
         entries = [('0xCD', 9, 'a'), ('0xCC', -4, 'b'), ('0xCE', 'on', 'c'), ('0xCF', True, 'd'), ('0xD0', 0, 'e'),
                    ('nonsense', 1, 'f')]
-        targets, skipped = unbound.plan(t, entries)
-        self.assertEqual(targets, {PATHS: 2, BLOCKS: 0, FILTER: 1, MODEL_LIST: 1, NAME_ENTRY: 0})
-        self.assertEqual(skipped, ['f'])
+        targets, skipped, bad = unbound.plan(t, entries + [('0xCC', None, 'g')])
+        self.assertEqual(targets, {NAME_ENTRY: 0})
+        self.assertEqual((skipped, bad), (['f'], ['a', 'b', 'c', 'd', 'g']))
 
     def test_a_file_that_is_not_one(self):
         good = {'kind': unbound.FILE_KIND, 'format': 1, 'settings': {}}

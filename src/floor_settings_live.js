@@ -60,8 +60,8 @@ const FLOOR_SETTINGS_BACKUP = Object.freeze([0x55, 0x56]);   // HX Edit's own re
 const FLOOR_SETTINGS_NIL = 9, FLOOR_SETTINGS_GUARD_BYTES = 24;
 const FLOOR_SETTINGS_MAX_RESULT = 4096;     // one answer: {119: value} (and 118)
 const FLOOR_SETTINGS_MAX_VALUE = 0xffff;    // a value of the list's words (the largest is 7), or an Unbound number
-// the settings that may hold the Unbound settings' pack words: the firmware's storage order (floor_unbound.WORDS)
-const FLOOR_SETTINGS_WORDS = Object.freeze([58, 59, 62, 63, 120, 121, 123, 124, 125, 129, 130, 131, 132, 61, 74, 122, 118, 119]);
+// the settings that may hold the Unbound settings' pack words: the firmware's (floor_unbound.WORDS)
+const FLOOR_SETTINGS_WORDS = Object.freeze([58, 59, 62, 63, 120, 121, 123, 124, 125, 130, 131, 132]);
 const FLOOR_SETTINGS_PACK = 0xa;            // bits 31..27 of a pack word
 const FLOOR_SETTINGS_HOLD_MAX = 6.0;        // s: an HX Edit request on our transport is held at most this long (5 s wait + 1)
 const FLOOR_SETTINGS_HOLD_STEP = 0.001;

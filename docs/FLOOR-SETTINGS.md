@@ -133,7 +133,7 @@ one of thirteen IDs, 58 and 59 first) and the Unbound pages with their titles.
 
 - **Where:** the **Unbound** group of the page, in the Floor's page order with its page titles (in the columns the word
   "Unbound:" is left off each title). Look A's two switches are on Preferences page 2, as on the Floor, tagged
-  "Unbound". The old rows for 61, 74, 122, 118 and 119 are not shown for a build that sends the table.
+  "Unbound". The old rows for 61, 74, 122, 118 and 119 are not shown for a build that sends the key, read or not.
 - **Values:** the pack words come with the other settings (command 85). A word is valid only with its mark in bits
   30..27; a bad word, or a value above a setting's range, reads as the default, as on the Floor.
 - **Changing** needs `"floorSettingsChange": true`, as for the other rows. A choice is a switch or a drop-down, a number
@@ -141,7 +141,8 @@ one of thirteen IDs, 58 and 59 first) and the Unbound pages with their titles.
   showed, put only its field into that word, write the word once (25), read it again and show what it says (every
   setting of the word, so one turned on the Floor meanwhile shows too). An invalid word is written from all defaults.
   A vid is never written. A knob turned on the Floor between that read and the write, on another setting of the same
-  word, would be put back: the read is right before the write to keep that window small.
+  word, would be put back: the read is right before the write to keep that window small, and a write refused because
+  HX Edit was busy starts again from the read.
 
 **Back up and restore** (the two buttons at the top of the page, only with a table; Restore only with changing on).
 The file is chosen in Windows' own dialog.
@@ -151,8 +152,9 @@ The file is chosen in Windows' own dialog.
   the same in every build that has it and is never reused; name, page and `legacy` (the plain ID older builds used) are
   only for a person reading it. With changing on the words are read again first; otherwise the file holds the values
   read when HX Edit opened, and the page says so.
-- Restore changes only the settings the build on the Floor shows. A value outside the range is held inside it, one that
-  is not a whole number becomes the default, and settings of the file the build lacks are listed. Settings the file does
+- Restore changes only the settings the build on the Floor shows. The page first asks,
+  with how many it would put back; nothing is written before the answer. A setting whose value in the file is not a
+  whole number inside its range is left as it is and listed, and so are settings the build lacks. Settings the file does
   not name are left as they are. Each word is read, written once with all its new values and read again; nothing is
   written where the Floor already has the values. A write not known stops the restore.
 - The same file moves settings between builds. A firmware install keeps the pack words itself.

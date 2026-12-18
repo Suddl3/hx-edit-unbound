@@ -28,6 +28,7 @@
 //   filesWords(notice)               what a backup or a restore did, as one line
 //   backView(data, earlier)          the put-back question as words and rows (earlier: rows of an earlier view, by ID)
 //   backMessage(back, doing, ids)    the "floorSettingsBack" message: {do: 'putBack', ids, at} or {do: 'leave', at}
+//                                    (a settings file's question answers {do: 'restore' | 'cancel', seq} the same way)
 //   asking(data)                     whether the put-back question is open (the rail button's dot)
 (function () {
   const doc = typeof document !== 'undefined' ? document : window.document;
@@ -236,6 +237,11 @@
       failed: n => ', ' + n + ' not changed',
       notTried: n => ', ' + n + ' not tried',
       skipped: names => ' Not on this firmware: ' + names.join(', ') + '.',
+      bad: names => ' Left as they are (the file has no usable value): ' + names.join(', ') + '.',
+      confirm: (n, file) => 'Put ' + n + ' Unbound ' + (n === 1 ? 'setting' : 'settings') + ' from ' + file + ' on the Floor?',
+      yes: 'Restore',
+      no: 'Cancel',
+      nothingUsable: 'Nothing to restore.',
       nothing: 'Nothing to restore: this firmware has none of the file’s settings.',
       off: 'Restoring is turned off (floorSettingsChange in settings.json).',
       read: 'The file could not be opened.',
@@ -360,15 +366,17 @@
     if (!notice || typeof notice !== 'object') return '';
     const w = WORDS.files, n = k => Number(notice[k]) || 0;
     const skipped = Array.isArray(notice.skipped) && notice.skipped.length ? w.skipped(notice.skipped.map(String)) : '';
+    const bad = Array.isArray(notice.bad) && notice.bad.length ? w.bad(notice.bad.map(String)) : '';
     switch (notice.state) {
       case 'saved': return w.saved(n('count'), String(notice.file)) + (notice.readAt ? w.savedAt(String(notice.readAt)) : '');
       case 'empty': return w.empty;
       case 'running': return w.running;
-      case 'nothing': return w.nothing + skipped;
+      case 'nothing': return (bad ? w.nothingUsable : w.nothing) + skipped + bad;
+      case 'confirm': return w.confirm(n('count'), String(notice.file)) + skipped + bad;
       case 'done': {
         const why = n('failed') || n('notTried') ? WORDS.why[notice.why] : '';
         return w.done(n('changed'), n('same')) + (n('failed') ? w.failed(n('failed')) : '')
-          + (n('notTried') ? w.notTried(n('notTried')) : '') + (why ? ' (' + why + ')' : '') + '.' + skipped;
+          + (n('notTried') ? w.notTried(n('notTried')) : '') + (why ? ' (' + why + ')' : '') + '.' + skipped + bad;
       }
       case 'failed':
         if (notice.doing === 'save') return w.saveFailed;
@@ -1013,14 +1021,21 @@
       const notice = files && files.notice;
       if (notice && notice.seq !== dismissed && filesWords(notice)) {
         // (the question's strip comes first; a backup or restore is said otherwise)
-        if (strip.hidden) {
+        if (strip.hidden || notice.state === 'confirm') {
           const words = make('span', '', filesWords(notice));
           attr(words, 'role', 'status');
           const ok = make('button', 'fs-btn', WORDS.dismiss);
           ok.type = 'button'; ok._key = 'filesOk';
           ok.onclick = () => { dismissed = notice.seq; draw(true); };
           strip.className = 'fs-strip fs-files';
-          strip.replaceChildren(words, ...(notice.state === 'running' ? [] : [ok]));
+          const answer = (label, key, doing) => {
+            const b = make('button', 'fs-btn' + (doing === 'restore' ? ' pri' : ''), label);
+            b.type = 'button'; b._key = key;
+            b.onclick = () => { dismissed = notice.seq; api.back({do: doing, seq: notice.seq}); draw(true); };
+            return b;
+          };
+          strip.replaceChildren(words, ...(notice.state === 'running' ? [] : notice.state === 'confirm'
+            ? [answer(WORDS.files.yes, 'filesYes', 'restore'), answer(WORDS.files.no, 'filesNo', 'cancel')] : [ok]));
           strip.hidden = false;
         }
       }

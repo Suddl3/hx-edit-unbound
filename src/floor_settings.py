@@ -224,8 +224,9 @@ def own_ids(values, feat):
 
 def own_of(reading):
     """Which of the list's rows for our own settings a reading shows (own_ids): none for a build that describes its
-    settings itself (floor_unbound: it stores them elsewhere, so the old IDs' values are not the settings' values)."""
-    if getattr(reading, 'table', None) is not None:
+    settings itself, also when this editor cannot read what it says (floor_unbound: such a build stores them elsewhere,
+    so the old IDs' values are not the settings' values, whatever marker an old backup left)."""
+    if getattr(reading, 'table', None) is not None or getattr(reading, 'table_state', 'none') != 'none':
         return set()
     return own_ids(getattr(reading, 'values', None) or {}, getattr(reading, 'feat', ()))
 

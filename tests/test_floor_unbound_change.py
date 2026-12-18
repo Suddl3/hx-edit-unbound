@@ -53,6 +53,19 @@ def setup(floor_word=None, name='SMNLIV', values=None, **behaviour):
     return floor, made
 
 
+def busy_writes(floor, turned, times=1):
+    """The Floor's exports with the first `times` writes refused for busy, and `turned` put on the Floor at each."""
+    left = [times]
+
+    def call(name, *args):
+        if name == 'floor_setting_request' and args[0] == fsc.WRITE and left[0]:
+            left[0] -= 1
+            floor.values.update(turned)
+            return {'refused': 'busy', 'why': 'hx-edit'}
+        return floor(name, *args)
+    return call
+
+
 def page(made):
     return rows_of(floor_settings.page_view(made_reading(made), listing=LISTING, change=made))
 
@@ -82,6 +95,15 @@ class PageViewTests(unittest.TestCase):
         # (a build without settings sends no "set" either, so nothing says it is older)
         view = floor_settings.page_view(reading(stock_values()), listing=LISTING)
         self.assertEqual(view['unbound'], 'none')
+
+    def test_a_table_this_editor_cannot_read_shows_no_old_rows(self):
+        # (an old backup put the old marker back; the build keeps its settings in the pack words)
+        for state in ('bad', 'newer'):
+            found = reading(stock_values(k57=OWN_MARKER), ('meter', 'irfilter'))
+            found.table_state = state
+            view = floor_settings.page_view(found, listing=LISTING)
+            self.assertEqual(view['unbound'], state)
+            self.assertFalse({61, 74, 122, 118, 119} & set(rows_of(view)))
 
     def test_without_the_switch_no_row_has_a_control(self):
         floor, _ = setup()
@@ -113,6 +135,29 @@ class ChangeTests(unittest.TestCase):
         floor, made = setup(floor_word=0)
         made.ask({'id': PATHS_ROW, 'to': 2, 'from': 1})
         self.assertEqual(floor.values[58], word(paths=2))
+
+    def test_a_busy_write_is_made_again_from_a_new_read(self):
+        floor, made = setup()
+        made.exports = busy_writes(floor, {58: word(paths=2, blocks=0)})        # (a knob turned while HX Edit was busy)
+        made.ask({'id': PATHS_ROW, 'to': 0, 'from': 2})
+        self.assertEqual(len(writes(floor)), 1)
+        self.assertEqual(floor.values[58], word(paths=0, blocks=0))
+        self.assertEqual(made.said[PATHS_ROW]['state'], fsc.CHANGED)
+
+    def test_a_busy_write_stops_when_its_own_setting_was_turned_meanwhile(self):
+        floor, made = setup()
+        made.exports = busy_writes(floor, {58: word(paths=1)})
+        made.ask({'id': PATHS_ROW, 'to': 0, 'from': 2})
+        self.assertEqual(writes(floor), [])
+        self.assertEqual(made.said[PATHS_ROW], {'state': fsc.FLOOR_CHANGED})
+
+    def test_a_write_that_stays_busy_ends_not_sent(self):
+        floor, made = setup()
+        made.idle_wait = 0.05
+        made.exports = busy_writes(floor, {}, times=10 ** 9)
+        made.ask({'id': PATHS_ROW, 'to': 0, 'from': 2})
+        self.assertEqual(writes(floor), [])
+        self.assertEqual(made.said[PATHS_ROW], {'state': fsc.NOT_SENT, 'why': 'busy'})
 
     def test_a_word_that_is_not_a_number_sends_nothing(self):
         floor, made = setup(read_as=lambda value: None)
@@ -167,6 +212,23 @@ class RestoreTests(unittest.TestCase):
         self.assertEqual(floor.values[58], word(paths=0, blocks=0, filter=0))
         self.assertEqual(results, [{'changed': 2, 'same': 1, 'failed': 0, 'notTried': 0, 'why': None}])
 
+    def test_a_busy_write_is_made_again_from_a_new_read(self):
+        floor, made = setup()
+        made.exports = busy_writes(floor, {58: word(paths=0, filter=0)})
+        results = []
+        made.restore({PATHS: 0, BLOCKS: 0}, results.append)
+        self.assertEqual(floor.values[58], word(paths=0, blocks=0, filter=0))
+        self.assertEqual(results, [{'changed': 1, 'same': 1, 'failed': 0, 'notTried': 0, 'why': None}])
+
+    def test_a_write_that_stays_busy_stops_the_restore(self):
+        floor, made = setup()
+        made.idle_wait = 0.05
+        made.exports = busy_writes(floor, {}, times=10 ** 9)
+        results = []
+        made.restore({PATHS: 0, BLOCKS: 1}, results.append)
+        self.assertEqual(writes(floor), [])
+        self.assertEqual(results, [{'changed': 0, 'same': 1, 'failed': 0, 'notTried': 1, 'why': 'busy'}])
+
     def test_nothing_is_written_when_the_floor_already_has_it(self):
         floor, made = setup()
         results = []
@@ -208,9 +270,40 @@ class FilesTests(unittest.TestCase):
         other, on_other = setup(name='SPMNV')
         files = Files(with_table(other, 'SPMNV'), on_other)
         files.load(self.path)
+        self.assertEqual((files.notice['state'], files.notice['count'], files.notice['file']), ('confirm', 2, 'mine.json'))
+        self.assertEqual(other.calls, [])                       # (nothing before the answer)
+        self.assertTrue(files.answer({'do': 'restore', 'seq': files.notice['seq']}))
         self.assertEqual((files.notice['state'], files.notice['changed'], files.notice['same']), ('done', 1, 1))
         self.assertEqual(sorted(files.notice['skipped']), ['IR/NAM Slot Filter', 'Model List View', 'Name Entry Keyboard'])
         self.assertEqual(other.values[58], word('SPMNV', paths=0))
+
+    def asked(self, entries):
+        floor, made = setup()
+        files = Files(with_table(floor), made)
+        self.path.write_text(json.dumps({'kind': unbound.FILE_KIND, 'format': 1, 'settings': entries}), encoding='utf-8')
+        files.load(self.path)
+        return floor, files
+
+    def test_only_the_answer_to_the_question_on_the_page_restores(self):
+        floor, files = self.asked({'0xCD': {'value': 0}})
+        seq = files.notice['seq']
+        for other in (None, 'restore', {'do': 'putBack', 'ids': [1], 'at': 'x'}, {'do': 'leave', 'at': 'x'}):
+            self.assertFalse(files.answer(other))               # (the put-back question's answers are not for this)
+        self.assertTrue(files.answer({'do': 'restore', 'seq': seq - 1}))
+        self.assertTrue(files.answer({'do': 'restore'}))
+        self.assertEqual((files.notice['state'], floor.calls), ('confirm', []))
+        self.assertTrue(files.answer({'do': 'cancel', 'seq': seq}))
+        self.assertTrue(files.answer({'do': 'restore', 'seq': seq}))
+        self.assertEqual((files.notice['state'], floor.calls), ('cancelled', []))
+
+    def test_entries_without_a_usable_value_are_left_and_named(self):
+        floor, files = self.asked({'0xCD': {'value': 0}, '0xCC': {'name': 'DSP Meter Blocks'}, '0xCE': {'value': 9}})
+        self.assertEqual((files.notice['count'], files.notice['bad']), (1, ['DSP Meter Blocks', '0xCE']))
+        files.answer({'do': 'restore', 'seq': files.notice['seq']})
+        self.assertEqual(floor.values[58], word(paths=0))
+        self.assertEqual((files.notice['changed'], files.notice['bad']), (1, ['DSP Meter Blocks', '0xCE']))
+        floor, files = self.asked({'0xCE': {'value': 'on'}})
+        self.assertEqual((files.notice['state'], files.notice['bad'], floor.calls), ('nothing', ['0xCE'], []))
 
     def test_without_the_switch_a_backup_is_made_from_the_start_and_nothing_is_put_back(self):
         floor, _ = setup()
@@ -295,6 +388,8 @@ class WiringTests(unittest.TestCase):
         self.assertLess(launcher.index('found = checked_settings_chosen(value)', chosen),
                         launcher.index('if library is None:', chosen))
         self.assertIn('unbound_files.save if kind == \'settingsSave\' else unbound_files.load', launcher)
+        back = launcher.index("if name == 'floorSettingsBack':")
+        self.assertLess(launcher.index('unbound_files.answer(value)', back), launcher.index('FLOOR_SETTINGS_KEEP.message(value)', back))
         for name in ('floor_unbound.py', 'floor_unbound_files.py'):
             self.assertIn(f"'{name}'", read('build-windows.py'))
 
@@ -357,6 +452,19 @@ const button = (n, words) => all(n, x => x.tag === 'button' && x.textContent ===
         self.assertEqual(got[1], [{'id': 65745, 'to': 30, 'from': 12}])
         data['categories'][0]['pages'][0]['rows'][0]['limits'] = [10, 30]
         self.assertIn('Metronome Level 10 to 30', self.run_js(data, 'text(made().p.el)'))
+
+    def test_a_restore_asks_first(self):
+        floor, made = setup()
+        data = floor_settings.page_view(made_reading(made), listing=LISTING, change=made)
+        data['files'] = {'restore': True, 'notice': {'seq': 3, 'doing': 'restore', 'state': 'confirm', 'count': 2,
+                                                     'file': 'mine.json', 'skipped': [], 'bad': ['Metronome Level']}}
+        got = self.run_js(data, """['Restore', 'Cancel'].map(words => { const sent = [], p = S.Page(() => {}, a => sent.push(a));
+            p.set(D); p.arrange('columns'); const shown = text(p.el); button(p.el, words).onclick();
+            return [shown, sent, text(p.el).includes('on the Floor?')]; })""")
+        for (shown, sent, still), do in zip(got, ('restore', 'cancel')):
+            self.assertIn('Put 2 Unbound settings from mine.json on the Floor? Left as they are (the file has no usable '
+                          'value): Metronome Level.', shown)
+            self.assertEqual((sent, still), ([{'do': do, 'seq': 3}], False))
 
     def test_what_a_backup_and_a_restore_did(self):
         notices = [{'doing': 'save', 'state': 'saved', 'count': 5, 'file': 'mine.json', 'readAt': None},

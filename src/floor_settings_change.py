@@ -280,19 +280,23 @@ class Changes:
             # field of a word: the word is read now, never kept, so a knob turned on the Floor since is not undone)
             pack = row.get('pack')
             at = sid if pack is None else pack.word
-            raw, why = self.read(at)
-            if why is None and pack is not None and (isinstance(raw, bool) or not isinstance(raw, int)):
-                why = 'unreadable'
-            if why is not None:
-                self.said[sid] = {'state': NOT_SENT, 'why': why}
-                return f'not-sent:{why}'
-            got = raw if pack is None else floor_unbound.value(pack, raw)
-            if not same(row, got, current):
-                self.values[at] = raw
-                self.said[sid] = {'state': FLOOR_CHANGED}
-                return 'changed-on-floor'
-            # 3. write it, once, and 4. read it again: the row shows what the Floor says
-            end = self._write(at, target if pack is None else floor_unbound.insert(pack, raw, target), pack)
+            deadline = self.clock() + self.idle_wait
+            while True:
+                raw, why = self.read(at)
+                if why is None and pack is not None and (isinstance(raw, bool) or not isinstance(raw, int)):
+                    why = 'unreadable'
+                if why is not None:
+                    self.said[sid] = {'state': NOT_SENT, 'why': why}
+                    return f'not-sent:{why}'
+                got = raw if pack is None else floor_unbound.value(pack, raw)
+                if not same(row, got, current):
+                    self.values[at] = raw
+                    self.said[sid] = {'state': FLOOR_CHANGED}
+                    return 'changed-on-floor'
+                # 3. write it, once, and 4. read it again: the row shows what the Floor says
+                end = self._write(at, target if pack is None else floor_unbound.insert(pack, raw, target), pack)
+                if not self._again(end, deadline):
+                    break
             if end[0] == 'not-sent':                       # (the script sent nothing)
                 self.said[sid] = {'state': NOT_SENT, 'why': end[1]}
                 return f'not-sent:{end[1]}'
@@ -393,32 +397,39 @@ class Changes:
             return False
         try:
             ready, why = self.status()
-            if ready:
-                raw, why = self.read(at)
-                if why is None and (isinstance(raw, bool) or not isinstance(raw, int)):
-                    why = 'unreadable'
-            if why is not None or not ready:
-                result['why'] = why or 'not-ready'
-                return False
-            self.values[at] = raw
-            pending, locked = [], 0
-            for setting in settings:
-                now = floor_unbound.value(setting, raw)
-                if now == targets[setting.vid]:
-                    count('same', 1)
-                elif floor_unbound.row_id(setting) in self.locked:
-                    locked += 1
-                else:
-                    pending.append((setting, now))
+            deadline = self.clock() + self.idle_wait
+            while True:
+                if ready:
+                    raw, why = self.read(at)
+                    if why is None and (isinstance(raw, bool) or not isinstance(raw, int)):
+                        why = 'unreadable'
+                if why is not None or not ready:
+                    result['why'] = why or 'not-ready'
+                    return False
+                self.values[at] = raw
+                pending, locked, already = [], 0, 0
+                for setting in settings:
+                    now = floor_unbound.value(setting, raw)
+                    if now == targets[setting.vid]:
+                        already += 1
+                    elif floor_unbound.row_id(setting) in self.locked:
+                        locked += 1
+                    else:
+                        pending.append((setting, now))
+                if not pending:
+                    break
+                word = raw
+                for setting, _ in pending:
+                    word = floor_unbound.insert(setting, word, targets[setting.vid])
+                self._asked_write = False
+                end = self._write(at, word, pending[0][0])
+                if not self._again(end, deadline):
+                    break
+            count('same', already)
             if locked:
                 count('failed', locked, 'locked')
             if not pending:
                 return True
-            word = raw
-            for setting, _ in pending:
-                word = floor_unbound.insert(setting, word, targets[setting.vid])
-            self._asked_write = False
-            end = self._write(at, word, pending[0][0])
             if end[0] == 'not-sent':
                 result['why'] = end[1]
                 return False
@@ -443,13 +454,14 @@ class Changes:
                 self.job_lock.release()
 
     def _write(self, at, sending, pack=None):
-        """Write setting `at` once and read it again. ('not-sent', why), ('unknown', why) or ('done', the value the
-        Floor gives now, the Floor's error code when it refused the write or None)."""
+        """Write setting `at` once and read it again. ('not-sent', why, whether to try again), ('unknown', why) or
+        ('done', the value the Floor gives now, the Floor's error code when it refused the write or None). A pack word
+        refused for busy is not tried again here: it was made from a read that is old by then (_again)."""
         self._asked_write = True
-        answer = self.request(WRITE, at, sending)
+        answer = self.request(WRITE, at, sending, None if pack is None else 0)
         if answer.get('refused') is not None:          # (the script sent nothing)
             self._asked_write = False
-            return 'not-sent', self.why(answer)
+            return 'not-sent', self.why(answer), pack is not None and self._busy(answer)
         self.writes += 1
         rc = answer.get('rc')
         refused = None
@@ -466,6 +478,18 @@ class Changes:
         if why is not None:
             return 'unknown', why
         return 'done', raw, refused
+
+    def _again(self, end, deadline):
+        """Whether a pack word's write was refused for busy with time left: the caller reads the word again and makes it
+        anew, so a knob turned on the Floor meanwhile is kept."""
+        if end[0] != 'not-sent' or not end[2] or self.clock() >= deadline:
+            return False
+        self.sleep(self.idle_step)
+        return True
+
+    @staticmethod
+    def _busy(answer):
+        return answer.get('refused') == 'busy' and answer.get('why') != 'backup'
 
     def _unknown(self, sid, why):
         self.locked.add(sid)
@@ -518,7 +542,7 @@ class Changes:
         deadline = self.clock() + (self.idle_wait if wait is None else wait)
         while True:
             answer = self._call('floor_setting_request', command, sid, value)
-            if answer.get('refused') == 'busy' and answer.get('why') != 'backup' and self.clock() < deadline:
+            if self._busy(answer) and self.clock() < deadline:
                 self.sleep(self.idle_step)
                 continue
             return answer
