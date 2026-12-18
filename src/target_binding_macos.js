@@ -57,9 +57,11 @@ const MAC_BINDING_TAGS = Object.freeze({small: 1, int: 4, uint: 5, int64: 6, uin
 // (setEditBufferParam's flags, as Windows' WRITE_FLAGS: bit 31 an undo step, bit 30 a refresh, the low nibble a drag's
 // begin 1 / end 2 / move 3)
 const MAC_WRITE_FLAGS = Object.freeze({single: 0x80000000, begin: 0x80000001, move: 0x80000003, end: 0x80000002,
-  refresh: 0x40000000, ampCab: 0x200,
-  // (a Stereo tile of HX Edit's own picker adds with 0x300: issue #86, watched on addEditBufferItem 2026-12-17)
-  stereo: 0x300});
+  refresh: 0x40000000, ampCab: 0x200});
+// The flag HX Edit's own block picker adds to a model's add and its "@model" write for the folder a tile is in
+// (HXModelSelectViewController::handleUIModelChange, issue #86): 0x300 a folder of id 5 (Stereo, IR's Dual), 0x200 Cab's
+// Dual (and Amp+Cab's current cabs: ampCab), 0x100 Cab's Dual Legacy. Watched on a Floor 2026-12-18.
+const MAC_PICKER_FLAGS = Object.freeze([0x100, 0x200, 0x300]);
 
 // The kind a tree value is written in (target_binding.js writeTree): an 'enum' always as HX Edit writes it (tag 1);
 // otherwise the kind already stored there (4, 5, 8, 10, 11), or the kind's own.
@@ -580,16 +582,18 @@ function installTargetBindingMac(options = {}, symbols = macSymbols) {
   // (HXModelSelectViewController::handleUIModelChange: 0x200 for a side with the current cabs, 0x100 the legacy ones, on
   // the same two writes; loadModel / addBlock read flags & 0xf00; docs/MAC-PLAN.md 3-3c). withCab asks for the current
   // cabs, as Windows' does.
-  const modelFlags = withCab => (MAC_WRITE_FLAGS.single | (withCab ? MAC_WRITE_FLAGS.ampCab : 0)) >>> 0;
-  function setModel(editor, dsp, blockName, symbol, withCab = false) {
+  const modelFlags = (withCab, picked = 0) => (MAC_WRITE_FLAGS.single | (withCab ? MAC_WRITE_FLAGS.ampCab : picked)) >>> 0;
+  const pickedOk = picked => picked === 0 || MAC_PICKER_FLAGS.includes(picked);
+  function setModel(editor, dsp, blockName, symbol, withCab = false, picked = 0) {
     // What HX Edit's block picker does for a model row: "@model" written, one undo step; HX Edit fills the defaults.
+    // (picked: the picker's flag for the tile's folder, MAC_PICKER_FLAGS; never with a cab or on the split)
     const split = blockName === 'split' && SPLIT_MODELS.includes(symbol);
     if (!editorReady(editor) || ![0, 1].includes(dsp) || !(split || /^block\d{1,2}$/.test(blockName)) || !symbolPattern.test(symbol) ||
-        (withCab && split)) {
+        (withCab && split) || !pickedOk(picked) || (picked && (withCab || split))) {
       fail('unsupported block or model');
     }
     onMain();
-    const result = writeOne(editor, dsp, blockName, '@model', T.string, symbol, modelFlags(withCab));
+    const result = writeOne(editor, dsp, blockName, '@model', T.string, symbol, modelFlags(withCab, picked));
     if (result < 0) fail(`model change was rejected (${result})`);
     return true;
   }
@@ -611,14 +615,13 @@ function installTargetBindingMac(options = {}, symbols = macSymbols) {
     if (result < 0) fail(`model change was rejected (${result})`);
     return true;
   }
-  function addModel(editor, dsp, row, col, symbol, withCab = false, stereo = false) {
+  function addModel(editor, dsp, row, col, symbol, withCab = false, picked = 0) {
     // A block on an empty cell, as the block picker adds one: one undo step (an amp with its cab: withCab, as setModel;
-    // the stereo block of a Stereo tile: stereo, as HX Edit's own picker adds it).
+    // picked: the picker's flag for the tile's folder, as HX Edit's own picker adds it: a Stereo tile's stereo block).
     if (!editorReady(editor) || ![0, 1].includes(dsp) || ![0, 1].includes(row) || !Number.isInteger(col) ||
-        col < 0 || col > 15 || !symbolPattern.test(symbol)) fail('unsupported cell or model');
+        col < 0 || col > 15 || !symbolPattern.test(symbol) || !pickedOk(picked) || (picked && withCab)) fail('unsupported cell or model');
     onMain();
-    const flags = stereo && !withCab ? (MAC_WRITE_FLAGS.single | MAC_WRITE_FLAGS.stereo) >>> 0 : modelFlags(withCab);
-    const result = addItem(editor, dsp, symbol, cellOf(row, col), flags);
+    const result = addItem(editor, dsp, symbol, cellOf(row, col), modelFlags(withCab, picked));
     if (result < 0) fail(`adding the block was rejected (${result})`);
     return true;
   }
