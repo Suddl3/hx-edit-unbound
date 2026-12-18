@@ -1405,6 +1405,16 @@ class FocusView:
             return None
         return {'action': 'cabModel', 'dsp': block['dsp'], 'id': second['id'], 'symbol': symbol}
 
+    def checked_cab_tab(self, value):
+        """The card's Cab A / Cab B tab of a dual cab, as the command for focus_view.js ({action: cabTab, dsp, id, tab: 0
+        or 1}), or None: a block with a Cab B only. Classic's tabs and the Floor follow it (#86)."""
+        block = self._block(value)
+        tab = value.get('tab') if isinstance(value, dict) else None
+        if not block or not str(block.get('id', '')).startswith('block') or not isinstance(block.get('cabB'), dict) \
+                or isinstance(tab, bool) or tab not in (0, 1):
+            return None
+        return {'action': 'cabTab', 'dsp': block['dsp'], 'id': block['id'], 'tab': tab}
+
     def checked_ir(self, value):
         """The IRs drawer's request to put another of the Floor's plain IRs on an IR block, as the command for
         focus_view.js, or None: only an IR block of the chain, and only an IR the drawer was shown."""
@@ -1588,11 +1598,17 @@ class FocusView:
             return None
         block = next((b for b in state.get('blocks') or [] if isinstance(b, dict) and b.get('dsp') == value.get('dsp')
                       and b.get('id') == value.get('id')), None)
-        model = self.catalog()['models'].get(block.get('model')) if block else None
+        # (cab: a value of the dual cab's Cab B, its own group block.cabB, with that cab's controls; #86)
+        second = block.get('cabB') if block and value.get('cab') is True else None
+        if value.get('cab') is True and not (isinstance(second, dict) and re.fullmatch(r'cab\d{1,2}', str(second.get('id', '')))):
+            return None
+        model = self.catalog()['models'].get(second['model'] if second else block.get('model')) if block else None
         key, new = value.get('key'), value.get('value')
         if not model or not isinstance(key, str) or isinstance(new, str) or new is None:
             return None
-        command = {'action': 'set', 'dsp': block['dsp'], 'id': block['id'], 'key': key, 'phase': value['phase']}
+        command = {'action': 'set', 'dsp': block['dsp'], 'id': second['id'] if second else block['id'], 'key': key, 'phase': value['phase']}
+        if key == '@enabled' and second:
+            return None                                                          # (the block's bypass is Cab A's card)
         if key == '@enabled':
             return {**command, 'value': bool(new)} if model.get('bypass') and isinstance(new, bool) else None
         if key == 'Index' and block.get('model') in NAM_ENGINES:

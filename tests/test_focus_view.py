@@ -797,7 +797,7 @@ class ScriptTests(unittest.TestCase):
         for write in ('write', 'selectRow', 'clearSelection', 'appendRow', 'postMessage'):   # reading only
             self.assertNotIn(write, names)
         script = (ROOT / 'focus_view.js').read_text(encoding='utf-8')
-        load = script[script.index("} else if (command.action === 'preset') {"):script.index("} else if (['add', 'remove', 'move', 'moveSplit', 'route', 'endpoint', 'assign', 'snapValue', 'splitType', 'redo', 'ir', 'cabModel', 'undo', 'rename', 'snapColor'].includes(command.action)) change(command);")]
+        load = script[script.index("} else if (command.action === 'preset') {"):script.index("} else if (['add', 'remove', 'move', 'moveSplit', 'route', 'endpoint', 'assign', 'snapValue', 'splitType', 'redo', 'ir', 'cabModel', 'cabTab', 'undo', 'rename', 'snapColor'].includes(command.action)) change(command);")]
         self.assertLess(load.index("endDrag('a preset change')"), load.index("send({type: 'focusPreset', number: command.number})"))
         self.assertNotIn('targetBinding', load)                                      # nothing is written to load it
         launcher = (ROOT / 'start-hx-edit-nam.pyw').read_text(encoding='utf-8')
@@ -1022,7 +1022,7 @@ class WiringTests(unittest.TestCase):
         self.assertIn("ask('select', {dsp: b.dsp, id: b.id})", page)
         shared = (ROOT / 'pane_controls.js').read_text(encoding='utf-8')               # its controls' writes, shared with the Workbench
         self.assertIn('<script src="pane_controls.js"></script>', page)
-        self.assertIn("ask('set', {dsp: block.dsp, id: block.id, key, value, phase})", shared)
+        self.assertIn("ask('set', {dsp: block.dsp, id: block.id, key, value, phase, ...(cabSide() ? {cab: true} : {})})", shared)
         self.assertIn("ask('model', {dsp: block.dsp, id: block.id, symbol})", page)
         self.assertIn("ask('capture', {dsp: block.dsp, id: block.id, slot: c.slot})", page)
         pane = (ROOT / 'focus_view.cs').read_text(encoding='utf-8')
