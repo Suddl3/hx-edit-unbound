@@ -249,6 +249,18 @@ def optimized_options(block_name, keys):
     return options
 
 
+def tray_choices(block_name, keys):
+    """The same question in the Workbench's TONE3000 tray (no native dialog; Nick, Floor run 2026-12-17): the instant
+    choice first, then each version to make with its measured time. [{key, title, detail}], one short line each."""
+    out = [{'key': AS_LITE, 'title': 'Preview as Lite · now',
+            'detail': f'The block is a NAM A2 Lite while you listen, then {block_name} again.'}]
+    for k in keys:
+        if k in OPTIMIZED_WORDS:
+            words, time = OPTIMIZED_WORDS[k]
+            out.append({'key': k, 'title': f'{words} · {time}', 'detail': f'Then it plays on this {block_name} block. Kept for next time.'})
+    return out
+
+
 def choose_optimized(name, block_name, keys, owner=0, window='HX Edit Unbound · TONE3000'):
     """The key picked for a preview on an optimized block (a MODES key or AS_LITE), or None (Cancel)."""
     return ask(window, f'This is a {block_name} block. How should it play this tone?', name,

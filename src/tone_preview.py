@@ -20,6 +20,8 @@ import traceback
 import floor_capture_store
 import floor_firmware
 from floor_store_preview import FULL_MODEL
+
+QUESTION = object()     # (optimized_mode: the question is open in the tray; the tone plays once it is answered)
 from nam_convert import IR_NAME_LIMIT, convert_batch, keep_end
 from nam_library import check_nam, render_library
 import nam_light
@@ -753,6 +755,7 @@ class TonePreview:
         browser = self.browser
         if (not self.workbench and self.bounds_override is not None and browser is not None and isinstance(action, str)
                 and (re.fullmatch(r'keep:\d{1,6}|full:\d{1,6}|save:\d{1,6}:\d{1,3}|end|target:[01]:block\d{1,2}|model:\d{1,12}|'
+                                  r'again:\d{1,12}:\d{1,12}|choose:[a-z0-9-]{1,20}|'
                                   r'replace:\d{1,3}|auditionSelected|retry|source', action)
                      or re.fullmatch(r'put:\d{1,6}:original', action)          # (a Lite-store Floor's Put on Floor: Lite,
                      or re.fullmatch(r'put:\d{1,6}:(light16|light14|pedal|full)', action))):   # or another version)
@@ -781,6 +784,21 @@ class TonePreview:
             browser.actions.put({'close': reason})
             return True
         return False
+
+    def target_words(self, payload):
+        """The session's target for the TONE3000 window's banner, with the tone playing now (playing_name: the tray's
+        playing row) while a preview plays: "Playing <tone> on <block> · Path n"."""
+        words = {key: value for key, value in payload.items() if key != 'type'}
+        name = getattr(self, 'playing_name', None)
+        if payload.get('preview') and name:
+            words['playing'] = name
+        return words
+
+    def optimized_on(self):
+        """settings.json "optimizedPreview" on a Floor whose store holds its Lite captures (previews on NAM Lite 16 / 14 and
+        Pedal blocks too)."""
+        import nam_catalog
+        return bool(floor_firmware.lite_store(self.floor) and nam_catalog.load_settings().get('optimizedPreview') is True)
 
     def optimized_target(self):
         """settings.json "optimizedPreview" (off unless true), E3: the bound block's model when it is a NAM Lite 16 / 14 or
@@ -835,7 +853,7 @@ class TonePreview:
                 self.navigation_state = dict(payload)
                 self.target_ready.set()
                 if self.browser:
-                    self.browser.send('target', **{key: value for key, value in payload.items() if key != 'type'})
+                    self.browser.send('target', **self.target_words(payload))
                     self.browser.actions.put({'navigation': payload})
         elif payload['type'] == 'toneFocus':
             if payload['session'] == self.session and self.browser:
@@ -1158,6 +1176,7 @@ class TonePreview:
         play_mode = ['original']    # the conversion of the audition being played (a NAM Pedal block takes 'pedal' only)
         as_lite = [False]           # (settings optimizedPreview: this audition plays "as Lite" on an optimized block)
         full_source = [None]        # (settings optimizedPreview: the profile's .nam bytes, for a NAM A2 Full block)
+        question = [None]           # (optimizedPreview: the tray's open question for an optimized block, and what it plays)
         kept_trial = [None]         # the trial kept in the library with no preview (a Lite-store Floor: keeps_download)
         prepared_files = {}         # (tone:profile, conversion) -> the file prepared for it this session
         if self._in_workbench():
@@ -1166,6 +1185,13 @@ class TonePreview:
         nav_said = ['']             # the last unbound line the session gave (replaced once a block is bound)
 
         def tray_out():
+            # (the banner names the tone playing: sent again when the playing row changes)
+            now = next((str(item.get('name') or '') for item in tray
+                        if item.get('state') == 'ready' and trial and item.get('trial') == trial), None)
+            if now != getattr(self, 'playing_name', None):
+                self.playing_name = now
+                if self.navigation and self.navigation_state:
+                    browser.send('target', **self.target_words(self.navigation_state))
             if self.workbench or self.bounds_override is None or not self.workbench_sink:
                 return
             state = self.navigation_state
@@ -1192,6 +1218,9 @@ class TonePreview:
                     # (the window's bottom bar is gone in the Workbench, U1: its line, its slot to replace when every
                     # User IR slot is taken, Try again after a failed catalog)
                     'said': said[0], 'busy': said[1],
+                    # (optimizedPreview: the question for an optimized block, answered in the tray: 'choose:<key>')
+                    'question': ({k: question[0][k] for k in ('heading', 'tone', 'choices')} if question[0] else None),
+                    'optimized': self.optimized_on(),
                     # a Lite-store Floor: no preview there yet (keeps_download): no Plays on, the library's words
                     'storeBuild': keeps_download(),
                     'replace': [[int(n), str(name)] for n, name in (taken or [])][:128],
@@ -1404,6 +1433,11 @@ class TonePreview:
                 if reply.get('error'):
                     raise ToneError(reply['error'])
                 trial += 1
+                # (an end that came before this preview played, e.g. the one a store preview gives the earlier tone,
+                # end_previous: its message, still queued, must not take this new one's card away; Floor run 2026-12-17)
+                ends_now = self.navigation_state.get('ends') if self.navigation else None
+                if isinstance(ends_now, int) and not isinstance(ends_now, bool):
+                    ends_seen[0] = max(ends_seen[0], ends_now)
                 kept = capture(path) if self.library else None
                 message = ('Previewing. Nothing is saved yet.' if self.navigation else
                            f'Auditioning in User IR {slot}.')
@@ -1466,9 +1500,10 @@ class TonePreview:
             mode_now = tone_modes[key]
             return mode_now
 
-        def optimized_mode(key, name, block_model, download):
+        def optimized_mode(key, name, block_model, download, candidate=None, index=None):
             """optimizedPreview's choice for a tone on an optimized block: the version already made (its conversion in
-            the cache: plays at once, no question), the one picked before for this tone and block, or the question."""
+            the cache: plays at once, no question), the one picked before for this tone and block, or the question, in
+            the Workbench's tray when it sits there (QUESTION: asked, the tone plays once it is answered, 'choose:<key>')."""
             import nam_modes
             keys = [k for k in nam_modes.OPTIMIZED_MODES.get(block_model, ())
                     if floor_firmware.store_variant(self.floor, nam_modes.VARIANT_OF.get(k, ''))]
@@ -1477,11 +1512,16 @@ class TonePreview:
                 return remembered
             try:
                 found = nam_modes.cached_mode(download(), keys)
-            except (OSError, ValueError, ToneError):
+            except (OSError, ValueError, KeyError, ToneError):
                 found = None
             if found:
                 return found
-            chosen = nam_modes.choose_optimized(name, floor_firmware.BLOCK_NAMES.get(block_model, 'NAM'), keys)
+            block_name = floor_firmware.BLOCK_NAMES.get(block_model, 'NAM')
+            if candidate is not None and self.bounds_override is not None and self.workbench_sink:
+                question[0] = {'key': f'{key}@{block_model}', 'heading': f'This is a {block_name} block', 'tone': name,
+                               'choices': nam_modes.tray_choices(block_name, keys), 'candidate': candidate, 'index': index}
+                return QUESTION
+            chosen = nam_modes.choose_optimized(name, block_name, keys)
             if chosen:
                 tone_modes[f'{key}@{block_model}'] = chosen
             return chosen
@@ -1505,6 +1545,7 @@ class TonePreview:
                 tray_out()
                 return
             as_lite[0] = False
+            question[0] = None              # (another tone picked: an open question is for the earlier one)
             optimized = self.optimized_target()
             if self.full_target():
                 mode = 'original'       # (a NAM A2 Full block: the capture as it is, sent as a Full; no question)
@@ -1512,7 +1553,11 @@ class TonePreview:
                 # (settings optimizedPreview, E3: a NAM Lite 16 / 14 or NAM Pedal block: a version it plays, made or
                 # already made, or the tone "as Lite"; asked once per tone and block)
                 mode = optimized_mode(f'tone:{tone.get("id")}', tone.get('title') or 'TONE3000 profile', optimized,
-                                      lambda: read_url(models[index]['model_url'], token=token))
+                                      lambda: read_url(models[index]['model_url'], token=token), candidate, index)
+                if mode == QUESTION:
+                    status('Choose how it plays on this block, in the tray.')
+                    tray_out()
+                    return
                 import nam_modes
                 if mode == nam_modes.AS_LITE:
                     as_lite[0], mode = True, 'original'
@@ -1566,6 +1611,10 @@ class TonePreview:
                 if store_keep:                  # (kept in the library at once, and not playing: the tray draws it so)
                     tray_now.update(kept=True, noPreview=True)
                     tray[:] = [item for item in tray if item['key'] != key or item is tray_now]
+                else:                           # (played again: its earlier "heard" row is this one now)
+                    tray_now['kept'] = tray_now.get('kept') or any(item.get('kept') for item in tray
+                                                                   if item['key'] == key and item is not tray_now)
+                    tray[:] = [item for item in tray if item['key'] != key or item is tray_now or item['state'] == 'floor']
                 tray_mark(tray_now, state='ready', trial=trial, text='')
             elif tray_now is not None and tray_now['state'] == 'getting':
                 tray_mark(tray_now, state='failed', text=message or text)
@@ -2173,7 +2222,9 @@ class TonePreview:
                         # a preview ended, by Stop or by itself (another block selected, a snapshot, a preset): the
                         # tray's card is no longer "Playing on" (live 2026-11-25 15:50:21 it still was after an auto-end)
                         ends_seen[0] = ends
-                        if not state.get('preview') and not (trial and kept_trial[0] == trial):
+                        # (the session's state now, not only this message's: a preview that started since plays on)
+                        if (not state.get('preview') and not self.navigation_state.get('preview')
+                                and not (trial and kept_trial[0] == trial)):
                             slot, free_slots, kept = None, [], None
                             if tray_now is not None:
                                 tray_now['trial'] = None
@@ -2300,6 +2351,17 @@ class TonePreview:
             if action == 'finish':
                 self.close_reason = 'library-action-completed' if self.headless else 'close-button'
                 break
+            if action.startswith('choose:'):          # (the tray's answer to an optimized block's question)
+                asked, question[0] = question[0], None
+                if asked is not None:
+                    chosen = action.partition(':')[2]
+                    if chosen in [c['key'] for c in asked['choices']]:
+                        tone_modes[asked['key']] = chosen
+                        audition(asked['candidate'], asked['index'])
+                    else:
+                        status('Cancelled: nothing plays. Pick a tone again to hear it.')
+                tray_out()
+                continue
             if action.startswith('replace:'):          # the taken User IR slot the user chose to audition in
                 chosen = action.partition(':')[2]
                 if retry and any(chosen == str(taken_slot) for taken_slot, _ in taken or []):
@@ -2616,6 +2678,18 @@ class TonePreview:
                     if action[6:] == str(model['id']):
                         audition(current, index)
                         break
+            elif action.startswith('again:'):
+                # (the tray's "Play again" on a tone heard earlier this session, its key "<tone>:<profile>": the same
+                # file as before when it is still here, prepared_files; Floor run 2026-12-17)
+                tone_id, _, model_id = action[6:].partition(':')
+                try:
+                    again_tone, again_models = (tone, models) if str(tone.get('id')) == tone_id else \
+                        self._trace_call('metadata', session, lambda: get_tone(int(tone_id), current[2]))
+                    index = next(i for i, m in enumerate(again_models) if str(m.get('id')) == model_id)
+                except (ToneError, ValueError, OSError, StopIteration) as error:
+                    status(str(error) or 'That tone could not be found again on TONE3000.')
+                    continue
+                audition((again_tone, again_models, current[2]), index)
         if light_job is not None:
             light_job.cancel()
         if optimize_job is not None:

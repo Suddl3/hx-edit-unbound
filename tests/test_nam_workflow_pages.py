@@ -302,3 +302,112 @@ class FullByClickTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+# Nick's Floor run notes (2026-12-17): the playing card's rows, the second tone's card, the block named while it plays,
+# the optimized block's question in the tray (no native dialog), and the add offered only when it fits
+TRAY2 = r"""
+const kind = (location.hash.slice(1).split('/')[1]) || 'card';
+feedCatalog();
+const id = 'a'.repeat(64), other = 'c'.repeat(64);
+receive({type: 'library', library: {rows: [{id, name: 'Plexi Crunch – Bright', gear: 'amp', icon: '', floorModels: {}, floorLite: {}}],
+  floorStore: {state: 'ready', words: '', live: true, lite: {state: 'ready'}, variants: {}},
+  storeSlots: {state: 'read', lite: true, nextFree: 4, free: 120, slots: []}}});
+const lite = nb(0, 'block1', kind === 'question' ? 'HD2_AmpNAMLite16' : 'HD2_AmpNAMLite', 0, {slot: 128});
+const blocks = kind === 'noroom' ? [nb(0, 'block1', 'HD2_DelaySimple', 0)]
+  : kind === 'noplace' ? [0, 1, 2, 3, 4, 5, 6, 7].map(i => nb(0, 'block' + (i + 1), 'HD2_DelaySimple', i)) : [lite];
+feedState(blocks);
+receive({type: 'dsp', dsp: [{used: kind === 'noroom' ? 45 : 12, budget: 75}, {used: 0, budget: 75}]});
+setView('open', 'tone');
+const ready = {state: 'ready', words: ''};
+const full = {state: 'ready', words: '', live: true, shown: true, lite: ready, variants: {original: ready, light16: ready, light14: ready, pedal: ready}, nextFree: 4, listRead: true};
+const base = {trial: null, tray: [], choices: [{dsp: 0, id: 'block1', name: 'NAM A2 Lite'}], target: {dsp: 0, id: 'block1'}, preview: false, bound: true,
+  tone: {title: 'Plexi Crunch', profiles: []}, keptVersions: [], full, said: '', busy: false, optimized: true};
+let data = base;
+if (kind === 'card' || kind === 'heard') {
+  const tray = [{key: '10:20', state: 'ready', trial: 2, kept: true, libId: id, name: 'Plexi Crunch – Bright', icon: ''}];
+  if (kind === 'heard') tray.push({key: '11:21', state: 'ready', trial: null, kept: false, name: 'Jet City – Lead', icon: ''});
+  data = Object.assign({}, base, {trial: 2, tray, preview: true, keptVersions: ['light16'],
+                       said: 'Previewing from Model 128 of the Floor’s capture store. Nothing is saved yet.'});
+}
+if (kind === 'question') data = Object.assign({}, base, {choices: [{dsp: 0, id: 'block1', name: 'NAM Lite 16'}], question: {heading: 'This is a NAM Lite 16 block', tone: 'Plexi Crunch',
+  choices: [{key: 'as-lite', title: 'Preview as Lite · now', detail: 'The block is a NAM A2 Lite while you listen, then NAM Lite 16 again.'},
+            {key: '16-quick', title: 'Make the Lite 16 version (fast) · about 3 minutes', detail: 'Then it plays on this NAM Lite 16 block. Kept for next time.'},
+            {key: '16-standard', title: 'Make the Lite 16 version (best) · about 7 minutes', detail: 'Then it plays on this NAM Lite 16 block. Kept for next time.'},
+            {key: '14-standard', title: 'Make the Lite 14 version · about 6-7 minutes', detail: 'Then it plays on this NAM Lite 16 block. Kept for next time.'}]}});
+if (kind === 'noroom' || kind === 'noplace') data = Object.assign({}, base, {choices: [], target: null, bound: false, none: true});
+receive({type: 'session', kind: 'tone', data});
+setTimeout(() => {
+  const tray = document.querySelector('.tray'), card = tray && tray.querySelector('.np:not(.ask)'), ask = tray && tray.querySelector('.np.ask');
+  const rows = card ? [...card.querySelector('.acts').children].map(e => [e.tagName, e.className, e.tagName === 'DIV' ? [...e.querySelectorAll('button')].map(b => b.textContent) : e.textContent]) : null;
+  const heard = [...document.querySelectorAll('.tray .ti')].map(e => [e.querySelector('b').textContent, [...e.querySelectorAll('button')].map(b => b.textContent)]);
+  const tile = document.querySelector('.tray .plays .tiles button');
+  const plays = document.querySelector('.tray .plays');
+  const line = card ? card.querySelector('.row small').textContent : '';
+  done({line, rows, heard, tile: tile ? tile.textContent : null, question: ask ? [...ask.querySelectorAll('button')].map(b => b.textContent) : null,
+        askHead: ask ? ask.querySelector('b').textContent : null, offer: !!document.querySelector('.tray .addnam'),
+        notes: plays ? [...plays.querySelectorAll('.note2')].map(e => e.textContent) : [], over: !!tray && tray.scrollWidth > tray.clientWidth + 1});
+}, 500);
+"""
+
+
+@unittest.skipUnless(EDGE, 'Microsoft Edge is not installed (the page is drawn by it headless)')
+class TrayRunNotesTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.page = Page(TRAY2)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.page.close()
+
+    def test_1_stop_first_then_the_two_put_on_floor_side_by_side_then_the_quiet_row(self):
+        for size in ((1366, 768), (1000, 700)):
+            got = self.page.facts('workbench/card', size)
+            self.assertEqual(got['errors'], [])
+            rows = got['rows']
+            self.assertEqual(rows[0][:2], ['BUTTON', 'btn wide stopnow'])
+            self.assertEqual(rows[1][1], 'puts')
+            self.assertEqual([b.split(' \u2192')[0] for b in rows[1][2]], ['Put on Floor as Lite', 'Put on Floor as Full', 'Put on Floor as Lite 16'])
+            self.assertEqual(rows[-1][1], 'quiet')
+            self.assertEqual(rows[-1][2], ['Open in the library'])               # (kept already: no Keep on this PC)
+            self.assertFalse(got['over'])
+        if SAVE:
+            self.page.picture(PICTURES / 'tone-tray-card-rows.png', 'workbench/card')
+
+    def test_2_the_playing_tones_card_stays_and_the_earlier_one_plays_again(self):
+        got = self.page.facts('workbench/heard')
+        self.assertEqual(got['errors'], [])
+        self.assertTrue(got['rows'])                                            # (the card of the tone playing)
+        self.assertEqual(got['heard'], [['Jet City – Lead', ['Play again']]])
+        if SAVE:
+            self.page.picture(PICTURES / 'tone-tray-second-tone.png', 'workbench/heard')
+
+    def test_3_the_block_tile_names_the_tone_playing_on_it(self):
+        got = self.page.facts('workbench/card')
+        self.assertIn('Plexi Crunch – Bright', got['tile'])
+        self.assertIn('playing on NAM A2 Lite · Path 1', got['tile'])
+        self.assertIn('Playing on NAM A2 Lite, Path 1.', got['line'])
+        self.assertNotIn('Empty', got['tile'])
+        self.assertNotIn('Empty', ''.join(r[2] if isinstance(r[2], str) else '' for r in got['rows']))
+
+    def test_4_the_optimized_blocks_question_is_in_the_tray(self):
+        got = self.page.facts('workbench/question')
+        self.assertEqual(got['errors'], [])
+        self.assertEqual(got['askHead'], 'This is a NAM Lite 16 block')
+        self.assertTrue(got['question'][0].startswith('Preview as Lite · now'))
+        self.assertTrue(got['question'][1].startswith('Make the Lite 16 version (fast) · about 3 minutes'))
+        self.assertEqual(got['question'][-1], 'Cancel')
+        if SAVE:
+            self.page.picture(PICTURES / 'tone-tray-question.png', 'workbench/question')
+
+    def test_5_no_room_or_no_place_offers_no_add_and_says_why(self):
+        got = self.page.facts('workbench/noroom')
+        self.assertFalse(got['offer'])
+        self.assertTrue(any('DSP 1 has no room for a NAM A2 Lite block' in n for n in got['notes']), got['notes'])
+        self.assertTrue(any(n.startswith('A NAM Lite 16 block (37%) would fit') for n in got['notes']), got['notes'])
+        got = self.page.facts('workbench/noplace')
+        self.assertFalse(got['offer'])
+        self.assertTrue(any('Path 1 has no free place' in n for n in got['notes']), got['notes'])
+        self.assertFalse(any('would fit' in n for n in got['notes']))
+

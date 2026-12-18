@@ -333,7 +333,7 @@ class ToneTrayTests(unittest.TestCase):
     def test_the_tray_uses_them_and_follows_the_library(self):
         text = page()
         tray = between(text, 'function drawTray() {', 'function libraryRow(')
-        self.assertIn('const row = libOf(playing), notes = [];', tray)
+        self.assertIn('const row = libOf(playing);', tray)
         self.assertIn('toneStoreButtons(store, t.keptVersions, row)', tray)
         self.assertIn("'Open in the library'", tray)
         self.assertNotIn("el('select')", tray[tray.index('if (store.lite) {'):tray.index('if (!playing.kept)')])

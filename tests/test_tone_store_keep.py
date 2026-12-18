@@ -403,8 +403,8 @@ class StoreKeepTests(unittest.TestCase):
                       "version and Put on Floor.';", page)
         self.assertIn('if (!t.storeBuild) list.append(plays);', page)
         self.assertIn("[t.storeBuild ? 'Added this session' : 'Heard this session'", page)
-        self.assertIn('if (tone && !playing && t.bound && !t.busy && !t.storeBuild)', page)
-        self.assertIn('acts.replaceChildren(...(playing.noPreview ? [] : [stop]));', page)       # (one Put on Floor a version)
+        self.assertIn('if (tone && !playing && t.bound && !t.busy && !t.storeBuild && !t.question)', page)
+        self.assertIn('acts.append(...(playing.noPreview ? [] : [stop]), ...(puts.childElementCount ? [puts] : [])', page)   # (no Stop when nothing plays)
 
     # ---- Every other Floor
 

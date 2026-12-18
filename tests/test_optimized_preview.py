@@ -32,6 +32,15 @@ class ModesTests(unittest.TestCase):
         for key in ('pedal', '16-quick', '16-standard', '14-standard'):
             self.assertIn(nam_modes.VARIANT_OF[key], ('pedal', 'light16', 'light14'))
 
+    def test_the_trays_question_puts_the_instant_choice_first(self):
+        got = nam_modes.tray_choices('NAM Lite 16', list(nam_modes.OPTIMIZED_MODES[LITE16]))
+        self.assertEqual([c['key'] for c in got], [nam_modes.AS_LITE, '16-quick', '16-standard', '14-standard'])
+        self.assertEqual(got[0]['title'], 'Preview as Lite · now')
+        self.assertEqual(got[1]['title'], 'Make the Lite 16 version (fast) · about 3 minutes')
+        self.assertEqual([c['key'] for c in nam_modes.tray_choices('NAM Lite 14', ['14-standard'])], [nam_modes.AS_LITE, '14-standard'])
+        for c in got:
+            self.assertLess(len(c['detail']), 80)                       # (one short line each)
+
     def test_a_version_made_before_plays_at_once(self):
         with tempfile.TemporaryDirectory() as folder, mock.patch.object(nam_modes, 'CACHE', Path(folder)):
             self.assertIsNone(nam_modes.cached_mode(b'capture', ['16-quick', '14-standard']))

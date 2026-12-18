@@ -435,6 +435,15 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
     return `DSP ${binding.dsp + 1} · ${binding.blockName} · ${namView.profileLabel?.(slot) || namView.slotName(slot) || 'NAM'} · User IR ${slot}`;
   }
 
+  // A block that plays a store number (storeTarget): named by its block, never by the User IR slot of that number (a
+  // borrowed 128 named the IR in User IR 128 on the Floor run, 2026-12-17). tone_browser.cs PlainTarget: "<block> · Path n".
+  function storeTargetLabel(controller, dsp, blockName, slot) {
+    let model = null;
+    try { model = targetBinding.peekModel(controller.add(0x34).readPointer(), dsp, blockName)?.model; } catch (_) { model = null; }
+    const name = model === 'HD2_AmpNAMA2Full' ? 'NAM A2 Full' : NAM_BLOCKS[model] || 'NAM block';
+    return `DSP ${dsp + 1} · ${blockName} · ${name} · Model ${slot}`;
+  }
+
   function captureTarget() {
     const binding = targetBinding.capture(active.controller, namView.nativeModel(),
       {context:contextVersion, slot:namView.modelSlot()});
@@ -551,7 +560,7 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
       // is the native NAM parameter, rather than a guessed capture-name match.
       return { controller: selectedController, editor: selectedController.add(0x34).readPointer(),
         position: position(selectedController), block: blockName,
-        label: boundTargetLabel({dsp, blockName}, slot),
+        label: storeTarget ? storeTargetLabel(selectedController, dsp, blockName, slot) : boundTargetLabel({dsp, blockName}, slot),
         slot, tile: tiles[0], context: contextVersion, storeTarget };
     } catch (_) { return null; }
   }
@@ -5246,7 +5255,9 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
     if (active.context !== contextVersion) return ended('detached');
     let model = null;
     try { model = boundModel(); } catch (_) { model = null; }
-    if (model === origin.model && storeSlotNow(transfer) === origin.slot) return ended('restored');   // (an Undo did it)
+    // (a visible sign of the way back, 2026-12-17: "Back to NAM Lite 16.")
+    const back = `Back to ${NAM_BLOCKS[origin.model] || 'its own block'}.`;
+    if (model === origin.model && storeSlotNow(transfer) === origin.slot) return ended('restored', back);   // (an Undo did it)
     let how = null;
     active.applying = true;
     try { how = putBackModel(transfer, origin); } catch (_) { how = null; }
@@ -5264,7 +5275,7 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
       const words = [saved ? 'The preset was saved while it played as a NAM A2 Lite: the block is back now, so save again to keep it so.' : '',
                      how === 'model' ? `The block is ${NAM_BLOCKS[origin.model]} again, with its controls at HX Edit’s defaults (other changes were made during the preview).` : '']
         .filter(Boolean).join(' ');
-      return ended('restored', words || undefined);
+      return ended('restored', words || back);
     }, 3500);
   }
 

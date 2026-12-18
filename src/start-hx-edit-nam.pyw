@@ -1360,6 +1360,12 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     elif (preview is not None and value.get('do') == 'profile' and isinstance(value.get('id'), int)
                           and not isinstance(value.get('id'), bool) and 0 < value['id'] < 10 ** 12):
                         preview.tone_action(f"model:{value['id']}")                       # the card's Profile list
+                    elif (preview is not None and value.get('do') == 'choose' and isinstance(value.get('key'), str)
+                          and re.fullmatch(r'[a-z0-9-]{1,20}', value['key'])):
+                        preview.tone_action(f"choose:{value['key']}")    # the tray's answer to an optimized block's question
+                    elif (preview is not None and value.get('do') == 'again' and isinstance(value.get('key'), str)
+                          and re.fullmatch(r'\d{1,12}:\d{1,12}', value['key'])):
+                        preview.tone_action(f"again:{value['key']}")     # the tray's Play again (a tone heard earlier)
                     elif (preview is not None and value.get('do') == 'target' and value.get('dsp') in (0, 1)
                           and not isinstance(value.get('dsp'), bool) and isinstance(value.get('id'), str)
                           and re.fullmatch(r'block\d{1,2}', value['id'])):

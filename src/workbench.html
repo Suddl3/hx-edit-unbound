@@ -411,6 +411,13 @@
   .np .acts .btn { justify-content: center; white-space: normal; height: auto; min-height: 32px; padding-top: 5px; padding-bottom: 5px; min-width: 0; text-align: center; line-height: 1.3; }
   .np .acts .note2, .np .acts small { grid-column: 1 / -1; min-width: 0; overflow-wrap: anywhere; }
   .np .acts .wide { grid-column: 1 / -1; }
+  .np.ask .acts .btn { display: grid; justify-items: start; text-align: left; gap: 1px; }
+  .np.ask .acts .btn .qt { font-weight: 600; }
+  .np.ask .acts .btn .qd { color: inherit; opacity: .75; font-size: 11.5px; }
+  .np.ask .acts .quietbtn { background: transparent; color: var(--dim); justify-items: center; }
+  .np .acts .puts, .np .acts .quiet { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 132px), 1fr)); gap: 6px; min-width: 0; }
+  .np .acts .quiet .btn { background: transparent; border-color: var(--line); color: var(--dim); }
+  .np .acts .quiet .btn:hover:not(:disabled) { color: var(--ink); }
   /* Plays on (T1): the preset's NAM blocks at the top of the tray, the one the preview plays on ringed */
   .plays { display: grid; gap: 8px; }
   .plays .askline { color: #f0c94a; font-size: 12.5px; }
@@ -6268,6 +6275,19 @@ function toneAddPlace() {
   const picked = picking && picking.empty ? {dsp: picking.dsp, lane: picking.lane, place: picking.place} : null;
   return workbenchToneAddPlace(state.blocks, picked, free, admitOf(NAM_LITE), view && view.budget || 75);
 }
+// A lighter NAM block that would fit where the NAM A2 Lite does not (no room on DSP 1 only), as one line, or '': the
+// Floor's Lite 16 / Lite 14 / Pedal (catalog.nam), on a Floor whose store holds its Lite captures (the picker's Empty
+// NAM block group adds it), and only those a TONE3000 preview plays on (tray.optimized: settings optimizedPreview).
+function toneAddLighter(at) {
+  if (!at || !/no room/.test(at.why || '') || !emptyNamShown() || !(toneTray && toneTray.optimized)) return '';
+  const view = dsp && dsp[0], free = view && typeof view.used === 'number' ? view.budget - view.used : NaN, budget = view && view.budget || 75;
+  if (!Number.isFinite(free)) return '';
+  const fits = ['HD2_AmpNAMLite16', 'HD2_AmpNAMLite14', 'HD2_AmpNAMPedal']
+    .filter(sym => (catalog.nam || []).includes(sym) && catalog.models[sym] && Number.isFinite(admitOf(sym)) && admitOf(sym) <= free + 1e-6);
+  if (!fits.length) return '';
+  const sym = fits[0];
+  return 'A ' + catalog.models[sym].name + ' block (' + Math.round(100 * admitOf(sym) / budget) + '%) would fit: add it from a \u201c+\u201d of Path 1 (Empty NAM block), then pick a tone.';
+}
 function addNamForTone(at, open) {
   if (!catalog || !state || !catalog.models[NAM_LITE]) return;
   if (at.why) { toast(at.why); return; }
@@ -6348,9 +6368,17 @@ function drawTray() {
     const at = toneAddPlace(), go = el('button', 'btn pri addnam', toneAdd ? 'Adding a NAM A2 Lite block…' : 'Add a NAM A2 Lite block and preview here');
     go.disabled = !!toneAdd || !!at.why;
     go.onclick = () => addNamForTone(toneAddPlace(), false);
-    plays.append(el('div', 'note2', t.none ? 'This preset has no NAM block to play a tone on.' : 'A “+” is picked in the chain.'),
-                 go, el('div', 'note2', at.why || 'It goes on Path 1, place ' + (at.place + 1) + (at.lane ? ' (lane B)' : '') +
-                        ', with no capture of its own. Undo in the top bar takes it away again.'));
+    // (Nick, Floor run 2026-12-17: only what fits is offered. No room on DSP 1, or no free place on Path 1: no button, the
+    // reason, and a lighter NAM block that would fit, where the Floor has one and previews play on it)
+    plays.append(el('div', 'note2', t.none ? 'This preset has no NAM block to play a tone on.' : 'A “+” is picked in the chain.'));
+    if (at.why && !toneAdd) {
+      plays.append(el('div', 'note2 cannot', at.why));
+      const lighter = toneAddLighter(at);
+      if (lighter) plays.append(el('div', 'note2', lighter));
+    } else {
+      plays.append(go, el('div', 'note2', 'It goes on Path 1, place ' + (at.place + 1) + (at.lane ? ' (lane B)' : '') +
+                          ', with no capture of its own. Undo in the top bar takes it away again.'));
+    }
   }
   else if (t.none) plays.append(el('div', 'note2', 'This preset has no NAM block: add one to hear a tone here.'));
   else if (!choices.length) plays.append(el('div', 'note2', 'Looking at the preset\u2019s NAM blocks\u2026'));
@@ -6360,11 +6388,14 @@ function drawTray() {
     for (const c of choices) {
       const block = ownBlock((state.blocks || []).find(b => same(b, c)), c), on = same(c, t.target);
       const tile = el('button', (on ? 'on' : '') + (c.enabled === false ? ' off' : '') + (c.pedal ? ' pedal' : ''));
-      const name = block ? title(block) : c.name || 'NAM';
+      // (the tone playing on it, not its own capture: an empty block previewing is not "Empty", 2026-12-17)
+      const heard = on && t.preview ? (t.tray || []).find(i => i.state === 'ready' && i.trial === t.trial) : null;
+      const name = heard ? heard.name : block ? title(block) : c.name || 'NAM';
       // (a NAM Pedal block plays pedal versions only: shown, dimmed, never the target, U6)
       tile.title = c.pedal ? 'NAM Pedal block: plays pedal versions only' : on ? 'The preview plays on this block' :
         'Play the preview on ' + name + ', Path ' + (c.dsp + 1) + (c.enabled === false ? ' (this block is off: switch it on to hear it)' : '');
-      tile.append(block ? image(smallPictures(block), '') : image(captureUrls({}), '', true), name, el('small', '', c.pedal ? 'NAM Pedal block' : 'Path ' + (c.dsp + 1)));
+      tile.append(heard ? image(captureUrls({icon: heard.icon}), '', true) : block ? image(smallPictures(block), '') : image(captureUrls({}), '', true), name,
+                  el('small', '', c.pedal ? 'NAM Pedal block' : heard ? 'playing on ' + (block ? model(block).name : 'NAM') + ' · Path ' + (c.dsp + 1) : 'Path ' + (c.dsp + 1)));
       if (!on && !c.pedal) tile.onclick = () => ask('tray', {do: 'target', dsp: c.dsp, id: c.id});
       tiles.append(tile);
     }
@@ -6384,8 +6415,25 @@ function drawTray() {
     label.append(pick);
     return label;
   };
+  // (optimizedPreview: a NAM Lite 16 / 14, Pedal block: how the tone plays there, asked here in the app's own style,
+  // never a native dialog; Nick, Floor run 2026-12-17. The instant choice first; the tone plays once one is picked.)
+  if (t.question && Array.isArray(t.question.choices)) {
+    const q = t.question, card = el('div', 'np ask'), words = el('div'), acts = el('div', 'acts');
+    words.append(el('b', '', q.heading || 'How should it play here?'), el('small', '', q.tone || ''));
+    card.append(words);
+    q.choices.forEach((c, i) => {
+      const go = el('button', 'btn wide' + (i === 0 ? ' pri' : ''));
+      if (i === 0) go.style.setProperty('--c', '176 112 224');
+      go.append(el('span', 'qt', c.title || c.key), el('small', 'qd', c.detail || ''));
+      go.onclick = () => ask('tray', {do: 'choose', key: c.key});
+      acts.append(go);
+    });
+    const cancel = el('button', 'btn wide quietbtn', 'Cancel'); cancel.onclick = () => ask('tray', {do: 'choose', key: 'cancel'});
+    acts.append(cancel); card.append(acts); list.append(card);
+  }
   if (playing) {
-    const where = aim ? title(aim) + ', Path ' + (aim.dsp + 1) : 'the NAM block';
+    // (an empty block plays the tone: named by its block, "NAM A2 Lite", not "Empty NAM A2 Lite")
+    const where = aim ? ((capture(aim) || {}).empty ? model(aim).name : title(aim)) + ', Path ' + (aim.dsp + 1) : 'the NAM block';
     const card = el('div', 'np'), row = el('div', 'row'), words = el('div'), acts = el('div', 'acts'), line = el('small'), eq = el('span', 'eq');
     for (const height of [5, 10, 7]) { const bar = el('i'); bar.style.height = height + 'px'; eq.append(bar); }
     // (a Lite-store Floor: no preview there yet, so the tone is kept in the NAM library at Select and nothing plays)
@@ -6406,27 +6454,33 @@ function drawTray() {
       'Keep it on this PC and put it in the Floor’s capture store, for the NAM Full block’s Model knob (an A2 Full capture).' +
       (store.live ? ' It goes now.' : ' It goes when HX Edit Unbound closes, or at its next start.');
     full.onclick = () => ask('tray', {do: 'full', trial: t.trial});
-    acts.append(stop, load, ...(store.shown ? [full] : []));     // (a Floor without a store: no Full button)
+    // (Nick, Floor run 2026-12-17: Stop first, on its own; the Put on Floor buttons side by side, Lite first; Keep on this
+    // PC and Open in the library as the quiet last row. Each row wraps at narrow widths.)
+    stop.classList.add('wide', 'stopnow');
+    const puts = el('div', 'puts'), quiet = el('div', 'quiet'), notes = [];
+    puts.append(load, ...(store.shown ? [full] : []));            // (a Floor without a store: no Full button)
     if (store.lite) {             // (a Lite-store Floor: one Put on Floor a version, as the library's version rows)
-      const row = libOf(playing), notes = [];
-      acts.replaceChildren(...(playing.noPreview ? [] : [stop]));
-      for (const b of toneStoreButtons(store, t.keptVersions, row)) {
+      const row = libOf(playing);
+      puts.replaceChildren();
+      const order = ['original', 'full', 'light16', 'light14', 'pedal'];
+      for (const b of toneStoreButtons(store, t.keptVersions, row).sort((x, y) => order.indexOf(x.key) - order.indexOf(y.key))) {
         if (b.on) { notes.push(b.on); continue; }
-        const put = el('button', 'btn pri', b.label); put.style.setProperty('--c', '176 112 224');
+        const put = el('button', 'btn' + (b.key === 'original' ? ' pri' : ''), b.label); if (b.key === 'original') put.style.setProperty('--c', '176 112 224');
         put.disabled = !b.ok;
         put.title = b.why || 'Keep it on this PC and put its ' + b.name + ' version in the Floor\u2019s capture store.' + (store.live ? ' It goes now.' : ' It goes when HX Edit Unbound closes, or at its next start.');
         put.onclick = () => ask('tray', {do: 'put', trial: t.trial, variant: b.key});
-        acts.append(put);
+        puts.append(put);
         if (b.why) notes.push(b.why);
         if (b.note) notes.push(b.note);
       }
       // (Lite 16, Lite 14 and Pedal versions are made in the library: Versions)
       const open = el('button', 'btn', 'Open in the library'); open.title = 'Its page in the NAM library: make a Lite 16, Lite 14 or Pedal version there.';
       open.disabled = !row; open.onclick = () => { libSelected = row.id; setView('open', 'library'); };
-      acts.append(open);
-      for (const words of notes) acts.append(el('small', 'note2', words));
+      quiet.append(open);
     }
-    if (!playing.kept) { const keep = el('button', 'btn wide', 'Keep on this PC'); keep.title = 'Add it to your library on this PC. Nothing changes on the Floor.'; keep.onclick = () => ask('tray', {do: 'keep', trial: t.trial}); acts.append(keep); }
+    if (!playing.kept) { const keep = el('button', 'btn', 'Keep on this PC'); keep.title = 'Add it to your library on this PC. Nothing changes on the Floor.'; keep.onclick = () => ask('tray', {do: 'keep', trial: t.trial}); quiet.prepend(keep); }
+    acts.append(...(playing.noPreview ? [] : [stop]), ...(puts.childElementCount ? [puts] : []), ...notes.map(words => el('small', 'note2', words)),
+                ...(quiet.childElementCount ? [quiet] : []));
     card.append(row);
     if (profiles.length > 1) card.append(profileList());
     card.append(acts);
@@ -6453,7 +6507,7 @@ function drawTray() {
   }
   const offers = el('div', 'row2');
   if (t.can_retry) { const retry = el('button', 'btn sm', 'Try again'); retry.onclick = () => ask('tray', {do: 'retry'}); offers.append(retry); }
-  if (tone && !playing && t.bound && !t.busy && !t.storeBuild) { const again = el('button', 'btn sm', 'Preview'); again.title = 'Hear the tone picked on the block again'; again.onclick = () => ask('tray', {do: 'preview'}); offers.append(again); }
+  if (tone && !playing && t.bound && !t.busy && !t.storeBuild && !t.question) { const again = el('button', 'btn sm', 'Preview'); again.title = 'Hear the tone picked on the block again'; again.onclick = () => ask('tray', {do: 'preview'}); offers.append(again); }
   if (tone) { const page = el('button', 'link', 'View on TONE3000'); page.title = "Open this tone's page on TONE3000"; page.onclick = () => ask('tray', {do: 'source'}); offers.append(page); }
   if (offers.childElementCount) list.append(offers);
   const item = (it, hot) => {
@@ -6468,7 +6522,14 @@ function drawTray() {
       sub.textContent = 'in your library';
       act.append(el('span', 'ok', '\u2713 ' + engineBadgeOrder(Object.keys(models), models).map(k => 'Model ' + models[k] + ' (' + ENGINE_STORE_NAMES[k] + ')').join(', ')));
     }
-    else { sub.textContent = it.kept ? 'in your library' : 'heard, not kept'; }
+    else {
+      sub.textContent = it.kept ? 'in your library' : 'heard, not kept';
+      // (Play again: it plays on the block again, its card then has Stop, Put on Floor and Keep on this PC)
+      if (!t.storeBuild && /^\d{1,12}:\d{1,12}$/.test(String(it.key || ''))) {
+        const again = el('button', 'btn sm', 'Play again'); again.title = 'Hear it on the block again (then keep it or put it on the Floor from its card)';
+        again.onclick = () => ask('tray', {do: 'again', key: it.key}); act.append(again);
+      }
+    }
     if (it.gear) sub.textContent = (catalog && lib && lib.gears && lib.gears[it.gear] ? lib.gears[it.gear] : it.gear) + ' \u00b7 ' + sub.textContent;
     row.append(sub, act);
     return row;

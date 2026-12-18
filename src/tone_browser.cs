@@ -814,7 +814,8 @@ sealed class ToneBrowser : Form
     {
         var parts = (label ?? "").Split(new[] { " · " }, StringSplitOptions.None);
         int dsp;
-        if (parts.Length == 4 && parts[0].StartsWith("DSP ") && parts[1].StartsWith("block") && parts[3].StartsWith("User IR ") &&
+        if (parts.Length == 4 && parts[0].StartsWith("DSP ") && parts[1].StartsWith("block") &&
+            (parts[3].StartsWith("User IR ") || parts[3].StartsWith("Model ")) &&
             Int32.TryParse(parts[0].Substring(4), NumberStyles.None, CultureInfo.InvariantCulture, out dsp) && parts[2].Length > 0)
             return parts[2] + " · Path " + dsp.ToString(CultureInfo.InvariantCulture);
         return label ?? "";
@@ -823,6 +824,12 @@ sealed class ToneBrowser : Form
     internal static string TargetText(Dictionary<string, object> message)
     {
         object label;
+        object playing;
+        // (a tone playing: its name and the block, "Playing <tone> on NAM A2 Lite · Path 1"; it goes when the preview ends)
+        if (Flag(message, "bound") && Flag(message, "preview") && message.TryGetValue("label", out label) &&
+            !String.IsNullOrEmpty(Convert.ToString(label)) && message.TryGetValue("playing", out playing) &&
+            !String.IsNullOrEmpty(Convert.ToString(playing)))
+            return "Playing " + Convert.ToString(playing) + " on " + PlainTarget(Convert.ToString(label));
         if (Flag(message, "bound") && message.TryGetValue("label", out label) &&
             !String.IsNullOrEmpty(Convert.ToString(label)))
             return "Preview plays on " + PlainTarget(Convert.ToString(label));
