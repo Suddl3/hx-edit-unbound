@@ -4,7 +4,8 @@
 // Each request goes out through HX Edit's own request sender on its editor service (service 6), as HX Edit's own
 // Global Settings page does, and its answer comes back the same way. Two commands only, and no others: 24 (0x18, read
 // one setting, params {118: id}) and 25 (0x19, write one, params {118: id, 119: value}). The params are made here from
-// (command, id, value), never taken as bytes. HX Edit 3.82 x86 only. Installed only with settings.json
+// (command, id, value), never taken as bytes. A value is true / false or a whole number up to 0xffff; settings 58 and 59
+// also take a pack word of the Unbound settings (floor_unbound.py: bits 31..27 01010). HX Edit 3.82 x86 only. Installed only with settings.json
 // "floorSettingsChange": true.
 //
 // What it relies on (offsets from the module's base; the same functions as floor_store_live.js, checked the same way):
@@ -57,7 +58,9 @@ const FLOOR_SETTINGS_KEY_ID = 118, FLOOR_SETTINGS_KEY_VALUE = 119;
 const FLOOR_SETTINGS_BACKUP = Object.freeze([0x55, 0x56]);   // HX Edit's own read all (its backup) and write all (its restore)
 const FLOOR_SETTINGS_NIL = 9, FLOOR_SETTINGS_GUARD_BYTES = 24;
 const FLOOR_SETTINGS_MAX_RESULT = 4096;     // one answer: {119: value} (and 118)
-const FLOOR_SETTINGS_MAX_VALUE = 0xffff;    // a value of the list's words (the largest is 7)
+const FLOOR_SETTINGS_MAX_VALUE = 0xffff;    // a value of the list's words (the largest is 7), or an Unbound number
+const FLOOR_SETTINGS_WORDS = Object.freeze([58, 59]);       // the settings that hold the Unbound settings' pack words
+const FLOOR_SETTINGS_PACK = 0xa;            // bits 31..27 of a pack word
 const FLOOR_SETTINGS_HOLD_MAX = 6.0;        // s: an HX Edit request on our transport is held at most this long (5 s wait + 1)
 const FLOOR_SETTINGS_HOLD_STEP = 0.001;
 const FLOOR_SETTINGS_BACKUP_HOLD = 60.0;    // s after HX Edit's own 85 or 86
@@ -77,22 +80,29 @@ function floorSettingsLiveToHex(bytes) {
   return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
 }
 
-// A whole number 0..0xffff as msgpack (the shortest form, as HX Edit's encoder writes it)
+// A whole number 0..0xffffffff as msgpack (the shortest form, as HX Edit's encoder writes it)
 function floorSettingsLiveUint(n) {
   if (n < 0x80) return [n];
   if (n < 0x100) return [0xcc, n];
-  return [0xcd, n >> 8, n & 0xff];
+  if (n < 0x10000) return [0xcd, n >> 8, n & 0xff];
+  return [0xce, n >>> 24, (n >>> 16) & 0xff, (n >>> 8) & 0xff, n & 0xff];
+}
+
+function floorSettingsLivePackWord(id, value) {
+  return FLOOR_SETTINGS_WORDS.includes(id) && Number.isInteger(value) && value >= 0 && value <= 0xffffffff
+    && value >>> 27 === FLOOR_SETTINGS_PACK;
 }
 
 // The params of one request, as msgpack bytes, or null when they are not ones this sender makes: command 24 with
-// {118: id}, or 25 with {118: id, 119: value}, value true / false or a whole number 0..0xffff.
+// {118: id}, or 25 with {118: id, 119: value}, value true / false or a whole number 0..0xffff (for 58 and 59 also a
+// pack word).
 function floorSettingsLiveParams(command, id, value) {
   if (command !== FLOOR_SETTINGS_READ && command !== FLOOR_SETTINGS_WRITE) return null;
   if (!Number.isInteger(id) || id < 0 || id > 0xffff) return null;
   const out = [command === FLOOR_SETTINGS_READ ? 0x81 : 0x82, FLOOR_SETTINGS_KEY_ID, ...floorSettingsLiveUint(id)];
   if (command === FLOOR_SETTINGS_READ) return value === undefined || value === null ? Uint8Array.from(out) : null;
   if (value === true || value === false) out.push(FLOOR_SETTINGS_KEY_VALUE, value ? 0xc3 : 0xc2);
-  else if (Number.isInteger(value) && value >= 0 && value <= FLOOR_SETTINGS_MAX_VALUE) out.push(FLOOR_SETTINGS_KEY_VALUE, ...floorSettingsLiveUint(value));
+  else if ((Number.isInteger(value) && value >= 0 && value <= FLOOR_SETTINGS_MAX_VALUE) || floorSettingsLivePackWord(id, value)) out.push(FLOOR_SETTINGS_KEY_VALUE, ...floorSettingsLiveUint(value));
   else return null;
   return Uint8Array.from(out);
 }

@@ -226,6 +226,17 @@ class OnTheChannelTests(unittest.TestCase):
         self.sent += [s[0] for s in hx.SENT]
         return got, reading, list(hx.SENT), list(hx.CLOSED)
 
+    def test_the_builds_settings_table_comes_through_as_bytes(self):
+        tables = json.loads((Path(__file__).parent / 'fixtures' / 'floor_unbound_tables.json').read_text(encoding='utf-8'))
+        inner = inner_bytes(stock_values(i57=OWN_MARKER, i58=0x50000000, i59=0))
+        _, reading, _, _ = self.ask(dict(IDENTITY, set=bytes.fromhex(tables['SMNIV'])), inner)
+        self.assertEqual((reading.state, reading.table_state, len(reading.table.pages)), ('read', 'table', 2))
+        view = floor_settings.page_view(reading, listing=LISTING)
+        self.assertEqual((view['unbound'], view['categories'][-1]['name']), ('table', 'Unbound'))
+        self.assertEqual(reading.trace_line()['unbound'], 'table')
+        _, reading, _, _ = self.ask(dict(IDENTITY, set=None), inner)
+        self.assertEqual((reading.table, reading.table_state), (None, 'none'))
+
     def test_the_request_follows_the_0x4f_answer_on_the_same_channel(self):
         inner = inner_bytes(stock_values(i57=OWN_MARKER, i31=1))
         firmware, reading, sent, closed = self.ask(IDENTITY, inner)

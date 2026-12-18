@@ -25,6 +25,8 @@ from pathlib import Path
 import sys
 import time
 
+import floor_unbound
+
 LIST = Path(__file__).with_name('floor_settings_list.json')
 FIRMWARE = '3.80.0'                 # the stock firmware the list was checked against (every HX Unbound Floor build is on it)
 SETTINGS_COMMAND = 0x55             # 85: read all settings (stock; HX Edit's backup). The only command this module sends.
@@ -285,6 +287,9 @@ class Reading:
     def __init__(self, limit=TIME_LIMIT, clock=time.monotonic, now=datetime.now):
         self.limit, self.clock, self.now = limit, clock, now
         self.state, self.values, self.feat, self.at, self.ms, self.error = 'not-asked', None, (), None, None, None
+        # the Unbound settings the 0x4f answer describes (floor_unbound.from_identity: a Table, and 'table', 'none',
+        # 'old', 'newer' or 'bad')
+        self.table, self.table_state = None, 'old'
 
     def take(self, channel, path, identity):
         """floor_firmware.ask_floor's `then`: the settings request on its open channel, right after the 0x4f answer
@@ -294,6 +299,7 @@ class Reading:
                 self.state = 'not-floor'
                 return
             self.feat = tuple((identity or {}).get('feat') or ()) if isinstance(identity, dict) else ()
+            self.table, self.table_state = floor_unbound.from_identity(identity)
             started = self.clock()
             try:
                 result = ask(channel, self.limit, self.clock)
@@ -318,6 +324,8 @@ class Reading:
         line = {'type': 'floorSettings', 'event': self.state, 'ms': self.ms}
         if self.state == 'read':
             line['values'] = len(self.values or {})
+            if self.table_state != 'old':
+                line['unbound'] = self.table_state
         else:
             line['error'] = self.error
         return line
@@ -341,11 +349,16 @@ def page_view(reading, asked=True, listing=None, change=None):
     try:
         listing = listing or load_list()
         values = change.values if change is not None else reading.values
-        categories = rows_view(values, listing, own_ids(reading.values, reading.feat), change)
+        table = reading.table
+        # (a build that describes its own settings shows those, not the list's rows for ours: they are stored elsewhere)
+        own = () if table is not None else own_ids(reading.values, reading.feat)
+        categories = rows_view(values, listing, own, change)
+        if table is not None:
+            categories = floor_unbound.merge(categories, table, values, change)
     except Exception:
         return {'state': 'unreadable'}
     view = {'state': 'read', 'readAt': reading.at.strftime('%H:%M'), 'firmware': listing.get('firmware', FIRMWARE),
-            'categories': categories}
+            'categories': categories, 'unbound': reading.table_state}
     if change is not None:
         view['changing'] = bool(change.busy)
     return view

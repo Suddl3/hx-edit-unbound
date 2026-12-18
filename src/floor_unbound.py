@@ -32,7 +32,6 @@ ROW_BASE = 0x10000                  # a row's ID on the page: ROW_BASE + vid (ne
 
 FILE_KIND = 'hx-unbound-floor-settings'
 FILE_FORMAT = 1
-FILE_NAME = 'HX Unbound settings.json'
 FILE_LIMIT = 65536                  # bytes of a settings file (a few dozen settings are far below)
 
 

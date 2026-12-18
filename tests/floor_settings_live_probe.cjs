@@ -77,6 +77,13 @@ assert.equal(hex(P(25, 300, 200)), '8276cd012c77cc' + 'c8');
 for (const bad of [[0x13, 1], [23, 1], [26, 1, 1], [85, 0], [86, 0], [24, -1], [24, 0x10000], [24, 1.5], [24, '1'], [24, 1, 0],
                    [25, 1], [25, 1, null], [25, 1, 1.5], [25, 1, -1], [25, 1, 0x10000], [25, 1, '1'], [25, true, 1]])
   assert.equal(P(...bad), null, JSON.stringify(bad));
+// (the Unbound settings' pack words: only on 58 and 59, only with the pack magic in bits 31..27)
+assert.equal(hex(P(25, 58, 0x50000000)), '82763a77ce50000000');
+assert.equal(hex(P(25, 59, 0x57ffffff)), '82763b77ce57ffffff');
+assert.equal(hex(P(25, 58, 512)), '82763a77cd0200');
+for (const bad of [[25, 58, 0x58000000], [25, 58, 0x4fffffff], [25, 58, 0xd0000000], [25, 58, 0x10000],
+                   [25, 57, 0x50000000], [25, 60, 0x50000000], [25, 0x3a00, 0x50000000], [25, 58, 0x150000000]])
+  assert.equal(P(...bad), null, JSON.stringify(bad));
 
 // ---- HX Edit's objects: editor-librarian -> editor service (+0x140) and librarian service (+0x148) -> transports
 const editor = alloc(0x200), service = alloc(0x100), librarian = alloc(0x100);
