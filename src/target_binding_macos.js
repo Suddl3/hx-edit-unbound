@@ -315,7 +315,8 @@ function installTargetBindingMac(options = {}, symbols = macSymbols) {
       return {model: model.value, index};
     } catch (_) { return null; }
   }
-  const placePattern = /^(?:block\d{1,2}|input[AB]|output[AB]|split|join)$/, keyPattern = /^@?[A-Za-z0-9_ ]{1,48}$/;
+  // (cab\d: a dual cab's second cab, Cab B, a group of its own named by the block's "@cab"; #86)
+  const placePattern = /^(?:block\d{1,2}|cab\d{1,2}|input[AB]|output[AB]|split|join)$/, keyPattern = /^@?[A-Za-z0-9_ ]{1,48}$/;
   function peekValue(editor, dsp, blockName, key) {
     try {
       if (!editorReady(editor) || ![0, 1].includes(dsp) || !placePattern.test(blockName) || !keyPattern.test(key)) return undefined;
@@ -587,9 +588,10 @@ function installTargetBindingMac(options = {}, symbols = macSymbols) {
   function setModel(editor, dsp, blockName, symbol, withCab = false, picked = 0) {
     // What HX Edit's block picker does for a model row: "@model" written, one undo step; HX Edit fills the defaults.
     // (picked: the picker's flag for the tile's folder, MAC_PICKER_FLAGS; never with a cab or on the split)
-    const split = blockName === 'split' && SPLIT_MODELS.includes(symbol);
-    if (!editorReady(editor) || ![0, 1].includes(dsp) || !(split || /^block\d{1,2}$/.test(blockName)) || !symbolPattern.test(symbol) ||
-        (withCab && split) || !pickedOk(picked) || (picked && (withCab || split))) {
+    // (a cab group, Cab B of a dual cab: its own "@model", flags 0 and no cab, as HX Edit's picker writes it; #86)
+    const split = blockName === 'split' && SPLIT_MODELS.includes(symbol), cabB = /^cab\d{1,2}$/.test(blockName);
+    if (!editorReady(editor) || ![0, 1].includes(dsp) || !(split || cabB || /^block\d{1,2}$/.test(blockName)) || !symbolPattern.test(symbol) ||
+        (withCab && (split || cabB)) || !pickedOk(picked) || (picked && (withCab || split || cabB))) {
       fail('unsupported block or model');
     }
     onMain();
