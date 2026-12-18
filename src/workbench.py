@@ -556,6 +556,20 @@ def checked_scene_pin(value):
     return value if isinstance(value, bool) else None
 
 
+FILL_PICTURES = 'workbenchFillPictures'   # settings.json: each block's gear picture fills its block (the menu's switch)
+
+
+def fill_pictures_of(settings):
+    """Whether the gear pictures fill their blocks: off unless switched on (the blocks are the same size either way)."""
+    found = settings.get(FILL_PICTURES) if isinstance(settings, dict) else None
+    return found if isinstance(found, bool) else False
+
+
+def checked_fill_pictures(value):
+    """The switch's state the page asked for, or None for anything that is not one."""
+    return value if isinstance(value, bool) else None
+
+
 def setting_on(settings):
     """Whether the Workbench is shown at launch: yes on a first launch (no settings, or no "workbench" in them: Nick,
     2026-11-25, a new player starts in the Workbench) and once switched on; no only when Classic was chosen
@@ -604,6 +618,8 @@ class WorkbenchView(focus_view.FocusView):
     def show_options(self, options):
         """The Unbound menu's state for the page ({"level": the Level tool is in this build, ...})."""
         self.queue.put(('options', dict(options) if isinstance(options, dict) else {}))
+        if isinstance(options, dict) and options.get('fillPictures') is True:
+            self.measure_pictures()                     # (Larger gear pictures: the outlines, once, on their own thread)
 
     @staticmethod
     def checked_menu(value):

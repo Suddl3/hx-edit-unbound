@@ -750,6 +750,13 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     return layout_of(nam_catalog.load_settings())
                 except Exception:
                     return 'workbench'
+            def fill_pictures_kept():
+                # The menu's Larger gear pictures, settings.json "workbenchFillPictures"; off when it cannot be read
+                try:
+                    from workbench import fill_pictures_of
+                    return fill_pictures_of(nam_catalog.load_settings())
+                except Exception:
+                    return False
             def scene_pin_kept():
                 # Rig on stage's scene pin (Reveal B11), settings.json "workbenchScenePin"; on when it cannot be read
                 try:
@@ -780,7 +787,8 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                 return {'level': bool(preview.level), 'menuRow': frame.menu_ok, 'menuBar': menu_bar_kept(), 'layout': layout_kept(),
                         'firmwareNotice': firmware_note, 'realNames': names_real(), 'namesFromFloor': names_from_floor(),
                         # (floorSettings: the Floor settings page, read at this start: floor_settings.page_view; None: no page)
-                        'floorSettings': FLOOR_SETTINGS if settings_change is None else settings_page(), 'drawerWidth': drawer_width_kept(), 'scenePin': scene_pin_kept()}
+                        'floorSettings': FLOOR_SETTINGS if settings_change is None else settings_page(), 'drawerWidth': drawer_width_kept(), 'scenePin': scene_pin_kept(),
+                        'fillPictures': fill_pictures_kept()}
             def frame_show():
                 try:
                     frame.apply(focus_on[0] or workbench_on[0], menu_bar_kept())
@@ -1439,6 +1447,14 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     choice = checked_scene_pin(value)
                     if choice is not None:
                         nam_catalog.save_setting(SCENE_PIN, choice)
+                        workbench.show_options(menu_options())
+                    return
+                if name == 'fillPictures':
+                    # The menu's Larger gear pictures: each block's picture fills its block; kept in settings.json
+                    from workbench import FILL_PICTURES, checked_fill_pictures
+                    choice = checked_fill_pictures(value)
+                    if choice is not None:
+                        nam_catalog.save_setting(FILL_PICTURES, choice)
                         workbench.show_options(menu_options())
                     return
                 if name == 'drawerWidth':
