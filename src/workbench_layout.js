@@ -707,6 +707,23 @@ function workbenchLibraryWords(lib, total, shown, words) {
 }
 // The firmware notice (workbench.firmware_notice: the Floor did not say which firmware it runs this launch), until its
 // OK: '' when there is none, or it was dismissed (the same words).
+// The words of a notice or a toast as the page shows them: never a raw model symbol ("HD2_AmpNAMLite16" reached the
+// notice on its own, Floor run 2026-12-18; tone_preview plain_notice is the same). A symbol in a sentence becomes its
+// block's name; words that are nothing but a symbol are no notice ('').
+const WORKBENCH_NOTICE_NAMES = {HD2_AmpNAMLite: 'NAM A2 Lite', HD2_AmpNAMLite16: 'NAM Lite 16', HD2_AmpNAMLite14: 'NAM Lite 14',
+                                HD2_AmpNAMPedal: 'NAM Pedal', HD2_AmpNAMA2Full: 'NAM A2 Full'};
+function workbenchPlainNotice(words) {
+  const text = String(words == null ? '' : words).trim(), symbol = /\bHD2_[A-Za-z0-9_]+/g;
+  if (!text.replace(symbol, '').replace(/[\s.:'"]/g, '')) return '';
+  return text.replace(symbol, s => WORKBENCH_NOTICE_NAMES[s] || 'the block');
+}
+
+// How long the page's toast stays: about 8 s, 50 ms more a character past 80, at most 15 s.
+function workbenchToastMs(words) {
+  const length = String(words || '').length;
+  return Math.min(15000, 8000 + Math.max(0, length - 80) * 50);
+}
+
 function workbenchFirmwareNote(options, dismissed) {
   const text = options && typeof options === 'object' && typeof options.firmwareNotice === 'string' ? options.firmwareNotice : '';
   return text && text !== dismissed ? text : '';
@@ -987,11 +1004,28 @@ function workbenchFullOnBlock(block, store, rows) {
 // block by its User IR slot): the NAM A2 Full's (workbenchFullOnBlock), else a NAM block's (nam: catalog.nam) store entry
 // at its Model, else the number alone, "Model N". null for a block that plays no capture, or a Full whose Model is not read.
 // (The Workbench's and Focus Mode's capture(): one rule for both pages.)
-function workbenchStoreBlockCapture(block, store, rows, nam) {
+// By (store number, the block's own version), 2026-12-17 (first Floor run: a new NAM A2 Lite on Model 1, where the store
+// held a Full, was named and pictured as that Full): once the store's LIST is read, a number that holds no capture the
+// block plays (free, or only another version: WORKBENCH_BLOCK_PLAYS, floor_store_contract.BLOCK_VARIANTS) is an empty
+// block, {slot, name: 'Empty <block>', icon: '', empty: true} (models: catalog.models, for the block's own name). A
+// number whose version the LIST did not say (variant null) is named as before.
+const WORKBENCH_BLOCK_PLAYS = {HD2_AmpNAMLite: ['original', 'light16', 'light14'], HD2_AmpNAMLite16: ['light16', 'light14'],
+                               HD2_AmpNAMLite14: ['light14'], HD2_AmpNAMPedal: ['pedal'], HD2_AmpNAMA2Full: ['full']};
+function workbenchEmptyCapture(block, slot, models) {
+  const own = models && typeof models === 'object' && models[block.model];
+  return {slot, name: 'Empty ' + ((own && own.name) || 'NAM block'), icon: '', empty: true};
+}
+function workbenchStoreBlockCapture(block, store, rows, nam, models) {
   if (!block || !store || typeof store !== 'object') return null;
-  const full = workbenchFullOnBlock(block, store, rows); if (full) return full;
+  const full = workbenchFullOnBlock(block, store, rows);
+  if (full) return store.read === true && !full.variant ? workbenchEmptyCapture(block, full.slot, models) : full;
   if (!Array.isArray(nam) || !nam.includes(block.model) || !Number.isInteger(block.slot)) return null;
-  return (Array.isArray(store.items) ? store.items : []).find(c => c && c.slot === block.slot) || {slot: block.slot, name: 'Model ' + block.slot, icon: ''};
+  const items = (Array.isArray(store.items) ? store.items : []).filter(c => c && c.slot === block.slot);
+  const plays = WORKBENCH_BLOCK_PLAYS[block.model];
+  const mine = items.find(c => !c.variant || !plays || plays.includes(c.variant));
+  if (mine) return mine;
+  if (store.read === true && plays) return workbenchEmptyCapture(block, block.slot, models);
+  return items[0] || {slot: block.slot, name: 'Model ' + block.slot, icon: ''};
 }
 // The NAM A2 Full block's picker list on a store build (found: workbenchPickerCaptures): the store's Full captures only
 // (a Lite capture plays in a Lite block, not on its Model), counted and said as such; not read yet: as found says it.
@@ -1037,7 +1071,7 @@ function workbenchOrphanEngine(blocks, models) {
   return all.find(b => b && b.dsp === 1 && /^block\d{1,2}$/.test(String(b.id)) && b.model === WORKBENCH_FULL_ENGINE) || null;
 }
 if (typeof module !== 'undefined' && module.exports) Object.assign(module.exports, {WORKBENCH_FULL, WORKBENCH_FULL_ENGINE, workbenchFullEntry, workbenchFullDrop,
-  workbenchFullWhy, WORKBENCH_NAM_LOADS, workbenchNamLoad, workbenchNamShare, workbenchFullOnBlock, workbenchStoreBlockCapture, workbenchFullBlockDsp, workbenchFullCaptures,
+  workbenchFullWhy, WORKBENCH_NAM_LOADS, workbenchNamLoad, workbenchNamShare, workbenchFullOnBlock, workbenchStoreBlockCapture, workbenchEmptyCapture, WORKBENCH_BLOCK_PLAYS, workbenchFullBlockDsp, workbenchFullCaptures,
   WORKBENCH_FULL_LOCK_WORDS, workbenchFullLock, workbenchFullEngineShown, workbenchOrphanEngine});
 
 // The Lite migration (lite_migration_ui, lib.liteMigration): the banner's words, '' for none. Shown only with captures to
@@ -1222,7 +1256,7 @@ function workbenchStoreSlotPage(storeSlots, oldLite, filter) {
 }
 // The block a store entry plays in, by its variant: beside its kind ("NAM Amp · Full"), so two captures of one name
 // at two numbers (a Lite and a Full) are told apart.
-const WORKBENCH_STORE_ENGINE_NAMES = {full: 'Full', original: 'A2 Lite', light16: 'Lite 16', light14: 'Lite 14', pedal: 'Pedal'};
+const WORKBENCH_STORE_ENGINE_NAMES = {full: 'Full', original: 'Lite', light16: 'Lite 16', light14: 'Lite 14', pedal: 'Pedal'};
 function workbenchStoreEngineName(variant) { return WORKBENCH_STORE_ENGINE_NAMES[variant] || ''; }
 function workbenchStoreKindWords(kind, item) {
   const engine = item && typeof item.variant === 'string' ? workbenchStoreEngineName(item.variant) : '';
@@ -1272,3 +1306,71 @@ function workbenchDrawerWidth(width, windowWidth) {
 }
 if (typeof module !== 'undefined' && module.exports) Object.assign(module.exports, {workbenchDrawerWidth});
 if (typeof module !== 'undefined' && module.exports) Object.assign(module.exports, {WORKBENCH_SNAPSHOT_RGB, workbenchSnapshotLed});
+
+// The block picker's "Empty NAM block" group (E1, 2026-12-17), first under "NAM captures" on a Floor whose store holds
+// its Lite captures: a NAM block with no capture yet, to keep its DSP for one. Only the blocks this Floor's firmware has
+// (nam: the catalog's NAM Lite blocks, models: its models, the Full among them where the firmware has it), in this order;
+// each with why it cannot go on target now ('' when it can): a NAM Pedal never beside a NAM A2 Full, and the Full's own
+// rules (on a "+" of path 1, path 2 empty, one a preset, no NAM Pedal beside it). Spillover is the Floor's setting and is
+// not read here: the Floor refuses the Full itself when it is on.
+const WORKBENCH_EMPTY_NAM = ['HD2_AmpNAMLite', 'HD2_AmpNAMLite16', 'HD2_AmpNAMLite14', 'HD2_AmpNAMPedal', WORKBENCH_FULL];
+function workbenchEmptyNamBlocks(target, blocks, models, nam) {
+  const known = models && typeof models === 'object' ? models : {}, lites = Array.isArray(nam) ? nam : [];
+  const chain = (Array.isArray(blocks) ? blocks : []).filter(b => b && /^block\d{1,2}$/.test(String(b.id)));
+  const self = b => !!target && typeof target.id === 'string' && b.dsp === target.dsp && b.id === target.id;
+  const full = chain.some(b => b.model === WORKBENCH_FULL && !self(b)), pedal = chain.some(b => b.model === 'HD2_AmpNAMPedal' && !self(b));
+  return WORKBENCH_EMPTY_NAM.filter(symbol => known[symbol] && (symbol === WORKBENCH_FULL || lites.includes(symbol))).map(symbol => {
+    let why = '';
+    if (symbol === 'HD2_AmpNAMPedal' && full) why = 'No NAM Pedal in a preset with a NAM A2 Full: the Floor refuses it. Remove the Full first';
+    if (symbol === WORKBENCH_FULL && !(target && target.model === WORKBENCH_FULL)) {
+      if (!target || typeof target !== 'object') why = 'Pick a \u201c+\u201d of path 1 first';
+      else if (typeof target.id === 'string') why = 'A NAM A2 Full goes on a \u201c+\u201d of path 1: pick one there';
+      else if (target.dsp !== 0) why = 'A NAM A2 Full goes on path 1: the Floor puts its engine on path 2';
+      else if (full) why = 'This preset has a NAM A2 Full already (one per preset)';
+      else if (pedal) why = 'No NAM A2 Full beside a NAM Pedal: remove the NAM Pedal first';
+      else if (chain.some(b => b.dsp === 1 && b.model !== WORKBENCH_FULL_ENGINE)) why = 'Path 2 must be empty: the Full\u2019s engine there takes all of DSP 2';
+    }
+    return {symbol, name: known[symbol].name || symbol, why};
+  });
+}
+if (typeof module !== 'undefined' && module.exports) Object.assign(module.exports, {workbenchEmptyNamBlocks, WORKBENCH_EMPTY_NAM});
+
+// Where the TONE3000 tray's "Add a NAM A2 Lite block and preview here" puts the block (E4, 2026-12-17): path 1, the "+"
+// picked there (picked: {dsp, lane, place} or null), else its first free place on lane A. blocks: the chain as HX Edit
+// reads it ({dsp, id, path, position}); free: DSP 1's free room and need what HX Edit needs free for the block (the
+// meter's units, of budget; either not a number: not checked). {dsp, lane, place} or {why}.
+function workbenchToneAddPlace(blocks, picked, free, need, budget = 75) {
+  if (Number.isFinite(free) && Number.isFinite(need) && need > free + 1e-6) {
+    return {why: 'DSP 1 has no room for a NAM A2 Lite block (HX Edit needs ' + Math.round(100 * need / budget) + '% free, ' +
+            Math.max(0, Math.round(100 * free / budget)) + '% is free). Remove or change a block on Path 1 first.'};
+  }
+  const chain = (Array.isArray(blocks) ? blocks : []).filter(b => b && b.dsp === 0 && /^block\d{1,2}$/.test(String(b.id)));
+  const taken = (lane, place) => chain.some(b => (b.path || 0) === lane && b.position === place);
+  if (picked && picked.dsp === 0 && Number.isInteger(picked.place) && !taken(picked.lane || 0, picked.place)) {
+    return {dsp: 0, lane: picked.lane || 0, place: picked.place};
+  }
+  for (let place = 0; place < WORKBENCH_PREVIEW_PLACES; place++) if (!taken(0, place)) return {dsp: 0, lane: 0, place};
+  return {why: 'Path 1 has no free place for a NAM A2 Lite block. Remove a block there first.'};
+}
+if (typeof module !== 'undefined' && module.exports) module.exports.workbenchToneAddPlace = workbenchToneAddPlace;
+
+// Why the selected NAM block cannot become a NAM A2 Full playing a Full of the store, in place (E6, 2026-12-17: "Put on
+// block" / "Put on Floor as Full" with a NAM block selected), with what to do; '' when it can. block: the block ({dsp,
+// id, model}); blocks: the chain; models: HX Edit's. The Floor's rules: path 1 only, one Full a preset, path 2 empty
+// (its engine takes all of DSP 2), no NAM Pedal beside it and none made one, at most one Lite beside it (fullnam_cost.py
+// PRE_DOC_FN6A, FN6b, PRE_LAYERS_BESIDE_FULL, as feat/version-switch's workbenchFullBeside says them). Spillover (the
+// Floor's own setting) is not read here: the Floor refuses the change itself while it is on.
+function workbenchFullInPlaceWhy(block, blocks, models) {
+  if (!models || typeof models !== 'object' || !models[WORKBENCH_FULL]) return 'This Floor\u2019s firmware has no NAM A2 Full block';
+  if (!block || typeof block !== 'object' || typeof block.id !== 'string') return 'Select a NAM block in the chain first';
+  const chain = (Array.isArray(blocks) ? blocks : []).filter(b => b && /^block\d{1,2}$/.test(String(b.id)) && !(b.dsp === block.dsp && b.id === block.id));
+  if (block.dsp !== 0) return 'A NAM A2 Full goes on path 1: move this block to path 1 first, or drag the Full onto a \u201c+\u201d of path 1';
+  if (chain.some(b => b.model === WORKBENCH_FULL)) return 'This preset has a NAM A2 Full already (one per preset): put the capture on that block, or remove it first';
+  if (block.model === 'HD2_AmpNAMPedal') return 'A NAM Pedal block does not become a NAM A2 Full: delete it, then add the Full';
+  if (chain.some(b => b.model === 'HD2_AmpNAMPedal')) return 'No NAM A2 Full beside a NAM Pedal: remove the NAM Pedal first';
+  const lites = ['HD2_AmpNAMLite', 'HD2_AmpNAMLite16', 'HD2_AmpNAMLite14'];
+  if (chain.filter(b => b.dsp === 0 && lites.includes(b.model)).length > 1) return 'Path 1 holds two other Lite blocks: a NAM A2 Full takes only one beside it, so delete one first';
+  if (chain.some(b => b.dsp === 1 && b.model !== WORKBENCH_FULL_ENGINE)) return 'Path 2 must be empty: the Full\u2019s engine there takes all of DSP 2. Move or remove the blocks on path 2 first';
+  return '';
+}
+if (typeof module !== 'undefined' && module.exports) module.exports.workbenchFullInPlaceWhy = workbenchFullInPlaceWhy;

@@ -353,7 +353,7 @@ class StoreKeepTests(unittest.TestCase):
         # (one Put on Floor a version the tone has, named by its block; no Stop, no Keep on this PC, no picker)
         self.assertTrue(shown['cardButtons'])
         self.assertTrue(all(b.startswith('Put on Floor as ') for b in shown['cardButtons']), shown['cardButtons'])
-        self.assertTrue(shown['cardButtons'][0].startswith('Put on Floor as A2 Lite'))
+        self.assertTrue(shown['cardButtons'][0].startswith('Put on Floor as Lite'))
         self.assertNotIn('Preview', shown['saidButtons'])
         self.assertEqual(shown['options'], [])
         self.assertNotIn('keep it on this PC', shown['card'])
@@ -403,8 +403,8 @@ class StoreKeepTests(unittest.TestCase):
                       "version and Put on Floor.';", page)
         self.assertIn('if (!t.storeBuild) list.append(plays);', page)
         self.assertIn("[t.storeBuild ? 'Added this session' : 'Heard this session'", page)
-        self.assertIn('if (tone && !playing && t.bound && !t.busy && !t.storeBuild)', page)
-        self.assertIn('acts.replaceChildren(...(playing.noPreview ? [] : [stop]));', page)       # (one Put on Floor a version)
+        self.assertIn('if (tone && !playing && t.bound && !t.busy && !t.storeBuild && !t.question)', page)
+        self.assertIn('acts.append(...(playing.noPreview ? [] : [stop]), ...(puts.childElementCount ? [puts] : [])', page)   # (no Stop when nothing plays)
 
     # ---- Every other Floor
 

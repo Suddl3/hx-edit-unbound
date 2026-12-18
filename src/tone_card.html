@@ -23,7 +23,7 @@
   footer { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px;
     padding: 5px 12px; border-top: 1px solid #404040; background: #232323; }
   #status { flex: 1; min-width: 80px; }
-  .group { display: flex; align-items: center; gap: 6px; }
+  .group { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
   .go button { background: transparent; border-color: #454545; color: #c7c7c7; }
   .keepers { padding: 3px 6px; border: 1px solid #5a3b3b; border-radius: 6px; background: #2b2222; }
   #target { padding: 2px 8px; border: 1px solid #b54545; border-radius: 10px; color: #fff; white-space: nowrap; }
@@ -88,7 +88,7 @@
 // Lite 14, Pedal, Full), each with the number it lands on (offer.nextFree), as the library card and the Workbench
 // library have it. A fresh download has only its original (A2 Lite, and Full when it is an A2 Full capture): the others are
 // greyed out with why until the library keeps such a version (versions: tone_preview.kept_versions).
-const TONE_PUT = [['original', 'A2 Lite'], ['light16', 'Lite 16'], ['light14', 'Lite 14'], ['pedal', 'Pedal'], ['full', 'Full']];
+const TONE_PUT = [['original', 'Lite'], ['light16', 'Lite 16'], ['light14', 'Lite 14'], ['pedal', 'Pedal'], ['full', 'Full']];
 // (kept: the tone is in the NAM library already, as Select Tone keeps it on a Lite-store Floor)
 function tonePutChoices(offer, versions, kept) {
   const variants = offer.variants || {}, have = versions || [];

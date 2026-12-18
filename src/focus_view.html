@@ -632,7 +632,7 @@ function namKind(taken) {                                    // 'NAM Amp + cab',
 const kindOf = block => { const taken = capture(block); return taken && taken.name && 'gear' in taken ? namKind(taken) : model(block).category; };
 function capture(block) {
   const listed = storeCaptures();                            // (a store build: by store number, as the Workbench names it)
-  if (listed) return workbenchStoreBlockCapture(block, listed, store.rows, catalog.nam);
+  if (listed) return workbenchStoreBlockCapture(block, listed, store.rows, catalog.nam, catalog.models);
   // (a Pedal-only store: a NAM Pedal block's Model is a store number, named by it alone)
   if (storeBuild() && block.model === WORKBENCH_VERSION_ENGINES.pedal && Number.isInteger(block.slot)) return {slot: block.slot, name: 'Model ' + block.slot, icon: ''};
   if (!isNam(block) || !Number.isInteger(block.slot)) return null;
@@ -642,6 +642,7 @@ function capture(block) {
 const captureUrls = c => genericCapturePictures(!!c, c && c.icon ? catalog.captures.pictures.map(url => url.replace('{icon}', encodeURIComponent(c.icon))) : [], namKind(c));
 function ownPictures(block) {
   const taken = capture(block);
+  if (taken && taken.empty) return genericCapturePictures(true, model(block).pictures, 'NAM Other');   // (an empty NAM block: the block's own picture)
   if (taken) return genericPicturesLast(captureUrls(taken).concat(taken.icon ? model(block).pictures : []));
   return model(block).pictures;
 }

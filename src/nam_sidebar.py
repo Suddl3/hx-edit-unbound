@@ -47,7 +47,7 @@ def classification_revision(entry):
 
 
 # (each named by the block that plays it: floor_lite_store.VARIANT_NAMES -- A2 Lite, Lite 16, Lite 14, Pedal)
-STORE_CHOICES = (('original', 'A2 Lite'), ('light16', 'Lite 16'), ('light14', 'Lite 14'), ('pedal', 'Pedal'))
+STORE_CHOICES = (('original', 'Lite'), ('light16', 'Lite 16'), ('light14', 'Lite 14'), ('pedal', 'Pedal'))
 
 
 def store_variant_choices(entry, store):

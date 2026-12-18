@@ -198,8 +198,9 @@ class ClassicPlusTests(unittest.TestCase):
         for piece in ('pickChoices(', 'pickCategoryRows(', 'pickHead(', 'pickItems('):
             self.assertIn(piece, picker)
             self.assertIn(piece, edit)
-        self.assertIn("pickChoice(block, s, item, 'card')", picker)
-        self.assertIn("pickChoice(target, s, item, 'row')", edit)
+        self.assertIn("pickNode(block, s, item, 'card')", picker)
+        self.assertIn("pickNode(target, s, item, 'row')", edit)
+        self.assertIn("return pickChoice(block, s, item, shape);", between(text, 'function pickNode(', '\n}\n'))
         # the asks: the same as the picker's always were (a model, a capture, an add at the "+" picked)
         pick = between(text, 'function pickModel(block, symbol, cab) {', '// The choices shown')
         self.assertIn("chainAsk('add', {dsp: block.dsp, lane: block.lane, place: block.place, symbol, ...withCab});", pick)
@@ -209,9 +210,9 @@ class ClassicPlusTests(unittest.TestCase):
         self.assertIn('item.symbol ? pickModel(block, item.symbol, item.cab) : pickCapture(block, item.capture);', shared)
         # the same DSP room check: the room line, a choice that does not fit marked "full"
         self.assertIn('space: room(block)', shared)
-        self.assertIn('full = !inUse && !!space && Number.isFinite(need) && need > space.left + 1e-6;', shared)
+        self.assertIn('full = !inUse && (!!because || (!!space && Number.isFinite(need) && need > space.left + 1e-6));', shared)
         self.assertEqual(text.count("ask('model',"), 1)
-        self.assertEqual(text.count("ask('capture',"), 2)                           # (and the Captures drawer's swap, as before)
+        self.assertEqual(text.count("ask('capture',"), 3)                           # (and the Captures drawer's swap, as before; putFull's NAM block made a Full, E6)
         # in Classic+ the panel is the Edit area; Change capture / model go to the lists, no dialog opens
         self.assertIn("if (layout === 'classicplus') { drawEdit(block); return; }", text)
         opener = between(text, 'function openPicker(tab) {', 'function closePicker() {')
@@ -571,7 +572,7 @@ class AddPicksTheNewBlockTests(unittest.TestCase):
     def test_one_place_in_the_page_for_every_way_to_add_and_layout(self):
         text = page().replace('\r\n', '\n')
         # every add goes through chainAsk (the picker, Classic+'s lists, the drawers' drops), none asks "add" itself
-        self.assertEqual(text.count("chainAsk('add'"), 5)            # (5: a Full row of the Captures drawer, putFull)
+        self.assertEqual(text.count("chainAsk('add'"), 6)            # (5: a Full row of the Captures drawer, putFull; 6: a NAM A2 Lite for TONE3000, addNamForTone)
         self.assertNotIn("ask('add'", text)
         chain_ask = between(text, 'function chainAsk(', 'function shownBlocks(')
         self.assertIn("addFollow = action === 'add' ? workbenchAddFollow(value, state, Date.now()) : null;", chain_ask)

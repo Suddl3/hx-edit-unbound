@@ -156,7 +156,7 @@ class StoreNamesTests(unittest.TestCase):
             return {named: named.name, pics, unknown: capture(block).name, knobs: controlsOf(block).map(p => p.id)};""")
         self.assertEqual(result['named'], 'Blue Amp')
         self.assertEqual(result['pics'][0], 'pics/blue.png')
-        self.assertEqual(result['unknown'], 'Model 6')
+        self.assertEqual(result['unknown'], 'Empty NAM A2 Lite')   # (the store read, nothing at 6: an empty block, 2026-12-17)
         self.assertEqual(result['knobs'], [])
 
     def test_the_picker_lists_the_stores_captures_with_their_block_and_model_number(self):
@@ -166,7 +166,7 @@ class StoreNamesTests(unittest.TestCase):
             return {list, asked, toasts};""")
         self.assertNotIn('Old Slot Five', json.dumps(result['list']))
         names = {item['name']: item['note'] for item in result['list']['items'] if 'name' in item}
-        self.assertEqual(names, {'Blue Amp': 'Model 5 \u00b7 A2 Lite', 'Red Amp': 'Model 7 \u00b7 Lite 16', 'Worn': 'Model 11 \u00b7 A2 Lite'})
+        self.assertEqual(names, {'Blue Amp': 'Model 5 \u00b7 Lite', 'Red Amp': 'Model 7 \u00b7 Lite 16', 'Worn': 'Model 11 \u00b7 Lite'})
         self.assertEqual(result['asked'], [['capture', {'dsp': 0, 'id': 'block0', 'slot': 7, 'engine': 'HD2_AmpNAMLite'}]])
         self.assertEqual(len(result['toasts']), 1)
         self.assertIn('Model 11', result['toasts'][0])                     # (a damaged entry: said why, nothing asked)

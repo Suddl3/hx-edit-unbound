@@ -433,7 +433,7 @@ function storeUsersOf(number, models, header, entries, tree, saved, unread = 'un
 // on block chooses (floor_firmware.store_block); a version with none is not offered on this firmware: refused.
 // Without storeBlocks: the version's own block.
 const LITE_DROP_BLOCKS = {original: 'HD2_AmpNAMLite', light16: 'HD2_AmpNAMLite16', light14: 'HD2_AmpNAMLite14', pedal: 'HD2_AmpNAMPedal'};
-const LITE_DROP_NAMES = {original: 'A2 Lite', light16: 'Lite 16', light14: 'Lite 14', pedal: 'Pedal'};   // (the blocks' names)
+const LITE_DROP_NAMES = {original: 'Lite', light16: 'Lite 16', light14: 'Lite 14', pedal: 'Pedal'};   // (the blocks' names)
 function liteStoreDropOf(slot, content, capture, liteStore, storeBlocks) {
   if (liteStore !== true) return null;
   const where = 'User IR ' + slot;

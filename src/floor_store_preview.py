@@ -33,8 +33,14 @@ import floor_firmware
 import floor_lite_store
 from floor_store_contract import BLOCK_VARIANTS
 
+FULL_CONVERT_SECONDS = 25.0      # (the Full's table values from a .nam: floor_raw_converter.TIMEOUT)
+
 FULL_MODEL = 'HD2_AmpNAMA2Full'     # (no preview of the Full is offered: its block is never a preview's)
 NUMBER_CHECKS = 3                   # free numbers asked about (namView.storeUsers) before giving up
+# A preset being read just then (namView.storeUsers: preset-busy, preset-changing, no-header; seen on the Floor right
+# after an End, 2026-12-17) is asked again this many times, USERS_STEP (0.3 s) apart, before the next number is tried:
+# a moment's wait, so a nearly full store is not refused for it
+BUSY_TRIES = 10
 PREVIEWING = 'Putting the preview in the Floor’s capture store'
 STORING = 'Storing the preview on the Floor…'
 NOT_PREVIEWED = 'Not previewed'
@@ -173,6 +179,28 @@ class StorePreview:
             self._release_all(keep=bytes(meta['cid']).hex())      # (the same capture borrowed before: played again)
             return self._borrow(raw, meta, variant, status)
 
+    def start_full(self, nam_path, status, end_previous=None, convert=None):
+        """A preview on a NAM A2 Full block (settings optimizedPreview, E3 part 2): the capture's .nam converted to the
+        Full's table values (floor_raw_converter, as Put on Floor as Full does) and sent to a free store number as a Full
+        (about 8 s), the number it plays from. Ends, empties and refuses as start() does."""
+        if self.live is None or self.live.installed is not True:
+            raise PreviewRefused(f'{NOT_PREVIEWED}: {floor_capture_store_words("unavailable")}. {UNCHANGED}')
+        if not floor_firmware.store_variant(self.floor, 'full'):
+            raise PreviewRefused(f'This Floor’s store takes no Full captures. {UNCHANGED}')
+        status('Converting it for the NAM A2 Full…', busy=True)
+        try:
+            raw, meta = (convert or floor_capture_store._default_convert)(Path(nam_path), FULL_CONVERT_SECONDS)
+        except Exception as error:           # (the converter's own errors: said, nothing changed)
+            raise PreviewRefused(f'It could not be converted for the NAM A2 Full ({str(error)[:120]}). {UNCHANGED}') from None
+        meta = {**meta, 'kind': floor_capture_store.KIND_FULL, 'layers': None, 'variant': 'full'}
+        if self.current is not None and end_previous is not None:
+            end_previous()
+            self.current = None
+        status('Sending it to the Floor’s capture store as a Full: about 8 seconds…', busy=True)
+        with self._lock:
+            self._release_all(keep=bytes(meta['cid']).hex())
+            return self._borrow(raw, meta, 'full', status)
+
     def _borrow(self, raw, meta, variant, status):
         status(f'{PREVIEWING}…', busy=True)
         said = {'share': -1.0}
@@ -209,7 +237,7 @@ class StorePreview:
                 return 'held', sorted(set(free) & (kept | held))
             chosen = refused = None
             for number in choices[:NUMBER_CHECKS]:
-                refused = self.live.number_refusal(number, variant, self.floor)
+                refused = self.live.number_refusal(number, variant, self.floor, tries=BUSY_TRIES)
                 if not refused:
                     chosen = number
                     break
@@ -270,6 +298,27 @@ class StorePreview:
                                     idx=current['number'], cid=bytes.fromhex(current['cid']))
         return (f'Put on Floor: Model {current["number"]} in the Floor’s capture store. This block plays it now; '
                 'save the preset to keep it there.')
+
+    def as_lite(self, number, dsp, block, model, slot):
+        """tone_view.js (settings optimizedPreview): the preview at number plays on a block made a NAM A2 Lite for it, which
+        was model on slot. Kept in its record until the preview ends, for the words after a close or a crash during it."""
+        record = self._ours(number)
+        if record is None:
+            return
+        self._add({**record, 'asLite': {'dsp': dsp, 'block': block, 'model': model, 'slot': slot}})
+
+    def leftover_words(self):
+        """After a close or a crash during a preview "as Lite": what was left changed in the Floor's edit buffer ('' when
+        nothing was). Its borrowed number stays while that preset plays it."""
+        with self._records_lock:
+            lefts = [r['asLite'] for r in self.records if isinstance(r.get('asLite'), dict)]
+        if not lefts:
+            return ''
+        names = floor_firmware.BLOCK_NAMES
+        parts = [f'path {x["dsp"] + 1}, {names.get(x["model"], "NAM")} on Model {x["slot"]}' for x in lefts[:3]]
+        return ('HX Edit Unbound closed while a preview played “as Lite”: the block it played on is still a NAM A2 Lite in '
+                'the preset loaded then (it was ' + '; '.join(parts) + '). Load that preset again without saving to get it '
+                'back, or change the block back in HX Edit.')
 
     def ended(self, number, cid, state):
         """tone_view.js: the block no longer plays the preview (state 'restored' or 'detached'), or it keeps it ('kept': a

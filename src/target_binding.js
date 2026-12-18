@@ -669,7 +669,10 @@ function installTargetBinding(options = {}) {
     // slot (Index) inside an undo step of their own (+0xd4 opens it, +0xd8 closes it with the outcome, the writes
     // inside with flags 0: as addCapture). Two steps apart (setModel, then setIndex), the first Undo left the block on
     // the new engine and IR slot 1 (seen 2026-12-06). The slot after the model: a new model gets HX Edit's defaults.
-    if (!editorReady(editor) || ![0, 1].includes(dsp) || !/^block\d{1,2}$/.test(blockName) || !engines.has(symbol) ||
+    // (the NAM A2 Full too, on path 1: a NAM block made a Full playing a Full of the store in place, E6, as addCapture
+    // adds one with its Model)
+    if (!editorReady(editor) || ![0, 1].includes(dsp) || !/^block\d{1,2}$/.test(blockName) ||
+        !(engines.has(symbol) || (symbol === FULL_MODEL && dsp === 0)) ||
         !Number.isInteger(slot) || slot < 1 || slot > lastSlot(symbol)) fail('unsupported block, engine or slot');
     const open = new NativeFunction(editorEntry(editor, 0xd4, 0x4ffa80, 'undo-open'), 'int', ['pointer', 'uint'], 'thiscall');
     const close = new NativeFunction(editorEntry(editor, 0xd8, 0x5044b0, 'undo-close'), 'int', ['pointer', 'int'], 'thiscall');

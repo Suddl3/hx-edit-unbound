@@ -325,7 +325,7 @@ class SameBlockEverywhereTests(unittest.TestCase):
     def test_on_a_lite_only_build_a_lighter_default_goes_on_as_the_original(self):
         chosen, toasts = self.workbench(floor(LITE_ONLY), 'light14', A2LITE)
         self.assertEqual(chosen, {'slot': 10, 'engine': A2LITE})
-        self.assertEqual(toasts, ['The Lite 14 version of Plexi is not offered on this Floor’s firmware, so its A2 Lite '
+        self.assertEqual(toasts, ['The Lite 14 version of Plexi is not offered on this Floor’s firmware, so its Lite '
                                   'version (Model 10) is used.'])
 
     def drop(self, build, version):

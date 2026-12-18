@@ -53,6 +53,12 @@ FULL_ENGINE_SAYS = ('The NAM Full\u2019s engine comes and goes with the NAM A2 F
 FULL_ENGINE_LEFT_SAYS = 'This is the NAM Full engine. Use \u201cRemove the unused engine\u201d to remove it.'
 # Why a block does not become a NAM A2 Full there (FocusView._full_room)
 FULL_PLACE_SAYS = 'A NAM A2 Full goes only on path 1, with path 2 empty and no other NAM A2 Full in the preset.'
+FULL_PEDAL_SAYS = 'No NAM A2 Full beside a NAM Pedal: the Floor refuses it. Remove the NAM Pedal first.'
+FULL_OWN_PEDAL_SAYS = 'A NAM Pedal block does not become a NAM A2 Full: delete it, then add the Full.'
+FULL_LITES_SAYS = 'Path 1 holds two other Lite blocks: a NAM A2 Full takes only one beside it, so delete one first.'
+ADD_REFUSED_SAYS = 'That block could not be added there. Nothing was changed.'
+PEDAL_BESIDE_FULL_SAYS = 'No NAM Pedal in a preset with a NAM A2 Full: the Floor refuses it. Remove the Full first.'
+LITE_BESIDE_FULL_SAYS = 'Path 1 holds a NAM A2 Full and a Lite block already: the Full takes only one Lite beside it.'
 # A Floor whose capture store holds its NAM Lite captures (floor_firmware.lite_store; set by the launcher as soon as the
 # Floor answered, set_store_captures): a Lite block's capture is then a store number of a variant its kernel plays
 # (floor_store_contract.BLOCK_VARIANTS), never an IR slot; list: [(number, variant)] from the store's last whole LIST,
@@ -989,6 +995,7 @@ class FocusView:
     def notice(self, text):
         """A line for the page to show for a moment (something asked for in the pane did not happen)."""
         if isinstance(text, str) and text.strip():
+            self.noticed = getattr(self, 'noticed', 0) + 1
             self.queue.put(('notice', text.strip()[:200]))
 
     def set_on(self, on):
@@ -1166,6 +1173,35 @@ class FocusView:
         cab = value.get('cab', False) if isinstance(value, dict) else False
         return cab if isinstance(cab, bool) else None
 
+    def _empty_nam(self):
+        """The NAM blocks the picker's "Empty NAM block" group adds by symbol alone (workbench.html emptyNamShown): on a
+        Floor whose capture store holds its NAM Lite captures, the NAM engines this HX Edit has. The lists leave them out
+        (catalog), so _offered never has them. HX Edit gives such a block its Model's default, store number 1."""
+        if not STORE_CAPTURES['lite']:
+            return set()
+        known = self.catalog()
+        return {s for s in NAM_ENGINES if s in (known.get('models') or {}) and s in (known.get('nam') or ())}
+
+    def _nam_beside_refused(self, dsp, symbol):
+        """The Floor's rules for a new NAM block beside a NAM A2 Full (fullnam_cost: never a Pedal beside it, at most one
+        Lite beside it on path 1) and for a new Full beside a NAM Pedal or two Lites: True, with the words shown."""
+        state = self.state if isinstance(self.state, dict) else {}
+        chain = [b for b in state.get('blocks') or [] if isinstance(b, dict) and str(b.get('id', '')).startswith('block')]
+        full = any(b.get('model') == FULL_MODEL for b in chain)
+        lites = {self.VERSION_ENGINES[v] for v in ('original', 'light16', 'light14')}
+        words = None
+        if symbol == self.VERSION_ENGINES['pedal'] and full:
+            words = PEDAL_BESIDE_FULL_SAYS
+        elif symbol in lites and dsp == 0 and full and any(b.get('dsp') == 0 and b.get('model') in lites for b in chain):
+            words = LITE_BESIDE_FULL_SAYS
+        elif symbol == FULL_MODEL and self._pedal_beside({}):
+            words = FULL_PEDAL_SAYS
+        elif symbol == FULL_MODEL and self._lites_beside({}) > 1:
+            words = FULL_LITES_SAYS
+        if words:
+            self.notice(words)
+        return bool(words)
+
     def _offered(self, cab=False):
         """The models HX Edit's picker offers (cab: the amps of its Amp+Cab category)."""
         return {s for group in self.catalog()['lists'] if not cab or group.get('cab')
@@ -1213,10 +1249,32 @@ class FocusView:
             return None
         if self._full_refused(block['dsp'], block=block, becomes=engine or None):
             return None
+        # (a block made a NAM A2 Full playing a Full of the store, in place, E6: never beside a NAM Pedal, which the
+        # Floor refuses)
+        if engine == FULL_MODEL and block.get('model') != FULL_MODEL:
+            words = (FULL_OWN_PEDAL_SAYS if block.get('model') == self.VERSION_ENGINES['pedal'] else
+                     FULL_PEDAL_SAYS if self._pedal_beside(block) else FULL_LITES_SAYS if self._lites_beside(block) > 1 else None)
+            if words:
+                self.notice(words)
+                return None
         if engine is False and STORE_CAPTURES['pedal'] and block.get('model') == self.VERSION_ENGINES['pedal']:
             return None                 # (a Pedal-only store: a NAM Pedal block's Model is a store number, not IR slot N)
         command = {'action': 'capture', 'dsp': block['dsp'], 'id': block['id'], 'slot': slot}
         return {**command, 'engine': engine} if engine else command
+
+    def _pedal_beside(self, block):
+        """Whether the chain holds a NAM Pedal block other than block."""
+        state = self.state if isinstance(self.state, dict) else {}
+        return any(isinstance(b, dict) and str(b.get('id', '')).startswith('block') and b.get('model') == self.VERSION_ENGINES['pedal']
+                   and (b.get('dsp'), b.get('id')) != (block.get('dsp'), block.get('id')) for b in state.get('blocks') or [])
+
+    def _lites_beside(self, block):
+        """How many NAM Lite blocks (A2 Lite, Lite 16, Lite 14) path 1 holds besides block."""
+        state = self.state if isinstance(self.state, dict) else {}
+        lites = {self.VERSION_ENGINES[v] for v in ('original', 'light16', 'light14')}
+        return sum(1 for b in state.get('blocks') or [] if isinstance(b, dict) and b.get('dsp') == 0
+                   and str(b.get('id', '')).startswith('block') and b.get('model') in lites
+                   and (b.get('dsp'), b.get('id')) != (block.get('dsp'), block.get('id')))
 
     def _empty(self, dsp, lane, place):
         """Whether a place of a path's lane is empty in the state the page was shown."""
@@ -1237,7 +1295,16 @@ class FocusView:
 
     def checked_add(self, value):
         """The Workbench's request to add a block on an empty place, as the command for focus_view.js, or None: a model
-        HX Edit's picker offers, or a capture that is on the Floor (a NAM block with that capture)."""
+        HX Edit's picker offers, or a capture that is on the Floor (a NAM block with that capture). A refusal always says
+        so to the page (ADD_REFUSED_SAYS when no rule said why): its "Adding ..." card and the TONE3000 tray's "Adding a
+        NAM A2 Lite block..." end at once rather than wait."""
+        before = getattr(self, 'noticed', 0)
+        command = self._checked_add(value)
+        if command is None and getattr(self, 'noticed', 0) == before and hasattr(self, 'queue'):
+            self.notice(ADD_REFUSED_SAYS)
+        return command
+
+    def _checked_add(self, value):
         where = self._cell(value)
         if not where or not self._empty(*where):
             return None
@@ -1249,7 +1316,8 @@ class FocusView:
         if cab is None or (cab and (not isinstance(symbol, str) or slot is not None)):
             return None
         if isinstance(symbol, str) and slot is None:
-            if symbol not in self._offered(cab) or self._full_refused(where[0], becomes=symbol):
+            if (symbol not in self._offered(cab) and not (not cab and symbol in self._empty_nam())) \
+                    or self._full_refused(where[0], becomes=symbol) or self._nam_beside_refused(where[0], symbol):
                 return None
             return {**command, 'symbol': symbol, 'cab': True} if cab else {**command, 'symbol': symbol}
         whole = not isinstance(slot, bool) and isinstance(slot, int) and 1 <= slot <= 127

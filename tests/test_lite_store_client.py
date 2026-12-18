@@ -123,7 +123,7 @@ class StoreFileTests(unittest.TestCase):
 
     def test_kind_names(self):
         self.assertEqual([fls.kind_name(k, l) for k, l in ((1, None), (2, 0), (2, 16), (2, 14), (3, 0), (7, None))],
-                         ['Full', 'A2 Lite', 'Lite 16', 'Lite 14', 'Pedal', 'Kind 7'])
+                         ['Full', 'Lite', 'Lite 16', 'Lite 14', 'Pedal', 'Kind 7'])
         self.assertEqual(fls.variant_of_entry(2, 14), 'light14')
 
 

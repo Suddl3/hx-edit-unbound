@@ -39,6 +39,8 @@ class Harness(unittest.TestCase):
         self.floor = LiteFloor()
         self.script = FakeScript(self.floor)
         self.users = {}             # store number -> words of a preset that plays it (floor_store_users)
+        self.busy = {}              # store number -> how many times it answers "preset-busy" first
+        self.asked = []
         self.said = []
         self.live = self.live_store()
         self.preview = StorePreview(self.live, self.library, LITE_READY, self.memory)
@@ -51,6 +53,10 @@ class Harness(unittest.TestCase):
                 return True
             if name == 'floor_store_users':
                 number = args[0]
+                self.asked.append(number)
+                if self.busy.get(number):
+                    self.busy[number] -= 1
+                    return {'state': 'unknown', 'reason': 'preset-busy'}
                 if number in self.users:
                     return {'state': 'known', 'presets': [[0, 1, self.users[number]]], 'beside': 0}
                 return {'state': 'known', 'presets': [], 'beside': 0}
@@ -156,6 +162,20 @@ class BorrowTests(Harness):
     def test_a_number_a_preset_plays_is_skipped(self):
         self.users[128] = 'Clean'
         self.assertEqual(self.start(), 127)
+
+    def test_a_preset_being_read_is_waited_for_not_skipped(self):
+        # (on the Floor, 2026-12-17: the first borrow after an End skipped 128 and 127 for "preset-busy")
+        self.busy[128] = 5
+        with patch.object(floor_store_live, 'USERS_STEP', 0.01):
+            self.assertEqual(self.start(), 128)
+        self.assertEqual(self.asked.count(128), 6)
+        self.assertNotIn(127, self.asked)
+
+    def test_a_preset_busy_for_long_moves_on(self):
+        self.busy[128] = 50
+        with patch.object(floor_store_live, 'USERS_STEP', 0.01):
+            self.assertEqual(self.start(), 127)
+        self.assertEqual(self.asked.count(128), fsp.BUSY_TRIES)
 
     def test_numbers_a_known_preset_plays_are_kept(self):
         self.assertTrue(self.memory.receive({'type': 'presetUsage', 'setlist': 0, 'preset': 2, 'name': 'Lead', 'slots': [],
@@ -348,6 +368,79 @@ class SessionTests(unittest.TestCase):
         self.assertEqual((calls[0].kwargs['store'], calls[0].kwargs['cid']), (128, 'cd' * 16))
         self.assertTrue(any('Model 128 of the Floor’s capture store' in s['text'] for s in browser.statuses()))
 
+    def test_a_second_tone_keeps_its_card_when_the_first_ones_end_arrives_late(self):
+        # (Floor run 2026-12-17: tone A, then tone B: the store preview ends A first, end_previous; that end's message
+        # was handled after B played and took B's card away: a lone Preview and both under "Heard this session")
+        p, browser, store = self.make()
+        played = []
+
+        def command(session, action, **kw):
+            if action == 'audition':
+                played.append(kw)
+                if len(played) == 2:                    # (A ended before B played: the session counts it at once...)
+                    p.navigation_state = dict(p.navigation_state, ends=1, preview=True)
+                    # (...and its message, preview false then, reaches the actions after B played, before what follows)
+                    rest = []
+                    while not browser.actions.empty():
+                        rest.append(browser.actions.get_nowait())
+                    browser.actions.put({'navigation': dict(p.navigation_state, ends=1, preview=False)})
+                    for action in rest:
+                        browser.actions.put(action)
+            return {'slot': 128, 'store': True, 'freeSlots': []}
+        p.command = Mock(side_effect=command)
+        self.case.run_session(p, browser, ((11, 'token'), None))
+        self.assertEqual(len(played), 2)
+        tray = self.case.trays[-1]
+        playing = [i for i in tray['tray'] if i['state'] == 'ready' and i['trial'] == tray['trial']]
+        self.assertEqual([i['name'] for i in playing], ['Other – Lead'])     # (B's card stays)
+
+    def test_a_real_end_still_ends_the_card(self):
+        # (Stop after the tone played: the session's state and its message both say nothing plays)
+        p, browser, store = self.make()
+        p.command = Mock(return_value={'slot': 128, 'store': True, 'freeSlots': []})
+        p.navigation_state = dict(p.navigation_state, preview=False)
+        self.case.run_session(p, browser, {'navigation': dict(p.navigation_state, ends=1, preview=False)})
+        tray = self.case.trays[-1]
+        self.assertEqual([i for i in tray['tray'] if i['state'] == 'ready' and i['trial'] == tray['trial']], [])
+
+    def test_an_optimized_blocks_question_is_asked_in_the_tray_and_answered_there(self):
+        # (Floor run 2026-12-17: no native dialog; the tray shows the question, the tone plays once it is answered)
+        import nam_modes
+        p, browser, store = self.make()
+        p.navigation_state = dict(p.navigation_state, blockModel='HD2_AmpNAMLite16')
+        p.optimized_target = lambda: 'HD2_AmpNAMLite16'
+        p.full_target = lambda: False
+        with patch.object(nam_modes, 'choose_optimized', side_effect=AssertionError('no native dialog')), \
+             patch.object(nam_modes, 'cached_mode', return_value=None), patch('tone_preview.read_url', return_value=b'{}'):
+            self.case.run_session(p, browser, 'choose:as-lite')
+        asked = [t['question'] for t in self.case.trays if t.get('question')]
+        self.assertTrue(asked)
+        self.assertEqual(asked[0]['heading'], 'This is a NAM Lite 16 block')
+        self.assertEqual([c['key'] for c in asked[0]['choices']], ['as-lite', '16-quick', '16-standard', '14-standard'])
+        calls = [c for c in p.command.call_args_list if c.args[1] == 'audition']
+        self.assertEqual(len(calls), 1)
+        self.assertTrue(calls[0].kwargs.get('asLite'))
+        self.assertIsNone(self.case.trays[-1]['question'])
+
+    def test_cancel_in_the_tray_plays_nothing(self):
+        import nam_modes
+        p, browser, store = self.make()
+        p.optimized_target = lambda: 'HD2_AmpNAMPedal'
+        p.full_target = lambda: False
+        with patch.object(nam_modes, 'choose_optimized', side_effect=AssertionError('no native dialog')), \
+             patch.object(nam_modes, 'cached_mode', return_value=None), patch('tone_preview.read_url', return_value=b'{}'):
+            self.case.run_session(p, browser, 'choose:cancel')
+        self.assertEqual([c for c in p.command.call_args_list if c.args[1] == 'audition'], [])
+        self.assertIsNone(self.case.trays[-1]['question'])
+
+    def test_play_again_plays_an_earlier_tone_once_in_the_tray(self):
+        p, browser, store = self.make()
+        p.command = Mock(return_value={'slot': 128, 'store': True, 'freeSlots': []})
+        self.case.run_session(p, browser, ((11, 'token'), None), 'again:10:20')
+        tray = self.case.trays[-1]
+        self.assertEqual(sorted(i['key'] for i in tray['tray']), ['10:20', '11:21'])          # (no second row for 10:20)
+        self.assertEqual([i['key'] for i in tray['tray'] if i['trial'] == tray['trial']], ['10:20'])
+
     def test_a_refused_number_says_why_and_auditions_nothing(self):
         p, browser, store = self.make()
         store.start.side_effect = PreviewRefused('Not previewed: the Floor’s capture store has no free number for it. '
@@ -421,7 +514,7 @@ class ScriptSourceTests(unittest.TestCase):
         self.assertIn("if (transfer.store) return restoreStorePreview(request, completed, retained);", self.view)
         self.assertIn("['close', 'end', 'bind', 'autoEnd', 'storeRestore']", self.view)
         launcher = (SRC / 'start-hx-edit-nam.pyw').read_text(encoding='utf-8')
-        self.assertIn("'storePreviewEnded'}", launcher)
+        self.assertIn("'storePreviewEnded', 'storePreviewAsLite'}", launcher)
         self.assertIn('preview.store_preview.clean()', launcher)
 
     def test_the_script_parses(self):

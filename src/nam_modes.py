@@ -31,18 +31,20 @@ CACHE = Path(os.environ.get('LOCALAPPDATA', Path.home())) / 'HX Edit NAM' / 'Con
 
 # (key, layers, quality, title, detail); quality None: the capture as it is. DSP shares as the Floor's meter shows them
 # (floor_firmware.share: cost / 75): A2 Lite 3600, Pedal 750, Lite 16 2800, Lite 14 2575.
+# The times were measured on the editor's PC, 2026-12-17 (helix-lt-nam-fit tools, two captures each): Pedal 38-42 s,
+# 16 fast 3:04-3:09, 14 best 6:28-6:37, 16 best 7:35-7:49.
 MODES = (
     ('original', 23, None, 'As it is · NAM A2 Lite',
      f'Instant. Any capture, full quality. NAM A2 Lite block, about {share(36.0)}% of a DSP.'),
-    ('pedal', 0, 'pedal', 'Pedal · ~25 s · NAM Pedal',
-     'About 25 seconds. For pedals: overdrive, distortion, fuzz (on 13 TONE3000 pedals 0.4-6% error, a fuzz 6%). '
+    ('pedal', 0, 'pedal', 'Pedal · ~40 s · NAM Pedal',
+     'About 40 seconds. For pedals: overdrive, distortion, fuzz (on 13 TONE3000 pedals 0.4-6% error, a fuzz 6%). '
      f'NAM Pedal block, about {share(7.5)}% of a DSP. Not for captures with an amp and a cabinet.'),
     ('16-quick', 16, 'quick', '16 layers · fast · NAM Lite 16',
-     f'About 2 minutes. Close to the original (Benson Preamp: 0.54% error). NAM Lite 16 block, about {share(28.0)}%.'),
+     f'About 3 minutes. Close to the original (Benson Preamp: 0.54% error). NAM Lite 16 block, about {share(28.0)}%.'),
     ('16-standard', 16, 'standard', '16 layers · best · NAM Lite 16',
-     f'About 6 minutes. As good as the original (0.36% error). NAM Lite 16 block, about {share(28.0)}%.'),
+     f'About 7 minutes. As good as the original (0.36% error). NAM Lite 16 block, about {share(28.0)}%.'),
     ('14-standard', 14, 'standard', '14 layers · best · NAM Lite 14',
-     f'About 5 minutes. Slightly below the original (0.60% error). NAM Lite 14 block, about {share(25.75)}%.'),
+     f'About 6-7 minutes. Slightly below the original (0.60% error). NAM Lite 14 block, about {share(25.75)}%.'),
 )
 BUTTON_BASE = 1000
 IR_NAME_LIMIT = 31
@@ -210,6 +212,59 @@ def choose_tile_mode(name, keys, owner=0, default=None, window='HX Edit Unbound 
         return keys[0]
     return ask(window, 'How should this profile go to the Helix?', name,
                [(k, t, d) for k, _, _, t, d in MODES if k in keys], default or keys[0], owner)
+
+
+# A TONE3000 preview on a NAM Lite 16 / 14 or NAM Pedal block (settings.json "optimizedPreview", E3, 2026-12-17): the
+# versions each block plays (floor_store_contract.BLOCK_VARIANTS, as conversions), and the preview "as Lite" (AS_LITE:
+# the tone as it is, the block a NAM A2 Lite while it plays and put back at the end).
+OPTIMIZED_MODES = {'HD2_AmpNAMLite16': ('16-quick', '16-standard', '14-standard'), 'HD2_AmpNAMLite14': ('14-standard',),
+                   'HD2_AmpNAMPedal': ('pedal',)}
+AS_LITE = 'as-lite'
+VARIANT_OF = {'original': 'original', 'pedal': 'pedal', '16-quick': 'light16', '16-standard': 'light16', '14-standard': 'light14'}
+OPTIMIZED_WORDS = {'pedal': ('Make the Pedal version', 'about 40 seconds'),
+                   '16-quick': ('Make the Lite 16 version (fast)', 'about 3 minutes'),
+                   '16-standard': ('Make the Lite 16 version (best)', 'about 7 minutes'),
+                   '14-standard': ('Make the Lite 14 version', 'about 6-7 minutes')}
+
+
+def cached_mode(capture_bytes, keys):
+    """The first of keys whose conversion of this capture (its bytes) is in the cache already (train copies it from
+    there at once), or None."""
+    digest = sha256(capture_bytes).hexdigest()[:32]
+    for key in keys:
+        layers = next((m[1] for m in MODES if m[0] == key), None)
+        if layers is not None and (CACHE / key / (digest + ('.nam' if layers else '.wav'))).is_file():
+            return key
+    return None
+
+
+def optimized_options(block_name, keys):
+    """The question's choices for a preview on an optimized block: each version to make, with its measured time, then
+    the preview as Lite. [(key, title, detail)]."""
+    options = [(k, f'{OPTIMIZED_WORDS[k][0]} · {OPTIMIZED_WORDS[k][1]}',
+                f'Then it plays on this {block_name} block. The version is kept for next time.') for k in keys if k in OPTIMIZED_WORDS]
+    options.append((AS_LITE, 'Preview as Lite · now',
+                    f'The tone as it is: this block becomes a NAM A2 Lite while you listen and goes back to {block_name} with '
+                    'its own capture when the preview ends. It needs room on the DSP for a NAM A2 Lite (about 48%).'))
+    return options
+
+
+def tray_choices(block_name, keys):
+    """The same question in the Workbench's TONE3000 tray (no native dialog; Nick, Floor run 2026-12-17): the instant
+    choice first, then each version to make with its measured time. [{key, title, detail}], one short line each."""
+    out = [{'key': AS_LITE, 'title': 'Preview as Lite · now',
+            'detail': f'The block is a NAM A2 Lite while you listen, then {block_name} again.'}]
+    for k in keys:
+        if k in OPTIMIZED_WORDS:
+            words, time = OPTIMIZED_WORDS[k]
+            out.append({'key': k, 'title': f'{words} · {time}', 'detail': f'Then it plays on this {block_name} block. Kept for next time.'})
+    return out
+
+
+def choose_optimized(name, block_name, keys, owner=0, window='HX Edit Unbound · TONE3000'):
+    """The key picked for a preview on an optimized block (a MODES key or AS_LITE), or None (Cancel)."""
+    return ask(window, f'This is a {block_name} block. How should it play this tone?', name,
+               optimized_options(block_name, keys), keys[0] if keys else AS_LITE, owner)
 
 
 def choose_firmware(current='plain'):

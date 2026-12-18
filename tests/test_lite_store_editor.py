@@ -281,7 +281,7 @@ class PutOnBlockTests(unittest.TestCase):
             return thread
         self.assertEqual(self.put(FakeLive(), click=click), 12)
         self.assertEqual(asked, [(store_key(self.a, 'original'), 'send')])
-        self.assertIn('Putting the A2 Lite version in the Floor’s capture store…', self.said)
+        self.assertIn('Putting the Lite version in the Floor’s capture store…', self.said)
 
     def test_a_send_that_did_not_arrive_leaves_the_block_alone(self):
         import threading
@@ -388,7 +388,7 @@ class LibraryCardTests(unittest.TestCase):
         self.assertNotIn('storeVariants', sidebar_rows(self.library, can_load=True)[0])
         row = sidebar_rows(self.library, can_load=True, store=STORE_VIEW)[0]
         self.assertEqual(row['storeVariants'], [
-            {'key': 'original', 'label': 'A2 Lite · Model 12', 'enabled': True, 'why': ''},
+            {'key': 'original', 'label': 'Lite · Model 12', 'enabled': True, 'why': ''},
             {'key': 'light16', 'label': 'Lite 16 · → Model 7', 'enabled': False,
              'why': 'This capture has no Lite 16 version yet (Versions: make one).'},
             {'key': 'light14', 'label': 'Lite 14 · → Model 7', 'enabled': False,
@@ -408,9 +408,9 @@ class LibraryCardTests(unittest.TestCase):
             self.assertNotIn('Light', words)
 
     def test_store_build_pages_name_the_blocks_not_light(self):
-        self.assertIn("lite ? 'Put on Floor · A2 Lite'", source('tone_side.html'))
+        self.assertIn("lite ? 'Put on Floor · Lite'", source('tone_side.html'))
         self.assertIn("A Lite 16 or Lite 14 version also plays in a larger NAM Lite block", source('library_card.html'))
-        self.assertIn("const LITE_DROP_NAMES = {original: 'A2 Lite', light16: 'Lite 16', light14: 'Lite 14', pedal: 'Pedal'}", source('nam_view.js'))
+        self.assertIn("const LITE_DROP_NAMES = {original: 'Lite', light16: 'Lite 16', light14: 'Lite 14', pedal: 'Pedal'}", source('nam_view.js'))
         self.assertIn("liteSlotPage() ? 'Make another version of", source('workbench.html'))
 
     def test_the_sidebar_sends_the_version_chosen(self):
@@ -512,14 +512,14 @@ class ToneThousandTests(unittest.TestCase):
                                         'tonePutChoices({state: "ready", words: "", lite: {state: "ready", words: ""}}, [])]));')
             fresh, kept, old = run_node(body)
             self.assertEqual([(c['key'], c['label'], c['ok']) for c in fresh],
-                             [('original', 'A2 Lite · → Model 5', True), ('light16', 'Lite 16 · → Model 5', False),
+                             [('original', 'Lite · → Model 5', True), ('light16', 'Lite 16 · → Model 5', False),
                               ('light14', 'Lite 14 · → Model 5', False), ('pedal', 'Pedal · → Model 5', False),
                               ('full', 'Full · → Model 5', False)], page)
             self.assertIn('no Lite 16 version yet', fresh[1]['why'])
             self.assertEqual(fresh[4]['why'], 'No Full block.')
             self.assertEqual([c['ok'] for c in kept], [True, True, False, True, False])
             self.assertEqual(kept[2]['why'], 'This Floor firmware has no NAM Lite 14 block.')
-            self.assertEqual([(c['label'], c['ok']) for c in old][:1], [('A2 Lite', True)])   # (an offer of the first pass)
+            self.assertEqual([(c['label'], c['ok']) for c in old][:1], [('Lite', True)])   # (an offer of the first pass)
 
     def test_the_pages_send_the_version_chosen(self):
         # (the Workbench's tray: one button a version, as the library's rows: test_store_version_names)

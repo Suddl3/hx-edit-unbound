@@ -772,17 +772,17 @@ class LiveStore:
                 return words
         return None
 
-    def number_refusal(self, number, variant, firmware):
+    def number_refusal(self, number, variant, firmware, *, tries=USERS_TRIES):
         """users_refusal for one store number and the version of the capture there ('full', 'original', 'light16', …):
         HX Edit's script asked (namView.storeUsers), again while a preset is being read (USERS_TRIES). None at once for a
         version no block on this Floor plays from the store (played_here): no preset can play it there."""
         if not played_here(firmware, variant):
             return None
-        for attempt in range(USERS_TRIES):
+        for attempt in range(tries):
             answer, why = self._rpc('floor_store_users', number, variant)
             if why is not None:
                 answer = {'state': 'unknown', 'reason': why}
-            if (attempt + 1 < USERS_TRIES and isinstance(answer, dict) and answer.get('state') != 'known'
+            if (attempt + 1 < tries and isinstance(answer, dict) and answer.get('state') != 'known'
                     and answer.get('reason') in ('preset-busy', 'preset-changing', 'no-header')):
                 time.sleep(USERS_STEP)
                 continue

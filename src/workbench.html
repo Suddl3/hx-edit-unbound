@@ -384,8 +384,8 @@
   /* ---- TONE3000: their site (the window placed over the left part) and the tray of what you chose ---------------- */
   .t3v { display: grid; grid-template-columns: minmax(0, 1fr) 356px; height: 100%; min-height: 0; }
   .t3web { position: relative; border-right: 1px solid var(--line); min-width: 0; min-height: 0; }
-  .tray { padding: 16px 18px 0; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 14px; min-height: 0; background: linear-gradient(180deg, rgb(176 112 224 / .07), transparent 40%); }
-  .tray .list { display: grid; align-content: start; gap: 8px; overflow-y: auto; min-height: 0; scrollbar-width: thin; scrollbar-color: #444 transparent; }
+  .tray { padding: 16px 18px 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; gap: 14px; min-height: 0; min-width: 0; overflow-x: hidden; background: linear-gradient(180deg, rgb(176 112 224 / .07), transparent 40%); }
+  .tray .list { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 8px; overflow-y: auto; overflow-x: hidden; min-height: 0; scrollbar-width: thin; scrollbar-color: #444 transparent; }
   .tray h5 { margin-top: 6px; }
   .ti { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 4px 12px; align-items: center; padding: 10px 12px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line); }
   .ti img { width: 52px; height: 52px; object-fit: contain; grid-row: span 2; }
@@ -405,9 +405,19 @@
   .np small em { font-style: normal; color: var(--ink); }
   .np .eq { display: inline-flex; gap: 2px; align-items: end; height: 10px; margin-right: 7px; }
   .np .eq i { width: 3px; background: #b070e0; border-radius: 1px; }
-  .np .acts { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-  .np .acts .btn { justify-content: center; }
+  /* (the tray never scrolls sideways: its buttons wrap their words and stack when the panel is narrow; E4, 2026-12-17) */
+  .np { min-width: 0; }
+  .np .acts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 132px), 1fr)); gap: 6px; min-width: 0; }
+  .np .acts .btn { justify-content: center; white-space: normal; height: auto; min-height: 32px; padding-top: 5px; padding-bottom: 5px; min-width: 0; text-align: center; line-height: 1.3; }
+  .np .acts .note2, .np .acts small { grid-column: 1 / -1; min-width: 0; overflow-wrap: anywhere; }
   .np .acts .wide { grid-column: 1 / -1; }
+  .np.ask .acts .btn { display: grid; justify-items: start; text-align: left; gap: 1px; }
+  .np.ask .acts .btn .qt { font-weight: 600; }
+  .np.ask .acts .btn .qd { color: inherit; opacity: .75; font-size: 11.5px; }
+  .np.ask .acts .quietbtn { background: transparent; color: var(--dim); justify-items: center; }
+  .np .acts .puts, .np .acts .quiet { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 132px), 1fr)); gap: 6px; min-width: 0; }
+  .np .acts .quiet .btn { background: transparent; border-color: var(--line); color: var(--dim); }
+  .np .acts .quiet .btn:hover:not(:disabled) { color: var(--ink); }
   /* Plays on (T1): the preset's NAM blocks at the top of the tray, the one the preview plays on ringed */
   .plays { display: grid; gap: 8px; }
   .plays .askline { color: #f0c94a; font-size: 12.5px; }
@@ -613,7 +623,7 @@
   .drop.menu .th { width: 96px; height: 58px; border-radius: 7px; border: 1px solid var(--line); overflow: hidden; display: block; background: #0c0d10; }
   .drop.menu p.same { margin: 2px 8px 4px; color: var(--faint); font-size: 11.5px; line-height: 1.45; }
   .toast { position: absolute; left: 50%; top: 66px; z-index: 10; transform: translateX(-50%); max-width: 600px; padding: 10px 16px; border-radius: 10px;
-           background: #15171c; box-shadow: 0 0 0 1px #3a3f4b, 0 18px 40px rgb(0 0 0 / .7); font-size: 14px; line-height: 1.35; text-align: center; }
+           background: #15171c; box-shadow: 0 0 0 1px #3a3f4b, 0 18px 40px rgb(0 0 0 / .7); font-size: 14px; line-height: 1.35; text-align: center; cursor: pointer; }
 
   /* ---- the chain: two paths of eight places, lane B under lane A ------------------------------------------- */
   .board { position: relative; padding: 12px 14px 10px; display: grid; align-content: start; gap: 16px; min-width: 0;
@@ -908,6 +918,9 @@
         grid-template-rows: 1fr auto; justify-items: center; padding: 8px 8px 7px; min-width: 0; text-align: center; }
   .mc:hover { border-color: rgb(var(--c) / .7); }
   .mc .pic { width: 100%; height: 58px; filter: drop-shadow(0 6px 5px rgb(0 0 0 / .55)); }
+  .mc .pic.ticon, .mrow .ticon { display: grid; place-items: center; color: rgb(var(--c)); filter: none; }   /* (Browse TONE3000: E4) */
+  .mc .pic.ticon svg { width: 34px; height: 34px; } .mrow .ticon svg { width: 18px; height: 18px; }
+  .plays .addnam { justify-self: start; margin: 6px 0; }
   .mc > span { width: 100%; font-size: 12px; font-stretch: 88%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .mc > i { position: absolute; top: 6px; left: 8px; font-style: normal; color: var(--faint); font-size: 11px; }
   .mc.on { border-color: rgb(var(--c)); box-shadow: 0 0 0 1px rgb(var(--c)), 0 8px 24px rgb(var(--c) / .2); background: linear-gradient(#1b1e26, #15181e); }
@@ -1167,7 +1180,7 @@
     <div class="drop" id="presetList" hidden></div>
     <div class="drop menu" id="menu" hidden></div>
     <div class="drop colors" id="snapColors" hidden></div>
-    <div class="toast" id="toast" role="status" hidden></div>
+    <div class="toast" id="toast" role="status" title="Click to close" hidden></div>
   </header>
 
   <!-- (the side: the rail and the drawer; Classic+'s sidebar holds them, with its tools at the foot: Batch 4) -->
@@ -1239,6 +1252,7 @@ let editAskedAt = 0;
 const ask = (name, value) => {
   if (EDIT_ASKS.has(name)) editAskedAt = Date.now();
   if (name === 'undo' || name === 'redo') addFollow = null;       // (an add undone before it showed: nothing to pick)
+  if (name === 'undo' || name === 'redo') toneAdd = null;         // (nor to play a tone on: E4)
   if (host) host.postMessage(JSON.stringify({name, value: value === undefined ? null : value}));
 };
 const el = (tag, cls, words) => { const node = document.createElement(tag); if (cls) node.className = cls; if (words !== undefined) node.textContent = words; return node; };
@@ -1300,6 +1314,22 @@ function fullCapture(block) {
 }
 // Whether a block is the NAM A2 Full on a store build: no Model knob there, its Model read or not (as a Lite block's
 // Index, its slot read or not), and its picker lists the store's Full captures
+// The picker's "Empty NAM block" group (E1): on a Floor whose store holds its Lite captures, first under NAM captures,
+// and the NAM Full category above the divider is gone there (its block is in the group). Every other Floor: as before.
+const emptyNamShown = () => !!(lib && lib.floorStore && lib.floorStore.lite && catalog && (catalog.nam || []).length);
+const fullOnlyGroup = group => !!group && (group.folders || []).length > 0 &&
+  group.folders.every(f => (f.models || []).length > 0 && f.models.every(m => m === WORKBENCH_FULL || m === WORKBENCH_FULL_ENGINE));
+// The picker's Browse TONE3000 at a "+" (E4): where TONE3000 previews play (not a Lite-store Floor whose store HX Edit
+// cannot reach now: nothing plays there) and HX Edit has the NAM A2 Lite
+const toneBrowseHere = () => !!catalog && !!catalog.models[NAM_LITE] &&
+  !(lib && lib.floorStore && lib.floorStore.lite && !lib.floorStore.live) && !(toneTray && toneTray.storeBuild);
+const EMPTY_NAM_VARIANT = {HD2_AmpNAMLite: 'original', HD2_AmpNAMLite16: 'light16', HD2_AmpNAMLite14: 'light14', HD2_AmpNAMPedal: 'pedal', HD2_AmpNAMA2Full: 'full'};
+const emptyNamWhy = (block, symbol) => {
+  if (!emptyNamShown() || !WORKBENCH_EMPTY_NAM.includes(symbol)) return '';
+  const target = block.isPlace ? {dsp: block.dsp, lane: block.lane, place: block.place} : block;
+  const found = workbenchEmptyNamBlocks(target, state.blocks, catalog.models, catalog.nam).find(b => b.symbol === symbol);
+  return found ? found.why : '';
+};
 function storeFull(block) {
   return block.model === WORKBENCH_FULL && !!workbenchStoreCaptures(lib && lib.storeSlots, lib && lib.rows);
 }
@@ -1307,7 +1337,7 @@ function capture(block) {
   // (a Floor whose store holds its captures: a NAM block's Model is a store number, workbenchStoreCaptures; the Full's
   // too, fullCapture: workbenchStoreBlockCapture, as Focus Mode names them)
   const store = workbenchStoreCaptures(lib && lib.storeSlots, lib && lib.rows);
-  if (store) return workbenchStoreBlockCapture(block, store, lib && lib.rows, catalog.nam);
+  if (store) return workbenchStoreBlockCapture(block, store, lib && lib.rows, catalog.nam, catalog.models);
   if (!isNam(block) || !Number.isInteger(block.slot)) return null;
   // (a version's slot: its capture's name, "Deluxe Reverb (Light)", and picture: state.versionCaptures)
   return (state.captures || []).find(c => c.slot === block.slot) || (state.versionCaptures || []).find(c => c.slot === block.slot)
@@ -1322,6 +1352,7 @@ const captureUrls = c => genericCapturePictures(!!c && (!!c.icon || !!c.name || 
   c && c.icon ? catalog.captures.pictures.map(url => url.replace('{icon}', encodeURIComponent(c.icon))) : [], c && c.gear ? namKind(c) : 'NAM Other');
 function pictures(block) {
   const taken = capture(block);
+  if (taken && taken.empty) return genericCapturePictures(true, model(block).pictures, 'NAM Other');   // (an empty NAM block: the block's own picture)
   return taken ? genericPicturesLast(captureUrls(taken).concat(taken.icon ? model(block).pictures : [])) : model(block).pictures;
 }
 // The small picture (the chain's tile, the capture card, Classic+'s header, a drag): the capture's own small one first,
@@ -1329,6 +1360,7 @@ function pictures(block) {
 // own small picture before the capture's: the NAM A2 Full showed its stock amp, not its capture's art.)
 function smallPictures(block) {
   const taken = capture(block), own = model(block).pictures.slice().reverse();
+  if (taken && taken.empty) return genericCapturePictures(true, own, 'NAM Other');
   return taken ? genericPicturesLast(captureUrls(taken).reverse().concat(taken.icon ? own : [])) : own;
 }
 const tint = block => isNam(block) ? NAM_TINT : model(block).tint || NEUTRAL;
@@ -2034,7 +2066,8 @@ function capturePanel(block) {
   const who = el('div', 'who'), words = el('div');
   const named = el('b'), badge = engineBadge(taken);
   if (badge) named.append(badge);
-  named.append(taken.name); words.append(named, el('small', '', on.sub));
+  // (an empty NAM block, its Model holding no capture of its version: a plain line, and Browse TONE3000 beside Change)
+  named.append(taken.name); words.append(named, el('small', '', taken.empty ? EMPTY_CAPTURE_SAYS : on.sub));
   who.append(image(smallPictures(block), 'pic'), words); box.append(who);
   // This block's DSP: a NAM block's is the Floor firmware's declared figure, the same for every capture (costOf; the
   // Floor's meter counts declared costs); another's as the Floor's meter measured it (dsp_costs.py: the path's change
@@ -2057,16 +2090,24 @@ function capturePanel(block) {
   const row = el('div', 'btnrow'), change = el('button', 'btn pri');
   change.innerHTML = ICON.swap + 'Change capture'; change.onclick = () => openPicker('captures');
   row.append(change); box.append(row);
+  if (taken.empty) {
+    const browse = el('button', 'btn');
+    browse.textContent = 'Browse TONE3000'; browse.onclick = () => setView('open', 'tone');
+    row.append(browse);
+  }
   const later = el('p', 'later', "The capture's light version, its level and A/B compare are in the NAM library for now. "), open = el('button', '', 'Open the NAM library');
   open.title = 'Opens the NAM library over the whole work area';
   open.onclick = () => setView('open', 'library');
   later.append(open); box.append(later);
   return box;
 }
+// An empty NAM block's line in its panel (its Model holds no capture of its version)
+const EMPTY_CAPTURE_SAYS = 'No capture yet. Pick one, or browse TONE3000.';
 // Classic+'s capture line under its name: kind, number (a store number, "Model N", on a store build; else its IR slot)
 // and this block's DSP, as capturePanel says them (the NAM A2 Full: its block and its engine on path 2)
 function captureLineWords(block, taken) {
   const on = workbenchCaptureOnBlock(taken.slot, taken, namKind(taken), !!workbenchStoreCaptures(lib && lib.storeSlots, lib && lib.rows));
+  if (taken && taken.empty) on.sub = 'No capture yet';        // (an empty NAM block: its number still said)
   const cost = costOf(costKey(block)), view = dsp && dsp[block.dsp], budget = view && view.budget ? view.budget : 75;
   const fullDsp = block.model === WORKBENCH_FULL ? workbenchFullBlockDsp(workbenchNamLoad(catalog.loads, WORKBENCH_FULL), workbenchNamLoad(catalog.loads, WORKBENCH_FULL_ENGINE)) : '';
   return on.sub + ' · ' + on.num + (fullDsp ? ' · this block ' + fullDsp
@@ -2371,7 +2412,7 @@ function room(block) {
 // its lists in place. One list of choices, one way to pick (pickModel, pickCapture): the same asks, the same DSP room
 // check (room, the "full" mark; focus_view.js checks again) and the same undo step, in every layout.
 function pickChoices(block) {
-  const lists = catalog.lists || [];
+  const lists = (catalog.lists || []).filter(group => !(emptyNamShown() && fullOnlyGroup(group)));
   // (a Floor whose store holds its Lite captures: the store's entries, read once through HX Edit when it can)
   const found = workbenchPickerCaptures(lib && lib.storeSlots, lib && lib.rows, state.captures), captures = found.items;
   if (!found.read && lib.floorStore && lib.floorStore.live && !storeAsked) { storeAsked = true; ask('library', {do: 'storeList'}); }
@@ -2485,7 +2526,7 @@ function storeCaptureVersion(c, model = null) {
     return {slot: c.slot, engine};
   }
   const row = ((lib && lib.rows) || []).find(r => r.id === c.id) || c, want = row.defaultVersion || 'original';
-  const variants = lib && lib.floorStore ? lib.floorStore.variants : null, name = key => ({original: 'A2 Lite', light16: 'Lite 16', light14: 'Lite 14', pedal: 'Pedal'})[key] || key;   // (a store Floor: named by its block)
+  const variants = lib && lib.floorStore ? lib.floorStore.variants : null, name = key => ({original: 'Lite', light16: 'Lite 16', light14: 'Lite 14', pedal: 'Pedal'})[key] || key;   // (a store Floor: named by its block)
   for (const key of [want, 'original', 'light16', 'light14', 'pedal']) {
     const held = storeHeld(row, key), engine = workbenchStoreEngine(variants, key, model);
     if (engine && held && held.state === 'on-floor' && Number.isInteger(held.idx)) {
@@ -2549,9 +2590,21 @@ function pickItems(block, s) {
   const query = pickQuery.trim().toLowerCase();
   if (pickedTab === 'captures' || pickedTab === 'all') {
     const list = s.mine.filter(c => !query || c.name.toLowerCase().includes(query));
-    if (!list.length) return [{p: s.mine.length ? 'No capture here matches.' : s.found.read && pickedTab === 'all' && pickedKind ? s.found.empty.replace(/^No capture/, 'No ' + pickedKind + ' capture') : s.found.empty}];
+    // (a blank NAM A2 Full with no Full capture in the store: why, and the two ways to get one, right there: E2)
+    if (!list.length && !block.isPlace && storeFull(block) && s.found.read && !query) {
+      return [{p: 'No Full capture in the Floor\u2019s capture store yet. Find one on TONE3000, or put a capture of the NAM library there as Full.'},
+              {act: 'tone', words: 'Browse TONE3000'}, {act: 'library', words: 'Open the NAM library'}];
+    }
+    // ("Empty NAM block" first, on All with nothing searched: E1)
+    const home = pickedTab === 'all' && !pickedKind && !query;
+    const browse = home && block.isPlace && toneBrowseHere() ? [{act: 'toneAdd', words: 'Browse TONE3000'}] : [];
+    const empty = home && emptyNamShown() && !(!block.isPlace && storeFull(block))
+      ? [{h: 'Empty NAM block'}, ...workbenchEmptyNamBlocks(block.isPlace ? {dsp: block.dsp, lane: block.lane, place: block.place} : block,
+          state.blocks, catalog.models, catalog.nam).map(b => ({symbol: b.symbol, empty: true})), ...browse]
+      : browse.length ? [{h: 'From TONE3000'}, ...browse] : [];
+    if (!list.length) return [...empty, {p: s.mine.length ? 'No capture here matches.' : s.found.read && pickedTab === 'all' && pickedKind ? s.found.empty.replace(/^No capture/, 'No ' + pickedKind + ' capture') : s.found.empty}];
     if (pickedTab === 'all' && !pickedKind && !query) {
-      return namKinds().flatMap(kind => { const these = list.filter(c => namKind(c) === kind.name); return these.length ? [{h: kind.name}, ...these.map(capture => ({capture}))] : []; });
+      return [...empty, ...namKinds().flatMap(kind => { const these = list.filter(c => namKind(c) === kind.name); return these.length ? [{h: kind.name}, ...these.map(capture => ({capture}))] : []; })];
     }
     return list.map(capture => ({capture}));
   }
@@ -2561,6 +2614,35 @@ function pickItems(block, s) {
   if (!symbols.length) return [{p: 'Nothing matches that search.'}];
   const cab = !query && !!s.group && !!s.group.cab;       // (Amp+Cab's rows: the amps with their cabs)
   return symbols.slice(0, 240).map(symbol => cab ? {symbol, cab} : {symbol});
+}
+// One item of pickItems as an element: a heading, a line of words, an action (E2: Browse TONE3000, Open the NAM library)
+// or a choice
+function pickNode(block, s, item, shape) {
+  if (item.h) return el('h6', '', item.h);
+  if (item.p) return el('p', '', item.p);
+  if (item.act === 'toneAdd') {
+    // (E4: a card as the empty NAM blocks are: an empty NAM A2 Lite added here, TONE3000 opened to preview on it)
+    const go = el('button', (shape === 'row' ? 'mrow' : 'mc') + ' tonego'), icon = el('span', shape === 'row' ? 'ticon' : 'pic ticon');
+    icon.innerHTML = RAIL_ICON.cloud;
+    const named = el('span', '', item.words);
+    if (shape === 'row') go.append(icon, named, el('i', 'num', ''));
+    else go.append(icon, el('i', 'num', ''), named);
+    go.style.setProperty('--c', NAM_TINT.join(' '));
+    go.title = 'Add an empty NAM A2 Lite block here and open TONE3000: a tone you click plays on it. Undo takes the block away.';
+    go.onclick = () => {
+      if (block.dsp === 1 && fullLocked()) { toast(FULL_LOCK_SAYS); return; }
+      const f = choiceFacts(block, room(block), {symbol: NAM_LITE, empty: true});
+      if (f.full) { toast('NAM A2 Lite does not fit: ' + f.why + '. Remove or change a block on Path ' + (block.dsp + 1) + ' first.'); return; }
+      addNamForTone({dsp: block.dsp, lane: block.lane, place: block.place}, true);
+    };
+    return go;
+  }
+  if (item.act) {
+    const go = el('button', 'btn' + (item.act === 'tone' ? ' pri' : ''), item.words);
+    go.onclick = () => { closePicker(); setView('open', item.act === 'tone' ? 'tone' : 'library'); };
+    return go;
+  }
+  return pickChoice(block, s, item, shape);
 }
 // What a choice is for a block: its picture, name, mark (in use, its slot, its DSP), whether it is the one in use and
 // whether it fits the DSP's room (space: room(block))
@@ -2573,10 +2655,16 @@ function choiceFacts(block, space, item) {
   let pics, tintOf, name, mark, inUse, full, words, share, why = '', because = '';
   if (item.symbol) {
     const m = catalog.models[item.symbol], cost = costOf(item.symbol), need = admitOf(item.symbol);
-    inUse = item.symbol === block.model && !!item.cab === !!block.cab; full = !inUse && !!space && Number.isFinite(need) && need > space.left + 1e-6;
-    pics = m.pictures; tintOf = m.tint; name = m.name; share = costText(cost); mark = inUse ? 'in use' : share;
-    if (full) why = needs(need);
-    words = m.name + (full ? ': not enough room (' + why + ')' : '');
+    // (a NAM block's own rules first: a Pedal beside a Full, the Full's place; emptyNamWhy)
+    inUse = item.symbol === block.model && !!item.cab === !!block.cab;
+    because = inUse ? '' : emptyNamWhy(block, item.symbol);
+    full = !inUse && (!!because || (!!space && Number.isFinite(need) && need > space.left + 1e-6));
+    // (an empty NAM block's card: the block's own picture, as the chain shows it, with the NAM drawing behind it)
+    pics = item.empty ? genericCapturePictures(true, m.pictures, 'NAM Other') : m.pictures; tintOf = item.empty ? NAM_TINT : m.tint; name = m.name;
+    share = item.symbol === WORKBENCH_FULL && space ? workbenchNamShare(WORKBENCH_FULL, workbenchNamLoad(catalog.loads, WORKBENCH_FULL), space.budget) : costText(cost);
+    mark = inUse ? 'in use' : share;
+    if (full) why = because || needs(need);
+    words = m.name + (full ? (because ? ': ' + because : ': not enough room (' + why + ')') : item.empty ? ', no capture yet: keeps its DSP for one' : '');
   } else {
     // (each card at the cost of the block it goes on, cardEngine: on a NAM block that already is that block a capture is
     // its Index, nothing more to fit; elsewhere that block, new or in place of this one. A Full: its own rule first,
@@ -2611,7 +2699,7 @@ function pickChoice(block, s, item, shape) {
   const f = choiceFacts(block, s.space, item), sel = isLined(block, item);
   const choice = el('button', (shape === 'row' ? 'mrow' : 'mc') + (f.inUse ? ' on' : '') + (f.full ? ' full' : '') + (sel ? ' sel' : ''));
   choice.style.setProperty('--c', f.tintOf.join(' '));
-  const named = el('span'), badge = item.capture ? engineBadge(item.capture) : null;
+  const named = el('span'), badge = item.capture ? engineBadge(item.capture) : item.empty ? engineBadge({variant: EMPTY_NAM_VARIANT[item.symbol]}) : null;
   if (badge) named.append(badge);
   named.append(f.name);
   if (shape === 'row') choice.append(image(f.pics, '', true, true), named, el('i', 'num', f.mark));
@@ -2777,7 +2865,7 @@ function drawPicker(block) {
   const cards = el('div', 'cards');
   reusable = gather(panel);
   try {
-    cards.append(...pickItems(block, s).map(item => item.h ? el('h6', '', item.h) : item.p ? el('p', '', item.p) : pickChoice(block, s, item, 'card')));
+    cards.append(...pickItems(block, s).map(item => pickNode(block, s, item, 'card')));
     const grid = el('div', 'pgrid'); grid.append(head, cards);
     panel.replaceChildren(card(block, true), cats, grid);
   } finally { reusable = null; }
@@ -2856,7 +2944,7 @@ function drawEdit(block) {
           head.append(top.search);
           if (top.seg.childElementCount > 1) head.append(top.seg);
           head.append(top.roomLine);
-          items.append(...pickItems(target, s).map(item => item.h ? el('h6', '', item.h) : item.p ? el('p', '', item.p) : pickChoice(target, s, item, 'row')));
+          items.append(...pickItems(target, s).map(item => pickNode(target, s, item, 'row')));
           listBox.append(head, items);
           input = top.input;
           body.append(cats, listBox, editParams(target, list));
@@ -3566,7 +3654,7 @@ let toastTimer = 0;
 // A word that stays on screen until OK (the launcher no longer shows a box of its own for the Workbench's session): a
 // Clear that did not happen, what a preview left behind. A newer word replaces it.
 function stickyNote(words) {
-  const text = String(words || '').trim();
+  const text = workbenchPlainNotice(words);
   if (!text) return;
   let note = document.querySelector('.sticky');
   if (!note) {
@@ -3584,10 +3672,12 @@ function drawFirmwareNote() {
   const text = workbenchFirmwareNote(options, fwDismissed), note = $('fwnote');
   note.querySelector('span').textContent = text; note.hidden = !text;
 }
+// (plain information: gone by itself, about 8 s, longer for a long sentence up to 15 s, workbenchToastMs; a click
+// takes it away sooner. Nick, Floor run 2026-12-18)
 function toast(words) {
   const line = $('toast');
-  line.textContent = String(words || ''); line.hidden = !line.textContent;
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => { line.hidden = true; }, 6000);
+  line.textContent = workbenchPlainNotice(words); line.hidden = !line.textContent;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { line.hidden = true; }, workbenchToastMs(line.textContent));
 }
 
 // ---- the Lite migration (lite_migration_ui, lib.liteMigration) ----------------------------------------------------------
@@ -4953,7 +5043,37 @@ function libRows() {
 }
 // (By Floor slot: its first IR slot, else its first store number)
 const floorFirst = row => (row.irSlots || [])[0] || Math.min(999, ...Object.values(row.floorModels || {}).filter(Number.isInteger));
-const libAsk = (doing, row, value) => ask('library', {do: doing, id: row ? row.id : null, value});
+const libAsk = (doing, row, value) => {
+  if (doing === 'storeSend' && value == null && row) followFullSend(row.id);      // (a Full sent: E6)
+  ask('library', {do: doing, id: row ? row.id : null, value});
+};
+// "Put on Floor as Full" with a NAM block selected (E6, 2026-12-17): that block becomes a NAM A2 Full playing it, in
+// place (putFull), once the Full is in the store, read sound (state ok), if the block, its model and the preset are the
+// same then; the rule that stops it is said at the click, and the capture still goes to the store. The TONE3000 tray's
+// own Put on Floor as Full is not followed: its selected block is the preview's, which puts its own capture back.
+let fullFollow = null;
+const FULL_FOLLOW_MS = 15 * 60 * 1000;
+function followFullSend(id) {
+  fullFollow = null;
+  const block = catalog && state ? current() : null;
+  if (!block || !isChain(block) || !isNam(block) || !catalog.models[WORKBENCH_FULL]) return;
+  const why = workbenchFullInPlaceWhy(block, state.blocks, catalog.models);
+  if (why) { toast('The Full goes to the Floor\u2019s capture store; the selected block stays as it is. ' + why + '.'); return; }
+  fullFollow = {id, block: {dsp: block.dsp, id: block.id, model: block.model}, preset: workbenchPresetKey(state), until: Date.now() + FULL_FOLLOW_MS};
+}
+function settleFullFollow() {
+  const f = fullFollow;
+  if (!f || !lib || !state || !catalog) return;
+  if (Date.now() > f.until || (workbenchPresetKey(state) && workbenchPresetKey(state) !== f.preset)) { fullFollow = null; return; }
+  const row = (lib.rows || []).find(r => r && r.id === f.id), n = row && row.floorModels ? row.floorModels.full : null;
+  const store = workbenchStoreCaptures(lib.storeSlots, lib.rows);
+  const entry = Number.isInteger(n) && store && store.read ? store.items.find(c => c.slot === n && c.variant === 'full' && c.state === 'ok') : null;
+  if (!entry) return;
+  fullFollow = null;
+  const block = state.blocks.find(b => b.dsp === f.block.dsp && b.id === f.block.id && b.model === f.block.model);
+  if (!block) { toast((row.name || 'The capture') + '\u2019s Full is on the Floor (Model ' + n + '). The block changed meanwhile: select a NAM block and Put on block.'); return; }
+  putFull(block, {...entry, name: row.name || entry.name});
+}
 function libFromWords(row) {
   const source = String(row.source || '');
   if (/^https:\/\/(www\.)?tone3000\.com\//.test(source)) return 'tone3000';
@@ -5091,7 +5211,7 @@ function libFloorActions(row) {
 // (A2 Lite, Lite 16, Lite 14, Pedal, Full: ENGINE_STORE_NAMES), each with the store number it lands on (the lowest free
 // one, lib.storeSlots.nextFree) or the one it has. Each variant is its own store file (row.floorLite / row.floorStore);
 // what this Floor or this capture cannot do is greyed out with why.
-const STORE_VARIANTS = [['original', 'A2 Lite'], ['light16', 'Lite 16'], ['light14', 'Lite 14'], ['pedal', 'Pedal'], ['full', 'Full']];   // (ENGINE_STORE_NAMES)
+const STORE_VARIANTS = [['original', 'Lite'], ['light16', 'Lite 16'], ['light14', 'Lite 14'], ['pedal', 'Pedal'], ['full', 'Full']];   // (ENGINE_STORE_NAMES)
 // Whether this Floor shows the store's parts at all (lib.floorStore.shown: floor_firmware.store_shown). A Floor without a
 // store sees the library as before it: "Put on the Floor" / "Load on Floor", and no store buttons, rows or notes.
 function storeShown() { return !!(lib && lib.floorStore && lib.floorStore.shown === true); }
@@ -5385,7 +5505,7 @@ function libStoreRowActs(row, f, {connected, busy, canInstall, reason, use, play
         const block = current();
         putFull(block && isChain(block) ? block : null, {slot: held.idx, variant: 'full', id: row.id, name: row.name, state: 'ok'});
       });
-      put.title = why || (f.key === 'full' ? 'Set the selected NAM A2 Full block to this Full (its Model). To add a Full, drag it from the Captures drawer onto path 1. The preset is not saved.'
+      put.title = why || (f.key === 'full' ? 'Set the selected NAM A2 Full block to this Full (its Model), or make the selected NAM block a NAM A2 Full playing it (path 1, path 2 empty, no NAM Pedal, one Full a preset; the Floor refuses it while its Spillover is on). To add a Full, drag it from the Captures drawer onto path 1. The preset is not saved.'
         : 'Put the ' + versionName(f.key) + ' version on the selected block (HX Edit makes it a ' + ENGINE_BADGES[f.key][1] + ' block if need be). The preset is not saved.');
     }
     const offWhy = f.removable ? '' : f.why || 'This Floor cannot take it off.';
@@ -5450,7 +5570,7 @@ function chooseLayers(row) {
   const shade = el('div', 'modal'), box = el('div'), close = () => shade.remove();
   const layers = el('select', 'lvpick'), quality = el('select', 'lvpick');
   for (const [v, w] of [['23', '23 \u00b7 ~48% DSP \u00b7 refine'], ['20', '20 \u00b7 ~44% DSP'], ['16', '16 \u00b7 ~37% DSP'], ['14', '14 \u00b7 ~34% DSP']]) layers.append(new Option(w, v, false, v === '16'));
-  for (const [v, w] of [['quick', 'Quick \u00b7 ~1.5 min'], ['standard', 'Standard \u00b7 ~10 min'], ['deep', 'Deep \u00b7 ~30 min']]) quality.append(new Option(w, v, false, v === 'standard'));
+  for (const [v, w] of [['quick', 'Quick \u00b7 ~3 min'], ['standard', 'Standard \u00b7 ~7 min'], ['deep', 'Deep \u00b7 ~30 min']]) quality.append(new Option(w, v, false, v === 'standard'));
   const go = el('button', 'btn pri', 'Train'), fast = el('button', 'btn', 'Pedal \u00b7 fast'), cancel = el('button', 'btn', 'Cancel');
   go.style.setProperty('--c', '176 112 224');
   go.onclick = () => { close(); ask('levels', {do: 'light', arg: row.id, key: layers.value + ':' + quality.value}); };
@@ -5692,7 +5812,7 @@ function preview128() {
 // Lite 14, Pedal, Full), each with the number it lands on (offer.nextFree), as the library card and the Workbench
 // library have it. A fresh download has only its original (A2 Lite, and Full when it is an A2 Full capture): the others are
 // greyed out with why until the library keeps such a version (versions: tone_preview.kept_versions).
-const TONE_PUT = [['original', 'A2 Lite'], ['light16', 'Lite 16'], ['light14', 'Lite 14'], ['pedal', 'Pedal'], ['full', 'Full']];   // (named by their block: ENGINE_STORE_NAMES)
+const TONE_PUT = [['original', 'Lite'], ['light16', 'Lite 16'], ['light14', 'Lite 14'], ['pedal', 'Pedal'], ['full', 'Full']];   // (named by their block: ENGINE_STORE_NAMES)
 // (kept: the tone is in the NAM library already, as Select Tone keeps it on a Lite-store Floor)
 function tonePutChoices(offer, versions, kept) {
   const variants = offer.variants || {}, have = versions || [];
@@ -6023,6 +6143,7 @@ function troubleNote(words, folder) {
   return note;
 }
 function drawLibrary() {
+  settleFullFollow();                                              // (a Full sent with a NAM block selected: E6)
   if (view.full !== 'library' || !catalog || !state) return;
   const body = $('vbody');
   if (libTab === 'slots') { drawFloorSlots(); return; }
@@ -6143,6 +6264,71 @@ function drawLibrary() {
 // window sits in the Workbench: getting ready (downloading, converting), ready (previewing on the selected NAM block:
 // Load on Floor, Keep on this PC: the window's own commands, "tray" -> TonePreview.tone_action), on the Floor.
 let toneTray = null, shownTray = '';
+// ---- A NAM A2 Lite added for a TONE3000 preview (E4, 2026-12-17) --------------------------------------------------
+// The tray with no NAM block to play on (or a "+" picked), and the picker's Browse TONE3000 at a "+": HX Edit adds an
+// empty NAM A2 Lite there (its own add: Undo takes it away like any block added), the page picks it once it shows, and
+// once the tray lists it the preview goes there (the tray's own "which block" ask: tone_preview plays the tone picked
+// once the block is bound) or, when it is the target already, the tone picked plays on it (the tray's own Preview).
+// No tone picked yet: the next one clicked plays there. It waits TONE_ADD_MS at most, and ends on another preset.
+const NAM_LITE = 'HD2_AmpNAMLite', TONE_ADD_MS = 15000;
+let toneAdd = null;
+function toneAddPlace() {
+  const view = dsp && dsp[0], free = view && typeof view.used === 'number' ? view.budget - view.used : NaN;
+  const picked = picking && picking.empty ? {dsp: picking.dsp, lane: picking.lane, place: picking.place} : null;
+  return workbenchToneAddPlace(state.blocks, picked, free, admitOf(NAM_LITE), view && view.budget || 75);
+}
+// A lighter NAM block that would fit where the NAM A2 Lite does not (no room on DSP 1 only), as one line, or '': the
+// Floor's Lite 16 / Lite 14 / Pedal (catalog.nam), on a Floor whose store holds its Lite captures (the picker's Empty
+// NAM block group adds it), and only those a TONE3000 preview plays on (tray.optimized: settings optimizedPreview).
+function toneAddLighter(at) {
+  if (!at || !/no room/.test(at.why || '') || !emptyNamShown() || !(toneTray && toneTray.optimized)) return '';
+  const view = dsp && dsp[0], free = view && typeof view.used === 'number' ? view.budget - view.used : NaN, budget = view && view.budget || 75;
+  if (!Number.isFinite(free)) return '';
+  const fits = ['HD2_AmpNAMLite16', 'HD2_AmpNAMLite14', 'HD2_AmpNAMPedal']
+    .filter(sym => (catalog.nam || []).includes(sym) && catalog.models[sym] && Number.isFinite(admitOf(sym)) && admitOf(sym) <= free + 1e-6);
+  if (!fits.length) return '';
+  const sym = fits[0];
+  return 'A ' + catalog.models[sym].name + ' block (' + Math.round(100 * admitOf(sym) / budget) + '%) would fit: add it from a \u201c+\u201d of Path 1 (Empty NAM block), then pick a tone.';
+}
+function addNamForTone(at, open) {
+  if (!catalog || !state || !catalog.models[NAM_LITE]) return;
+  if (at.why) { toast(at.why); return; }
+  if (at.dsp === 1 && fullLocked()) { toast(FULL_LOCK_SAYS); return; }
+  const here = picking && picking.empty && picking.dsp === at.dsp && picking.lane === at.lane && picking.place === at.place;
+  if (here) startAdding(catalog.models[NAM_LITE].name, catalog.models[NAM_LITE].pictures);
+  chainAsk('add', {dsp: at.dsp, lane: at.lane, place: at.place, symbol: NAM_LITE});
+  toneAdd = {...addFollow, until: Date.now() + TONE_ADD_MS, asked: false};
+  toneAddTimer(toneAdd);
+  if (open) setView('open', 'tone');
+  shownTray = ''; drawTray(); drawPanel();
+}
+// (the wait ends at TONE_ADD_MS even when nothing redraws: a line says the block did not come, the tray is drawn again)
+const TONE_ADD_LATE = 'The NAM A2 Lite block was not added. Nothing was changed.';
+function toneAddTimer(mine) {
+  setTimeout(() => {
+    if (toneAdd !== mine) return;
+    toneAdd = null; toast(TONE_ADD_LATE); shownTray = ''; drawTray();
+  }, TONE_ADD_MS + 100);
+}
+function settleToneAdd() {
+  if (!toneAdd || !catalog || !state) return;
+  const key = workbenchPresetKey(state);
+  if (Date.now() > toneAdd.until || (key && toneAdd.preset && key !== toneAdd.preset)) { toneAdd = null; return; }
+  const made = workbenchAdded(state.blocks, toneAdd, catalog.nam[0]), t = toneTray;
+  if (!made || !t || !(t.choices || []).some(c => same(c, made))) return;
+  if (!same(t.target || {}, made)) {
+    if (!toneAdd.asked) { toneAdd.asked = true; ask('tray', {do: 'target', dsp: made.dsp, id: made.id}); }
+    return;
+  }
+  if (toneAdd.asked || !t.tone) { toneAdd = null; return; }        // (asked: plays once bound; no tone: the next one plays)
+  if (t.preview) { toneAdd = null; return; }
+  if (t.bound) { toneAdd = null; ask('tray', {do: 'preview'}); }
+}
+// Whether the tray offers to add one: TONE3000 previews on this Floor, and no NAM block to play on, or a "+" picked
+function toneAddOffered(t) {
+  return !!t && !t.storeBuild && !!catalog && !!catalog.models[NAM_LITE] && (!!t.none || !!(picking && picking.empty));
+}
+
 const STORE_TRAY_HEAD = 'Click a tone on the site to add it to your NAM library. Then choose a version and Put on Floor.';
 // The Floor's IR slots in use: this PC's captures, the other captures on the Floor (not in this PC's library: on a
 // fresh install, all of them) and the plain IRs; free: of slots 1-127 (128 is kept for previews). Before, the other
@@ -6153,10 +6339,11 @@ const floorFree = () => Math.max(0, 127 - floorUsed());
 function drawTray() {
   const box = view.full === 'tone' ? $('vbody').querySelector('.tray') : null;
   if (!box || !catalog || !state) return;
+  settleToneAdd();                                                 // (E4: the block added for a preview, once listed)
   const t = toneTray || {tray: []};
   // (a store build: the library's row of each kept capture, where its versions are, and the store's free numbers)
   const libOf = item => item && item.libId && lib ? (lib.rows || []).find(r => r.id === item.libId) || null : null;
-  const key = JSON.stringify([t, (state.captures || []).length, (state.irs || []).length, (state.otherCaptures || []).length,
+  const key = JSON.stringify([t, !!toneAdd, picking && picking.empty ? [picking.dsp, picking.lane, picking.place] : null, dsp && dsp[0], (state.captures || []).length, (state.irs || []).length, (state.otherCaptures || []).length,
                               lib && lib.storeSlots, (t.tray || []).map(i => { const r = libOf(i); return r && [r.floorModels, r.floorLite, r.floorStore, r.floorStoreText]; }),
                               (t.choices || []).map(c => { const b = (state.blocks || []).find(x => same(x, c)); return b ? b.slot : null; })]);
   if (key === shownTray && box.childElementCount) return;
@@ -6167,7 +6354,10 @@ function drawTray() {
   const list = el('div', 'list'), all = t.tray || [], free = Array.isArray(t.free_slots) ? t.free_slots : [];
   // The one playing now, in a card of its own: what it is, which block plays it, and what Stop does. The preview plays
   // on the NAM block that was selected when the tone was picked (the banner over the site names it).
-  const playing = all.find(i => i.state === 'ready' && i.trial === t.trial) || null, items = all.filter(i => i !== playing);
+  // (only while a preview really plays, t.preview: a start that failed after the one before ended is a failed row with
+  // Try again, never a card saying "Playing on" with Stop; Floor run 2026-12-18. A Lite-store Floor's kept tone plays
+  // nothing and says so, noPreview)
+  const playing = all.find(i => i.state === 'ready' && i.trial === t.trial && (t.preview || i.noPreview)) || null, items = all.filter(i => i !== playing);
   // Which block plays it (Batch 2 rules): the session names its target; with two or more NAM blocks and none picked the
   // tray asks once (a pick lasts until TONE3000 is closed or another preset loads); with none, it says so.
   const aim = toneTarget(true);
@@ -6178,7 +6368,24 @@ function drawTray() {
   const choices = Array.isArray(t.choices) ? t.choices : [];
   const plays = el('div', 'plays');
   plays.append(el('h5', '', 'Plays on'));
-  if (t.none) plays.append(el('div', 'note2', 'This preset has no NAM block: add one to hear a tone here.'));
+  if (toneAddOffered(t)) {
+    // (E4: in place of "add one": the add itself, where it goes said, or why it cannot)
+    const at = toneAddPlace(), go = el('button', 'btn pri addnam', toneAdd ? 'Adding a NAM A2 Lite block…' : 'Add a NAM A2 Lite block and preview here');
+    go.disabled = !!toneAdd || !!at.why;
+    go.onclick = () => addNamForTone(toneAddPlace(), false);
+    // (Nick, Floor run 2026-12-17: only what fits is offered. No room on DSP 1, or no free place on Path 1: no button, the
+    // reason, and a lighter NAM block that would fit, where the Floor has one and previews play on it)
+    plays.append(el('div', 'note2', t.none ? 'This preset has no NAM block to play a tone on.' : 'A “+” is picked in the chain.'));
+    if (at.why && !toneAdd) {
+      plays.append(el('div', 'note2 cannot', at.why));
+      const lighter = toneAddLighter(at);
+      if (lighter) plays.append(el('div', 'note2', lighter));
+    } else {
+      plays.append(go, el('div', 'note2', 'It goes on Path 1, place ' + (at.place + 1) + (at.lane ? ' (lane B)' : '') +
+                          ', with no capture of its own. Undo in the top bar takes it away again.'));
+    }
+  }
+  else if (t.none) plays.append(el('div', 'note2', 'This preset has no NAM block: add one to hear a tone here.'));
   else if (!choices.length) plays.append(el('div', 'note2', 'Looking at the preset\u2019s NAM blocks\u2026'));
   else {
     if (t.ask) plays.append(el('div', 'askline', 'Which block should play it? Click one.'));
@@ -6186,11 +6393,14 @@ function drawTray() {
     for (const c of choices) {
       const block = ownBlock((state.blocks || []).find(b => same(b, c)), c), on = same(c, t.target);
       const tile = el('button', (on ? 'on' : '') + (c.enabled === false ? ' off' : '') + (c.pedal ? ' pedal' : ''));
-      const name = block ? title(block) : c.name || 'NAM';
+      // (the tone playing on it, not its own capture: an empty block previewing is not "Empty", 2026-12-17)
+      const heard = on && t.preview ? (t.tray || []).find(i => i.state === 'ready' && i.trial === t.trial) : null;
+      const name = heard ? heard.name : block ? title(block) : c.name || 'NAM';
       // (a NAM Pedal block plays pedal versions only: shown, dimmed, never the target, U6)
       tile.title = c.pedal ? 'NAM Pedal block: plays pedal versions only' : on ? 'The preview plays on this block' :
         'Play the preview on ' + name + ', Path ' + (c.dsp + 1) + (c.enabled === false ? ' (this block is off: switch it on to hear it)' : '');
-      tile.append(block ? image(smallPictures(block), '') : image(captureUrls({}), '', true), name, el('small', '', c.pedal ? 'NAM Pedal block' : 'Path ' + (c.dsp + 1)));
+      tile.append(heard ? image(captureUrls({icon: heard.icon}), '', true) : block ? image(smallPictures(block), '') : image(captureUrls({}), '', true), name,
+                  el('small', '', c.pedal ? 'NAM Pedal block' : heard ? 'playing on ' + (block ? model(block).name : 'NAM') + ' · Path ' + (c.dsp + 1) : 'Path ' + (c.dsp + 1)));
       if (!on && !c.pedal) tile.onclick = () => ask('tray', {do: 'target', dsp: c.dsp, id: c.id});
       tiles.append(tile);
     }
@@ -6210,8 +6420,25 @@ function drawTray() {
     label.append(pick);
     return label;
   };
+  // (optimizedPreview: a NAM Lite 16 / 14, Pedal block: how the tone plays there, asked here in the app's own style,
+  // never a native dialog; Nick, Floor run 2026-12-17. The instant choice first; the tone plays once one is picked.)
+  if (t.question && Array.isArray(t.question.choices)) {
+    const q = t.question, card = el('div', 'np ask'), words = el('div'), acts = el('div', 'acts');
+    words.append(el('b', '', q.heading || 'How should it play here?'), el('small', '', q.tone || ''));
+    card.append(words);
+    q.choices.forEach((c, i) => {
+      const go = el('button', 'btn wide' + (i === 0 ? ' pri' : ''));
+      if (i === 0) go.style.setProperty('--c', '176 112 224');
+      go.append(el('span', 'qt', c.title || c.key), el('small', 'qd', c.detail || ''));
+      go.onclick = () => ask('tray', {do: 'choose', key: c.key});
+      acts.append(go);
+    });
+    const cancel = el('button', 'btn wide quietbtn', 'Cancel'); cancel.onclick = () => ask('tray', {do: 'choose', key: 'cancel'});
+    acts.append(cancel); card.append(acts); list.append(card);
+  }
   if (playing) {
-    const where = aim ? title(aim) + ', Path ' + (aim.dsp + 1) : 'the NAM block';
+    // (an empty block plays the tone: named by its block, "NAM A2 Lite", not "Empty NAM A2 Lite")
+    const where = aim ? ((capture(aim) || {}).empty ? model(aim).name : title(aim)) + ', Path ' + (aim.dsp + 1) : 'the NAM block';
     const card = el('div', 'np'), row = el('div', 'row'), words = el('div'), acts = el('div', 'acts'), line = el('small'), eq = el('span', 'eq');
     for (const height of [5, 10, 7]) { const bar = el('i'); bar.style.height = height + 'px'; eq.append(bar); }
     // (a Lite-store Floor: no preview there yet, so the tone is kept in the NAM library at Select and nothing plays)
@@ -6232,27 +6459,33 @@ function drawTray() {
       'Keep it on this PC and put it in the Floor’s capture store, for the NAM Full block’s Model knob (an A2 Full capture).' +
       (store.live ? ' It goes now.' : ' It goes when HX Edit Unbound closes, or at its next start.');
     full.onclick = () => ask('tray', {do: 'full', trial: t.trial});
-    acts.append(stop, load, ...(store.shown ? [full] : []));     // (a Floor without a store: no Full button)
+    // (Nick, Floor run 2026-12-17: Stop first, on its own; the Put on Floor buttons side by side, Lite first; Keep on this
+    // PC and Open in the library as the quiet last row. Each row wraps at narrow widths.)
+    stop.classList.add('wide', 'stopnow');
+    const puts = el('div', 'puts'), quiet = el('div', 'quiet'), notes = [];
+    puts.append(load, ...(store.shown ? [full] : []));            // (a Floor without a store: no Full button)
     if (store.lite) {             // (a Lite-store Floor: one Put on Floor a version, as the library's version rows)
-      const row = libOf(playing), notes = [];
-      acts.replaceChildren(...(playing.noPreview ? [] : [stop]));
-      for (const b of toneStoreButtons(store, t.keptVersions, row)) {
+      const row = libOf(playing);
+      puts.replaceChildren();
+      const order = ['original', 'full', 'light16', 'light14', 'pedal'];
+      for (const b of toneStoreButtons(store, t.keptVersions, row).sort((x, y) => order.indexOf(x.key) - order.indexOf(y.key))) {
         if (b.on) { notes.push(b.on); continue; }
-        const put = el('button', 'btn pri', b.label); put.style.setProperty('--c', '176 112 224');
+        const put = el('button', 'btn' + (b.key === 'original' ? ' pri' : ''), b.label); if (b.key === 'original') put.style.setProperty('--c', '176 112 224');
         put.disabled = !b.ok;
         put.title = b.why || 'Keep it on this PC and put its ' + b.name + ' version in the Floor\u2019s capture store.' + (store.live ? ' It goes now.' : ' It goes when HX Edit Unbound closes, or at its next start.');
         put.onclick = () => ask('tray', {do: 'put', trial: t.trial, variant: b.key});
-        acts.append(put);
+        puts.append(put);
         if (b.why) notes.push(b.why);
         if (b.note) notes.push(b.note);
       }
       // (Lite 16, Lite 14 and Pedal versions are made in the library: Versions)
       const open = el('button', 'btn', 'Open in the library'); open.title = 'Its page in the NAM library: make a Lite 16, Lite 14 or Pedal version there.';
       open.disabled = !row; open.onclick = () => { libSelected = row.id; setView('open', 'library'); };
-      acts.append(open);
-      for (const words of notes) acts.append(el('small', 'note2', words));
+      quiet.append(open);
     }
-    if (!playing.kept) { const keep = el('button', 'btn wide', 'Keep on this PC'); keep.title = 'Add it to your library on this PC. Nothing changes on the Floor.'; keep.onclick = () => ask('tray', {do: 'keep', trial: t.trial}); acts.append(keep); }
+    if (!playing.kept) { const keep = el('button', 'btn', 'Keep on this PC'); keep.title = 'Add it to your library on this PC. Nothing changes on the Floor.'; keep.onclick = () => ask('tray', {do: 'keep', trial: t.trial}); quiet.prepend(keep); }
+    acts.append(...(playing.noPreview ? [] : [stop]), ...(puts.childElementCount ? [puts] : []), ...notes.map(words => el('small', 'note2', words)),
+                ...(quiet.childElementCount ? [quiet] : []));
     card.append(row);
     if (profiles.length > 1) card.append(profileList());
     card.append(acts);
@@ -6279,7 +6512,7 @@ function drawTray() {
   }
   const offers = el('div', 'row2');
   if (t.can_retry) { const retry = el('button', 'btn sm', 'Try again'); retry.onclick = () => ask('tray', {do: 'retry'}); offers.append(retry); }
-  if (tone && !playing && t.bound && !t.busy && !t.storeBuild) { const again = el('button', 'btn sm', 'Preview'); again.title = 'Hear the tone picked on the block again'; again.onclick = () => ask('tray', {do: 'preview'}); offers.append(again); }
+  if (tone && !playing && t.bound && !t.busy && !t.storeBuild && !t.question) { const again = el('button', 'btn sm', 'Preview'); again.title = 'Hear the tone picked on the block again'; again.onclick = () => ask('tray', {do: 'preview'}); offers.append(again); }
   if (tone) { const page = el('button', 'link', 'View on TONE3000'); page.title = "Open this tone's page on TONE3000"; page.onclick = () => ask('tray', {do: 'source'}); offers.append(page); }
   if (offers.childElementCount) list.append(offers);
   const item = (it, hot) => {
@@ -6287,14 +6520,28 @@ function drawTray() {
     row.append(image(captureUrls({icon: it.icon}), '', true, true), el('b', '', it.name));
     const act = el('div', 'act'), sub = el('small');
     if (it.state === 'getting') { sub.textContent = 'downloading and fitting it to the Floor'; const u = el('u'); u.append(el('i')); act.append(el('span', 'wait', 'Getting ready'), u); }
-    else if (it.state === 'failed') { sub.textContent = 'did not get ready'; act.append(el('span', 'bad', it.text || 'Something went wrong. Pick it again on the site.')); }
+    else if (it.state === 'failed') {
+      sub.textContent = 'did not get ready'; act.append(el('span', 'bad', it.text || 'Something went wrong. Pick it again on the site.'));
+      // (Try again: the same tone and profile once more, as Play again; Floor run 2026-12-18)
+      if (!t.storeBuild && /^\d{1,12}:\d{1,12}$/.test(String(it.key || ''))) {
+        const retry = el('button', 'btn sm', 'Try again'); retry.title = 'Get it ready and play it on the block again';
+        retry.onclick = () => ask('tray', {do: 'again', key: it.key}); act.append(retry);
+      }
+    }
     else if (it.state === 'floor') { sub.textContent = 'in your library'; act.append(el('span', 'ok', '\u2713 Slot ' + it.slot + ' \u00b7 in the Captures drawer')); }
     else if (stored(it)) {
       const models = libOf(it).floorModels;
       sub.textContent = 'in your library';
       act.append(el('span', 'ok', '\u2713 ' + engineBadgeOrder(Object.keys(models), models).map(k => 'Model ' + models[k] + ' (' + ENGINE_STORE_NAMES[k] + ')').join(', ')));
     }
-    else { sub.textContent = it.kept ? 'in your library' : 'heard, not kept'; }
+    else {
+      sub.textContent = it.kept ? 'in your library' : 'heard, not kept';
+      // (Play again: it plays on the block again, its card then has Stop, Put on Floor and Keep on this PC)
+      if (!t.storeBuild && /^\d{1,12}:\d{1,12}$/.test(String(it.key || ''))) {
+        const again = el('button', 'btn sm', 'Play again'); again.title = 'Hear it on the block again (then keep it or put it on the Floor from its card)';
+        again.onclick = () => ask('tray', {do: 'again', key: it.key}); act.append(again);
+      }
+    }
     if (it.gear) sub.textContent = (catalog && lib && lib.gears && lib.gears[it.gear] ? lib.gears[it.gear] : it.gear) + ' \u00b7 ' + sub.textContent;
     row.append(sub, act);
     return row;
@@ -6344,6 +6591,14 @@ function putLibrary(kind, c) {
 // when it plays that number already (its values are read; another block's Model is not).
 const fullEntry = c => !!catalog && workbenchFullEntry(c, catalog.models);
 function putFull(target, c) {
+  // (E6: a NAM block of the chain that is no Full becomes a NAM A2 Full playing it, in place, by HX Edit's own model and
+  // Model change, one undo step, when the Floor's rules allow; otherwise the rule that stops it and what to do)
+  if (target && typeof target.id === 'string' && isNam(target) && workbenchFullEntry(c, catalog.models)) {
+    const why = workbenchFullInPlaceWhy(target, state.blocks, catalog.models);
+    if (why) { toast(why + '.'); return ''; }
+    ask('capture', {dsp: target.dsp, id: target.id, slot: c.slot, engine: WORKBENCH_FULL});
+    return 'swap';
+  }
   const drop = workbenchFullDrop(c, target, state.blocks, catalog.models);
   if (!drop || (drop.action === 'add' && !fitsOn({model: WORKBENCH_FULL, dsp: -1}, drop.value.dsp))) { storeCaptureVersion(c); return ''; }
   if (drop.action === 'add') { chainAsk('add', drop.value); return 'add'; }
@@ -6500,6 +6755,7 @@ function receive(message) {
       if (next.done) addFollow = null;
       if (next.select) pickBlock(next.select, true);
     }
+    settleToneAdd();
   }
   else if (message.type === 'dsp') { dsp = message.dsp; shownChain = ''; }
   else if (message.type === 'dspCosts') { costs = message.costs && typeof message.costs === 'object' ? message.costs : {}; shownPanel = ''; }
@@ -6522,6 +6778,7 @@ function receive(message) {
     // (the answer to a version row's Remove from Floor: on that row too, while it is still on the Floor)
     if (storeRowAsked && Date.now() - storeRowAsked.at < 30000) { storeRowSaid[storeRowAsked.id + ':' + storeRowAsked.key] = String(message.text || ''); storeRowAsked = null; shownLib = ''; drawLibrary(); }
     addFollow = null; swapAsked = null; replaced = null; toast(message.text);
+    if (toneAdd) { toneAdd = null; shownTray = ''; drawTray(); }   // (an add refused: the tray's "Adding ..." ends too)
     snapHeld.clear(); shownPanel = ''; render(); return;
   }
   else if (message.type === 'shown') {
@@ -6537,7 +6794,12 @@ function receive(message) {
   else if (message.type === 'session' && message.kind === 'toolOpen') { toolArrived(); return; }
   else if (message.type === 'session' && message.kind === 'toolFailed') { send2page('tone-failed', String(message.data && message.data.text || '') || 'Its window could not start.'); return; }
   else if (message.type === 'session' && message.kind === 'presentation') { toolPresentation(message.data && message.data.mode); return; }
-  else if (message.type === 'session' && message.kind === 'notice') { stickyNote(message.data && message.data.text); return; }
+  else if (message.type === 'session' && message.kind === 'notice') {
+    // (calm: plain information, "Back to NAM Lite 16.": the toast. The rest report what must not be missed: the notice
+    // with OK)
+    if (message.data && message.data.calm === true) toast(message.data.text); else stickyNote(message.data && message.data.text);
+    return;
+  }
   else if (message.type === 'session') { levelSessionMessage(message.kind, message.data || {}); return; }
 
   else if (message.type === 'prefs') {
@@ -6560,6 +6822,7 @@ window.workbenchReceive = receive;                              // (tests and th
 document.body.insertAdjacentHTML('beforeend', '<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><radialGradient id="kg" cx="35%" cy="28%" r="80%"><stop offset="0" stop-color="#4a4f5b"/><stop offset=".55" stop-color="#23262e"/><stop offset="1" stop-color="#15171c"/></radialGradient></defs></svg>');
 
 $('undo').onclick = () => askUndo('undo');
+$('toast').onclick = () => { clearTimeout(toastTimer); $('toast').hidden = true; };
 $('fwnoteOk').onclick = () => { fwDismissed = String(options.firmwareNotice || ''); drawFirmwareNote(); };
 $('redo').onclick = () => askUndo('redo');
 $('save').onclick = savePreset;

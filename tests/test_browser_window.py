@@ -168,6 +168,12 @@ class BrowserWindowChecks {
         target["label"] = "DSP 1 · block0 · Deluxe Reverb · User IR 127";
         Check(ToneBrowser.TargetText(target) == "Preview plays on Deluxe Reverb · Path 1");
         Check(ToneBrowser.PlainTarget("DSP 2 · block11 · Klon Gain=0 · User IR 17") == "Klon Gain=0 · Path 2");
+        // a store-number block (2026-12-17): named by its block, never by the User IR slot of that number
+        Check(ToneBrowser.PlainTarget("DSP 1 · block0 · NAM A2 Lite · Model 128") == "NAM A2 Lite · Path 1");
+        var playing = new Dictionary<string,object> { {"bound", true}, {"preview", true}, {"label", "DSP 1 · block0 · NAM A2 Lite · Model 128"}, {"playing", "Demo – Clean"} };
+        Check(ToneBrowser.TargetText(playing) == "Playing Demo – Clean on NAM A2 Lite · Path 1");
+        playing["preview"] = false;
+        Check(ToneBrowser.TargetText(playing) == "Preview plays on NAM A2 Lite · Path 1");   // (ended: the tone's name goes)
         Check(ToneBrowser.PlainTarget("DSP 1 · block0 · A · B · User IR 9") == "DSP 1 · block0 · A · B · User IR 9");   // not that shape: as it came
         Check(ToneBrowser.PlainTarget("NAM A") == "NAM A");
         Check(ToneBrowser.PlainTarget(null) == "");

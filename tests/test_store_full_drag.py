@@ -169,17 +169,33 @@ class DrawerPageTests(unittest.TestCase):
         self.assertEqual(found, {'asks': [], 'toasts': []})                # (dropped on it too)
 
     def test_refused_cases_say_why_with_the_one_full_toast(self):
-        # a second Full on a "+", a Full clicked on a Lite block, a Full on a build without the NAM Full
+        # a second Full on a "+", a Full on a build without the NAM Full, a Full on path 2 (a Full clicked on a Lite block:
+        # that block becomes the Full, E6: test_a_full_clicked_on_a_nam_block_makes_it_the_full)
         lite, full = block(0, 0, LITE), block(0, 1, FULL)
         second = self.page(self.store(blocks=[lite, full]), 'kind.add({dsp: 0, lane: 0, place: 3}, rowOf(5));')
-        on_lite = self.page(self.store(blocks=[lite]), 'selected = state.blocks.find(b => b.id === "block0"); putLibrary(kind, rowOf(5));')
         no_full = self.page(self.store(models={LITE: {}}), 'kind.add({dsp: 0, lane: 0, place: 3}, rowOf(5));')
         path_2 = self.page(self.store(), 'kind.add({dsp: 1, lane: 0, place: 0}, rowOf(5));')
-        for found in (second, on_lite, no_full, path_2):
+        for found in (second, no_full, path_2):
             self.assertEqual(found['asks'], [])
             self.assertEqual(len(found['toasts']), 1)
             self.assertIn('Jet City is a NAM Full capture (Model 5). Drag it onto', found['toasts'][0])
-        self.assertEqual(len({f['toasts'][0] for f in (second, on_lite, no_full, path_2)}), 1)     # (one string)
+        self.assertEqual(len({f['toasts'][0] for f in (second, no_full, path_2)}), 1)     # (one string)
+
+    def test_a_full_clicked_on_a_nam_block_makes_it_the_full(self):
+        # (E6: in place, one ask: the block's model and Model, focus_view.checked_capture with the Full as its engine)
+        lite = block(0, 0, LITE)
+        on_lite = self.page(self.store(blocks=[lite]), 'selected = state.blocks.find(b => b.id === "block0"); putLibrary(kind, rowOf(5));')
+        self.assertEqual(on_lite, {'asks': [['capture', {'dsp': 0, 'id': 'block0', 'slot': 5, 'engine': FULL}]], 'toasts': []})
+        # the rule that stops it, said with what to do: path 2 not empty, a second Full, a NAM Pedal beside it, path 2
+        for blocks, words in (([lite, block(1, 0, LITE)], 'Path 2 must be empty'),
+                              ([lite, block(0, 1, FULL)], 'one per preset'),
+                              ([lite, block(0, 1, 'HD2_AmpNAMPedal')], 'remove the NAM Pedal first'),
+                              ([block(1, 0, LITE)], 'goes on path 1'),
+                              ([lite, block(0, 1, LITE), block(0, 2, LITE)], 'takes only one beside it')):
+            found = self.page(self.store(blocks=blocks), f'selected = state.blocks.find(b => b.id === {json.dumps(blocks[0]["id"])}); putLibrary(kind, rowOf(5));')
+            self.assertEqual(found['asks'], [], words)
+            self.assertEqual(len(found['toasts']), 1, words)
+            self.assertIn(words, found['toasts'][0])
 
     def test_a_lite_row_goes_on_as_before(self):
         found = self.page(self.store(blocks=[block(0, 0, FULL)]), 'kind.add({dsp: 1, lane: 0, place: 2}, rowOf(3));')

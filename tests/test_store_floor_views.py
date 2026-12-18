@@ -324,7 +324,7 @@ class DrawerRowTests(unittest.TestCase):
         found = self.rows([[{'slot': 2, 'name': 'Fig', 'variant': 'original', 'state': 'ok'}, False],
                            [{'slot': 5, 'name': 'Jet', 'variant': 'light14', 'state': 'damaged'}, False],
                            [{'slot': 2, 'name': 'Fig', 'variant': 'original', 'state': 'ok'}, True]])
-        self.assertEqual(found[0], ['Model 2', 'Fig (Model 2 in the Floor’s capture store)', ['A2', 'eng eng-original', 'Plays in a NAM A2 Lite block']])
+        self.assertEqual(found[0], ['Model 2', 'Fig (Model 2 in the Floor’s capture store)', ['Lite', 'eng eng-original', 'Plays in a NAM A2 Lite block']])
         self.assertEqual(found[1][:2], ['Model 5', 'Jet (Model 5 in the Floor’s capture store)\nModel 5 (Jet) is damaged in the '
                                     'Floor’s capture store, so no block plays it. Put on Floor in the NAM library sends it again.'])
         self.assertEqual(found[2][0], 'in use')

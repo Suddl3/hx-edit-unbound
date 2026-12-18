@@ -458,6 +458,10 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
             # the block Put on block would choose, floor_firmware.store_block)
             options['storeBlocks'] = {variant: list(floor_firmware.store_blocks(FLOOR_SEEN, variant))
                                       for variant in ('original', 'light16', 'light14', 'pedal')}
+            # (settings.json "optimizedPreview", off unless true: a NAM Lite 16 / 14 or NAM Pedal block is a TONE3000
+            # preview target too, tone_view.js optimizedTargets; not run on a Floor yet)
+            if nam_catalog.load_settings().get('optimizedPreview') is True:
+                options['optimizedTargets'] = True
         elif floor_firmware.pedal_store(FLOOR_SEEN):
             # (a store that takes Pedal captures, kind 3, without the Lite kind: the NAM Pedal block's Model is a store
             # number; the Lite blocks keep User IR slots)
@@ -1356,6 +1360,12 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     elif (preview is not None and value.get('do') == 'profile' and isinstance(value.get('id'), int)
                           and not isinstance(value.get('id'), bool) and 0 < value['id'] < 10 ** 12):
                         preview.tone_action(f"model:{value['id']}")                       # the card's Profile list
+                    elif (preview is not None and value.get('do') == 'choose' and isinstance(value.get('key'), str)
+                          and re.fullmatch(r'[a-z0-9-]{1,20}', value['key'])):
+                        preview.tone_action(f"choose:{value['key']}")    # the tray's answer to an optimized block's question
+                    elif (preview is not None and value.get('do') == 'again' and isinstance(value.get('key'), str)
+                          and re.fullmatch(r'\d{1,12}:\d{1,12}', value['key'])):
+                        preview.tone_action(f"again:{value['key']}")     # the tray's Play again (a tone heard earlier)
                     elif (preview is not None and value.get('do') == 'target' and value.get('dsp') in (0, 1)
                           and not isinstance(value.get('dsp'), bool) and isinstance(value.get('id'), str)
                           and re.fullmatch(r'block\d{1,2}', value['id'])):
@@ -1601,7 +1611,10 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                 live_store.note(payload)
                 if (payload.get('type') == 'floorStoreLive' and payload.get('event') == 'ready'
                         and preview is not None and preview.store_preview is not None):
+                    left = preview.store_preview.leftover_words()       # (a preview "as Lite" left in the edit buffer)
                     preview.store_preview.clean()     # (numbers an earlier launch left borrowed: emptied when unused)
+                    if left and workbench is not None:
+                        workbench.notice(left)
                 if (payload.get('type') == 'floorStoreLive' and payload.get('event') == 'ready' and library is not None
                         and os.environ.get('HX_UNBOUND_LIVE_SELF_CHECK') == '1'):
                     # one read-only LIST through HX Edit, compared with this start's (trace.log: self-check)
@@ -1698,7 +1711,7 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                 except (OSError, TypeError, ValueError, KeyError) as error:
                     print(f'Could not save the sidebar width: {error}')
             if payload.get('type') in {'toneStart', 'toneBounds', 'toneReply', 'toneDismiss', 'toneTarget', 'toneFocus', 'toneAction',
-                                       'storePreviewEnded'}:
+                                       'storePreviewEnded', 'storePreviewAsLite'}:
                 preview.receive(payload)
             if payload.get('type') in {'convert', 'validateImport', 'stageTone'}:
                 try:
