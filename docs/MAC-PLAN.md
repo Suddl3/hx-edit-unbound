@@ -5748,6 +5748,24 @@ not the store; the gate; both senders driven through the shared exports). Not lo
 *Not known until a Floor run*: that the Floor takes a store request or a setting this way from the Mac (the same bytes as
 Windows by construction, not yet seen), and that the counting hook's cost on every request of HX Edit's is not felt.
 
+**Slice 8-2 record.** `floor_settings_macos.FloorSettingsMac` holds the .pyw's four helpers for the Mac launcher: the
+`Reading` made before the question and its `take` passed as `then` (`floor_firmware_macos.ask` / `detect` pass it on, and
+only when given, so their callers are as they were); `after_question` makes the page (`page_view`, its trace line) and,
+when changing, the kept copy (`Keep.at_start`); `script_link` adds `floor_store_live.js`, `floor_settings_live.js` and
+`floor_link_macos.js` to HX Edit's script with the settings' install (after the Workbench's, inside the start-up hold's
+try) and `rpc.exports`, only when changing; `attach` makes `Changes` on `script.exports_sync` with a lock of its own
+(the .pyw's `FLOOR_JOB`; the Mac's Floor tools do not run while HX Edit does) and hands it to `Keep`; `page` /
+`action` / `note` as the .pyw's `settings_page`, `workbench_action` and message loop. `MacLayouts`: `floorSettings` in
+`options()` (None without a page, as Windows), `floorSetting` / `floorSettingsBack` to it, the page drawn again as a
+change goes. The build ships the list and the three scripts. Tests first (`tests/test_mac_floor_settings.py`, 16;
+`test_mac_launcher` checks the reading is handed through). No shared file changed.
+*Floor run (the owner's Floor; prepared, not run)*: check the Helix is connected; `./start.sh`; Workbench › Floor
+settings shows the values read at this start (read-only, settings.json untouched). Then, with settings.json
+`"floorSettingsChange": true` set for the run only (the settings file copied first): change one `ok` row (for example
+a display setting) from the page, see the Floor's own menu follow, change it back from the page, and see trace.log's
+`floorSettingsLive` `ready`, then each change's steps. Put the settings file back byte-identical, Workbench on, quit
+with HX Edit's own Quit.
+
 **Total:** roughly 4–6 weeks of calendar time, mostly set by Floor sessions. Phase 0 tells us whether that holds: if
 Frida or the re-signed HX Edit misbehaves on macOS 27, everything after it moves.
 

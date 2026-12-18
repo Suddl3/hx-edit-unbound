@@ -106,16 +106,20 @@ def view_options(options, settings, resources=None):
 
 
 def compose_script(scripts, profiles, sidebar, ir_parameters, options, slot_check=None, tone_options=None,
-                   focus_options=None):
+                   focus_options=None, floor_link=None):
     """The script injected into HX Edit, in the .pyw's order: adapter, the typed binding, view, import gate and its api,
     TONE3000.
 
     slot_check: None, or (the SLOT_CHECK_SCRIPTS' texts, the observer's config) to connect the slot check.
     tone_options: what installToneMac reads (slice 2-2: ownPreviews, from Floor memory).
-    focus_options: what installFocusView reads (focus_view.FocusView.frida_options), or None to leave it out."""
+    focus_options: what installFocusView reads (focus_view.FocusView.frida_options), or None to leave it out.
+    floor_link: None, or {texts, install}: the Floor link through HX Edit (floor_settings_macos.script_link, slice
+    8-2), its scripts after the others and its install once the view and the Workbench are in."""
     (symbols, shared_binding, binding, view, imports, tone, focus, panes, shared_meter, meter, shared_setlists, setlists,
      chain) = scripts
     before, after = '', ''
+    link_texts = ''.join(text + '\n' for text in floor_link['texts']) if floor_link else ''
+    link_install = floor_link['install'] if floor_link else ''
     if slot_check is not None:
         texts, config = slot_check
         before = '\n'.join(texts) + '\n'
@@ -126,7 +130,7 @@ def compose_script(scripts, profiles, sidebar, ir_parameters, options, slot_chec
     return ("new NativeFunction(Module.getGlobalExportByName('unsetenv'), 'int', ['pointer'])"
             "(Memory.allocUtf8String('DYLD_INSERT_LIBRARIES'));\n"
             f"{RELEASE_HOLD}{before}{symbols}\n{shared_binding}\n{binding}\n{view}\n{imports}\n{tone}\n{focus}\n{panes}\n"
-            f"{shared_meter}\n{meter}\n{shared_setlists}\n{setlists}\n{chain}\n"
+            f"{shared_meter}\n{meter}\n{shared_setlists}\n{setlists}\n{chain}\n{link_texts}"
             "let namView, targetBinding = null, toneView = null, setlists = null;\n"
             "try {\n"
             f"{IMPORT_INSTALL}\n"
@@ -171,7 +175,7 @@ def compose_script(scripts, profiles, sidebar, ir_parameters, options, slot_chec
                "error: String(error.message)}); }\n"
                "else send({type: 'toneTrace', reason: 'focus-view', stage: 'unavailable', error: 'no typed binding'});\n"
                if focus_options is not None else '') +
-            f"{after}"
+            f"{after}{link_install}"
             "} finally {\n"
             "releaseStartupHold();\n"
             "}\n"
@@ -357,9 +361,10 @@ def bring_editor_forward(editor, process, record):
         record({'type': 'startup', 'event': 'editor-forward-failed', 'error': str(error)[:200]})
 
 
-def run_editor(editor, workspace, profiles, scan_failed, *, firmware=None):
+def run_editor(editor, workspace, profiles, scan_failed, *, firmware=None, floor_settings_now=None):
     """firmware: the Floor's profile for this launch (floor_firmware_macos.detect, slice 4-1), or None (an HX Stomp /
-    HX Effects launch, or a test): TonePreview then keeps its defaults."""
+    HX Effects launch, or a test): TonePreview then keeps its defaults. floor_settings_now: this launch's Floor settings
+    (floor_settings_macos.FloorSettingsMac, slice 8-2), or None."""
     import frida
     from nam_convert import convert_batch, stage_tone_import, validate_import
     from tone_browser_macos import MacToneBrowser
@@ -434,6 +439,10 @@ def run_editor(editor, workspace, profiles, scan_failed, *, firmware=None):
         from classic_meter_macos import ClassicMeter
         meter = ClassicMeter(lambda command: post('paneCommand', command), record)
         if layouts is not None:
+            # (slice 8-2: the Floor settings page in the Workbench's options, its two messages to the settings)
+            layouts.floor_settings = floor_settings_now
+            if floor_settings_now is not None:
+                layouts.workbench.show_options(layouts.options())
             layouts.on_classic = meter.set_classic
             meter.set_classic(layouts.classic_shown())
             # (the send window to the front, asked 2026-12-12: its process id from floor_tools_macos' wrapper)
@@ -448,10 +457,21 @@ def run_editor(editor, workspace, profiles, scan_failed, *, firmware=None):
                           floor.slot_check_config())
         from nam_catalog import load_settings
         options = view_options(options, load_settings(), resources)
+        floor_link = None
+        if floor_settings_now is not None:
+            try:
+                floor_link = floor_settings_now.script_link(ROOT)
+            except OSError as error:
+                record({'type': 'floorSettingsLive', 'event': 'unavailable', 'error': str(error)[:200]})
         script = session.create_script(compose_script(scripts, profiles, sidebar_width(), ir_parameters(resources),
                                                       options, slot_check, tone_options=tone_options,
-                                                      focus_options=focus_options))
+                                                      focus_options=focus_options, floor_link=floor_link))
         posting['script'] = script
+        if floor_settings_now is not None and floor_link is not None:
+            # A Floor setting changed from the page, through HX Edit's own link (floor_settings_change on
+            # floor_link_macos.js); the page drawn again as a change goes
+            floor_settings_now.attach(lambda name, *args: getattr(script.exports_sync, name)(*args), detached,
+                                      on_change=layouts.floor_settings_changed if layouts is not None else None)
         if floor is not None:
             floor.attach(script, detached)
         key = os.environ.get('T3K_PUBLISHABLE_KEY', '').strip()
@@ -496,6 +516,8 @@ def run_editor(editor, workspace, profiles, scan_failed, *, firmware=None):
                 return
             payload = event.get('payload', {})
             kind = payload.get('type')
+            if floor_settings_now is not None:
+                floor_settings_now.note(payload)     # (the settings' sender's own word on its install, slice 8-2)
             if meter.receive(payload):
                 return
             if floor is not None and floor.receive(payload) and kind not in TRACED:
@@ -591,7 +613,7 @@ def main():
         workspace = Path(work)
         # Which NAM blocks the Floor has (editor command 0x4f, slice 4-1), asked as the .pyw asks it: before HX Edit
         # takes the USB link and before its copy is made (4-1b), through the libusb HX Edit ships. Never stops a launch.
-        floor = reading = None
+        floor = reading = floor_settings_now = None
         if not args.hx_nam:
             from floor_firmware_macos import catalog_profile, detect, trace_line
             from floor_tools_macos import (keep_awake_during_sends, prepare as prepare_floor_tools, read_after_close,
@@ -601,9 +623,13 @@ def main():
             prepare_floor_tools(editor_libusb(args.hx_edit_source), load_settings())
             # (slice 4-8b2: the Mac stays awake while Send to Floor's window runs)
             keep_awake_during_sends()
+            # (slice 8-2: the Floor settings page's reading, on the question's channel right after its answer, as the .pyw)
+            from floor_settings_macos import FloorSettingsMac
+            floor_settings_now = FloorSettingsMac(trace=launch_core.trace)
             started = monotonic()
-            floor = detect(CONVERTER.parent, editor_libusb(args.hx_edit_source))
+            floor = detect(CONVERTER.parent, editor_libusb(args.hx_edit_source), then=floor_settings_now.then)
             launch_core.trace(trace_line(floor, monotonic() - started))
+            floor_settings_now.after_question()
             print(f'Floor firmware: {floor.describe()} ({floor.source})', file=sys.stderr, flush=True)
         asked = firmware is None
         if asked:
@@ -637,7 +663,7 @@ def main():
         launch_core.trace(line)
         global FLOOR_SEEN
         FLOOR_SEEN = floor                       # (HX Edit's own .nam import is refused on a Lite-store Floor, as on Windows)
-        run_editor(editor, workspace, profiles, scan_failed, firmware=floor)
+        run_editor(editor, workspace, profiles, scan_failed, firmware=floor, floor_settings_now=floor_settings_now)
         if floor is not None:
             # (once HX Edit has let the link go: a waiting look, then what the next start shows first; nothing when the
             # send window has the link, 4-8b2)

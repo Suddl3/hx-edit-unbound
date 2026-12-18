@@ -308,6 +308,9 @@ class MacLayouts:
         self._forward_pid = None
         self._forwarded = Event()
         self._forwarded.set()
+        # The Floor settings page (slice 8-2, floor_settings_macos.FloorSettingsMac), handed in by the launcher, or None:
+        # its page in the options, the page's floorSetting / floorSettingsBack to it
+        self.floor_settings = None
 
     def classic_shown(self):
         """Whether Classic is what HX Edit's window shows: no Workbench, no Focus Mode, no start-up cover; before
@@ -395,8 +398,20 @@ class MacLayouts:
         """The page's Unbound menu state: what this Mac build has (Level when TonePreview has it, slice 4-5b; no menu
         row of HX Edit's)."""
         settings = self.load_settings()
+        # (floorSettings: the Floor settings page read at this start, as the .pyw's menu_options; None: no page)
+        page = None
+        if self.floor_settings is not None:
+            try:
+                page = self.floor_settings.page()
+            except Exception as error:
+                self.trace({'type': 'floorSettings', 'event': 'page-failed', 'error': str(error)[:200]})
         return {'level': bool(getattr(self.preview, 'level', False)), 'menuRow': False, 'menuBar': True, 'layout': workbench.layout_of(settings),
-                'firmwareNotice': self.firmware_note, 'realNames': settings.get('realNames') is True, 'scenePin': workbench.scene_pin_of(settings)}
+                'firmwareNotice': self.firmware_note, 'realNames': settings.get('realNames') is True, 'scenePin': workbench.scene_pin_of(settings),
+                'floorSettings': page}
+
+    def floor_settings_changed(self):
+        """A change's steps and its end, drawn on the page as they come (the .pyw's settings_change.on_change)."""
+        self.workbench.show_options(self.options())
 
     def _checked(self):
         # (Level presets… is hidden unless Level is on: the menu is made at install, before the launcher knows)
@@ -935,6 +950,11 @@ class MacLayouts:
 
     def workbench_action(self, name, value):
         shown = self.workbench_on and not self.focus_on
+        if name in ('floorSetting', 'floorSettingsBack'):
+            # (the Floor settings page's pick and its Put back / Leave them: floor_settings_macos, slice 8-2)
+            if self.floor_settings is not None:
+                self.floor_settings.action(name, value)
+            return
         if name == 'menu':
             choice = workbench.WorkbenchView.checked_menu(value)
             if choice == 'classic':

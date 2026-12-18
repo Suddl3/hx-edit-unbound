@@ -41,17 +41,20 @@ def open_link(device):
         usb.util.dispose_resources(device)
 
 
-def ask(firmware_tools, libusb, *, ask_floor=None):
-    """The Floor's own answer (a FloorFirmware, source 'floor') or None: the shared question on the Mac's link."""
-    return (ask_floor or floor_firmware.ask_floor)(firmware_tools, find=lambda: find_floor(libusb), opener=open_link)
+def ask(firmware_tools, libusb, *, ask_floor=None, then=None):
+    """The Floor's own answer (a FloorFirmware, source 'floor') or None: the shared question on the Mac's link. then:
+    ask_floor's, on the same channel right after a 0x4f answer (the Floor settings' reading, slice 8-2)."""
+    extra = {'then': then} if then is not None else {}
+    return (ask_floor or floor_firmware.ask_floor)(firmware_tools, find=lambda: find_floor(libusb), opener=open_link,
+                                                   **extra)
 
 
-def detect(firmware_tools, libusb, *, settings=None):
+def detect(firmware_tools, libusb, *, settings=None, then=None):
     """floor_firmware.detect with the Mac's question: the Floor's answer (remembered), else a profile set by hand, else
-    its last answer, else the basic firmware. Never raises."""
+    its last answer, else the basic firmware. Never raises. then: as ask's, only when asking."""
     def asked(tools):
         try:
-            return ask(tools, libusb)
+            return ask(tools, libusb, then=then) if then is not None else ask(tools, libusb)
         except Exception as error:               # (ask_floor says "not known" for its own failures; this is the rest)
             print(f'Could not ask the Floor which firmware it runs: {error}')
             return None

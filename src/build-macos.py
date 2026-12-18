@@ -54,6 +54,9 @@ DATA_FILES = ('real_names.csv', 'native_mac.js', 'target_binding.js', 'target_bi
               # (the Workbench's Floor settings page: workbench.html calls FloorSettings as it loads; without it the
               # page's script stops there and the Workbench stays on "Waiting for HX Edit")
               'floor_settings.js',
+              # (slice 8-2: its list, and the link through HX Edit for changing a setting: Windows' two scripts for their
+              # pure parts, then the Mac's sender)
+              'floor_settings_list.json', 'floor_store_live.js', 'floor_settings_live.js', 'floor_link_macos.js',
               # (the library card's scripts beside it, nam_library: main's tests/test_macos_library_files.py)
               'engine_badge.js', 'generic_pictures.js',
               # (slice 4-8b2: Send to Floor's window, started by path from floor_send.start_window, never imported)

@@ -115,9 +115,10 @@ class MacLauncherStartup(unittest.TestCase):
         from floor_firmware_macos import catalog_profile
         floor = floor or FloorFirmware(source='assumed')
 
-        def detect(tools, libusb):
+        def detect(tools, libusb, then=None):
             order.append('floor')
             self.asked_with = (tools, libusb)
+            self.then = then              # (slice 8-2: the Floor settings' reading on the question's channel)
             return floor
 
         class Lock:
@@ -170,6 +171,9 @@ class MacLauncherStartup(unittest.TestCase):
         self.assertEqual((startup[-1]['firmware'], startup[-1]['firmwareSource']),
                          ('NAM A2 Lite 32.5% + NAM Pedal 7.5%', 'floor'))
         self.assertIs(launcher.run_editor.call_args.kwargs['firmware'], answer)
+        # (slice 8-2: the Floor settings read on the question's channel, then handed to HX Edit's run)
+        settings_now = launcher.run_editor.call_args.kwargs['floor_settings_now']
+        self.assertEqual(self.then, settings_now.then)
         # (slice 4-1b: asked before the copy is made, and the copy follows the Floor's answer)
         self.assertLess(order.index('floor'), order.index('editor'))
         self.assertIs(launcher.working_editor.call_args.kwargs['floor'], answer)
@@ -187,6 +191,7 @@ class MacLauncherStartup(unittest.TestCase):
         self.assertNotIn('floor', order)
         self.assertIsNone(launcher.working_editor.call_args.kwargs['floor'])
         self.assertIsNone(launcher.run_editor.call_args.kwargs['firmware'])
+        self.assertIsNone(launcher.run_editor.call_args.kwargs['floor_settings_now'])
         self.assertIsNone(startup[-1]['firmwareSource'])
 
     def test_lt_nam_keeps_the_last_answer_without_asking(self):
