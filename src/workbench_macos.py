@@ -426,7 +426,7 @@ class MacLayouts:
                 self.trace({'type': 'floorSettings', 'event': 'page-failed', 'error': str(error)[:200]})
         return {'level': bool(getattr(self.preview, 'level', False)), 'menuRow': False, 'menuBar': True, 'layout': workbench.layout_of(settings),
                 'firmwareNotice': self.firmware_note, 'realNames': settings.get('realNames') is True, 'scenePin': workbench.scene_pin_of(settings),
-                'floorSettings': page}
+                'fillPictures': workbench.fill_pictures_of(settings), 'floorSettings': page}
 
     def floor_settings_changed(self):
         """A change's steps and its end, drawn on the page as they come (the .pyw's settings_change.on_change)."""
@@ -1002,6 +1002,11 @@ class MacLayouts:
             choice = workbench.checked_scene_pin(value)
             if choice is not None:
                 self.save_setting(workbench.SCENE_PIN, choice)
+                self.workbench.show_options(self.options())
+        elif name == 'fillPictures':
+            choice = workbench.checked_fill_pictures(value)
+            if choice is not None:
+                self.save_setting(workbench.FILL_PICTURES, choice)
                 self.workbench.show_options(self.options())
         elif name == 'notice':
             self.workbench.notice(value if isinstance(value, str) else '')
