@@ -45,14 +45,16 @@ function turn(p, v) {                                                           
 // ---- turning things: what the hand sets shows at once, and goes to HX Edit ----------------------------
 // A drag is one "begin", its "move"s and one "end": HX Edit keeps that as a single step of its undo.
 const held = new Map();                                   // value name -> {value, until}: shown until HX Edit has caught up
+// (the Workbench's Cab B tab of a dual cab, its onCabB: that cab's own values, state.cabValues, written to its group; #86)
+const cabSide = () => typeof onCabB === 'function' && onCabB();
 function valueOf(key) {
   const mine = held.get(key);
   if (mine && (mine.until === 0 || Date.now() < mine.until)) return mine.value;
-  return state.values[key];
+  return cabSide() ? (state.cabValues || {})[key] : state.values[key];
 }
 function setValue(block, key, value, phase) {
   held.set(key, {value, until: phase === 'begin' || phase === 'move' ? 0 : Date.now() + 600});
-  ask('set', {dsp: block.dsp, id: block.id, key, value, phase});
+  ask('set', {dsp: block.dsp, id: block.id, key, value, phase, ...(cabSide() ? {cab: true} : {})});
 }
 const clamp = x => Math.min(1, Math.max(0, x));
 function synced(p) { return !!(p.sync && valueOf(p.sync.switch) === true); }
