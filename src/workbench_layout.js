@@ -987,11 +987,28 @@ function workbenchFullOnBlock(block, store, rows) {
 // block by its User IR slot): the NAM A2 Full's (workbenchFullOnBlock), else a NAM block's (nam: catalog.nam) store entry
 // at its Model, else the number alone, "Model N". null for a block that plays no capture, or a Full whose Model is not read.
 // (The Workbench's and Focus Mode's capture(): one rule for both pages.)
-function workbenchStoreBlockCapture(block, store, rows, nam) {
+// By (store number, the block's own version), 2026-12-17 (first Floor run: a new NAM A2 Lite on Model 1, where the store
+// held a Full, was named and pictured as that Full): once the store's LIST is read, a number that holds no capture the
+// block plays (free, or only another version: WORKBENCH_BLOCK_PLAYS, floor_store_contract.BLOCK_VARIANTS) is an empty
+// block, {slot, name: 'Empty <block>', icon: '', empty: true} (models: catalog.models, for the block's own name). A
+// number whose version the LIST did not say (variant null) is named as before.
+const WORKBENCH_BLOCK_PLAYS = {HD2_AmpNAMLite: ['original', 'light16', 'light14'], HD2_AmpNAMLite16: ['light16', 'light14'],
+                               HD2_AmpNAMLite14: ['light14'], HD2_AmpNAMPedal: ['pedal'], HD2_AmpNAMA2Full: ['full']};
+function workbenchEmptyCapture(block, slot, models) {
+  const own = models && typeof models === 'object' && models[block.model];
+  return {slot, name: 'Empty ' + ((own && own.name) || 'NAM block'), icon: '', empty: true};
+}
+function workbenchStoreBlockCapture(block, store, rows, nam, models) {
   if (!block || !store || typeof store !== 'object') return null;
-  const full = workbenchFullOnBlock(block, store, rows); if (full) return full;
+  const full = workbenchFullOnBlock(block, store, rows);
+  if (full) return store.read === true && !full.variant ? workbenchEmptyCapture(block, full.slot, models) : full;
   if (!Array.isArray(nam) || !nam.includes(block.model) || !Number.isInteger(block.slot)) return null;
-  return (Array.isArray(store.items) ? store.items : []).find(c => c && c.slot === block.slot) || {slot: block.slot, name: 'Model ' + block.slot, icon: ''};
+  const items = (Array.isArray(store.items) ? store.items : []).filter(c => c && c.slot === block.slot);
+  const plays = WORKBENCH_BLOCK_PLAYS[block.model];
+  const mine = items.find(c => !c.variant || !plays || plays.includes(c.variant));
+  if (mine) return mine;
+  if (store.read === true && plays) return workbenchEmptyCapture(block, block.slot, models);
+  return items[0] || {slot: block.slot, name: 'Model ' + block.slot, icon: ''};
 }
 // The NAM A2 Full block's picker list on a store build (found: workbenchPickerCaptures): the store's Full captures only
 // (a Lite capture plays in a Lite block, not on its Model), counted and said as such; not read yet: as found says it.
@@ -1037,7 +1054,7 @@ function workbenchOrphanEngine(blocks, models) {
   return all.find(b => b && b.dsp === 1 && /^block\d{1,2}$/.test(String(b.id)) && b.model === WORKBENCH_FULL_ENGINE) || null;
 }
 if (typeof module !== 'undefined' && module.exports) Object.assign(module.exports, {WORKBENCH_FULL, WORKBENCH_FULL_ENGINE, workbenchFullEntry, workbenchFullDrop,
-  workbenchFullWhy, WORKBENCH_NAM_LOADS, workbenchNamLoad, workbenchNamShare, workbenchFullOnBlock, workbenchStoreBlockCapture, workbenchFullBlockDsp, workbenchFullCaptures,
+  workbenchFullWhy, WORKBENCH_NAM_LOADS, workbenchNamLoad, workbenchNamShare, workbenchFullOnBlock, workbenchStoreBlockCapture, workbenchEmptyCapture, WORKBENCH_BLOCK_PLAYS, workbenchFullBlockDsp, workbenchFullCaptures,
   WORKBENCH_FULL_LOCK_WORDS, workbenchFullLock, workbenchFullEngineShown, workbenchOrphanEngine});
 
 // The Lite migration (lite_migration_ui, lib.liteMigration): the banner's words, '' for none. Shown only with captures to

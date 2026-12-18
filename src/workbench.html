@@ -1330,7 +1330,7 @@ function capture(block) {
   // (a Floor whose store holds its captures: a NAM block's Model is a store number, workbenchStoreCaptures; the Full's
   // too, fullCapture: workbenchStoreBlockCapture, as Focus Mode names them)
   const store = workbenchStoreCaptures(lib && lib.storeSlots, lib && lib.rows);
-  if (store) return workbenchStoreBlockCapture(block, store, lib && lib.rows, catalog.nam);
+  if (store) return workbenchStoreBlockCapture(block, store, lib && lib.rows, catalog.nam, catalog.models);
   if (!isNam(block) || !Number.isInteger(block.slot)) return null;
   // (a version's slot: its capture's name, "Deluxe Reverb (Light)", and picture: state.versionCaptures)
   return (state.captures || []).find(c => c.slot === block.slot) || (state.versionCaptures || []).find(c => c.slot === block.slot)
@@ -1345,6 +1345,7 @@ const captureUrls = c => genericCapturePictures(!!c && (!!c.icon || !!c.name || 
   c && c.icon ? catalog.captures.pictures.map(url => url.replace('{icon}', encodeURIComponent(c.icon))) : [], c && c.gear ? namKind(c) : 'NAM Other');
 function pictures(block) {
   const taken = capture(block);
+  if (taken && taken.empty) return genericCapturePictures(true, model(block).pictures, 'NAM Other');   // (an empty NAM block: the block's own picture)
   return taken ? genericPicturesLast(captureUrls(taken).concat(taken.icon ? model(block).pictures : [])) : model(block).pictures;
 }
 // The small picture (the chain's tile, the capture card, Classic+'s header, a drag): the capture's own small one first,
@@ -1352,6 +1353,7 @@ function pictures(block) {
 // own small picture before the capture's: the NAM A2 Full showed its stock amp, not its capture's art.)
 function smallPictures(block) {
   const taken = capture(block), own = model(block).pictures.slice().reverse();
+  if (taken && taken.empty) return genericCapturePictures(true, own, 'NAM Other');
   return taken ? genericPicturesLast(captureUrls(taken).reverse().concat(taken.icon ? own : [])) : own;
 }
 const tint = block => isNam(block) ? NAM_TINT : model(block).tint || NEUTRAL;
@@ -2057,7 +2059,8 @@ function capturePanel(block) {
   const who = el('div', 'who'), words = el('div');
   const named = el('b'), badge = engineBadge(taken);
   if (badge) named.append(badge);
-  named.append(taken.name); words.append(named, el('small', '', on.sub));
+  // (an empty NAM block, its Model holding no capture of its version: a plain line, and Browse TONE3000 beside Change)
+  named.append(taken.name); words.append(named, el('small', '', taken.empty ? EMPTY_CAPTURE_SAYS : on.sub));
   who.append(image(smallPictures(block), 'pic'), words); box.append(who);
   // This block's DSP: a NAM block's is the Floor firmware's declared figure, the same for every capture (costOf; the
   // Floor's meter counts declared costs); another's as the Floor's meter measured it (dsp_costs.py: the path's change
@@ -2080,16 +2083,24 @@ function capturePanel(block) {
   const row = el('div', 'btnrow'), change = el('button', 'btn pri');
   change.innerHTML = ICON.swap + 'Change capture'; change.onclick = () => openPicker('captures');
   row.append(change); box.append(row);
+  if (taken.empty) {
+    const browse = el('button', 'btn');
+    browse.textContent = 'Browse TONE3000'; browse.onclick = () => setView('open', 'tone');
+    row.append(browse);
+  }
   const later = el('p', 'later', "The capture's light version, its level and A/B compare are in the NAM library for now. "), open = el('button', '', 'Open the NAM library');
   open.title = 'Opens the NAM library over the whole work area';
   open.onclick = () => setView('open', 'library');
   later.append(open); box.append(later);
   return box;
 }
+// An empty NAM block's line in its panel (its Model holds no capture of its version)
+const EMPTY_CAPTURE_SAYS = 'No capture yet. Pick one, or browse TONE3000.';
 // Classic+'s capture line under its name: kind, number (a store number, "Model N", on a store build; else its IR slot)
 // and this block's DSP, as capturePanel says them (the NAM A2 Full: its block and its engine on path 2)
 function captureLineWords(block, taken) {
   const on = workbenchCaptureOnBlock(taken.slot, taken, namKind(taken), !!workbenchStoreCaptures(lib && lib.storeSlots, lib && lib.rows));
+  if (taken && taken.empty) on.sub = 'No capture yet';        // (an empty NAM block: its number still said)
   const cost = costOf(costKey(block)), view = dsp && dsp[block.dsp], budget = view && view.budget ? view.budget : 75;
   const fullDsp = block.model === WORKBENCH_FULL ? workbenchFullBlockDsp(workbenchNamLoad(catalog.loads, WORKBENCH_FULL), workbenchNamLoad(catalog.loads, WORKBENCH_FULL_ENGINE)) : '';
   return on.sub + ' · ' + on.num + (fullDsp ? ' · this block ' + fullDsp

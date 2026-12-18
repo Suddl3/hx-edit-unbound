@@ -130,19 +130,19 @@ class FullBlockPageTests(unittest.TestCase):
         self.assertEqual(found['opened'], ['captures'])                              # (Change capture: the picker's captures)
 
     def test_a_model_with_no_stored_full_is_said_as_a_lites_unknown_number(self):
+        # (2026-12-17, first Floor run: by number AND the block's version; the store's LIST read, a number with no capture
+        # the block plays is an empty block, named by the block, with its own picture and the blank Full's two ways on)
         for model in (7, 3):          # (nothing at 7; a Lite at 3 is no Full)
             block = {**self.FULL_BLOCK, 'fullModel': model}
             found = self.tile(block)
-            self.assertEqual(found['title'], f'Model {model}')
-            self.assertEqual([url.startswith(GENERIC) for url in found['pics']], [True])   # (a capture with no picture: the generic, not the Full's stock one)
+            self.assertEqual(found['title'], 'Empty NAM A2 Full')
             self.assertEqual(found['controls'], ['Level'])
             panel = self.panel(block)
             self.assertEqual((panel['head'], panel['name'], panel['badge'], panel['sub']),
-                             (['Capture on this block', f'Model {model}'], [f'Model {model}'], None, 'Not in the NAM library'))
-        # (the Lite's own unknown number, for comparison: the same words)
+                             (['Capture on this block', f'Model {model}'], ['Empty NAM A2 Full'], None, 'No capture yet. Pick one, or browse TONE3000.'))
         lite = self.panel({**self.LITE_BLOCK, 'slot': 7})
-        self.assertEqual((lite['head'], lite['name'], lite['badge'], lite['sub']),
-                         (['Capture on this block', 'Model 7'], ['Model 7'], None, 'Not in the NAM library'))
+        self.assertEqual((lite['head'], lite['name'], lite['sub']),
+                         (['Capture on this block', 'Model 7'], ['Empty NAM A2 Lite'], 'No capture yet. Pick one, or browse TONE3000.'))
 
     def test_a_model_not_read_shows_no_knob_as_a_lites_slot_not_read(self):
         for model in (None, 'x', '-'):
@@ -159,7 +159,7 @@ class FullBlockPageTests(unittest.TestCase):
 
     def test_classic_plus_says_the_capture_line_as_the_panel(self):
         self.assertEqual(self.line(self.FULL_BLOCK), 'NAM Amp \u00b7 Full \u00b7 Model 1 \u00b7 this block about 1% of DSP 1 + all of DSP 2')
-        self.assertEqual(self.line({**self.FULL_BLOCK, 'fullModel': 7}), 'Not in the NAM library \u00b7 Model 7 \u00b7 this block about 1% of DSP 1 + all of DSP 2')
+        self.assertEqual(self.line({**self.FULL_BLOCK, 'fullModel': 7}), 'No capture yet \u00b7 Model 7 \u00b7 this block about 1% of DSP 1 + all of DSP 2')
         self.assertEqual(self.line(self.LITE_BLOCK), 'NAM Amp \u00b7 Lite \u00b7 Model 3 \u00b7 this block 48% of DSP 1')
         # (an IR-slot build: its IR slot, as before)
         self.assertEqual(self.line({**self.LITE_BLOCK, 'slot': 1}, {'rows': ROWS}), 'NAM Amp \u00b7 IR slot 1 \u00b7 this block 48% of DSP 1')

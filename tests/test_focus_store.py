@@ -156,7 +156,7 @@ class StoreNamesTests(unittest.TestCase):
             return {named: named.name, pics, unknown: capture(block).name, knobs: controlsOf(block).map(p => p.id)};""")
         self.assertEqual(result['named'], 'Blue Amp')
         self.assertEqual(result['pics'][0], 'pics/blue.png')
-        self.assertEqual(result['unknown'], 'Model 6')
+        self.assertEqual(result['unknown'], 'Empty NAM A2 Lite')   # (the store read, nothing at 6: an empty block, 2026-12-17)
         self.assertEqual(result['knobs'], [])
 
     def test_the_picker_lists_the_stores_captures_with_their_block_and_model_number(self):

@@ -186,5 +186,66 @@ class ScriptGateTests(unittest.TestCase):
         self.assertIn("    if (toneAdd) { toneAdd = null; shownTray = ''; drawTray(); }", page)
 
 
+
+@unittest.skipUnless(NODE, 'node is not installed')
+class EmptyBlockNameTests(unittest.TestCase):
+    """A NAM block's capture by (store number, the block's own version): a number holding no capture the block plays is
+    an empty block, named by the block (the real catalog's names) and pictured by it (Floor run 2026-12-17: Model 1 held
+    a Full, and the new NAM A2 Lite was named and pictured as that Full)."""
+
+    @classmethod
+    def setUpClass(cls):
+        folder = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(folder.cleanup)
+        cls.models = real_catalog(folder.name)['models']
+
+    def named(self, blocks, items, read=True):
+        import json
+        store = {'read': read, 'items': items}
+        return run_js(['workbench_layout.js'], '(() => { const models = ' + json.dumps(self.models) + ', store = ' + json.dumps(store) +
+                      ', nam = ' + json.dumps([LITE, PEDAL, L16, L14]) + '; return ' + json.dumps(blocks) +
+                      '.map(b => workbenchStoreBlockCapture(b, store, [], nam, models)); })()')
+
+    def test_a_full_at_the_number_is_not_a_lite_blocks_capture(self):
+        full = {'slot': 1, 'name': 'Jet Full', 'icon': 'amp_1', 'gear': 'amp', 'id': 'f', 'variant': 'full', 'state': 'ok'}
+        got = self.named([{'model': LITE, 'slot': 1}, {'model': L16, 'slot': 1}, {'model': L14, 'slot': 1}, {'model': PEDAL, 'slot': 1},
+                          {'model': FULL, 'fullModel': 1}], [full])
+        self.assertEqual([g['name'] for g in got], ['Empty NAM A2 Lite', 'Empty NAM Lite 16', 'Empty NAM Lite 14', 'Empty NAM Pedal', 'Jet Full'])
+        self.assertTrue(all(g.get('empty') for g in got[:4]))
+        self.assertEqual(got[0], {'slot': 1, 'name': 'Empty NAM A2 Lite', 'icon': '', 'empty': True})
+
+    def test_each_block_takes_the_versions_it_plays(self):
+        item = lambda v: {'slot': 4, 'name': 'Tone ' + v, 'icon': '', 'gear': 'amp', 'id': v, 'variant': v, 'state': 'ok'}
+        for variant, plays in (('original', [LITE]), ('light16', [LITE, L16]), ('light14', [LITE, L16, L14]), ('pedal', [PEDAL])):
+            got = self.named([{'model': m, 'slot': 4} for m in (LITE, L16, L14, PEDAL)], [item(variant)])
+            with self.subTest(variant=variant):
+                self.assertEqual([m for m, g in zip((LITE, L16, L14, PEDAL), got) if not g.get('empty')], plays)
+
+    def test_a_free_number_is_empty_and_an_unread_store_says_the_number(self):
+        got = self.named([{'model': LITE, 'slot': 7}, {'model': FULL, 'fullModel': 7}], [])
+        self.assertEqual([g['name'] for g in got], ['Empty NAM A2 Lite', 'Empty NAM A2 Full'])
+        got = self.named([{'model': LITE, 'slot': 7}, {'model': FULL, 'fullModel': 7}], [], read=False)
+        self.assertEqual([g['name'] for g in got], ['Model 7', 'Model 7'])
+        # (a version the LIST did not say: named as before)
+        got = self.named([{'model': PEDAL, 'slot': 2}], [{'slot': 2, 'name': 'Old', 'icon': '', 'gear': '', 'id': None, 'variant': None}])
+        self.assertEqual(got[0]['name'], 'Old')
+
+    def test_the_pages_use_it_everywhere_a_block_is_named(self):
+        page = (ROOT / 'workbench.html').read_text(encoding='utf-8')
+        self.assertIn("workbenchStoreBlockCapture(block, store, lib && lib.rows, catalog.nam, catalog.models);", page)
+        self.assertIn("words.append(named, el('small', '', taken.empty ? EMPTY_CAPTURE_SAYS : on.sub));", page)
+        self.assertIn("const EMPTY_CAPTURE_SAYS = 'No capture yet. Pick one, or browse TONE3000.';", page)
+        self.assertIn("browse.textContent = 'Browse TONE3000'; browse.onclick = () => setView('open', 'tone');", page)
+        self.assertEqual(page.count("if (taken && taken.empty) return genericCapturePictures(true, "), 2)   # (pictures, smallPictures)
+        focus = (ROOT / 'focus_view.html').read_text(encoding='utf-8')
+        self.assertIn("workbenchStoreBlockCapture(block, listed, store.rows, catalog.nam, catalog.models);", focus)
+        self.assertIn("if (taken && taken.empty) return genericCapturePictures(true, model(block).pictures, 'NAM Other');", focus)
+
+    def test_the_layout_copy_of_the_block_versions_is_the_contracts(self):
+        from floor_store_contract import BLOCK_VARIANTS
+        got = run_js(['workbench_layout.js'], 'WORKBENCH_BLOCK_PLAYS')
+        self.assertEqual({k: sorted(v) for k, v in got.items()}, {k: sorted(v) for k, v in BLOCK_VARIANTS.items()})
+
+
 if __name__ == '__main__':
     unittest.main()
