@@ -5657,6 +5657,27 @@ failed before the change. `main` now leaves `firmware` None until after `detect`
 Suite 2343 passed, 131 skipped, 13 failed (no `_tkinter` in `.venv`'s Python; those three files on the app's own
 Python: 155 passed). `test_windows_untouched` passes: no shared file changed.
 
+### tmuka's five Mac fixes on a Floor (2026-12-18; `mac-fixes`, now on mac-support at 202f3e6; the owner: "let's test them")
+
+**Floor run s93 (2026-12-18 10:21 – 10:26; nothing edited, nothing saved).** The owner's Floor runs the third-party NAM
+Lite build from 3.80.0 (HX Unbound Floor mix `SPMN`), not stock 3.80. The Mac saw no USB device at all through the
+first hub (five checks, 08:11 – 08:19 UTC); with another hub `iokit_count()` 1 before each launch. Build of 202f3e6
+(`floor_settings.js` in the bundle; every `<script src>` of the five shipped pages there). Settings and records copied
+first.
+
+| Check | What was done | Result |
+|---|---|---|
+| 07a17c1 the Workbench loads | `./start.sh`, a screenshot of the Workbench | **Pass** (second launch): preset 001 Manual Preset, its chain and snapshots shown; `cover-release` `pane-shown` 10:24:53, the first since 2026-12-12 (every launch after main's Floor settings merge ended `launcher-timeout`) |
+| 5e06c57 Floor captures after a restart | Library › Captures and Floor slots | **Pass**: `library-index` `indexed` 3 (the library holds 3) 1 s after the Floor host; 11 slots verified; AmpgSVTClassic shows "Floor · slot 11", the rail "On the Floor 1", "Only on this PC 2" (the other two are in no slot) |
+| 335eb99 HX Edit to the front | `lsappinfo front` every 5 s | **Pass**: HX Edit Unbound in front 5 s after `./start.sh`, both launches; `editor-forward` traced |
+| 3b33a91 the launcher's alerts | first launch: `floorLook` read failed, so the start-up notice was shown | Not confirmed: HX Edit Unbound was in front, but the notice's own window was not seen |
+| 629b31b the firmware chooser | — | Not run: the Floor answered (`floorFirmware` `floor`), so 30f101c6 asks nothing |
+| Left as found | Edit menu, Workbench, HX Edit's own Quit | Nothing to Undo; settings `workbench` true; Quit HX Edit; closing read ok 10:25:44; nothing left running; the app's new `floorStoreSeen: false` put back, settings byte-identical |
+
+- *First launch (10:22)*: the Floor read failed (it had just come up on the new hub), the Workbench cover ended
+  `launcher-timeout`, the Floor left USB 10:23:05 – 10:23:17, and HX Edit closed about 10:23:45 with no crash report.
+  Whether the owner closed it is asked. The second launch, with the Floor settled, passed.
+
 **Total:** roughly 4–6 weeks of calendar time, mostly set by Floor sessions. Phase 0 tells us whether that holds: if
 Frida or the re-signed HX Edit misbehaves on macOS 27, everything after it moves.
 
