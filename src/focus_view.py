@@ -1380,6 +1380,31 @@ class FocusView:
         state = self.state if isinstance(self.state, dict) else {}
         return {i.get('slot') for i in state.get('irs') or [] if isinstance(i, dict)}
 
+    def cab_b_choices(self, block):
+        """The cabs Cab B of a dual cab may be (#86): a Dual cab's from Cab's Dual folder, a Dual Legacy cab's from its
+        Dual Legacy folder (the legacy cabs), as HX Edit's own picker offers them; [] for any other block."""
+        if not isinstance(block, dict) or not isinstance(block.get('cabB'), dict):
+            return []
+        cab = next((group for group in self.catalog()['lists'] if group['name'] == 'Cab'), None)
+        folders = {folder.get('flags'): folder['models'] for folder in (cab or {}).get('folders') or []}
+        for flags in (0x200, 0x100):
+            if block.get('model') in folders.get(flags, ()):
+                return list(folders[flags])
+        return []
+
+    def checked_cab_b(self, value):
+        """The page's request for another Cab B on a dual cab, as the command for focus_view.js ({action: cabModel,
+        dsp, id: the block's cab group, symbol}), or None: a block with a Cab B, and a cab of its kind."""
+        block = self._block(value)
+        symbol = value.get('symbol') if isinstance(value, dict) else None
+        if not block or not str(block.get('id', '')).startswith('block') or not isinstance(symbol, str):
+            return None
+        second = block.get('cabB')
+        if not isinstance(second, dict) or not re.fullmatch(r'cab\d{1,2}', str(second.get('id', ''))) \
+                or symbol == second.get('model') or symbol not in self.cab_b_choices(block):
+            return None
+        return {'action': 'cabModel', 'dsp': block['dsp'], 'id': second['id'], 'symbol': symbol}
+
     def checked_ir(self, value):
         """The IRs drawer's request to put another of the Floor's plain IRs on an IR block, as the command for
         focus_view.js, or None: only an IR block of the chain, and only an IR the drawer was shown."""

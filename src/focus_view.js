@@ -78,6 +78,15 @@ function focusSnapshot(peek, cursor, parameters, namEngines) {
       block.enabled = peek(dsp, id, '@enabled') !== false;
       if (peek(dsp, id, '@type') === FOCUS_AMP_CAB_TYPE) block.cab = true;
       if (peek(dsp, id, '@stereo') === true) block.stereo = true;      // (a stereo block: the picker's 0x300, #86)
+      // (a dual cab: its Cab B is a group of its own, named by "@cab", with its own "@model"; #86. An amp's "@cab" is its
+      // Amp+Cab cab, not read here.)
+      if (/^HD2_Cab/.test(model) && /^block/.test(id)) {
+        const group = peek(dsp, id, '@cab');
+        if (typeof group === 'string' && /^cab\d{1,2}$/.test(group)) {
+          const second = peek(dsp, group, '@model');
+          if (typeof second === 'string' && second) block.cabB = {id: group, model: second};
+        }
+      }
       // Where an input takes its signal and an output sends it (HX Edit's input_type / output_type lists), and the
       // split's and the mixer's own settings: the Workbench draws the routing from them.
       const route = id.startsWith('input') ? peek(dsp, id, '@input') : id.startsWith('output') ? peek(dsp, id, '@output') : undefined;
@@ -987,6 +996,9 @@ function installFocusView(options, parts, native = createFocusViewNativeWin()) {
         max: ['controller', `${at}.${command.key}.@max`, 'float']};
       const [group, key, kind] = fields[command.field];
       targetBinding.writeTree(editor, group, key, command.value, kind);
+    } else if (command.action === 'cabModel') {
+      // Cab B of a dual cab: its cab group's "@model", flags 0, one undo step (HX Edit's own picker writes it so; #86)
+      targetBinding.setModel(editor, command.dsp, command.id, command.symbol, false, 0);
     } else if (command.action === 'ir') {
       // The IRs drawer: another IR on an IR block (its Index, as HX Edit's IR picker writes it: one undo step)
       const block = (known || []).find(item => item.dsp === command.dsp && item.id === command.id);
@@ -1262,7 +1274,7 @@ function installFocusView(options, parts, native = createFocusViewNativeWin()) {
           changed = true;
           send({type: 'focusPreset', number: command.number});
           send({type: 'toneTrace', reason: 'focus-view', stage: 'preset', number: command.number});
-        } else if (['add', 'remove', 'move', 'moveSplit', 'route', 'endpoint', 'assign', 'snapValue', 'splitType', 'redo', 'ir', 'undo', 'rename', 'snapColor'].includes(command.action)) change(command);
+        } else if (['add', 'remove', 'move', 'moveSplit', 'route', 'endpoint', 'assign', 'snapValue', 'splitType', 'redo', 'ir', 'cabModel', 'undo', 'rename', 'snapColor'].includes(command.action)) change(command);
         else if (command.action) swap(command); else write(command);
       }
       catch (error) {
@@ -1699,6 +1711,11 @@ function installFocusView(options, parts, native = createFocusViewNativeWin()) {
                  (value.key === undefined || (typeof value.key === 'string' && /^[A-Za-z0-9_ ]{1,48}$/.test(value.key))) &&
                  (typeof value.value === 'boolean' || Number.isFinite(value.value) || (typeof value.value === 'string' && /^[\x20-\x7e]{0,16}$/.test(value.value)))) {
         writes.push({action: 'assign', dsp: value.dsp, id: value.id, field: value.field, key: value.key, value: value.value});
+        queued = false; ask();
+      } else if (on && value.action === 'cabModel' && [0, 1].includes(value.dsp) && typeof value.id === 'string' && /^cab\d{1,2}$/.test(value.id) &&
+                 typeof value.symbol === 'string' && /^HD2_Cab/.test(value.symbol) && modelSymbol.test(value.symbol) && writes.length < 32) {
+        // (Cab B of a dual cab: its cab group's "@model", focus_view.checked_cab_b; #86)
+        writes.push({action: 'cabModel', dsp: value.dsp, id: value.id, symbol: value.symbol});
         queued = false; ask();
       } else if (on && value.action === 'ir' && [0, 1].includes(value.dsp) && typeof value.id === 'string' && chainBlock.test(value.id) &&
                  Number.isInteger(value.slot) && value.slot >= 1 && value.slot <= 127 && writes.length < 32) {

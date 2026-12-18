@@ -349,6 +349,8 @@
   .cd h3 span { color: var(--faint); font-size: 12px; font-weight: 400; font-stretch: 100%; white-space: nowrap; }
   .kv2 { display: grid; grid-template-columns: 84px 1fr; gap: 7px 10px; margin: 0; align-items: center; font-size: 13px; }
   .kv2 dt { color: var(--dim); } .kv2 dd { margin: 0; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .cabb { display: flex; align-items: center; gap: 8px; margin-top: 10px; color: var(--dim); font-size: 12px; }
+  .cabb select { flex: 1 1 auto; min-width: 0; height: 30px; border-radius: 7px; background: var(--raise); border: 1px solid var(--line); color: var(--ink); font: inherit; font-size: 13px; padding: 0 6px; }
   .kv2 select { height: 28px; border-radius: 7px; background: var(--raise); border: 1px solid var(--line); color: var(--ink); font: inherit; padding: 0 6px; }
   .vers { display: grid; gap: 5px; }
   .ver { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: 10px; align-items: center; min-height: 44px; padding: 4px 10px; border-radius: 9px; background: var(--panel); border: 1px solid var(--line); }
@@ -1234,7 +1236,7 @@ const costKey = block => {
 };
 // (the page's own changes to the loaded preset, for the unsaved mark: what HX Edit does by itself right after a load
 // is not one of them; see receive)
-const EDIT_ASKS = new Set(['set', 'model', 'capture', 'add', 'remove', 'move', 'moveSplit', 'route', 'endpoint', 'assign', 'snapValue', 'splitType', 'ir', 'rename', 'undo', 'redo', 'snapshot']);
+const EDIT_ASKS = new Set(['set', 'model', 'capture', 'add', 'remove', 'move', 'moveSplit', 'route', 'endpoint', 'assign', 'snapValue', 'splitType', 'ir', 'rename', 'undo', 'redo', 'snapshot', 'cabB']);
 let editAskedAt = 0;
 const ask = (name, value) => {
   if (EDIT_ASKS.has(name)) editAskedAt = Date.now();
@@ -1285,6 +1287,17 @@ const ICON = {
 // ---- which block, and what it is (as Focus Mode's page has it) -------------------------------------------------
 const NEUTRAL = [152, 152, 152], NAM_TINT = [176, 112, 224];
 const model = block => catalog.models[block.model] || {name: block.model, category: '', key: '', tint: NEUTRAL, pictures: [], params: []};
+// The cabs Cab B of a dual cab may be (as focus_view.cab_b_choices): Cab's Dual folder for a Dual cab, its Dual Legacy
+// folder for a Dual Legacy cab; [] for a block without a Cab B (#86)
+function cabBChoices(block) {
+  if (!block || !block.cabB || !catalog) return [];
+  const cab = (catalog.lists || []).find(group => group.name === 'Cab');
+  for (const flags of [0x200, 0x100]) {
+    const folder = cab && cab.folders.find(f => f.flags === flags);
+    if (folder && folder.models.includes(block.model)) return folder.models;
+  }
+  return [];
+}
 const isNam = block => catalog.nam.includes(block.model);
 const isChain = block => /^block\d{1,2}$/.test(block.id);
 const isEnd = block => /^(input|output)[AB]$/.test(block.id);
@@ -1994,6 +2007,21 @@ function card(block, picker) {
     row.append(remove);
   }
   box.append(row);
+  // Cab B of a dual cab (#86): its second cab, a group of its own (block.cabB, focus_view.js), chosen from the cabs of
+  // its kind as HX Edit's own picker offers them (a Dual cab's from Dual, a Dual Legacy cab's from Dual Legacy)
+  const cabB = cabBChoices(block);
+  if (cabB.length) {
+    const line = el('label', 'cabb'), pick = el('select');
+    line.append(el('span', '', 'Cab B'), pick);
+    for (const symbol of cabB) {
+      const option = el('option', '', (catalog.models[symbol] || {}).name || symbol);
+      option.value = symbol; option.selected = symbol === block.cabB.model;
+      pick.append(option);
+    }
+    pick.title = 'The second cab of this dual cab';
+    pick.onchange = () => ask('cabB', {dsp: block.dsp, id: block.id, symbol: pick.value});
+    box.append(line);
+  }
   // Lane B's own input or output in place of the split or the mixer (HX Edit's "Create Input"), or back again
   const route = routeChoice(block);
   if (route) {

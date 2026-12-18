@@ -1059,7 +1059,7 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     # A block clicked in the pane's chain: HX Edit selects it, and the pane follows.
                     if shown and not detached.is_set():
                         script.post({'type': 'focusCommand', 'payload': {'action': 'select', 'dsp': value['dsp'], 'id': value['id'][:16]}})
-                elif name in ('set', 'snapshot', 'preset', 'model', 'capture', 'add', 'remove', 'move', 'moveSplit', 'route', 'endpoint', 'assign', 'snapValue', 'splitType', 'ir', 'rename', 'snapColor', 'setlist'):
+                elif name in ('set', 'snapshot', 'preset', 'model', 'capture', 'add', 'remove', 'move', 'moveSplit', 'route', 'endpoint', 'assign', 'snapValue', 'splitType', 'ir', 'rename', 'snapColor', 'setlist', 'cabB'):
                     # A knob, a switch or the bypass (inside the model's own range: view.checked_set), another snapshot,
                     # another preset of the loaded setlist (focus_view.js first closes a drag left open, then asks back:
                     # 'load'), or another model or a capture for the block the pane shows.
@@ -1071,6 +1071,7 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                              'endpoint': view.checked_endpoint,              # (an input's or an output's place, R7)
                              'snapValue': view.checked_snap_value, 'splitType': view.checked_split_type,
                              'ir': view.checked_ir,
+                             'cabB': view.checked_cab_b,                     # (Cab B of a dual cab, #86)
                              # the Workbench's name box: a snapshot's name in the edit buffer (one undo step)
                              'rename': view.checked_rename,
                              # its colour list: a snapshot's LED colour in the edit buffer (one undo step)
