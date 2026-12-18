@@ -73,7 +73,6 @@ PICKER = r"""
 const kind = (location.hash.slice(1).split('/')[1]) || 'place';
 feedCatalog({lists: [
   {name: 'Distortion', tint: [230, 120, 60], folders: [{name: 'Mono', models: ['HD2_DelaySimple']}]},
-  {name: 'NAM', tint: [127, 102, 255], folders: [{name: 'Mono', models: ['HD2_AmpNAMLite', 'HD2_AmpNAMLite16', 'HD2_AmpNAMLite14', 'HD2_AmpNAMPedal']}]},
   {name: 'NAM Full', tint: [127, 102, 255], folders: [{name: 'Mono', models: ['HD2_AmpNAMA2Full']}]}]});
 const id = 'b'.repeat(64);
 const slots = kind === 'blankfull' ? [{idx: 3, id, name: 'Copper Lead', variant: 'original', state: 'ok'}]
@@ -85,6 +84,7 @@ const blocks = kind === 'pedal' ? [nb(0, 'block1', 'HD2_AmpNAMPedal', 0, {slot: 
   : kind === 'blankfull' ? [nb(0, 'block1', 'HD2_AmpNAMA2Full', 0, {fullModel: 0})]
   : [nb(0, 'block2', 'HD2_DelaySimple', 0)];
 feedState(blocks);
+receive({type: 'dsp', dsp: [{used: 12, budget: 75}, {used: 0, budget: 75}]});
 if (kind === 'blankfull') { receive({type: 'state', state: Object.assign({}, state, {selected: {dsp: 0, id: 'block1'}})}); openPicker('captures'); }
 else openPlacePicker(0, 0, 3);
 setTimeout(() => {
@@ -94,8 +94,12 @@ setTimeout(() => {
 setTimeout(() => {
   const panel = document.querySelector('#insp');
   const cats = [...panel.querySelectorAll('.pcats button')].map(b => b.textContent);
-  const items = [...panel.querySelectorAll('.cards > *')].map(e => [e.tagName, e.textContent, e.classList.contains('full'), e.title || '']);
-  done({cats, items});
+  const items = [...panel.querySelectorAll('.cards > *')].map(e => [e.tagName, e.textContent, e.classList.contains('full'), e.title || '',
+    (e.querySelector('.eng') || {}).textContent || '', e.querySelectorAll('img, svg').length]);
+  const browse = [...panel.querySelectorAll('.cards > .tonego')][0];
+  if (kind === 'browse' && browse) browse.click();
+  done({cats, items, asked: typeof pending === 'object' && pending ? {action: pending.action, dsp: pending.dsp, lane: pending.lane, place: pending.place, symbol: pending.symbol} : null,
+        toneAdd: !!toneAdd, view: view.full || view.half || view.drawer || ''});
 }, 500);
 """
 
@@ -117,18 +121,28 @@ class PickerTests(unittest.TestCase):
         got = self.page.facts('workbench/place')
         self.assertEqual(got['errors'], [])
         self.assertNotIn('NAM Full', got['cats'])
-        self.assertIn('NAM', got['cats'])
+        self.assertFalse(any(c == 'NAM' for c in got['cats']), got['cats'])        # (one NAM section: under the divider)
         items = got['items']
         self.assertEqual(items[0][:2], ['H6', 'Empty NAM block'])
         names = [i[1] for i in items[1:6]]
-        for name in ('NAM A2 Lite', 'NAM Lite 16', 'NAM Lite 14', 'NAM Pedal', 'NAM A2 Full'):
-            self.assertTrue(any(name in n for n in names), (name, names))
+        for name, badge in (('NAM A2 Lite', 'Lite'), ('NAM Lite 16', 'L16'), ('NAM Lite 14', 'L14'), ('NAM Pedal', 'Pedal'), ('NAM A2 Full', 'Full')):
+            card = next(i for i in items[1:6] if name in i[1])
+            self.assertEqual(card[4], badge, card)                          # (the version badge, as the capture cards)
+            self.assertGreaterEqual(card[5], 1, card)                       # (a picture: the block's own, else the NAM drawing)
         full = next(i for i in items[1:6] if 'NAM A2 Full' in i[1])
         self.assertFalse(full[2], full)                                     # (path 2 empty, no Pedal: it can go)
         self.assertIn('DSP 2', full[1])                                     # (its cost: 1% + DSP 2)
-        self.assertEqual(items[6][:2], ['H6', 'NAM Amp'])                   # (then the captures)
+        self.assertEqual(items[6][1], 'Browse TONE3000')                    # (beside them: E4)
+        self.assertEqual(items[7][:2], ['H6', 'NAM Amp'])                   # (then the captures)
         if SAVE:
             self.page.picture(PICTURES / 'picker-nam-section.png', 'workbench/place')
+
+    def test_browse_tone3000_adds_an_empty_nam_a2_lite_there_and_opens_tone3000(self):
+        got = self.page.facts('workbench/browse')
+        self.assertEqual(got['errors'], [])
+        self.assertEqual(got['asked'], {'action': 'add', 'dsp': 0, 'lane': 0, 'place': 3, 'symbol': 'HD2_AmpNAMLite'})
+        self.assertTrue(got['toneAdd'])
+        self.assertEqual(got['view'], 'tone')
 
     def test_a_pedal_in_the_preset_greys_the_full_with_why(self):
         got = self.page.facts('workbench/pedal')
@@ -145,6 +159,72 @@ class PickerTests(unittest.TestCase):
         self.assertEqual(words[1:], ['Browse TONE3000', 'Open the NAM library'])
         if SAVE:
             self.page.picture(PICTURES / 'picker-blank-full.png', 'workbench/blankfull')
+
+
+
+# The TONE3000 tray with no NAM block in the preset (E4): the offer in place of "add one", then the flow once HX Edit
+# shows the block and the tray lists it (made-up readings, as HX Edit and tone_preview would send them)
+NOBLOCK = r"""
+const kind = (location.hash.slice(1).split('/')[1]) || 'offer';
+feedCatalog();
+feedState([nb(0, 'block1', 'HD2_DelaySimple', 0), nb(0, 'block2', 'HD2_DelaySimple', 1)]);
+receive({type: 'dsp', dsp: [{used: 12, budget: 75}, {used: 0, budget: 75}]});
+setView('open', 'tone');
+const tray = extra => receive({type: 'session', kind: 'tone', data: Object.assign({trial: null, tray: [], choices: [], target: null, preview: false,
+  bound: false, none: true, ask: false, tone: {title: 'Plexi Crunch', profiles: []}, said: '', busy: false, text: ''}, extra)});
+tray({});
+const asks = [];
+setTimeout(() => {
+  const go = document.querySelector('.tray .addnam');
+  const facts = {offer: go ? go.textContent : null, disabled: go ? go.disabled : null,
+                 words: [...document.querySelectorAll('.tray .plays .note2')].map(e => e.textContent)};
+  if (kind === 'offer') { done(facts); return; }
+  go.click();
+  facts.asked = pending ? {action: pending.action, dsp: pending.dsp, lane: pending.lane, place: pending.place, symbol: pending.symbol} : null;
+  // HX Edit shows the block (picked), then the tray lists it
+  const added = nb(0, 'block3', 'HD2_AmpNAMLite', 2, {slot: 0});
+  receive({type: 'state', state: Object.assign({}, state, {blocks: state.blocks.concat([added]), selected: {dsp: 0, id: 'block3'}})});
+  facts.waiting = !!toneAdd;
+  if (kind === 'other') tray({none: false, choices: [{dsp: 0, id: 'block3', name: 'NAM A2 Lite'}], target: {dsp: 0, id: 'block9'}});
+  else tray({none: false, choices: [{dsp: 0, id: 'block3', name: 'NAM A2 Lite'}], target: {dsp: 0, id: 'block3'}, bound: true});
+  facts.after = !!toneAdd;
+  setTimeout(() => done(facts), 100);
+}, 400);
+"""
+
+
+@unittest.skipUnless(EDGE, 'Microsoft Edge is not installed (the page is drawn by it headless)')
+class ToneNoBlockTests(unittest.TestCase):
+    """E4: with no NAM block the tray offers to add a NAM A2 Lite on path 1 and preview there."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.page = Page(NOBLOCK)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.page.close()
+
+    def test_the_offer_says_where(self):
+        got = self.page.facts('workbench/offer')
+        self.assertEqual(got['errors'], [])
+        self.assertEqual(got['offer'], 'Add a NAM A2 Lite block and preview here')
+        self.assertFalse(got['disabled'])
+        self.assertTrue(any('Path 1, place 3' in w for w in got['words']), got['words'])
+        if SAVE:
+            self.page.picture(PICTURES / 'tone-tray-no-block.png', 'workbench/offer')
+
+    def test_the_add_then_the_preview_on_it(self):
+        got = self.page.facts('workbench/flow')
+        self.assertEqual(got['errors'], [])
+        self.assertEqual(got['asked'], {'action': 'add', 'dsp': 0, 'lane': 0, 'place': 2, 'symbol': 'HD2_AmpNAMLite'})
+        self.assertTrue(got['waiting'])          # (HX Edit shows it; the tray does not list it yet)
+        self.assertFalse(got['after'])           # (listed, the target, bound: the tone picked is asked to play: done)
+
+    def test_another_target_is_moved_to_it(self):
+        got = self.page.facts('workbench/other')
+        self.assertEqual(got['errors'], [])
+        self.assertTrue(got['after'])            # (the target asked; it plays once tone_preview has it bound)
 
 
 if __name__ == '__main__':

@@ -1300,3 +1300,22 @@ function workbenchEmptyNamBlocks(target, blocks, models, nam) {
   });
 }
 if (typeof module !== 'undefined' && module.exports) Object.assign(module.exports, {workbenchEmptyNamBlocks, WORKBENCH_EMPTY_NAM});
+
+// Where the TONE3000 tray's "Add a NAM A2 Lite block and preview here" puts the block (E4, 2026-12-17): path 1, the "+"
+// picked there (picked: {dsp, lane, place} or null), else its first free place on lane A. blocks: the chain as HX Edit
+// reads it ({dsp, id, path, position}); free: DSP 1's free room and need what HX Edit needs free for the block (the
+// meter's units, of budget; either not a number: not checked). {dsp, lane, place} or {why}.
+function workbenchToneAddPlace(blocks, picked, free, need, budget = 75) {
+  if (Number.isFinite(free) && Number.isFinite(need) && need > free + 1e-6) {
+    return {why: 'DSP 1 has no room for a NAM A2 Lite block (HX Edit needs ' + Math.round(100 * need / budget) + '% free, ' +
+            Math.max(0, Math.round(100 * free / budget)) + '% is free). Remove or change a block on Path 1 first.'};
+  }
+  const chain = (Array.isArray(blocks) ? blocks : []).filter(b => b && b.dsp === 0 && /^block\d{1,2}$/.test(String(b.id)));
+  const taken = (lane, place) => chain.some(b => (b.path || 0) === lane && b.position === place);
+  if (picked && picked.dsp === 0 && Number.isInteger(picked.place) && !taken(picked.lane || 0, picked.place)) {
+    return {dsp: 0, lane: picked.lane || 0, place: picked.place};
+  }
+  for (let place = 0; place < WORKBENCH_PREVIEW_PLACES; place++) if (!taken(0, place)) return {dsp: 0, lane: 0, place};
+  return {why: 'Path 1 has no free place for a NAM A2 Lite block. Remove a block there first.'};
+}
+if (typeof module !== 'undefined' && module.exports) module.exports.workbenchToneAddPlace = workbenchToneAddPlace;

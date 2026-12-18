@@ -572,7 +572,7 @@ class AddPicksTheNewBlockTests(unittest.TestCase):
     def test_one_place_in_the_page_for_every_way_to_add_and_layout(self):
         text = page().replace('\r\n', '\n')
         # every add goes through chainAsk (the picker, Classic+'s lists, the drawers' drops), none asks "add" itself
-        self.assertEqual(text.count("chainAsk('add'"), 5)            # (5: a Full row of the Captures drawer, putFull)
+        self.assertEqual(text.count("chainAsk('add'"), 6)            # (5: a Full row of the Captures drawer, putFull; 6: a NAM A2 Lite for TONE3000, addNamForTone)
         self.assertNotIn("ask('add'", text)
         chain_ask = between(text, 'function chainAsk(', 'function shownBlocks(')
         self.assertIn("addFollow = action === 'add' ? workbenchAddFollow(value, state, Date.now()) : null;", chain_ask)

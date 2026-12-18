@@ -911,6 +911,9 @@
         grid-template-rows: 1fr auto; justify-items: center; padding: 8px 8px 7px; min-width: 0; text-align: center; }
   .mc:hover { border-color: rgb(var(--c) / .7); }
   .mc .pic { width: 100%; height: 58px; filter: drop-shadow(0 6px 5px rgb(0 0 0 / .55)); }
+  .mc .pic.ticon, .mrow .ticon { display: grid; place-items: center; color: rgb(var(--c)); filter: none; }   /* (Browse TONE3000: E4) */
+  .mc .pic.ticon svg { width: 34px; height: 34px; } .mrow .ticon svg { width: 18px; height: 18px; }
+  .plays .addnam { justify-self: start; margin: 6px 0; }
   .mc > span { width: 100%; font-size: 12px; font-stretch: 88%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .mc > i { position: absolute; top: 6px; left: 8px; font-style: normal; color: var(--faint); font-size: 11px; }
   .mc.on { border-color: rgb(var(--c)); box-shadow: 0 0 0 1px rgb(var(--c)), 0 8px 24px rgb(var(--c) / .2); background: linear-gradient(#1b1e26, #15181e); }
@@ -1242,6 +1245,7 @@ let editAskedAt = 0;
 const ask = (name, value) => {
   if (EDIT_ASKS.has(name)) editAskedAt = Date.now();
   if (name === 'undo' || name === 'redo') addFollow = null;       // (an add undone before it showed: nothing to pick)
+  if (name === 'undo' || name === 'redo') toneAdd = null;         // (nor to play a tone on: E4)
   if (host) host.postMessage(JSON.stringify({name, value: value === undefined ? null : value}));
 };
 const el = (tag, cls, words) => { const node = document.createElement(tag); if (cls) node.className = cls; if (words !== undefined) node.textContent = words; return node; };
@@ -1308,6 +1312,11 @@ function fullCapture(block) {
 const emptyNamShown = () => !!(lib && lib.floorStore && lib.floorStore.lite && catalog && (catalog.nam || []).length);
 const fullOnlyGroup = group => !!group && (group.folders || []).length > 0 &&
   group.folders.every(f => (f.models || []).length > 0 && f.models.every(m => m === WORKBENCH_FULL || m === WORKBENCH_FULL_ENGINE));
+// The picker's Browse TONE3000 at a "+" (E4): where TONE3000 previews play (not a Lite-store Floor whose store HX Edit
+// cannot reach now: nothing plays there) and HX Edit has the NAM A2 Lite
+const toneBrowseHere = () => !!catalog && !!catalog.models[NAM_LITE] &&
+  !(lib && lib.floorStore && lib.floorStore.lite && !lib.floorStore.live) && !(toneTray && toneTray.storeBuild);
+const EMPTY_NAM_VARIANT = {HD2_AmpNAMLite: 'original', HD2_AmpNAMLite16: 'light16', HD2_AmpNAMLite14: 'light14', HD2_AmpNAMPedal: 'pedal', HD2_AmpNAMA2Full: 'full'};
 const emptyNamWhy = (block, symbol) => {
   if (!emptyNamShown() || !WORKBENCH_EMPTY_NAM.includes(symbol)) return '';
   const target = block.isPlace ? {dsp: block.dsp, lane: block.lane, place: block.place} : block;
@@ -2569,9 +2578,12 @@ function pickItems(block, s) {
               {act: 'tone', words: 'Browse TONE3000'}, {act: 'library', words: 'Open the NAM library'}];
     }
     // ("Empty NAM block" first, on All with nothing searched: E1)
-    const empty = pickedTab === 'all' && !pickedKind && !query && emptyNamShown() && !(!block.isPlace && storeFull(block))
+    const home = pickedTab === 'all' && !pickedKind && !query;
+    const browse = home && block.isPlace && toneBrowseHere() ? [{act: 'toneAdd', words: 'Browse TONE3000'}] : [];
+    const empty = home && emptyNamShown() && !(!block.isPlace && storeFull(block))
       ? [{h: 'Empty NAM block'}, ...workbenchEmptyNamBlocks(block.isPlace ? {dsp: block.dsp, lane: block.lane, place: block.place} : block,
-          state.blocks, catalog.models, catalog.nam).map(b => ({symbol: b.symbol, empty: true}))] : [];
+          state.blocks, catalog.models, catalog.nam).map(b => ({symbol: b.symbol, empty: true})), ...browse]
+      : browse.length ? [{h: 'From TONE3000'}, ...browse] : [];
     if (!list.length) return [...empty, {p: s.mine.length ? 'No capture here matches.' : s.found.read && pickedTab === 'all' && pickedKind ? s.found.empty.replace(/^No capture/, 'No ' + pickedKind + ' capture') : s.found.empty}];
     if (pickedTab === 'all' && !pickedKind && !query) {
       return [...empty, ...namKinds().flatMap(kind => { const these = list.filter(c => namKind(c) === kind.name); return these.length ? [{h: kind.name}, ...these.map(capture => ({capture}))] : []; })];
@@ -2590,6 +2602,23 @@ function pickItems(block, s) {
 function pickNode(block, s, item, shape) {
   if (item.h) return el('h6', '', item.h);
   if (item.p) return el('p', '', item.p);
+  if (item.act === 'toneAdd') {
+    // (E4: a card as the empty NAM blocks are: an empty NAM A2 Lite added here, TONE3000 opened to preview on it)
+    const go = el('button', (shape === 'row' ? 'mrow' : 'mc') + ' tonego'), icon = el('span', shape === 'row' ? 'ticon' : 'pic ticon');
+    icon.innerHTML = RAIL_ICON.cloud;
+    const named = el('span', '', item.words);
+    if (shape === 'row') go.append(icon, named, el('i', 'num', ''));
+    else go.append(icon, el('i', 'num', ''), named);
+    go.style.setProperty('--c', NAM_TINT.join(' '));
+    go.title = 'Add an empty NAM A2 Lite block here and open TONE3000: a tone you click plays on it. Undo takes the block away.';
+    go.onclick = () => {
+      if (block.dsp === 1 && fullLocked()) { toast(FULL_LOCK_SAYS); return; }
+      const f = choiceFacts(block, room(block), {symbol: NAM_LITE, empty: true});
+      if (f.full) { toast('NAM A2 Lite does not fit: ' + f.why + '. Remove or change a block on Path ' + (block.dsp + 1) + ' first.'); return; }
+      addNamForTone({dsp: block.dsp, lane: block.lane, place: block.place}, true);
+    };
+    return go;
+  }
   if (item.act) {
     const go = el('button', 'btn' + (item.act === 'tone' ? ' pri' : ''), item.words);
     go.onclick = () => { closePicker(); setView('open', item.act === 'tone' ? 'tone' : 'library'); };
@@ -2612,7 +2641,8 @@ function choiceFacts(block, space, item) {
     inUse = item.symbol === block.model && !!item.cab === !!block.cab;
     because = inUse ? '' : emptyNamWhy(block, item.symbol);
     full = !inUse && (!!because || (!!space && Number.isFinite(need) && need > space.left + 1e-6));
-    pics = m.pictures; tintOf = m.tint; name = m.name;
+    // (an empty NAM block's card: the block's own picture, as the chain shows it, with the NAM drawing behind it)
+    pics = item.empty ? genericCapturePictures(true, m.pictures, 'NAM Other') : m.pictures; tintOf = item.empty ? NAM_TINT : m.tint; name = m.name;
     share = item.symbol === WORKBENCH_FULL && space ? workbenchNamShare(WORKBENCH_FULL, workbenchNamLoad(catalog.loads, WORKBENCH_FULL), space.budget) : costText(cost);
     mark = inUse ? 'in use' : share;
     if (full) why = because || needs(need);
@@ -2651,7 +2681,7 @@ function pickChoice(block, s, item, shape) {
   const f = choiceFacts(block, s.space, item), sel = isLined(block, item);
   const choice = el('button', (shape === 'row' ? 'mrow' : 'mc') + (f.inUse ? ' on' : '') + (f.full ? ' full' : '') + (sel ? ' sel' : ''));
   choice.style.setProperty('--c', f.tintOf.join(' '));
-  const named = el('span'), badge = item.capture ? engineBadge(item.capture) : null;
+  const named = el('span'), badge = item.capture ? engineBadge(item.capture) : item.empty ? engineBadge({variant: EMPTY_NAM_VARIANT[item.symbol]}) : null;
   if (badge) named.append(badge);
   named.append(f.name);
   if (shape === 'row') choice.append(image(f.pics, '', true, true), named, el('i', 'num', f.mark));
@@ -6183,6 +6213,49 @@ function drawLibrary() {
 // window sits in the Workbench: getting ready (downloading, converting), ready (previewing on the selected NAM block:
 // Load on Floor, Keep on this PC: the window's own commands, "tray" -> TonePreview.tone_action), on the Floor.
 let toneTray = null, shownTray = '';
+// ---- A NAM A2 Lite added for a TONE3000 preview (E4, 2026-12-17) --------------------------------------------------
+// The tray with no NAM block to play on (or a "+" picked), and the picker's Browse TONE3000 at a "+": HX Edit adds an
+// empty NAM A2 Lite there (its own add: Undo takes it away like any block added), the page picks it once it shows, and
+// once the tray lists it the preview goes there (the tray's own "which block" ask: tone_preview plays the tone picked
+// once the block is bound) or, when it is the target already, the tone picked plays on it (the tray's own Preview).
+// No tone picked yet: the next one clicked plays there. It waits TONE_ADD_MS at most, and ends on another preset.
+const NAM_LITE = 'HD2_AmpNAMLite', TONE_ADD_MS = 15000;
+let toneAdd = null;
+function toneAddPlace() {
+  const view = dsp && dsp[0], free = view && typeof view.used === 'number' ? view.budget - view.used : NaN;
+  const picked = picking && picking.empty ? {dsp: picking.dsp, lane: picking.lane, place: picking.place} : null;
+  return workbenchToneAddPlace(state.blocks, picked, free, admitOf(NAM_LITE), view && view.budget || 75);
+}
+function addNamForTone(at, open) {
+  if (!catalog || !state || !catalog.models[NAM_LITE]) return;
+  if (at.why) { toast(at.why); return; }
+  if (at.dsp === 1 && fullLocked()) { toast(FULL_LOCK_SAYS); return; }
+  const here = picking && picking.empty && picking.dsp === at.dsp && picking.lane === at.lane && picking.place === at.place;
+  if (here) startAdding(catalog.models[NAM_LITE].name, catalog.models[NAM_LITE].pictures);
+  chainAsk('add', {dsp: at.dsp, lane: at.lane, place: at.place, symbol: NAM_LITE});
+  toneAdd = {...addFollow, until: Date.now() + TONE_ADD_MS, asked: false};
+  if (open) setView('open', 'tone');
+  shownTray = ''; drawTray(); drawPanel();
+}
+function settleToneAdd() {
+  if (!toneAdd || !catalog || !state) return;
+  const key = workbenchPresetKey(state);
+  if (Date.now() > toneAdd.until || (key && toneAdd.preset && key !== toneAdd.preset)) { toneAdd = null; return; }
+  const made = workbenchAdded(state.blocks, toneAdd, catalog.nam[0]), t = toneTray;
+  if (!made || !t || !(t.choices || []).some(c => same(c, made))) return;
+  if (!same(t.target || {}, made)) {
+    if (!toneAdd.asked) { toneAdd.asked = true; ask('tray', {do: 'target', dsp: made.dsp, id: made.id}); }
+    return;
+  }
+  if (toneAdd.asked || !t.tone) { toneAdd = null; return; }        // (asked: plays once bound; no tone: the next one plays)
+  if (t.preview) { toneAdd = null; return; }
+  if (t.bound) { toneAdd = null; ask('tray', {do: 'preview'}); }
+}
+// Whether the tray offers to add one: TONE3000 previews on this Floor, and no NAM block to play on, or a "+" picked
+function toneAddOffered(t) {
+  return !!t && !t.storeBuild && !!catalog && !!catalog.models[NAM_LITE] && (!!t.none || !!(picking && picking.empty));
+}
+
 const STORE_TRAY_HEAD = 'Click a tone on the site to add it to your NAM library. Then choose a version and Put on Floor.';
 // The Floor's IR slots in use: this PC's captures, the other captures on the Floor (not in this PC's library: on a
 // fresh install, all of them) and the plain IRs; free: of slots 1-127 (128 is kept for previews). Before, the other
@@ -6193,10 +6266,11 @@ const floorFree = () => Math.max(0, 127 - floorUsed());
 function drawTray() {
   const box = view.full === 'tone' ? $('vbody').querySelector('.tray') : null;
   if (!box || !catalog || !state) return;
+  settleToneAdd();                                                 // (E4: the block added for a preview, once listed)
   const t = toneTray || {tray: []};
   // (a store build: the library's row of each kept capture, where its versions are, and the store's free numbers)
   const libOf = item => item && item.libId && lib ? (lib.rows || []).find(r => r.id === item.libId) || null : null;
-  const key = JSON.stringify([t, (state.captures || []).length, (state.irs || []).length, (state.otherCaptures || []).length,
+  const key = JSON.stringify([t, !!toneAdd, picking && picking.empty ? [picking.dsp, picking.lane, picking.place] : null, dsp && dsp[0], (state.captures || []).length, (state.irs || []).length, (state.otherCaptures || []).length,
                               lib && lib.storeSlots, (t.tray || []).map(i => { const r = libOf(i); return r && [r.floorModels, r.floorLite, r.floorStore, r.floorStoreText]; }),
                               (t.choices || []).map(c => { const b = (state.blocks || []).find(x => same(x, c)); return b ? b.slot : null; })]);
   if (key === shownTray && box.childElementCount) return;
@@ -6218,7 +6292,16 @@ function drawTray() {
   const choices = Array.isArray(t.choices) ? t.choices : [];
   const plays = el('div', 'plays');
   plays.append(el('h5', '', 'Plays on'));
-  if (t.none) plays.append(el('div', 'note2', 'This preset has no NAM block: add one to hear a tone here.'));
+  if (toneAddOffered(t)) {
+    // (E4: in place of "add one": the add itself, where it goes said, or why it cannot)
+    const at = toneAddPlace(), go = el('button', 'btn pri addnam', toneAdd ? 'Adding a NAM A2 Lite block…' : 'Add a NAM A2 Lite block and preview here');
+    go.disabled = !!toneAdd || !!at.why;
+    go.onclick = () => addNamForTone(toneAddPlace(), false);
+    plays.append(el('div', 'note2', t.none ? 'This preset has no NAM block to play a tone on.' : 'A “+” is picked in the chain.'),
+                 go, el('div', 'note2', at.why || 'It goes on Path 1, place ' + (at.place + 1) + (at.lane ? ' (lane B)' : '') +
+                        ', with no capture of its own. Undo in the top bar takes it away again.'));
+  }
+  else if (t.none) plays.append(el('div', 'note2', 'This preset has no NAM block: add one to hear a tone here.'));
   else if (!choices.length) plays.append(el('div', 'note2', 'Looking at the preset\u2019s NAM blocks\u2026'));
   else {
     if (t.ask) plays.append(el('div', 'askline', 'Which block should play it? Click one.'));
@@ -6540,6 +6623,7 @@ function receive(message) {
       if (next.done) addFollow = null;
       if (next.select) pickBlock(next.select, true);
     }
+    settleToneAdd();
   }
   else if (message.type === 'dsp') { dsp = message.dsp; shownChain = ''; }
   else if (message.type === 'dspCosts') { costs = message.costs && typeof message.costs === 'object' ? message.costs : {}; shownPanel = ''; }
