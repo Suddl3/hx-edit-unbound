@@ -384,8 +384,8 @@
   /* ---- TONE3000: their site (the window placed over the left part) and the tray of what you chose ---------------- */
   .t3v { display: grid; grid-template-columns: minmax(0, 1fr) 356px; height: 100%; min-height: 0; }
   .t3web { position: relative; border-right: 1px solid var(--line); min-width: 0; min-height: 0; }
-  .tray { padding: 16px 18px 0; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 14px; min-height: 0; background: linear-gradient(180deg, rgb(176 112 224 / .07), transparent 40%); }
-  .tray .list { display: grid; align-content: start; gap: 8px; overflow-y: auto; min-height: 0; scrollbar-width: thin; scrollbar-color: #444 transparent; }
+  .tray { padding: 16px 18px 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; gap: 14px; min-height: 0; min-width: 0; overflow-x: hidden; background: linear-gradient(180deg, rgb(176 112 224 / .07), transparent 40%); }
+  .tray .list { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 8px; overflow-y: auto; overflow-x: hidden; min-height: 0; scrollbar-width: thin; scrollbar-color: #444 transparent; }
   .tray h5 { margin-top: 6px; }
   .ti { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 4px 12px; align-items: center; padding: 10px 12px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line); }
   .ti img { width: 52px; height: 52px; object-fit: contain; grid-row: span 2; }
@@ -405,8 +405,11 @@
   .np small em { font-style: normal; color: var(--ink); }
   .np .eq { display: inline-flex; gap: 2px; align-items: end; height: 10px; margin-right: 7px; }
   .np .eq i { width: 3px; background: #b070e0; border-radius: 1px; }
-  .np .acts { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-  .np .acts .btn { justify-content: center; }
+  /* (the tray never scrolls sideways: its buttons wrap their words and stack when the panel is narrow; E4, 2026-12-17) */
+  .np { min-width: 0; }
+  .np .acts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 132px), 1fr)); gap: 6px; min-width: 0; }
+  .np .acts .btn { justify-content: center; white-space: normal; height: auto; min-height: 32px; padding-top: 5px; padding-bottom: 5px; min-width: 0; text-align: center; line-height: 1.3; }
+  .np .acts .note2, .np .acts small { grid-column: 1 / -1; min-width: 0; overflow-wrap: anywhere; }
   .np .acts .wide { grid-column: 1 / -1; }
   /* Plays on (T1): the preset's NAM blocks at the top of the tray, the one the preview plays on ringed */
   .plays { display: grid; gap: 8px; }
