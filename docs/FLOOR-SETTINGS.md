@@ -126,10 +126,10 @@ build on it, with each setting's name, choices or range, default, place in a pac
 | The answer's `set` | What the page shows |
 |---|---|
 | the table | the settings, below |
-| nil (a build without settings) | "This firmware build has no Unbound settings." |
-| no such key (an older build) | "Older firmware: update it to see them all.", and the three rows the list knows for such builds (61, 74, 122) when the build's marker and feature words have them |
+| no such key, and the build's marker and feature words have rows the list knows (61, 74, 122: an older build) | those rows, and "Older firmware: update it to see them all." |
+| no such key otherwise (a build without settings, or an older one) | "This firmware lists no Unbound settings." |
 | a later format | "Update HX Edit Unbound to see this Floor's Unbound settings." |
-| anything that does not hold together | "The Floor's list of Unbound settings could not be read." (never a failed launch) |
+| nil (the build did not find its table), or anything that does not hold together | "The Floor's list of Unbound settings could not be read." (never a failed launch) |
 
 - **Where:** the **Unbound** group of the page, in the Floor's page order with its page titles (in the columns the word
   "Unbound:" is left off each title). Look A's two switches are on Preferences page 2, as on the Floor, tagged

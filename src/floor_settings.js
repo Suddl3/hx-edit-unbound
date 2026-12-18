@@ -8,8 +8,8 @@
 // Floor anything. Every word of the page is here; the launcher sends only facts ({state, readAt, changing, categories:
 // [{name, ours, pages: [{name, rows}]}], putBack, unbound, files}).
 // The Unbound settings (floor_unbound.py: the build's own table): the Unbound group has the Floor's pages with their
-// titles; a number is a box with its range (the row's `range`). unbound: 'table', or why there is no list ('old',
-// 'none', 'newer', 'bad'), said under the group. files: {restore, notice}: the Back up and Restore buttons, which ask
+// titles; a number is a box with its range (the row's `range`). unbound: 'table', or why there is no list ('old': an
+// older build with some rows of our own; 'none': a build that lists none; 'newer'; 'bad'), said under the group. files: {restore, notice}: the Back up and Restore buttons, which ask
 // the pane's own dialog for a file, and what the last one did.
 // Two arrangements of the same rows, chosen by the page's own measured size (never the screen's):
 //   columns  every group on one screen, five columns, whenever the width has room for them: when the height is a little
@@ -217,7 +217,7 @@
     unboundName: 'Unbound',
     unboundNote: {
       old: 'Older firmware: update it to see them all.',
-      none: 'This firmware build has no Unbound settings.',
+      none: 'This firmware lists no Unbound settings.',
       newer: 'Update HX Edit Unbound to see this Floor’s Unbound settings.',
       bad: 'The Floor’s list of Unbound settings could not be read.',
     },

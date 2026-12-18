@@ -67,9 +67,9 @@ class TableTests(unittest.TestCase):
         self.assertNotIn(MODEL_LIST, [s.vid for s in table('SMNIV').shown()])
 
     def test_states_of_the_reply(self):
-        self.assertEqual(unbound.from_identity({'fmt': 1})[1], 'old')
-        self.assertEqual(unbound.from_identity(None)[1], 'old')
-        self.assertEqual(unbound.from_identity({'set': None})[1], 'none')
+        self.assertEqual(unbound.from_identity({'fmt': 1}), (None, 'none'))
+        self.assertEqual(unbound.from_identity(None), (None, 'none'))
+        self.assertEqual(unbound.from_identity({'set': None}), (None, 'bad'))
         found, state = unbound.from_identity({'set': TABLES['SMNIV']})
         self.assertEqual((state, len(found.pages)), ('table', 2))
         self.assertEqual(unbound.from_identity({'set': b'\x02' + TABLES['SMNIV'][1:]}), (None, 'newer'))

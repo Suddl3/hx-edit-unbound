@@ -78,6 +78,11 @@ class PageViewTests(unittest.TestCase):
         self.assertEqual(view['unbound'], 'old')
         self.assertIn(61, rows_of(view))
 
+    def test_no_table_and_no_rows_of_our_own_is_not_called_old(self):
+        # (a build without settings sends no "set" either, so nothing says it is older)
+        view = floor_settings.page_view(reading(stock_values()), listing=LISTING)
+        self.assertEqual(view['unbound'], 'none')
+
     def test_without_the_switch_no_row_has_a_control(self):
         floor, _ = setup()
         view = floor_settings.page_view(with_table(floor), listing=LISTING)
@@ -326,15 +331,17 @@ const button = (n, words) => all(n, x => x.tag === 'button' && x.textContent ===
         self.assertEqual(self.run_js(data, "(() => { const {p} = made(); return [!!button(p.el, 'Back up Unbound…'), !!button(p.el, 'Restore Unbound…')]; })()"),
                          [True, False])
 
-    def test_an_older_build_says_why_and_has_no_buttons(self):
-        data = floor_settings.page_view(reading(stock_values()), listing=LISTING)
-        got = self.run_js(data, """(() => { const {p} = made(); return [text(p.el), !!button(p.el, 'Back up Unbound…'),
-            S.settingsView(D, true).sections.map(s => s.name)]; })()""")
-        self.assertIn('Older firmware: update it to see them all.', got[0])
-        self.assertFalse(got[1])
-        self.assertNotIn('Unbound', got[2])
-        data['unbound'] = 'none'
-        self.assertIn('This firmware build has no Unbound settings.', self.run_js(data, 'text(made().p.el)'))
+    def test_without_a_table_the_page_says_why_and_has_no_buttons(self):
+        old = floor_settings.page_view(reading(stock_values(k57=OWN_MARKER), ('meter', 'irfilter')), listing=LISTING)
+        none = floor_settings.page_view(reading(stock_values()), listing=LISTING)
+        for data, words in ((old, 'Older firmware: update it to see them all.'),
+                            (none, 'This firmware lists no Unbound settings.'),
+                            (dict(none, unbound='bad'), 'The Floor’s list of Unbound settings could not be read.')):
+            got = self.run_js(data, """(() => { const {p} = made(); return [text(p.el), !!button(p.el, 'Back up Unbound…'),
+                S.settingsView(D, true).sections.map(s => s.name)]; })()""")
+            self.assertIn(words, got[0])
+            self.assertFalse(got[1])
+            self.assertNotIn('Unbound', got[2])             # (Changed only: a reason is not a changed setting)
 
     def test_a_number_is_a_box_with_its_range(self):
         data = {'state': 'read', 'readAt': '09:00', 'unbound': 'table', 'changing': False, 'categories': [

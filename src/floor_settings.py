@@ -296,8 +296,8 @@ class Reading:
         self.limit, self.clock, self.now = limit, clock, now
         self.state, self.values, self.feat, self.at, self.ms, self.error = 'not-asked', None, (), None, None, None
         # the Unbound settings the 0x4f answer describes (floor_unbound.from_identity: a Table, and 'table', 'none',
-        # 'old', 'newer' or 'bad')
-        self.table, self.table_state = None, 'old'
+        # 'newer' or 'bad')
+        self.table, self.table_state = None, 'none'
 
     def take(self, channel, path, identity):
         """floor_firmware.ask_floor's `then`: the settings request on its open channel, right after the 0x4f answer
@@ -332,7 +332,7 @@ class Reading:
         line = {'type': 'floorSettings', 'event': self.state, 'ms': self.ms}
         if self.state == 'read':
             line['values'] = len(self.values or {})
-            if self.table_state != 'old':
+            if self.table_state != 'none':
                 line['unbound'] = self.table_state
         else:
             line['error'] = self.error
@@ -358,13 +358,16 @@ def page_view(reading, asked=True, listing=None, change=None):
         listing = listing or load_list()
         values = change.values if change is not None else reading.values
         table = reading.table
-        categories = rows_view(values, listing, own_of(reading), change)
+        own = own_of(reading)
+        categories = rows_view(values, listing, own, change)
         if table is not None:
             categories = floor_unbound.merge(categories, table, values, change)
     except Exception:
         return {'state': 'unreadable'}
     view = {'state': 'read', 'readAt': reading.at.strftime('%H:%M'), 'firmware': listing.get('firmware', FIRMWARE),
-            'categories': categories, 'unbound': reading.table_state}
+            'categories': categories,
+            # (no table but rows of our own: an older build, which a newer one would list in full)
+            'unbound': 'old' if reading.table_state == 'none' and own else reading.table_state}
     if change is not None:
         view['changing'] = bool(change.busy)
     return view

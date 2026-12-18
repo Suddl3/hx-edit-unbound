@@ -235,7 +235,10 @@ class OnTheChannelTests(unittest.TestCase):
         self.assertEqual((view['unbound'], view['categories'][-1]['name']), ('table', 'Unbound'))
         self.assertEqual(reading.trace_line()['unbound'], 'table')
         _, reading, _, _ = self.ask(dict(IDENTITY, set=None), inner)
-        self.assertEqual((reading.table, reading.table_state), (None, 'none'))
+        self.assertEqual((reading.table, reading.table_state), (None, 'bad'))
+        _, reading, _, _ = self.ask(IDENTITY, inner)
+        self.assertEqual(reading.table_state, 'none')
+        self.assertNotIn('unbound', reading.trace_line())
 
     def test_the_request_follows_the_0x4f_answer_on_the_same_channel(self):
         inner = inner_bytes(stock_values(i57=OWN_MARKER, i31=1))

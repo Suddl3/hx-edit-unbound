@@ -2,7 +2,7 @@
 to the Floor's Global Settings.
 
 The firmware describes them itself: the 0x4f identify reply ends with "set", the settings table of the build on the
-Floor (read_table), nil from a build without settings, and no key at all from an older one (from_identity). The editor
+Floor (read_table). A build without settings and an older build send no "set" key at all (from_identity). The editor
 holds no list of them: a setting the build has is shown, changed and backed up from what its table says.
 
 A setting's value is a field of a pack word, one of the Floor's Global Settings (WORDS; value, insert): the word is
@@ -139,13 +139,12 @@ def read_table(blob):
 
 
 def from_identity(identity):
-    """(Table or None, state) from the 0x4f reply (its keys as text, "set" as its bytes): 'table', 'none' (a build
-    without settings), 'old' (a build that does not say), 'newer' (a later format) or 'bad'. Never raises."""
+    """(Table or None, state) from the 0x4f reply (its keys as text, "set" as its bytes): 'table', 'none' (no "set"
+    key: a build without settings, or an older one), 'newer' (a later format) or 'bad' (nil, which a build sends when it
+    does not find its own table, or bytes that do not hold together). Never raises."""
     if not isinstance(identity, dict) or 'set' not in identity:
-        return None, 'old'
-    blob = identity['set']
-    if blob is None:
         return None, 'none'
+    blob = identity['set']                  # (nil is refused by read_table, as any table that is not one)
     try:
         return read_table(blob), 'table'
     except Newer:
