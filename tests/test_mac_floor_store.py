@@ -239,6 +239,7 @@ console.log(JSON.stringify({sent, options, exports: Object.keys(rpc.exports), st
         self.assertEqual(result.returncode, 0, result.stderr)
         return json.loads(result.stdout)
 
+    @unittest.skipIf(os.name == 'nt', 'fcntl')
     @unittest.skipUnless(NODE, 'node is not installed')
     def test_the_whole_script_with_both_senders_is_javascript(self):
         spec = importlib.util.spec_from_file_location('mac_launcher_84', SRC / 'start-hx-edit-nam-macos.py')

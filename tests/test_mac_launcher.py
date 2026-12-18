@@ -293,6 +293,7 @@ if __name__ == '__main__':
     unittest.main()
 
 
+@unittest.skipIf(os.name == 'nt', 'fcntl')
 class EditorForward(unittest.TestCase):
     """./start.sh or the .app: HX Edit comes to the front once its hooks are in, not behind the window it was started
     from (the launcher starts it directly, as a background app)."""
@@ -326,6 +327,7 @@ class EditorForward(unittest.TestCase):
         self.assertIn('        bring_editor_forward(editor, process, record)', text[start:start + 600])
 
 
+@unittest.skipIf(os.name == 'nt', 'fcntl')
 class LibraryIndex(unittest.TestCase):
     """A capture put on the Floor is known as that capture again after a restart: the library's index is built at each
     launch (the .pyw's prime_library), in the background on the Mac, and the slot check is then given the metadata."""
