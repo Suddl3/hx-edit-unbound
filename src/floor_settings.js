@@ -6,7 +6,11 @@
 // back to the launcher as {id, to, from} (the numbers of the value picked and of the value shown); the launcher checks
 // it, changes it on the Floor and sends the page again, with what happened to the row (said). Nothing here asks the
 // Floor anything. Every word of the page is here; the launcher sends only facts ({state, readAt, changing, categories:
-// [{name, ours, pages: [{name, rows}]}], putBack}).
+// [{name, ours, pages: [{name, rows}]}], putBack, unbound, files}).
+// The Unbound settings (floor_unbound.py: the build's own table): the Unbound group has the Floor's pages with their
+// titles; a number is a box with its range (the row's `range`). unbound: 'table', or why there is no list ('old',
+// 'none', 'newer', 'bad'), said under the group. files: {restore, notice}: the Back up and Restore buttons, which ask
+// the pane's own dialog for a file, and what the last one did.
 // Two arrangements of the same rows, chosen by the page's own measured size (never the screen's):
 //   columns  every group on one screen, five columns, whenever the width has room for them: when the height is a little
 //            short the rows tighten (33 px down to 28), and when it is still short the columns scroll (choose)
@@ -18,8 +22,10 @@
 //   choose(room, need)               the arrangement for the page's room ({w, h}) and what the columns need ({w, hs})
 //   lead(data)                       the line beside the page's title: when the values were read
 //   footView(data)                   the legend under the settings
-//   Page(send, sendBack)             {el, set(data), back(answer), arrange(name), onClose}: the page; send(change) for
-//                                    a pick; back(answer) sends Put back / Leave them / Done through sendBack
+//   Page(send, sendBack)             {el, set(data), back(answer), arrange(name), onClose, onFile}: the page;
+//                                    send(change) for a pick; back(answer) sends Put back / Leave them / Done through
+//                                    sendBack; Back up and Restore call onFile('settingsSave' | 'settingsOpen')
+//   filesWords(notice)               what a backup or a restore did, as one line
 //   backView(data, earlier)          the put-back question as words and rows (earlier: rows of an earlier view, by ID)
 //   backMessage(back, doing, ids)    the "floorSettingsBack" message: {do: 'putBack', ids, at} or {do: 'leave', at}
 //   asking(data)                     whether the put-back question is open (the rail button's dot)
@@ -102,6 +108,16 @@
   .fst .fs-g h4 { margin: 0 0 3px; font-size: 14px; font-weight: 600; white-space: nowrap; }
   .fst .fs-g h4 small { font-weight: 400; color: var(--dim, #8d93a0); font-size: 12px; margin-left: 4px; }
   .fst .fs-ub h4 { color: var(--fs-u); }
+  .fst .fs-g h5 { margin: 6px 0 0; font-size: 12px; font-weight: 500; color: var(--dim, #8d93a0); white-space: nowrap; }
+  .fst .fs-g h4 + h5 { margin-top: 0; }
+  .fst .fs-g .fs-unote { margin: 4px 0 0; max-width: 260px; font-size: 12px; line-height: 1.4; color: var(--dim, #8d93a0); }
+  .fst .fs-pages .fs-unote { margin: 0 0 12px; color: var(--dim, #8d93a0); }
+  .fst .fs-num { width: 76px; height: 25px; padding: 0 6px; border-radius: 8px; background: var(--raise, #1c1f26); border: 1px solid var(--line, #2a2e38);
+                 color: inherit; font: inherit; font-weight: 600; font-size: 12.5px; text-align: right; }
+  .fst .fs-pages .fs-num { height: 30px; font-size: 13px; }
+  .fst .fs-num:disabled { opacity: .6; }
+  .fst .fs-strip.fs-files { background: #17151d; border-bottom-color: #3a2b4a; }
+  .fst .fs-strip.fs-files .fs-btn { margin-left: auto; height: 26px; }
   .fst .fs-cols .fs-n { white-space: nowrap; }
   .fst .fs-cols .fs-v, .fst .fs-cols .fs-seg [role="radio"] { white-space: nowrap; }
   .fst .fs-measure { position: absolute; left: 0; top: 0; visibility: hidden; pointer-events: none; width: max-content; height: auto; }
@@ -196,6 +212,35 @@
     grey: 'Grey values can only be changed on the Floor.',
     onlyFloor: 'These can only be changed on the Floor.',
     dot: 'not the Floor’s default',
+    // the Unbound settings: why there is no list of them, and backing them up and restoring them
+    unboundName: 'Unbound',
+    unboundNote: {
+      old: 'This firmware doesn’t list its Unbound settings. Update it to see them all here.',
+      none: 'This firmware build has no Unbound settings.',
+      newer: 'Update HX Edit Unbound to see this Floor’s Unbound settings.',
+      bad: 'The Floor’s list of Unbound settings could not be read.',
+    },
+    number: (name, low, high) => 'Change ' + name + ', ' + low + ' to ' + high,
+    backup: 'Back up Unbound…', backupTitle: 'Save the Unbound settings to a file',
+    restore: 'Restore Unbound…', restoreTitle: 'Put the Unbound settings in a file back on the Floor',
+    dismiss: 'OK',
+    files: {
+      saved: (n, file) => 'Backed up ' + n + ' Unbound settings to ' + file + '.',
+      savedAt: at => ' With the values read at ' + at + '.',
+      empty: 'Nothing to back up: the Floor gave no Unbound values.',
+      saveFailed: 'The file could not be saved.',
+      running: 'Restoring the Unbound settings…',
+      done: (changed, same) => 'Restored: ' + changed + ' changed, ' + same + ' already set',
+      failed: n => ', ' + n + ' not changed',
+      notTried: n => ', ' + n + ' not tried',
+      skipped: names => ' Not on this firmware: ' + names.join(', ') + '.',
+      nothing: 'Nothing to restore: this firmware has none of the file’s settings.',
+      off: 'Restoring is turned off (floorSettingsChange in settings.json).',
+      read: 'The file could not be opened.',
+      file: words => 'The file was not restored: ' + words + '.',
+      busy: 'Not restored: another change was still going.',
+      fault: 'The restore stopped on an error.',
+    },
     // changing a setting (settings.json floorSettingsChange)
     pick: name => 'Change ' + name,
     sending: 'Changing it on the Floor…',
@@ -308,6 +353,29 @@
     }
   }
 
+  // what a backup or a restore did (the launcher's notice: {doing, state, ...}), as one line
+  function filesWords(notice) {
+    if (!notice || typeof notice !== 'object') return '';
+    const w = WORDS.files, n = k => Number(notice[k]) || 0;
+    const skipped = Array.isArray(notice.skipped) && notice.skipped.length ? w.skipped(notice.skipped.map(String)) : '';
+    switch (notice.state) {
+      case 'saved': return w.saved(n('count'), String(notice.file)) + (notice.readAt ? w.savedAt(String(notice.readAt)) : '');
+      case 'empty': return w.empty;
+      case 'running': return w.running;
+      case 'nothing': return w.nothing + skipped;
+      case 'done': {
+        const why = n('failed') || n('notTried') ? WORDS.why[notice.why] : '';
+        return w.done(n('changed'), n('same')) + (n('failed') ? w.failed(n('failed')) : '')
+          + (n('notTried') ? w.notTried(n('notTried')) : '') + (why ? ' (' + why + ')' : '') + '.' + skipped;
+      }
+      case 'failed':
+        if (notice.doing === 'save') return w.saveFailed;
+        if (notice.why === 'file') return w.file(String(notice.words || ''));
+        return w[notice.why === 'off' || notice.why === 'read' || notice.why === 'busy' ? notice.why : 'fault'];
+      default: return '';
+    }
+  }
+
   // the copy's time ("2026-12-14T19:42:05") as a person says the day: "December 14"
   const copyDay = at => {
     const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(at || ''));
@@ -416,11 +484,18 @@
           const sending = !!(r.said && r.said.state === 'sending');
           // (two short choices: a switch, both seen at once; more, or long words: a drop-down)
           const kind = choices.length === 2 && choices.map(c => String(c[1])).join('').length < 30 ? 'switch' : 'list';
-          const pick = choices.length && !r.locked && choices.some(c => c[0] === r.at)
+          let pick = choices.length && !r.locked && choices.some(c => c[0] === r.at)
             ? {kind, label: WORDS.pick(String(r.name)), choices: choices.map(c => ({value: c[0], words: String(c[1])})), at: r.at,
                disabled: !!data.changing || sending}
             : null;
-          const back = pick && r.said && r.said.state === 'changed' && choices.some(c => c[0] === r.said.was) && r.said.was !== r.at
+          const range = Array.isArray(r.range) && r.range.length === 2 && r.range.every(Number.isInteger) ? r.range : null;
+          if (range && !r.locked && Number.isInteger(r.at)) {
+            pick = {kind: 'number', label: WORDS.number(String(r.name), range[0], range[1]), min: range[0], max: range[1], at: r.at,
+                    disabled: !!data.changing || sending};
+          }
+          const allows = n => pick && (pick.kind === 'number' ? Number.isInteger(n) && n >= pick.min && n <= pick.max
+                                                             : choices.some(c => c[0] === n));
+          const back = pick && r.said && r.said.state === 'changed' && allows(r.said.was) && r.said.was !== r.at
             ? {id: r.id, to: r.said.was, from: r.at} : null;
           return {id: r.id, name: String(r.name), tag: r.ours && !cat.ours ? WORDS.ours : '', value: r.missing ? '–' : String(r.value),
                   changed: !!r.changed, default: String(r.default), notes, pick, back, busy: sending};
@@ -431,6 +506,14 @@
       }
       if (pages.length) sections.push({name: String(cat.name), ours: !!cat.ours, changed, pages, pageCount: all.length,
                                        pageNames: all.map(p => String(p.name))});
+    }
+    // (why the Unbound group is not the build's own list, under the group; not while only the changed ones show)
+    const note = !changedOnly && Object.prototype.hasOwnProperty.call(WORDS.unboundNote, String(data.unbound))
+      ? WORDS.unboundNote[data.unbound] : '';
+    if (note) {
+      let ours = sections.find(s => s.ours);
+      if (!ours) sections.push(ours = {name: WORDS.unboundName, ours: true, changed: 0, pages: [], pageCount: 0, pageNames: []});
+      ours.note = note;
     }
     return {state, lead: lead(data), empty: changedOnly && !sections.length ? [WORDS.noneChanged] : null, changedOnly: true,
             changing: Object.prototype.hasOwnProperty.call(data, 'changing'), sections};
@@ -456,7 +539,11 @@
         });
         continue;
       }
-      columns[at < 0 ? columns.length - 1 : at].push({key: s.name, name: s.name, note: '', ours: s.ours, rows: s.pages.flatMap(p => p.rows)});
+      const group = {key: s.name, name: s.name, note: '', ours: s.ours, rows: s.pages.flatMap(p => p.rows)};
+      // (our own pages keep their titles, without the group's word in front: "DSP Meter")
+      if (s.ours) group.subs = s.pages.map(p => ({heading: p.heading.replace(/^Unbound:\s*/, ''), rows: p.rows}));
+      if (s.note) group.why = s.note;
+      columns[at < 0 ? columns.length - 1 : at].push(group);
     }
     return columns.filter(col => col.length);
   }
@@ -485,8 +572,8 @@
   // that have rows to show)
   function groupsView(view) {
     if (!view || !view.sections) return [];
-    return view.sections.map(s => ({name: s.name, ours: s.ours, changed: s.changed ? WORDS.nChanged(s.changed) : '',
-      pages: s.pages.map(p => ({heading: p.heading, rows: p.rows}))}));
+    return view.sections.map(s => Object.assign({name: s.name, ours: s.ours, changed: s.changed ? WORDS.nChanged(s.changed) : '',
+      pages: s.pages.map(p => ({heading: p.heading, rows: p.rows}))}, s.note ? {why: s.note} : null));
   }
 
   // ---- drawing ------------------------------------------------------------------------------------------------------
@@ -520,7 +607,8 @@
     // the put-back question: shown in place of the settings until "Show all settings" (hidden: the copy's time); the
     // player's ticks, the rows of earlier views (a run's rows that went stay listed), a finished question put away
     let hidden = null, ticks = new Map(), tickFor = null, earlier = new Map(), wasDone = false, putAway = null;
-    const api = {el, data: null, onClose: null};
+    let dismissed = 0;          // the backup / restore notice read and closed (its seq)
+    const api = {el, data: null, onClose: null, onFile: null};
     const ask = change => { if (typeof send === 'function') send(change); };
     api.back = answer => { if (typeof sendBack === 'function' && answer && typeof answer === 'object') sendBack(answer); };
 
@@ -548,6 +636,23 @@
         return v;
       }
       const p = r.pick, id = r.id, at = p.at;
+      if (p.kind === 'number') {
+        // (written when the box is left or Enter is pressed; anything but a whole number in the range goes back)
+        const box = make('input', 'fs-num');
+        box.type = 'number';
+        attr(box, 'aria-label', p.label);
+        attr(box, 'min', p.min); attr(box, 'max', p.max); attr(box, 'step', 1);
+        box.title = p.label;
+        box.value = String(at);
+        box.disabled = p.disabled;
+        box._key = 'pick:' + id;
+        box.onchange = () => {
+          const to = Number(box.value);
+          if (box.value !== '' && Number.isInteger(to) && to >= p.min && to <= p.max && to !== at) { held = box._key; ask({id, to, from: at}); }
+          else box.value = String(at);
+        };
+        return box;
+      }
       if (p.kind === 'switch') {
         const seg = make('div', 'fs-seg');
         attr(seg, 'role', 'radiogroup'); attr(seg, 'aria-label', String(r.name));
@@ -638,7 +743,12 @@
         for (const g of col) {
           const sec = make('section', 'fs-g' + (g.ours ? ' fs-ub' : '')), h = make('h4', '', g.name);
           if (g.note) h.append(make('small', '', g.note));
-          sec.append(h, ...g.rows.map(r => row(r, false, bare)));
+          sec.append(h);
+          for (const sub of g.subs || [{heading: '', rows: g.rows}]) {
+            if (sub.heading) sec.append(make('h5', '', sub.heading));
+            sec.append(...sub.rows.map(r => row(r, false, bare)));
+          }
+          if (g.why) sec.append(make('p', 'fs-unote', g.why));
           c.append(sec);
         }
         grid.append(c);
@@ -678,6 +788,7 @@
       const picked = groups.find(g => g.name === group);
       if (picked) {
         attr(pages, 'aria-labelledby', 'fs-tab-' + picked.name.replace(/[^A-Za-z0-9]+/g, '-'));
+        if (picked.why) pages.append(make('p', 'fs-unote', picked.why));
         const grid = make('div', 'fs-pgrid');
         for (const p of picked.pages) {
           const box = make('div');
@@ -836,7 +947,7 @@
         }
       }
       arrangement = fits();
-      const key = JSON.stringify([data, only, arrangement, arrangement === 'groups' ? group : '', showBack, hidden, putAway, [...ticks], frame]);
+      const key = JSON.stringify([data, only, arrangement, arrangement === 'groups' ? group : '', showBack, hidden, putAway, [...ticks], frame, dismissed]);
       if (!force && key === shown) {
         // (only the room changed: the columns' rows change in place; nothing is drawn again, the focus stays)
         const grid = arrangement === 'columns' ? keyed(body, 'scroll:cols') : null;
@@ -864,6 +975,18 @@
         return finish();
       }
       const extra = [];
+      const files = v.state === 'read' && data.files && typeof data.files === 'object' && data.unbound === 'table' ? data.files : null;
+      const fileButton = (words, title, kind) => {
+        const b = make('button', 'fs-btn', words);
+        b.type = 'button'; b.title = title; b._key = 'file:' + kind;
+        b.disabled = !!data.changing || !!(files.notice && files.notice.state === 'running');
+        b.onclick = () => { if (!b.disabled && typeof api.onFile === 'function') api.onFile(kind); };
+        return b;
+      };
+      if (files) {
+        extra.push(fileButton(WORDS.backup, WORDS.backupTitle, 'settingsSave'));
+        if (files.restore) extra.push(fileButton(WORDS.restore, WORDS.restoreTitle, 'settingsOpen'));
+      }
       if (v.changedOnly) {
         const sw = make('button', 'fs-btn', WORDS.changedOnly);
         sw.type = 'button';
@@ -881,6 +1004,21 @@
         reopen.onclick = () => { hidden = null; held = 'showAll'; draw(true); };
         strip.replaceChildren(make('i', 'fs-dot'), make('span', '', back.state === 'done' ? WORDS.back.stripDone : WORDS.back.strip), reopen);
         strip.hidden = false;
+      }
+      strip.className = 'fs-strip';
+      const notice = files && files.notice;
+      if (notice && notice.seq !== dismissed && filesWords(notice)) {
+        // (the question's strip comes first; a backup or restore is said otherwise)
+        if (strip.hidden) {
+          const words = make('span', '', filesWords(notice));
+          attr(words, 'role', 'status');
+          const ok = make('button', 'fs-btn', WORDS.dismiss);
+          ok.type = 'button'; ok._key = 'filesOk';
+          ok.onclick = () => { dismissed = notice.seq; draw(true); };
+          strip.className = 'fs-strip fs-files';
+          strip.replaceChildren(words, ...(notice.state === 'running' ? [] : [ok]));
+          strip.hidden = false;
+        }
       }
       if (v.empty) {
         const box = make('div', 'fs-empty');
@@ -921,7 +1059,7 @@
     return api;
   }
 
-  const out = {WORDS, settingsView, columnsView, groupsView, choose, footView, lead, Page, backView, backMessage, asking};
+  const out = {WORDS, settingsView, columnsView, groupsView, choose, footView, lead, Page, backView, backMessage, asking, filesWords};
   if (typeof window !== 'undefined') window.FloorSettings = out;
   if (typeof module !== 'undefined' && module.exports) module.exports = out;
 })();

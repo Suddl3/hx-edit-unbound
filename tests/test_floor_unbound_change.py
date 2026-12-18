@@ -16,6 +16,8 @@ import floor_settings_change as fsc  # noqa: E402
 import floor_unbound as unbound  # noqa: E402
 import workbench  # noqa: E402
 from floor_unbound_files import Files  # noqa: E402
+
+ROOT = Path(__file__).resolve().parent.parent / 'src'
 from test_floor_settings_change import (LISTING, OWN_MARKER, WHEN, FakeFloor, changes, reading, rows_of,  # noqa: E402
                                         stock_values, writes)
 from test_floor_unbound import BLOCKS, FILTER, MODEL_LIST, NAME_ENTRY, PATHS, TABLES  # noqa: E402
@@ -236,6 +238,74 @@ class IdentifyTests(unittest.TestCase):
         got = floor_settings.Reading()
         got.table, got.table_state = unbound.from_identity(floor_firmware._identity({b'set': TABLES['SMNIV']}))
         self.assertEqual((got.table_state, len(got.table.pages)), ('table', 2))
+
+
+class PageWordsTests(unittest.TestCase):
+    """floor_settings.js with the Unbound settings, drawn into the stand-in document the other page tests use."""
+
+    def run_js(self, data, expression):
+        import test_workbench_floor_send as packs_tests
+        from test_workbench_floor_send import run_js_source
+        if not packs_tests.NODE:
+            self.skipTest('node is not installed')
+        source = packs_tests.PacksTests.DOC + (ROOT / 'floor_settings.js').read_text(encoding='utf-8') + f"""
+const S = window.FloorSettings, D = {json.dumps(data)};
+const all = (n, f) => [...(f(n) ? [n] : []), ...(n.children || []).flatMap(c => all(c, f))];
+const text = n => n.hidden ? '' : [n.textContent, ...n.children.map(text)].join(' ').replace(/\\s+/g, ' ').trim();
+const made = () => {{ const asked = [], files = [], p = S.Page(c => asked.push(c)); p.onFile = k => files.push(k); p.set(D); p.arrange('columns'); return {{p, asked, files}}; }};
+const button = (n, words) => all(n, x => x.tag === 'button' && x.textContent === words)[0];
+"""
+        return run_js_source(source, expression)
+
+    def test_the_floors_page_titles_and_the_two_buttons(self):
+        floor, made = setup()
+        data = floor_settings.page_view(made_reading(made), listing=LISTING, change=made)
+        data['files'] = {'restore': True, 'notice': None}
+        got = self.run_js(data, """(() => { const {p, files} = made(); button(p.el, 'Back up Unbound…').onclick();
+            button(p.el, 'Restore Unbound…').onclick();
+            return [all(p.el, x => x.tag === 'h5').map(x => x.textContent), files,
+                    S.columnsView(S.settingsView(D, false)).flat().find(g => g.ours).subs.map(s => [s.heading, s.rows.map(r => r.name)])]; })()""")
+        self.assertEqual(got[0], ['DSP Meter', 'IR/NAM Filter'])
+        self.assertEqual(got[1], ['settingsSave', 'settingsOpen'])
+        self.assertEqual(got[2], [['DSP Meter', ['DSP Meter Blocks', 'DSP Meter Paths']], ['IR/NAM Filter', ['IR/NAM Slot Filter']]])
+        data['files']['restore'] = False
+        self.assertEqual(self.run_js(data, "(() => { const {p} = made(); return [!!button(p.el, 'Back up Unbound…'), !!button(p.el, 'Restore Unbound…')]; })()"),
+                         [True, False])
+
+    def test_an_older_build_says_why_and_has_no_buttons(self):
+        data = floor_settings.page_view(reading(stock_values()), listing=LISTING)
+        got = self.run_js(data, """(() => { const {p} = made(); return [text(p.el), !!button(p.el, 'Back up Unbound…'),
+            S.settingsView(D, true).sections.map(s => s.name)]; })()""")
+        self.assertIn('This firmware doesn’t list its Unbound settings.', got[0])
+        self.assertFalse(got[1])
+        self.assertNotIn('Unbound', got[2])
+        data['unbound'] = 'none'
+        self.assertIn('This firmware build has no Unbound settings.', self.run_js(data, 'text(made().p.el)'))
+
+    def test_a_number_is_a_box_with_its_range(self):
+        data = {'state': 'read', 'readAt': '09:00', 'unbound': 'table', 'changing': False, 'categories': [
+            {'name': 'Unbound', 'ours': True, 'pages': [{'name': 'Unbound: Metronome', 'rows': [
+                {'id': 65745, 'name': 'Metronome Level', 'value': '12', 'default': '12', 'changed': False, 'unknown': False,
+                 'missing': False, 'ours': True, 'range': [10, 30], 'at': 12}]}]}]}
+        got = self.run_js(data, """(() => { const {p, asked} = made();
+            const box = () => all(p.el, x => x.tag === 'input')[0];
+            const out = [box().value, box().disabled];
+            for (const bad of ['31', '9', '1.5', '', 'x', '12']) { box().value = bad; box().onchange(); out.push(box().value); }
+            box().value = '30'; box().onchange(); return [out, asked]; })()""")
+        self.assertEqual(got[0], ['12', False] + ['12'] * 6)
+        self.assertEqual(got[1], [{'id': 65745, 'to': 30, 'from': 12}])
+
+    def test_what_a_backup_and_a_restore_did(self):
+        notices = [{'doing': 'save', 'state': 'saved', 'count': 5, 'file': 'mine.json', 'readAt': None},
+                   {'doing': 'restore', 'state': 'done', 'changed': 2, 'same': 1, 'failed': 1, 'notTried': 0, 'why': 'kept',
+                    'skipped': ['Model List View']},
+                   {'doing': 'restore', 'state': 'failed', 'why': 'off'},
+                   {'doing': 'restore', 'state': 'failed', 'why': 'file', 'words': 'it is not a settings file'}]
+        got = self.run_js(notices, 'D.map(S.filesWords)')
+        self.assertEqual(got[0], 'Backed up 5 Unbound settings to mine.json.')
+        self.assertEqual(got[1], 'Restored: 2 changed, 1 already set, 1 not changed. Not on this firmware: Model List View.')
+        self.assertEqual(got[2], 'Restoring is turned off (floorSettingsChange in settings.json).')
+        self.assertEqual(got[3], 'The file was not restored: it is not a settings file.')
 
 
 if __name__ == '__main__':
