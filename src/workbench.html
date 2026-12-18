@@ -1303,6 +1303,17 @@ function fullCapture(block) {
 }
 // Whether a block is the NAM A2 Full on a store build: no Model knob there, its Model read or not (as a Lite block's
 // Index, its slot read or not), and its picker lists the store's Full captures
+// The picker's "Empty NAM block" group (E1): on a Floor whose store holds its Lite captures, first under NAM captures,
+// and the NAM Full category above the divider is gone there (its block is in the group). Every other Floor: as before.
+const emptyNamShown = () => !!(lib && lib.floorStore && lib.floorStore.lite && catalog && (catalog.nam || []).length);
+const fullOnlyGroup = group => !!group && (group.folders || []).length > 0 &&
+  group.folders.every(f => (f.models || []).length > 0 && f.models.every(m => m === WORKBENCH_FULL || m === WORKBENCH_FULL_ENGINE));
+const emptyNamWhy = (block, symbol) => {
+  if (!emptyNamShown() || !WORKBENCH_EMPTY_NAM.includes(symbol)) return '';
+  const target = block.isPlace ? {dsp: block.dsp, lane: block.lane, place: block.place} : block;
+  const found = workbenchEmptyNamBlocks(target, state.blocks, catalog.models, catalog.nam).find(b => b.symbol === symbol);
+  return found ? found.why : '';
+};
 function storeFull(block) {
   return block.model === WORKBENCH_FULL && !!workbenchStoreCaptures(lib && lib.storeSlots, lib && lib.rows);
 }
@@ -2374,7 +2385,7 @@ function room(block) {
 // its lists in place. One list of choices, one way to pick (pickModel, pickCapture): the same asks, the same DSP room
 // check (room, the "full" mark; focus_view.js checks again) and the same undo step, in every layout.
 function pickChoices(block) {
-  const lists = catalog.lists || [];
+  const lists = (catalog.lists || []).filter(group => !(emptyNamShown() && fullOnlyGroup(group)));
   // (a Floor whose store holds its Lite captures: the store's entries, read once through HX Edit when it can)
   const found = workbenchPickerCaptures(lib && lib.storeSlots, lib && lib.rows, state.captures), captures = found.items;
   if (!found.read && lib.floorStore && lib.floorStore.live && !storeAsked) { storeAsked = true; ask('library', {do: 'storeList'}); }
@@ -2552,9 +2563,18 @@ function pickItems(block, s) {
   const query = pickQuery.trim().toLowerCase();
   if (pickedTab === 'captures' || pickedTab === 'all') {
     const list = s.mine.filter(c => !query || c.name.toLowerCase().includes(query));
-    if (!list.length) return [{p: s.mine.length ? 'No capture here matches.' : s.found.read && pickedTab === 'all' && pickedKind ? s.found.empty.replace(/^No capture/, 'No ' + pickedKind + ' capture') : s.found.empty}];
+    // (a blank NAM A2 Full with no Full capture in the store: why, and the two ways to get one, right there: E2)
+    if (!list.length && !block.isPlace && storeFull(block) && s.found.read && !query) {
+      return [{p: 'No Full capture in the Floor\u2019s capture store yet. Find one on TONE3000, or put a capture of the NAM library there as Full.'},
+              {act: 'tone', words: 'Browse TONE3000'}, {act: 'library', words: 'Open the NAM library'}];
+    }
+    // ("Empty NAM block" first, on All with nothing searched: E1)
+    const empty = pickedTab === 'all' && !pickedKind && !query && emptyNamShown() && !(!block.isPlace && storeFull(block))
+      ? [{h: 'Empty NAM block'}, ...workbenchEmptyNamBlocks(block.isPlace ? {dsp: block.dsp, lane: block.lane, place: block.place} : block,
+          state.blocks, catalog.models, catalog.nam).map(b => ({symbol: b.symbol, empty: true}))] : [];
+    if (!list.length) return [...empty, {p: s.mine.length ? 'No capture here matches.' : s.found.read && pickedTab === 'all' && pickedKind ? s.found.empty.replace(/^No capture/, 'No ' + pickedKind + ' capture') : s.found.empty}];
     if (pickedTab === 'all' && !pickedKind && !query) {
-      return namKinds().flatMap(kind => { const these = list.filter(c => namKind(c) === kind.name); return these.length ? [{h: kind.name}, ...these.map(capture => ({capture}))] : []; });
+      return [...empty, ...namKinds().flatMap(kind => { const these = list.filter(c => namKind(c) === kind.name); return these.length ? [{h: kind.name}, ...these.map(capture => ({capture}))] : []; })];
     }
     return list.map(capture => ({capture}));
   }
@@ -2564,6 +2584,18 @@ function pickItems(block, s) {
   if (!symbols.length) return [{p: 'Nothing matches that search.'}];
   const cab = !query && !!s.group && !!s.group.cab;       // (Amp+Cab's rows: the amps with their cabs)
   return symbols.slice(0, 240).map(symbol => cab ? {symbol, cab} : {symbol});
+}
+// One item of pickItems as an element: a heading, a line of words, an action (E2: Browse TONE3000, Open the NAM library)
+// or a choice
+function pickNode(block, s, item, shape) {
+  if (item.h) return el('h6', '', item.h);
+  if (item.p) return el('p', '', item.p);
+  if (item.act) {
+    const go = el('button', 'btn' + (item.act === 'tone' ? ' pri' : ''), item.words);
+    go.onclick = () => { closePicker(); setView('open', item.act === 'tone' ? 'tone' : 'library'); };
+    return go;
+  }
+  return pickChoice(block, s, item, shape);
 }
 // What a choice is for a block: its picture, name, mark (in use, its slot, its DSP), whether it is the one in use and
 // whether it fits the DSP's room (space: room(block))
@@ -2576,10 +2608,15 @@ function choiceFacts(block, space, item) {
   let pics, tintOf, name, mark, inUse, full, words, share, why = '', because = '';
   if (item.symbol) {
     const m = catalog.models[item.symbol], cost = costOf(item.symbol), need = admitOf(item.symbol);
-    inUse = item.symbol === block.model && !!item.cab === !!block.cab; full = !inUse && !!space && Number.isFinite(need) && need > space.left + 1e-6;
-    pics = m.pictures; tintOf = m.tint; name = m.name; share = costText(cost); mark = inUse ? 'in use' : share;
-    if (full) why = needs(need);
-    words = m.name + (full ? ': not enough room (' + why + ')' : '');
+    // (a NAM block's own rules first: a Pedal beside a Full, the Full's place; emptyNamWhy)
+    inUse = item.symbol === block.model && !!item.cab === !!block.cab;
+    because = inUse ? '' : emptyNamWhy(block, item.symbol);
+    full = !inUse && (!!because || (!!space && Number.isFinite(need) && need > space.left + 1e-6));
+    pics = m.pictures; tintOf = m.tint; name = m.name;
+    share = item.symbol === WORKBENCH_FULL && space ? workbenchNamShare(WORKBENCH_FULL, workbenchNamLoad(catalog.loads, WORKBENCH_FULL), space.budget) : costText(cost);
+    mark = inUse ? 'in use' : share;
+    if (full) why = because || needs(need);
+    words = m.name + (full ? (because ? ': ' + because : ': not enough room (' + why + ')') : item.empty ? ', no capture yet: keeps its DSP for one' : '');
   } else {
     // (each card at the cost of the block it goes on, cardEngine: on a NAM block that already is that block a capture is
     // its Index, nothing more to fit; elsewhere that block, new or in place of this one. A Full: its own rule first,
@@ -2780,7 +2817,7 @@ function drawPicker(block) {
   const cards = el('div', 'cards');
   reusable = gather(panel);
   try {
-    cards.append(...pickItems(block, s).map(item => item.h ? el('h6', '', item.h) : item.p ? el('p', '', item.p) : pickChoice(block, s, item, 'card')));
+    cards.append(...pickItems(block, s).map(item => pickNode(block, s, item, 'card')));
     const grid = el('div', 'pgrid'); grid.append(head, cards);
     panel.replaceChildren(card(block, true), cats, grid);
   } finally { reusable = null; }
@@ -2859,7 +2896,7 @@ function drawEdit(block) {
           head.append(top.search);
           if (top.seg.childElementCount > 1) head.append(top.seg);
           head.append(top.roomLine);
-          items.append(...pickItems(target, s).map(item => item.h ? el('h6', '', item.h) : item.p ? el('p', '', item.p) : pickChoice(target, s, item, 'row')));
+          items.append(...pickItems(target, s).map(item => pickNode(target, s, item, 'row')));
           listBox.append(head, items);
           input = top.input;
           body.append(cats, listBox, editParams(target, list));

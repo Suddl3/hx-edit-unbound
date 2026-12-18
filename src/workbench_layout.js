@@ -1272,3 +1272,31 @@ function workbenchDrawerWidth(width, windowWidth) {
 }
 if (typeof module !== 'undefined' && module.exports) Object.assign(module.exports, {workbenchDrawerWidth});
 if (typeof module !== 'undefined' && module.exports) Object.assign(module.exports, {WORKBENCH_SNAPSHOT_RGB, workbenchSnapshotLed});
+
+// The block picker's "Empty NAM block" group (E1, 2026-12-17), first under "NAM captures" on a Floor whose store holds
+// its Lite captures: a NAM block with no capture yet, to keep its DSP for one. Only the blocks this Floor's firmware has
+// (nam: the catalog's NAM Lite blocks, models: its models, the Full among them where the firmware has it), in this order;
+// each with why it cannot go on target now ('' when it can): a NAM Pedal never beside a NAM A2 Full, and the Full's own
+// rules (on a "+" of path 1, path 2 empty, one a preset, no NAM Pedal beside it). Spillover is the Floor's setting and is
+// not read here: the Floor refuses the Full itself when it is on.
+const WORKBENCH_EMPTY_NAM = ['HD2_AmpNAMLite', 'HD2_AmpNAMLite16', 'HD2_AmpNAMLite14', 'HD2_AmpNAMPedal', WORKBENCH_FULL];
+function workbenchEmptyNamBlocks(target, blocks, models, nam) {
+  const known = models && typeof models === 'object' ? models : {}, lites = Array.isArray(nam) ? nam : [];
+  const chain = (Array.isArray(blocks) ? blocks : []).filter(b => b && /^block\d{1,2}$/.test(String(b.id)));
+  const self = b => !!target && typeof target.id === 'string' && b.dsp === target.dsp && b.id === target.id;
+  const full = chain.some(b => b.model === WORKBENCH_FULL && !self(b)), pedal = chain.some(b => b.model === 'HD2_AmpNAMPedal' && !self(b));
+  return WORKBENCH_EMPTY_NAM.filter(symbol => known[symbol] && (symbol === WORKBENCH_FULL || lites.includes(symbol))).map(symbol => {
+    let why = '';
+    if (symbol === 'HD2_AmpNAMPedal' && full) why = 'No NAM Pedal in a preset with a NAM A2 Full: the Floor refuses it. Remove the Full first';
+    if (symbol === WORKBENCH_FULL && !(target && target.model === WORKBENCH_FULL)) {
+      if (!target || typeof target !== 'object') why = 'Pick a \u201c+\u201d of path 1 first';
+      else if (typeof target.id === 'string') why = 'A NAM A2 Full goes on a \u201c+\u201d of path 1: pick one there';
+      else if (target.dsp !== 0) why = 'A NAM A2 Full goes on path 1: the Floor puts its engine on path 2';
+      else if (full) why = 'This preset has a NAM A2 Full already (one per preset)';
+      else if (pedal) why = 'No NAM A2 Full beside a NAM Pedal: remove the NAM Pedal first';
+      else if (chain.some(b => b.dsp === 1 && b.model !== WORKBENCH_FULL_ENGINE)) why = 'Path 2 must be empty: the Full\u2019s engine there takes all of DSP 2';
+    }
+    return {symbol, name: known[symbol].name || symbol, why};
+  });
+}
+if (typeof module !== 'undefined' && module.exports) Object.assign(module.exports, {workbenchEmptyNamBlocks, WORKBENCH_EMPTY_NAM});

@@ -67,5 +67,85 @@ class ToneTrayFitTests(unittest.TestCase):
             self.page.picture(PICTURES / 'tone-tray-after-select.png')
 
 
+
+# The block picker on a store Floor (E1, E2): a "+" of path 1 picked, or a blank NAM A2 Full's Change capture
+PICKER = r"""
+const kind = (location.hash.slice(1).split('/')[1]) || 'place';
+feedCatalog({lists: [
+  {name: 'Distortion', tint: [230, 120, 60], folders: [{name: 'Mono', models: ['HD2_DelaySimple']}]},
+  {name: 'NAM', tint: [127, 102, 255], folders: [{name: 'Mono', models: ['HD2_AmpNAMLite', 'HD2_AmpNAMLite16', 'HD2_AmpNAMLite14', 'HD2_AmpNAMPedal']}]},
+  {name: 'NAM Full', tint: [127, 102, 255], folders: [{name: 'Mono', models: ['HD2_AmpNAMA2Full']}]}]});
+const id = 'b'.repeat(64);
+const slots = kind === 'blankfull' ? [{idx: 3, id, name: 'Copper Lead', variant: 'original', state: 'ok'}]
+  : [{idx: 3, id, name: 'Copper Lead', variant: 'original', state: 'ok'}, {idx: 4, id, name: 'Copper Lead', variant: 'full', state: 'ok'}];
+receive({type: 'library', library: {rows: [{id, name: 'Copper Lead', gear: 'amp', icon: ''}],
+  floorStore: {state: 'ready', words: '', live: true, lite: {state: 'ready'}, variants: {}},
+  storeSlots: {state: 'read', lite: true, slots}}});
+const blocks = kind === 'pedal' ? [nb(0, 'block1', 'HD2_AmpNAMPedal', 0, {slot: 3}), nb(0, 'block2', 'HD2_DelaySimple', 1)]
+  : kind === 'blankfull' ? [nb(0, 'block1', 'HD2_AmpNAMA2Full', 0, {fullModel: 0})]
+  : [nb(0, 'block2', 'HD2_DelaySimple', 0)];
+feedState(blocks);
+if (kind === 'blankfull') { receive({type: 'state', state: Object.assign({}, state, {selected: {dsp: 0, id: 'block1'}})}); openPicker('captures'); }
+else openPlacePicker(0, 0, 3);
+setTimeout(() => {
+  const namRow = [...document.querySelectorAll('#insp .pcats button')].find(b => b.textContent.startsWith('NAM captures'));
+  if (kind !== 'blankfull' && namRow) namRow.click();
+}, 200);
+setTimeout(() => {
+  const panel = document.querySelector('#insp');
+  const cats = [...panel.querySelectorAll('.pcats button')].map(b => b.textContent);
+  const items = [...panel.querySelectorAll('.cards > *')].map(e => [e.tagName, e.textContent, e.classList.contains('full'), e.title || '']);
+  done({cats, items});
+}, 500);
+"""
+
+
+@unittest.skipUnless(EDGE, 'Microsoft Edge is not installed (the page is drawn by it headless)')
+class PickerTests(unittest.TestCase):
+    """E1, E2: no NAM Full category above the divider; an "Empty NAM block" group first under NAM captures; a blank NAM
+    A2 Full's Change capture is no dead end."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.page = Page(PICKER)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.page.close()
+
+    def test_a_place_on_path_1(self):
+        got = self.page.facts('workbench/place')
+        self.assertEqual(got['errors'], [])
+        self.assertNotIn('NAM Full', got['cats'])
+        self.assertIn('NAM', got['cats'])
+        items = got['items']
+        self.assertEqual(items[0][:2], ['H6', 'Empty NAM block'])
+        names = [i[1] for i in items[1:6]]
+        for name in ('NAM A2 Lite', 'NAM Lite 16', 'NAM Lite 14', 'NAM Pedal', 'NAM A2 Full'):
+            self.assertTrue(any(name in n for n in names), (name, names))
+        full = next(i for i in items[1:6] if 'NAM A2 Full' in i[1])
+        self.assertFalse(full[2], full)                                     # (path 2 empty, no Pedal: it can go)
+        self.assertIn('DSP 2', full[1])                                     # (its cost: 1% + DSP 2)
+        self.assertEqual(items[6][:2], ['H6', 'NAM Amp'])                   # (then the captures)
+        if SAVE:
+            self.page.picture(PICTURES / 'picker-nam-section.png', 'workbench/place')
+
+    def test_a_pedal_in_the_preset_greys_the_full_with_why(self):
+        got = self.page.facts('workbench/pedal')
+        self.assertEqual(got['errors'], [])
+        full = next(i for i in got['items'] if 'NAM A2 Full' in i[1])
+        self.assertTrue(full[2])
+        self.assertIn('No NAM A2 Full beside a NAM Pedal', full[3])
+
+    def test_a_blank_full_with_no_full_capture_is_no_dead_end(self):
+        got = self.page.facts('workbench/blankfull')
+        self.assertEqual(got['errors'], [])
+        words = [i[1] for i in got['items']]
+        self.assertTrue(words[0].startswith('No Full capture in the Floor’s capture store yet'), words)
+        self.assertEqual(words[1:], ['Browse TONE3000', 'Open the NAM library'])
+        if SAVE:
+            self.page.picture(PICTURES / 'picker-blank-full.png', 'workbench/blankfull')
+
+
 if __name__ == '__main__':
     unittest.main()
