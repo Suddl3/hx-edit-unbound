@@ -121,7 +121,7 @@ HX Edit is not open yet, so that cannot happen; the later Refresh button has to 
 The settings our own firmware features add (hx-unbound-floor `helix-floor/docs/SETTINGS.md`, which also gives the
 table's format). The editor keeps no list of them: the Floor's 0x4f answer ends with `set`, the settings table of the
 build on it, with each setting's name, choices or range, default, place in a pack word (a Global Setting:
-58 and 59 today) and the Unbound pages with their titles.
+one of thirteen IDs, 58 and 59 first) and the Unbound pages with their titles.
 
 | The answer's `set` | What the page shows |
 |---|---|
