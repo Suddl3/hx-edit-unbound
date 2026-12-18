@@ -5676,7 +5676,7 @@ first.
 
 - *First launch (10:22)*: the Floor read failed (it had just come up on the new hub), the Workbench cover ended
   `launcher-timeout`, the Floor left USB 10:23:05 – 10:23:17, and HX Edit closed about 10:23:45 with no crash report.
-  Whether the owner closed it is asked. The second launch, with the Floor settled, passed.
+  The owner closed it (not a crash). The second launch, with the Floor settled, passed.
 
 **Total:** roughly 4–6 weeks of calendar time, mostly set by Floor sessions. Phase 0 tells us whether that holds: if
 Frida or the re-signed HX Edit misbehaves on macOS 27, everything after it moves.
