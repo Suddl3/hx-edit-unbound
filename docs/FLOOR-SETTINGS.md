@@ -51,6 +51,11 @@ chain about 110 px taller: the rows tighten to 31 px at 975 high, 30 px at 954);
 125 % with a plain chain, scrolls the columns. 1366 x 768 and 1280 x 720 at 100 %, and 1920 x 954 at 125 % with a
 split, get the list by group.
 
+The [Unbound settings](#unbound-settings) are in the third column, under Preferences, and can make it the tallest.
+Measured in a headless browser (not in the Workbench): against the three rows of an older build, a build with the meter
+and the filter needs about the same height, the older-firmware line about 20 px more, and a Look A build about 70 px
+more, so with a split on path 1 at 1920 x 954 or 975 its columns scroll a little.
+
 A row: its name, then its value. A row that can be changed here (changing on, below) has a control: two short choices
 are a switch (a radio group: the arrow keys move and pick, Tab goes in and out), more a drop-down (the system's own,
 as wide as the value shown). A row that cannot is its value in plain grey words. A value away from the default has the
@@ -122,7 +127,7 @@ build on it, with each setting's name, choices or range, default, place in the t
 |---|---|
 | the table | the settings, below |
 | nil (a build without settings) | "This firmware build has no Unbound settings." |
-| no such key (an older build) | "This firmware doesn't list its Unbound settings. Update it to see them all here.", and the three rows the list knows for such builds (61, 74, 122) when the build's marker and feature words have them |
+| no such key (an older build) | "Older firmware: update it to see them all.", and the three rows the list knows for such builds (61, 74, 122) when the build's marker and feature words have them |
 | a later format | "Update HX Edit Unbound to see this Floor's Unbound settings." |
 | anything that does not hold together | "The Floor's list of Unbound settings could not be read." (never a failed launch) |
 

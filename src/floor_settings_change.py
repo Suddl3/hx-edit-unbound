@@ -112,7 +112,7 @@ class Changes:
         self.values = dict(getattr(reading, 'values', None) or {})
         self.table = getattr(reading, 'table', None)       # the build's Unbound settings (floor_unbound.Table) or None
         table = self.table
-        own = () if table is not None else floor_settings.own_ids(self.values, getattr(reading, 'feat', ()))
+        own = floor_settings.own_of(reading)
         shown = [sid for sid, row in self.rows.items() if not row.get('ours') or sid in own]
         for setting in table.shown() if table is not None else ():
             self.rows[floor_unbound.row_id(setting)] = floor_unbound.row(setting)

@@ -222,6 +222,14 @@ def own_ids(values, feat):
     return {sid for sid, own in OURS.items() if own['bit'] is not None and marker >> own['bit'] & 1 and own['feat'] in words}
 
 
+def own_of(reading):
+    """Which of the list's rows for our own settings a reading shows (own_ids): none for a build that describes its
+    settings itself (floor_unbound: it stores them elsewhere, so the old IDs' values are not the settings' values)."""
+    if getattr(reading, 'table', None) is not None:
+        return set()
+    return own_ids(getattr(reading, 'values', None) or {}, getattr(reading, 'feat', ()))
+
+
 # ---- the rows -----------------------------------------------------------------------------------------------------
 
 def _number(value):
@@ -350,9 +358,7 @@ def page_view(reading, asked=True, listing=None, change=None):
         listing = listing or load_list()
         values = change.values if change is not None else reading.values
         table = reading.table
-        # (a build that describes its own settings shows those, not the list's rows for ours: they are stored elsewhere)
-        own = () if table is not None else own_ids(reading.values, reading.feat)
-        categories = rows_view(values, listing, own, change)
+        categories = rows_view(values, listing, own_of(reading), change)
         if table is not None:
             categories = floor_unbound.merge(categories, table, values, change)
     except Exception:

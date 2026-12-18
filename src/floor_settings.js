@@ -112,6 +112,7 @@
   .fst .fs-g h4 + h5 { margin-top: 0; }
   .fst .fs-g .fs-unote { margin: 4px 0 0; max-width: 260px; font-size: 12px; line-height: 1.4; color: var(--dim, #8d93a0); }
   .fst .fs-pages .fs-unote { margin: 0 0 12px; color: var(--dim, #8d93a0); }
+  .fst .fs-n .fs-limits { font-style: normal; font-size: 11.5px; margin-left: 8px; color: var(--dim, #8d93a0); }
   .fst .fs-num { width: 76px; height: 25px; padding: 0 6px; border-radius: 8px; background: var(--raise, #1c1f26); border: 1px solid var(--line, #2a2e38);
                  color: inherit; font: inherit; font-weight: 600; font-size: 12.5px; text-align: right; }
   .fst .fs-pages .fs-num { height: 30px; font-size: 13px; }
@@ -215,12 +216,13 @@
     // the Unbound settings: why there is no list of them, and backing them up and restoring them
     unboundName: 'Unbound',
     unboundNote: {
-      old: 'This firmware doesn’t list its Unbound settings. Update it to see them all here.',
+      old: 'Older firmware: update it to see them all.',
       none: 'This firmware build has no Unbound settings.',
       newer: 'Update HX Edit Unbound to see this Floor’s Unbound settings.',
       bad: 'The Floor’s list of Unbound settings could not be read.',
     },
     number: (name, low, high) => 'Change ' + name + ', ' + low + ' to ' + high,
+    limits: (low, high) => low + ' to ' + high,
     backup: 'Back up Unbound…', backupTitle: 'Save the Unbound settings to a file',
     restore: 'Restore Unbound…', restoreTitle: 'Put the Unbound settings in a file back on the Floor',
     dismiss: 'OK',
@@ -498,7 +500,8 @@
           const back = pick && r.said && r.said.state === 'changed' && allows(r.said.was) && r.said.was !== r.at
             ? {id: r.id, to: r.said.was, from: r.at} : null;
           return {id: r.id, name: String(r.name), tag: r.ours && !cat.ours ? WORDS.ours : '', value: r.missing ? '–' : String(r.value),
-                  changed: !!r.changed, default: String(r.default), notes, pick, back, busy: sending};
+                  changed: !!r.changed, default: String(r.default), notes, pick, back, busy: sending,
+                  limits: Array.isArray(r.limits) && r.limits.length === 2 ? WORDS.limits(r.limits[0], r.limits[1]) : ''};
         });
         if (!rows.length) continue;
         // (a category of more than one page names each, as the Floor's menu pages them; our own by their feature)
@@ -710,6 +713,7 @@
       }
       name.append(make('span', '', r.name));
       if (r.tag) name.append(make('small', '', r.tag));
+      if (r.limits) name.append(make('em', 'fs-limits', r.limits));
       line.append(name, control(r, wide));
       // the line under the row: (the list by group) its default, left; what happened, right
       const left = wide ? r.notes.filter(n => n.kind === 'def') : [];

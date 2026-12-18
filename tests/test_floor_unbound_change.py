@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import floor_firmware  # noqa: E402
 import floor_settings  # noqa: E402
 import floor_settings_change as fsc  # noqa: E402
+import floor_settings_keep  # noqa: E402
 import floor_unbound as unbound  # noqa: E402
 import workbench  # noqa: E402
 from floor_unbound_files import Files  # noqa: E402
@@ -240,6 +241,42 @@ class IdentifyTests(unittest.TestCase):
         self.assertEqual((got.table_state, len(got.table.pages)), ('table', 2))
 
 
+class KeptCopyTests(unittest.TestCase):
+    def test_an_older_builds_copy_lists_none_of_its_own_rows_on_a_build_with_a_table(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder, floor_settings_keep.NAME)
+            old = reading(stock_values(k57=OWN_MARKER, k27=1, k26=False, k61=0, k74=1, k122=2), ('meter', 'irfilter'))
+            self.assertEqual(floor_settings_keep.Keep(old, path, listing=LISTING).at_start(), 'first')
+            # (the install: the stock rows back at their defaults, the marker still there, the build now sends a table)
+            floor = FakeFloor(stock_values(k57=OWN_MARKER, k58=0, k59=0))
+            new = with_table(floor)
+            keep = floor_settings_keep.Keep(new, path, listing=LISTING)
+            self.assertEqual(keep.at_start(), 'reset')
+            made = fsc.Changes(new, floor, listing=LISTING, run=lambda work: work(), sleep=lambda s: None)
+            made.note({'type': 'floorSettingsLive', 'event': 'ready'})
+            keep.attach(made)
+            made.ask({'id': PATHS_ROW, 'to': 2, 'from': 1})
+            listed = [row['id'] for rows in keep.view()['groups'].values() for row in rows]
+            self.assertEqual(sorted(listed), [26, 27])
+
+
+class WiringTests(unittest.TestCase):
+    def test_the_buttons_reach_the_panes_dialog_and_the_chosen_file_the_launcher(self):
+        read = lambda name: (ROOT / name).read_text(encoding='utf-8')
+        self.assertIn("settingsBox.onFile = kind => ask('choose', {kind});", read('workbench.html'))
+        helper = read('focus_view.cs')
+        self.assertIn('kind == "settingsSave"', helper)
+        self.assertIn('kind == "settingsOpen"', helper)
+        launcher = read('start-hx-edit-nam.pyw')
+        self.assertIn('floor_unbound_files.Files(', launcher)
+        chosen = launcher.index("if name == 'chosen':")     # (before the library's own choices: no library is needed)
+        self.assertLess(launcher.index('found = checked_settings_chosen(value)', chosen),
+                        launcher.index('if library is None:', chosen))
+        self.assertIn('unbound_files.save if kind == \'settingsSave\' else unbound_files.load', launcher)
+        for name in ('floor_unbound.py', 'floor_unbound_files.py'):
+            self.assertIn(f"'{name}'", read('build-windows.py'))
+
+
 class PageWordsTests(unittest.TestCase):
     """floor_settings.js with the Unbound settings, drawn into the stand-in document the other page tests use."""
 
@@ -276,7 +313,7 @@ const button = (n, words) => all(n, x => x.tag === 'button' && x.textContent ===
         data = floor_settings.page_view(reading(stock_values()), listing=LISTING)
         got = self.run_js(data, """(() => { const {p} = made(); return [text(p.el), !!button(p.el, 'Back up Unbound…'),
             S.settingsView(D, true).sections.map(s => s.name)]; })()""")
-        self.assertIn('This firmware doesn’t list its Unbound settings.', got[0])
+        self.assertIn('Older firmware: update it to see them all.', got[0])
         self.assertFalse(got[1])
         self.assertNotIn('Unbound', got[2])
         data['unbound'] = 'none'
@@ -294,6 +331,8 @@ const button = (n, words) => all(n, x => x.tag === 'button' && x.textContent ===
             box().value = '30'; box().onchange(); return [out, asked]; })()""")
         self.assertEqual(got[0], ['12', False] + ['12'] * 6)
         self.assertEqual(got[1], [{'id': 65745, 'to': 30, 'from': 12}])
+        data['categories'][0]['pages'][0]['rows'][0]['limits'] = [10, 30]
+        self.assertIn('Metronome Level 10 to 30', self.run_js(data, 'text(made().p.el)'))
 
     def test_what_a_backup_and_a_restore_did(self):
         notices = [{'doing': 'save', 'state': 'saved', 'count': 5, 'file': 'mine.json', 'readAt': None},

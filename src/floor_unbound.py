@@ -213,6 +213,8 @@ def _line(setting, values, change):
     line = {'id': row_id(setting), 'name': setting.name, 'value': None if now is None else text(setting, now),
             'default': text(setting, setting.default), 'changed': now is not None and now != setting.default,
             'unknown': False, 'missing': now is None, 'ours': True}
+    if setting.number:
+        line['limits'] = [setting.minimum, setting.maximum]
     if change is not None:
         line.update(change.line(row(setting), now))
     return line
