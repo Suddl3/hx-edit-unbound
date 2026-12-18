@@ -212,7 +212,7 @@ class ClassicPlusTests(unittest.TestCase):
         self.assertIn('space: room(block)', shared)
         self.assertIn('full = !inUse && (!!because || (!!space && Number.isFinite(need) && need > space.left + 1e-6));', shared)
         self.assertEqual(text.count("ask('model',"), 1)
-        self.assertEqual(text.count("ask('capture',"), 2)                           # (and the Captures drawer's swap, as before)
+        self.assertEqual(text.count("ask('capture',"), 3)                           # (and the Captures drawer's swap, as before; putFull's NAM block made a Full, E6)
         # in Classic+ the panel is the Edit area; Change capture / model go to the lists, no dialog opens
         self.assertIn("if (layout === 'classicplus') { drawEdit(block); return; }", text)
         opener = between(text, 'function openPicker(tab) {', 'function closePicker() {')

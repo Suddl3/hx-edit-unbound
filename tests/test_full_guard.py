@@ -125,6 +125,16 @@ class FullGuardTests(unittest.TestCase):
         # the Full on path 1 takes another Full capture
         self.allowed(self.view([block(0, 0, FULL), block(1, 0, ENGINE)]), 'checked_capture',
                      {'dsp': 0, 'id': 'block0', **value})
+        # (E6) never beside a NAM Pedal: the Floor refuses it
+        self.refused(self.view([block(0, 0, DELAY), block(0, 1, 'HD2_AmpNAMPedal')]), 'checked_capture',
+                     {'dsp': 0, 'id': 'block0', **value}, focus_view.FULL_PEDAL_SAYS)
+        # (the Floor's own rules, as feat/version-switch has them) a NAM Pedal itself never becomes one; one Lite beside it
+        self.refused(self.view([block(0, 0, 'HD2_AmpNAMPedal')]), 'checked_capture',
+                     {'dsp': 0, 'id': 'block0', **value}, focus_view.FULL_OWN_PEDAL_SAYS)
+        lite = 'HD2_AmpNAMLite'
+        self.refused(self.view([block(0, 0, lite), block(0, 1, lite), block(0, 2, lite)]), 'checked_capture',
+                     {'dsp': 0, 'id': 'block0', **value}, focus_view.FULL_LITES_SAYS)
+        self.allowed(self.view([block(0, 0, lite), block(0, 1, lite)]), 'checked_capture', {'dsp': 0, 'id': 'block0', **value})
 
     def test_the_plus_picker_adds_a_full_only_where_it_fits(self):
         cell = {'lane': 0, 'place': 3}

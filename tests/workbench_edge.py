@@ -56,14 +56,22 @@ addEventListener('load', () => {
 class Page:
     """One copy of the page with a feed (function __feed() { ... }), drawn as often as asked."""
 
-    def __init__(self, feed):
+    def __init__(self, feed, spy=False):
+        """spy: the page's asks to HX Edit kept in window.__asks ({name, value}), through a stand-in for the pane's
+        webview put before the page's own scripts (the page is then drawn as shown: visible)."""
         self._folder = tempfile.TemporaryDirectory()
         here = Path(self._folder.name)
         for name in ROOT.glob('*.js'):
             shutil.copy(name, here / name.name)
         (here / 'feed.js').write_text(COMMON + '\nfunction __feed() {\n' + feed + '\n}\n', encoding='utf-8')
         page = (ROOT / 'workbench.html').read_text(encoding='utf-8')
-        (here / 'workbench.html').write_text(page.replace('</body>', '<script src="feed.js"></script>\n</body>', 1), encoding='utf-8')
+        page = page.replace('</body>', '<script src="feed.js"></script>\n</body>', 1)
+        if spy:
+            stand_in = ('<script>window.__asks = []; window.chrome = {webview: {postMessage: m => window.__asks.push(JSON.parse(m)), '
+                        'addEventListener() {}}};</script>\n')
+            page = page.replace('<script', stand_in + '<script', 1)
+            (here / 'feed.js').write_text(COMMON + '\nfunction __feed() {\nvisible = true;\n' + feed + '\n}\n', encoding='utf-8')
+        (here / 'workbench.html').write_text(page, encoding='utf-8')
         self.here = here
 
     def close(self):

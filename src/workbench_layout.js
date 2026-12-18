@@ -1319,3 +1319,24 @@ function workbenchToneAddPlace(blocks, picked, free, need, budget = 75) {
   return {why: 'Path 1 has no free place for a NAM A2 Lite block. Remove a block there first.'};
 }
 if (typeof module !== 'undefined' && module.exports) module.exports.workbenchToneAddPlace = workbenchToneAddPlace;
+
+// Why the selected NAM block cannot become a NAM A2 Full playing a Full of the store, in place (E6, 2026-12-17: "Put on
+// block" / "Put on Floor as Full" with a NAM block selected), with what to do; '' when it can. block: the block ({dsp,
+// id, model}); blocks: the chain; models: HX Edit's. The Floor's rules: path 1 only, one Full a preset, path 2 empty
+// (its engine takes all of DSP 2), no NAM Pedal beside it and none made one, at most one Lite beside it (fullnam_cost.py
+// PRE_DOC_FN6A, FN6b, PRE_LAYERS_BESIDE_FULL, as feat/version-switch's workbenchFullBeside says them). Spillover (the
+// Floor's own setting) is not read here: the Floor refuses the change itself while it is on.
+function workbenchFullInPlaceWhy(block, blocks, models) {
+  if (!models || typeof models !== 'object' || !models[WORKBENCH_FULL]) return 'This Floor\u2019s firmware has no NAM A2 Full block';
+  if (!block || typeof block !== 'object' || typeof block.id !== 'string') return 'Select a NAM block in the chain first';
+  const chain = (Array.isArray(blocks) ? blocks : []).filter(b => b && /^block\d{1,2}$/.test(String(b.id)) && !(b.dsp === block.dsp && b.id === block.id));
+  if (block.dsp !== 0) return 'A NAM A2 Full goes on path 1: move this block to path 1 first, or drag the Full onto a \u201c+\u201d of path 1';
+  if (chain.some(b => b.model === WORKBENCH_FULL)) return 'This preset has a NAM A2 Full already (one per preset): put the capture on that block, or remove it first';
+  if (block.model === 'HD2_AmpNAMPedal') return 'A NAM Pedal block does not become a NAM A2 Full: delete it, then add the Full';
+  if (chain.some(b => b.model === 'HD2_AmpNAMPedal')) return 'No NAM A2 Full beside a NAM Pedal: remove the NAM Pedal first';
+  const lites = ['HD2_AmpNAMLite', 'HD2_AmpNAMLite16', 'HD2_AmpNAMLite14'];
+  if (chain.filter(b => b.dsp === 0 && lites.includes(b.model)).length > 1) return 'Path 1 holds two other Lite blocks: a NAM A2 Full takes only one beside it, so delete one first';
+  if (chain.some(b => b.dsp === 1 && b.model !== WORKBENCH_FULL_ENGINE)) return 'Path 2 must be empty: the Full\u2019s engine there takes all of DSP 2. Move or remove the blocks on path 2 first';
+  return '';
+}
+if (typeof module !== 'undefined' && module.exports) module.exports.workbenchFullInPlaceWhy = workbenchFullInPlaceWhy;

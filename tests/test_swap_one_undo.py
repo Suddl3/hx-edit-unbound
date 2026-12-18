@@ -84,6 +84,16 @@ class SwapOneUndoTests(unittest.TestCase):
         self.assertEqual((got['after']['block1']['model'], got['steps']), ('HD2_AmpUSDeluxeNrm', 1))
         self.assertEqual(got['undone']['block1']['model'], 'HD2_AmpBrit2204')
 
+    def test_a_nam_block_made_a_full_in_place_is_one_undo_step(self):
+        # (E6: Put on block / Put on Floor as Full with a NAM block selected: the NAM A2 Full with its Model, one step)
+        full = 'HD2_AmpNAMA2Full'
+        got = self.swap({'id': 'block1', 'model': A2LITE, 'slot': 18}, {'action': 'capture', 'engine': full, 'slot': 7})
+        self.assertEqual((got['after'], got['steps']), ({'block1': {'model': full, 'index': 7}}, 1))
+        self.assertEqual(got['undone'], {'block1': {'model': A2LITE, 'index': 18}}, 'one Undo: the NAM block on its own number')
+        # (the Full itself: its Model alone)
+        got = self.swap({'id': 'block1', 'model': full, 'slot': 7}, {'action': 'capture', 'engine': full, 'slot': 9})
+        self.assertEqual((got['after'], got['steps']), ({'block1': {'model': full, 'index': 9}}, 1))
+
     def test_the_same_capture_again_changes_nothing(self):
         got = self.swap({'id': 'block1', 'model': A2LITE, 'slot': 18}, {'action': 'capture', 'engine': A2LITE, 'slot': 18})
         self.assertEqual(got['steps'], 0)

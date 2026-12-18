@@ -111,7 +111,7 @@ class CheckedTests(unittest.TestCase):
     def test_hx_edits_side_plays_it_in_that_block(self):
         script = (ROOT / 'focus_view.js').read_text(encoding='utf-8')
         self.assertIn("const next = command.slot && !command.symbol ? (namEngines.includes(command.engine) ? command.engine : namEngines[0]) : command.symbol;", script)
-        self.assertIn("const engine = command.action === 'capture' && namEngines.includes(command.engine) ? command.engine : null;", script)
+        self.assertIn("const engine = command.action === 'capture' && (namEngines.includes(command.engine) || command.engine === 'HD2_AmpNAMA2Full') ? command.engine : null;", script)
         self.assertIn("engine: value.action === 'add' ? value.engine : undefined", script)
         self.assertIn("slot: value.slot, engine: value.engine});", script)
 

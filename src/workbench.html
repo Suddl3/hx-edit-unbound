@@ -5023,7 +5023,37 @@ function libRows() {
 }
 // (By Floor slot: its first IR slot, else its first store number)
 const floorFirst = row => (row.irSlots || [])[0] || Math.min(999, ...Object.values(row.floorModels || {}).filter(Number.isInteger));
-const libAsk = (doing, row, value) => ask('library', {do: doing, id: row ? row.id : null, value});
+const libAsk = (doing, row, value) => {
+  if (doing === 'storeSend' && value == null && row) followFullSend(row.id);      // (a Full sent: E6)
+  ask('library', {do: doing, id: row ? row.id : null, value});
+};
+// "Put on Floor as Full" with a NAM block selected (E6, 2026-12-17): that block becomes a NAM A2 Full playing it, in
+// place (putFull), once the Full is in the store, read sound (state ok), if the block, its model and the preset are the
+// same then; the rule that stops it is said at the click, and the capture still goes to the store. The TONE3000 tray's
+// own Put on Floor as Full is not followed: its selected block is the preview's, which puts its own capture back.
+let fullFollow = null;
+const FULL_FOLLOW_MS = 15 * 60 * 1000;
+function followFullSend(id) {
+  fullFollow = null;
+  const block = catalog && state ? current() : null;
+  if (!block || !isChain(block) || !isNam(block) || !catalog.models[WORKBENCH_FULL]) return;
+  const why = workbenchFullInPlaceWhy(block, state.blocks, catalog.models);
+  if (why) { toast('The Full goes to the Floor\u2019s capture store; the selected block stays as it is. ' + why + '.'); return; }
+  fullFollow = {id, block: {dsp: block.dsp, id: block.id, model: block.model}, preset: workbenchPresetKey(state), until: Date.now() + FULL_FOLLOW_MS};
+}
+function settleFullFollow() {
+  const f = fullFollow;
+  if (!f || !lib || !state || !catalog) return;
+  if (Date.now() > f.until || (workbenchPresetKey(state) && workbenchPresetKey(state) !== f.preset)) { fullFollow = null; return; }
+  const row = (lib.rows || []).find(r => r && r.id === f.id), n = row && row.floorModels ? row.floorModels.full : null;
+  const store = workbenchStoreCaptures(lib.storeSlots, lib.rows);
+  const entry = Number.isInteger(n) && store && store.read ? store.items.find(c => c.slot === n && c.variant === 'full' && c.state === 'ok') : null;
+  if (!entry) return;
+  fullFollow = null;
+  const block = state.blocks.find(b => b.dsp === f.block.dsp && b.id === f.block.id && b.model === f.block.model);
+  if (!block) { toast((row.name || 'The capture') + '\u2019s Full is on the Floor (Model ' + n + '). The block changed meanwhile: select a NAM block and Put on block.'); return; }
+  putFull(block, {...entry, name: row.name || entry.name});
+}
 function libFromWords(row) {
   const source = String(row.source || '');
   if (/^https:\/\/(www\.)?tone3000\.com\//.test(source)) return 'tone3000';
@@ -5455,7 +5485,7 @@ function libStoreRowActs(row, f, {connected, busy, canInstall, reason, use, play
         const block = current();
         putFull(block && isChain(block) ? block : null, {slot: held.idx, variant: 'full', id: row.id, name: row.name, state: 'ok'});
       });
-      put.title = why || (f.key === 'full' ? 'Set the selected NAM A2 Full block to this Full (its Model). To add a Full, drag it from the Captures drawer onto path 1. The preset is not saved.'
+      put.title = why || (f.key === 'full' ? 'Set the selected NAM A2 Full block to this Full (its Model), or make the selected NAM block a NAM A2 Full playing it (path 1, path 2 empty, no NAM Pedal, one Full a preset; the Floor refuses it while its Spillover is on). To add a Full, drag it from the Captures drawer onto path 1. The preset is not saved.'
         : 'Put the ' + versionName(f.key) + ' version on the selected block (HX Edit makes it a ' + ENGINE_BADGES[f.key][1] + ' block if need be). The preset is not saved.');
     }
     const offWhy = f.removable ? '' : f.why || 'This Floor cannot take it off.';
@@ -6093,6 +6123,7 @@ function troubleNote(words, folder) {
   return note;
 }
 function drawLibrary() {
+  settleFullFollow();                                              // (a Full sent with a NAM block selected: E6)
   if (view.full !== 'library' || !catalog || !state) return;
   const body = $('vbody');
   if (libTab === 'slots') { drawFloorSlots(); return; }
@@ -6467,6 +6498,14 @@ function putLibrary(kind, c) {
 // when it plays that number already (its values are read; another block's Model is not).
 const fullEntry = c => !!catalog && workbenchFullEntry(c, catalog.models);
 function putFull(target, c) {
+  // (E6: a NAM block of the chain that is no Full becomes a NAM A2 Full playing it, in place, by HX Edit's own model and
+  // Model change, one undo step, when the Floor's rules allow; otherwise the rule that stops it and what to do)
+  if (target && typeof target.id === 'string' && isNam(target) && workbenchFullEntry(c, catalog.models)) {
+    const why = workbenchFullInPlaceWhy(target, state.blocks, catalog.models);
+    if (why) { toast(why + '.'); return ''; }
+    ask('capture', {dsp: target.dsp, id: target.id, slot: c.slot, engine: WORKBENCH_FULL});
+    return 'swap';
+  }
   const drop = workbenchFullDrop(c, target, state.blocks, catalog.models);
   if (!drop || (drop.action === 'add' && !fitsOn({model: WORKBENCH_FULL, dsp: -1}, drop.value.dsp))) { storeCaptureVersion(c); return ''; }
   if (drop.action === 'add') { chainAsk('add', drop.value); return 'add'; }

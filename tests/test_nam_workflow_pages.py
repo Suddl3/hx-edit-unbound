@@ -227,5 +227,52 @@ class ToneNoBlockTests(unittest.TestCase):
         self.assertTrue(got['after'])            # (the target asked; it plays once tone_preview has it bound)
 
 
+
+# "Put on Floor as Full" with a NAM block selected (E6): the Full sent, then that block made the Full once the store
+# holds it sound; a rule that stops it said at the click. The page's asks kept (spy).
+FULLCLICK = r"""
+const kind = (location.hash.slice(1).split('/')[1]) || 'send';
+feedCatalog({lists: [{name: 'Distortion', tint: [230, 120, 60], folders: [{name: 'Mono', models: ['HD2_DelaySimple']}]}]});
+const id = 'c'.repeat(64);
+const lib1 = slots => ({rows: [{id, name: 'Jet City', gear: 'amp', icon: '', floorModels: slots.length ? {full: 6} : {}}],
+  floorStore: {state: 'ready', words: '', live: true, lite: {state: 'ready'}, variants: {}}, storeSlots: {state: 'read', lite: true, slots}});
+receive({type: 'library', library: lib1([])});
+const blocks = [nb(0, 'block1', 'HD2_AmpNAMLite', 0, {slot: 3})].concat(kind === 'pedal' ? [nb(0, 'block2', 'HD2_AmpNAMPedal', 1, {slot: 4})] : []);
+feedState(blocks);
+window.__asks.length = 0;
+const toasts = [];
+const shown = () => { const t = document.querySelector('#toast'); return t && !t.hidden ? t.textContent : ''; };
+libAsk('storeSend', {id, name: 'Jet City'});
+toasts.push(shown());
+receive({type: 'library', library: lib1([{idx: 6, id, name: 'Jet City', variant: 'full', state: 'ok'}])});
+setTimeout(() => done({asks: window.__asks.filter(a => ['library', 'capture'].includes(a.name)), toasts}), 100);
+"""
+
+
+@unittest.skipUnless(EDGE, 'Microsoft Edge is not installed (the page is drawn by it headless)')
+class FullByClickTests(unittest.TestCase):
+    """E6: Put on Floor as Full with a NAM block selected makes it the Full once the store holds it; or says why not."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.page = Page(FULLCLICK, spy=True)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.page.close()
+
+    def test_the_block_becomes_the_full_once_it_is_stored(self):
+        got = self.page.facts('workbench/send')
+        self.assertEqual(got['errors'], [])
+        self.assertEqual(got['asks'], [{'name': 'library', 'value': {'do': 'storeSend', 'id': 'c' * 64}},
+                                       {'name': 'capture', 'value': {'dsp': 0, 'id': 'block1', 'slot': 6, 'engine': 'HD2_AmpNAMA2Full'}}])
+
+    def test_a_pedal_beside_it_is_said_and_the_full_is_only_sent(self):
+        got = self.page.facts('workbench/pedal')
+        self.assertEqual(got['errors'], [])
+        self.assertEqual([a['name'] for a in got['asks']], ['library'])
+        self.assertIn('remove the NAM Pedal first', got['toasts'][0])
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -69,5 +69,25 @@ class ToneAddPlaceTests(unittest.TestCase):
         self.assertIn('no free place', self.place([block(0, p, 'x') for p in range(8)])['why'])
 
 
+
+@unittest.skipUnless(NODE, 'node is not installed')
+class FullInPlaceTests(unittest.TestCase):
+    """E6: why the selected NAM block may not become a NAM A2 Full in place."""
+    def why(self, target, blocks, models=MODELS):
+        return run_js(['workbench_layout.js'], f'workbenchFullInPlaceWhy({json.dumps(target)}, {json.dumps(blocks)}, {json.dumps(models)})')
+
+    def test_the_rules(self):
+        lite = block(0, 0, LITE)
+        self.assertEqual(self.why(lite, [lite]), '')
+        self.assertEqual(self.why(lite, [lite, block(0, 1, LITE)]), '')                     # (one Lite beside it)
+        self.assertIn('takes only one beside it', self.why(lite, [lite, block(0, 1, LITE), block(0, 2, LITE)]))
+        self.assertIn('remove the NAM Pedal first', self.why(lite, [lite, block(0, 1, PEDAL)]))
+        self.assertIn('does not become a NAM A2 Full', self.why(block(0, 0, PEDAL), [block(0, 0, PEDAL)]))
+        self.assertIn('one per preset', self.why(lite, [lite, block(0, 1, FULL)]))
+        self.assertIn('Path 2 must be empty', self.why(lite, [lite, block(1, 0, LITE)]))
+        self.assertIn('goes on path 1', self.why(block(1, 0, LITE), [block(1, 0, LITE)]))
+        self.assertIn('no NAM A2 Full block', self.why(lite, [lite], {LITE: {'name': 'NAM A2 Lite'}}))
+
+
 if __name__ == '__main__':
     unittest.main()

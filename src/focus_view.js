@@ -932,7 +932,7 @@ function installFocusView(options, parts) {
     const sameKind = command.action === 'capture' || !!command.cab === hasCab;
     // (a capture: the NAM block its version plays in when the page names one, command.engine, focus_view.checked_capture;
     // else the block's own NAM engine, or NAM A2 Lite for another block)
-    const engine = command.action === 'capture' && namEngines.includes(command.engine) ? command.engine : null;
+    const engine = command.action === 'capture' && (namEngines.includes(command.engine) || command.engine === 'HD2_AmpNAMA2Full') ? command.engine : null;
     const next = command.action === 'capture' ? (engine || (isNam ? model : namEngines[0])) : command.symbol;
     if (next === model && sameKind && (command.action !== 'capture' || (fresh && fresh.index === command.slot))) {
       send({type: 'toneTrace', reason: 'focus-view', stage: 'swap-same', action: command.action, to: next});
@@ -1760,7 +1760,10 @@ function installFocusView(options, parts) {
                  ((value.action === 'model' && typeof value.symbol === 'string' && modelSymbol.test(value.symbol) && !namEngines.includes(value.symbol) &&
                    [undefined, true].includes(value.cab)) ||
                   (value.action === 'capture' && Number.isInteger(value.slot) && value.slot >= 1 && value.slot <= captureLast &&
-                   (value.engine === undefined || namEngines.includes(value.engine))))) {
+                   (value.engine === undefined || namEngines.includes(value.engine))) ||
+                  // (a NAM block made a NAM A2 Full playing a Full of the store, in place, path 1: E6)
+                  (value.action === 'capture' && value.engine === FOCUS_FULL_MODEL && value.dsp === 0 && Number.isInteger(value.slot) &&
+                   value.slot >= 1 && value.slot <= 128))) {
         writes.push({action: value.action, dsp: value.dsp, id: value.id, symbol: value.symbol, slot: value.slot, engine: value.engine});
         if (value.action === 'model' && value.cab === true) writes[writes.length - 1].cab = true;   // (an Amp+Cab row)
         queued = false; ask();

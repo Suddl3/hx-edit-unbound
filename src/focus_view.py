@@ -53,6 +53,9 @@ FULL_ENGINE_SAYS = ('The NAM Full\u2019s engine comes and goes with the NAM A2 F
 FULL_ENGINE_LEFT_SAYS = 'This is the NAM Full engine. Use \u201cRemove the unused engine\u201d to remove it.'
 # Why a block does not become a NAM A2 Full there (FocusView._full_room)
 FULL_PLACE_SAYS = 'A NAM A2 Full goes only on path 1, with path 2 empty and no other NAM A2 Full in the preset.'
+FULL_PEDAL_SAYS = 'No NAM A2 Full beside a NAM Pedal: the Floor refuses it. Remove the NAM Pedal first.'
+FULL_OWN_PEDAL_SAYS = 'A NAM Pedal block does not become a NAM A2 Full: delete it, then add the Full.'
+FULL_LITES_SAYS = 'Path 1 holds two other Lite blocks: a NAM A2 Full takes only one beside it, so delete one first.'
 # A Floor whose capture store holds its NAM Lite captures (floor_firmware.lite_store; set by the launcher as soon as the
 # Floor answered, set_store_captures): a Lite block's capture is then a store number of a variant its kernel plays
 # (floor_store_contract.BLOCK_VARIANTS), never an IR slot; list: [(number, variant)] from the store's last whole LIST,
@@ -1213,10 +1216,32 @@ class FocusView:
             return None
         if self._full_refused(block['dsp'], block=block, becomes=engine or None):
             return None
+        # (a block made a NAM A2 Full playing a Full of the store, in place, E6: never beside a NAM Pedal, which the
+        # Floor refuses)
+        if engine == FULL_MODEL and block.get('model') != FULL_MODEL:
+            words = (FULL_OWN_PEDAL_SAYS if block.get('model') == self.VERSION_ENGINES['pedal'] else
+                     FULL_PEDAL_SAYS if self._pedal_beside(block) else FULL_LITES_SAYS if self._lites_beside(block) > 1 else None)
+            if words:
+                self.notice(words)
+                return None
         if engine is False and STORE_CAPTURES['pedal'] and block.get('model') == self.VERSION_ENGINES['pedal']:
             return None                 # (a Pedal-only store: a NAM Pedal block's Model is a store number, not IR slot N)
         command = {'action': 'capture', 'dsp': block['dsp'], 'id': block['id'], 'slot': slot}
         return {**command, 'engine': engine} if engine else command
+
+    def _pedal_beside(self, block):
+        """Whether the chain holds a NAM Pedal block other than block."""
+        state = self.state if isinstance(self.state, dict) else {}
+        return any(isinstance(b, dict) and str(b.get('id', '')).startswith('block') and b.get('model') == self.VERSION_ENGINES['pedal']
+                   and (b.get('dsp'), b.get('id')) != (block.get('dsp'), block.get('id')) for b in state.get('blocks') or [])
+
+    def _lites_beside(self, block):
+        """How many NAM Lite blocks (A2 Lite, Lite 16, Lite 14) path 1 holds besides block."""
+        state = self.state if isinstance(self.state, dict) else {}
+        lites = {self.VERSION_ENGINES[v] for v in ('original', 'light16', 'light14')}
+        return sum(1 for b in state.get('blocks') or [] if isinstance(b, dict) and b.get('dsp') == 0
+                   and str(b.get('id', '')).startswith('block') and b.get('model') in lites
+                   and (b.get('dsp'), b.get('id')) != (block.get('dsp'), block.get('id')))
 
     def _empty(self, dsp, lane, place):
         """Whether a place of a path's lane is empty in the state the page was shown."""
