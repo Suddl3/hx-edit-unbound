@@ -329,7 +329,7 @@ function focusFailureNotice(error, command, liteStore) {
 // Where a chain change that failed was going, for its trace line: an add's path, lane, place and what was added; an
 // IR change's block and slot. {} for anything else.
 function focusFailedTarget(command) {
-  const keys = command && command.action === 'add' ? ['dsp', 'lane', 'place', 'symbol', 'slot', 'engine'] :
+  const keys = command && command.action === 'add' ? ['dsp', 'lane', 'place', 'symbol', 'slot', 'engine', 'stereo'] :
                command && command.action === 'ir' ? ['dsp', 'id', 'slot'] : [];
   return Object.fromEntries(keys.filter(key => command[key] !== undefined).map(key => [key, command[key]]));
 }
@@ -958,7 +958,7 @@ function installFocusView(options, parts, native = createFocusViewNativeWin()) {
           const reread = targetBinding.lastReread ? targetBinding.lastReread() : null;
           send({type: 'toneTrace', reason: 'focus-view', stage: 'add-capture-one-step', slot: command.slot, undo: [before, added, undoIndex()], ...(reread ? {reread} : {})});
         } else addFollow = {dsp: command.dsp, lane: command.lane, place: command.place, slot: command.slot, model: next, until: Date.now() + ADD_FOLLOW_MS};
-      } else targetBinding.addModel(editor, command.dsp, command.lane, command.place, next, !!command.cab);
+      } else targetBinding.addModel(editor, command.dsp, command.lane, command.place, next, !!command.cab, !!command.stereo);
     } else if (command.action === 'moveSplit') {
       // The split or the mixer to another gap of lane A (target_binding moveSplit: HX Edit's own move, one undo step).
       const node = (known || []).find(item => item.dsp === command.dsp && item.id === command.id);
@@ -1665,7 +1665,7 @@ function installFocusView(options, parts, native = createFocusViewNativeWin()) {
       } else if (on && [0, 1].includes(value.dsp) && writes.length < 32 && (
                  (value.action === 'add' && [0, 1].includes(value.lane) && Number.isInteger(value.place) && value.place >= 0 && value.place <= 7 &&
                   ((typeof value.symbol === 'string' && modelSymbol.test(value.symbol) && !namEngines.includes(value.symbol) && value.slot === undefined &&
-                    [undefined, true].includes(value.cab)) ||
+                    [undefined, true].includes(value.cab) && [undefined, true].includes(value.stereo) && !(value.cab && value.stereo)) ||
                    ((value.symbol === undefined || (typeof value.symbol === 'string' && FOCUS_IR_MODEL.test(value.symbol))) && Number.isInteger(value.slot) && value.slot >= 1 && value.slot <= (value.symbol === undefined ? captureLast : 127) &&
                     (value.engine === undefined || (value.symbol === undefined && namEngines.includes(value.engine)))) ||
                    (value.symbol === FOCUS_FULL_MODEL && value.dsp === 0 && Number.isInteger(value.slot) && value.slot >= 1 && value.slot <= 128 &&
@@ -1676,6 +1676,8 @@ function installFocusView(options, parts, native = createFocusViewNativeWin()) {
         writes.push({action: value.action, dsp: value.dsp, id: value.id, lane: value.lane, place: value.place, symbol: value.symbol, slot: value.slot,
                      engine: value.action === 'add' ? value.engine : undefined, to: value.action === 'move' ? value.to : undefined});
         if (value.action === 'add' && value.cab === true) writes[writes.length - 1].cab = true;     // (an Amp+Cab row)
+        if (value.action === 'add' && value.stereo === true && typeof value.symbol === 'string' && value.slot === undefined)
+          writes[writes.length - 1].stereo = true;                                                 // (a Stereo tab's row, #86)
         queued = false; ask();
       } else if (on && value.action === 'moveSplit' && [0, 1].includes(value.dsp) && ['split', 'join'].includes(value.id) &&
                  Number.isInteger(value.place) && value.place >= 0 && value.place <= 8 && writes.length < 32) {

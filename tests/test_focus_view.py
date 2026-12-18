@@ -163,13 +163,14 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual((nam['name'], nam['category'], nam['key'], nam['scene']), ('NAM A2 Lite', 'NAM', 'amp', 'stage'))
         self.assertEqual(nam['tint'], [0xB0, 0x70, 0xE0])
 
-    def test_the_lists_a_model_is_chosen_from_are_hx_edits_own_without_repeats(self):
+    def test_the_lists_a_model_is_chosen_from_are_hx_edits_own(self):
         lists = focus_view.catalog(self.res, {})['lists']
         self.assertEqual([group['name'] for group in lists], ['Delay'])           # no Input, no NAM category: those are not models to pick
         self.assertEqual(lists[0]['tint'], [0, 204, 0])
-        # "All" repeats the folders beside it; a model listed again under Stereo is the same model.
+        # "All" repeats the folders beside it and is left out; Stereo is kept whole, as HX Edit lists it, and marked:
+        # a model added from it is added as the stereo block (issue #86)
         self.assertEqual(lists[0]['folders'], [{'name': 'Mono', 'models': ['HD2_DelayTest', 'HD2_DelayOther']},
-                                               {'name': 'Stereo', 'models': ['HD2_DelayWide']}])
+                                               {'name': 'Stereo', 'models': ['HD2_DelayOther', 'HD2_DelayWide'], 'stereo': True}])
         self.assertEqual(focus_view.model_loads(self.res), {'HD2_DelayOther': 30.0, 'HD2_DelayWide': 4.5})
         # (the lists must not disturb the pictures' addresses: a capture's picture comes from these)
         self.assertEqual(focus_view.catalog(self.res, {})['captures']['pictures'], ['https://captures.focus.example/{icon}.png'])

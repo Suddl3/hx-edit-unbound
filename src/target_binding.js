@@ -643,6 +643,8 @@ function installTargetBinding(options = {}) {
   // the legacy cabs and 0x200 for one with the current cabs (sides 11 / 12, 0x3c76c0; 0x21a6c8-0x21a6dc), on the same
   // two writes. withCab asks for the current cabs, as its Guitar and Bass sides do.
   const AMP_CAB_FLAG = 0x200;
+  // (a Stereo tile of HX Edit's own picker adds with 0x300: seen on the Mac's add, issue #86; not checked on Windows)
+  const STEREO_FLAG = 0x300;
   const symbolPattern = /^[A-Za-z0-9_]{3,64}$/;
   // (the split's own type is its model too, as HX Edit's panel offers it: Split Y, A/B, Crossover, Dynamic)
   const SPLIT_MODELS = ['HD2_AppDSPFlowSplitY', 'HD2_AppDSPFlowSplitAB', 'HD2_AppDSPFlowSplitXOver', 'HD2_AppDSPFlowSplitDyn'];
@@ -693,7 +695,7 @@ function installTargetBinding(options = {}) {
     }
     return true;
   }
-  function addModel(editor, dsp, row, col, symbol, withCab = false) {
+  function addModel(editor, dsp, row, col, symbol, withCab = false, stereo = false) {
     if (!editorReady(editor) || ![0, 1].includes(dsp) || ![0, 1].includes(row) || !Number.isInteger(col) ||
         col < 0 || col > 15 || !symbolPattern.test(symbol)) fail('unsupported cell or model');
     const entry = editor.readPointer().add(0xa8).readPointer();
@@ -704,7 +706,7 @@ function installTargetBinding(options = {}) {
     try {
       value = string(symbol);
       cell.writeU32(5); cell.add(8).writeU32(((row << 16) | col) >>> 0);
-      const result = add(editor, dsp, value, cell, (0x80000000 | (withCab ? AMP_CAB_FLAG : 0)) >>> 0);
+      const result = add(editor, dsp, value, cell, (0x80000000 | (withCab ? AMP_CAB_FLAG : stereo ? STEREO_FLAG : 0)) >>> 0);
       if (result < 0) fail(`adding the block was rejected (${result})`);
     } finally {
       if (value) destroyVariant(value);

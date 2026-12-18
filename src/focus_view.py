@@ -780,9 +780,10 @@ def catalog(resources, settings=None, shown=None, names=None):
                           # what HX Edit can bypass has an "@enabled" switch of its own (an input or an output has none)
                           'bypass': any(isinstance(p, dict) and p.get('symbolicID') == '@enabled' for p in model.get('params') or [])}
     used.add('sync_note')
-    # The models a block can be changed to, as HX Edit's own picker groups them. A stereo folder lists the mono
-    # models again (a block keeps being mono or stereo), so only folders with models of their own are kept; "All"
-    # repeats the folders beside it. Inputs, outputs, splits and merges are not models of a block.
+    # The models a block can be changed to, as HX Edit's own picker groups them. "All" repeats the folders beside it.
+    # A Stereo folder lists the mono models again: kept whole and marked stereo, as HX Edit's own picker keeps it,
+    # since adding a model from it adds the stereo block (target_binding addModel, issue #86: HX Edit's own add of a
+    # Stereo tile, flags 0x300). Inputs, outputs, splits and merges are not models of a block.
     lists = []
     for category in tree.get('categories') or []:
         name = str(category.get('name') or '')
@@ -796,12 +797,16 @@ def catalog(resources, settings=None, shown=None, names=None):
                     continue
             elif str(folder.get('name') or '') == 'All' and len(category.get('subcategories') or []) > 1:
                 continue
+            stereo = folder is not category and str(folder.get('name') or '') == 'Stereo'
             symbols = [entry['id'] for entry in folder.get('models') or []
                        if isinstance(entry, dict) and entry.get('id') in models and entry.get('name')
-                       and entry['id'] not in NAM_ENGINES and entry['id'] != FULL_ENGINE and entry['id'] not in seen]
-            seen.update(symbols)                           # (a model listed again under Stereo is the same model)
+                       and entry['id'] not in NAM_ENGINES and entry['id'] != FULL_ENGINE
+                       and (entry['id'] not in seen or stereo)]
+            symbols = list(dict.fromkeys(symbols))
+            seen.update(symbols)
             if symbols:
-                shelves.append({'name': str(folder.get('name') or '') if folder is not category else '', 'models': symbols})
+                shelf = {'name': str(folder.get('name') or '') if folder is not category else '', 'models': symbols}
+                shelves.append({**shelf, 'stereo': True} if stereo else shelf)
         if shelves:
             lists.append({'name': name, 'tint': _tint(category.get('color')), 'folders': shelves})
     # Amp+Cab is not in the catalog file: HX Edit makes it as it loads the catalog, a copy of Amp put before it
@@ -1172,6 +1177,11 @@ class FocusView:
         return {s for group in self.catalog()['lists'] if not cab or group.get('cab')
                 for folder in group['folders'] for s in folder['models']}
 
+    def _stereo_offered(self):
+        """The models HX Edit's picker offers in a Stereo folder (each can be added as a stereo block)."""
+        return {s for group in self.catalog()['lists'] for folder in group['folders'] if folder.get('stereo')
+                for s in folder['models']}
+
     # The NAM block each version of a capture plays in (floor_lite_store.VARIANT_BLOCKS, the Full left out; the pages'
     # copies, workbench_layout WORKBENCH_VERSION_ENGINES and nam_view LITE_DROP_BLOCKS, are pinned to it by the tests)
     VERSION_ENGINES = {variant: block for variant, block in floor_lite_store.VARIANT_BLOCKS.items() if variant != 'full'}
@@ -1249,9 +1259,16 @@ class FocusView:
         symbol, slot, cab = value.get('symbol'), value.get('slot'), self._cab(value)
         if cab is None or (cab and (not isinstance(symbol, str) or slot is not None)):
             return None
+        # (stereo: a model of a Stereo folder, added as the stereo block HX Edit's own Stereo tile adds; issue #86)
+        stereo = value.get('stereo', False)
+        if not isinstance(stereo, bool) or (stereo and (cab or not isinstance(symbol, str) or slot is not None
+                                                        or symbol not in self._stereo_offered())):
+            return None
         if isinstance(symbol, str) and slot is None:
             if symbol not in self._offered(cab) or self._full_refused(where[0], becomes=symbol):
                 return None
+            if stereo:
+                return {**command, 'symbol': symbol, 'stereo': True}
             return {**command, 'symbol': symbol, 'cab': True} if cab else {**command, 'symbol': symbol}
         whole = not isinstance(slot, bool) and isinstance(slot, int) and 1 <= slot <= 127
         # (a Lite-store Floor: a capture's store number may be 128 too; _capture_engine checks it against the store's LIST)

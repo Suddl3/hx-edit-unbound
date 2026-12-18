@@ -121,6 +121,56 @@ class AmpCabRequestTests(unittest.TestCase):
             self.assertIsNone(refused)
 
 
+class StereoAddTests(unittest.TestCase):
+    """Issue #86: a model of a Stereo folder is added as the stereo block. The Stereo folder is kept whole and marked
+    stereo; the page's request says stereo; checked_add passes it on only for a model a Stereo folder offers."""
+
+    def setUp(self):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
+        res = Path(folder, 'res')
+        (res / 'icons_models').mkdir(parents=True)
+        row = lambda symbol: {'id': symbol, 'name': symbol, 'image': 'X.png', 'params': []}
+        tree = {'categories': [{'name': 'Delay', 'id': 7, 'color': '0x00CC00', 'subcategories': [
+            {'name': 'Mono', 'id': 1, 'models': [row('HD2_DelaySimpleDelay')]},
+            {'name': 'Stereo', 'id': 2, 'models': [row('HD2_DelaySimpleDelay'), row('HD2_DelayPingPong')]},
+            {'name': 'Legacy', 'id': 3, 'models': [row('HD2_DelayOld')]}]}]}
+        definitions = [{'symbolicID': s, 'name': s, 'params': []} for s in ('HD2_DelaySimpleDelay', 'HD2_DelayPingPong', 'HD2_DelayOld')]
+        (res / 'HelixModelDefs.bin').write_bytes(msgpack.packb(nul(definitions), use_single_float=True))
+        (res / 'HX_ModelCatalog.bin').write_bytes(msgpack.packb(nul(tree), use_single_float=True))
+        (res / 'HelixControls.json').write_text('{}', encoding='utf-8')
+        self.res = res
+
+    def test_the_stereo_folder_lists_every_stereo_tile(self):
+        lists = focus_view.catalog(self.res, {})['lists']
+        self.assertEqual(lists[0]['folders'], [
+            {'name': 'Mono', 'models': ['HD2_DelaySimpleDelay']},
+            {'name': 'Stereo', 'models': ['HD2_DelaySimpleDelay', 'HD2_DelayPingPong'], 'stereo': True},
+            {'name': 'Legacy', 'models': ['HD2_DelayOld']}])
+
+    def test_a_stereo_add_is_checked_and_passed_on(self):
+        view = focus_view.FocusView(self.res, process_factory=FakePane, exe='FocusView.exe')
+        self.addCleanup(view.close)
+        view.state = {'blocks': []}
+        add = lambda **v: view.checked_add({'dsp': 0, 'lane': 0, 'place': 5, **v})
+        self.assertEqual(add(symbol='HD2_DelaySimpleDelay', stereo=True),
+                         {'action': 'add', 'dsp': 0, 'lane': 0, 'place': 5, 'symbol': 'HD2_DelaySimpleDelay', 'stereo': True})
+        self.assertEqual(add(symbol='HD2_DelaySimpleDelay'),
+                         {'action': 'add', 'dsp': 0, 'lane': 0, 'place': 5, 'symbol': 'HD2_DelaySimpleDelay'})
+        for refused in (add(symbol='HD2_DelayOld', stereo=True),          # not a Stereo tile
+                        add(symbol='HD2_DelaySimpleDelay', stereo='yes'), add(symbol='HD2_DelaySimpleDelay', stereo=1),
+                        add(symbol='HD2_DelaySimpleDelay', stereo=True, cab=True), add(slot=12, stereo=True)):
+            self.assertIsNone(refused)
+
+    def test_the_page_asks_a_stereo_tabs_row_as_stereo(self):
+        page = (SRC / 'workbench.html').read_text(encoding='utf-8')
+        self.assertIn("const stereo = !query && !cab && !!folder && !!folder.stereo;", page)
+        self.assertIn("pickModel(block, item.symbol, item.cab, item.stereo)", page)
+        self.assertIn("const added = stereo && !cab ? {stereo: true} : withCab;", page)
+        script = (SRC / 'focus_view.js').read_text(encoding='utf-8')
+        self.assertIn("targetBinding.addModel(editor, command.dsp, command.lane, command.place, next, !!command.cab, !!command.stereo)", script)
+
+
 @unittest.skipUnless(NODE, 'Node.js is not installed')
 class AmpCabScriptTests(unittest.TestCase):
     def node(self, source):
@@ -190,8 +240,8 @@ class AmpCabPageTests(unittest.TestCase):
         for piece in ("const cab = !query && !!s.group && !!s.group.cab;",
                       "inUse = item.symbol === block.model && !!item.cab === !!block.cab;",
                       "ask('model', {dsp: block.dsp, id: block.id, symbol, ...withCab});",
-                      "chainAsk('add', {dsp: block.dsp, lane: block.lane, place: block.place, symbol, ...withCab});",
-                      "item.symbol ? pickModel(block, item.symbol, item.cab) : pickCapture(block, item.capture);"):
+                      "chainAsk('add', {dsp: block.dsp, lane: block.lane, place: block.place, symbol, ...added});",
+                      "item.symbol ? pickModel(block, item.symbol, item.cab, item.stereo) : pickCapture(block, item.capture);"):
             self.assertIn(piece, page)
         layout = (SRC / 'workbench_layout.js').read_text(encoding='utf-8')
         self.assertIn('asked.symbol === choice.symbol && !!asked.cab === !!choice.cab', layout)
@@ -205,7 +255,7 @@ class AmpCabPageTests(unittest.TestCase):
         script = (SRC / 'focus_view.js').read_text(encoding='utf-8')
         self.assertEqual(script.count('[undefined, true].includes(value.cab)'), 2)          # a model, an add
         self.assertIn('targetBinding.setModel(editor, block.dsp, block.id, next, !!command.cab)', script)
-        self.assertIn('targetBinding.addModel(editor, command.dsp, command.lane, command.place, next, !!command.cab)', script)
+        self.assertIn('targetBinding.addModel(editor, command.dsp, command.lane, command.place, next, !!command.cab, !!command.stereo)', script)
 
 
 if __name__ == '__main__':
