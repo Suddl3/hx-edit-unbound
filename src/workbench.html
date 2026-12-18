@@ -641,6 +641,19 @@
           justify-items: center; padding: 7px 5px 0; overflow: hidden; transition: border-color .15s, box-shadow .15s; }
   button.tile:hover { border-color: rgb(var(--c) / .7); }
   .tile .pic { width: 56px; height: 56px; filter: drop-shadow(0 7px 6px rgb(0 0 0 / .6)); }
+  /* (the menu's Larger gear pictures, options.fillPictures: the picture takes the whole place above the block's name, fitted
+     whole, never stretched; a rack unit or a tall pedal shows far larger. The block is the same size. Rig on stage's gear
+     keeps its own size.) */
+  body.fillpics .tile:not(.gear):not(.io) { grid-template-rows: minmax(0, 1fr) auto; }
+  body.fillpics .tile:not(.gear) .pic.crop { width: 100%; height: 100%; min-height: 0; }
+  body.fillpics .card > .pic.crop { width: 100%; }
+  /* (gearPicture: the picture cut to its gear's own outline, catalog.boxes [x, y, w, h, aspect], then fitted whole in its
+     place: a box of its own, sized by container units, so a rack unit fills the width and a pedal the height) */
+  .pic.crop { display: block; position: relative; overflow: hidden; container-type: size; }
+  .pic.crop > img { display: block; width: 100%; height: 100%; object-fit: contain; }
+  .pic.crop > img.cut { position: absolute; max-width: none; height: auto; --rw: min(100cqw, 100cqh * var(--ra));
+    width: calc(var(--rw) / var(--bw)); left: calc((100cqw - var(--rw)) / 2 - var(--bx) * var(--rw) / var(--bw));
+    top: calc((100cqh - var(--rw) / var(--ra)) / 2 - var(--by) * var(--rw) / (var(--ra) * var(--bh))); }
   .tile .strip { width: calc(100% + 10px); margin: 4px -5px 0; padding: 4px 4px 5px; background: #0b0c0f; border-top: 2px solid rgb(var(--c)); text-align: center;
                  font-size: 12px; font-stretch: 88%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .tile .strip small { display: block; font-size: 10.5px; color: rgb(var(--c)); margin-top: 1px; overflow: hidden; text-overflow: ellipsis; }
@@ -1572,7 +1585,7 @@ function drawPath(p, g, now) {
     const led = el('span', 'led' + (block.enabled ? '' : ' off'));
     const strip = el('div', 'strip', title(block)); strip.append(el('small', '', kindOf(block)));
     // (the stage: the gear as Floor look and Focus Mode show it, sized for what is shown; elsewhere the small picture)
-    button.append(led, layout === 'stage' ? image(stagePictures(block), 'pic', false, true) : image(smallPictures(block), 'pic'), strip);
+    button.append(led, layout === 'stage' ? image(stagePictures(block), 'pic', false, true) : gearPicture(smallPictures(block)), strip);
     if (pv) button.append(el('span', 'pvtag', 'PREVIEW'));
     button.title = title(block) + (capture(block) ? ' (' + model(block).name + ')' : '') + (block.enabled ? '' : ', bypassed');
     button.onclick = () => { if (!dragDone) pickBlock(real); };
@@ -2004,7 +2017,7 @@ function card(block, picker) {
   if (isEnd(block)) { const pic = el('div', 'pic io'); pic.innerHTML = ICON.jack; box.append(pic); }
   else if (block.id === 'split' || block.id === 'join') { const pic = el('div', 'pic io'); pic.innerHTML = block.id === 'split' ? ICON.split : ICON.mix; box.append(pic); }
   else if (block.cabB && !picker) box.append(cabPair(block));
-  else box.append(image(pictures(block), 'pic'));
+  else box.append(gearPicture(pictures(block)));
   const head = el('div'), line = el('p');
   head.append(el('h4', '', title(block))); head.firstChild.title = title(block);
   line.append(el('span', 'led' + (block.enabled ? '' : ' off')), el('span', '', [taken ? m.name : kindOf(block), m.bypass ? (block.enabled ? 'on' : 'bypassed') : ''].filter(Boolean).join(' · ')));
@@ -3448,6 +3461,31 @@ function loadPreset(target) {
   document.body.append(shade);
   save.focus();
 }
+// The menu's Larger gear pictures (options.fillPictures): the chain's and the card's pictures fill their places (CSS),
+// each cut to its gear's own outline (boxes, focus_view.picture_boxes: {url: [x, y, w, h, aspect]}, sent once measured)
+let boxes = {};
+function fillPictures() {
+  const on = options.fillPictures === true;
+  if (document.body.classList.contains('fillpics') === on) return;
+  document.body.classList.toggle('fillpics', on);
+  shownChain = ''; shownPanel = '';
+}
+function cutToGear(img) {
+  const box = boxes[img.currentSrc || img.src];
+  if (!Array.isArray(box) || box.length !== 5 || !box.every(n => Number.isFinite(n) && n >= 0) || !(box[2] > 0 && box[3] > 0 && box[4] > 0)) { img.classList.remove('cut'); return; }
+  const [x, y, w, h, aspect] = box;
+  img.style.cssText = `--bx:${x};--by:${y};--bw:${w};--bh:${h};--ra:${w * aspect / h}`;
+  img.classList.add('cut');
+}
+// A block's gear picture: as designed (image()), or with Larger gear pictures on, in a box of its own, cut to its gear
+function gearPicture(urls) {
+  if (options.fillPictures !== true) return image(urls, 'pic');
+  const box = el('span', 'pic crop'), img = image(urls, '');
+  img.addEventListener('load', () => cutToGear(img));
+  if (img.complete && img.naturalWidth) cutToGear(img);
+  box.append(img);
+  return box;
+}
 function openMenu() {
   closePresets();
   const TICK = '<svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 7.5l3 3 6-7"/></svg>';
@@ -3492,6 +3530,10 @@ function openMenu() {
     ...(options.menuRow ? [el('hr'), item("Show HX Edit's menu bar", 'File, Edit, Snapshots, Window, Help, Devices', '<i class="sw' + (options.menuBar ? ' on' : '') + '"></i>', () => ask('menuBar', !options.menuBar))] : []),
     // (look sync: while the Floor's firmware says its names, HX Edit shows those and the switch says so instead of changing)
     el('hr'), item('Real gear names', options.namesFromFloor ? 'As your Floor has them: they come with its firmware.' : 'Amps and effects by the gear they model. Applies the next time you start the editor.', '<i class="sw' + (options.realNames ? ' on' : '') + '"></i>', () => ask('menu', 'realNames')),
+    // (each block's gear picture filling its block, the blocks the same size: settings.json workbenchFillPictures)
+    el('hr'), item('Larger gear pictures', 'Each picture fills its block: rack gear and tall pedals show bigger. The blocks stay the same size.', '<i class="sw' + (options.fillPictures ? ' on' : '') + '"></i>', () => {
+      options = {...options, fillPictures: !options.fillPictures}; ask('fillPictures', options.fillPictures); fillPictures(); render();
+    }),
     // (R8: slots this PC remembers are shown at once but read back before Use on Floor; this reads every one now)
     el('hr'), item('Check Floor slots', 'Read every slot back from the Floor, ignoring what this PC remembers', '', () => ask('menu', 'checkSlots')));
   menu.hidden = false; $('menuButton').setAttribute('aria-expanded', 'true');
@@ -6581,6 +6623,7 @@ function receive(message) {
       if (!settingsBox.data && [view.half, view.full].includes('settings')) setView('close', 'settings');
     }
     setDrawerWidth(options.drawerWidth);
+    fillPictures();
     // (the kept layout; an answer to an earlier pick that crosses a newer one is not followed)
     if (!(layoutAsked && Date.now() - layoutAsked.at < 2000 && options.layout !== layoutAsked.name)) setLayout(options.layout, false);
     drawFirmwareNote(); drawRail(); return;
@@ -6615,6 +6658,7 @@ function receive(message) {
   }
   else if (message.type === 'look') { look = message.look && typeof message.look === 'object' ? message.look : null; shownLook = ''; }
   else if (message.type === 'floor') { floorState(message.floor); return; }
+  else if (message.type === 'boxes') { boxes = message.boxes && typeof message.boxes === 'object' ? message.boxes : {}; shownChain = ''; shownPanel = ''; }
   else if (message.type === 'usage') { usage = Array.isArray(message.usage) ? message.usage : []; shownSlots = ''; }
   else if (message.type === 'previews') { previews = Array.isArray(message.previews) ? message.previews : []; shownSlots = ''; }
   else if (message.type === 'pins') { pins = Array.isArray(message.pins) ? message.pins.filter(k => typeof k === 'string') : []; shownGrid = ''; shownDrawer = ''; shownPresets = ''; if (!$('presetList').hidden) fillPresets(); }
