@@ -1773,6 +1773,10 @@ function installFocusView(options, parts) {
                  (value.action === 'add' && [0, 1].includes(value.lane) && Number.isInteger(value.place) && value.place >= 0 && value.place <= 7 &&
                   ((typeof value.symbol === 'string' && modelSymbol.test(value.symbol) && !namEngines.includes(value.symbol) && value.slot === undefined &&
                     [undefined, true].includes(value.cab)) ||
+                   // (an empty NAM block, the picker's "Empty NAM block" group, on a Floor whose capture store holds its
+                   // Lite captures: by symbol alone, HX Edit gives it its Model's default; focus_view.checked_add)
+                   (typeof value.symbol === 'string' && namEngines.includes(value.symbol) && options.focusLiteStore === true &&
+                    value.slot === undefined && value.cab === undefined && value.engine === undefined) ||
                    ((value.symbol === undefined || (typeof value.symbol === 'string' && FOCUS_IR_MODEL.test(value.symbol))) && Number.isInteger(value.slot) && value.slot >= 1 && value.slot <= (value.symbol === undefined ? captureLast : 127) &&
                     (value.engine === undefined || (value.symbol === undefined && namEngines.includes(value.engine)))) ||
                    (value.symbol === FOCUS_FULL_MODEL && value.dsp === 0 && Number.isInteger(value.slot) && value.slot >= 1 && value.slot <= 128 &&

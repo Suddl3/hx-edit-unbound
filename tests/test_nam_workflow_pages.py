@@ -97,8 +97,20 @@ setTimeout(() => {
   const items = [...panel.querySelectorAll('.cards > *')].map(e => [e.tagName, e.textContent, e.classList.contains('full'), e.title || '',
     (e.querySelector('.eng') || {}).textContent || '', e.querySelectorAll('img, svg').length]);
   const browse = [...panel.querySelectorAll('.cards > .tonego')][0];
-  if (kind === 'browse' && browse) browse.click();
-  done({cats, items, asked: typeof pending === 'object' && pending ? {action: pending.action, dsp: pending.dsp, lane: pending.lane, place: pending.place, symbol: pending.symbol} : null,
+  if (['browse', 'tonerefused'].includes(kind) && browse) browse.click();
+  const lite = [...panel.querySelectorAll('.cards > *')].find(e => e.textContent.startsWith('NAM A2 Lite'));
+  if (kind === 'refused' && lite) lite.click();
+  let after = null;
+  if (['refused', 'tonerefused'].includes(kind)) {
+    const adding = () => (document.querySelector('#insp') || {}).textContent || '';
+    const tray = () => (document.querySelector('.tray') || {}).textContent || '';
+    const before = {panel: adding().includes('Adding NAM A2 Lite'), tray: tray().includes('Adding a NAM A2 Lite block'), toneAdd: !!toneAdd};
+    // (focus_view.checked_add refused it: the launcher's notice)
+    receive({type: 'notice', text: 'That block could not be added there. Nothing was changed.'});
+    after = {before, panel: adding().includes('Adding NAM A2 Lite'), tray: tray().includes('Adding a NAM A2 Lite block'), toneAdd: !!toneAdd,
+             toast: document.body.textContent.includes('could not be added there')};
+  }
+  done({cats, items, after, asked: typeof pending === 'object' && pending ? {action: pending.action, dsp: pending.dsp, lane: pending.lane, place: pending.place, symbol: pending.symbol} : null,
         toneAdd: !!toneAdd, view: view.full || view.half || view.drawer || ''});
 }, 500);
 """
@@ -143,6 +155,20 @@ class PickerTests(unittest.TestCase):
         self.assertEqual(got['asked'], {'action': 'add', 'dsp': 0, 'lane': 0, 'place': 3, 'symbol': 'HD2_AmpNAMLite'})
         self.assertTrue(got['toneAdd'])
         self.assertEqual(got['view'], 'tone')
+
+    def test_a_refused_empty_nam_add_never_leaves_the_card_waiting(self):
+        got = self.page.facts('workbench/refused')
+        self.assertEqual(got['errors'], [])
+        self.assertTrue(got['after']['before']['panel'], got['after'])        # ("Adding NAM A2 Lite..." while asked)
+        self.assertFalse(got['after']['panel'], got['after'])                 # (gone once the refusal is said)
+        self.assertTrue(got['after']['toast'])
+
+    def test_a_refused_tone3000_add_ends_the_trays_wait(self):
+        got = self.page.facts('workbench/tonerefused')
+        self.assertEqual(got['errors'], [])
+        self.assertTrue(got['after']['before']['toneAdd'], got['after'])
+        self.assertFalse(got['after']['toneAdd'], got['after'])
+        self.assertFalse(got['after']['tray'], got['after'])
 
     def test_a_pedal_in_the_preset_greys_the_full_with_why(self):
         got = self.page.facts('workbench/pedal')

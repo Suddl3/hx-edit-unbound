@@ -6265,8 +6265,17 @@ function addNamForTone(at, open) {
   if (here) startAdding(catalog.models[NAM_LITE].name, catalog.models[NAM_LITE].pictures);
   chainAsk('add', {dsp: at.dsp, lane: at.lane, place: at.place, symbol: NAM_LITE});
   toneAdd = {...addFollow, until: Date.now() + TONE_ADD_MS, asked: false};
+  toneAddTimer(toneAdd);
   if (open) setView('open', 'tone');
   shownTray = ''; drawTray(); drawPanel();
+}
+// (the wait ends at TONE_ADD_MS even when nothing redraws: a line says the block did not come, the tray is drawn again)
+const TONE_ADD_LATE = 'The NAM A2 Lite block was not added. Nothing was changed.';
+function toneAddTimer(mine) {
+  setTimeout(() => {
+    if (toneAdd !== mine) return;
+    toneAdd = null; toast(TONE_ADD_LATE); shownTray = ''; drawTray();
+  }, TONE_ADD_MS + 100);
 }
 function settleToneAdd() {
   if (!toneAdd || !catalog || !state) return;
@@ -6685,6 +6694,7 @@ function receive(message) {
     // (the answer to a version row's Remove from Floor: on that row too, while it is still on the Floor)
     if (storeRowAsked && Date.now() - storeRowAsked.at < 30000) { storeRowSaid[storeRowAsked.id + ':' + storeRowAsked.key] = String(message.text || ''); storeRowAsked = null; shownLib = ''; drawLibrary(); }
     addFollow = null; swapAsked = null; replaced = null; toast(message.text);
+    if (toneAdd) { toneAdd = null; shownTray = ''; drawTray(); }   // (an add refused: the tray's "Adding ..." ends too)
     snapHeld.clear(); shownPanel = ''; render(); return;
   }
   else if (message.type === 'shown') {
