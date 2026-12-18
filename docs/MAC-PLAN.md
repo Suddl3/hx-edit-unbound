@@ -5678,6 +5678,65 @@ first.
   `launcher-timeout`, the Floor left USB 10:23:05 – 10:23:17, and HX Edit closed about 10:23:45 with no crash report.
   The owner closed it (not a crash). The second launch, with the Floor settled, passed.
 
+### Main's Floor features on the Mac: scope (2026-12-18; the owner: "work on the items that are merged into main")
+
+Three features came into #63 with main's catch-up (PRs #65, #76, #79, #80, #82 – #84) and run on Windows only: the
+Floor's capture store (Send / Remove capture to Floor, at once through HX Edit while it is open), the Workbench's Floor
+settings page (read at launch, a setting changed, settings put back after a firmware install) and the NAM A2 Full
+rules. tmuka: a Floor on a NAM store or Full build needs them. Multi-select (#77) is not on main and is not here.
+
+*Windows code read*: `floor_store_live.js` / `.py`, `floor_settings_live.js`, `floor_settings_change.py`,
+`floor_settings_keep.py`, `floor_settings.py` (`Reading`), `floor_capture_store.py` (`run_store_session`,
+`PrelaunchTransport`), `start-hx-edit-nam.pyw` (`run_launch_store_session`, `library_store`, `floor_settings_view`,
+`floor_settings_changing`, `floor_settings_kept`, the script's `floorLinkGate` / `installFloorStoreLive` /
+`installFloorSettingsLive` and `binding_options['fullBlock']`), `target_binding.js` (`fullRefusal`, `dropEngine`,
+`lastReread`), `focus_view.py` (`_full_room`, `_full_locked`).
+
+*What the Mac has today*: none of it. `workbench_macos` draws the library with no store (`library_view(..., store=None)`),
+passes no `floorSettings`, and routes no `storeSend` / `storeRemove` / `floorSetting` / `floorSettingsBack`;
+`floor_firmware_macos.ask` passes no `then`, so the settings are never read; `target_binding_macos.js` answers the Full's
+rules as a build without the Full (line 821); `native_mac.js` lists `managerOwner` / `ownerEditor` as not on macOS.
+
+*HX Edit for Mac (disassembly of the pinned 3.82 arm64)*: the Windows request function (0x477410, thiscall: transport,
+service, command, params, result) is `HelixCmdDispatcher::DispatchCommand(unsigned short, unsigned char, L6Variant
+const&, L6Variant&)`, with the same codes (-19, -25, -28 after a 5 s wait, -2000). The transport is the service's
++0x58 (Windows +0x38). The editor-librarian is the `HelixEditorLibrarian` `nam_view` already holds (`presetEditor`):
+its editor service (`HelixEditorService`, service 6) at +0x260 and librarian service (`HelixLibrarianService`, service
+2) at +0x270 (`connect` +0xd64 / +0xd8c; Windows +0x140 / +0x148). Each service makes its own dispatcher
+(`HelixServiceBase::open` / `connectToRemote`), and every one of HX Edit's 121 functions that call `DispatchCommand`
+first takes the service's own mutex through `HelixServiceBase::isServiceOnline(true)` (it returns with
+`L6Mutex` +0x10 held when online) and lets it go after (`L6Mutex::unlock`); the other two are only called from such
+functions. So the Mac sender does what HX Edit does: `isServiceOnline(service, true)`, `DispatchCommand`, unlock, on
+Frida's thread. No hook holds HX Edit's requests, as Windows' must. msgpack: `MsgPackL6Variant::Deserialize(void
+const*, unsigned long, L6Variant&, bool)` (bytes used, 0 on failure) and `Serialize(L6Variant const&, L6Buffer&,
+unsigned char)` into an `L6Buffer` made as `DispatchCommand` makes one (vtable `__ZTV8L6Buffer+0x10`, data +0x18, size
++0x28; `~L6Buffer` frees it); a variant is let go with `L6Variant::~L6Variant`. `isNative` must be false (the native
+HelixCore path is another protocol).
+
+**Slices, in this order.** Each: tests first, Mac-only files, its own commit; then a Floor run for what needs one.
+- **8-1 The Floor link on the Mac** (`floor_link_macos.js`): one sender through HX Edit's own request path, with
+  `installFloorStoreLive`'s and `installFloorSettingsLive`'s answers (`status`, `request`, `pause`; the same refusals,
+  the shared `floorLinkGate`, the settings' 60 s after HX Edit's own backup / restore seen by a counting hook through
+  `macAttach`), so `floor_store_live.py` and `floor_settings_change.py` run as they are through the shared exports
+  (`floorStoreLiveExports`, `floorSettingsLiveExports`). Evidence table, checked against the installed build as
+  `test_mac_dsp_meter` does. No launcher change yet. *Floor*: none by itself.
+- **8-2 The Floor settings page on the Mac**: the reading at launch (`floor_firmware_macos.ask(..., then=Reading.take)`),
+  the page in the Workbench's options, and, with settings.json `floorSettingsChange` true, changing a setting and the
+  put-back after a firmware install (`Changes`, `Keep`, `floorSetting` / `floorSettingsBack` in `workbench_macos`).
+  *Floor*: the owner's Floor (it has Global Settings; change one setting and put it back, as main's own run did).
+- **8-3 The NAM A2 Full rules on the Mac**: `target_binding_macos.js`'s `fullRefusal`, `dropEngine` and
+  `lastReread` as `target_binding.js`'s, and `fullBlock` from the launcher when the copy has the NAM A2 Full.
+  *Floor*: a Full build. The owner's Floor reports no store (`floorStoreSeen` false, s93), so tmuka's, or the owner's
+  once it runs a store / Full build.
+- **8-4 The capture store on the Mac**: the store's state on the library pages (`floor_firmware.store_status`), the
+  start and close store sessions over the Mac's libusb link (`run_store_session` with a Mac `PrelaunchTransport`
+  opener), `LiveStore` on 8-1, and Send / Remove from the Workbench, the library card and TONE3000 routed as the .pyw
+  does. The Lite migration and the store pictures come after, if they do not fall out of it. *Floor*: a store build,
+  as 8-3.
+
+**Shared files.** None planned: the shared scripts are loaded for their pure parts (the exports, `floorSettingsLiveParams`)
+as `dsp_meter.js` and `setlists.js` are. If one turns out to need a change it is asked first.
+
 **Total:** roughly 4–6 weeks of calendar time, mostly set by Floor sessions. Phase 0 tells us whether that holds: if
 Frida or the re-signed HX Edit misbehaves on macOS 27, everything after it moves.
 
