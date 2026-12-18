@@ -136,6 +136,15 @@ function installTargetBindingMac(options = {}, symbols = macSymbols) {
   const destroyString = new NativeFunction(at(S.destroyString), 'void', ['pointer']);
   const mainThread = new NativeFunction(Module.getGlobalExportByName('pthread_main_np'), 'int', []);
   const engines = new Set(options.supportedEngines || ['HD2_AmpNAMLite']);
+  // The capture store's numbers (slice 8-3, target_binding.js's): a Floor whose store holds its NAM Lite captures
+  // (options.liteStore): a NAM block's Model is a store number, 1 to 128; a store that takes Pedal captures without the
+  // Lite kind (options.pedalStore): the NAM Pedal block's only. The NAM A2 Full's Model is always the store's number,
+  // 1 to 128. An IR block's slot, and every other NAM block, stays 1 to 127 (128: the preview slot).
+  const liteStore = options.liteStore === true, pedalStore = options.pedalStore === true;
+  const FULL_MODEL = 'HD2_AmpNAMA2Full';
+  const storeModel = symbol => symbol === FULL_MODEL || (liteStore ? engines.has(symbol) : pedalStore && symbol === 'HD2_AmpNAMPedal');
+  const lastSlot = symbol => (storeModel(symbol) ? 128 : 127);
+  const anyLast = liteStore || pedalStore ? 128 : 127;    // (before the block's model is read)
   const bindings = new WeakMap();
   function fail(reason) { throw new Error(`NAM target binding: ${reason}`); }
   function onMain() { if (!mainThread()) fail('not on HX Edit\'s main thread'); }
@@ -327,16 +336,32 @@ function installTargetBindingMac(options = {}, symbols = macSymbols) {
     }
   }
   const IR_MODEL = /^HD2_ImpulseResponse\d{3,4}[A-Za-z]*$/;
-  function setIndex(editor, dsp, blockName, slot, flags = MAC_WRITE_FLAGS.single) {
-    // A NAM (or IR) block's slot, one undo step (flags 0: inside a step the caller opened), keeping the stored tag.
+  // The last fresh block's Index that read right only the second time (setIndex), for the caller's trace (lastReread),
+  // as target_binding.js: taken once.
+  let indexReread = null;
+  function lastReread() { const found = indexReread; indexReread = null; return found; }
+  function settle(ms) { if (typeof Thread !== 'undefined' && Thread.sleep) Thread.sleep(ms / 1000); }
+  function setIndex(editor, dsp, blockName, slot, flags = MAC_WRITE_FLAGS.single, fresh = false) {
+    // A NAM (or IR, or NAM A2 Full) block's slot, one undo step (flags 0: inside a step the caller opened), keeping the
+    // stored tag. fresh: a block just added, whose Index may read as another kind at first: read once more after a
+    // short pause (target_binding.js's), the kinds read in the error.
     if (!editorReady(editor) || ![0, 1].includes(dsp) || !/^block\d{1,2}$/.test(blockName) ||
-        !Number.isInteger(slot) || slot < 1 || slot > 127) fail('unsupported block or slot');
+        !Number.isInteger(slot) || slot < 1 || slot > anyLast) fail('unsupported block or slot');
     onMain();
     const state = {editor, dsp, blockName};
     const model = parameter(state, '@model');
-    if (model.type !== T.string || !(engines.has(model.value) || IR_MODEL.test(model.value))) fail('not a NAM or IR block');
-    const current = parameter(state, 'Index');
-    if (![T.int, T.uint, T.float].includes(current.type)) fail('unexpected slot value');
+    if (model.type !== T.string || (!(engines.has(model.value) || IR_MODEL.test(model.value)) && model.value !== FULL_MODEL)) {
+      fail('not a NAM or IR block');
+    }
+    if (slot > lastSlot(model.value)) fail('unsupported block or slot');
+    const slotValue = () => { try { return parameter(state, 'Index'); } catch (error) { if (!fresh) throw error; return {error}; } };
+    const said = read => read.error ? String(read.error.message).replace(/^NAM target binding: /, '') : read.type;
+    const readable = read => [T.int, T.uint, T.float].includes(read.type);
+    let current = slotValue(), first = null;
+    if (fresh) indexReread = null;
+    if (fresh && !readable(current)) { first = current; settle(50); current = slotValue(); }
+    if (!readable(current)) fail(`unexpected slot value${fresh ? ` (type ${first ? said(first) + ', then ' : ''}${said(current)})` : ''}`);
+    if (first) indexReread = {block: blockName, first: said(first), then: current.type};
     const result = write(editor, dsp, blockName, 'Index', macBindingEncode(current.type, slot),
       flags === 0 ? 0 : MAC_WRITE_FLAGS.single);
     if (result < 0) fail(`write was rejected (${result})`);
@@ -569,7 +594,7 @@ function installTargetBindingMac(options = {}, symbols = macSymbols) {
   function setModelCapture(editor, dsp, blockName, symbol, slot) {
     // A block to another NAM engine with its capture as ONE undo step: the model, then the slot, flags 0 inside it.
     if (!editorReady(editor) || ![0, 1].includes(dsp) || !/^block\d{1,2}$/.test(blockName) || !engines.has(symbol) ||
-        !Number.isInteger(slot) || slot < 1 || slot > 127) fail('unsupported block, engine or slot');
+        !Number.isInteger(slot) || slot < 1 || slot > lastSlot(symbol)) fail('unsupported block, engine or slot');
     onMain();
     const open = entries.open(editor), close = entries.close(editor);
     let result = -1;
@@ -594,26 +619,31 @@ function installTargetBindingMac(options = {}, symbols = macSymbols) {
     return true;
   }
   function addCapture(editor, dsp, row, col, symbol, slot) {
-    // A NAM (or IR) block with its slot on an empty cell as ONE undo step. Returns the new block's name, or null when
-    // it could not be found at once (the block is added; the caller sets the slot later).
+    // A NAM (or IR) block with its slot, or a NAM A2 Full with its Model, on an empty cell as ONE undo step. Returns the
+    // new block's name, or null when it could not be found at once (the block is added; the caller sets the slot
+    // later). A slot refused after the add: the step is still closed with the add's own result (one Undo removes the
+    // block) and the error says the block was added, as target_binding.js.
     if (!editorReady(editor) || ![0, 1].includes(dsp) || ![0, 1].includes(row) || !Number.isInteger(col) || col < 0 || col > 15 ||
-        !(engines.has(symbol) || IR_MODEL.test(symbol)) || !Number.isInteger(slot) || slot < 1 || slot > 127) fail('unsupported cell, engine or slot');
+        (!(engines.has(symbol) || IR_MODEL.test(symbol)) && symbol !== FULL_MODEL) || !Number.isInteger(slot) || slot < 1 ||
+        slot > lastSlot(symbol)) fail('unsupported cell, engine or slot');
     onMain();
     const open = entries.open(editor), close = entries.close(editor);
     entries.add(editor);
-    let made = null, result = -1;
+    let made = null, result = -1, unset = null;
     const before = blockCells(editor, dsp).map(b => b.name);
     open(editor, MAC_WRITE_FLAGS.single);
     try {
       result = addItem(editor, dsp, symbol, cellOf(row, col), 0);
       if (result >= 0) {
         made = blockCells(editor, dsp).find(b => !before.includes(b.name) && b.path === row && b.position === col) || null;
-        if (made) setIndex(editor, dsp, made.name, slot, 0);
+        if (made) { try { setIndex(editor, dsp, made.name, slot, 0, true); } catch (error) { unset = error; } }
       }
     } finally {
       close(editor, result);
     }
     if (result < 0) fail(`adding the block was rejected (${result})`);
+    if (unset) fail(`the block was added but its ${IR_MODEL.test(symbol) ? 'IR' : 'capture'} could not be set ` +
+                    `(${String(unset.message).replace(/^NAM target binding: /, '')})`);
     return made ? made.name : null;
   }
   function insertBlock(editor, dsp, moves, row, col, symbol, slot = null) {
@@ -818,13 +848,50 @@ function installTargetBindingMac(options = {}, symbols = macSymbols) {
   function clearUndo() { fail('look sync\'s undo clear is not on the Mac yet'); }
   function setSnapshotColor() { fail('snapshot colours are not on the Mac yet'); }
 
-  // Main's NAM A2 Full rules (target_binding.js fullRefusal / dropEngine, options.fullBlock) and its second-read trace
-  // (lastReread): the Mac launcher offers no NAM Full block yet, so these answer as Windows does without one: no
-  // refusal, no reread, and the Full's engine is never dropped here.
-  const fullBlock = false;
-  const fullRefusal = () => null;
-  const lastReread = () => null;
-  function dropEngine() { fail('the NAM Full engine is not handled on macOS yet'); }
+  // The NAM A2 Full's rules (slice 8-3: target_binding.js's fullRefusal, the same rules and words as
+  // focus_view.FocusView._full_refused) for the routes that change HX Edit's selected block here, not through the pages'
+  // driver. Read-only: the chain as the edit buffer has it now (peekModel). Only on a copy with the NAM Full
+  // (options.fullBlock, from the launcher); null on every other copy. at: {dsp: the path the block is on (or a new one
+  // goes on), block: its name (null: a new block), to: the path it goes to (default dsp), becomes: the model it is
+  // changed to (null: it keeps its own), remove}. The words, or null.
+  const fullBlock = options.fullBlock === true, FULL_ENGINE = 'HD2_AmpNAMEngine';
+  const FULL_WORDS = {
+    lock: 'Used by the NAM Full’s engine: nothing else goes on path 2 while the NAM A2 Full is on path 1.',
+    engine: 'The NAM Full’s engine comes and goes with the NAM A2 Full on path 1: it cannot be changed, moved or removed on its own.',
+    left: 'This is the NAM Full engine. Use “Remove the unused engine” to remove it.',
+    place: 'A NAM A2 Full goes only on path 1, with path 2 empty and no other NAM A2 Full in the preset.',
+  };
+  function fullRefusal(editor, at) {
+    if (!fullBlock || !at || ![0, 1].includes(at.dsp)) return null;
+    const chain = [];
+    for (const dsp of [0, 1]) {
+      for (let k = 0; k < 32; k++) {
+        const seen = peekModel(editor, dsp, 'block' + k);
+        if (seen && typeof seen.model === 'string') chain.push({dsp, name: 'block' + k, model: seen.model});
+      }
+    }
+    const own = at.block ? chain.find(b => b.dsp === at.dsp && b.name === at.block) || null : null;
+    const to = [0, 1].includes(at.to) ? at.to : at.dsp, locked = chain.some(b => b.dsp === 0 && b.model === FULL_MODEL);
+    if (own && own.model === FULL_ENGINE && (!at.remove || locked)) return locked ? FULL_WORDS.engine : FULL_WORDS.left;
+    if (to === 1 && !at.remove && locked) return FULL_WORDS.lock;
+    const others = chain.filter(b => b !== own);
+    if (at.becomes === FULL_MODEL && !(own && own.model === FULL_MODEL) && (to !== 0 || others.some(b => b.model === FULL_MODEL)
+        || others.some(b => b.dsp === 1 && b.model !== FULL_ENGINE))) return FULL_WORDS.place;
+    return null;
+  }
+  function dropEngine(editor, blockName) {
+    // The NAM A2 Full's engine off path 2 in HX Edit's buffer only, once the Full has left path 1 (target_binding.js's):
+    // the Floor's route has already removed it, HX Edit's buffer keeps it. With flags 0, so it is no undo step of its
+    // own: an Undo that brings the Full back does not bring this engine back from HX Edit (the Floor adds its own). Not
+    // a request, so not checked against the rules.
+    if (!editorReady(editor) || !/^block\d{1,2}$/.test(blockName)) fail('unsupported block');
+    onMain();
+    if ((peekModel(editor, 1, blockName) || {}).model !== FULL_ENGINE) fail('the block on path 2 is not the NAM Full engine');
+    const remove = entries.remove(editor);
+    const result = named(editor, name => remove(editor, 1, name, 0))(blockName);
+    if (result < 0) fail(`dropping the engine was rejected (${result})`);
+    return true;
+  }
   return {capture, read, restore, release, peekSlot, peekModel, peekValue, peekGlobal, peekTree, writeTree, recallSnapshot,
     renameSnapshot, setValue, setValues, setIndex, setModel, setModelCapture, addModel, addCapture, lastReread, insertBlock,
     undo, redo, canRedo, canUndo, removeBlock, dropEngine, moveBlock, moveAcross, moveSplit, selectNode, removeNode,

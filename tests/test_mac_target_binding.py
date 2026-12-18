@@ -397,7 +397,8 @@ class TheWiring(unittest.TestCase):
         self.assertLess(LAUNCHER.index('namView = installNamView('), install)
         self.assertLess(install, LAUNCHER.index("reason: 'target-binding', stage: 'unavailable'"))
         self.assertLess(install, LAUNCHER.index('json.dumps(tone_options or {})}, targetBinding);'))
-        self.assertIn("{json.dumps({'supportedEngines': list(NAM_ENGINES)})}", LAUNCHER)
+        # (slice 8-3: with the launcher's binding_options, the NAM engines and fullBlock on a copy with the NAM Full)
+        self.assertIn("{json.dumps(binding_options or {'supportedEngines': list(NAM_ENGINES)})}", LAUNCHER)
         # (Windows' own installTargetBinding never runs on the Mac: it throws off x86)
         self.assertNotIn('installTargetBinding(', LAUNCHER.replace('installTargetBindingMac(', ''))
 

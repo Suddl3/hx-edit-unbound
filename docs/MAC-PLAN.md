@@ -5766,6 +5766,23 @@ a display setting) from the page, see the Floor's own menu follow, change it bac
 `floorSettingsLive` `ready`, then each change's steps. Put the settings file back byte-identical, Workbench on, quit
 with HX Edit's own Quit.
 
+**Slice 8-3 record.** `target_binding_macos.js` now has `target_binding.js`'s NAM A2 Full rules: `fullRefusal` (the same
+four sentences and rules, read from the edit buffer through the Mac `peekModel`; null on a copy without the Full),
+`dropEngine` (the engine off path 2 through `removeEditBufferItem` with flags 0, only when path 2's block is
+`HD2_AmpNAMEngine`, on the main thread, never checked against the rules), the Full's Model and the store numbers
+(`liteStore`, `pedalStore`: `storeModel` / `lastSlot` / `anyLast` verbatim, so `setIndex`, `setModelCapture` and
+`addCapture` take 128 where Windows does), and `addCapture`'s second read of a fresh block's Index (`lastReread`) with
+Windows' "the block was added but its capture could not be set" error. Kept as Windows has it: `setIndex` checks 128
+against the store options before reading the model, so without a store even the Full's 128 is refused (a Full build is
+expected to be a store build). The launcher's `binding_options(resources)` adds `fullBlock` when the copy's
+`HelixModelDefs.bin` has `HD2_AmpNAMA2Full` (the .pyw's check). `liteStore` / `pedalStore` are passed with 8-4, which
+reads the store from the Floor. Tests first (`tests/test_mac_full_rules.py`, 16: the rules and words against
+`focus_view`'s, the drop, the store numbers, the reread, the launcher); `test_mac_target_binding`'s launcher check
+follows the new argument. No shared file changed.
+*Floor run (a Full build only; not the owner's Floor today)*: check the Helix is connected; on a preset with the Full on
+path 1, try adding a block on path 2 from the NAM sidebar and from HX Edit's model list: the DSP meter says the lock
+sentence and nothing changes. Undo every edit, save nothing, Workbench on, quit with HX Edit's own Quit.
+
 **Total:** roughly 4–6 weeks of calendar time, mostly set by Floor sessions. Phase 0 tells us whether that holds: if
 Frida or the re-signed HX Edit misbehaves on macOS 27, everything after it moves.
 

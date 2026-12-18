@@ -105,8 +105,19 @@ def view_options(options, settings, resources=None):
             'chainArtFiles': chain_art_files(resources) if resources is not None else []}
 
 
+def binding_options(resources):
+    """What installTargetBindingMac reads (the .pyw's binding_options): every NAM engine the firmware may have, and
+    fullBlock when this copy's model definitions have the NAM A2 Full (its rules for the routes that change a block in
+    HX Edit itself: target_binding_macos.js fullRefusal, slice 8-3)."""
+    import focus_view
+    found = {'supportedEngines': list(NAM_ENGINES)}
+    if focus_view.FULL_MODEL in focus_view.model_loads(resources):
+        found['fullBlock'] = True
+    return found
+
+
 def compose_script(scripts, profiles, sidebar, ir_parameters, options, slot_check=None, tone_options=None,
-                   focus_options=None, floor_link=None):
+                   focus_options=None, floor_link=None, binding_options=None):
     """The script injected into HX Edit, in the .pyw's order: adapter, the typed binding, view, import gate and its api,
     TONE3000.
 
@@ -114,7 +125,8 @@ def compose_script(scripts, profiles, sidebar, ir_parameters, options, slot_chec
     tone_options: what installToneMac reads (slice 2-2: ownPreviews, from Floor memory).
     focus_options: what installFocusView reads (focus_view.FocusView.frida_options), or None to leave it out.
     floor_link: None, or {texts, install}: the Floor link through HX Edit (floor_settings_macos.script_link, slice
-    8-2), its scripts after the others and its install once the view and the Workbench are in."""
+    8-2), its scripts after the others and its install once the view and the Workbench are in.
+    binding_options: what installTargetBindingMac reads (binding_options above); None: the NAM engines only."""
     (symbols, shared_binding, binding, view, imports, tone, focus, panes, shared_meter, meter, shared_setlists, setlists,
      chain) = scripts
     before, after = '', ''
@@ -147,7 +159,7 @@ def compose_script(scripts, profiles, sidebar, ir_parameters, options, slot_chec
             "send({type: 'toneTrace', reason: 'pane-host', stage: 'unavailable', error: String(error.message)}); }\n"
             # The typed binding is optional, as on Windows: a throw leaves it out and the rest runs (slice 3-1).
             "try { targetBinding = installTargetBindingMac("
-            f"{json.dumps({'supportedEngines': list(NAM_ENGINES)})}); }} catch (error) {{ "
+            f"{json.dumps(binding_options or {'supportedEngines': list(NAM_ENGINES)})}); }} catch (error) {{ "
             "send({type: 'toneTrace', reason: 'target-binding', stage: 'unavailable', error: String(error.message)}); }\n"
             f"toneView = installToneMac(toneNamFromView(namView), {json.dumps(tone_options or {})}, targetBinding);\n"
             # The signal-chain pictures (slice 4-15a): optional, a throw leaves HX Edit's own. A NAM block's slot from
@@ -465,7 +477,8 @@ def run_editor(editor, workspace, profiles, scan_failed, *, firmware=None, floor
                 record({'type': 'floorSettingsLive', 'event': 'unavailable', 'error': str(error)[:200]})
         script = session.create_script(compose_script(scripts, profiles, sidebar_width(), ir_parameters(resources),
                                                       options, slot_check, tone_options=tone_options,
-                                                      focus_options=focus_options, floor_link=floor_link))
+                                                      focus_options=focus_options, floor_link=floor_link,
+                                                      binding_options=binding_options(resources)))
         posting['script'] = script
         if floor_settings_now is not None and floor_link is not None:
             # A Floor setting changed from the page, through HX Edit's own link (floor_settings_change on
