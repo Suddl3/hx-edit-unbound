@@ -108,7 +108,7 @@ class StoreRowWordsTests(unittest.TestCase):
     def test_each_store_row_names_its_block(self):
         found = js('["full", "original", "light16", "light14", "pedal"].map(v => workbenchStoreKindWords("NAM Amp", {variant: v}))'
                    '.concat([workbenchStoreKindWords("NAM Amp", {slot: 12})])')
-        self.assertEqual(found, ['NAM Amp \u00b7 Full', 'NAM Amp \u00b7 A2 Lite', 'NAM Amp \u00b7 Lite 16', 'NAM Amp \u00b7 Lite 14',
+        self.assertEqual(found, ['NAM Amp \u00b7 Full', 'NAM Amp \u00b7 Lite', 'NAM Amp \u00b7 Lite 16', 'NAM Amp \u00b7 Lite 14',
                                  'NAM Amp \u00b7 Pedal', 'NAM Amp'])
         self.assertIn("words: c => [c.name || (c.variant ? 'Model ' : 'IR slot ') + c.slot, workbenchStoreKindWords(namKind(c), c)],", page())
 
@@ -122,7 +122,7 @@ class StoreRowWordsTests(unittest.TestCase):
 
     def test_the_picker_tells_two_captures_of_one_name_apart(self):
         found = self.choices([{'slot': 3, 'name': 'Fig', 'variant': 'original'}, {'slot': 4, 'name': 'Fig', 'variant': 'full'}])
-        self.assertEqual(found, [['Fig \u00b7 A2 Lite', 'Model 3', 'Fig (NAM Amp \u00b7 A2 Lite, Model 3)'],
+        self.assertEqual(found, [['Fig \u00b7 Lite', 'Model 3', 'Fig (NAM Amp \u00b7 Lite, Model 3)'],
                                  ['Fig \u00b7 Full', 'Model 4', 'Fig (NAM Amp \u00b7 Full, Model 4): This Floor\u2019s firmware has no NAM A2 Full block']])
 
     def test_an_ir_slot_floors_picker_is_as_before(self):
@@ -135,7 +135,7 @@ class BlockPanelTests(unittest.TestCase):
         found = js('[workbenchCaptureOnBlock(3, {slot: 3, name: "Fig", id: "a", gear: "amp", variant: "original"}, "NAM Amp", true), '
                    'workbenchCaptureOnBlock(5, {slot: 5, name: "Model 5", icon: ""}, "NAM Other", true), '
                    'workbenchCaptureOnBlock(8, {slot: 8, name: "Other", id: null, gear: "", variant: "full"}, "NAM Other", true)]')
-        self.assertEqual(found, [{'num': 'Model 3', 'sub': 'NAM Amp \u00b7 A2 Lite'}, {'num': 'Model 5', 'sub': 'Not in the NAM library'},
+        self.assertEqual(found, [{'num': 'Model 3', 'sub': 'NAM Amp \u00b7 Lite'}, {'num': 'Model 5', 'sub': 'Not in the NAM library'},
                                  {'num': 'Model 8', 'sub': 'Not in the NAM library'}])
 
     def test_an_ir_slot_floor_keeps_its_slot(self):
@@ -203,7 +203,7 @@ class EngineBadgeTests(unittest.TestCase):
     def test_each_block_has_its_own_badge(self):
         found = self.badges('["full", "original", "light16", "light14", "pedal", "", null, undefined].map(engineBadgeFacts)')
         self.assertEqual(found[:5], [{'key': 'full', 'text': 'Full', 'block': 'NAM A2 Full', 'title': 'Plays in a NAM A2 Full block'},
-                                     {'key': 'original', 'text': 'A2', 'block': 'NAM A2 Lite', 'title': 'Plays in a NAM A2 Lite block'},
+                                     {'key': 'original', 'text': 'Lite', 'block': 'NAM A2 Lite', 'title': 'Plays in a NAM A2 Lite block'},
                                      {'key': 'light16', 'text': 'L16', 'block': 'NAM Lite 16', 'title': 'Plays in a NAM Lite 16 block'},
                                      {'key': 'light14', 'text': 'L14', 'block': 'NAM Lite 14', 'title': 'Plays in a NAM Lite 14 block'},
                                      {'key': 'pedal', 'text': 'Pedal', 'block': 'NAM Pedal', 'title': 'Plays in a NAM Pedal block'}])
@@ -402,7 +402,7 @@ class LibraryCardLayoutTests(unittest.TestCase):
         kids = [(k['tag'], k['cls']) for k in found]
         self.assertEqual(kids[-3:], [('span', 'engs'), ('b', ''), ('small', '')])      # picture, badges, name, kind: three lines
         strip, name = found[-3], found[-2]
-        self.assertEqual([c['text'] for c in strip['kids']], ['A2', 'L16'])
+        self.assertEqual([c['text'] for c in strip['kids']], ['Lite', 'L16'])
         self.assertEqual((name['text'], name['title'], name['kids']), ('Fender Super Reverb', 'Fender Super Reverb', []))
         self.assertNotIn('eng-pc', strip['kids'][0]['cls']); self.assertIn('eng-pc', strip['kids'][1]['cls'])                                # (only on this PC: dimmed)
 

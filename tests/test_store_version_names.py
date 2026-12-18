@@ -1,5 +1,5 @@
 """A Floor whose capture store holds its captures: the library names a capture's versions by the block that plays them
-(A2 Lite, Lite 16, Lite 14, Pedal, Full) on its cards, its page's version rows and its Put on Floor picker; each card
+(Lite, Lite 16, Lite 14, Pedal, Full) on its cards, its page's version rows and its Put on Floor picker; each card
 badges every version the capture has (solid on the Floor, outlined only on this PC); a capture the NAM A2 Full can play
 has a Full row; the ticked row and the Put on Floor picker are one choice. IR-slot builds keep their words."""
 import json
@@ -104,7 +104,7 @@ class WhereWordsTests(unittest.TestCase):
 
     def test_a_store_build_names_the_blocks(self):
         # (in the badges' one order: A2, L16, L14, Pedal, Full)
-        self.assertEqual(floor_where(self.ENTRY, lite_store=True), 'A2 Lite: Model 3 · Lite 16: Model 9 · Lite 14: Model 8 · Full: Model 4')
+        self.assertEqual(floor_where(self.ENTRY, lite_store=True), 'Lite: Model 3 · Lite 16: Model 9 · Lite 14: Model 8 · Full: Model 4')
 
     def test_other_builds_keep_their_words(self):
         self.assertEqual(floor_where(self.ENTRY), 'Full: Model 4 · Lite: Model 3 · Light 16: Model 9 · Lighter 14: Model 8')
@@ -115,9 +115,9 @@ class DefaultWordsTests(unittest.TestCase):
         import tone_preview
         words = tone_preview.default_version_words
         self.assertEqual(words('light14', True, True), 'Drags now use the Lite 14 version of this capture.')
-        self.assertEqual(words('original', True, True), 'Drags now use the A2 Lite version of this capture.')
+        self.assertEqual(words('original', True, True), 'Drags now use the Lite version of this capture.')
         self.assertEqual(words('light16', True, False),
-                         'Drags will use the Lite 16 version once the Floor can play it; until then the A2 Lite version.')
+                         'Drags will use the Lite 16 version once the Floor can play it; until then the Lite version.')
         self.assertEqual(words('light14', False, True), 'Put on Floor as Lite (IR slot) now uses the Lighter version of this capture.')
         self.assertEqual(words('original', False, True), 'Put on Floor as Lite (IR slot) now uses the original of this capture.')
 
@@ -165,8 +165,8 @@ class StorePageTests(unittest.TestCase):
         rows = found['rows']
         self.assertEqual(found['head'], 'Versions \u00b7 drags use the ticked one')
         # (one badge order everywhere: A2, L16, L14, Pedal, Full, whatever the store numbers)
-        self.assertEqual([r['name'] for r in rows], ['A2 Lite', 'Lite 16', 'Lite 14', 'Full'])
-        self.assertEqual([r['badges'] for r in rows], [[['A2', 'eng eng-original eng-pc']], [['L16', 'eng eng-light16 eng-pc']],
+        self.assertEqual([r['name'] for r in rows], ['Lite', 'Lite 16', 'Lite 14', 'Full'])
+        self.assertEqual([r['badges'] for r in rows], [[['Lite', 'eng eng-original eng-pc']], [['L16', 'eng eng-light16 eng-pc']],
                                                        [['L14', 'eng eng-light14']], [['Full', 'eng eng-full eng-pc']]])
         words = ' '.join(r['text'] for r in rows)
         self.assertNotIn('Light', words)
@@ -227,7 +227,7 @@ class StorePageTests(unittest.TestCase):
     def test_a_stored_full_goes_on_the_block_from_its_row(self):
         row = dict(AC30, floorModels={'light14': 8, 'full': 4}, floorStore={'state': 'on-floor', 'idx': 4})
         found = self.rows(row, then='rows[3].press("Put on block");')
-        self.assertEqual([r['name'] for r in found['rows']], ['A2 Lite', 'Lite 16', 'Lite 14', 'Full'])
+        self.assertEqual([r['name'] for r in found['rows']], ['Lite', 'Lite 16', 'Lite 14', 'Full'])
         self.assertEqual(found['rows'][3]['buttons'], [['Put on block', False], ['Remove from Floor', False]])
         self.assertIn('On the Floor: Model 4', found['rows'][3]['text'])
         self.assertEqual(found['askedAll'], [['putFull', 4, 'full']])
@@ -242,7 +242,7 @@ class StorePageTests(unittest.TestCase):
 
     def test_no_full_row_for_a_capture_the_full_cannot_play(self):
         rows = self.rows(dict(AC30, fullCapable=False))['rows']
-        self.assertEqual([r['name'] for r in rows], ['A2 Lite', 'Lite 16', 'Lite 14'])     # (no Full row)
+        self.assertEqual([r['name'] for r in rows], ['Lite', 'Lite 16', 'Lite 14'])     # (no Full row)
 
     def test_no_page_level_put_on_floor(self):
         source = page_prelude(dict(self.LIB, rows=[AC30]), STATUS)
@@ -252,7 +252,7 @@ class StorePageTests(unittest.TestCase):
     def test_the_store_names_in_the_facts(self):
         source = page_prelude(self.LIB, STATUS)
         found = node_value(source, f'storeVariantFacts({json.dumps(AC30)}, {json.dumps(STORE)}).map(f => [f.key, f.name, f.has])')
-        self.assertEqual(found, [['original', 'A2 Lite', True], ['light16', 'Lite 16', True], ['light14', 'Lite 14', True],
+        self.assertEqual(found, [['original', 'Lite', True], ['light16', 'Lite 16', True], ['light14', 'Lite 14', True],
                                  ['pedal', 'Pedal', False], ['full', 'Full', True]])
         found = node_value(source, f'storeVariantFacts({json.dumps(dict(AC30, fullCapable=False))}, {json.dumps(STORE)}).find(f => f.key === "full")')
         self.assertFalse(found['has'])
@@ -261,7 +261,7 @@ class StorePageTests(unittest.TestCase):
     def test_the_card_badges_and_pill(self):
         source = page_prelude({'floorStore': STORE, 'rows': [AC30]}, STATUS)
         found = node_value(source, f'[libCardBadges({json.dumps(AC30)}).map(n => [n.text, n.cls]), libCardPill({json.dumps(AC30)})]')
-        self.assertEqual(found[0], [['A2', 'eng eng-original eng-pc'], ['L16', 'eng eng-light16 eng-pc'], ['L14', 'eng eng-light14'],
+        self.assertEqual(found[0], [['Lite', 'eng eng-original eng-pc'], ['L16', 'eng eng-light16 eng-pc'], ['L14', 'eng eng-light14'],
                                     ['Full', 'eng eng-full eng-pc']])
         self.assertEqual(found[1], '')                  # (one pill on a store card: "Floor · Model 8", no version pill over it)
         text = page()
@@ -289,7 +289,7 @@ OFFER = {'state': 'ready', 'words': '', 'live': True, 'lite': {'state': 'ready',
 
 @unittest.skipUnless(NODE, 'node is not installed')
 class ToneTrayTests(unittest.TestCase):
-    """TONE3000's tray on a store build: no version dropdown, one Put on Floor a version the tone has (its A2 Lite, the
+    """TONE3000's tray on a store build: no version dropdown, one Put on Floor a version the tone has (its Lite, the
     Full on a Full build, the versions the library keeps), and where each one is once it is on the Floor."""
 
     def run_tray(self, expression, lib=None):
@@ -301,7 +301,7 @@ class ToneTrayTests(unittest.TestCase):
     def test_one_button_a_version_with_its_number(self):
         found = self.run_tray(f'toneStoreButtons({json.dumps(OFFER)}, [], null)')
         self.assertEqual([(b['key'], b['label'], b['ok'], b['on']) for b in found],
-                         [('original', 'Put on Floor as A2 Lite \u2192 Model 12', True, ''),
+                         [('original', 'Put on Floor as Lite \u2192 Model 12', True, ''),
                           ('full', 'Put on Floor as Full \u2192 Model 12', True, '')])
         found = self.run_tray(f'toneStoreButtons({json.dumps(dict(OFFER, state="no-full", words="No Full block."))}, ["light16"], null)')
         self.assertEqual([b['key'] for b in found], ['original', 'light16'])      # (no Full on this build; a kept Lite 16)
@@ -310,19 +310,19 @@ class ToneTrayTests(unittest.TestCase):
         row = {'id': 'ac', 'floorLite': {'original': {'state': 'on-floor', 'idx': 12}}, 'floorStore': {'state': 'pending', 'queued': 'send'}}
         found = self.run_tray(f'toneStoreButtons({json.dumps(OFFER)}, [], {json.dumps(row)})')
         self.assertEqual([(b['key'], b['ok'], b['on']) for b in found],
-                         [('original', False, 'On the Floor: Model 12 (A2 Lite)'), ('full', False, 'Going to the Floor\u2026')])
+                         [('original', False, 'On the Floor: Model 12 (Lite)'), ('full', False, 'Going to the Floor\u2026')])
 
     def test_an_old_copy_is_put_on_floor_again(self):
         row = {'id': 'ac', 'floorLite': {'original': {'state': 'needs-resend', 'idx': 12}}, 'floorStore': {'state': 'damaged', 'idx': 4, 'queued': 'send'}}
         found = self.run_tray(f'toneStoreButtons({json.dumps(OFFER)}, [], {json.dumps(row)})')
         self.assertEqual([(b['key'], b['label'], b['ok'], b['on']) for b in found],
                          [('original', 'Put on Floor again', True, ''), ('full', 'Put on Floor as Full \u2192 Model 12', False, 'On the Floor: Model 4 (Full)')])
-        self.assertEqual(found[0]['note'], 'The Floor holds an older or damaged copy of the A2 Lite version (Model 12).')
+        self.assertEqual(found[0]['note'], 'The Floor holds an older or damaged copy of the Lite version (Model 12).')
 
     def test_a_full_store_says_why(self):
         found = self.run_tray(f'toneStoreButtons({json.dumps(dict(OFFER, nextFree=None))}, [], null)')
         self.assertEqual([(b['label'], b['ok'], b['why']) for b in found][0],
-                         ('Put on Floor as A2 Lite', False, 'The Floor\u2019s capture store is full.'))
+                         ('Put on Floor as Lite', False, 'The Floor\u2019s capture store is full.'))
 
     def test_the_free_count_is_the_stores_on_a_store_build(self):
         ss = {'state': 'read', 'lite': True, 'lo': 1, 'hi': 128, 'used': 15, 'free': 113}
@@ -348,8 +348,8 @@ class StoreKindNamesTests(unittest.TestCase):
 
     def test_block_names(self):
         import floor_lite_store as fls
-        self.assertEqual(fls.VARIANT_NAMES, {'full': 'Full', 'original': 'A2 Lite', 'light16': 'Lite 16', 'light14': 'Lite 14', 'pedal': 'Pedal'})
-        self.assertEqual([fls.kind_name(2, n) for n in (0, 16, 14)], ['A2 Lite', 'Lite 16', 'Lite 14'])
+        self.assertEqual(fls.VARIANT_NAMES, {'full': 'Full', 'original': 'Lite', 'light16': 'Lite 16', 'light14': 'Lite 14', 'pedal': 'Pedal'})
+        self.assertEqual([fls.kind_name(2, n) for n in (0, 16, 14)], ['Lite', 'Lite 16', 'Lite 14'])
         self.assertIs(nam_library.STORE_NAMES, fls.VARIANT_NAMES)
 
     def test_ir_slot_builds_keep_theirs(self):
@@ -423,7 +423,7 @@ class LibraryWindowTests(unittest.TestCase):
     def test_no_picker_and_block_names(self):
         text = card()
         self.assertIn("pick.hidden = put.hidden = true;", text)
-        self.assertIn("const STORE_VARIANTS = [['original', 'A2 Lite'], ['light16', 'Lite 16'], ['light14', 'Lite 14'], ['pedal', 'Pedal'], ['full', 'Full']];", text)
+        self.assertIn("const STORE_VARIANTS = [['original', 'Lite'], ['light16', 'Lite 16'], ['light14', 'Lite 14'], ['pedal', 'Pedal'], ['full', 'Full']];", text)
         self.assertIn("const vname = key => floorStore.lite ? ENGINE_STORE_NAMES[key] || key : VERSION_INFO[key]?.name || key;", text)
         self.assertIn("if (floorStore.lite) storeRowCell(capture, key, floorCell);", text)
         self.assertIn("host?.postMessage((button.dataset.act === 'send' ? 'storeSend:' : 'storeRemove:') + id + tail);", text)

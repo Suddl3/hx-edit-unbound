@@ -1222,7 +1222,7 @@ function workbenchStoreSlotPage(storeSlots, oldLite, filter) {
 }
 // The block a store entry plays in, by its variant: beside its kind ("NAM Amp · Full"), so two captures of one name
 // at two numbers (a Lite and a Full) are told apart.
-const WORKBENCH_STORE_ENGINE_NAMES = {full: 'Full', original: 'A2 Lite', light16: 'Lite 16', light14: 'Lite 14', pedal: 'Pedal'};
+const WORKBENCH_STORE_ENGINE_NAMES = {full: 'Full', original: 'Lite', light16: 'Lite 16', light14: 'Lite 14', pedal: 'Pedal'};
 function workbenchStoreEngineName(variant) { return WORKBENCH_STORE_ENGINE_NAMES[variant] || ''; }
 function workbenchStoreKindWords(kind, item) {
   const engine = item && typeof item.variant === 'string' ? workbenchStoreEngineName(item.variant) : '';

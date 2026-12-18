@@ -88,7 +88,7 @@
 // Lite 14, Pedal, Full), each with the number it lands on (offer.nextFree), as the library card and the Workbench
 // library have it. A fresh download has only its original (A2 Lite, and Full when it is an A2 Full capture): the others are
 // greyed out with why until the library keeps such a version (versions: tone_preview.kept_versions).
-const TONE_PUT = [['original', 'A2 Lite'], ['light16', 'Lite 16'], ['light14', 'Lite 14'], ['pedal', 'Pedal'], ['full', 'Full']];
+const TONE_PUT = [['original', 'Lite'], ['light16', 'Lite 16'], ['light14', 'Lite 14'], ['pedal', 'Pedal'], ['full', 'Full']];
 // (kept: the tone is in the NAM library already, as Select Tone keeps it on a Lite-store Floor)
 function tonePutChoices(offer, versions, kept) {
   const variants = offer.variants || {}, have = versions || [];

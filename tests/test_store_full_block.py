@@ -160,7 +160,7 @@ class FullBlockPageTests(unittest.TestCase):
     def test_classic_plus_says_the_capture_line_as_the_panel(self):
         self.assertEqual(self.line(self.FULL_BLOCK), 'NAM Amp \u00b7 Full \u00b7 Model 1 \u00b7 this block about 1% of DSP 1 + all of DSP 2')
         self.assertEqual(self.line({**self.FULL_BLOCK, 'fullModel': 7}), 'Not in the NAM library \u00b7 Model 7 \u00b7 this block about 1% of DSP 1 + all of DSP 2')
-        self.assertEqual(self.line(self.LITE_BLOCK), 'NAM Amp \u00b7 A2 Lite \u00b7 Model 3 \u00b7 this block 48% of DSP 1')
+        self.assertEqual(self.line(self.LITE_BLOCK), 'NAM Amp \u00b7 Lite \u00b7 Model 3 \u00b7 this block 48% of DSP 1')
         # (an IR-slot build: its IR slot, as before)
         self.assertEqual(self.line({**self.LITE_BLOCK, 'slot': 1}, {'rows': ROWS}), 'NAM Amp \u00b7 IR slot 1 \u00b7 this block 48% of DSP 1')
 
@@ -195,7 +195,7 @@ class FullBlockPageTests(unittest.TestCase):
         self.assertEqual((found['title'], found['pics'][0], found['controls']), ('Fig', 'cap/fig_1.png', ['Level']))
         self.assertEqual((found['look'][0], found['look'][1][:2]), ('capture:fig_1', ['cap/fig_1.png', 'lite.png']))
         panel = self.panel(self.LITE_BLOCK)
-        self.assertEqual((panel['head'], panel['badge'], panel['sub']), (['Capture on this block', 'Model 3'], ['A2', 'eng eng-original'], 'NAM Amp · A2 Lite'))
+        self.assertEqual((panel['head'], panel['badge'], panel['sub']), (['Capture on this block', 'Model 3'], ['Lite', 'eng eng-original'], 'NAM Amp · Lite'))
         self.assertEqual((panel['facts']['Engine'], panel['facts']['This block']), ('NAM A2 Lite', '48% of DSP 1 (the same for every capture)'))
 
     def test_an_ir_slot_build_or_a_full_only_store_is_unchanged(self):

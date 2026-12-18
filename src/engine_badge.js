@@ -3,7 +3,7 @@
 // label on a chip of that block's own colour, the block's whole name in its tooltip. One look for the Workbench
 // (workbench.html loads this file) and the library window (library_card.html has it inline): every list of store
 // entries, captures or versions on a Floor whose store holds its Lite captures. Nothing on other Floors.
-const ENGINE_BADGES = {full: ['Full', 'NAM A2 Full'], original: ['A2', 'NAM A2 Lite'], light16: ['L16', 'NAM Lite 16'],
+const ENGINE_BADGES = {full: ['Full', 'NAM A2 Full'], original: ['Lite', 'NAM A2 Lite'], light16: ['L16', 'NAM Lite 16'],
                        light14: ['L14', 'NAM Lite 14'], pedal: ['Pedal', 'NAM Pedal']};
 const ENGINE_BADGE_ORDER = ['original', 'light16', 'light14', 'pedal', 'full'];
 const ENGINE_BADGE_CSS = '.eng { display: inline-block; margin-right: 5px; padding: 0 4px; border-radius: 4px; ' +
@@ -15,15 +15,15 @@ const ENGINE_BADGE_CSS = '.eng { display: inline-block; margin-right: 5px; paddi
   '.eng.eng-pc { background: transparent; box-shadow: inset 0 0 0 1px currentColor; opacity: .7; } ' +
   '.eng-pc.eng-full { color: #e0a050; } .eng-pc.eng-original { color: #b98ae6; } .eng-pc.eng-light16 { color: #6fa8dc; } ' +
   '.eng-pc.eng-light14 { color: #7fd4c0; } .eng-pc.eng-pedal { color: #d9d47a; }';
-// A version's name on a Floor whose store holds its captures: the block that plays it (the original is the A2 Lite)
-const ENGINE_STORE_NAMES = {full: 'Full', original: 'A2 Lite', light16: 'Lite 16', light14: 'Lite 14', pedal: 'Pedal'};
+// A version's name on a Floor whose store holds its captures: the block that plays it (the original is the A2 Lite, named Lite beside Full: one naming, E7)
+const ENGINE_STORE_NAMES = {full: 'Full', original: 'Lite', light16: 'Lite 16', light14: 'Lite 14', pedal: 'Pedal'};
 
 // {key, text, block, title} for a store variant (block: the block's name, as HX Edit and the Floor name it) ('full', 'original', 'light16', 'light14', 'pedal'), else null
 function engineBadgeFacts(variant) {
   const badge = typeof variant === 'string' ? ENGINE_BADGES[variant] : null;
   return badge ? {key: variant, text: badge[0], block: badge[1], title: 'Plays in a ' + badge[1] + ' block'} : null;
 }
-// Badges in one order everywhere, whatever their store numbers: A2, L16, L14, Pedal, Full (ENGINE_BADGE_ORDER). models
+// Badges in one order everywhere, whatever their store numbers: Lite, L16, L14, Pedal, Full (ENGINE_BADGE_ORDER). models
 // (row.floorModels) is not used for the order.
 function engineBadgeOrder(keys, models) {
   return keys.filter(key => ENGINE_BADGES[key]).slice().sort((a, b) => ENGINE_BADGE_ORDER.indexOf(a) - ENGINE_BADGE_ORDER.indexOf(b));

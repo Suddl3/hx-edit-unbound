@@ -166,7 +166,7 @@ class StoreNamesTests(unittest.TestCase):
             return {list, asked, toasts};""")
         self.assertNotIn('Old Slot Five', json.dumps(result['list']))
         names = {item['name']: item['note'] for item in result['list']['items'] if 'name' in item}
-        self.assertEqual(names, {'Blue Amp': 'Model 5 \u00b7 A2 Lite', 'Red Amp': 'Model 7 \u00b7 Lite 16', 'Worn': 'Model 11 \u00b7 A2 Lite'})
+        self.assertEqual(names, {'Blue Amp': 'Model 5 \u00b7 Lite', 'Red Amp': 'Model 7 \u00b7 Lite 16', 'Worn': 'Model 11 \u00b7 Lite'})
         self.assertEqual(result['asked'], [['capture', {'dsp': 0, 'id': 'block0', 'slot': 7, 'engine': 'HD2_AmpNAMLite'}]])
         self.assertEqual(len(result['toasts']), 1)
         self.assertIn('Model 11', result['toasts'][0])                     # (a damaged entry: said why, nothing asked)

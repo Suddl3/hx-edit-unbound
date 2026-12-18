@@ -56,7 +56,7 @@ def default_version_words(value, store, playable, shown=True):
     import nam_library
     key = value if value in nam_library.VERSIONS else 'original'
     if store:            # (each version row has its own Put on block; drags and the Captures drawer use the ticked one)
-        action, name, fallback = 'Drags', f'the {nam_library.STORE_NAMES[key]} version', 'the A2 Lite version'
+        action, name, fallback = 'Drags', f'the {nam_library.STORE_NAMES[key]} version', 'the Lite version'
     else:
         action, fallback = 'Put on Floor as Lite (IR slot)' if shown else 'Load on Floor', 'the original'
         name = 'the original' if key == 'original' else f'the {nam_library.VERSIONS[key][0]} version'

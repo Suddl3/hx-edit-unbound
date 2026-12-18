@@ -2485,7 +2485,7 @@ function storeCaptureVersion(c, model = null) {
     return {slot: c.slot, engine};
   }
   const row = ((lib && lib.rows) || []).find(r => r.id === c.id) || c, want = row.defaultVersion || 'original';
-  const variants = lib && lib.floorStore ? lib.floorStore.variants : null, name = key => ({original: 'A2 Lite', light16: 'Lite 16', light14: 'Lite 14', pedal: 'Pedal'})[key] || key;   // (a store Floor: named by its block)
+  const variants = lib && lib.floorStore ? lib.floorStore.variants : null, name = key => ({original: 'Lite', light16: 'Lite 16', light14: 'Lite 14', pedal: 'Pedal'})[key] || key;   // (a store Floor: named by its block)
   for (const key of [want, 'original', 'light16', 'light14', 'pedal']) {
     const held = storeHeld(row, key), engine = workbenchStoreEngine(variants, key, model);
     if (engine && held && held.state === 'on-floor' && Number.isInteger(held.idx)) {
@@ -5091,7 +5091,7 @@ function libFloorActions(row) {
 // (A2 Lite, Lite 16, Lite 14, Pedal, Full: ENGINE_STORE_NAMES), each with the store number it lands on (the lowest free
 // one, lib.storeSlots.nextFree) or the one it has. Each variant is its own store file (row.floorLite / row.floorStore);
 // what this Floor or this capture cannot do is greyed out with why.
-const STORE_VARIANTS = [['original', 'A2 Lite'], ['light16', 'Lite 16'], ['light14', 'Lite 14'], ['pedal', 'Pedal'], ['full', 'Full']];   // (ENGINE_STORE_NAMES)
+const STORE_VARIANTS = [['original', 'Lite'], ['light16', 'Lite 16'], ['light14', 'Lite 14'], ['pedal', 'Pedal'], ['full', 'Full']];   // (ENGINE_STORE_NAMES)
 // Whether this Floor shows the store's parts at all (lib.floorStore.shown: floor_firmware.store_shown). A Floor without a
 // store sees the library as before it: "Put on the Floor" / "Load on Floor", and no store buttons, rows or notes.
 function storeShown() { return !!(lib && lib.floorStore && lib.floorStore.shown === true); }
@@ -5692,7 +5692,7 @@ function preview128() {
 // Lite 14, Pedal, Full), each with the number it lands on (offer.nextFree), as the library card and the Workbench
 // library have it. A fresh download has only its original (A2 Lite, and Full when it is an A2 Full capture): the others are
 // greyed out with why until the library keeps such a version (versions: tone_preview.kept_versions).
-const TONE_PUT = [['original', 'A2 Lite'], ['light16', 'Lite 16'], ['light14', 'Lite 14'], ['pedal', 'Pedal'], ['full', 'Full']];   // (named by their block: ENGINE_STORE_NAMES)
+const TONE_PUT = [['original', 'Lite'], ['light16', 'Lite 16'], ['light14', 'Lite 14'], ['pedal', 'Pedal'], ['full', 'Full']];   // (named by their block: ENGINE_STORE_NAMES)
 // (kept: the tone is in the NAM library already, as Select Tone keeps it on a Lite-store Floor)
 function tonePutChoices(offer, versions, kept) {
   const variants = offer.variants || {}, have = versions || [];

@@ -353,7 +353,7 @@ class StoreKeepTests(unittest.TestCase):
         # (one Put on Floor a version the tone has, named by its block; no Stop, no Keep on this PC, no picker)
         self.assertTrue(shown['cardButtons'])
         self.assertTrue(all(b.startswith('Put on Floor as ') for b in shown['cardButtons']), shown['cardButtons'])
-        self.assertTrue(shown['cardButtons'][0].startswith('Put on Floor as A2 Lite'))
+        self.assertTrue(shown['cardButtons'][0].startswith('Put on Floor as Lite'))
         self.assertNotIn('Preview', shown['saidButtons'])
         self.assertEqual(shown['options'], [])
         self.assertNotIn('keep it on this PC', shown['card'])

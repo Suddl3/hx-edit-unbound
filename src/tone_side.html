@@ -71,7 +71,7 @@
 <script>
 // A Floor whose store holds its Lite captures (offer.lite): TONE3000's Put on Floor, one button a version (A2 Lite,
 // Lite 16, Lite 14, Pedal, Full), named by its block.
-const TONE_PUT = [['original', 'A2 Lite'], ['light16', 'Lite 16'], ['light14', 'Lite 14'], ['pedal', 'Pedal'], ['full', 'Full']];
+const TONE_PUT = [['original', 'Lite'], ['light16', 'Lite 16'], ['light14', 'Lite 14'], ['pedal', 'Pedal'], ['full', 'Full']];
 
 // One Put on Floor per version, as the Workbench's TONE3000 tray has it (the same function, kept the same by a test);
 // keptRow: the library's row of the kept capture (tone_preview kept_row), for what is on the Floor already.
@@ -170,7 +170,7 @@ function toneStoreButtons(offer, versions, libRow) {
       const lite = (t.full || {}).lite;   // (a Floor whose store holds Lite captures: the Lite goes there, not to an IR slot)
       // (a Floor without a store, store.shown false: the words as before it, and no Full button)
       const store = t.full || {state: 'unknown', words: ''}, liteWords = store.shown ? 'Put on Floor as Lite (IR slot)' : 'Load on Floor';
-      const load = el('button', 'btn pri', lite ? 'Put on Floor · A2 Lite' : free.length ? liteWords + ' · slot ' + free[0] : liteWords);
+      const load = el('button', 'btn pri', lite ? 'Put on Floor · Lite' : free.length ? liteWords + ' · slot ' + free[0] : liteWords);
       load.disabled = lite ? lite.state !== 'ready' : !free.length;
       load.title = lite ? (lite.state !== 'ready' ? lite.words : 'Keep it on this PC and put it in the Floor’s capture store as an A2 Lite capture, for a NAM A2 Lite block’s Model knob.')
         : free.length ? 'Load it into slot ' + free[0] + ' (the lowest free one) and keep it on this block. The preset is not saved.' : 'No free slot on the Floor: free one in the NAM library first.';

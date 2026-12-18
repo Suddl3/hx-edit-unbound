@@ -32,7 +32,7 @@ CONVERT_TIMEOUT = 30.0
 
 # The words of each variant, as the editor's pages say them
 # (each named by the block that plays it, as the pages name them: engine_badge.js ENGINE_STORE_NAMES)
-VARIANT_NAMES = {'full': 'Full', 'original': 'A2 Lite', 'light16': 'Lite 16', 'light14': 'Lite 14', 'pedal': 'Pedal'}
+VARIANT_NAMES = {'full': 'Full', 'original': 'Lite', 'light16': 'Lite 16', 'light14': 'Lite 14', 'pedal': 'Pedal'}
 # The library's version key of each Lite variant (nam_library.VERSIONS); the original is the entry itself
 VERSION_OF = {'original': None, 'light16': 'light16', 'light14': 'light14', 'pedal': 'pedal'}
 # The block that plays a variant (floor_firmware's symbols): the picker shows a block the captures of its own kind
@@ -244,9 +244,9 @@ def from_library(library, identity, variant, *, converter=None, workspace=None, 
 
 
 def kind_name(kind, layers=None):
-    """The words for a LIST entry's kind (and layer byte): Full, A2 Lite, Lite 16, Lite 14, Pedal, or 'Kind N'."""
+    """The words for a LIST entry's kind (and layer byte): Full, Lite, Lite 16, Lite 14, Pedal, or 'Kind N'."""
     if kind == KIND_LITE:
-        return {16: 'Lite 16', 14: 'Lite 14'}.get(layers, 'A2 Lite')       # (0: the original)
+        return {16: 'Lite 16', 14: 'Lite 14'}.get(layers, 'Lite')       # (0: the original)
     if kind == KIND_PEDAL:
         return 'Pedal'
     return 'Full' if kind in (None, 1) else f'Kind {kind}'
