@@ -1723,7 +1723,7 @@ class TonePreview:
 
         def start_optimize(identity, kind='pedal'):
             """Make a lighter version: kind 'pedal' (the NAM Pedal fit, ~30 s, pedal captures) or 'light16'
-            (16 of the A2 Lite's 23 layers, trained against the capture's own bigger model, ~10 min, any capture)."""
+            (16 of the A2 Lite's 23 layers, trained against the capture's own bigger model, ~7 min, any capture)."""
             nonlocal optimizing, optimize_job
             import nam_light
             import nam_optimize

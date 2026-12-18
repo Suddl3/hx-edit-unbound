@@ -5453,7 +5453,7 @@ function chooseLayers(row) {
   const shade = el('div', 'modal'), box = el('div'), close = () => shade.remove();
   const layers = el('select', 'lvpick'), quality = el('select', 'lvpick');
   for (const [v, w] of [['23', '23 \u00b7 ~48% DSP \u00b7 refine'], ['20', '20 \u00b7 ~44% DSP'], ['16', '16 \u00b7 ~37% DSP'], ['14', '14 \u00b7 ~34% DSP']]) layers.append(new Option(w, v, false, v === '16'));
-  for (const [v, w] of [['quick', 'Quick \u00b7 ~1.5 min'], ['standard', 'Standard \u00b7 ~10 min'], ['deep', 'Deep \u00b7 ~30 min']]) quality.append(new Option(w, v, false, v === 'standard'));
+  for (const [v, w] of [['quick', 'Quick \u00b7 ~3 min'], ['standard', 'Standard \u00b7 ~7 min'], ['deep', 'Deep \u00b7 ~30 min']]) quality.append(new Option(w, v, false, v === 'standard'));
   const go = el('button', 'btn pri', 'Train'), fast = el('button', 'btn', 'Pedal \u00b7 fast'), cancel = el('button', 'btn', 'Cancel');
   go.style.setProperty('--c', '176 112 224');
   go.onclick = () => { close(); ask('levels', {do: 'light', arg: row.id, key: layers.value + ':' + quality.value}); };

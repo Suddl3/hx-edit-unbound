@@ -31,18 +31,20 @@ CACHE = Path(os.environ.get('LOCALAPPDATA', Path.home())) / 'HX Edit NAM' / 'Con
 
 # (key, layers, quality, title, detail); quality None: the capture as it is. DSP shares as the Floor's meter shows them
 # (floor_firmware.share: cost / 75): A2 Lite 3600, Pedal 750, Lite 16 2800, Lite 14 2575.
+# The times were measured on the editor's PC, 2026-12-17 (helix-lt-nam-fit tools, two captures each): Pedal 38-42 s,
+# 16 fast 3:04-3:09, 14 best 6:28-6:37, 16 best 7:35.
 MODES = (
     ('original', 23, None, 'As it is · NAM A2 Lite',
      f'Instant. Any capture, full quality. NAM A2 Lite block, about {share(36.0)}% of a DSP.'),
-    ('pedal', 0, 'pedal', 'Pedal · ~25 s · NAM Pedal',
-     'About 25 seconds. For pedals: overdrive, distortion, fuzz (on 13 TONE3000 pedals 0.4-6% error, a fuzz 6%). '
+    ('pedal', 0, 'pedal', 'Pedal · ~40 s · NAM Pedal',
+     'About 40 seconds. For pedals: overdrive, distortion, fuzz (on 13 TONE3000 pedals 0.4-6% error, a fuzz 6%). '
      f'NAM Pedal block, about {share(7.5)}% of a DSP. Not for captures with an amp and a cabinet.'),
     ('16-quick', 16, 'quick', '16 layers · fast · NAM Lite 16',
-     f'About 2 minutes. Close to the original (Benson Preamp: 0.54% error). NAM Lite 16 block, about {share(28.0)}%.'),
+     f'About 3 minutes. Close to the original (Benson Preamp: 0.54% error). NAM Lite 16 block, about {share(28.0)}%.'),
     ('16-standard', 16, 'standard', '16 layers · best · NAM Lite 16',
-     f'About 6 minutes. As good as the original (0.36% error). NAM Lite 16 block, about {share(28.0)}%.'),
+     f'About 7 minutes. As good as the original (0.36% error). NAM Lite 16 block, about {share(28.0)}%.'),
     ('14-standard', 14, 'standard', '14 layers · best · NAM Lite 14',
-     f'About 5 minutes. Slightly below the original (0.60% error). NAM Lite 14 block, about {share(25.75)}%.'),
+     f'About 6-7 minutes. Slightly below the original (0.60% error). NAM Lite 14 block, about {share(25.75)}%.'),
 )
 BUTTON_BASE = 1000
 IR_NAME_LIMIT = 31

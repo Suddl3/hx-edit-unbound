@@ -6,6 +6,7 @@
 - **A preview waits a moment for HX Edit**: right after a preview ends, HX Edit may still be reading the preset when the next preview checks whether a preset plays a store number. The preview now asks again for up to about 3 seconds before trying another number, so it keeps to 128 and a nearly full store is not refused for it.
 - **One naming for the versions**: the badges, cards, lists, version rows and the picker name a capture's versions Lite, L16, L14, Pedal and Full (in words Lite, Lite 16, Lite 14, Pedal, Full). "A2" is gone from the badges; the blocks keep HX Edit's own names (NAM A2 Lite, NAM A2 Full).
 - **The TONE3000 panel fits**: after Select Tone the Workbench's TONE3000 panel no longer scrolls sideways. Its buttons wrap their words and stack when the panel is narrow.
+- **Honest times for making a version**: the times shown when you make a Pedal, Lite 16 or Lite 14 version are the ones measured on a PC: Pedal about 40 seconds, Lite 16 fast about 3 minutes, Lite 16 best about 7 minutes, Lite 14 about 6-7 minutes (they said 25 seconds, 2, 6 and 5 minutes).
 - **Known**:
   - Not yet run on a Floor: the offline tests use a simulated Floor.
   - If the editor crashes while a preview plays and that preset is then saved on the Floor, the block keeps the borrowed number and the editor leaves it in the store.
