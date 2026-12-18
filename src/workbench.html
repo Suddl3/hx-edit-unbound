@@ -2452,14 +2452,16 @@ function pickHead(block, s, redraw, inputId) {
 // The same choice asked again before a reading shows it (a double-click) is not asked twice (workbenchSwapRepeat).
 let swapAsked = null;
 // cab: a row of Amp+Cab, the amp with its cab (focus_view.amp_cab_list): asked with cab true, the same amp alone is another
-// stereo: a row of a Stereo tab, added as the stereo block (on a block already there it changes the model only, as before)
-function pickModel(block, symbol, cab, stereo) {
+// flags: a row of a tab HX Edit's picker gives a flag (a stereo block, a dual cab), asked with it, for an add and a change
+// (#86): the same model is a change when the block is the other kind (stereo read; a dual cab's kind is not, so asked)
+function pickModel(block, symbol, cab, flags) {
   const withCab = cab ? {cab: true} : {};
-  const added = stereo && !cab ? {stereo: true} : withCab;
+  const added = flags && !cab ? {flags} : withCab;
+  const otherKind = flags === 0x100 || flags === 0x200 || (flags === 0x300) !== !!block.stereo;
   if (block.isPlace) { startAdding(catalog.models[symbol] ? catalog.models[symbol].name : symbol, (catalog.models[symbol] || {}).pictures); chainAsk('add', {dsp: block.dsp, lane: block.lane, place: block.place, symbol, ...added}); drawPanel(); }
-  else if ((symbol !== block.model || !!cab !== !!block.cab) && !workbenchSwapRepeat(swapAsked, block, {symbol, ...withCab}, Date.now())) {
-    swapAsked = {dsp: block.dsp, id: block.id, symbol, ...withCab, at: Date.now()};
-    ask('model', {dsp: block.dsp, id: block.id, symbol, ...withCab});
+  else if ((symbol !== block.model || !!cab !== !!block.cab || (!cab && otherKind)) && !workbenchSwapRepeat(swapAsked, block, {symbol, ...added}, Date.now())) {
+    swapAsked = {dsp: block.dsp, id: block.id, symbol, ...added, at: Date.now()};
+    ask('model', {dsp: block.dsp, id: block.id, symbol, ...added});
   }
 }
 // A capture goes on the chain as its default version, as Load and Use on Floor put it (workbenchCaptureVersion): that
@@ -2562,9 +2564,9 @@ function pickItems(block, s) {
                         : folder ? folder.models : [];
   if (!symbols.length) return [{p: 'Nothing matches that search.'}];
   const cab = !query && !!s.group && !!s.group.cab;       // (Amp+Cab's rows: the amps with their cabs)
-  // (a Stereo tab's rows: added as the stereo block, as HX Edit's own Stereo tile adds it; issue #86)
-  const stereo = !query && !cab && !!folder && !!folder.stereo;
-  return symbols.slice(0, 240).map(symbol => cab ? {symbol, cab} : stereo ? {symbol, stereo} : {symbol});
+  // (a tab HX Edit's picker gives a flag, focus_view.picker_flags: its rows carry it, a stereo block or a dual cab; #86)
+  const flags = !query && !cab && !!folder && Number.isInteger(folder.flags) ? folder.flags : 0;
+  return symbols.slice(0, 240).map(symbol => cab ? {symbol, cab} : flags ? {symbol, flags} : {symbol});
 }
 // What a choice is for a block: its picture, name, mark (in use, its slot, its DSP), whether it is the one in use and
 // whether it fits the DSP's room (space: room(block))
@@ -2577,7 +2579,7 @@ function choiceFacts(block, space, item) {
   let pics, tintOf, name, mark, inUse, full, words, share, why = '', because = '';
   if (item.symbol) {
     const m = catalog.models[item.symbol], cost = costOf(item.symbol), need = admitOf(item.symbol);
-    inUse = item.symbol === block.model && !!item.cab === !!block.cab; full = !inUse && !!space && Number.isFinite(need) && need > space.left + 1e-6;
+    inUse = item.symbol === block.model && !!item.cab === !!block.cab && (item.flags === 0x100 || item.flags === 0x200 || (item.flags === 0x300) === !!block.stereo); full = !inUse && !!space && Number.isFinite(need) && need > space.left + 1e-6;
     pics = m.pictures; tintOf = m.tint; name = m.name; share = costText(cost); mark = inUse ? 'in use' : share;
     if (full) why = needs(need);
     words = m.name + (full ? ': not enough room (' + why + ')' : '');
@@ -2609,7 +2611,7 @@ function cardEngine(block, c) {
   }
   return workbenchCaptureVersion(c, lib && lib.rows, state && state.versionCaptures, catalog && catalog.models).engine;
 }
-const choiceKey = item => item.symbol ? 'm:' + item.symbol + (item.cab ? '+cab' : '') + (item.stereo ? '+stereo' : '') : 'c:' + item.capture.slot;
+const choiceKey = item => item.symbol ? 'm:' + item.symbol + (item.cab ? '+cab' : '') + (item.flags ? '+' + item.flags : '') : 'c:' + item.capture.slot;
 // One choice as a card (the picker) or a row (Classic+): its picture, name, mark and what a click does (pickRule)
 function pickChoice(block, s, item, shape) {
   const f = choiceFacts(block, s.space, item), sel = isLined(block, item);
@@ -2656,7 +2658,7 @@ function pickRule(block, item, how) {
     // it and the page said only "HX Edit did not make that change.")
     const f = choiceFacts(block, room(block), item);
     if (f.full) { toast(f.because ? f.name + ': ' + f.because + '.' : f.name + ' does not fit: ' + f.why + '. Remove or change a block on Path ' + (block.dsp + 1) + ' first.'); return; }
-    item.symbol ? pickModel(block, item.symbol, item.cab, item.stereo) : pickCapture(block, item.capture);
+    item.symbol ? pickModel(block, item.symbol, item.cab, item.flags) : pickCapture(block, item.capture);
     return;
   }
   if (how === 'click' && choiceDouble(block, choiceKey(item))) how = 'double';
@@ -2687,7 +2689,7 @@ function replaceWith(block, item, f) {
   } else noteStep(block, item.symbol ? {model: block.model} : {model: block.model, slot: block.slot ?? null},
                   item.symbol ? {model: item.symbol} : {model: isNam(block) ? block.model : catalog.nam[0], slot: item.capture.slot});
   lined = null;
-  item.symbol ? pickModel(block, item.symbol, item.cab, item.stereo) : pickCapture(block, item.capture);
+  item.symbol ? pickModel(block, item.symbol, item.cab, item.flags) : pickCapture(block, item.capture);
   redrawPick();
   // (the choice shows as in use at once, until HX Edit's reading redraws the list; refused, the notice redraws it)
   const choice = $('insp').querySelector('[data-choice="' + choiceKey(item) + '"]');

@@ -74,9 +74,9 @@ def resources(folder):
     tree = {'categories': [
         {'name': 'Delay', 'id': 5, 'color': '0x00CC00', 'subcategories': [
             {'name': 'All', 'models': [{'id': 'HD2_DelayTest', 'name': 'Test Delay', 'image': 'FX_Delay.png', 'params': DELAY_ORDER}]},
-            {'name': 'Mono', 'models': [{'id': 'HD2_DelayTest', 'name': 'Test Delay', 'image': 'FX_Delay.png', 'params': DELAY_ORDER},
+            {'name': 'Mono', 'id': 4, 'models': [{'id': 'HD2_DelayTest', 'name': 'Test Delay', 'image': 'FX_Delay.png', 'params': DELAY_ORDER},
                                         {'id': 'HD2_DelayOther', 'name': 'Other Delay', 'image': 'FX_Delay.png', 'params': []}]},
-            {'name': 'Stereo', 'models': [{'id': 'HD2_DelayTest', 'use_subcategory': 4}, {'id': 'HD2_DelayOther', 'name': 'Other Delay'},
+            {'name': 'Stereo', 'id': 5, 'models': [{'id': 'HD2_DelayTest', 'use_subcategory': 4}, {'id': 'HD2_DelayOther', 'name': 'Other Delay'},
                                           {'id': 'HD2_DelayWide', 'name': 'Wide Delay', 'image': 'FX_Delay.png', 'params': []}]}]},
         {'name': 'Input', 'id': 18, 'color': '0x989898', 'models': [{'id': 'HD2_In', 'name': 'Input', 'image': 'icon-inputs_%18.png', 'params': []}]},
         {'name': 'NAM Amp', 'id': 24, 'color': '0xB070E0', 'subcategories': [
@@ -167,10 +167,10 @@ class CatalogTests(unittest.TestCase):
         lists = focus_view.catalog(self.res, {})['lists']
         self.assertEqual([group['name'] for group in lists], ['Delay'])           # no Input, no NAM category: those are not models to pick
         self.assertEqual(lists[0]['tint'], [0, 204, 0])
-        # "All" repeats the folders beside it and is left out; Stereo is kept whole, as HX Edit lists it, and marked:
-        # a model added from it is added as the stereo block (issue #86)
+        # "All" repeats the folders beside it and is left out; Stereo (id 5) is kept whole, borrowed tile too, as HX Edit
+        # lists it, with the flag HX Edit's picker gives it: a model added from it is the stereo block (issue #86)
         self.assertEqual(lists[0]['folders'], [{'name': 'Mono', 'models': ['HD2_DelayTest', 'HD2_DelayOther']},
-                                               {'name': 'Stereo', 'models': ['HD2_DelayTest', 'HD2_DelayOther', 'HD2_DelayWide'], 'stereo': True}])
+                                               {'name': 'Stereo', 'models': ['HD2_DelayTest', 'HD2_DelayOther', 'HD2_DelayWide'], 'flags': 0x300}])
         self.assertEqual(focus_view.model_loads(self.res), {'HD2_DelayOther': 30.0, 'HD2_DelayWide': 4.5})
         # (the lists must not disturb the pictures' addresses: a capture's picture comes from these)
         self.assertEqual(focus_view.catalog(self.res, {})['captures']['pictures'], ['https://captures.focus.example/{icon}.png'])
