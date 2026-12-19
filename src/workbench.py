@@ -556,13 +556,16 @@ def checked_scene_pin(value):
     return value if isinstance(value, bool) else None
 
 
-FILL_PICTURES = 'workbenchFillPictures'   # settings.json: each block's gear picture fills its block (the menu's switch)
+# settings.json: one switch for the Workbench's Larger gear pictures (each block's gear picture fills its block) and
+# Classic's "Large pictures in the signal chain" (HX Unbound menu), so the two never disagree; on unless turned off,
+# as Classic's has always been.
+FILL_PICTURES = 'chainLarge'
 
 
 def fill_pictures_of(settings):
-    """Whether the gear pictures fill their blocks: off unless switched on (the blocks are the same size either way)."""
+    """Whether the gear pictures are large: on unless turned off (the Workbench's blocks are the same size either way)."""
     found = settings.get(FILL_PICTURES) if isinstance(settings, dict) else None
-    return found if isinstance(found, bool) else False
+    return found is not False
 
 
 def checked_fill_pictures(value):

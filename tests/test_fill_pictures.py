@@ -1,4 +1,4 @@
-"""The Workbench's Larger gear pictures (a menu switch, off by default): each block's gear picture fills its block, cut to
+"""The Workbench's Larger gear pictures (a menu switch, on by default: the same switch as Classic's Large pictures): each block's gear picture fills its block, cut to
 the gear's own outline. The gear picture files are square with the gear in the middle (a rack unit fills its width and a
 fifth of its height), so fitting the whole file leaves the gear small; the blocks keep their size either way."""
 import json
@@ -25,11 +25,11 @@ def picture(path, size, box=None, mode='RGBA'):
 
 
 class TheSetting(unittest.TestCase):
-    def test_off_unless_switched_on(self):
-        self.assertEqual(workbench.FILL_PICTURES, 'workbenchFillPictures')
-        for settings in ({}, None, {'workbenchFillPictures': 'yes'}, {'workbenchFillPictures': 1}):
-            self.assertIs(workbench.fill_pictures_of(settings), False)
-        self.assertIs(workbench.fill_pictures_of({'workbenchFillPictures': True}), True)
+    def test_classics_large_pictures_on_unless_turned_off(self):
+        self.assertEqual(workbench.FILL_PICTURES, 'chainLarge')
+        for settings in ({}, None, {'chainLarge': True}, {'chainLarge': 'no'}, {'workbenchFillPictures': False}):
+            self.assertIs(workbench.fill_pictures_of(settings), True)
+        self.assertIs(workbench.fill_pictures_of({'chainLarge': False}), False)
         self.assertIs(workbench.checked_fill_pictures(True), True)
         self.assertIs(workbench.checked_fill_pictures(False), False)
         for refused in (None, 1, 'on', {}):
@@ -38,10 +38,13 @@ class TheSetting(unittest.TestCase):
     def test_both_launchers_keep_it_and_tell_the_page(self):
         mac = (SRC / 'workbench_macos.py').read_text(encoding='utf-8')
         self.assertIn("'fillPictures': workbench.fill_pictures_of(settings)", mac)
-        self.assertIn("self.save_setting(workbench.FILL_PICTURES, choice)", mac)
+        self.assertIn("self._chain_option(workbench.FILL_PICTURES, choice)", mac)
         windows = (SRC / 'start-hx-edit-nam.pyw').read_text(encoding='utf-8')
         self.assertIn("'fillPictures': fill_pictures_kept()", windows)
-        self.assertIn("nam_catalog.save_setting(FILL_PICTURES, choice)", windows)
+        # (Windows: the Workbench's switch flips Classic's chainLarge as the HX Unbound menu does, and that menu's
+        # Large pictures tells the Workbench)
+        self.assertIn("if choice is not None and choice != chain_options['chainLarge']:\n                        unbound_choice('chainLarge')", windows)
+        self.assertIn("if name == 'chainLarge' and workbench is not None:\n                        workbench.show_options(menu_options())", windows)
         view = (SRC / 'workbench.py').read_text(encoding='utf-8')
         self.assertIn("if isinstance(options, dict) and options.get('fillPictures') is True:\n            self.measure_pictures()", view)
 

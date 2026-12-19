@@ -690,6 +690,8 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     meter.set_chain_option(name, on)
                     if not detached.is_set():
                         script.post({'type': 'chainOption', 'payload': {'name': name, 'on': on}})
+                    if name == 'chainLarge' and workbench is not None:
+                        workbench.show_options(menu_options())   # (the Workbench's Larger gear pictures: the same switch)
                 elif name == 'focusMode':
                     focus_mode(not focus_on[0])
                 elif name == 'workbench':
@@ -751,12 +753,13 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                 except Exception:
                     return 'workbench'
             def fill_pictures_kept():
-                # The menu's Larger gear pictures, settings.json "workbenchFillPictures"; off when it cannot be read
+                # The menu's Larger gear pictures, settings.json "chainLarge" (Classic's Large pictures too); on when it
+                # cannot be read, as Classic's
                 try:
                     from workbench import fill_pictures_of
                     return fill_pictures_of(nam_catalog.load_settings())
                 except Exception:
-                    return False
+                    return True
             def scene_pin_kept():
                 # Rig on stage's scene pin (Reveal B11), settings.json "workbenchScenePin"; on when it cannot be read
                 try:
@@ -1452,11 +1455,13 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                         workbench.show_options(menu_options())
                     return
                 if name == 'fillPictures':
-                    # The menu's Larger gear pictures: each block's picture fills its block; kept in settings.json
-                    from workbench import FILL_PICTURES, checked_fill_pictures
+                    # The menu's Larger gear pictures: each block's picture fills its block. One switch with Classic's
+                    # "Large pictures in the signal chain" (workbench.FILL_PICTURES): set as the HX Unbound menu sets it
+                    from workbench import checked_fill_pictures
                     choice = checked_fill_pictures(value)
-                    if choice is not None:
-                        nam_catalog.save_setting(FILL_PICTURES, choice)
+                    if choice is not None and choice != chain_options['chainLarge']:
+                        unbound_choice('chainLarge')
+                    elif choice is not None:
                         workbench.show_options(menu_options())
                     return
                 if name == 'drawerWidth':

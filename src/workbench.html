@@ -3534,8 +3534,9 @@ function openMenu() {
     ...(options.menuRow ? [el('hr'), item("Show HX Edit's menu bar", 'File, Edit, Snapshots, Window, Help, Devices', '<i class="sw' + (options.menuBar ? ' on' : '') + '"></i>', () => ask('menuBar', !options.menuBar))] : []),
     // (look sync: while the Floor's firmware says its names, HX Edit shows those and the switch says so instead of changing)
     el('hr'), item('Real gear names', options.namesFromFloor ? 'As your Floor has them: they come with its firmware.' : 'Amps and effects by the gear they model. Applies the next time you start the editor.', '<i class="sw' + (options.realNames ? ' on' : '') + '"></i>', () => ask('menu', 'realNames')),
-    // (each block's gear picture filling its block, the blocks the same size: settings.json workbenchFillPictures)
-    el('hr'), item('Larger gear pictures', 'Each picture fills its block: rack gear and tall pedals show bigger. The blocks stay the same size.', '<i class="sw' + (options.fillPictures ? ' on' : '') + '"></i>', () => {
+    // (each block's gear picture filling its block, the blocks the same size: settings.json chainLarge, the same switch as
+    // Classic's "Large pictures in the signal chain", workbench.FILL_PICTURES)
+    el('hr'), item('Larger gear pictures', 'Each picture fills its block: rack gear and tall pedals show bigger. The blocks stay the same size. Classic’s signal chain follows this switch.', '<i class="sw' + (options.fillPictures ? ' on' : '') + '"></i>', () => {
       options = {...options, fillPictures: !options.fillPictures}; ask('fillPictures', options.fillPictures); fillPictures(); render();
     }),
     // (R8: slots this PC remembers are shown at once but read back before Use on Floor; this reads every one now)
