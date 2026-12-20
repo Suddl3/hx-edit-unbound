@@ -309,7 +309,7 @@ class StoreListViewTests(unittest.TestCase):
         self.assertEqual(found[4], {'store': False, 'number': 'Slot', 'use': 'Used by', 'preview': True, 'selected': 7})
         text = between(page(), 'function drawFloorSlots() {', '\n}\n')
         # (the heading's first cell is the select-all box, test_floor_slots_select_all)
-        self.assertIn("header.append(all);\n  for (const w of [listView.number, '', 'Name', 'Kind', listView.use, '']) header.append(el('span', '', w));", text)
+        self.assertIn("header.append(listView.store ? el('span', '', '') : all);\n  for (const w of [listView.number, '', 'Name', 'Kind', listView.use, '']) header.append(el('span', '', w));", text)
         self.assertIn("replaceWith(listView.preview ? preview128() : el('div', 'pv128'))", text)
         self.assertIn("replaceWith(storeSelected !== null ? storeSide(storeSelected) : storeEmptySide(ss))", text)
 

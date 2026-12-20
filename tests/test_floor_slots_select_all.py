@@ -37,11 +37,15 @@ class ThePage(unittest.TestCase):
         self.page = (ROOT / 'workbench.html').read_text(encoding='utf-8')
 
     def test_the_heading_starts_with_the_box_over_the_rows_shown(self):
-        at = self.page.index("const pickAll = workbenchSlotsPickAll(slotFilter === 'free' ? [] : rows.filter(r => r.slot <= 127 && match(r)), slotChecked);")
+        at = self.page.index("const pickAll = workbenchSlotsPickAll(slotFilter === 'free' || listView.store ? [] : rows.filter(r => r.slot <= 127 && match(r)), slotChecked);")
         self.assertLess(self.page.index('const match = r =>', at - 400), at)
-        self.assertLess(at, self.page.index('header.append(all);'))
+        self.assertLess(at, self.page.index("header.append(listView.store ? el('span', '', '') : all);"))
         self.assertIn("for (const w of [listView.number, '', 'Name', 'Kind', listView.use, '']) header.append(el('span', '', w));",
                       self.page)
+
+    def test_no_box_over_a_store_floors_store_list(self):
+        # (its rows are store numbers, removed one at a time: a box there would tick IR slots the list does not show)
+        self.assertIn("header.append(listView.store ? el('span', '', '') : all);", self.page)
 
     def test_a_click_ticks_all_or_none(self):
         self.assertIn('for (const slot of pickAll.slots) { if (pickAll.state === \'all\') slotChecked.delete(slot); '

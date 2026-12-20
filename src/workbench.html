@@ -5923,7 +5923,8 @@ function drawFloorSlots() {
   const list = el('div', 'rows'), q = slotQuery, header = el('div', 'r h');
   const match = r => (!q || r.name.toLowerCase().includes(q) || String(r.slot) === q) && shows[slotFilter === 'free' ? 'all' : slotFilter](r);
   // the heading's box: select every shown slot the loaded preset does not use, or none once all are (workbenchSlotsPickAll)
-  const pickAll = workbenchSlotsPickAll(slotFilter === 'free' ? [] : rows.filter(r => r.slot <= 127 && match(r)), slotChecked);
+  // (none in a store Floor's store list: its rows are store numbers, with no boxes of their own)
+  const pickAll = workbenchSlotsPickAll(slotFilter === 'free' || listView.store ? [] : rows.filter(r => r.slot <= 127 && match(r)), slotChecked);
   const all = el('span', 'chk' + (pickAll.state === 'all' ? ' on' : pickAll.state === 'some' ? ' part' : '') + (pickAll.slots.length ? '' : ' off'));
   all.innerHTML = pickAll.state === 'all' ? TICK : pickAll.state === 'some' ? DASH : '';
   all.title = !pickAll.slots.length ? 'No slot here to select' : pickAll.state === 'all' ? 'Select none' : 'Select all ' + pickAll.slots.length + ' shown';
@@ -5933,7 +5934,7 @@ function drawFloorSlots() {
     for (const slot of pickAll.slots) { if (pickAll.state === 'all') slotChecked.delete(slot); else slotChecked.add(slot); }
     drawLibrary();
   };
-  header.append(all);
+  header.append(listView.store ? el('span', '', '') : all);
   for (const w of [listView.number, '', 'Name', 'Kind', listView.use, '']) header.append(el('span', '', w));
   list.append(header);
   const gap = (from, to) => {
