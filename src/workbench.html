@@ -735,6 +735,7 @@
   .fs .chk { width: 16px; height: 16px; border-radius: 4px; border: 1px solid #4a5060; display: grid; place-items: center; cursor: pointer; }
   .fs .chk.on { background: #b070e0; border-color: #b070e0; }
   .fs .chk.off { opacity: .3; cursor: default; }
+  .fs .chk.part { background: #b070e0; border-color: #b070e0; }
   .fs .chk svg { width: 10px; height: 10px; color: #14161b; }
   .fs .free { height: 34px; margin: 4px 0; border-radius: 8px; border: 1px dashed #262a33; color: var(--faint); font-size: 12.5px; display: flex; align-items: center; padding: 0 12px; gap: 8px; }
   .fs .free span:last-child { margin-left: auto; }
@@ -5507,6 +5508,7 @@ let storeRemoving = null;   // the store number whose Remove from Floor (no libr
 let usage = [], previews = [];
 const slotChecked = new Set();
 const TICK = '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 6.5l2.6 2.6L10 3.4"/></svg>';
+const DASH = '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M3 6h6"/></svg>';
 function libTabs() {
   const tabs = el('div', 'libtabs');
   for (const [key, words] of [['captures', 'Captures'], ['slots', 'Floor slots']]) {
@@ -5919,9 +5921,21 @@ function drawFloorSlots() {
   body.querySelector('.fs .pv128').replaceWith(listView.preview ? preview128() : el('div', 'pv128'));
   // the rows: every used slot, the free ones folded into a line between them
   const list = el('div', 'rows'), q = slotQuery, header = el('div', 'r h');
-  for (const w of ['', listView.number, '', 'Name', 'Kind', listView.use, '']) header.append(el('span', '', w));
-  list.append(header);
   const match = r => (!q || r.name.toLowerCase().includes(q) || String(r.slot) === q) && shows[slotFilter === 'free' ? 'all' : slotFilter](r);
+  // the heading's box: select every shown slot the loaded preset does not use, or none once all are (workbenchSlotsPickAll)
+  const pickAll = workbenchSlotsPickAll(slotFilter === 'free' ? [] : rows.filter(r => r.slot <= 127 && match(r)), slotChecked);
+  const all = el('span', 'chk' + (pickAll.state === 'all' ? ' on' : pickAll.state === 'some' ? ' part' : '') + (pickAll.slots.length ? '' : ' off'));
+  all.innerHTML = pickAll.state === 'all' ? TICK : pickAll.state === 'some' ? DASH : '';
+  all.title = !pickAll.slots.length ? 'No slot here to select' : pickAll.state === 'all' ? 'Select none' : 'Select all ' + pickAll.slots.length + ' shown';
+  all.onclick = e => {
+    e.stopPropagation();
+    if (!pickAll.slots.length) return;
+    for (const slot of pickAll.slots) { if (pickAll.state === 'all') slotChecked.delete(slot); else slotChecked.add(slot); }
+    drawLibrary();
+  };
+  header.append(all);
+  for (const w of [listView.number, '', 'Name', 'Kind', listView.use, '']) header.append(el('span', '', w));
+  list.append(header);
   const gap = (from, to) => {
     if (q || !['all', 'free'].includes(slotFilter)) return;
     const line = el('div', 'free');

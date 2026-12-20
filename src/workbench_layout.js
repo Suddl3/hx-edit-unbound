@@ -649,6 +649,15 @@ function workbenchSlotCount(captures, irs, others) {
   const rows = workbenchSlotRows(captures, irs, others), caps = rows.filter(row => row.kind === 'capture').length;
   return {captures: caps, irs: rows.length - caps, used: rows.length};
 }
+// The Floor slots list's heading box (select all): the slots it ticks, every shown row the loaded preset does not use,
+// and its state, 'none', 'some' or 'all' of them ticked. A click ticks them all, or unticks them all once all are.
+function workbenchSlotsPickAll(shown, checked) {
+  const slots = (shown || []).filter(r => r && !r.here).map(r => r.slot);
+  const on = slots.filter(slot => checked.has(slot)).length;
+  return {slots, state: !on ? 'none' : on === slots.length ? 'all' : 'some'};
+}
+if (typeof module !== 'undefined' && module.exports) module.exports.workbenchSlotsPickAll = workbenchSlotsPickAll;
+
 // The free slots of 1..last between the used ones, folded into ranges: [[from, to], ...].
 function workbenchFreeRanges(used, last = 127) {
   const taken = new Set(used), ranges = [];
