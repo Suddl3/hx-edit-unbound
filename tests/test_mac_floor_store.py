@@ -350,9 +350,10 @@ class TheWorkbench(unittest.TestCase):
         with mock.patch('workbench.library_view', lambda *a, **k: {'args': a[1:], 'kw': k}), \
                 mock.patch('workbench.library_problem', lambda library: None):
             self.assertEqual(self.layouts.library_view(self.library),
-                             {'args': (None, ('ready', '', True, (None, None, None, None))), 'kw': {'shown': True}})
+                             {'args': (None, ('ready', '', True, (None, None, None, None))),
+                              'kw': {'shown': True, 'migration': None}})
             self.layouts.store = None
-            self.assertEqual(self.layouts.library_view(self.library), {'args': (None, None), 'kw': {'shown': False}})
+            self.assertEqual(self.layouts.library_view(self.library), {'args': (None, None), 'kw': {'shown': False, 'migration': None}})
 
     def test_send_remove_and_the_floor_views_go_to_the_store(self):
         store = self.layouts.store = Store()
