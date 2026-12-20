@@ -55,8 +55,9 @@ class FloorStore:
     # The kind codes the store takes (the table's STORE_KINDS marker; a store for the Full only has none). A store that takes
     # KIND_LITE holds NAM Lite captures too, in the same 1..128 numbers, and its Lite blocks play from it.
     kinds: tuple = (KIND_FULL,)
-    # The version region ("one amp, one number", floor_store_contract STORE_VERSIONS [proposed]): its format, 0 without
-    # one. Only a store that takes the Lite kinds can have it; any other value than VERSIONS_FMT is read as none.
+    # The version region ("one amp, one number", floor_store_contract STORE_VERSIONS): its format, 0 without one. Only
+    # a store that takes the Lite kinds can have it here (the Floor's Full-only builds say versions 1 too: not used); any
+    # other value than VERSIONS_FMT is read as none.
     versions: int = 0
 
     @property
@@ -318,7 +319,7 @@ def _store_from(table):
 
 
 def store_versions(table, kinds):
-    """The version region's format a 0x4f `store` table says (floor_store_contract.STORE_VERSIONS [proposed]): VERSIONS_FMT,
+    """The version region's format a 0x4f `store` table says (floor_store_contract.STORE_VERSIONS): VERSIONS_FMT,
     else 0 (no key, another format, a store without the Lite kinds): the editor then behaves exactly as with v0.10.0."""
     value = table.get(STORE_VERSIONS) if isinstance(table, dict) else None
     if isinstance(value, bool) or value != VERSIONS_FMT or KIND_LITE not in kinds:

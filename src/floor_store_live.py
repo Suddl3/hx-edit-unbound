@@ -52,7 +52,7 @@ SELF_CHECK_WAIT = 90.0                          # through HX Edit once it can, a
 JOB_WAIT = 5.0              # the launcher's one-Floor-job lock (FLOOR_JOB): a click that cannot get it stays queued
 BUSY_WAIT = 6.0             # a click waits this long for an IR / NAM transfer of Unbound's own to end (status 'busy')
 ALLOWED_OPS = frozenset(value for value in OP.values() if value not in DEBUG_OPS)     # never a developer operation
-REGION_KEYS = (P['amp'], P['places'], P['place'])   # [proposed] the version region's request keys (LiveTransport.versions)
+REGION_KEYS = (P['amp'], P['places'], P['place'])   # the version region's request keys (LiveTransport.versions)
 LOCAL_CODES = (-19, -25, -28, -1000, -2000)     # HX Edit's own (the Floor's store never answers with these)
 PROGRESS_STEP = 0.1         # the row's progress is said again after each tenth of a send
 
@@ -161,7 +161,7 @@ class LiveTransport:
     def __init__(self, call, *, on_progress=None, idle_wait=IDLE_WAIT, idle_step=IDLE_STEP, call_timeout=CALL_TIMEOUT,
                  clock=time.monotonic, sleep=time.sleep, on_hung=None, versions=False):
         self.call, self.on_progress, self.on_hung = call, on_progress, on_hung
-        # one amp, one number [proposed]: SUMMARY and the region's keys (amp, places, place) go through only for a Floor
+        # one amp, one number: SUMMARY and the region's keys (amp, places, place) go through only for a Floor
         # whose 0x4f said it has the version region (floor_firmware.version_store); any other Floor never gets one
         self.versions = bool(versions)
         self.hung = False                      # a call did not come back (it may still be inside HX Edit)

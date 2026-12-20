@@ -32,7 +32,7 @@ class KeyTests(unittest.TestCase):
         self.assertEqual((R['place'], R['amp'], R['mask'], R['vmounted'], R['vfree'], R['bad']), (42, 43, 38, 39, 40, 41))
         self.assertEqual((P['amp'], P['places'], P['place']), KEYS)
         text = open(contract.__file__, encoding='utf-8').read()
-        self.assertIn('ignores request keys 16 and up', text)
+        self.assertIn('v0.10.0 firmware ignored 16 and up', text)       # (the Floor now parses 0..23: PR_KEYS 24)
 
     def every_call(self, client):
         raw, meta = convert()('a' * 64, 'original')

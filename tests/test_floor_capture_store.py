@@ -37,15 +37,23 @@ class FakeFloor:
     it), 'pending', 'foreign', 'given-up', 'unsaid' (mounted 0 and no key 35), 'late' (the LIST does not mount it, the
     INFO after it does). Not mounted, LIST answers no entries whatever the files hold.
 
-    The version region ("one amp, one number", floor_store_contract's [proposed] section): with versions=True the store
-    also has 5 slots per number in a region of its own. BEGIN with an amp id (P['amp']) at number idx puts the file in the
-    slot its kind word names (VERSION_PLACES); a version of another amp at that number is refused AMP_OTHER (at BEGIN and
-    again at COMMIT), an unknown layer byte REFUSED. LIST with places=1 lists file n (place 0) and the slots (place 1..5,
-    amp id), with idx only that number; SUMMARY answers per used number its filled places (mask) and amp id; DELETE with a
-    place clears that slot. vmount: the region's own mount ('mounted', 'unmounted': its BEGIN / LIST / SUMMARY answer
-    NOT_MOUNTED, and INFO says vmounted 0). Without versions (the default) it is the v0.10.0 store: an amp id, places and
-    a place are ignored (as that firmware ignores keys it does not know: the file goes to file n), SUMMARY is BAD_PARAMS.
-    Its faults (fail, drop_gate, mount, arm_refuses) apply to the new operations as to the old."""
+    The version region ("one amp, one number", floor_store_contract's last section), as the Floor builds it
+    (hx-unbound-floor db94457, m4/nam_store_cmd.s): with versions=True the store also has 5 slots per number in a region
+    of its own. BEGIN with an amp id (P['amp']) at number idx (amp 0 or idx -1: BAD_PARAMS; idx out of range: BAD_INDEX)
+    puts the file in the slot its kind word names (VERSION_PLACES); a readable version (state ok or needs-resend) of
+    another amp at that number is refused AMP_OTHER at BEGIN only (COMMIT does not look again), an unknown layer byte
+    REFUSED; the place itself: empty, or anything with REPLACE, else needs-fix OUT_OF_STEP and anything else OCCUPIED. A
+    refused BEGIN, plain or not, leaves the session there was. LIST with places=1 lists file n (place 0, no amp key) and
+    the slots (place 1..5, amp id; a damaged or not-ours slot as {idx, place, state} only), with idx only that number;
+    its start is clamped to 128 as the Floor's (op_list), plain LIST included. SUMMARY answers per used number its filled
+    places (mask), the damaged / not-ours ones (bad) and the first other slot's amp id (0: none), always all four keys.
+    DELETE with a place: an id must be the slot's (BAD_INDEX; a damaged slot with an id BAD_PARAMS), without one a damaged
+    slot only (BAD_PARAMS), an empty slot BAD_INDEX. vmount: the region's own mount: 'mounted'; 'blank' (INFO vmounted 2,
+    every slot free; the first version operation while armed formats it); 'unmounted' (not ours: INFO vmounted 0, vfree
+    0). LIST and SUMMARY never answer NOT_MOUNTED: they list what is mounted; a version BEGIN starts its session anyway,
+    and its COMMIT and a DELETE with a place answer NOT_MOUNTED. Without versions (the default) it is the v0.10.0 store:
+    an amp id, places and a place are ignored (as that firmware ignores keys it does not know: the file goes to file n),
+    SUMMARY is BAD_PARAMS. Its faults (fail, drop_gate, mount, arm_refuses) apply to the new operations as to the old."""
 
     IDLE_ST = {'pending': 0, 'blank': 2, 'foreign': 3 | 2 << 8, 'given-up': 4 | 4 << 8}    # (bits 8..15: the tries)
 
@@ -112,9 +120,18 @@ class FakeFloor:
         else:
             info[R['idle_st']] = 5                                  # (HOST: mounted by an operation)
         if self.versions:
-            mounted = self.vmount == 'mounted'
-            info.update({R['vmounted']: int(mounted), R['vfree']: fcs.VERSION_SLOTS - len(self.region) if mounted else 0})
+            vmounted = {'mounted': fcs.VREGION_MOUNTED, 'blank': fcs.VREGION_BLANK}.get(self.vmount, fcs.VREGION_NONE)
+            vfree = {'mounted': fcs.VERSION_SLOTS - len(self.region), 'blank': fcs.VERSION_SLOTS}.get(self.vmount, 0)
+            info.update({R['vmounted']: vmounted, R['vfree']: vfree})
         return info
+
+    def _vmount(self):
+        """The region's mount for a version operation: a blank region is formatted when the gate is open."""
+        if self.vmount == 'blank' and self.armed:
+            self.vmount = 'mounted'
+        return self.vmount == 'mounted'
+
+    BARE = (1, 2)                           # (damaged, not ours: listed without a header)
 
     def do_arm_writes(self, params):
         if params.get(P['magic']) != fcs.ARM_MAGIC or params.get(P['flag']) not in (0, 1):
@@ -127,24 +144,29 @@ class FakeFloor:
         return {R['armed']: self.armed}
 
     def do_list(self, params):
-        start, count = params[P['start']], params[P['count']]
-        assert 0 < count <= 16
-        if self.mount != 'mounted':
-            return {R['total']: 0, R['entries']: []}
-        items = [{R['idx']: i, R['kind']: fcs.kind_word(f.get('kind', 1), f.get('layers')), R['name']: f['name'].encode(),
-                  R['cid']: f['cid'], R['length']: len(f['data']), R['crc']: f['crc'], R['layout']: STORE.layout,
-                  R['state']: f['state']}
-                 for i, f in sorted(self.files.items())]
-        if self.versions and params.get(P['places']) == 1:
-            if self.vmount != 'mounted':
-                raise TransportError(fcs.NOT_MOUNTED)
+        start, count = min(params.get(P['start'], 0), STORE.n), params.get(P['count'], 16)   # (the Floor's clamp)
+        if not 0 < count <= 16:
+            raise TransportError(fcs.BAD_PARAMS)
+        places = self.versions and params.get(P['places'], 0)
+        if places not in (0, 1, False):
+            raise TransportError(fcs.BAD_PARAMS)
+        if places and P['idx'] in params and not STORE.lo <= params[P['idx']] <= STORE.hi:
+            raise TransportError(fcs.BAD_INDEX)
+        items = [] if self.mount != 'mounted' else [
+            {R['idx']: i, R['kind']: fcs.kind_word(f.get('kind', 1), f.get('layers')), R['name']: f['name'].encode(),
+             R['cid']: f['cid'], R['length']: len(f['data']), R['crc']: f['crc'], R['layout']: STORE.layout,
+             R['state']: f['state']}
+            for i, f in sorted(self.files.items())]
+        if places:
             for item in items:
-                item.update({R['place']: 0, R['amp']: 0})
-            items += [{R['idx']: n, R['place']: k, R['state']: f['state']} if f.get('unreadable') else
-                      {R['idx']: n, R['kind']: fcs.kind_word(f['kind'], f['layers']), R['name']: f['name'].encode(),
-                       R['cid']: f['cid'], R['length']: len(f['data']), R['crc']: f['crc'], R['state']: f['state'],
-                       R['place']: k, R['amp']: f['amp']}
-                      for (n, k), f in sorted(self.region.items())]
+                item[R['place']] = 0                                # (file n: place 0, no amp key)
+            if self._vmount():                                      # (a region not mounted: no slots, no refusal)
+                items += [{R['idx']: n, R['place']: k, R['state']: f['state']} if f['state'] in self.BARE else
+                          {R['idx']: n, R['kind']: fcs.kind_word(f['kind'], f['layers']), R['name']: f['name'].encode(),
+                           R['cid']: f['cid'], R['length']: len(f['data']), R['crc']: f['crc'],
+                           R['layout']: STORE.layout if f['kind'] == 1 else 0,
+                           R['state']: f['state'], R['place']: k, R['amp']: f['amp']}
+                          for (n, k), f in sorted(self.region.items())]
             items.sort(key=lambda item: (item[R['idx']], item[R['place']]))
             if isinstance(params.get(P['idx']), int):
                 items = [item for item in items if item[R['idx']] == params[P['idx']]]
@@ -153,33 +175,30 @@ class FakeFloor:
     def do_summary(self, params):
         if not self.versions:
             raise TransportError(fcs.BAD_PARAMS)                    # (v0.10.0: no such operation)
-        if self.vmount != 'mounted':
-            raise TransportError(fcs.NOT_MOUNTED)
         numbers = {}
-        for i in self.files:
-            numbers.setdefault(i, [0, 0, 0])[0] |= 1
-        for (n, k), f in self.region.items():
-            numbers.setdefault(n, [0, 0, 0])[0] |= 1 << k
-            if f['state'] == 1:
-                numbers[n][2] |= 1 << k                             # [proposed] bad: the damaged places
-            if not f.get('unreadable'):
-                numbers[n][1] = f['amp']
-        entries = [{R['idx']: n, R['mask']: mask, R['amp']: amp, **({R['bad']: bad} if bad else {})}
+        if self.mount == 'mounted':
+            for i in self.files:
+                numbers.setdefault(i, [0, 0, 0])[0] |= 1
+        if self._vmount():                                          # (a region not mounted: file n only, no refusal)
+            for (n, k), f in sorted(self.region.items()):
+                numbers.setdefault(n, [0, 0, 0])[0] |= 1 << k
+                if f['state'] in self.BARE:
+                    numbers[n][2] |= 1 << k                         # bad: damaged or not ours
+                elif not numbers[n][1]:
+                    numbers[n][1] = f['amp']                        # (the first other slot's)
+        entries = [{R['idx']: n, R['mask']: mask, R['bad']: bad, R['amp']: amp}
                    for n, (mask, amp, bad) in sorted(numbers.items())]
         return {R['total']: len(entries), R['entries']: entries}
 
     def amp_at(self, n):
-        """The amp id of the version files at number n (None: none). A damaged slot whose header cannot be read has no
-        amp id: it is not another amp."""
-        return next((f['amp'] for (i, _), f in self.region.items() if i == n and not f.get('unreadable')), None)
+        """The amp id of the readable version files at number n (state ok or needs-resend; None: none), the Floor's
+        BEGIN scan: a damaged, not-ours or needs-fix slot is not another amp."""
+        return next((f['amp'] for (i, _), f in sorted(self.region.items()) if i == n and f['state'] in (0, 3)), None)
 
-    def damage(self, n, variant, readable=True):
-        """Make the version slot of `variant` at n damaged; readable False: its header (amp id, store id, name, kind)
-        cannot be read either."""
-        f = self.region[(n, fcs.VERSION_PLACES[variant])]
-        f['state'] = 1
-        if not readable:
-            f['unreadable'] = True
+    def damage(self, n, variant, state=1):
+        """Make the version slot of `variant` at n damaged (state 1), or not ours (2): the Floor lists either without its
+        header (amp id, store id, name, kind)."""
+        self.region[(n, fcs.VERSION_PLACES[variant])]['state'] = state
 
     @staticmethod
     def place_of(kind, layers):
@@ -219,9 +238,7 @@ class FakeFloor:
 
     def _begin_version(self, params):
         idx, flag, amp = params.get(P['idx']), params.get(P['flag']), params[P['amp']]
-        if self.vmount != 'mounted':
-            raise TransportError(fcs.NOT_MOUNTED)
-        if not isinstance(amp, int) or isinstance(amp, bool) or not 0 < amp < 1 << 32:
+        if not isinstance(amp, int) or isinstance(amp, bool) or not 0 < amp < 1 << 32 or idx in (None, -1):
             raise TransportError(fcs.BAD_PARAMS)
         if not isinstance(idx, int) or not STORE.lo <= idx <= STORE.hi:
             raise TransportError(fcs.BAD_INDEX)
@@ -229,13 +246,13 @@ class FakeFloor:
         place = self.place_of(kind, layers)
         if place is None:
             raise TransportError(fcs.REFUSED)                       # (a layer byte no version has)
-        there = self.amp_at(idx)
-        if there is not None and there != amp:
-            raise TransportError(fcs.AMP_OTHER)
-        if (idx, place) in self.region and not flag:
-            raise TransportError(fcs.OCCUPIED)
-        if len(self.region) >= fcs.VERSION_SLOTS and (idx, place) not in self.region:
-            raise TransportError(fcs.STORE_FULL)
+        if self._vmount():                                          # (not mounted: the session starts, COMMIT says)
+            there = self.amp_at(idx)
+            if there is not None and there != amp:
+                raise TransportError(fcs.AMP_OTHER)
+            held = self.region.get((idx, place))
+            if held is not None and not flag:
+                raise TransportError(fcs.OUT_OF_STEP if held['state'] == 4 else fcs.OCCUPIED)
         self.staging = dict(token=params[P['token']], idx=idx, total=params[P['total']], crc=params[P['crc']],
                             cid=params[P['cid']], name=params[P['name']].decode(), data=b'', replace=bool(flag),
                             kind=kind, layers=layers, amp=amp, place=place)
@@ -258,11 +275,9 @@ class FakeFloor:
         assert s and params[P['token']] == s['token'] and bool(params.get(P['flag'])) == s['replace']
         if len(s['data']) != s['total'] or zlib.crc32(s['data']) != s['crc']:
             raise TransportError(fcs.CRC_MISMATCH)
-        if 'amp' in s:                                              # (a version: its slot in the region)
-            there = self.amp_at(s['idx'])
-            if there is not None and there != s['amp']:
-                self.staging = None
-                raise TransportError(fcs.AMP_OTHER)
+        if 'amp' in s:                                              # (a version: its slot in the region; the amp
+            if not self._vmount():                                  # was checked at BEGIN only, as on the Floor)
+                raise TransportError(fcs.NOT_MOUNTED)
             self.region[(s['idx'], s['place'])] = dict(cid=s['cid'], name=s['name'], crc=s['crc'], data=s['data'],
                                                        state=0, kind=s['kind'], layers=s['layers'], amp=s['amp'])
             self.staging = None
@@ -282,14 +297,22 @@ class FakeFloor:
         if not self.armed:
             raise TransportError(fcs.LOCKED)
         idx = params[P['idx']]
-        if self.versions and params.get(P['place']) not in (None, 0):
+        if self.versions and P['place'] in params:
+            if not 1 <= params[P['place']] <= 5:
+                raise TransportError(fcs.BAD_PARAMS)
+            if not STORE.lo <= idx <= STORE.hi:
+                raise TransportError(fcs.BAD_INDEX)
+            if not self._vmount():
+                raise TransportError(fcs.NOT_MOUNTED)
             key = (idx, params[P['place']])
             if key not in self.region:
                 raise TransportError(fcs.BAD_INDEX)
-            if P['cid'] in params:                                  # (an id that is sent must match)
+            if P['cid'] in params:                                  # (an id that is sent must match; a damaged slot
+                if self.region[key]['state'] == 1:                  # has none to match: -3)
+                    raise TransportError(fcs.BAD_PARAMS)
                 if params[P['cid']] != self.region[key]['cid']:
                     raise TransportError(fcs.BAD_INDEX)
-            elif self.region[key]['state'] != 1:                    # (without one: a damaged slot only)
+            elif self.region[key]['state'] != 1:                    # (without one: a damaged slot only; not ours -3)
                 raise TransportError(fcs.BAD_PARAMS)
             del self.region[key]
             return {R['idx']: idx}
@@ -1234,6 +1257,64 @@ class OtherOpsTests(unittest.TestCase):
         floor.files[1]['data'] = raw[:-1] + b'\x00'                 # damaged in place: the CRC no longer fits
         floor.files[1]['crc'] = zlib.crc32(raw)
         self.assertFalse(c.read(1).ok)
+
+
+AMPS_STORE = FloorStore(**{**STORE.__dict__, 'kinds': (1, 2, 3), 'versions': 1})
+
+
+class PagingTests(unittest.TestCase):
+    """The Floor clamps LIST's start to 128 (nam_store_cmd.s op_list, `cmp r8, #NCAP`), the expanded list (places 1,
+    every number) included: past 128 every page is the one at 128 again. The client stops at a page that brings nothing
+    new and says how many of the Floor's total did not come."""
+
+    def region_floor(self, numbers=30):
+        floor = FakeFloor(versions=True)
+        for n in range(1, numbers + 1):
+            for variant in ('original', 'light16', 'light14', 'pedal', 'full'):
+                floor.put_version(n, variant, bytes([n, fcs.VERSION_PLACES[variant]]) * 8, amp=n)
+        return floor
+
+    def test_the_whole_region_past_128_stops_and_says_what_is_missing(self):
+        floor = self.region_floor()                                 # (150 entries: 30 numbers x 5 versions)
+        c, _ = client(floor, AMPS_STORE)
+        result = c.list_region()
+        self.assertEqual((result.ok, result.status), (False, 'list-incomplete'))
+        self.assertEqual((len(result.data), result.data.total, result.data.missing), (144, 150, 6))
+        self.assertEqual(len(set(result.data)), 144)                 # (no entry twice)
+        self.assertIn('144 of the 150 entries the Floor reported came, 6 missing', result.message)
+        self.assertIn('past position 128', result.detail)
+        starts = [p[P['start']] for p in floor.params('LIST')]
+        self.assertEqual(starts, list(range(0, 145, 16)))           # (the page at 144 is the one at 128: it stops)
+
+    def test_a_region_that_fits_is_whole(self):
+        floor = self.region_floor(25)                               # (125 entries: under the clamp)
+        c, _ = client(floor, AMPS_STORE)
+        result = c.list_region()
+        self.assertTrue(result.ok, result)
+        self.assertEqual((len(result.data), result.data.missing), (125, 0))
+
+    def test_a_floor_that_repeats_its_page_never_loops_and_is_never_whole(self):
+        floor = FakeFloor()
+        for n in range(1, 21):
+            floor.put_file(n, bytes([n]) * 16)
+        real = floor.do_list
+
+        def same_page(params):                                      # (start ignored: always the first page)
+            return real({**params, P['start']: 0})
+        floor.do_list = same_page
+        c, _ = client(floor)
+        result = c.list()
+        self.assertEqual((result.ok, result.status), (False, 'list-incomplete'))
+        self.assertIn('16 of the 20 entries the Floor reported came, 4 missing', result.detail)
+        self.assertEqual(len(floor.params('LIST')), 2)
+
+    def test_one_number_is_one_page(self):
+        floor = self.region_floor(128)
+        c, _ = client(floor, AMPS_STORE)
+        listed = c.list_number(128)
+        self.assertTrue(listed.ok, listed)
+        self.assertEqual([e.place for e in listed.data], [1, 2, 3, 4, 5])
+        self.assertEqual([p[P['start']] for p in floor.params('LIST')], [0])
 
 
 FAKE_HX_CTL = """

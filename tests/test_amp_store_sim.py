@@ -1,5 +1,6 @@
-"""One amp, one number, stage 1: the [proposed] wire of the version region (floor_store_contract) and the simulated Floor
-store that has it (test_floor_capture_store.FakeFloor with versions=True). No device. Ids and bytes are made up."""
+"""One amp, one number: the wire of the version region (floor_store_contract, as the Floor builds it: hx-unbound-floor
+db94457) and the simulated Floor store that has it (test_floor_capture_store.FakeFloor with versions=True). No device.
+Ids and bytes are made up."""
 import unittest
 import zlib
 
@@ -66,13 +67,14 @@ class ContractTests(unittest.TestCase):
         self.assertEqual(end - start, 164096)
         self.assertLess(end, 0x400000)                  # (below the picture store)
 
-    def test_the_proposals_are_marked_and_kept_in_one_file(self):
+    def test_the_section_is_settled_and_names_the_floor_it_was_matched_to(self):
         text = open(contract.__file__, encoding='utf-8').read()
         section = text[text.index('One amp, one number'):]
-        self.assertIn('PROPOSED, NOT SETTLED', section)
-        for name in ("STORE_VERSIONS = '", "OP_SUMMARY =", "AMP_OTHER =", "amp=15", "places=16", "place=17", "place=42"):
-            line = next(line for line in section.splitlines() if name in line)
-            self.assertIn('[proposed]', line, name)
+        self.assertNotIn('PROPOSED', section)
+        self.assertNotIn('[proposed]', section)
+        self.assertIn('db94457', section)
+        self.assertEqual((contract.VREGION_NONE, contract.VREGION_MOUNTED, contract.VREGION_BLANK), (0, 1, 2))
+        self.assertEqual(contract.LIST_START_MAX, 128)
 
 
 class IdentifyTests(unittest.TestCase):
@@ -117,15 +119,15 @@ class SimulatedStoreTests(unittest.TestCase):
         self.assertEqual(sorted(floor.region), [(5, 1), (5, 2), (5, 5)])
         self.assertIn(5, floor.files)
         listed = listing(floor, {P['places']: 1, P['idx']: 5})
-        self.assertEqual([(e[R['idx']], e[R['place']], e[R['amp']]) for e in listed],
-                         [(5, 0, 0), (5, 1, 0x11223344), (5, 2, 0x11223344), (5, 5, 0x11223344)])
+        self.assertEqual([(e[R['idx']], e[R['place']], e.get(R['amp'])) for e in listed],
+                         [(5, 0, None), (5, 1, 0x11223344), (5, 2, 0x11223344), (5, 5, 0x11223344)])
         self.assertEqual(len(listing(floor)), 1)            # (without places: file n only, as v0.10.0 lists it)
         summary = floor.request(0x13, {P['op']: fcs.OP['SUMMARY']})
-        self.assertEqual(summary[R['entries']], [{R['idx']: 5, R['mask']: 0b100111, R['amp']: 0x11223344}])
+        self.assertEqual(summary[R['entries']], [{R['idx']: 5, R['mask']: 0b100111, R['bad']: 0, R['amp']: 0x11223344}])
         info = floor.request(0x13, {P['op']: fcs.OP['INFO']})
         self.assertEqual((info[R['vmounted']], info[R['vfree']]), (1, 637))
 
-    def test_another_amp_at_the_number_is_refused_at_begin_and_at_commit(self):
+    def test_another_amp_at_the_number_is_refused_at_begin_only(self):
         floor = FakeFloor(versions=True)
         floor.put_version(5, 'original', b'\x01' * 16, amp=0xAAAA)
         with self.assertRaises(TransportError) as said:
@@ -136,10 +138,30 @@ class SimulatedStoreTests(unittest.TestCase):
         floor2.put_version(6, 'original', b'\x01' * 16, amp=0xAAAA)     # (written meanwhile)
         floor2.request(0x13, {P['op']: fcs.OP['PUT'], P['token']: 7, P['offset']: 0, P['data']: b'x'})
         floor2.armed = 1
+        floor2.request(0x13, {P['op']: fcs.OP['COMMIT'], P['token']: 7})   # (the Floor's COMMIT does not look again)
+        self.assertEqual((floor2.region[(6, 5)]['amp'], floor2.region[(6, 1)]['amp']), (0xBBBB, 0xAAAA))
+
+    def test_a_refused_plain_begin_leaves_a_version_session_alone(self):
+        floor = FakeFloor(versions=True)
+        floor.put_file(1, b'\x09' * 16)
+        begin(floor, 1, 'original', data=b'v')
+        floor.request(0x13, {P['op']: fcs.OP['PUT'], P['token']: 7, P['offset']: 0, P['data']: b'v'})
+        with self.assertRaises(TransportError) as said:                  # (a plain BEGIN at an occupied number)
+            begin(floor, 1, 'original', amp=None, cid=b'\x02' * 16, token=8)
+        self.assertEqual(said.exception.code, fcs.OCCUPIED)
+        floor.armed = 1
+        floor.request(0x13, {P['op']: fcs.OP['COMMIT'], P['token']: 7})
+        self.assertIn((1, 1), floor.region)                              # (the version went to its slot ...)
+        self.assertEqual(floor.files[1]['cid'], b'\x09' * 16)            # (... and file n is as it was)
+
+    def test_a_needs_fix_place_needs_replace_and_says_out_of_step(self):
+        floor = FakeFloor(versions=True)
+        floor.put_version(5, 'original', b'\x01' * 16, amp=0x11223344, state=4)
         with self.assertRaises(TransportError) as said:
-            floor2.request(0x13, {P['op']: fcs.OP['COMMIT'], P['token']: 7})
-        self.assertEqual(said.exception.code, fcs.AMP_OTHER)
-        self.assertNotIn((6, 5), floor2.region)
+            begin(floor, 5, 'original')
+        self.assertEqual(said.exception.code, fcs.OUT_OF_STEP)
+        store(floor, 5, 'original', flag=1)
+        self.assertEqual(floor.region[(5, 1)]['state'], 0)
 
     def test_file_n_of_another_amp_is_not_checked(self):
         floor = FakeFloor(versions=True)
@@ -158,7 +180,8 @@ class SimulatedStoreTests(unittest.TestCase):
 
     def test_bad_begins(self):
         floor = FakeFloor(versions=True)
-        for n, amp, code in ((-1, 1, fcs.BAD_INDEX), (129, 1, fcs.BAD_INDEX), (5, 0, fcs.BAD_PARAMS)):
+        for n, amp, code in ((-1, 1, fcs.BAD_PARAMS), (0, 1, fcs.BAD_INDEX), (129, 1, fcs.BAD_INDEX),
+                             (5, 0, fcs.BAD_PARAMS)):
             with self.assertRaises(TransportError) as said:
                 begin(floor, n, amp=amp)
             self.assertEqual(said.exception.code, code)
@@ -178,17 +201,39 @@ class SimulatedStoreTests(unittest.TestCase):
         floor.request(0x13, {P['op']: fcs.OP['DELETE'], P['idx']: 5, P['place']: 2, P['cid']: b'\x03' * 16})
         self.assertEqual(floor.region, {})
 
-    def test_an_unmounted_region_says_so(self):
+    def test_an_unmounted_region_lists_nothing_of_it_and_only_info_and_commit_say_so(self):
         floor = FakeFloor(versions=True, vmount='unmounted')
-        for op, params in (('SUMMARY', {}), ('LIST', {P['places']: 1, P['start']: 0, P['count']: 16})):
-            with self.assertRaises(TransportError) as said:
-                floor.request(0x13, {P['op']: fcs.OP[op], **params})
-            self.assertEqual(said.exception.code, fcs.NOT_MOUNTED)
-        with self.assertRaises(TransportError) as said:
-            begin(floor, 5)
+        floor.put_file(4, b'\x04' * 16)
+        floor.region[(5, 1)] = dict(cid=b'\x01' * 16, name='V', crc=0, data=b'', state=0, kind=2, layers=0, amp=1)
+        summary = floor.request(0x13, {P['op']: fcs.OP['SUMMARY']})
+        self.assertEqual([e[R['idx']] for e in summary[R['entries']]], [4])       # (file n only, no refusal)
+        self.assertEqual([e[R['idx']] for e in listing(floor, {P['places']: 1})], [4])
+        info = floor.request(0x13, {P['op']: fcs.OP['INFO']})
+        self.assertEqual((info[R['vmounted']], info[R['vfree']]), (fcs.VREGION_NONE, 0))
+        begin(floor, 5, 'light16', data=b'x')                                       # (the session starts ...)
+        floor.request(0x13, {P['op']: fcs.OP['PUT'], P['token']: 7, P['offset']: 0, P['data']: b'x'})
+        floor.armed = 1
+        with self.assertRaises(TransportError) as said:                             # (... its COMMIT says)
+            floor.request(0x13, {P['op']: fcs.OP['COMMIT'], P['token']: 7})
         self.assertEqual(said.exception.code, fcs.NOT_MOUNTED)
-        self.assertEqual(floor.request(0x13, {P['op']: fcs.OP['INFO']})[R['vmounted']], 0)
-        self.assertEqual(len(listing(floor)), 0)          # (file n's own LIST is as before)
+
+    def test_a_blank_region_says_so_and_the_first_armed_write_formats_it(self):
+        floor = FakeFloor(versions=True, vmount='blank')
+        info = floor.request(0x13, {P['op']: fcs.OP['INFO']})
+        self.assertEqual((info[R['vmounted']], info[R['vfree']]), (fcs.VREGION_BLANK, fcs.VERSION_SLOTS))
+        store(floor, 5, 'original')
+        info = floor.request(0x13, {P['op']: fcs.OP['INFO']})
+        self.assertEqual((info[R['vmounted']], info[R['vfree']]), (fcs.VREGION_MOUNTED, fcs.VERSION_SLOTS - 1))
+
+    def test_list_clamps_its_start_to_128_as_the_floor(self):
+        floor = FakeFloor(versions=True)
+        for n in range(1, 31):
+            for variant in ('original', 'light16', 'light14', 'pedal', 'full'):
+                floor.put_version(n, variant, bytes([n, contract.VERSION_PLACES[variant]]) * 8, amp=n)
+        at_128 = listing(floor, {P['places']: 1, P['start']: 128})
+        self.assertEqual(listing(floor, {P['places']: 1, P['start']: 144}), at_128)
+        self.assertEqual(floor.request(0x13, {P['op']: fcs.OP['LIST'], P['start']: 0, P['count']: 16,
+                                              P['places']: 1})[R['total']], 150)
 
     def test_the_old_faults_reach_the_new_operations(self):
         floor = FakeFloor(versions=True, fail={('SUMMARY', 1): 'silent', ('SUMMARY', 2): 'lost'})
