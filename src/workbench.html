@@ -3693,6 +3693,7 @@ function drawLiteMigration() {
 // with the slot; one undo step). Onto a NAM block, its capture (checked_capture); onto an IR block, its IR
 // (checked_ir). A click puts it on the selected block of that kind only.
 const RAIL_ICON = {
+  editor: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="2" y="7" width="4.5" height="6" rx="1"/><rect x="7.75" y="7" width="4.5" height="6" rx="1"/><rect x="13.5" y="7" width="4.5" height="6" rx="1"/></svg>',
   capture: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="3" y="4" width="14" height="12" rx="2"/><circle cx="10" cy="10" r="3"/></svg>',
   cloud: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M6 15.5a3.5 3.5 0 0 1-.4-7A4.5 4.5 0 0 1 14.3 8a3.7 3.7 0 0 1-.3 7.5z"/></svg>',
   ir: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 10h3l1.5-5 3 11 2.5-8 1.5 4H18"/></svg>',
@@ -4023,7 +4024,10 @@ function drawRail() {
     $('rail').setAttribute('aria-label', 'Lists');
     $('rail').replaceChildren(button('presets', 'Presets', 'presets', '', 'The setlist’s presets'),
       button('captures', 'Captures', 'capture', '', DRAWERS.captures.hint), button('irs', 'IRs', 'ir', '', DRAWERS.irs.hint));
-    const tools = [button('tone', 'TONE3000', 'cloud', 'plain', 'Find captures on TONE3000'),
+    // (Editor: the chain and its Edit area back from any tool, lit while nothing is over them)
+    const editor = button('editor', 'Editor', 'editor', '', 'The preset’s chain and its Edit area (Esc)');
+    editor.onclick = () => setView('editor');
+    const tools = [editor, button('tone', 'TONE3000', 'cloud', 'plain', 'Find captures on TONE3000'),
       button('look', 'Floor look', 'floor', '', 'Floor look: in place of the Edit area'),
       ...(options.level ? [button('level', 'Levels', 'level', '', 'Levels: in place of the Edit area')] : []),
       button('library', 'Library', 'library', '', 'The NAM library: every capture you have'), ...settings('')];

@@ -380,7 +380,8 @@ function workbenchView(view, action, name, layout) {
     if (v.full) v.full = ''; else v.half = '';
   } else if (action === 'select') {
     if (v.half === 'level' || v.half === 'settings') v.half = '';
-  } else if (action === 'goto') {
+  } else if (action === 'goto' || action === 'editor') {
+    // (goto: a small tile of a full view's header; editor: the Tools box's Editor, the chain and its Edit area again)
     v.full = ''; v.half = '';
   }
   return v;
@@ -390,6 +391,7 @@ function workbenchRailOn(view, name, layout) {
   // Whether a rail button is lit: what the full view shows, else what is open beside or under the chain. (Classic+'s
   // sidebar tabs: the tab shown, whatever else is open.)
   if (!view) return false;
+  if (name === 'editor') return !view.full && !view.half;          // (the Tools box's Editor: nothing over the chain)
   if (layout === 'classicplus' && (WORKBENCH_SIZES[name] || [])[0] === 'drawer') return view.drawer === name;
   return view.full ? view.full === name : view.drawer === name || view.half === name;
 }
