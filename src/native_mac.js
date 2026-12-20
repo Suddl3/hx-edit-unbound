@@ -1217,15 +1217,13 @@ function createNamViewNativeMac(symbols = macSymbols) {
         onLeave(result) { if (this.bind && result.toInt32() === 3) result.replace(ptr(2)); },
       });
     },
-    // The IR list draws a row's number from its index; for the NAM list it shows the row's slot instead.
-    numberRowsBySlot(list) {
-      return macAttach(at(O.rowNumber), {
-        onEnter() {
-          const context = this.context;
-          if (!context.x23.equals(list()) || context.x1.readCString() !== '%d') return;
-          context.sp.writeS64(layout.rowSlot(context.x24));
-        },
-      });
+    // Windows numbers the NAM list's rows by their IR slot (native_win.js). The Mac does not: its hook in the middle of
+    // HXLibrarianListBox::DrawItem (+0x3f4, the row number's sprintf) broke that routine on a Floor. In Classic, right-click
+    // an IR slot > Import closed HX Edit every time before the file dialog opened ("pointer being freed was not
+    // allocated" in XGTextCell::SetText under DrawItem, once a null rect in DrawItem), and stock HX Edit 3.82 did not;
+    // without the hook it opens. The NAM list's rows keep HX Edit's own numbers (1, 2, 3 ...), and nothing is hooked.
+    numberRowsBySlot() {
+      return null;
     },
     // The slot check's export file (nam_view exportDiscoverySlot): an absolute POSIX path to a .wav with no '..'
     // segment (the Windows rule asks for a drive letter, so no Mac path passed it: slice 5e-2).
