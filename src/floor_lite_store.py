@@ -173,11 +173,12 @@ def store_file(payload, variant, name):
 
 
 def converter_path():
-    """helix-lt-nam's tools/nam2ir.py: CONVERTER when the launcher set it, else where the launcher looks."""
+    """helix-lt-nam's tools/nam2ir.py: CONVERTER when the launcher set it, else where the launchers look: beside this
+    file (the Mac app bundles helix-lt-nam in its Resources, with the modules), then a folder up and two (Windows)."""
     if CONVERTER is not None:
         return Path(CONVERTER)
     root = Path(__file__).resolve().parent
-    for base in (root.parent, root.parent.parent):
+    for base in (root, root.parent, root.parent.parent):
         candidate = base / 'helix-lt-nam' / 'tools' / 'nam2ir.py'
         if candidate.is_file():
             return candidate
