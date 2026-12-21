@@ -96,12 +96,13 @@ and what waits for the owner. Re-read both after every context compaction.
   s77: passed (from Classic and over the library pane; nothing changed).
 
 ## Next
-- **Upstream #67 (v0.9.0, `2424dd3`) on the Mac: not yet (2026-12-14, merging main into `mac-support`).** Its look sync
+- **Snapshot colours in the Workbench (2026-12-21): done in code, Floor check waiting** (MAC-PLAN.md "Snapshot colours in
+  the Workbench"). Written through the edit buffer as a snapshot's name is; HX Edit's own Set Snapshot Color was not needed.
+- **Upstream #67 (v0.9.0, `2424dd3`) on the Mac: the look sync is still open.** Its undo step and clear
   (`target_binding.js` `markChanged` / `clearUndo`: HX Edit's undo open/close and undo-buffer clear at Windows
-  addresses) and the Workbench's snapshot colours (`setSnapshotColor`) have no Mac addresses found yet:
-  `target_binding_macos.js` refuses all three ("not on the Mac yet"), so on the Mac a look draft does not mark the
-  preset changed and a snapshot's colour list does nothing. To do: find HX Edit 3.82 for Mac's undo open/close, undo
-  clear and Set Snapshot Color (Floor checks for each), then replace the refusals.
+  addresses) and its Undo / Redo and redo-key hooks have no Mac addresses found yet: `target_binding_macos.js` and
+  `native_mac.js` refuse them ("not on the Mac yet"), so on the Mac a look draft does not mark the preset changed. To do:
+  find HX Edit 3.82 for Mac's undo open/close and undo clear (Floor checks for each), then replace the refusals.
 - Every waiting Floor check is done (s83–s86). Next: the work that needs no pedal (ask the owner which).
 - **Floor checks from tmuka's test of #63 (2026-12-16; MAC-PLAN.md "The send window's picker and buttons on the
   Mac").** Fixed without a Floor: the `.live.json` picker no longer aborts, and the buttons are readable. Still to check

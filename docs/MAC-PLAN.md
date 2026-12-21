@@ -5843,6 +5843,14 @@ The look sync's `markChanged` / `clearUndo` stay refused: they do need HX Edit's
 *Hypothesis*: HX Edit for Mac takes kind 5 for `@ledcolor`, as Windows' does. Its empty buffer keeps it as 6 (7a), and
 its own Set Snapshot Color has not been read on the Mac, so only a Floor run settles it.
 
+**Record.** Tests first (`test_mac_target_binding`: the two writes, every kind read, each refusal, the read back;
+`test_workbench_macos`: the ask posted, and every request the .pyw checks is in `CHECKS`, so the next one cannot be left out
+unseen): 3 failed before the change, all pass after. No shared file changed.
+*Floor run (prepared, not run)*: check the Helix is connected; `./start.sh`; on a preset the owner chooses, click a
+snapshot's dot and pick another colour: the dot changes and keeps it (no "HX Edit did not change" word), HX Edit's own
+snapshot colour and the Floor's switch (snapshot mode) follow, the Edit menu has one step; Undo takes it back. Save
+nothing, Workbench on, quit with HX Edit's own Quit. Note the log's build (the third-party NAM Lite build from 3.80.0).
+
 **Total:** roughly 4–6 weeks of calendar time, mostly set by Floor sessions. Phase 0 tells us whether that holds: if
 Frida or the re-signed HX Edit misbehaves on macOS 27, everything after it moves.
 

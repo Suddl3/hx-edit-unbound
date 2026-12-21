@@ -495,6 +495,27 @@ function installTargetBindingMac(options = {}, symbols = macSymbols) {
     if (after.type !== T.string || after.value !== name) fail('the snapshot kept its old name');
     return true;
   }
+  // The Workbench's colour list on a snapshot's button (target_binding.js setSnapshotColor): "snapshot<n>" "@ledcolor",
+  // an unsigned whole number (5), the colour's place in HX Edit's list (0 Auto, 1 White ... 10 Pink, 11 Off). Written as
+  // renameSnapshot writes a name: one undo step, then a refresh, then read back. Only a colour that is there now is replaced.
+  const SNAPSHOT_COLORS = 12;
+  function setSnapshotColor(editor, index, color) {
+    if (!editorReady(editor) || !Number.isInteger(index) || index < 0 || index > 7 || !Number.isInteger(color) ||
+        color < 0 || color >= SNAPSHOT_COLORS) fail('unsupported snapshot colour');
+    onMain();
+    const group = 'snapshot' + index, kinds = [T.small, T.int, T.uint, T.int64, T.uint64];
+    const before = parameter({editor, dsp: -1, blockName: group}, '@ledcolor');
+    if (!kinds.includes(before.type) || !Number.isInteger(before.value) || before.value < 0 ||
+        before.value >= SNAPSHOT_COLORS) fail('unexpected snapshot colour');
+    if (before.value === color) return true;
+    for (const flags of [MAC_WRITE_FLAGS.single, MAC_WRITE_FLAGS.refresh]) {
+      const result = writeOne(editor, -1, group, '@ledcolor', T.uint, color, flags);
+      if (result < 0) fail(`HX Edit refused the snapshot's colour (${result})`);
+    }
+    const after = parameter({editor, dsp: -1, blockName: group}, '@ledcolor');
+    if (!kinds.includes(after.type) || after.value !== color) fail('the snapshot kept its old colour');
+    return true;
+  }
   function undo(editor) {
     // HX Edit's own Undo (undoEditBuffer → L6EdLib_UndoMgr::doUndo): <0 refused.
     if (!editorReady(editor)) fail('no editor');
@@ -850,12 +871,11 @@ function installTargetBindingMac(options = {}, symbols = macSymbols) {
       return save(editor, text.object);
     } finally { endString(text); }
   }
-  // (after upstream #67, v0.9.0: the look sync's empty undo step and its clear, and a snapshot's colour. Windows' use
-  // HX Edit 3.82's undo open/close and undo-buffer clear and its Set Snapshot Color; the Mac's are not found yet, so
-  // here they refuse, and focus_view.js's callers fall back as they do on a Windows refusal: docs/MAC-PROGRESS.md)
+  // (after upstream #67, v0.9.0: the look sync's empty undo step and its clear. Windows' use HX Edit 3.82's undo
+  // open/close and undo-buffer clear; the Mac's are not found yet, so here they refuse, and focus_view.js's callers fall
+  // back as they do on a Windows refusal: docs/MAC-PROGRESS.md)
   function markChanged() { fail('look sync\'s undo step is not on the Mac yet'); }
   function clearUndo() { fail('look sync\'s undo clear is not on the Mac yet'); }
-  function setSnapshotColor() { fail('snapshot colours are not on the Mac yet'); }
 
   // The NAM A2 Full's rules (slice 8-3: target_binding.js's fullRefusal, the same rules and words as
   // focus_view.FocusView._full_refused) for the routes that change HX Edit's selected block here, not through the pages'

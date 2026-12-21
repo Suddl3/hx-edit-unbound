@@ -4,6 +4,7 @@ the WKWebView pane in HX Edit's own process, reached through the script), and th
 Windows launcher does for the panes (workbench_macos.MacLayouts). No HX Edit, no device."""
 import json
 from pathlib import Path
+import re
 import sys
 import tempfile
 import time
@@ -250,6 +251,26 @@ class TheLayouts(unittest.TestCase):
         self.layouts.workbench_action('add', 'bad')
         self.assertEqual([p for k, p in self.posted if k == 'focusCommand'],
                          [{'action': 'set', 'value': {'dsp': 0, 'id': 'block0'}}])
+
+    def test_a_snapshots_colour_goes_to_the_script(self):
+        # (the page's colour list asks 'snapColor'; it was left out here, so a pick went nowhere. With the driver's own
+        # check: a colour this preset's snapshot does not have now)
+        self.layouts.menu('workbench')
+        self.workbench.state = {'snapshots': ['Clean', 'Lead'], 'snapshotColors': [0, 2]}
+        self.workbench.SNAPSHOT_COLORS = 12
+        self.workbench.checked_snapshot_color = lambda value: focus_view.FocusView.checked_snapshot_color(self.workbench, value)
+        for value in ({'index': 1, 'color': 8}, {'index': 1, 'color': 2}, {'index': 2, 'color': 8}, {'index': 0, 'color': 12}):
+            self.layouts.workbench_action('snapColor', value)
+        self.assertEqual([p for k, p in self.posted if k == 'focusCommand'], [{'action': 'snapColor', 'index': 1, 'color': 8}])
+
+    def test_every_request_windows_checks_is_checked_here(self):
+        source = (SRC / 'start-hx-edit-nam.pyw').read_text(encoding='utf-8')
+        start = source.index("elif name in ('set', 'snapshot', 'preset',")
+        names = re.findall(r"'(\w+)'", source[start:source.index('):', start)])
+        self.assertIn('snapColor', names)
+        self.assertEqual(set(names) - set(workbench_macos.CHECKS), set())
+        for check in workbench_macos.CHECKS.values():
+            self.assertTrue(callable(getattr(workbench.WorkbenchView, check, None)), check)
 
     def test_requests_count_only_while_their_pane_is_shown(self):
         self.layouts.workbench_action('set', {'dsp': 0})

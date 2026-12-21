@@ -514,6 +514,48 @@ result.oddKind = attempt(() => b.recallSnapshot(editor, 1));
         self.assertEqual(out['counts']['ownStringVariantDestroyed'], 0)
         self.assertEqual(out['counts']['stringsMade'], out['counts']['stringsEnded'])
 
+    def test_a_snapshots_colour_is_written_as_windows_writes_it(self):
+        # (each kind HX Edit keeps a whole number in is read; the write is Windows' Variant(5, n), one undo step then a
+        # refresh, read back)
+        out = self.run_js(self.SETUP + """
+Object.assign(buffer, {'-1|snapshot0|@ledcolor': [5, 0], '-1|snapshot1|@ledcolor': [7, 2], '-1|snapshot2|@ledcolor': [8, 2],
+  '-1|snapshot3|@ledcolor': [4, 12], '-1|snapshot4|@ledcolor': [6, 3]});
+result.set = attempt(() => b.setSnapshotColor(editor, 0, 8));
+result.shown = b.peekGlobal(editor, 'snapshot0', '@ledcolor');
+result.same = attempt(() => b.setSnapshotColor(editor, 0, 8));
+result.wide = [attempt(() => b.setSnapshotColor(editor, 1, 11)), attempt(() => b.setSnapshotColor(editor, 4, 0))];
+result.unsupported = [[-1, 1], [8, 1], [1.5, 1], [0, 12], [0, -1], [0, 1.5], [0, '2'], [0, true]].map(([i, c]) => attempt(() => b.setSnapshotColor(editor, i, c)));
+result.unexpected = [2, 3].map(i => attempt(() => b.setSnapshotColor(editor, i, 1)));
+result.missing = attempt(() => b.setSnapshotColor(editor, 6, 1));
+result.other = attempt(() => b.setSnapshotColor(otherEditor, 0, 1));
+MAIN = 0;
+result.offMain = attempt(() => b.setSnapshotColor(editor, 0, 1));
+MAIN = 1; writeResult = -4;
+result.refused = attempt(() => b.setSnapshotColor(editor, 0, 2));
+""")
+        r, w = out['result'], out['writes']
+        failed = lambda reason: {'error': 'NAM target binding: ' + reason}
+        self.assertEqual(r['set'], {'value': True})
+        self.assertEqual(w[:2], [{'dsp': -1, 'group': 'snapshot0', 'key': '@ledcolor', 'tag': 5, 'value': 8, 'flags': flags}
+                                 for flags in (0x80000000, 0x40000000)])
+        self.assertEqual(r['shown'], 8)
+        self.assertEqual(r['same'], {'value': True})                       # (the same colour: nothing written)
+        self.assertEqual(r['wide'], [{'value': True}, {'value': True}])
+        self.assertEqual([(x['group'], x['tag'], x['value']) for x in w[2:6]],
+                         [('snapshot1', 5, 11)] * 2 + [('snapshot4', 5, 0)] * 2)
+        self.assertEqual(r['unsupported'], [failed('unsupported snapshot colour')] * 8)
+        self.assertEqual(r['unexpected'], [failed('unexpected snapshot colour')] * 2)
+        self.assertEqual(r['missing'], failed('read was rejected (-4)'))
+        self.assertEqual(r['other'], failed('unsupported snapshot colour'))
+        self.assertEqual(r['offMain'], failed("not on HX Edit's main thread"))
+        self.assertEqual(r['refused'], failed("HX Edit refused the snapshot's colour (-4)"))
+        self.assertEqual(len(w), 7)                                        # (the refused one: the first write only)
+        self.assertEqual(out['counts']['ownStringVariantDestroyed'], 0)
+        self.assertEqual(out['counts']['stringsMade'], out['counts']['stringsEnded'])
+        for sentence in ('unsupported snapshot colour', 'unexpected snapshot colour', 'the snapshot kept its old colour'):
+            self.assertIn(sentence, WIN)
+            self.assertIn(sentence, MAC)
+
     def test_the_tree_keeps_windows_kinds(self):
         out = self.run_js(self.SETUP + """
 result.enumWrite = attempt(() => b.writeTree(editor, 'footswitch', 'dsp0.block0.@fs_index', 3, 'enum'));

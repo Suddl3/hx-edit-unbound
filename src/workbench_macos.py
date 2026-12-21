@@ -192,7 +192,8 @@ CHECKS = {'set': 'checked_set', 'snapshot': 'checked_snapshot', 'preset': 'check
           'capture': 'checked_capture', 'add': 'checked_add', 'remove': 'checked_remove', 'move': 'checked_move',
           'moveSplit': 'checked_split', 'route': 'checked_route', 'assign': 'checked_assign',
           'endpoint': 'checked_endpoint', 'snapValue': 'checked_snap_value', 'splitType': 'checked_split_type',
-          'ir': 'checked_ir', 'rename': 'checked_rename', 'setlist': 'checked_look', 'cabB': 'checked_cab_b', 'cabTab': 'checked_cab_tab'}
+          'ir': 'checked_ir', 'rename': 'checked_rename', 'snapColor': 'checked_snapshot_color',
+          'setlist': 'checked_look', 'cabB': 'checked_cab_b', 'cabTab': 'checked_cab_tab'}
 # Asked on the page, not on the Mac yet (each says so): the tools but TONE3000 (slice 3-6), the menu bar's own choice.
 # (Setlists: slice 3-7b, checked as on Windows. A preset load by Program Change: slice 4-2. Floor look's own choices and
 # its file left in slice 4-8b1: _look, _look_save. The library's file dialogs ("choose") and the Floor slots' Clear left
