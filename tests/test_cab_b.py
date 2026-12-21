@@ -61,7 +61,8 @@ class CabBRequests(unittest.TestCase):
             self.assertIsNone(refused)
 
     def test_the_launchers_route_it(self):
-        self.assertIn("'cabB': 'checked_cab_b'", (SRC / 'workbench_macos.py').read_text(encoding='utf-8'))
+        if (SRC / 'workbench_macos.py').is_file():                     # (the Mac's launcher: on the Mac branch only)
+            self.assertIn("'cabB': 'checked_cab_b'", (SRC / 'workbench_macos.py').read_text(encoding='utf-8'))
         self.assertIn("'cabB': view.checked_cab_b,", (SRC / 'start-hx-edit-nam.pyw').read_text(encoding='utf-8'))
 
 
@@ -87,6 +88,8 @@ class CabBReading(unittest.TestCase):
         script = (SRC / 'focus_view.js').read_text(encoding='utf-8')
         self.assertIn("targetBinding.setModel(editor, command.dsp, command.id, command.symbol, false, 0);", script)
         for name in ('target_binding.js', 'target_binding_macos.js'):
+            if name.endswith('_macos.js') and not (SRC / name).is_file():
+                continue                                               # (on the Mac branch only)
             binding = (SRC / name).read_text(encoding='utf-8')
             self.assertIn("block\\d{1,2}|cab\\d{1,2}|input[AB]", binding)
             self.assertIn("cabB = /^cab\\d{1,2}$/.test(blockName)", binding)

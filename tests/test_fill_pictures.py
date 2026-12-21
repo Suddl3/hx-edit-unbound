@@ -36,9 +36,10 @@ class TheSetting(unittest.TestCase):
             self.assertIsNone(workbench.checked_fill_pictures(refused))
 
     def test_both_launchers_keep_it_and_tell_the_page(self):
-        mac = (SRC / 'workbench_macos.py').read_text(encoding='utf-8')
-        self.assertIn("'fillPictures': workbench.fill_pictures_of(settings)", mac)
-        self.assertIn("self._chain_option(workbench.FILL_PICTURES, choice)", mac)
+        if (SRC / 'workbench_macos.py').is_file():                     # (the Mac's launcher: on the Mac branch only)
+            mac = (SRC / 'workbench_macos.py').read_text(encoding='utf-8')
+            self.assertIn("'fillPictures': workbench.fill_pictures_of(settings)", mac)
+            self.assertIn("self._chain_option(workbench.FILL_PICTURES, choice)", mac)
         windows = (SRC / 'start-hx-edit-nam.pyw').read_text(encoding='utf-8')
         self.assertIn("'fillPictures': fill_pictures_kept()", windows)
         # (Windows: the Workbench's switch flips Classic's chainLarge as the HX Unbound menu does, and that menu's
