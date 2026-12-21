@@ -6435,6 +6435,8 @@ function render() {
   settleLook(false);
 }
 function receive(message) {
+  // (Amp per snapshot follows each library message, once it is taken in: snapshot_amps.js)
+  if (message && message.type === 'library' && typeof snapAmpsLibrary === 'function') queueMicrotask(snapAmpsLibrary);
   if (!message || typeof message !== 'object') return;
   if (message.type === 'catalog') { catalog = message.catalog; shownChain = ''; shownPanel = ''; }
   else if (message.type === 'state') {
@@ -6548,7 +6550,7 @@ function receive(message) {
     return;
   }
   else if (message.type === 'toolClosed') { toolClosed(); return; }
-  else if (message.type === 'library') { lib = message.library && typeof message.library === 'object' ? message.library : null; storeRemoving = null; shownLib = ''; shownDrawer = ''; drawLibrary(); drawDrawer(); drawLiteMigration(); drawTray(); if (typeof snapAmpsLibrary === 'function') snapAmpsLibrary(); return; }
+  else if (message.type === 'library') { lib = message.library && typeof message.library === 'object' ? message.library : null; storeRemoving = null; shownLib = ''; shownDrawer = ''; drawLibrary(); drawDrawer(); drawLiteMigration(); drawTray(); return; }
   else if (message.type === 'session' && message.kind === 'toneEnded') { toneGone(); shownChain = ''; if (state && catalog) drawChain(); return; }
   else if (message.type === 'session' && message.kind === 'tone') { toolArrived(); toneTray = message.data || null; shownTray = ''; drawTray(); drawMini(); drawChain(); return; }
   else if (message.type === 'session' && message.kind === 'toolOpen') { toolArrived(); return; }

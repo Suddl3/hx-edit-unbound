@@ -512,7 +512,7 @@ class StaleEngineTests(unittest.TestCase):
     def test_the_driver_wiring(self):
         script = source('focus_view.js')
         poll = script[script.index("        onFloor = captures(onFloor); header = presetHeader();"):script.index('      state.captures = onFloor;')]
-        self.assertIn('const step = focusEngineStep(engineMemory, state.blocks, presetKey, began, !!(drag || gridJob || addFollow || downFollow || loadingIn));', poll)
+        self.assertIn('const step = focusEngineStep(engineMemory, state.blocks, presetKey, began, !!(drag || gridJob || snapJob || addFollow || downFollow || loadingIn));', poll)
         self.assertIn('presetKey = p && presetFresh ?', poll)
         self.assertIn('targetBinding.dropEngine(editor, step.drop);', poll)
         self.assertIn("stage: 'engine-drop', id: step.drop", poll)
