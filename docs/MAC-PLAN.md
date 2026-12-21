@@ -5905,6 +5905,25 @@ that can be written over and back it up first (step 3 saves it: the owner's word
 6. Undo every edit, save nothing more, Workbench on, quit with HX Edit's own Quit. Note the log's build (the third-party
    NAM Lite build from 3.80.0, not stock 3.80).
 
+### The send window says why it stopped (2026-12-21; Floor run s91's two findings; the owner: "next item?")
+
+*Code read (Windows first)*: `floor_send_window.pyw` runs `Window.work` on a thread, and every answer reaches the page as
+`{'event': 'finished', 'last': ...}`, which `finish` words ("Not finished", the message, Resume). An exception in `work`
+puts nothing: the window keeps its last line, its bar and its Cancel, and `running` stays true. Windows does the same.
+`floor_send.py` words what is missing with "run setup.ps1 again" (`readiness`, `tool_command`, `status_command`), on the
+Mac too. `FloorActions.hand_over` gives a refusal to `say`; the launcher hands that on as the state's `said`, which no page
+draws, so the Workbench and Focus Mode show nothing when the window did not start.
+
+**Scope (Mac-only files, Windows untouched).**
+1. `floor_send_window_macos.py`: a `threading.excepthook` that finds the window in the traceback (the frame of `work`, its
+   `self.events`) and puts `finished` with an error, so the .pyw's own end screen says it. The traceback still goes to stderr.
+2. `floor_tools_macos.mac_words`: `setup.ps1` read as `./setup.sh`, for that error and for what `FloorActions` says
+   (`MacLayouts._floor_actions_for`). `setup.sh` gets or updates the Floor tools and builds the app, as the words promise.
+3. `MacLayouts._hand_over`: a refusal is shown as a notice in the pane that asked, and traced.
+*Not in it, all shared files (the owner's OK first)*: the same silent stop on Windows, the "Floor connection" sheet's
+"Run setup.ps1 again" (`floor_packs.js`), and a refusal on the Floor look page over Classic, whose line is TonePreview's
+(traced only).
+
 **Total:** roughly 4–6 weeks of calendar time, mostly set by Floor sessions. Phase 0 tells us whether that holds: if
 Frida or the re-signed HX Edit misbehaves on macOS 27, everything after it moves.
 
