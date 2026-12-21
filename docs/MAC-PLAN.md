@@ -5924,6 +5924,12 @@ draws, so the Workbench and Focus Mode show nothing when the window did not star
 "Run setup.ps1 again" (`floor_packs.js`), and a refusal on the Floor look page over Classic, whose line is TonePreview's
 (traced only).
 
+**Record.** As scoped; no shared file changed. Tests first (7 failed before the change): `test_mac_send_window_front`
+(`TheWindowSaysWhyItStopped`: the hook, the words, and the real .pyw through the bootstrap with no Floor tools: "Not
+finished", "The Floor tools are not there: run ./setup.sh again.", Resume; before, it stayed on "Waiting for HX Edit to
+close ..."), `test_mac_floor_look` (the refusal shown in the pane that asked, an older line never given as the reason).
+*Not run*: the built app. It needs a rebuild, but no Floor: the window stops before any USB use.
+
 **Total:** roughly 4–6 weeks of calendar time, mostly set by Floor sessions. Phase 0 tells us whether that holds: if
 Frida or the re-signed HX Edit misbehaves on macOS 27, everything after it moves.
 

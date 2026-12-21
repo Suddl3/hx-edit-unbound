@@ -395,6 +395,31 @@ class HandOver(unittest.TestCase):
         self.assertEqual(self.quits(), [])
         self.assertNotIn('handed-over', [line.get('event') for line in self.traced])
 
+    def test_why_the_window_did_not_start_is_shown_where_it_was_asked(self):
+        # (floor_send says why through say, and no page draws the state's said; setup.ps1 is Windows' script)
+        def refuse(kind):
+            self.made[0].say('Floor: Missing: the Floor tools (run setup.ps1 again).')
+            return False
+        self.layouts.floor_actions = lambda library, say, post: self.made.append(FakeActions(library, say, post)) or self.made[-1]
+        self.layouts.workbench_action('floor', {'do': 'refresh'})
+        self.made[0].hand_over = refuse
+        words = 'Floor: Missing: the Floor tools (run ./setup.sh again).'
+        self.layouts.workbench_action('floor', {'do': 'send'})
+        self.assertEqual([c for c in self.workbench.calls if c[0] == 'notice'], [('notice', words)])
+        self.assertEqual([c for c in self.focus.calls if c[0] == 'notice'], [])
+        self.assertIn({'type': 'floorLook', 'event': 'hand-over-refused', 'do': 'send', 'why': words}, self.traced)
+        self.assertEqual(self.quits(), [])
+        self.layouts.menu('focus')
+        self.layouts.focus_action('floor', {'do': 'check'})
+        self.assertEqual([c for c in self.focus.calls if c[0] == 'notice'], [('notice', words)])
+
+    def test_an_older_line_is_not_given_as_the_reason(self):
+        self.started = False
+        self.layouts.workbench_action('floor', {'do': 'refresh'})
+        self.made[0].say('Downloaded.')
+        self.layouts.workbench_action('floor', {'do': 'apply'})
+        self.assertEqual([c for c in self.workbench.calls if c[0] == 'notice'], [])
+
     def test_focus_modes_art_packs_hands_over_too(self):
         self.layouts.menu('focus')
         self.layouts.focus_action('floor', {'do': 'check'})

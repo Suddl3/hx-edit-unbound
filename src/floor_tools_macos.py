@@ -24,6 +24,11 @@ APPLY_CAP = 60       # the .pyw's apply_look timeout at start and close
 CAFFEINATE = '/usr/bin/caffeinate'
 
 
+def mac_words(words):
+    """floor_send's words with the Mac's setup script in place of Windows' (its own say "run setup.ps1 again")."""
+    return str(words or '').replace('setup.ps1', './setup.sh')
+
+
 def _tools(folder):
     return bool(folder) and (Path(folder) / 'helix-floor' / 'floor' / 'auto' / 'floor_look.py').is_file()
 

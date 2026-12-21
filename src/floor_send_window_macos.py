@@ -5,16 +5,19 @@ the window through this file instead: `--place X,Y,W,H` (HX Edit's window frame,
 Tk's +x+y also uses) is taken off the arguments, a size given without a place is centred on that frame, and the .pyw
 runs as __main__ with its own arguments, unchanged.
 
-Two more Mac fixes for the same shared window, made here so Windows runs the .pyw as it is (tmuka's test of
+Three more Mac fixes for the same shared window, made here so Windows runs the .pyw as it is (tmuka's test of
 Suddl3/hx-edit-unbound#63, 2026-12-16):
 - macOS Tk's open panel cannot take an extension with two dots: '*.live.json' made it abort the process (SIGABRT,
   setAllowedFileTypes given nil). The file dialogs get each pattern's last extension instead ('*.json').
 - macOS Tk's own buttons ignore bg, so the window's white text sat on white buttons. tkinter.Button becomes a Label
-  that acts as a button: it keeps the .pyw's colours and calls its command on a click."""
+  that acts as a button: it keeps the .pyw's colours and calls its command on a click.
+- An exception in the window's work thread left it on its last line for good (Floor run s91). The window now ends on its
+  own "Not finished" screen with the reason (say_why_it_stopped)."""
 
 import re
 import runpy
 import sys
+import threading
 
 SIZE_ONLY = re.compile(r'^(\d+)x(\d+)$')
 DIALOGS = ('askopenfilename', 'askopenfilenames', 'askopenfile', 'askopenfiles', 'asksaveasfilename', 'asksaveasfile')
@@ -137,6 +140,41 @@ def readable_buttons(tkinter):
     tkinter.Button = Button
 
 
+def working_window(traceback):
+    """The .pyw's Window whose work raised this traceback (the self of its work frame), or None."""
+    while traceback is not None:
+        frame = traceback.tb_frame
+        if frame.f_code.co_name == 'work' and hasattr(frame.f_locals.get('self'), 'events'):
+            return frame.f_locals['self']
+        traceback = traceback.tb_next
+    return None
+
+
+def why_it_stopped(error):
+    """An exception as the end screen's message: floor_send's own words and the system's as they are, else its name too."""
+    from floor_tools_macos import mac_words
+    words, name = str(error), type(error).__name__
+    if name != 'SendError' and not isinstance(error, OSError):
+        words = f'Something went wrong: {name}: {words}' if words else f'Something went wrong: {name}'
+    return mac_words(words or name)
+
+
+def say_why_it_stopped(threading):
+    """An exception that ends the window's work thread is its last event, as a tool's own error is, so the window says it
+    and offers Resume. The former hook (the traceback on stderr) goes first."""
+    former = threading.excepthook
+
+    def hook(args):
+        try:
+            former(args)
+        except Exception:
+            pass                                 # (no stderr to write to)
+        window = working_window(args.exc_traceback)
+        if window is not None:
+            window.events.put({'event': 'finished', 'last': {'event': 'error', 'message': why_it_stopped(args.exc_value)}})
+    threading.excepthook = hook
+
+
 def main(argv=None, tkinter=None, run_path=runpy.run_path, filedialog=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     frame = None
@@ -166,4 +204,5 @@ def main(argv=None, tkinter=None, run_path=runpy.run_path, filedialog=None):
 
 
 if __name__ == '__main__':
+    say_why_it_stopped(threading)
     main()

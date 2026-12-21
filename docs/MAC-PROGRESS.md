@@ -106,6 +106,9 @@ and what waits for the owner. Re-read both after every context compaction.
   (MAC-PLAN.md "A look change marks the preset unsaved", with the run's steps). Found on the way and fixed: no Mac file
   took HX Edit's saves, so a preset's own look was never kept by Save on the Mac. Still open from #67: the redo keys
   (`onKeyMessages`) and the live look on the Floor.
+- **The send window says why it stopped (2026-12-21; s91's two findings): done in code, not seen in the built app yet**
+  (MAC-PLAN.md "The send window says why it stopped"). Mac-only. Waiting for the owner, shared files: the same silent stop
+  on Windows, and "Run setup.ps1 again" in Art packs' Floor connection sheet.
 - Every waiting Floor check is done (s83–s86). Next: the work that needs no pedal (ask the owner which).
 - **Floor checks from tmuka's test of #63 (2026-12-16; MAC-PLAN.md "The send window's picker and buttons on the
   Mac").** Fixed without a Floor: the `.live.json` picker no longer aborts, and the buttons are readable. Still to check

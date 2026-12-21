@@ -17,6 +17,7 @@ import time
 import uuid
 
 import focus_view
+from floor_tools_macos import mac_words
 import workbench
 
 # (the drivers' exe: given, so focus_view.prepare_focus never builds FocusView.exe; never run)
@@ -713,7 +714,7 @@ class MacLayouts:
             said = {'text': '', 'busy': False}
 
             def say(words, busy=False):
-                said.update(text=str(words or ''), busy=bool(busy))
+                said.update(text=mac_words(words), busy=bool(busy))
 
             def post(art):
                 actions.art_event(art)
@@ -755,8 +756,9 @@ class MacLayouts:
             try:
                 actions = self._floor_actions_for(self.library)
                 {'artGet': lambda: actions.art_get(argument), 'artStop': actions.art_stop,
-                 'restarted': actions.restarted, 'send': lambda: self._hand_over(actions, do),
-                 'apply': lambda: self._hand_over(actions, do), 'check': lambda: self._hand_over(actions, do),
+                 'restarted': actions.restarted, 'send': lambda: self._hand_over(actions, do, view),
+                 'apply': lambda: self._hand_over(actions, do, view),
+                 'check': lambda: self._hand_over(actions, do, view),
                  'use': lambda: self._use(actions, argument)}[do]()
             except Exception as error:
                 self.trace({'type': 'floorLook', 'event': 'packs-action-failed', 'do': do, 'error': str(error)[:200]})
@@ -785,13 +787,20 @@ class MacLayouts:
         self.workbench.show_options(self.options())
         self._floor_refresh()
 
-    def _hand_over(self, actions, kind):
+    def _hand_over(self, actions, kind, view=None):
         """The send window (FloorActions.hand_over: the store file, the window with the Mac's relaunch, HANDED_OVER),
         then, a moment later, HX Edit's own Quit from inside it (the script's editorQuit: it asks about unsaved changes
-        itself). Nothing more when the window did not start: hand_over said why on the page's line."""
+        itself). When the window did not start, why (what hand_over said) as a notice in view, the pane that asked: no
+        page draws the state's said."""
         self._forwarded.set()                    # (set again by window_started while hand_over starts the window)
         self._forward_pid = None
+        said = self._floor[2] if self._floor is not None else {}
+        said['text'] = ''                        # (an older line is not the reason)
         if not actions.hand_over(kind):
+            if said['text']:
+                self.trace({'type': 'floorLook', 'event': 'hand-over-refused', 'do': kind, 'why': said['text'][:200]})
+                if view is not None:
+                    view.notice(said['text'])
             return
         self.trace({'type': 'floorLook', 'event': 'handed-over', 'do': kind})
         later = self.timer(QUIT_AFTER, self._quit_after_forward)
