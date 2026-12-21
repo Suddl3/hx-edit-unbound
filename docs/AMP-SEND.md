@@ -336,6 +336,64 @@ save, change preset and come back; turn the Floor's Version knob with HX Edit op
 that does not fit; Full; a block with a footswitch, a controller and snapshot values on its knobs (does the row say
 something was not kept?); two Lite blocks of one amp on one DSP.
 
+## Amp per snapshot (built 2026-12-20 on branch `feat/snapshot-amps`)
+
+A NAM A2 Lite, Lite 16, Lite 14 or Pedal block on a version Floor can play another amp in each snapshot. Its Model
+(Index, the amp's number) is then moved by Snapshots, as any knob a snapshot moves. Design: `research/snapshot-amps/
+DESIGN.md` (Option A), with the owner's changes below. Pictures of the built panel: `research/snapshot-amps/built/`
+(redrawn by `built/_harness/make_pictures.py <src>`: Edge headless over the real page with a demo feed).
+
+- **Where.** The block's Snapshot values tab starts with "Amp in each snapshot": a switch "Amp per snapshot", then the
+  snapshots by name with the amp of each by name, its number and whether this block's version is on the Floor. The
+  right panel lists the amps by number with their snapshots, and the Version row says "For every amp".
+- **Change on a row** switches the Floor to that snapshot, so the player hears the amp, and sets it there: the Model
+  only, one HX Edit step. The Floor stays on that snapshot. The list offers the amps on the Floor in this version
+  first, then the library: "Send and use" (asked first; the amp goes to its number or the next free one, its A2 Lite
+  too if missing, and is put in the snapshot only once it arrived), or Make. "Use this amp in all snapshots" and
+  "Copy to…" set several snapshots.
+- **On / off.** On sets the Model's controller to Snapshots and writes nothing else; the reading after it says if a
+  snapshot plays another amp. Off asks "Keep which amp?", the one playing picked first; that amp is written only where
+  the player is, and only if it is not already playing. Not on the NAM A2 Full (it holds one amp at a time): the switch
+  is greyed, and the launcher refuses a Snapshots controller on a Full's Model.
+- **One version for the block.** A pick on the Version row opens a check of every amp the snapshots use: on the Floor,
+  Send, or Make, each only on a click, or "Make and send, then switch" (one at a time). Switch stays greyed until each
+  has it, and the launcher refuses a switch while any snapshot's number lacks it. The Full is greyed with "turn Amp per
+  snapshot off first". After the switch (which keeps the plain knobs, `setModelCapture` keep) the page reads the
+  block's assignments and puts back what HX Edit did not keep: the Snapshots controller of every knob snapshots moved
+  before, each snapshot's value of those knobs (the Model included), each snapshot's on / off. Then it reads the
+  block back and says "Done. Every snapshot kept its amp." or what it could not put back ("Could not put back the amp
+  in Solo"), with Put back (the version before, and every snapshot as it was).
+- **Nothing else rewritten.** A knob the same in every snapshot is never in a job; values that read back as before are
+  not written; Change and the copies write the Model only. The launcher refuses any key that is not snapshot
+  controlled after the job (`checked_snap_job`), and the HX Edit side writes a step's values and nothing else.
+- **Jobs over several snapshots** (copies, the put-back, Put back) are warned first ("The Floor steps through them for
+  about 15 seconds and comes back to Crunch"). HX Edit side (`focus_view.js` `snapJob`, `focusSnapJobStep`): the
+  controllers are written first, the snapshot that is on comes first, each other snapshot is recalled, waits 1 s, is
+  written, and is read back (5 s at most); a step not reached or not read back is passed over and named; another
+  preset or editor ends the job. Then it recalls the snapshot the player was on.
+- **The Floor's Version knob** changes the type and does not keep the snapshot link (`version_knob.py`). If a block
+  that had Amp per snapshot shows a new type without it, the list says "Amp per snapshot went off when the version
+  changed" with "Put the amps back".
+- **Fixed on the way.** The HX Edit side dropped `keep` from a capture ask in its own check, so the Version row's
+  knob keeping never reached the swap; it does now.
+
+Not met: a job over several snapshots is not one Undo. Each recall is HX Edit's own and each write is its own step;
+Put back is offered instead. Only a real Floor can show (the page reads back and says what it finds, it does not
+assume): what HX Edit keeps of the snapshot values and controllers on a type change; whether turning the controller
+on keeps each snapshot's amp or copies the one playing; whether a write in a snapshot that is not on survives
+Global Settings > Snapshot Edits = Discard; how many Undo steps a recall leaves; the time and the sound of each hop;
+how late HX Edit's record of a snapshot that is not on catches up; the library reload after a version switch; the
+Version knob dropping the link.
+
+### What to try on a Floor
+
+1. A Lite 16 block, Snapshot values: turn Amp per snapshot on. Each snapshot should show the amp playing.
+2. Change on another snapshot's row and pick an amp: the Floor goes there and plays it. Undo once.
+3. "Use this amp in all snapshots": check the warning, the return to the snapshot you were on, and the list after.
+4. Pick Lite 14 on the Version row with one amp lacking it: Send or Make, then Switch. Each snapshot keeps its amp.
+5. Set Global Settings > Snapshot Edits to Discard, repeat 2, change preset and come back: is the amp still there?
+6. Turn it off: "Keep which amp?" Pick one that is not playing, and check every snapshot plays it.
+
 ## Safest first
 
 1. Extend `FakeFloor` (tests) into a simulated store with the version region: the slots, the amp id rule and its

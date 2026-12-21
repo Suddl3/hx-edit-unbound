@@ -24,6 +24,7 @@ const SNAP_SECONDS = 3;              // about this long per snapshot stepped thr
 const SNAP_V = {original: 'A2 Lite', light16: 'Lite 16', light14: 'Lite 14', pedal: 'Pedal', full: 'Full'};
 const SNAP_ENGINES = {HD2_AmpNAMLite: 'original', HD2_AmpNAMLite16: 'light16', HD2_AmpNAMLite14: 'light14', HD2_AmpNAMPedal: 'pedal', HD2_AmpNAMA2Full: 'full'};
 const SNAP_ORDER = ['original', 'light16', 'light14', 'pedal', 'full'];
+const SNAP_PIP = {original: '#b98ae6', light16: '#6fa8dc', light14: '#7fd4c0', pedal: '#d9d47a', full: '#e0a050'};   // (as the Version row's badges)
 const SNAP_MAKE = {light16: 'about 6 min', light14: 'about 5 min', pedal: 'about 25 s'};
 
 // A number as HX Edit keeps it (a whole number, or a float that is one), else null
@@ -253,7 +254,7 @@ const SNAP_CSS = `
 .sa-r .pic img { width: 24px; height: 18px; object-fit: contain; }
 .sa-r .an { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; } .sa-r .no { color: var(--dim); white-space: nowrap; }
 .sa-r .vs { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; color: var(--dim); }
-.sa-r .vs i { width: 8px; height: 8px; border-radius: 2px; background: #6fa8dc; flex: none; } .sa-r .vs.warn { color: #f0c94a; } .sa-r .vs.warn i { background: transparent; box-shadow: inset 0 0 0 1.5px #f0c94a; }
+.sa-r .vs i { width: 8px; height: 8px; border-radius: 2px; background: var(--pip, #6fa8dc); flex: none; } .sa-r .vs.warn { color: #f0c94a; } .sa-r .vs.warn i { background: transparent; box-shadow: inset 0 0 0 1.5px #f0c94a; }
 .sa-r .vs.bad { color: #ff8a80; } .sa-r .vs.bad i { background: transparent; box-shadow: inset 0 0 0 1.5px #ff8a80; } .sa-r .vs.dim i { background: #3d424d; }
 .sa-r.same .an, .sa-r.same .no { color: var(--dim); font-weight: 400; }
 .sa-r.cur { background: rgb(176 112 224 / .1); box-shadow: inset 2px 0 0 #b070e0; } .sa-r.cur .sn b { color: var(--ink); }
@@ -615,7 +616,7 @@ function snapAmpsView(block) {
       const sn = el('span', 'sn'), dot = el('i', 'dot'), led = snapLed(l.s); if (led) dot.style.setProperty('--led', led);
       sn.append(dot, el('b', '', l.name));
       const pic = el('span', 'pic'); if (l.at.row && typeof image === 'function' && typeof libPicture === 'function') pic.append(image(libPicture(l.at.icon, l.at.row), '', true, true));
-      const vs = el('span', 'vs ' + l.cls); vs.append(el('i'), el('span', '', l.words));
+      const vs = el('span', 'vs ' + l.cls), pip = el('i'); pip.style.setProperty('--pip', SNAP_PIP[checking ? checking.to : st.variant]); vs.append(pip, el('span', '', l.words));
       const change = el('button', 'btn sm'); change.innerHTML = 'Change' + SNAP_CARET;
       change.setAttribute('aria-label', 'Change the amp in ' + l.name); change.setAttribute('aria-haspopup', 'listbox');
       change.disabled = snapBusy(block) || !!checking;
