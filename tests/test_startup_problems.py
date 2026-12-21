@@ -255,10 +255,10 @@ class StartupLineTests(unittest.TestCase):
         launcher = (ROOT / 'start-hx-edit-nam.pyw').read_text(encoding='utf-8')
         main = launcher[launcher.index('def main():'):]
         self.assertIn('global FLOOR_SEEN', main)
-        self.assertIn('FLOOR_SEEN = floor = floor_firmware.detect(CONVERTER.parent)', main)
+        self.assertIn('FLOOR_SEEN = floor = floor_firmware.detect(CONVERTER.parent, then=', main)
         # the Workbench is told both: the library's trouble with the library, the firmware notice with its options
         self.assertIn("'firmwareNotice': firmware_note", launcher)
-        self.assertIn('workbench.show_library(library_view(library, library_trouble()))', launcher)
+        self.assertIn('show_library(library_view(library, library_trouble(), library_store(live_store), shown=store_shown(), migration=migration_view()))', launcher)
 
 
 class WorkbenchPageTests(unittest.TestCase):
@@ -301,7 +301,7 @@ class WorkbenchPageTests(unittest.TestCase):
         self.assertNotIn("'No captures yet. Import .nam files, or find some on TONE3000.'));", library)
         drawer = page[page.index('function drawDrawer() {'):page.index('function render() {')]
         self.assertIn("workbenchLibraryWords(drawer === 'captures' ? lib : null, all.length, shown.length, kind)", drawer)
-        self.assertIn("else if (message.type === 'library') { lib = message.library && typeof message.library === 'object' ? message.library : null; shownLib = ''; shownDrawer = ''; drawLibrary(); drawDrawer(); return; }", page)
+        self.assertIn("else if (message.type === 'library') { lib = message.library && typeof message.library === 'object' ? message.library : null; storeRemoving = null; shownLib = ''; shownDrawer = ''; drawLibrary(); drawDrawer(); drawLiteMigration(); drawTray(); return; }", page)
         self.assertIn('id="fwnote"', page)
         self.assertIn('drawFirmwareNote();', page[page.index("else if (message.type === 'options') {"):])
         # the notice is not one of the page's own notices: a docked tool's window does not step aside for it

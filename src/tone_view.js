@@ -397,6 +397,25 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
     if (active) active.nativeTarget = null;
   }
 
+  // A Floor whose capture store holds its NAM Lite captures (profile.liteStore, the Floor's own 0x4f answer at this start):
+  // the Lite blocks' Model is then a plain number knob (the store number, nam_catalog lite_store), which namView's Model
+  // control (an IR slot popup, ir_select) is not, so namView.modelSlot() has nothing for them. The block's store number is
+  // read from the edit buffer instead (targetBinding.peekSlot: a NAM block's Index, 1..128). null: not such a Floor, not
+  // a NAM block, or unreadable. Every other Floor never comes here.
+  const liteStore = profile.liteStore === true;
+  // (a store that takes Pedal captures, kind 3, without the Lite kind: profile.pedalStore. Its NAM Pedal block's Model is
+  // the store number, as a Lite block's is on a Lite store; NAM Lite blocks stay on User IR slots there)
+  const pedalStore = profile.pedalStore === true && !liteStore;
+  function storeSlotOf(controller) {
+    if (!(liteStore || pedalStore) || !targetBinding || !controller || controller.isNull()) return null;
+    try {
+      const editor = controller.add(0x34).readPointer(), dsp = controller.add(0x80).readS32(), name = block(controller);
+      if (!liteStore && targetBinding.peekModel(editor, dsp, name)?.model !== 'HD2_AmpNAMPedal') return null;
+      const slot = targetBinding.peekSlot(editor, dsp, name);
+      return Number.isInteger(slot) && slot >= 1 && slot <= 128 ? slot : null;
+    } catch (_) { return null; }
+  }
+
   function boundTargetLabel(binding, slot) {
     // DSP and block key come from the typed edit-buffer identity. Do not infer a
     // Path A/B position from a model list index or the current widget geometry.
@@ -507,7 +526,9 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
   function selectedTarget() {
     try {
       if (!controllerReady(selectedController)) return null;
-      const slot = namView.modelSlot();
+      let slot = namView.modelSlot(), storeTarget = false;
+      if (!Number.isInteger(slot) && liteStore) { slot = storeSlotOf(selectedController); storeTarget = slot !== null; }
+      if (!Number.isInteger(slot) && pedalStore) { slot = storeSlotOf(selectedController); storeTarget = slot !== null; }
       if (!Number.isInteger(slot) || slot < 1 || slot > 128) return null;
       const dsp = selectedController.add(0x80).readS32(), blockName = block(selectedController);
       if (![0, 1].includes(dsp) || !/^block\d{1,2}$/.test(blockName)) return null;
@@ -516,7 +537,7 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
       return { controller: selectedController, editor: selectedController.add(0x34).readPointer(),
         position: position(selectedController), block: blockName,
         label: boundTargetLabel({dsp, blockName}, slot),
-        slot, tile: tiles[0], context: contextVersion };
+        slot, tile: tiles[0], context: contextVersion, storeTarget };
     } catch (_) { return null; }
   }
 
@@ -637,11 +658,13 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
     if (!selected) throw new Error('Select a compatible NAM block to audition.');
     Object.assign(active, selected, { valid: true, bound: true, tile: selected.tile,
       model: selected.tile.block, targetLabel: selected.label, targetVersion: ++targetVersion,
-      deviceSaved: false, invalidatedBy: null, quarantined: false, onPreviewSlot: selected.slot === AUDITION_SLOT });
+      deviceSaved: false, invalidatedBy: null, quarantined: false, onPreviewSlot: !selected.storeTarget && selected.slot === AUDITION_SLOT });
     // A block still on User IR 128 with no record of its earlier capture: it can take Load on
     // Floor or Use on Floor (which give it a permanent slot), but there is nothing to restore a
     // preview to, so it gets no typed restore binding and floorPreviewPlan refuses a preview.
-    if (active.onPreviewSlot) { releaseTarget(); }
+    // (a Lite block on a Floor whose store holds its Lite captures, selected.storeTarget: its Model is a store number, so
+    // there is no IR slot to restore a preview to either: Put on block works, a preview is refused; see audition)
+    if (active.onPreviewSlot || active.storeTarget) { releaseTarget(); }
     else {
       try { captureTarget(); }
       catch (error) { active.bound = active.valid = false; throw error; }
@@ -1322,6 +1345,12 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
       send({type: 'toneTrace', reason: 'nam-category', stage: 'ignored-busy', slot: entry.slot});
       return;
     }
+    if (fullRefused(controller.add(0x34).readPointer(), {dsp: controller.add(0x80).readS32(), block: block(controller)})) {
+      clearSelection(list, 0, 0);
+      return;
+    }
+    const lite = namView.liteStoreDrop?.(entry.slot) || null;   // (a Lite-store Floor: its store number, never the IR slot)
+    if (lite) { chooseStoreCapture(controller, list, entry, lite); return; }
     const session = active;
     if (session) session.applying = true;
     try {
@@ -1347,6 +1376,41 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
       send({type: 'toneTrace', reason: 'nam-category', stage: 'adding-block', slot: entry.slot});
       modelEvent(controller, selectionEvent, list, NULL, NULL);
     } finally { if (session) session.applying = false; }
+  }
+
+  function chooseStoreCapture(controller, list, entry, lite) {
+    // A capture row (a capture in User IR slot entry.slot) chosen on a Floor whose store holds its Lite captures: the
+    // block whose model list it is plays the capture's store number (kept when it plays the version, lite.blocks, else
+    // on lite.engine, the smallest block that does, as Put on block chooses), as ONE undo step
+    // (target_binding setIndex / setModelCapture), never the IR slot; one not in the store is refused with why.
+    const refuse = text => {
+      clearSelection(list, 0, 0);
+      send({type: 'dspNotice', text});
+      send({type: 'toneTrace', reason: 'nam-category', stage: 'store-capture-refused', slot: entry.slot});
+    };
+    if (lite.refused) { refuse(lite.refused); return; }
+    const editor = controller.add(0x34).readPointer(), dsp = controller.add(0x80).readS32(), name = block(controller);
+    const seen = targetBinding && name ? targetBinding.peekModel(editor, dsp, name) : null;
+    if (!seen) { refuse('Put a block on that place first, then choose the capture for it. Nothing was changed.'); return; }
+    try {
+      if (!(Array.isArray(lite.blocks) ? lite.blocks : [lite.engine]).includes(seen.model)) {
+        const room = namRoomOn(dsp, seen.model);
+        if (room) { refuse(room); return; }
+        targetBinding.setModelCapture(editor, dsp, name, lite.engine, lite.slot);
+      } else {
+        if (targetBinding.peekSlot(editor, dsp, name) !== lite.slot) targetBinding.setIndex(editor, dsp, name, lite.slot);
+        storeBlockNote(lite, seen.model);
+      }
+    } catch (error) { refuse(`HX Edit did not take the capture (${error.message}).`); return; }
+    send({type: 'toneTrace', reason: 'nam-category', stage: 'store-capture-set', slot: lite.slot, irSlot: entry.slot});
+  }
+
+  function storeBlockNote(lite, model) {
+    // A stored version kept on a larger block that plays it (a Light version on NAM A2 Lite): its own block, lite.engine,
+    // would save the DSP, as Put on block's status line says.
+    if (model !== lite.engine && NAM_BLOCKS[model] && NAM_BLOCKS[lite.engine]) {
+      send({type: 'dspNotice', text: `It stays a ${NAM_BLOCKS[model]} block: a ${NAM_BLOCKS[lite.engine]} block plays it with less DSP.`});
+    }
   }
 
   function finishPendingCapture() {
@@ -1385,6 +1449,40 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
   // block row by hand would (one Undo step); the caller then puts the capture on it as Use does.
   // Returns 'nam' when the selected block already is one, 'adding' when the block row was chosen,
   // else what stopped it. UI thread (the NAM tab's queued actions run in the message hook).
+  // The NAM A2 Full's rules for the routes that change a block here, not through the pages' driver (the NAM sidebar
+  // and library window's Use, Load and drops, TONE3000's Put on block, the capture and model drops on the chain, a capture
+  // row chosen in HX Edit's model list): targetBinding.fullRefusal, the words focus_view's guard shows too. at: as
+  // fullRefusal takes it ({dsp, block, to, becomes, remove}). The words (shown by the DSP meter), or null: go on. Only on a
+  // build with the NAM Full (null on every other build, and wherever the chain cannot be read).
+  function fullRefused(editor, at) {
+    let words = null;
+    try { words = targetBinding?.fullRefusal?.(editor, at) || null; } catch (_) { words = null; }
+    if (words) {
+      send({type: 'dspNotice', text: words});
+      send({type: 'toneTrace', reason: 'full-guard', stage: 'refused', dsp: at.dsp, block: at.block || null});
+    }
+    return words;
+  }  // HX Edit's own model list (Classic's "+" on an empty cell, a row chosen for a block, its grid tiles): the cell a row
+  // chosen there changes, as fullRefused takes it. dsp / name: the list's path and block (name '' for an empty cell);
+  // text: the row's label (a NAM category row ends in spaces). Only the NAM A2 Full's own row is a Full; any other row
+  // is a model that is not (its path, the engine and the lock are what count). null: no row.
+  function modelPickAt(dsp, name, text) {
+    if (typeof text !== 'string' || ![0, 1].includes(dsp)) return null;
+    return {dsp, block: name || null, becomes: text.trimEnd() === 'NAM A2 Full' ? 'HD2_AmpNAMA2Full' : null};
+  }
+  // Whether a row chosen in HX Edit's model list breaks the NAM A2 Full's rules (the words said by the DSP meter, the
+  // row let go, HX Edit not told): a model onto path 2 while a Full is on path 1, the engine changed, a Full where it
+  // cannot go. The Floor refuses a path 2 add then too (-2), but HX Edit counts path 2 as empty. Every other build: false.
+  function modelPickRefused(controller, list, text) {
+    if (targetBinding?.fullBlock !== true) return false;      // (every other build: HX Edit takes the row as before)
+    let at = null, editor = null;
+    try { at = modelPickAt(controller.add(0x80).readS32(), block(controller), text); editor = controller.add(0x34).readPointer(); }
+    catch (_) { at = null; }
+    if (!at || !fullRefused(editor, at)) return false;
+    try { clearSelection(list, 0, 0); } catch (_) { /* the row stays lit; nothing was changed */ }
+    return true;
+  }
+
   function makeNamBlock(gear, options = {}) {
     if (!profile.namCategory) return 'Drop the capture on a NAM block (NAM categories are off in this build).';
     if (active?.transfer || active?.pendingTransfer || command || workflowRequest || toneImport || pendingCapture)
@@ -1393,6 +1491,8 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
       const controller = listOwner();
       if (controller.isNull() || categoryList.isNull()) return 'HX Edit did not open the model list for that spot. Select it, then drop again.';
       if (Number.isInteger(namBlockSlot(controller))) return 'nam';
+      const refused = fullRefused(controller.add(0x34).readPointer(), {dsp: controller.add(0x80).readS32(), block: block(controller)});
+      if (refused) return refused;
       // HX Edit refuses a block its DSP cannot fit ("Failed to load model. (Out of memory
       // condition.)", Floor, November 18): say so, by the DSP meter, and change nothing.
       const full = options.roomChecked ? null : namRoom(controller);   // a replace drop counted it already
@@ -1792,10 +1892,11 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
       send({type: 'toneTrace', reason: 'drop-replace', stage: 'inserted', mode, moves: moves.length, slot, block: made, ms: Date.now()});
       return {dsp, editor, model, row, col: place, block: made};
     }
-    function insertCapture(D, info, slot) {
+    function insertCapture(D, info, slot, engine = PICKER_CAPTURE_ENGINE) {
       // A capture between two blocks: on the engine and slot the empty place's drop gives it (pickerCaptureDrop).
+      // (engine: a Lite-store Floor's capture version's block, liteStoreDrop; every other Floor: NAM A2 Lite)
       let done = null;
-      try { done = insertBetween(D, info, PICKER_CAPTURE_ENGINE, slot); } catch (error) {
+      try { done = insertBetween(D, info, engine, slot); } catch (error) {
         info.writeU8(0);
         namView.clearIrPick?.();
         send({type: 'dspNotice', text: 'HX Edit did not take the capture there.'});
@@ -1805,10 +1906,58 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
       if (!done) return false;
       namView.clearIrPick?.();
       pickerNamFollow = {slot, dsp: done.dsp, editor: done.editor, model: done.model, row: done.row, col: done.col,
-                         block: done.block, indexSet: !!done.block, until: Date.now() + 3000};
+                         block: done.block, indexSet: !!done.block, until: Date.now() + 3000, engine};
       return true;
     }
     const PICKER_CAPTURE_ENGINE = 'HD2_AmpNAMLite';
+    // A Floor whose capture store holds its NAM Lite captures (namView.liteStoreDrop: null on every other Floor, which
+    // never comes here): a capture HX Edit's own drag carries as a User IR slot goes on a block as its store number on
+    // the block that plays its version (lite: {slot: the store number, engine}), never as the IR slot number; one that
+    // is not in the store is refused with why (lite.refused), as a full DSP is (namDropFull): nothing changes.
+    function refuseLiteDrop(info, lite, slot) {
+      info.writeU8(0);
+      dropRefused = true;
+      namView.clearIrPick?.();
+      send({type: 'dspNotice', text: lite.refused});
+      send({type: 'toneTrace', reason: 'drop-replace', stage: 'lite-store-refused', slot});
+      return true;
+    }
+    function liteBlockDrop(lite, editor, dsp, name, seen, irSlot) {
+      // Onto a block of the chain: its Model to the store number (setIndex) when it already is a block that plays the
+      // version (lite.blocks, as Put on block keeps one), else the block (lite.engine, the smallest that plays it) and its
+      // number as ONE undo step (setModelCapture). HX Edit's own drop has been told to do nothing.
+      if (lite.refused) { send({type: 'dspNotice', text: lite.refused}); dropRefused = true; return; }
+      if (!seen) { send({type: 'dspNotice', text: 'Drop the capture on a block in the chain.'}); return; }
+      const plays = Array.isArray(lite.blocks) ? lite.blocks : [lite.engine];
+      if (plays.includes(seen.model)) {
+        targetBinding.setIndex(editor, dsp, name, lite.slot);
+        if (seen.model !== lite.engine) storeBlockNote(lite, seen.model);   // (a larger block kept: its DSP note)
+      }
+      else {
+        const room = namRoomOn(dsp, seen.model);
+        if (room) { send({type: 'dspNotice', text: room}); dropRefused = true; return; }
+        targetBinding.setModelCapture(editor, dsp, name, lite.engine, lite.slot);
+      }
+      send({type: 'toneTrace', reason: 'drop-replace', stage: 'store-capture-set', slot: lite.slot, irSlot, block: name});
+    }
+    function liteCaptureDrop(D, info, lite, irSlot, empty, name, seen, editor, dsp, model, row, col) {
+      // pickerCaptureDrop on a Lite-store Floor: an empty place gets the block with its store number as one step
+      // (addCapture), a block gets it as liteBlockDrop gives it, between two blocks it is inserted (insertCapture).
+      if (!empty && D.add(0x48).readS32() !== REPLACE) {
+        if (insertCapture(D, info, lite.slot, lite.engine)) return true;
+        return refuseLiteDrop(info, {refused: 'HX Edit did not take the capture there. Drop it on a block or an empty place.'}, irSlot);
+      }
+      info.writeU8(0);
+      namView.clearIrPick?.();
+      if (!empty) { liteBlockDrop(lite, editor, dsp, name, seen, irSlot); return true; }
+      const room = namRoomOn(dsp, null);
+      if (room) { send({type: 'dspNotice', text: room}); return true; }
+      const made = targetBinding.addCapture(editor, dsp, row, col, lite.engine, lite.slot);
+      pickerNamFollow = {slot: lite.slot, dsp, editor, model, row, col, block: made || '', indexSet: !!made, until: Date.now() + 3000,
+                         engine: lite.engine};
+      send({type: 'toneTrace', reason: 'drop-replace', stage: made ? 'nam-added-with-store-capture' : 'nam-added', slot: lite.slot, irSlot});
+      return true;
+    }
     function pickerCaptureDrop(D, entry, info) {
       // A capture row dragged from the block picker ('lbir', its slot): onto an empty cell or over a
       // block, the NAM block is made or changed in place, as the picker changes models (setModel /
@@ -1816,10 +1965,16 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
       // which took seconds. Between blocks it is inserted (insertCapture). true: handled here.
       const slot = entry.add(4).readPointer().readU32() + 1;
       if (!namView.isNamSlot(slot)) return false;
+      const lite = namView.liteStoreDrop?.(slot) || null;      // (a Lite-store Floor: its store number, never the IR slot)
+      if (lite && lite.refused) return refuseLiteDrop(info, lite, slot);
       const editor = D.add(8).readPointer(), dsp = D.add(0x10).readS32();
       const model = D.add(0x14).readPointer(), row = D.add(0x4c).readS32(), col = D.add(0x50).readS32();
       const object = cellAt(model, row, col);
       const empty = object.isNull() || object.readU32() !== 0 || cellEmpty(object);
+      if (lite) {
+        const name = empty ? '' : blockName(object);
+        return liteCaptureDrop(D, info, lite, slot, empty, name, name ? targetBinding.peekModel(editor, dsp, name) : null, editor, dsp, model, row, col);
+      }
       if (!empty && D.add(0x48).readS32() !== REPLACE) return insertCapture(D, info, slot);
       const name = empty ? '' : blockName(object);
       const seen = name ? targetBinding.peekModel(editor, dsp, name) : null;
@@ -1878,7 +2033,7 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
           if (made.isNull() || made.readU32() !== 0 || cellEmpty(made)) return;
           const name = blockName(made);
           const seen = name ? targetBinding.peekModel(follow.editor, follow.dsp, name) : null;
-          if (!seen || seen.model !== 'HD2_AmpNAMLite') return;
+          if (!seen || seen.model !== (follow.engine || 'HD2_AmpNAMLite')) return;
           follow.block = name;
         }
         if (!follow.indexSet) {
@@ -1899,6 +2054,25 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
         send({type: 'toneTrace', reason: 'drop-replace', stage: 'nam-follow-failed', error: String(error.message)});
       }
     };
+    // A drop onto the chain of anything but a model or an IR (above): HX Edit's own drag of a block ('sfoL') in Classic,
+    // the NAM A2 Full's lock (fullRefused): nothing goes on path 2 while a Full is on path 1, the Full itself dragged
+    // there (seen 2026-12-13 20:39:07: the Full moved from path 1 to path 2, Model 12, the Floor took it) or a block moved
+    // within it. The dragged block is not read, so a block moved onto path 1 stays HX Edit's own. true: the drop is
+    // turned down (no effect), the words said by the DSP meter. Every build without the NAM Full: false, nothing read.
+    function otherDropRefused(D, entry, info) {
+      if (targetBinding?.fullBlock !== true) return false;
+      let at = null, editor = null;
+      try {
+        const type = entry.readU32();
+        if (type === XGFI || type === LBIR) return false;
+        at = {dsp: D.add(0x10).readS32(), block: null};
+        editor = D.add(8).readPointer();
+      } catch (_) { return false; }
+      if (at.dsp !== 1 || !fullRefused(editor, at)) return false;
+      info.writeU8(0);
+      send({type: 'toneTrace', reason: 'full-guard', stage: 'move-refused', dsp: at.dsp});
+      return true;
+    }
     Interceptor.attach(base.add(0x412560), {
       onEnter(args) {
         undim();
@@ -1924,6 +2098,20 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
             args[0] = droppingDrag.window;
             info.writeU8(1);
           }
+          if (entry.readU32() === XGFI || entry.readU32() === LBIR) {
+            // The NAM A2 Full's rules (fullRefused): a model, a capture or an IR dropped on the engine, onto path 2 while a
+            // Full is on path 1, or a block made a Full where it cannot go: nothing changes
+            const at = cellAt(D.add(0x14).readPointer(), D.add(0x4c).readS32(), D.add(0x50).readS32());
+            const onBlock = D.add(0x48).readS32() === REPLACE && !(at.isNull() || at.readU32() !== 0 || cellEmpty(at));
+            const symbol = entry.readU32() === XGFI && droppingDrag?.symbol ? droppingDrag.symbol : null;
+            if (fullRefused(D.add(8).readPointer(), {dsp: D.add(0x10).readS32(), block: onBlock ? blockName(at) : null, becomes: symbol})) {
+              info.writeU8(0);
+              dropRefused = true;
+              namView.clearIrPick?.();
+              return;
+            }
+          }
+          if (otherDropRefused(D, entry, info)) return;      // (HX Edit's own block move: the Full's lock)
           if (entry.readU32() === XGFI && droppingDrag?.symbol) {
             // A model from the picker, onto a block or an empty cell: as the picker itself changes a
             // block's model or adds one (quick: HX Edit fills the defaults), not by pasting the
@@ -1965,6 +2153,13 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
             // A capture from the NAM tab or the library between two blocks: inserted as the picker's are (insertCapture),
             // not HX Edit's IR paste with the NAM block and its slot as two more steps after it.
             const slot = entry.add(4).readPointer().readU32() + 1;
+            const lite = namView.isNamSlot(slot) ? namView.liteStoreDrop?.(slot) || null : null;
+            if (lite) {                        // (a Lite-store Floor: its store number, or refused; never HX Edit's IR paste)
+              if (lite.refused || !insertCapture(D, info, lite.slot, lite.engine)) {
+                refuseLiteDrop(info, lite.refused ? lite : {refused: 'HX Edit did not take the capture there. Drop it on a block or an empty place.'}, slot);
+              }
+              return;
+            }
             if (namView.isNamSlot(slot) && insertCapture(D, info, slot)) return;
           }
           if (D.add(0x48).readS32() !== REPLACE || entry.readU32() !== LBIR) return;
@@ -1976,6 +2171,8 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
           if (namView.isNamSlot(slot)) {
             info.writeU8(0);                     // HX Edit's own drop only tidies up
             namView.clearIrPick?.();
+            const lite = namView.liteStoreDrop?.(slot) || null;
+            if (lite) { liteBlockDrop(lite, editor, dsp, name, seen, slot); return; }   // (a Lite-store Floor: its store number)
             if (seen && seen.model === 'HD2_AmpNAMLite') {
               targetBinding.setIndex(editor, dsp, name, slot);   // one "set parameter" step
               send({type: 'toneTrace', reason: 'drop-replace', stage: 'capture-set', slot, block: name});
@@ -2165,6 +2362,9 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
     // drops the old way, if it has one).
     if (!chainDragApi || chainDrag || !profile.namCategory) return false;
     const identity = typeof what === 'string' ? what : null;
+    // (a Lite-store Floor: a library capture is not dragged as an IR slot. false: the NAM tab's drop then clicks the block
+    // and puts the capture there as Use / Load does, by its store number, sending it to the store first when needed)
+    if (identity && liteStore) return false;
     const slot = identity ? namView.verifiedCaptureSlot(identity) : what && what.slot;
     const file = !identity && what && typeof what.file === 'string' ? what.file : null;
     if (!file && (!Number.isInteger(slot) || slot < 1 || slot >= AUDITION_SLOT || !namView.isNamSlot(slot))) return false;
@@ -2730,7 +2930,10 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
     try {
       const controller = listOwner();
       const owner = controller.isNull() ? cursorController() : controller;
-      return !owner.isNull() && Number.isInteger(namBlockSlot(owner)) && Number.isInteger(namView.modelSlot());
+      // (a Lite block on a Floor whose store holds its Lite captures has a plain number Model, no IR slot control:
+      // storeSlotOf reads it from the edit buffer; null on every other Floor)
+      return !owner.isNull() && Number.isInteger(namBlockSlot(owner)) &&
+        (Number.isInteger(namView.modelSlot()) || storeSlotOf(owner) !== null);
     } catch (_) { return false; }
   }
 
@@ -3733,6 +3936,8 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
         } catch (_) { entry = null; text = null; }
         // A capture tile is applied through the model column, exactly as a click on its row.
         if (entry) return chooseCapture(controller, column, entry);
+        // (a model row: the NAM A2 Full's rules, before HX Edit takes it: modelPickRefused)
+        if (modelPickRefused(controller, column, text)) return;
         plain = text !== null && text.trimEnd() === tiles[0].block;   // a NAM category's own NAM A2 Lite row
       }
       modelEvent(controller, event, sender, data, flags);
@@ -3769,6 +3974,7 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
       return;
     }
     if (tileIndex === undefined) {
+      if (modelPickRefused(controller, sender, name)) return;     // (the NAM A2 Full's rules)
       if (name !== null) lastModel.set(controller.toString(), name);   // the model the user picked
       return modelEvent(controller, event, sender, data, flags);
     }
@@ -4224,7 +4430,7 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
   Interceptor.replace(commandAddress, new NativeCallback(function (app, event) {
     if (active && active.transfer && !event.isNull() && event.readU32() === 0x1b) {
       messageBox(active.window, Memory.allocUtf16String(active.navigation ?
-        'A preview is playing from User IR 128. Choose Load on Floor to keep this capture, or End preview, before saving the preset.' :
+        'A preview is playing from User IR 128. Choose ' + (profile.storeShown ? 'Put on Floor as Lite (IR slot)' : 'Load on Floor') + ' to keep this capture, or End preview, before saving the preset.' :
         'Use Save to Helix in TONE3000 before saving a preset with an audition profile.'), title, 0x40);
       return 0;
     }
@@ -4671,10 +4877,17 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
   // Optimize versions (NAM Pedal / NAM Lite 16 / 14 firmware builds): the NAM block a capture plays in, by model symbol.
   const NAM_BLOCKS = {HD2_AmpNAMLite: 'NAM A2 Lite', HD2_AmpNAMPedal: 'NAM Pedal', HD2_AmpNAMLite16: 'NAM Lite 16',
                       HD2_AmpNAMLite14: 'NAM Lite 14'};
+  // A store capture's versions each block plays (floor_store_contract.BLOCK_VARIANTS: a NAM Lite n block plays any
+  // capture of at most n layers), pinned to it by the tests
+  const STORE_BLOCK_VERSIONS = {HD2_AmpNAMLite: ['original', 'light16', 'light14'], HD2_AmpNAMLite16: ['light16', 'light14'],
+                                HD2_AmpNAMLite14: ['light14'], HD2_AmpNAMPedal: ['pedal']};
   const VERSION_BLOCKS = {pedal: 'HD2_AmpNAMPedal', light16: 'HD2_AmpNAMLite16', light14: 'HD2_AmpNAMLite14'};   // nam_library.VERSIONS
 
   function boundSlot() {
-    try { const slot = namView.modelSlot(); return Number.isInteger(slot) ? slot : null; } catch (_) { return null; }
+    try {
+      const slot = namView.modelSlot();
+      return Number.isInteger(slot) ? slot : (liteStore || pedalStore) && active ? storeSlotOf(active.controller) : null;
+    } catch (_) { return null; }
   }
 
   function boundModel() {
@@ -4878,12 +5091,58 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
     }
   }
 
+  function installStore(request) {
+    // Put on block on a Floor whose capture store holds its NAM Lite captures (profile.liteStore): the capture is in the
+    // store already (TonePreview sent it through floor_store_live and passes its number, request.store); only the block
+    // changes: its model to request.model (a block that plays the version, STORE_BLOCK_VERSIONS: TonePreview keeps the
+    // selected block's when it does, floor_firmware.store_block) when it is another, and its Model to the store number,
+    // as ONE undo step (targetBinding.setModelCapture), else its Model only (setIndex). No IR slot, no import, no slot check.
+    // Everything that can refuse comes before the write, so a refusal leaves the block as it was.
+    // (a Pedal-only store, pedalStore: the Pedal version only; its other versions go to User IR slots there)
+    if (!liteStore && !(pedalStore && request.version === 'pedal')) throw new Error('This Floor keeps NAM Lite captures in User IR slots. Nothing was changed.');
+    const number = request.store;
+    if (!Number.isInteger(number) || number < 1 || number > 128) throw new Error('Unknown store number. Nothing was changed.');
+    if (request.version !== undefined && !(request.version in VERSION_BLOCKS)) throw new Error('Unknown capture version.');
+    const model = request.model !== undefined ? request.model : request.version === undefined ? 'HD2_AmpNAMLite' : VERSION_BLOCKS[request.version];
+    if (!(Object.hasOwn(STORE_BLOCK_VERSIONS, model) ? STORE_BLOCK_VERSIONS[model] : []).includes(request.version === undefined ? 'original' : request.version)) {
+      throw new Error('This version does not play in that block.');
+    }
+    if (!atTarget() || request.targetVersion !== active.targetVersion) throw new Error('The NAM target changed. Nothing was changed.');
+    const editor = active.controller.add(0x34).readPointer(), dsp = active.controller.add(0x80).readS32(), name = active.block;
+    const was = boundModel();
+    if (!was || !(was in NAM_BLOCKS)) throw new Error('Select a NAM block in HX Edit first. Nothing was changed.');
+    if (was !== model || targetBinding.peekSlot(editor, dsp, name) !== number) {
+      if (was !== model) targetBinding.setModelCapture(editor, dsp, name, model, number);
+      else targetBinding.setIndex(editor, dsp, name, number);
+    }
+    poll(request, expired => {
+      if (targetBinding.peekSlot(editor, dsp, name) !== number || boundModel() !== model) {
+        if (!expired) return null;
+        throw new Error(`Could not confirm Model ${number} on the selected NAM block. Check it in HX Edit.`);
+      }
+      // (a model change rebuilds the block's parameter view: the selected one is this block's again)
+      if (controllerReady(selectedController) && block(selectedController) === name) active.controller = selectedController;
+      active.model = NAM_BLOCKS[model];
+      active.position = position(active.controller);
+      active.selectionUndo = undoIndex();
+      publishTarget();
+      return {storeSlot: number};
+    }, 3500);
+  }
+
   function installPermanent(request) {
     // Use / Put on the Floor / Put on block of a library capture. Everything that can refuse (the version's block, a
     // slot still to be read back, no free slot, the upload) comes before the block's model changes (placePermanent),
     // so a refusal leaves the block as it was. A failure after the switch puts the block back (rollBack).
     if (active.transfer || active.pendingTransfer || active.orphanTransfer) throw new Error('End the current preview before loading a library capture.');
     if (typeof request.identity !== 'string' || !/^[a-f0-9]{64}$/.test(request.identity)) throw new Error('Invalid library capture identity.');
+    // (the NAM A2 Full's rules for the bound block, before anything is uploaded or changed: fullRefused)
+    if (active.controller && !active.controller.isNull()) {
+      const refused = fullRefused(active.controller.add(0x34).readPointer(),
+                                  {dsp: active.controller.add(0x80).readS32(), block: active.block, becomes: request.model || null});
+      if (refused) throw new Error(refused);
+    }
+    if (request.store !== undefined) return installStore(request);
     if (request.model) {
       if (request.version !== undefined && !(request.version in VERSION_BLOCKS)) throw new Error('Unknown capture version.');
       if ((request.version === undefined ? 'HD2_AmpNAMLite' : VERSION_BLOCKS[request.version]) !== request.model) {
@@ -4916,7 +5175,7 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
       }, 10000);
       return;
     }
-    if (request.action === 'use') throw new Error('The capture’s slot could not be read back from the Floor. Nothing was changed; try again in a moment, or use Put on the Floor.');
+    if (request.action === 'use') throw new Error('The capture’s slot could not be read back from the Floor. Nothing was changed; try again in a moment, or use ' + (profile.storeShown ? 'Put on Floor as Lite (IR slot)' : 'Load on Floor') + '.');
     const slot = namView.freeSlots(AUDITION_SLOT).find(value => value >= 1 && value <= 127);
     if (!slot) throw new Error('No empty permanent User IR slot is available. Preview slot 128 is reserved. Nothing was changed.');
     // The upload goes into a free slot the block does not play, before the block changes: an upload that fails leaves
@@ -4972,6 +5231,11 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
       }
       if (!active.bound || active.quarantined || !atTarget() || request.targetVersion !== active.targetVersion) {
         throw new Error('The selected NAM target changed. Select the tone again for the current block.');
+      }
+      // (a Lite-store Floor: no preview there yet, its Lite blocks play store numbers. TONE3000 never asks there: Select
+      // Tone keeps the tone in the NAM library, tone_preview keep_download; this is the backstop, said calmly)
+      if (request.action === 'audition' && active.storeTarget) {
+        throw new Error('Preview on this Floor comes later: this block plays from the Floor’s capture store, not from User IR 128. Put the capture on the Floor from the NAM library.');
       }
       // (a NAM Pedal block plays pedal versions only: a full A2 Lite capture is not previewed on it, from TONE3000 or
       // the library; U6, 2026-11-25)

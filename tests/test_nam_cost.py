@@ -53,12 +53,14 @@ class PageCostTests(unittest.TestCase):
         page = text('workbench.html')
         facts = between(page, 'function choiceFacts(block, space, item) {', '\n}\n')
         self.assertIn('need = admitOf(item.symbol);', facts)
-        self.assertIn('need = isNam(block) ? 0 : admitOf(catalog.nam[0]);', facts)
-        self.assertEqual(facts.count('full = !inUse && !!space && Number.isFinite(need) && need > space.left + 1e-6;'), 2)
+        # (a capture card: the declared figure of the block it goes on, workbenchNamLoad; test_store_full_drag)
+        self.assertIn('const cost = kept ? 0 : workbenchNamLoad(loads, engine), need = cost;', facts)
+        self.assertEqual(facts.count('full = !inUse && !!space && Number.isFinite(need) && need > space.left + 1e-6;'), 1)
+        self.assertIn('full = !inUse && (!!because || (!!space && Number.isFinite(need) && need > space.left + 1e-6));', facts)
         self.assertIn("'HX Edit needs ' + costText(need) + ' of DSP ' + (block.dsp + 1) + ' free for it, '", facts)
         rule = between(page, 'function pickRule(block, item, how) {', '\n}\n')
         self.assertLess(rule.index('if (f.full) { toast('), rule.index('pickCapture(block, item.capture);'))
-        self.assertIn("toast(f.name + ' does not fit: ' + f.why + '. Remove or change a block on Path ' + (block.dsp + 1) + ' first.')", rule)
+        self.assertIn("f.name + ' does not fit: ' + f.why + '. Remove or change a block on Path ' + (block.dsp + 1) + ' first.')", rule)
 
 
 class ScriptRoomTests(unittest.TestCase):
@@ -83,7 +85,9 @@ class ScriptRoomTests(unittest.TestCase):
                                None, 'HX Edit refused it: not enough room for that block by its own count. Remove or change a block first.'])
         script = text('focus_view.js')
         self.assertIn("const refused = ['add', 'capture', 'model'].includes(command.action) ? focusRefusal(error, command.dsp) : null;", script)
-        self.assertIn("if (refused) send({type: 'dspNotice', text: refused});", script)
+        self.assertIn('if (refused) return refused;', script)
+        self.assertIn("const notice = focusFailureNotice(error, command, options.focusLiteStore === true);", script)
+        self.assertIn("if (notice) send({type: 'dspNotice', text: notice});", script)
 
 
 if __name__ == '__main__':

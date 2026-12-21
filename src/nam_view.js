@@ -323,10 +323,11 @@ function versionRoundPlan(state) {
 }
 
 // What the page says about it ('' when nothing was cleared or kept): "Saved. Slot 127 (the original) was cleared:
-// nothing else uses it." / "Slot 34 (Light, not saved) was cleared." / "Slot 11 (the original) was kept: 012 Clean
+// nothing else uses it." / "Slot 34 (Light, not saved) was cleared." (a store build: "Slot 34 (Lite 16, ...") / "Slot 11 (the original) was kept: 012 Clean
 // uses it."
-function versionRoundWords(kind, plan) {
-  const name = version => ({original: 'the original', pedal: 'Pedal', light16: 'Light', light14: 'Lighter'})[version] || 'a version';
+function versionRoundWords(kind, plan, liteStore = false) {
+  const names = liteStore === true ? {light16: 'Lite 16', light14: 'Lite 14'} : {light16: 'Light', light14: 'Lighter'};   // (a store build: the blocks' names)
+  const name = version => ({original: 'the original', pedal: 'Pedal', ...names})[version] || 'a version';
   const and = items => items.length > 1 ? items.slice(0, -1).join(', ') + ' and ' + items[items.length - 1] : items[0];
   const of = items => (items.length > 1 ? 'Slots ' : 'Slot ') + and(items.map(i => i.slot + ' (' + name(i.version) + (kind === 'discard' ? ', not saved' : '') + ')'));
   const parts = [];
@@ -398,6 +399,128 @@ function friendlyNamCaption(slot, original, physicalName, title, room = 21) {
   return bytes <= 255 && !result.includes('\0') ? result : original;
 }
 
+// A Floor whose capture store holds its NAM Lite captures (profile.liteStore, the Floor's own 0x4f answer): a NAM Lite
+// block's Model N is store number N there, not User IR slot N. Its parameters are then no IR slot parameters, so a
+// preset's IR slots (presetIrSlots, the Clear protection, the record of opened presets, a slot's users beside a block)
+// leave them out. That copy's catalog already gives these blocks a plain number knob (nam_catalog.patch_catalog
+// lite_store, so ir_parameters lists none); this says it once more here, whatever the catalog. Every other Floor: as given.
+const LITE_STORE_MODELS = ['HD2_AmpNAMLite', 'HD2_AmpNAMLite16', 'HD2_AmpNAMLite14', 'HD2_AmpNAMPedal'];
+function liteStoreIrParameters(irParameters, liteStore) {
+  if (liteStore !== true || !irParameters || typeof irParameters !== 'object') return irParameters;
+  const out = {...irParameters};
+  for (const model of LITE_STORE_MODELS) out[model] = [];
+  return out;
+}
+
+// The blocks whose Model is a number of the Floor's capture store, and the versions each plays there
+// (floor_store_contract.BLOCK_VARIANTS). profile.storeModels: those that do on this Floor (floor_firmware.store_models;
+// none on a Floor without a store: nothing below is recorded or asked there).
+const STORE_BLOCK_PLAYS = {HD2_AmpNAMA2Full: ['full'], HD2_AmpNAMLite: ['original', 'light16', 'light14'],
+                           HD2_AmpNAMLite16: ['light16', 'light14'], HD2_AmpNAMLite14: ['light14'], HD2_AmpNAMPedal: ['pedal']};
+function storeModelsOf(storeModels) {
+  return Array.isArray(storeModels) ? storeModels.filter(model => Object.hasOwn(STORE_BLOCK_PLAYS, model)) : [];
+}
+// The store numbers a preset's blocks play, per model ({model: [numbers]}, only models with one): each block's Model
+// (its Index) and the snapshot values of it, read as presetIrSlotsLenient reads IR slots, 1..128.
+function presetStoreNumbers(tree, storeModels) {
+  const out = {};
+  for (const model of storeModelsOf(storeModels)) {
+    const found = [...presetIrSlotsLenient(tree, {[model]: ['Index']}, 128).slots].sort((a, b) => a - b);
+    if (found.length) out[model] = found;
+  }
+  return out;
+}
+// The models (of storeModels) whose blocks play this version of a store capture ('full', 'original', 'light16', …).
+function storeModelsPlaying(variant, storeModels) {
+  return storeModelsOf(storeModels).filter(model => STORE_BLOCK_PLAYS[model].includes(variant));
+}
+// Whether a record of store numbers ({model: [numbers]}) has this number on one of these models.
+function storeRecordUses(store, number, models) {
+  return !!store && typeof store === 'object' && models.some(model => Array.isArray(store[model]) && store[model].includes(number));
+}
+
+// A preset as the warnings name it: "012 Bass Pre", with "(another setlist)" when not in this one (setlist null: any).
+function presetLabel(entry, setlist) {
+  return String(entry.preset).padStart(3, '0') + ' ' + (entry.name || '(no name)') +
+    (setlist !== null && entry.setlist !== setlist ? ' (another setlist)' : '');
+}
+// How many blocks of the edit buffer, unsaved edits included, play store number `number` with a block of `models`:
+// read as the Workbench reads the chain (peek(dsp, place, key): HX Edit's own values, target_binding peekValue), so a
+// block just added or changed counts before any save. A reader that fails counts nothing (the tree's read still stands).
+function editStoreUses(peek, number, models) {
+  let count = 0;
+  try {
+    for (const dsp of [0, 1]) {
+      for (let index = 0; index < 16; index++) {
+        const model = peek(dsp, 'block' + index, '@model');
+        if (typeof model !== 'string' || !(models.includes(model) || models.includes(model.replace(/(Mono|Stereo)$/, '')))) continue;
+        if (peek(dsp, 'block' + index, 'Index') === number) count++;
+      }
+    }
+  } catch (_) { return 0; }
+  return count;
+}
+// namView.storeUsers once the loaded preset is read: who plays store number `number` with a block of `models`, for a
+// Remove from Floor of the capture there. header: the loaded preset's; entries: the record of opened presets
+// ([[key, {setlist, preset, name, slots, store}]]); tree: the loaded preset's (null: not read, why: unread); saved: its
+// store numbers when loaded or last saved ({key, store}). {state: 'known', presets: [labels], beside: n} or
+// {state: 'unknown', reason, preset?}, as slotUsers says it for a slot: beside counts the loaded preset's blocks and
+// snapshots on it now (slotRefsBeside); presets are the other opened presets that do (a record without store numbers,
+// made before they were kept, is not known to: as a preset never opened here), and the loaded one when it did as last
+// saved. An opened preset whose tree was never read (store null) makes it unknown.
+function storeUsersOf(number, models, header, entries, tree, saved, unread = 'unreadable') {
+  const here = header.setlist + ':' + header.preset, users = [];
+  for (const [key, entry] of entries) {
+    if (key === here) continue;
+    if (entry.store === null) return {state: 'unknown', reason: 'unread-preset', preset: presetLabel(entry, header.setlist)};
+    if (storeRecordUses(entry.store, number, models)) users.push(entry);
+  }
+  if (!tree) return {state: 'unknown', reason: unread};
+  const beside = slotRefsBeside(tree, Object.fromEntries(models.map(model => [model, ['Index']])), number, null, null);
+  users.sort((a, b) => a.setlist - b.setlist || a.preset - b.preset);
+  const presets = users.map(entry => presetLabel(entry, header.setlist));
+  if (!beside && saved && saved.key === here && storeRecordUses(saved.store, number, models)) {
+    presets.unshift(presetLabel(header, null) + ' (as saved)');
+  }
+  return {state: 'known', presets, beside};
+}
+
+// HX Edit's own drags and picker rows carry a User IR slot (a capture in an IR slot). On a Floor whose capture store holds
+// its NAM Lite captures (liteStore: profile.liteStore) a NAM block's Model N is store number N there, so such a slot is
+// never given to a Lite block as its number: the capture's own store number is, when this PC knows it is in the store
+// (capture.store: payload_metadata's store, the catalog's record of the same store id and kind from the store's last
+// LIST), with the block that plays its version; else why not. content: the slot's payload as read on this connection
+// (null: not read back); capture: payloadMetadata[content]. null on every other Floor: the drag as before.
+// storeBlocks (profile.storeBlocks: floor_firmware.store_blocks per version) are the blocks of this Floor that play a
+// version, smallest first (blocks): a block that plays it keeps its model, any other becomes engine, the first, as Put
+// on block chooses (floor_firmware.store_block); a version with none is not offered on this firmware: refused.
+// Without storeBlocks: the version's own block.
+const LITE_DROP_BLOCKS = {original: 'HD2_AmpNAMLite', light16: 'HD2_AmpNAMLite16', light14: 'HD2_AmpNAMLite14', pedal: 'HD2_AmpNAMPedal'};
+const LITE_DROP_NAMES = {original: 'A2 Lite', light16: 'Lite 16', light14: 'Lite 14', pedal: 'Pedal'};   // (the blocks' names)
+function liteStoreDropOf(slot, content, capture, liteStore, storeBlocks) {
+  if (liteStore !== true) return null;
+  const where = 'User IR ' + slot;
+  if (!content) return {refused: `${where} has not been read back on this connection yet. Nothing was changed: try again in a moment.`};
+  if (!capture || typeof capture.id !== 'string') {
+    return {refused: `The capture in ${where} is an old Lite capture — migrate first (the Workbench’s “Lite captures are still in IR slots” notice, Review). ` +
+      'This Floor’s NAM blocks play from its capture store. Nothing was changed.'};
+  }
+  const version = capture.version || 'original';
+  if (!Object.hasOwn(LITE_DROP_BLOCKS, version)) return {refused: `The capture in ${where} is not one a NAM block plays. Nothing was changed.`};
+  const listed = storeBlocks && typeof storeBlocks === 'object' && Array.isArray(storeBlocks[version]) ? storeBlocks[version] : null;
+  const blocks = listed ? listed.filter(block => typeof block === 'string') : [LITE_DROP_BLOCKS[version]];
+  if (!blocks.length) {
+    return {refused: `The capture in ${where} is its ${LITE_DROP_NAMES[version] || version} version, which this Floor’s firmware does not offer: ` +
+      'put the original on the block. Nothing was changed.'};
+  }
+  const number = capture.store, engine = blocks[0];
+  if (!Number.isInteger(number) || number < 1 || number > 128) {
+    return {refused: `"${capture.name || 'The capture'}" in ${where} is an old Lite capture — migrate first, or Put on Floor from the ` +
+      'library: it is not in the Floor’s capture store yet. Nothing was changed.'};
+  }
+  return {slot: number, engine, blocks, name: String(capture.name || '')};
+}
+
 // The Model caption fitted to its measured room. caption(room) -> the caption shortened to an estimated room (see
 // friendlyNamCaption); measure(text) -> widget units or null; fit: {space, padlock} or null (no room known). Beside a
 // padlock the caption is never longer than the estimate's 21 (Windows, since the Floor of November 13); without one
@@ -420,6 +543,11 @@ function fitNamCaption(caption, measure, fit) {
 
 // native: what this view calls and hooks in HX Edit, by role (native_win.js on Windows, native_mac.js on macOS).
 function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, profile = {}, native = createNamViewNativeWin()) {
+  irParameters = liteStoreIrParameters(irParameters, profile.liteStore);
+  // (a store that takes Pedal captures without the Lite kind, profile.pedalStore: the NAM Pedal block's Model is a store
+  // number there, no IR slot; the Lite blocks keep theirs)
+  if (profile.pedalStore === true && irParameters && typeof irParameters === 'object') irParameters = {...irParameters, HD2_AmpNAMPedal: []};
+  const storeModels = storeModelsOf(profile.storeModels);
   const { findWidget, setVisible, setEnabled, redraw, getRadioButton, isVisible, getParent, getValue, setValue,
     handleModelEvent, appendRow, getSelectedRows, selectRow, clearSelection, clearRows, refreshIrSelection,
     copyIr, pasteIr, importIr, exportIr, clearIr, clearIrSlots, rebuildModelMenu, configureTab, layoutTab,
@@ -477,6 +605,11 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
     if (rememberedSlots.delete(slot)) send({type: 'slotMemory', slot, forget: true});
   }
   let exportPending = false, workflowBusy = false;
+  // A click's store session through HX Edit (floor_store_live.js): Unbound's own slot discovery and version rounds are
+  // not started until it ends (or until this time, ms, should its end never be said). Its own flag: floorStoreBusy()
+  // reads workflowBusy, so the store's own requests would refuse themselves with that one.
+  let floorStorePausedUntil = 0;
+  const floorStorePaused = () => floorStorePausedUntil !== 0 && Date.now() < floorStorePausedUntil;
   let discoveryPause = null, discoveryControls = null, libraryInputDepth = 0, libraryBrowsing = false;
   const slotLedger = typeof createLibrarySlotLedger === 'function' ? createLibrarySlotLedger() : null;
   let inventoryDirty = false, inventoryState = 'unverified', inventoryFlushing = false, inventoryRetryAt = 0;
@@ -662,7 +795,7 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
     if (discoveryCount(list) !== 128) return gate('ir-list-rows-' + discoveryCount(list));
     if (L.managerBusy(manager)) return gate('ir-manager-busy');
     const device = L.managerDevice(manager);
-    if (device !== 0x210001) return gate('device-' + device.toString(16));
+    if (device !== 0x210001 && device !== 0x210004) return gate('device-' + device.toString(16));
     gate('');
     const occupied = [], names = [];
     let excluded = 0;
@@ -1665,6 +1798,15 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
       presetUses.set(entry[0] + ':' + entry[1], {setlist: entry[0], preset: entry[1], name: entry[2],
         slots: Array.isArray(entry[3]) ? entry[3].filter(Number.isInteger) : null});
   }
+  // (a Floor with a store: the store numbers each opened preset plays, kept beside its slots, floor_memory preset_stores;
+  // a preset recorded before they were is not known to use any, as one never opened here)
+  for (const entry of storeModels.length && Array.isArray(profile.presetStores) ? profile.presetStores : []) {
+    const known = Array.isArray(entry) ? presetUses.get(entry[0] + ':' + entry[1]) : null;
+    if (known && (entry[2] === null || (entry[2] && typeof entry[2] === 'object'))) known.store = entry[2];
+  }
+  // The loaded preset's store numbers when it was loaded or last saved ({key, store, since}): its record keeps them while
+  // it is edited, and goes back to them when another preset is loaded without a save (as restoreSaved does for slots).
+  let storeSaved = null;
   function unpackPresetHeader(bytes) {
     // Just enough MessagePack for the header: ints, short strings and the two maps. Anything else
     // before the three fields stops the read (null): an unknown layout records nothing.
@@ -1746,8 +1888,15 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
   }
   function recordPresetUsage() {
     presetUsageTimer = null;
-    let header = null, preset = null;
-    try { header = currentPresetHeader(); preset = readCurrentPreset(true); }
+    let header = null, preset = null, tree = null;
+    try {
+      header = currentPresetHeader();
+      if (storeModels.length) {             // (a Floor with a store: the tree once, for its slots and its store numbers)
+        const raw = readCurrentPreset(true, true);
+        tree = raw?.tree || null;
+        preset = tree ? presetIrSlotsLenient(tree, irParameters) : raw;
+      } else preset = readCurrentPreset(true);
+    }
     catch (error) { preset = {reason: String(error.message)}; presetUsageTrace('read-failed', {error: preset.reason}); }
     if (!header) {
       // Right after HX Edit starts, the header is not there yet for the first load: try again.
@@ -1767,11 +1916,49 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
     const asSaved = slots !== null && versionRound && versionRound.key === key ? versionRound.saved : [];
     const entry = {setlist: header.setlist, preset: header.preset, name: header.name,
                    slots: slots === null ? null : [...new Set([...slots, ...asSaved])].sort((a, b) => a - b)};
+    if (storeModels.length) entry.store = presetStoreRecord(key, tree);
     presetUses.set(key, entry);
     if (!previous || JSON.stringify(previous) !== JSON.stringify(entry))
       send({type: 'presetUsage', ...entry, reason: slots === null ? String(preset?.reason || 'unknown') : ''});
     noteLookRound(key);
     if (slots !== null) { noteRound(key, slots); versionRound.live = slots; }
+  }
+
+  // The store numbers of the loaded preset for its record (recordPresetUsage), or null when its tree was not read: what it
+  // plays now and what it played when loaded or last saved (storeSaved), so an unsaved edit does not make a number look
+  // unused. Another preset loaded: the one left goes back to what it saved, unless a save of it was not read since.
+  function presetStoreRecord(key, tree) {
+    if (!tree) return null;
+    const now = presetStoreNumbers(tree, storeModels);
+    if (!storeSaved || storeSaved.key !== key) {
+      const left = storeSaved ? presetUses.get(storeSaved.key) : null;
+      if (left && roundSavedAt <= storeSaved.since && JSON.stringify(left.store) !== JSON.stringify(storeSaved.store)) {
+        const back = {...left, store: storeSaved.store};
+        presetUses.set(storeSaved.key, back);
+        send({type: 'presetUsage', ...back, reason: ''});
+      }
+      storeSaved = {key, store: now, since: Date.now()};
+    }
+    const both = {};
+    for (const model of storeModels) {
+      const numbers = [...new Set([...(now[model] || []), ...(storeSaved.store[model] || [])])].sort((a, b) => a - b);
+      if (numbers.length) both[model] = numbers;
+    }
+    return both;
+  }
+  // A save of the loaded preset (roundSaveRead): its store numbers as saved are what it keeps from now on.
+  function storeSaveRead(key) {
+    if (!storeModels.length) return;
+    const raw = readCurrentPreset(true, true);
+    if (!raw?.tree) return;
+    const store = presetStoreNumbers(raw.tree, storeModels);
+    storeSaved = {key, store, since: Date.now()};
+    const entry = presetUses.get(key);
+    if (entry && JSON.stringify(entry.store) !== JSON.stringify(store)) {
+      const saved = {...entry, store};
+      presetUses.set(key, saved);
+      send({type: 'presetUsage', ...saved, reason: ''});
+    }
   }
 
   // --- Look sync (docs/LIVE_LOOK.md section 11): the loaded preset, for the launcher's preset_round ---
@@ -1833,6 +2020,7 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
       return;
     }
     const key = header.setlist + ':' + header.preset, slots = [...preset.slots].filter(slot => slot >= 1 && slot <= 127).sort((a, b) => a - b);
+    storeSaveRead(key);
     const ended = versionRound;
     lookSaved(key, String(header.name || ''));          // (look sync: kept at the place it was saved; preset_round)
     versionRound = {key, saved: slots, live: slots, filled: new Map(), since: Date.now()};
@@ -1852,7 +2040,7 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
     if (!work || !api || Date.now() < work.next) return;
     work.next = Date.now() + 500;
     const late = Date.now() > work.until;
-    if (exportPending || discoveryLocked || workflowBusy || audition || !namImportController.isNull() || toneImport) {
+    if (exportPending || discoveryLocked || workflowBusy || audition || !namImportController.isNull() || toneImport || floorStorePaused()) {
       if (!late) return;
       roundWork = null; send({type: 'versionRound', stage: 'busy', kind: work.kind}); return;
     }
@@ -1874,17 +2062,13 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
       const result = api.clearSlotsChecked(plan.clear.map(item => item.slot));
       if (!result.cleared) plan = {clear: [], keep: [...plan.keep, ...plan.clear.map(item => ({...item, why: 'unknown'}))]};
     }
-    const text = versionRoundWords(work.kind, plan);
+    const text = versionRoundWords(work.kind, plan, profile.liteStore);
     send({type: 'versionRound', stage: 'done', kind: work.kind, text, cleared: plan.clear.map(item => item.slot),
           kept: plan.keep.map(item => [item.slot, item.why])});
   }
   ui.onEvent({
     onEnter() { if (roundWork) { try { runRoundWork(); } catch (error) { roundWork = null; send({type: 'versionRound', stage: 'failed', error: String(error.message)}); } } },
   });
-  function presetLabel(entry, setlist) {
-    return String(entry.preset).padStart(3, '0') + ' ' + (entry.name || '(no name)') +
-      (setlist !== null && entry.setlist !== setlist ? ' (another setlist)' : '');
-  }
   // Opened presets that use any of these slots, other than the one loaded now (checked live).
   function presetsUsing(slots, skipCurrent = true, header = undefined) {
     let current = header === undefined ? null : header;   // (header: the loaded preset's, when the caller has it)
@@ -1906,7 +2090,7 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
   }
   function favoritesNote(slots) {
     let count = 0;
-    try { count = favoritesOnSlots(slots).length; } catch (_) { count = 0; }
+    try { count = favoritesOnSlots(slots).filter(favoritePlaysIrSlot).length; } catch (_) { count = 0; }
     return count ? `\n\n${count === 1 ? 'Its HX Edit favorite' : count + ' HX Edit favorites'} on this capture will be removed too.` : '';
   }
   function confirmClearUsed(selected, users) {
@@ -2036,17 +2220,27 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
     const list = favoritesList();
     return list ? favoritesPlaying(list, slots, favoriteSlots) : [];
   }
+  // A favorite noted on slot N plays its block's Model N. On a Floor whose capture store holds its NAM Lite captures
+  // (profile.liteStore) a NAM Lite block's Model N is store number N, not User IR slot N: clearing IR slot N leaves such
+  // a favorite playing (a migrated capture keeps its number), so it stays, with its note. Every other one plays the slot.
+  function favoritePlaysIrSlot(favorite) {
+    return !(profile.liteStore === true && LITE_STORE_MODELS.includes(favorite.model));
+  }
   function removeFavoritesOnSlots(slots) {
     // After a Clear (or a Replace) of these slots: delete their favorites, as Clear… would.
     try {
       if (!slots.length || !favoritesGuarded() || favoriteController.isNull()) return 0;
-      const doomed = favoritesOnSlots(slots);
-      if (!doomed.length) return 0;
+      const playing = favoritesOnSlots(slots), doomed = playing.filter(favoritePlaysIrSlot);
+      const kept = playing.length - doomed.length;
+      if (!doomed.length) {
+        if (kept) send({type: 'favoritesRemoved', slots, count: 0, kept});
+        return 0;
+      }
       const owner = L.favoriteOwner(favoriteController);
       if (owner.isNull()) return 0;
       native.removeFavorites(owner, doomed.map(favorite => favorite.id));
       for (const favorite of doomed) rememberFavorite(favorite.name, null);
-      send({type: 'favoritesRemoved', slots, count: doomed.length});
+      send({type: 'favoritesRemoved', slots, count: doomed.length, ...(kept ? {kept} : {})});
       return doomed.length;
     } catch (error) {
       send({type: 'favoritesRemoved', slots, count: 0, error: String(error.message)});
@@ -2325,6 +2519,13 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
       }
       return result.sort((a, b) => a.slot - b.slot);
     },
+    liteStoreDrop(slot) {
+      // A capture in User IR slot `slot` dragged or chosen for a block (tone_view): on a Floor whose store holds its Lite
+      // captures, its store number and block, or why not (liteStoreDropOf); null on every other Floor.
+      if (profile.liteStore !== true) return null;
+      const content = slotLedger && Number.isInteger(slot) && !slotLedger.isRecalled(slot) ? slotLedger.contentFor(slot) : null;
+      return liteStoreDropOf(slot, content, content ? payloadMetadata[content] : null, true, profile.storeBlocks);
+    },
     installedCaptures() {
       // Captures of this PC's library that are on the Floor now, by verified slot: for the NAM
       // category's model list. [{slot, id, name, gear, icon}], lowest slot first (icon: capture_icons id; id: the library's).
@@ -2404,6 +2605,20 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
       if (accepted) inventoryDirty = true;
       return accepted;
     },
+    // The Floor's capture store while HX Edit is open (floor_store_live.js): HX Edit's editor-librarian as this view
+    // knows it (the preset editor; the IR librarian worker's owner + 0x100), checked by floor_store_live.js by its
+    // vtable, and whether an IR / NAM transfer of ours is under way (then no store request is sent). A preview that is
+    // only playing (audition) moves nothing over USB, so it does not count: TONE3000's Full is clicked while one plays.
+    floorStoreEditors() {
+      const found = [presetEditor];
+      try {
+        const worker = irController.isNull() ? NULL : irController.add(0x270).readPointer();
+        const owner = worker.isNull() ? NULL : worker.add(4).readPointer();
+        if (!owner.isNull()) found.push(owner.add(0x100).readPointer());
+      } catch (_) { /* not there yet */ }
+      return found;
+    },
+    floorStoreBusy: () => exportPending || discoveryLocked || workflowBusy || !namImportController.isNull() || !!toneImport,
     setDiscoveryLocked(value) { discoveryLocked = value === true; },
     setExportPending(value) { exportPending = value === true; },
     inventoryBusy: () => exportPending || discoveryLocked,
@@ -2429,6 +2644,23 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
     },
     setDiscoveryPause(callback) { discoveryPause = typeof callback === 'function' ? callback : null; },
     setDiscoveryControls(controls) { discoveryControls = controls; },
+    // A click's store session runs (floor_store_live.js pause): a slot check being prepared is let go, as a workflow
+    // does (setWorkflowBusy), and is asked again when the session ends, the same way. seconds: at most 60.
+    setFloorStorePause(value, seconds) {
+      const on = value === true, was = floorStorePaused();
+      if (on) {
+        if (!was && !workflowBusy && discoveryPause) discoveryPause();
+        const span = Math.min(60, Math.max(1, Number(seconds) || 45));
+        floorStorePausedUntil = Date.now() + span * 1000;
+        return;
+      }
+      floorStorePausedUntil = 0;
+      if (was && !workflowBusy) {
+        const resumed = libraryBrowsing ? discoveryControls?.resumeRequestedVerification({allowWhileBrowsing:true}) === true : false;
+        slotCheckTrace('floor-store-ended', resumed);
+      }
+    },
+    floorStorePaused: () => floorStorePaused(),
     setBrowserSessionActive(value) {
       libraryBrowsing = false;
       discoveryControls?.setSessionActive(value === true);
@@ -2547,6 +2779,27 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
       return {state: 'known', presets: presetsUsing([slot], true, header), favorites,
               beside: slotRefsBeside(raw.tree, irParameters, slot, place ? place.dsp : null, place ? place.block : null)};
     },
+    // Who plays a store number with a block that plays this version of a capture ('full', 'original', 'light16', …), for a
+    // Remove from Floor of a capture in the store (floor_store_live): {state: 'known', presets: [labels], beside: n} or
+    // {state: 'unknown', reason, preset?}, as slotUsers says it for a slot. beside: the loaded preset's blocks and
+    // snapshots on it now; presets: the opened presets other than the loaded one that use it (only presets opened in this
+    // editor are known; one recorded before store numbers were is not known to), and the loaded one when it used it as
+    // last saved. Unknown: the loaded preset cannot be read or named right now, or an opened preset was never read.
+    // peek: the edit buffer's reader (target_binding peekValue): editing, its blocks on the number now (editStoreUses).
+    storeUsers(number, variant, peek = null) {
+      const models = storeModelsPlaying(variant, storeModels);
+      if (!Number.isInteger(number) || number < 1 || number > 128 || !models.length) return {state: 'unknown', reason: 'bad-number'};
+      const editing = typeof peek === 'function' ? editStoreUses(peek, number, models) : 0;
+      let header = null;
+      try { header = currentPresetHeader(); } catch (_) { header = null; }
+      if (header) lastPresetHeader = {setlist: header.setlist, preset: header.preset, name: header.name || ''};
+      else header = lastPresetHeader;
+      if (!header) return {state: 'unknown', reason: 'no-header', editing};
+      const raw = readCurrentPreset(true, true);
+      return {...storeUsersOf(number, models, header, [...presetUses], raw?.tree ? raw.tree : null, storeSaved,
+                              String(raw?.reason || 'unreadable')), editing};
+    },
+    editBuffer: () => presetEditor,     // (the loaded preset's edit buffer, for target_binding's reads; NULL before one)
     modelSlot: () => hasActiveModel() ? getValue(activeModel) + 1 : null,
     // The loaded preset as the editor holds it ({global, dsp0, dsp1, snapshot0..7, controller, …}), or
     // {reason}. Read-only, try-locks only (Level presets compares snapshots with it).
@@ -2560,7 +2813,8 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
     presetHeader: () => {
       const header = currentPresetHeader();
       if (header) lastPresetHeader = {setlist: header.setlist, preset: header.preset, name: header.name || ''};
-      return lastPresetHeader ? {...lastPresetHeader} : null;
+      // (standIn: the last good one, not read now; the Full's engine rule in focus_view never counts on it)
+      return lastPresetHeader ? {...lastPresetHeader, ...(header ? {} : {standIn: true})} : null;
     },
     // Focus Mode's preset list: the names in HX Edit's own Presets list (the setlist its sidebar shows), top to
     // bottom, or a word for why not. Read-only. The rows are read as the IR list's rows are, so the list must be

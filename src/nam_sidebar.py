@@ -46,8 +46,40 @@ def classification_revision(entry):
     return sha256(json.dumps(fields, sort_keys=True).encode()).hexdigest()
 
 
-def sidebar_rows(library, *, can_load=False):
-    """Translate, never persist, the collection's shared metadata and current proof."""
+# (each named by the block that plays it: floor_lite_store.VARIANT_NAMES -- A2 Lite, Lite 16, Lite 14, Pedal)
+STORE_CHOICES = (('original', 'A2 Lite'), ('light16', 'Lite 16'), ('light14', 'Lite 14'), ('pedal', 'Pedal'))
+
+
+def store_variant_choices(entry, store):
+    """A Floor whose capture store holds its NAM Lite captures (store: tone_preview.card_floor_store with lite): the
+    sidebar's Put on Floor menu for one capture, one item per Lite version (the block takes a Lite; the Full is the
+    library's), as the Workbench library offers them: {key, label ("Lite · Model 12", "Pedal · → Model 7"), enabled,
+    why}. A version the capture lacks, or this Floor cannot play, is disabled with why."""
+    from nam_library import _record_of, floor_store_row
+    variants = store.get('variants') or {}
+    versions = entry.get('versions') if isinstance(entry.get('versions'), dict) else {}
+    choices = []
+    for key, name in STORE_CHOICES:
+        held = floor_store_row(_record_of(entry, key)) or {}
+        stored = held.get('state') in ('on-floor', 'needs-resend', 'damaged')
+        has = key == 'original' or key in versions
+        ready = (variants.get(key) or {}).get('state') == 'ready'
+        why = ('' if has else f'This capture has no {name} version yet (Versions: make one).') or \
+              ('' if ready else (variants.get(key) or {}).get('words') or 'Not on this Floor')
+        idx, free = held.get('idx'), store.get('nextFree')
+        lands = (f'Model {idx}' if stored and isinstance(idx, int) else 'waiting' if held.get('queued') == 'send'
+                 else f'\u2192 Model {free}' if isinstance(free, int) else 'store full' if store.get('listRead')
+                 else '\u2192 first free Model')
+        choices.append({'key': key, 'label': f'{name} \u00b7 {lands}', 'enabled': has and ready and not held.get('live'),
+                        'why': why})
+    return choices
+
+
+def sidebar_rows(library, *, can_load=False, store=None, shown=False):
+    """Translate, never persist, the collection's shared metadata and current proof. store: a Floor whose capture
+    store holds its Lite captures (card_floor_store with lite): each row gets storeVariants (store_variant_choices).
+    shown: the Floor has a store (floor_firmware.store_shown): each row's storeShown, the store's words for its Load /
+    Use (else "Load on Floor" / "Use on Floor", as before the store)."""
     rows = []
     for identity, entry in library.entries().items():
         try:
@@ -61,7 +93,7 @@ def sidebar_rows(library, *, can_load=False):
         device_state = 'checking' if state == 'refreshing' else 'verified' if verified else 'local-only' if state == 'verified' else 'unverified'
         pending = entry.get('pendingSlots', [])
         remembered = verified and set(slots) <= set(entry.get('rememberedSlots', []))
-        detail = ('Remembered from an earlier connection; read back again before Use on Floor' if remembered else
+        detail = (f'Remembered from an earlier connection; read back again before {"Use as Lite (IR slot)" if shown else "Use on Floor"}' if remembered else
                   'Capture content verified on this connection' if verified else
                   'Previous slot numbers; verification is refreshing' if state == 'refreshing' else
                   'Not found in the verified permanent slots' if state == 'verified' else
@@ -83,8 +115,19 @@ def sidebar_rows(library, *, can_load=False):
                                         added=value.get('added', ''))
                                    for key, value in sorted(entry.get('versions', {}).items())
                                    if key in VERSIONS],
-                         canOptimize=bool(entry.get('canTrain') and exists),
+                         canOptimize=bool(entry.get('canTrain') and exists), storeShown=bool(shown),
                          locationDetail=detail, canLoad=bool(can_load and (exists or verified) and state != 'refreshing' and not pending)))
+        if isinstance(store, dict) and store.get('lite'):
+            rows[-1]['storeVariants'] = store_variant_choices(entry, store)
+            rows[-1]['canLoad'] = bool(can_load and exists)       # (from the PC copy into the store: not by an IR slot)
+            # (its button is Put on Floor whatever the menu holds, and its detail says where it is in the store)
+            from nam_library import FLOOR_NOWHERE, STORE_NAMES, floor_where
+            where = floor_where(entry, lite_store=True)
+            rows[-1]['liteStore'] = True
+            for version in rows[-1]['versions']:       # (a store build: each version named by its block, Lite 16 / Lite 14)
+                version['label'] = STORE_NAMES.get(version['key'], version['label'])
+            rows[-1]['locationDetail'] = ('Not on the Floor yet: Put on Floor puts the chosen version in its capture store'
+                                          if where == FLOOR_NOWHERE else 'On the Floor: ' + where)
     return rows
 
 
@@ -92,12 +135,15 @@ class NamSidebar:
     OPERATION_TIMEOUT = 60  # seconds without any status before a Load/Use request is given up
 
     def __init__(self, script, library, detached, *, exe=None, action_handler=None, process_factory=subprocess.Popen,
-                 trace=None):
+                 trace=None, store_view=None, store_shown=None):
         self.script, self.library, self.detached = script, library, detached
         self.trace = trace
         self.operation_started = None
         self.exe = Path(exe or Path(__file__).with_name('NamLibrary.exe'))
         self.action_handler = action_handler
+        # () -> the card's store view (tone_preview.card_floor_store): on a Lite-store Floor the rows get their version menu
+        self.store_view = store_view
+        self.store_shown = store_shown              # () -> whether the Floor has a store (floor_firmware.store_shown)
         self.process_factory = process_factory
         self.process = None
         self.queue = Queue()
@@ -177,7 +223,15 @@ class NamSidebar:
         # The native side once sent 1 for "a NAM block is selected"; `is True` then disabled every
         # Load/Use on Floor. Normalise the flag here as well as at its source.
         state['targetReady'] = state.get('targetReady') in (True, 1)
-        state.update(rows=sidebar_rows(self.library, can_load=state['targetReady']),
+        try:
+            store = self.store_view() if self.store_view is not None else None
+        except Exception:
+            store = None
+        try:
+            shown = bool(self.store_shown()) if self.store_shown is not None else False
+        except Exception:
+            shown = False
+        state.update(rows=sidebar_rows(self.library, can_load=state['targetReady'], store=store, shown=shown),
                      view=self.library.view_state(), busy=self.operation_busy or bool(state.get('busy')))
         return state
 
@@ -268,11 +322,19 @@ class NamSidebar:
             self._trace(action, 'rejected-no-target' if identity in self.library.entries() else 'rejected-unknown-capture')
             self.send({'type': 'result', 'error': 'Select a compatible NAM block in HX Edit first.'})
             return
+        variant = message.get('variant')
+        if variant is not None and variant not in tuple(key for key, _ in STORE_CHOICES):
+            self._trace(action, 'rejected-unknown-version')
+            self.send({'type': 'result', 'error': 'Unknown version.'})
+            return
         self.library.update_view({'selected': identity})
         self.operation_busy = True
         self.operation_started = monotonic()
         try:
-            self.action_handler('use' if action == 'select' else 'load', identity)
+            if variant is None:
+                self.action_handler('use' if action == 'select' else 'load', identity)
+            else:                       # (a Lite-store Floor's Put on Floor menu: that version, into the store and on the block)
+                self.action_handler('load', identity, variant)
             self._trace(action, 'sent')
         except Exception as error:
             self.operation_busy = False

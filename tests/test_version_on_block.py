@@ -37,12 +37,20 @@ class VersionOnBlockTests(unittest.TestCase):
             ['HD2_AmpNAMLite16', 29, 'light16'], ['HD2_AmpNAMLite14', 30, 'light14'], ['HD2_AmpNAMLite', 127, 'original'],
             ['HD2_AmpNAMLite16', 30, None],          # a Lite 16 block on the Lighter's slot: not this capture's Light
             ['HD2_AmpNAMLite', 29, None], ['HD2_AmpNAMLite', None, None]]
-        code = ('const row = {irSlots: [127], versionSlots: {light16: [29], light14: [30]}};\n'
+        # (a Floor whose store holds its captures: the version whose own store number the block plays, one file each)
+        store = [['HD2_AmpNAMLite16', 8, 'light14'], ['HD2_AmpNAMLite', 3, 'original'], ['HD2_AmpNAMLite16', 4, None]]
+        code = ('let storeFloor = false;\n'
+                'const row = {irSlots: [127], versionSlots: {light16: [29], light14: [30]}, floorModels: {original: 3, full: 4, light14: 8}};\n'
                 f'const cases = {json.dumps(cases)};\n'
                 'for (const [model, slot, want] of cases) {\n'
                 '  const fs = {block_model: model, block_slot: slot};\n'
                 f'{snippet}\n'
                 '  if (onBlock !== want) { console.error(model, slot, onBlock, want); process.exit(1); }\n'
+                '}\n'
+                f'storeFloor = true;\nfor (const [model, slot, want] of {json.dumps(store)}) {{\n'
+                '  const fs = {block_model: model, block_slot: slot};\n'
+                f'{snippet}\n'
+                '  if (onBlock !== want) { console.error("store", model, slot, onBlock, want); process.exit(1); }\n'
                 '}\n')
         run = subprocess.run(['node'], input=code, capture_output=True, text=True, encoding='utf-8', timeout=15)
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)

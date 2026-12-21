@@ -76,7 +76,8 @@ class RenameTests(unittest.TestCase):
         self.assertIn('/^[\\x20-\\x7e]{1,10}$/.test(value.name)', script)
         self.assertIn('targetBinding.renameSnapshot(editor, command.index, command.name);', script)
         # (a failure says so in the pane, as for any other change of the chain)
-        self.assertIn("'redo', 'ir', 'undo', 'rename', 'snapColor'].includes(command.action)) send({type: 'dspNotice'", script)
+        self.assertIn("'redo', 'ir', 'undo', 'rename', 'snapColor'];", script[script.index('const FOCUS_CHANGE_ACTIONS = '):])
+        self.assertIn("return FOCUS_CHANGE_ACTIONS.includes(command.action) ? 'HX Edit did not make that change.' : null;", script)
 
     def test_the_name_boxes_are_the_mock_ups(self):
         source = page()
@@ -582,7 +583,8 @@ class LiveCheckFixTests(unittest.TestCase):
 
     def test_f_the_dimmed_floor_buttons_say_why(self):
         source = page()
-        self.assertIn("'Put on the Floor and Preview work on the NAM block selected in the chain. Select one there (Back to the chain), then come back.'", source)
+        # (the Floor's own words for the Put: the store's on a Floor that has one, else the ones from before it)
+        self.assertIn("(storeShown() ? 'Put on Floor as Lite (IR slot)' : 'Put on the Floor') + ' and Preview work on the NAM block selected in the chain. Select one there (Back to the chain), then come back.'", source)
 
 
 class PreviewEndTests(unittest.TestCase):
