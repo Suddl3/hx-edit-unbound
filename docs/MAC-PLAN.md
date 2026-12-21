@@ -5826,6 +5826,23 @@ last whole LIST (`preview.store_listing`, `floor_store.set_store_list`), so its 
 Send / Remove through HX Edit as on Windows. Tests first (`test_mac_floor_store.TheTone3000Card`, 3). *Floor run*: a
 store build, as 8-4. Still open: the Lite store's parts (view and binding options, the migration, the sidebar's card).
 
+### Snapshot colours in the Workbench: scope (2026-12-21; the owner has no Floor at hand: "yes" to this one)
+
+*Windows code read*: `workbench.html` `openSnapColors` / `pickSnapColor` ask `snapColor`; the .pyw checks it with
+`checked_snapshot_color` and posts it; `focus_view.js` runs `target_binding.js` `setSnapshotColor`: dsp -1,
+`snapshot<n>`, `@ledcolor`, Variant(5, n), the single-change flag, then the refresh flag, then read back.
+
+*What the Mac has today*: the dots and the list show (the shared reading), but a pick goes nowhere, for two reasons.
+`workbench_macos.CHECKS` has no `snapColor`, so the ask never reaches the script; and `target_binding_macos.js`
+refuses `setSnapshotColor`. MAC-PROGRESS says HX Edit's own Set Snapshot Color has to be found first. It does not:
+Windows does not call that function either, it writes the value through the edit buffer's write, which the Mac has
+(`setEditBufferParam`, used by `renameSnapshot` with the same group, dsp and flags; Floor-checked for other values).
+
+**Scope (Mac-only files, Windows untouched).** `CHECKS` gains `snapColor`; `setSnapshotColor` as Windows' on `writeOne`.
+The look sync's `markChanged` / `clearUndo` stay refused: they do need HX Edit's own entries.
+*Hypothesis*: HX Edit for Mac takes kind 5 for `@ledcolor`, as Windows' does. Its empty buffer keeps it as 6 (7a), and
+its own Set Snapshot Color has not been read on the Mac, so only a Floor run settles it.
+
 **Total:** roughly 4–6 weeks of calendar time, mostly set by Floor sessions. Phase 0 tells us whether that holds: if
 Frida or the re-signed HX Edit misbehaves on macOS 27, everything after it moves.
 
