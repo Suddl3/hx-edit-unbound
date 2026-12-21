@@ -230,6 +230,34 @@ console.log(JSON.stringify(result));'''.replace('NOTIFY', self.NOTIFY))
         self.assertEqual(out['box'], {'x': 210, 'y': 50, 'w': 100, 'h': 50})     # (its origin summed up the parents)
         self.assertEqual(out['hook'], [True, ['EditBuffer_ParamChanged', 'leave'], True])
 
+    def test_undo_redo_and_the_unsaved_name(self):
+        # (look sync: undoEditBuffer / redoEditBuffer are three instructions each, too short to hook; the undo manager's
+        # doUndo / doRedo have the editor in x1. The preset name is redrawn at UI event 0x2f, the undo buffer's change)
+        out = node(self.PRELUDE, r'''
+const n = createFocusViewNativeMac(symbols);
+const called = [];
+globalThis.NativeFunction = function (address) { return (...a) => { called.push([address.n, a[0].n]); }; };
+const seen = [], before = hooks.length;
+const handles = n.onUndoRedo({onEnter(what, self) { seen.push(['enter', what, self.n]); return what + '-kept'; },
+  onLeave(what, kept) { seen.push(['leave', what, kept]); }});
+const made = hooks.slice(before);
+const run = (hook, args) => { const invocation = {}; hook.handlers.onEnter.call(invocation, args); hook.handlers.onLeave.call(invocation, new P(0)); };
+const editor = alloc(0x430), manager = alloc(0x80), view = alloc(0x200), event = alloc(0x20);
+run(made[0], [manager, editor]); run(made[1], [manager, editor]);
+event.writeU32(0x2f); run(made[2], [view, event]);
+event.writeU32(0x0b); run(made[2], [view, event]);
+handles.forEach(handle => handle.detach());
+console.log(JSON.stringify({where: made.map(h => Object.keys(at).find(k => at[k].n === h.at)), seen, editor: editor.n,
+  redrawn: called.map(([entry, self]) => [Object.keys(at).find(k => at[k].n === entry), self === view.n]),
+  detached: made.map(h => h.detached)}));''')
+        self.assertEqual(out['where'], ['__ZN15L6EdLib_UndoMgr6doUndoEP18IL6EditorLibrarian',
+                                        '__ZN15L6EdLib_UndoMgr6doRedoEP18IL6EditorLibrarian',
+                                        '__ZN26HXPresetNameViewController9onUIEventERK9L6UIEvent'])
+        self.assertEqual(out['seen'], [['enter', 'undo', out['editor']], ['leave', 'undo', 'undo-kept'],
+                                       ['enter', 'redo', out['editor']], ['leave', 'redo', 'redo-kept']])
+        self.assertEqual(out['redrawn'], [['__ZN26HXPresetNameViewController19updateModifiedStateEv', True]])
+        self.assertEqual(out['detached'], [True, True, True])
+
     def test_the_undo_offsets_cite_their_instructions(self):
         self.assertIn('const MAC_FOCUS_EVIDENCE = {', MAC)
         block = MAC[MAC.index('const MAC_FOCUS_EVIDENCE = {'):MAC.index('\n};\n', MAC.index('const MAC_FOCUS_EVIDENCE = {'))]

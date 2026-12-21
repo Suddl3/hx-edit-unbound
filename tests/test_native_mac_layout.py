@@ -123,6 +123,11 @@ class EveryOffsetNamesItsInstructions(unittest.TestCase):
         self.assertEqual({sure for sure, _ in groups.values()}, {'disassembly'})
         self.assertEqual(sum(len(rows) for _, rows in groups.values()), 17 + 32)
 
+    def test_the_look_mark_cites_what_it_calls_and_hooks(self):
+        groups = evidence('MAC_FOCUS_EVIDENCE')
+        self.assertEqual(set(groups), {'undoRing', 'undoRedo', 'undoClear', 'modified', 'presetName'})
+        self.assertEqual({sure for sure, _ in groups.values()}, {'disassembly'})
+
     def test_every_operation_group_cites_instructions(self):
         groups = evidence('MAC_VIEW_OPERATION_EVIDENCE')
         self.assertEqual(len(groups), 18)   # (listDestroyed: slice 6-5's quit)

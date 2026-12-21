@@ -200,6 +200,17 @@ class MacLauncherStartup(unittest.TestCase):
         self.assertEqual(startup[-1]['firmwareAnswer'], 'plain')           # (conftest: no saved settings)
         self.assertFalse(startup[-1]['firmwareAsked'])
 
+    def test_a_look_not_saved_is_dropped_before_the_floor_is_read_and_after_hx_edit_closes(self):
+        # (the .pyw's drop_look_draft at 'start' and 'close': before a waiting look could go to the Floor)
+        with patch('workbench_macos.drop_look_draft') as drop:
+            _, order, _, _ = self.start([])
+        self.assertEqual([call.args[0] for call in drop.call_args_list], ['start', 'close'])
+        main = (SRC / 'start-hx-edit-nam-macos.py').read_text(encoding='utf-8')
+        main = main[main.index('def main():'):]
+        self.assertLess(main.index("drop_look_draft('start'"), main.index('detect('))
+        self.assertLess(main.index('run_editor(editor'), main.index("drop_look_draft('close'"))
+        self.assertLess(main.index("drop_look_draft('close'"), main.index('read_after_close(launch_core'))
+
     def test_a_failed_scan_is_a_notice_not_a_stop(self):
         def scan(*_):
             raise RuntimeError('no USB')

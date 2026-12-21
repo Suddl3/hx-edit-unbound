@@ -1291,9 +1291,43 @@ const MAC_FOCUS_EVIDENCE = {
     ['__ZN15L6EdLib_UndoMgrC2EjP13IUndoDelegateP25L6EdLibNotificationCenter+0x58', 'str w8, [x21, #0x10]', 'b90012a8'],
     ['__ZN15L6EdLib_UndoMgr23getCurrentUndoOperationEv+0x20', 'ldr w1, [x19, #0x2c]', 'b9402e61'],
   ]},
+  // The look sync (docs/MAC-PLAN.md, "A look change marks the preset unsaved"). undoEditBuffer and redoEditBuffer are
+  // three instructions each, side by side: too short to hook, so the functions they branch
+  // to, with the editor in x1.
+  undoRedo: {sure: 'disassembly', at: [
+    ['__ZN20HelixEditorLibrarian14undoEditBufferEv', 'mov x1, x0', 'aa0003e1'],
+    ['__ZN20HelixEditorLibrarian14undoEditBufferEv+0x8', 'b __ZN15L6EdLib_UndoMgr6doUndoEP18IL6EditorLibrarian', '140fe657'],
+    ['__ZN20HelixEditorLibrarian14redoEditBufferEv', 'mov x1, x0', 'aa0003e1'],
+    ['__ZN20HelixEditorLibrarian14redoEditBufferEv+0x8', 'b __ZN15L6EdLib_UndoMgr6doRedoEP18IL6EditorLibrarian', '140fe89c'],
+  ]},
+  // clearUndoStack: L6EdLib_UndoMgr::clearStack on the undo manager at +0x3d0
+  undoClear: {sure: 'disassembly', at: [
+    ['__ZN20HelixEditorLibrarian14clearUndoStackEv', 'add x0, x0, #0x3d0', '910f4000'],
+    ['__ZN20HelixEditorLibrarian14clearUndoStackEv+0x4', 'b __ZN15L6EdLib_UndoMgr10clearStackEv', '140fe50c'],
+  ]},
+  // The modified flag: Save Preset asks the editor's vtable +0xc0 (isEditBufferModified); an Undo sets it through +0xc8
+  // (setEditBufferModified), which writes one byte of the edit buffer's context.
+  modified: {sure: 'disassembly', at: [
+    ['__ZN22HXEditorViewController18queryMenuItemStateEiRN5L6App13MenuItemStateE+0x21c', 'ldr x8, [x8, #0xc0]', 'f9406108'],
+    ['__ZN15L6EdLib_UndoMgr6doUndoEP18IL6EditorLibrarian+0x4f8', 'ldr x8, [x8, #0xc8]', 'f9406508'],
+    ['__ZN15L6EdLib_UndoMgr6doUndoEP18IL6EditorLibrarian+0x500', 'mov w1, #0x1', '52800021'],
+    ['__ZN20HelixEditorLibrarian21setEditBufferModifiedEb+0x30', 'bl __ZN22HelixEditBufferContext17setPresetModifiedEb', '94019fd2'],
+    ['__ZN22HelixEditBufferContext17setPresetModifiedEb+0x24', 'strb w19, [x20, #0x108]', '39042293'],
+  ]},
+  // The preset name's unsaved style: updateModifiedState asks +0xc0 too and picks the font. The app posts the undo
+  // buffer's change (UndoBuffer_Changed) as UI event 0x2f; the name view's onUIEvent gets it (the id in *x1) and only
+  // hands it on.
+  presetName: {sure: 'disassembly', at: [
+    ['__ZN26HXPresetNameViewController19updateModifiedStateEv+0x9c', 'ldr x8, [x8, #0xc0]', 'f9406108'],
+    ['__ZN26HXPresetNameViewController19updateModifiedStateEv+0xb8', 'csel x1, x9, x10, ne', '9a8a1121'],
+    ['__ZN14L6HelixEditApp23handleEdLibNotificationERK8L6StringRK9L6VariantPv+0x42c', 'mov w8, #0x2f', '528005e8'],
+    ['__ZN14L6HelixEditApp23handleEdLibNotificationERK8L6StringRK9L6VariantPv+0x448', 'bl __ZN5L6App9postEventERK9L6UIEvent', '97febeac'],
+    ['__ZN26HXPresetNameViewController9onUIEventERK9L6UIEvent+0x38', 'ldr w8, [x1]', 'b9400028'],
+    ['__ZN26HXPresetNameViewController9onUIEventERK9L6UIEvent+0x628', 'bl __ZN16L6ViewController9onUIEventERK9L6UIEvent', '97ed0414'],
+  ]},
 };
 // (cabTabs: HXParameterViewController's Cab A / Cab B tab group, as its handleEdLibNotification's pageslot branch reads it)
-const MAC_FOCUS_LAYOUT = Object.freeze({undoIndex: 0x3fc, undoSize: 0x3f8, cabTabs: 0x90});
+const MAC_FOCUS_LAYOUT = Object.freeze({undoIndex: 0x3fc, undoSize: 0x3f8, cabTabs: 0x90, undoChanged: 0x2f});
 
 function createFocusViewNativeMac(symbols = macSymbols) {
   if (Process.arch !== 'arm64' || Process.pointerSize !== 8) throw new Error('Focus Mode requires HX Edit arm64');
@@ -1351,9 +1385,23 @@ function createFocusViewNativeMac(symbols = macSymbols) {
       };
     },
     chainProbe() { throw new Error('The chain probe is Windows only'); },
-    // (upstream #67's look sync and redo keys: HX Edit 3.82 for Mac's Undo / Redo and its key loop are not found yet;
-    // focus_view.js traces them as unavailable and goes on without: docs/MAC-PROGRESS.md)
-    onUndoRedo() { throw new Error('Following HX Edit\'s Undo and Redo is not on the Mac yet'); },
+    // HX Edit's own Undo and Redo, however asked: onEnter(what, self) with the editor, its answer kept for onLeave(what,
+    // kept), as Windows' (look sync, focus_view.js followUndo: at the first look mark only). With them the preset name
+    // is drawn again at each change of the undo buffer: after a look mark nothing else in HX Edit for Mac would.
+    onUndoRedo(callbacks) {
+      const redraw = new NativeFunction(symbols.at('__ZN26HXPresetNameViewController19updateModifiedStateEv'), 'void', ['pointer']);
+      const steps = [['undo', '__ZN15L6EdLib_UndoMgr6doUndoEP18IL6EditorLibrarian'],
+        ['redo', '__ZN15L6EdLib_UndoMgr6doRedoEP18IL6EditorLibrarian']].map(([what, symbol]) => macAttach(symbols.at(symbol), {
+        onEnter(args) { this.kept = callbacks.onEnter(what, args[1]); },
+        onLeave() { callbacks.onLeave(what, this.kept); },
+      }));
+      return [...steps, macAttach(symbols.at('__ZN26HXPresetNameViewController9onUIEventERK9L6UIEvent'), {
+        onEnter(args) { this.view = args[1].readU32() === MAC_FOCUS_LAYOUT.undoChanged ? args[0] : null; },
+        onLeave() { if (this.view) redraw(this.view); },
+      })];
+    },
+    // (upstream #67's redo keys: HX Edit for Mac's key loop is not read yet; focus_view.js traces them as unavailable
+    // and goes on without: docs/MAC-PROGRESS.md)
     onKeyMessages() { throw new Error('The redo keys are not on the Mac yet'); },
   };
 }

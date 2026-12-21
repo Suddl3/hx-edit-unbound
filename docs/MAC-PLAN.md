@@ -5886,6 +5886,25 @@ own Undo leaves it on as well.
 *Not in this slice*: the redo keys (`onKeyMessages`), the live look on the Floor (`floor_live_change`), and the preset's
 number kept under its name (`note_preset_name`).
 
+**Record.** Tests first (16 failed before the change, all pass after): `test_mac_target_binding` (the step, then the flag;
+no step, no flag; the clear; each refusal before anything is touched), `test_focus_view_native` (the two hooks and the
+name's redraw at UI event 0x2f only), `test_native_mac_layout` (what each rests on, 17 instructions read in the pinned
+build), `test_workbench_macos` (one mark for a look's changes, Save keeps the look, leaving drops it, Undo and Redo, the
+old draft kept once), `test_mac_launcher` (the drops before the Floor is read and after HX Edit closes). No shared file
+changed. *What the static reading cannot say*: that the name is redrawn as read, and that the empty step's Undo and the
+clear leave the Floor alone.
+*Floor run (prepared, not run)*: check the Helix is connected, stop if not; `./start.sh`; Workbench; pick a saved preset
+that can be written over and back it up first (step 3 saves it: the owner's word for that save).
+1. Change the look (This preset): the preset's name shows it unsaved, File > Save Preset can be chosen, Edit has one step;
+   trace.log has `lookDraft` `mark` and `look-mark` with the position up by one. The sound does not change.
+2. Undo in HX Edit's Edit menu: the look goes back (`follow` `park`); Redo: it returns (`restore`). The name stays unsaved.
+3. Save Preset: `lookDraft` `saved`; load another preset and come back: the look is there. Then the first look again and
+   Save, so the preset is as it was.
+4. Change the look, load another preset without saving: `dropped`, and back on the first one the saved look shows.
+5. Change the look and pick the saved one again: `look-unmark`, Undo greyed; the name still shows it unsaved (as scoped).
+6. Undo every edit, save nothing more, Workbench on, quit with HX Edit's own Quit. Note the log's build (the third-party
+   NAM Lite build from 3.80.0, not stock 3.80).
+
 **Total:** roughly 4–6 weeks of calendar time, mostly set by Floor sessions. Phase 0 tells us whether that holds: if
 Frida or the re-signed HX Edit misbehaves on macOS 27, everything after it moves.
 

@@ -102,11 +102,10 @@ and what waits for the owner. Re-read both after every context compaction.
   #84) merged as mac-support's dccbc1e4 resolved it, then cherry-picked: 3f7f1217, 202f3e66 and the 12 shared commits of
   tmuka's (d336e76a to 4b519b70). Every file Windows runs is byte-identical on both branches again. Two test files check
   the Mac's launcher only where it is. Not run on Windows yet.
-- **Upstream #67 (v0.9.0, `2424dd3`) on the Mac: the look sync is still open.** Its undo step and clear
-  (`target_binding.js` `markChanged` / `clearUndo`: HX Edit's undo open/close and undo-buffer clear at Windows
-  addresses) and its Undo / Redo and redo-key hooks have no Mac addresses found yet: `target_binding_macos.js` and
-  `native_mac.js` refuse them ("not on the Mac yet"), so on the Mac a look draft does not mark the preset changed. To do:
-  find HX Edit 3.82 for Mac's undo open/close and undo clear (Floor checks for each), then replace the refusals.
+- **A look change marks the preset unsaved (2026-12-21; upstream #67's look sync): done in code, Floor check waiting**
+  (MAC-PLAN.md "A look change marks the preset unsaved", with the run's steps). Found on the way and fixed: no Mac file
+  took HX Edit's saves, so a preset's own look was never kept by Save on the Mac. Still open from #67: the redo keys
+  (`onKeyMessages`) and the live look on the Floor.
 - Every waiting Floor check is done (s83–s86). Next: the work that needs no pedal (ask the owner which).
 - **Floor checks from tmuka's test of #63 (2026-12-16; MAC-PLAN.md "The send window's picker and buttons on the
   Mac").** Fixed without a Floor: the `.live.json` picker no longer aborts, and the buttons are readable. Still to check

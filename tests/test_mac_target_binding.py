@@ -109,6 +109,9 @@ entry('end', (editor, outcome) => { undoLog.push(['end', outcome]); return 0; })
 entry('undo', editor => { undoLog.push(['undo']); return undoResult; });
 entry('redo', editor => { undoLog.push(['redo']); return undoResult; });
 entry('operation', (editor, redo) => redo ? redoOps : undoOps);
+// The look sync's: HX Edit's modified flag (vtable +0xc8) and its undo clear (called by name).
+entry('modified', (editor, on) => { undoLog.push(['modified', on]); });
+entry('clear', editor => { undoLog.push(['clear', editor.a]); });
 // The chain edits (slice 3-3b): move, add, remove, copy, paste, can-paste over the blocks' @path / @position in the
 // buffer. The add replaces its item as HX Edit's does: the held object deleted, then a new string (the new name, or "").
 const chainLog = [];
@@ -173,7 +176,7 @@ const editorTable = alloc(0x200);
 editorTable.add(0x108).writePointer(addresses.get('write')); editorTable.add(0x118).writePointer(addresses.get('read'));
 editorTable.add(0x1b0).writePointer(addresses.get('begin')); editorTable.add(0x1b8).writePointer(addresses.get('end'));
 editorTable.add(0x1c0).writePointer(addresses.get('undo')); editorTable.add(0x1c8).writePointer(addresses.get('redo'));
-editorTable.add(0x1d0).writePointer(addresses.get('operation'));
+editorTable.add(0x1d0).writePointer(addresses.get('operation')); editorTable.add(0xc8).writePointer(addresses.get('modified'));
 for (const [slot, name] of [[0x148, 'move'], [0x158, 'add'], [0x168, 'remove'], [0x178, 'copy'], [0x190, 'paste'], [0x198, 'canPaste']]) {
   editorTable.add(slot).writePointer(addresses.get(name));
 }
@@ -191,6 +194,8 @@ const S = {
   '__ZN20HelixEditorLibrarian14undoEditBufferEv': addresses.get('undo'),
   '__ZN20HelixEditorLibrarian14redoEditBufferEv': addresses.get('redo'),
   '__ZN20HelixEditorLibrarian27getCurrentUndoRedoOperationEb': addresses.get('operation'),
+  '__ZN20HelixEditorLibrarian21setEditBufferModifiedEb': addresses.get('modified'),
+  '__ZN20HelixEditorLibrarian14clearUndoStackEv': addresses.get('clear'),
   '__ZN20HelixEditorLibrarian18moveEditBufferItemEiRK9L6VariantS2_j': addresses.get('move'),
   '__ZN20HelixEditorLibrarian17addEditBufferItemEiR9L6VariantRKS0_j': addresses.get('add'),
   '__ZN20HelixEditorLibrarian20removeEditBufferItemEiRK9L6Variantj': addresses.get('remove'),
@@ -595,6 +600,52 @@ result.offMain = attempt(() => b.undo(editor));
         self.assertEqual(r['swapped'], {'error': 'NAM target binding: unexpected editor undo entry'})
         self.assertEqual(r['offMain'], {'error': "NAM target binding: not on HX Edit's main thread"})
         self.assertEqual(log, [['undo'], ['redo'], ['undo']])
+
+    def test_a_look_mark_is_one_empty_step_and_the_modified_flag(self):
+        # (look sync, "lookMarksPreset": HX Edit for Mac's Save and unsaved name follow isEditBufferModified, not the undo
+        # history as on Windows, so the step alone would not light them)
+        out = self.run_js(self.SETUP + """
+const index = editor.add(0x3fc);
+index.writeS32(4);
+impl.set(addresses.get('end').a, (e, outcome) => { undoLog.push(['end', outcome]); index.writeS32(5); return 0; });
+result.mark = attempt(() => b.markChanged(editor));
+result.other = attempt(() => b.markChanged(otherEditor));
+MAIN = 0;
+result.offMain = attempt(() => b.markChanged(editor));
+MAIN = 1;
+editorTable.add(0xc8).writePointer(addresses.get('undo'));
+result.swapped = attempt(() => b.markChanged(editor));
+""")
+        r = out['result']
+        self.assertEqual(r['mark'], {'value': [4, 5]})
+        self.assertEqual(r['other'], {'error': 'NAM target binding: no editor'})
+        self.assertEqual(r['offMain'], {'error': "NAM target binding: not on HX Edit's main thread"})
+        self.assertEqual(r['swapped'], {'error': 'NAM target binding: unexpected editor set-modified entry'})
+        # (the refused ones touched nothing: no step without the flag)
+        self.assertEqual(out['undoLog'], [['begin', 0x80000000], ['end', 0], ['modified', 1]])
+        self.assertEqual(out['writes'], [])
+
+    def test_a_look_mark_that_made_no_step_leaves_the_preset_unmarked(self):
+        out = self.run_js(self.SETUP + """
+editor.add(0x3fc).writeS32(4);
+result.mark = attempt(() => b.markChanged(editor));
+""")
+        self.assertEqual(out['result']['mark'], {'value': [4, 4]})
+        self.assertEqual(out['undoLog'], [['begin', 0x80000000], ['end', 0]])
+
+    def test_the_look_mark_is_taken_back_by_hx_edits_undo_clear(self):
+        out = self.run_js(self.SETUP + """
+result.clear = attempt(() => b.clearUndo(editor));
+result.same = undoLog[0][1] === editor.a;
+result.other = attempt(() => b.clearUndo(otherEditor));
+MAIN = 0;
+result.offMain = attempt(() => b.clearUndo(editor));
+""")
+        r = out['result']
+        self.assertEqual((r['clear'], r['same']), ({'value': True}, True))
+        self.assertEqual(r['other'], {'error': 'NAM target binding: no editor'})
+        self.assertEqual(r['offMain'], {'error': "NAM target binding: not on HX Edit's main thread"})
+        self.assertEqual([step[0] for step in out['undoLog']], ['clear'])     # (no Undo, and the flag left as it is)
 
 
 

@@ -29,6 +29,33 @@ HTTPS_HOST = re.compile(r'https://([a-z]+)\.focus\.example/')
 NOT_HERE = 'Not on this Mac yet.'
 # The library page's capture store actions (floor_store_macos.STORE_ACTIONS, slice 8-4)
 STORE_ACTIONS = ('storeSend', 'storeRemove', 'storeList', 'storeRemoveNumber')
+# settings.json, once a start has seen it: Save keeps a preset's look on this Mac (drop_look_draft)
+DRAFTS_KEPT = 'macLookDraftsKept'
+
+
+def drop_look_draft(why, trace, load_settings=None, save_setting=None):
+    """The .pyw's drop_look_draft: a preset's look not saved yet never outlives the session that made it (why: 'close',
+    or 'start' for one a crash left). Mac builds before this one never saw a save, so the draft they left is what the
+    player last chose for that preset: kept as its saved look at the first start, once."""
+    try:
+        if load_settings is None or save_setting is None:
+            import nam_catalog
+            load_settings, save_setting = nam_catalog.load_settings, nam_catalog.save_setting
+        settings = load_settings()
+        draft = focus_view.look_draft(settings)
+        first = why == 'start' and settings.get(DRAFTS_KEPT) is not True
+        if draft is not None:
+            changed = focus_view.draft_saved(settings, draft[0]) if first else {focus_view.DRAFT_KEY: None}
+            for key, kept in changed.items():
+                save_setting(key, kept)
+            trace({'type': 'lookDraft', 'event': 'saved' if first else 'dropped', 'round': why, 'key': draft[0]})
+        if focus_view.look_draft(settings, focus_view.PARKED_KEY) is not None:     # (one parked by HX Edit's Undo)
+            save_setting(focus_view.PARKED_KEY, None)
+            trace({'type': 'lookDraft', 'event': 'unparked', 'round': why})
+        if first:
+            save_setting(DRAFTS_KEPT, True)
+    except Exception as error:                  # (a convenience: never a failed launch)
+        trace({'type': 'lookDraft', 'event': 'failed', 'error': str(error)[:200]})
 
 
 def mac_address(text):
@@ -290,6 +317,7 @@ class MacLayouts:
         self._cover = None              # the start-up cover (slice 3-7c): None, armed, shown, off
         self.panes = None
         self._ring = None
+        self._look_loaded = None     # (look sync: the preset loaded, "<setlist>:<preset>", as the rounds said it)
         # TONE3000 (tone_preview.TonePreview), handed in by the launcher once it exists (attach_preview): its window
         # over the Workbench's lower panel, the tray (slice 3-6)
         self.preview = None
@@ -801,12 +829,55 @@ class MacLayouts:
         Floor shows waits for Apply now). Nothing goes to the Floor here."""
         if not shown:
             return
-        changed = view.changed_look(value, self.load_settings()) or {}
+        before = self.load_settings()
+        changed = view.changed_look(value, before) or {}
         for key, kept in changed.items():
             self.save_setting(key, kept)
         if changed:
+            self._mark_look(view, before)
             view.show_look(self.load_settings())
             self._floor_refresh()
+
+    def _mark_look(self, view, before):
+        """The .pyw's mark_look (look sync, settings "lookMarksPreset", on unless false): a look draft made marks the
+        preset unsaved in HX Edit, a draft gone on the same preset takes the mark back (focus_view.look_mark_step,
+        focus_view.js lookMarkCommand)."""
+        command = focus_view.look_mark_step(before, self.load_settings(), view.state)
+        if command:
+            self.post('focusCommand', command)
+            self.trace({'type': 'lookDraft', 'event': 'mark', **command})
+
+    def _show_looks(self):
+        for view in self._floor_panes():
+            view.show_look(self.load_settings())
+        self._floor_refresh()
+
+    def _preset_round(self, payload):
+        """The .pyw's preset_round: HX Edit loaded, saved or left a preset (nam_view.js presetRound). A save of the
+        draft's own preset keeps its look; anything else drops it (focus_view.draft_round)."""
+        settings = self.load_settings()
+        draft = focus_view.look_draft(settings)
+        changed, self._look_loaded = focus_view.draft_round(settings, payload, self._look_loaded)
+        if not changed:
+            return
+        for key, kept in changed.items():
+            self.save_setting(key, kept)
+        self.trace({'type': 'lookDraft', 'event': 'saved' if focus_view.LOOKS_KEY in changed else
+                    'dropped' if focus_view.DRAFT_KEY in changed else 'unparked', 'round': payload.get('kind'),
+                    'key': draft[0] if draft else None, 'to': payload.get('key') or payload.get('to'),
+                    'from': payload.get('from')})
+        self._show_looks()
+
+    def _follow_look(self, payload):
+        """The .pyw's follow_look: HX Edit's Undo took the look mark back (the draft parked, the saved look shown), its
+        Redo brought it back, or it can't be redone any more (focus_view.look_follow)."""
+        event = payload.get('event')
+        changed = focus_view.look_follow(self.load_settings(), event, payload.get('key'))
+        self.trace({'type': 'lookDraft', 'event': 'follow', 'follow': event, 'key': payload.get('key'), 'done': bool(changed)})
+        for key, kept in changed.items():
+            self.save_setting(key, kept)
+        if focus_view.DRAFT_KEY in changed:
+            self._show_looks()
 
     def _look_save(self, view, shown):
         """"Save for the Floor": the file the Floor's picture tool reads (floor_store.write_for), next to the library."""
@@ -1164,6 +1235,12 @@ class MacLayouts:
             return True
         if kind == 'chosen':
             self._chosen(payload)
+            return True
+        if kind in ('presetRound', 'lookFollow'):
+            try:
+                (self._preset_round if kind == 'presetRound' else self._follow_look)(payload)
+            except Exception as error:           # (the look only: never the session)
+                self.trace({'type': 'lookDraft', 'event': 'failed', 'error': str(error)[:200]})
             return True
         if kind == 'toneFree':
             # (after Floor run s48: Classic's ALL CAPTURES or TONE3000 row, or Level presets, found the Workbench's

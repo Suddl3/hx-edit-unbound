@@ -665,5 +665,120 @@ class TheBuild(unittest.TestCase):
             self.assertIn(name, modules)
 
 
+class LookMarksThePreset(unittest.TestCase):
+    """Look sync, stage 2 (the .pyw's mark_look, preset_round, follow_look and drop_look_draft): a preset's own look is a
+    draft that marks the preset unsaved in HX Edit; Save keeps it, leaving the preset unsaved drops it."""
+    LOOK, OTHER = {'name': 'Clean', 'scene': 'stage', 'blocks': {}}, {'name': 'Lead', 'scene': 'studio', 'blocks': {}}
+
+    def setUp(self):
+        self.posted, self.traced, self.settings = [], [], {}
+        self.workbench, self.focus = FakeView(), FakeView()
+        for view in (self.workbench, self.focus):
+            view.state = {'preset': {'setlist': 1, 'number': 7, 'name': 'Clean'}}
+        self.layouts = workbench_macos.MacLayouts(lambda kind, payload: self.posted.append((kind, payload)),
+                                                  self.workbench, self.focus, trace=self.traced.append,
+                                                  load_settings=lambda: dict(self.settings),
+                                                  save_setting=self.settings.__setitem__)
+        self.layouts.menu('workbench')
+
+    def marks(self):
+        return [p for k, p in self.posted if k == 'focusCommand' and p.get('action') in ('markLook', 'unmarkLook')]
+
+    def draft(self, look, view=None):
+        view = view or self.workbench
+        view.changed_look = lambda value, settings: {focus_view.DRAFT_KEY: look and {'key': '1:7', 'look': look}}
+        action = self.layouts.workbench_action if view is self.workbench else self.layouts.focus_action
+        action('look', {'scope': 'preset'})
+
+    def round(self, kind, **fields):
+        self.assertTrue(self.layouts.receive({'type': 'presetRound', 'kind': kind, **fields}))
+
+    def shown(self, view):
+        return [c for c in view.calls if c[0] == 'show_look']
+
+    def test_a_look_change_marks_the_preset_once(self):
+        self.draft(self.LOOK)
+        self.assertEqual(self.marks(), [{'action': 'markLook', 'key': '1:7'}])
+        self.draft(self.OTHER)
+        self.assertEqual(len(self.marks()), 1)               # (one mark covers every change since the saved look)
+        self.draft(None)
+        self.assertEqual(self.marks()[1:], [{'action': 'unmarkLook', 'key': '1:7'}])
+
+    def test_focus_modes_change_look_marks_it_too(self):
+        self.layouts.menu('focus')
+        self.draft(self.LOOK, self.focus)
+        self.assertEqual(self.marks(), [{'action': 'markLook', 'key': '1:7'}])
+
+    def test_no_mark_with_the_setting_off_or_for_a_default(self):
+        self.workbench.changed_look = lambda value, settings: {'floorLook': {'assign': {}}}
+        self.layouts.workbench_action('look', {'scope': 'default'})
+        self.settings[focus_view.LOOK_MARK_KEY] = False
+        self.draft(self.LOOK)
+        self.assertEqual(self.marks(), [])
+
+    def test_save_keeps_the_look_with_the_preset(self):
+        self.round('loaded', key='1:7')
+        self.draft(self.LOOK)
+        self.round('save', key='1:7', name='Clean 2', **{'from': '1:7'})
+        self.assertIsNone(self.settings[focus_view.DRAFT_KEY])
+        self.assertEqual(self.settings[focus_view.LOOKS_KEY], {'1:7': dict(self.LOOK, name='Clean 2')})
+        self.assertTrue(self.shown(self.focus))
+        self.assertIn('saved', [t.get('event') for t in self.traced if t.get('type') == 'lookDraft'])
+
+    def test_leaving_the_preset_unsaved_drops_it(self):
+        self.round('loaded', key='1:7')
+        self.draft(self.LOOK)
+        self.round('discard', to='1:8', **{'from': '1:7'})
+        self.assertIsNone(self.settings[focus_view.DRAFT_KEY])
+        self.assertNotIn(focus_view.LOOKS_KEY, self.settings)
+        # (and a save of the preset now loaded keeps no look of the other's)
+        self.round('save', key='1:8', name='Lead', **{'from': '1:8'})
+        self.assertNotIn(focus_view.LOOKS_KEY, self.settings)
+
+    def test_undo_parks_the_look_and_redo_brings_it_back(self):
+        self.draft(self.LOOK)
+        marked = len(self.marks())
+        self.assertTrue(self.layouts.receive({'type': 'lookFollow', 'event': 'park', 'key': '1:7'}))
+        self.assertIsNone(self.settings[focus_view.DRAFT_KEY])
+        self.assertEqual(self.settings[focus_view.PARKED_KEY], {'key': '1:7', 'look': self.LOOK})
+        before = len(self.shown(self.workbench))
+        self.layouts.receive({'type': 'lookFollow', 'event': 'restore', 'key': '1:7'})
+        self.assertEqual(self.settings[focus_view.DRAFT_KEY], {'key': '1:7', 'look': self.LOOK})
+        self.assertEqual(len(self.shown(self.workbench)), before + 1)
+        self.assertEqual(len(self.marks()), marked)          # (HX Edit's step is there already)
+
+    def test_a_failure_is_traced_not_raised(self):
+        self.layouts.load_settings = lambda: 1 / 0
+        self.assertTrue(self.layouts.receive({'type': 'presetRound', 'kind': 'loaded', 'key': '1:7'}))
+        self.assertTrue(self.layouts.receive({'type': 'lookFollow', 'event': 'park', 'key': '1:7'}))
+        self.assertEqual([t['event'] for t in self.traced if t.get('type') == 'lookDraft'], ['failed', 'failed'])
+
+    def drop(self, why):
+        workbench_macos.drop_look_draft(why, self.traced.append, lambda: dict(self.settings), self.settings.__setitem__)
+
+    def test_a_draft_never_outlives_its_session(self):
+        for why in ('start', 'close'):
+            with self.subTest(why):
+                self.settings.update({workbench_macos.DRAFTS_KEPT: True, focus_view.DRAFT_KEY: {'key': '1:7', 'look': self.LOOK},
+                                      focus_view.PARKED_KEY: {'key': '1:7', 'look': self.OTHER}})
+                self.drop(why)
+                self.assertEqual((self.settings[focus_view.DRAFT_KEY], self.settings[focus_view.PARKED_KEY]), (None, None))
+                self.assertNotIn(focus_view.LOOKS_KEY, self.settings)
+
+    def test_a_draft_from_before_save_kept_looks_is_kept_once(self):
+        # (earlier Mac builds never took a save: the draft is what the player last chose for that preset)
+        self.settings[focus_view.DRAFT_KEY] = {'key': '1:7', 'look': self.LOOK}
+        self.drop('start')
+        self.assertEqual(self.settings[focus_view.LOOKS_KEY], {'1:7': self.LOOK})
+        self.assertIsNone(self.settings[focus_view.DRAFT_KEY])
+        self.settings[focus_view.DRAFT_KEY] = {'key': '1:7', 'look': self.OTHER}
+        self.drop('start')
+        self.assertEqual(self.settings[focus_view.LOOKS_KEY], {'1:7': self.LOOK})
+
+    def test_a_drop_that_fails_never_stops_a_launch(self):
+        workbench_macos.drop_look_draft('start', self.traced.append, lambda: 1 / 0, self.settings.__setitem__)
+        self.assertEqual(self.traced[-1]['event'], 'failed')
+
+
 if __name__ == '__main__':
     unittest.main()

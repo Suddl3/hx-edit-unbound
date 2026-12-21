@@ -43,12 +43,15 @@ const MAC_BINDING_SYMBOLS = Object.freeze({
   canPaste: '__ZN20HelixEditorLibrarian22canPasteEditBufferItemEjiRK9L6Variantj',
   // (slice 4-4: Level's Save, the edit buffer stored at a preset's address; called by name, not through the vtable)
   save: '__ZN20HelixEditorLibrarian16saveEditBufferToERK8L6String',
+  // (look sync: HX Edit's modified flag, vtable +0xc8, and its undo clear, called by name)
+  modified: '__ZN20HelixEditorLibrarian21setEditBufferModifiedEb',
+  clearUndo: '__ZN20HelixEditorLibrarian14clearUndoStackEv',
 });
 const MAC_BINDING_LAYOUT = Object.freeze({
   variant: {size: 0x10, value: 8},
   string: {size: 0x10, rep: 8, length: 4, text: 0x10},
-  editor: {write: 0x108, read: 0x118, move: 0x148, add: 0x158, remove: 0x168, copy: 0x178, paste: 0x190, canPaste: 0x198,
-    begin: 0x1b0, end: 0x1b8, undo: 0x1c0, redo: 0x1c8, operation: 0x1d0},
+  editor: {modified: 0xc8, write: 0x108, read: 0x118, move: 0x148, add: 0x158, remove: 0x168, copy: 0x178, paste: 0x190, canPaste: 0x198,
+    begin: 0x1b0, end: 0x1b8, undo: 0x1c0, redo: 0x1c8, operation: 0x1d0, undoIndex: 0x3fc},
   controller: {editor: 0x60, dsp: 0xf0, block: 0xf8},
   slider: {name: 0x180, global: 0x194},
 });
@@ -871,11 +874,33 @@ function installTargetBindingMac(options = {}, symbols = macSymbols) {
       return save(editor, text.object);
     } finally { endString(text); }
   }
-  // (after upstream #67, v0.9.0: the look sync's empty undo step and its clear. Windows' use HX Edit 3.82's undo
-  // open/close and undo-buffer clear; the Mac's are not found yet, so here they refuse, and focus_view.js's callers fall
-  // back as they do on a Windows refusal: docs/MAC-PROGRESS.md)
-  function markChanged() { fail('look sync\'s undo step is not on the Mac yet'); }
-  function clearUndo() { fail('look sync\'s undo clear is not on the Mac yet'); }
+  // --- The look sync (upstream #67; docs/MAC-PLAN.md, "A look change marks the preset unsaved") ---
+  function markChanged(editor) {
+    // One EMPTY undo step, as Windows' (nothing written, so nothing reaches the Floor). HX Edit for Mac's Save and its
+    // unsaved preset name do not follow the undo history but isEditBufferModified, which an empty step leaves alone: so
+    // then the flag as well, as HX Edit's own Undo and Redo set it (a flag in HX Edit only). Returns the undo position
+    // before and after; no step, no flag.
+    if (!editorReady(editor)) fail('no editor');
+    onMain();
+    const at = () => editor.add(L.editor.undoIndex).readS32();
+    const open = entries.open(editor), close = entries.close(editor);
+    const modified = new NativeFunction(editorEntry(editor, 'modified', 'set-modified'), 'void', ['pointer', 'bool']);
+    const before = at();
+    open(editor, MAC_WRITE_FLAGS.single);
+    close(editor, 0);
+    const after = at();
+    if (after !== before) modified(editor, 1);
+    return [before, after];
+  }
+  function clearUndo(editor) {
+    // The mark taken back by HX Edit's own undo clear, as a preset load runs it: every step forgotten, the position
+    // kept, nothing sent to the Floor. The caller uses it only when the mark is the whole history (focusLookClear). The
+    // modified flag stays: a block changed on the Floor meanwhile sets the same one.
+    if (!editorReady(editor)) fail('no editor');
+    onMain();
+    new NativeFunction(at(S.clearUndo), 'void', ['pointer'])(editor);
+    return true;
+  }
 
   // The NAM A2 Full's rules (slice 8-3: target_binding.js's fullRefusal, the same rules and words as
   // focus_view.FocusView._full_refused) for the routes that change HX Edit's selected block here, not through the pages'

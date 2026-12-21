@@ -665,6 +665,9 @@ def main():
         # nothing (tmuka's test of #63: the LT's firmwares offered on a Floor). --lt-nam: the last answer, unasked.
         firmware = 'plain' if args.hx_nam else last_firmware() if args.lt_nam else None
         workspace = Path(work)
+        # (look sync, the .pyw's: a preset's look left unsaved goes before the Floor is read or a waiting look sent)
+        from workbench_macos import drop_look_draft
+        drop_look_draft('start', launch_core.trace)
         # Which NAM blocks the Floor has (editor command 0x4f, slice 4-1), asked as the .pyw asks it: before HX Edit
         # takes the USB link and before its copy is made (4-1b), through the libusb HX Edit ships. Never stops a launch.
         floor = reading = floor_settings_now = store_now = None
@@ -723,6 +726,7 @@ def main():
         FLOOR_SEEN = floor                       # (HX Edit's own .nam import is refused on a Lite-store Floor, as on Windows)
         run_editor(editor, workspace, profiles, scan_failed, firmware=floor, floor_settings_now=floor_settings_now,
                    store_now=store_now)
+        drop_look_draft('close', launch_core.trace)      # (HX Edit let the preset go unsaved: so does its look)
         # (slice 8-4: the capture store's queue once more after HX Edit let the link go, before the look and the
         # reading; a session cut off by its watchdog may still hold the link: they wait for the next start, as the .pyw)
         closed = store_now.close() if store_now is not None else None
