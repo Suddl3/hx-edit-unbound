@@ -1199,6 +1199,7 @@
 <script src="workbench_layout.js"></script>
 <script src="engine_badge.js"></script>
 <script src="amp_send.js"></script>
+<script src="snapshot_amps.js"></script>
 <script src="generic_pictures.js"></script>
 <script src="floor_packs.js"></script>
 <script src="floor_settings.js"></script>
@@ -1236,7 +1237,7 @@ const costKey = block => {
 };
 // (the page's own changes to the loaded preset, for the unsaved mark: what HX Edit does by itself right after a load
 // is not one of them; see receive)
-const EDIT_ASKS = new Set(['set', 'model', 'capture', 'version', 'add', 'remove', 'move', 'moveSplit', 'route', 'endpoint', 'assign', 'snapValue', 'splitType', 'ir', 'rename', 'undo', 'redo', 'snapshot']);
+const EDIT_ASKS = new Set(['set', 'model', 'capture', 'version', 'add', 'remove', 'move', 'moveSplit', 'route', 'endpoint', 'assign', 'snapValue', 'snapJob', 'splitType', 'ir', 'rename', 'undo', 'redo', 'snapshot']);
 let editAskedAt = 0;
 const ask = (name, value) => {
   if (EDIT_ASKS.has(name)) editAskedAt = Date.now();
@@ -2240,6 +2241,9 @@ function bypassView(block, list) {
 function snapshotView(block, list) {
   const box = el('div', 'tabview'), a = state.assign;
   if (!a) { box.append(el('div', 'empty', 'Reading what HX Edit keeps for this block…')); return box; }
+  // (a NAM block on a version Floor: its amp in each snapshot first, snapshot_amps.js)
+  const amps = typeof snapAmpsView === 'function' ? snapAmpsView(block) : null;
+  if (amps) box.append(amps);
   const names = (state.snapshots || []).slice(0, 8), count = Math.max(1, names.length), grid = el('div', 'sgrid');
   grid.style.gridTemplateColumns = `130px repeat(${count}, minmax(0, 1fr))`;
   grid.append(el('div', 'hd', 'This block'));
@@ -6510,6 +6514,7 @@ function receive(message) {
       if (next.select) pickBlock(next.select, true);
     }
     if (typeof ampSwitchReading === 'function') ampSwitchReading(state);     // (a version switch seen, or the Floor's own: amp_send.js)
+    if (typeof snapAmpsReading === 'function') snapAmpsReading(state);       // (Amp per snapshot: its jobs and checks, snapshot_amps.js)
   }
   else if (message.type === 'dsp') { dsp = message.dsp; shownChain = ''; }
   else if (message.type === 'dspCosts') { costs = message.costs && typeof message.costs === 'object' ? message.costs : {}; shownPanel = ''; }
@@ -6533,6 +6538,7 @@ function receive(message) {
     if (storeRowAsked && Date.now() - storeRowAsked.at < 30000) { storeRowSaid[storeRowAsked.id + ':' + storeRowAsked.key] = String(message.text || ''); storeRowAsked = null; shownLib = ''; drawLibrary(); }
     addFollow = null; swapAsked = null; replaced = null; toast(message.text);
     if (typeof ampSwitchRefused === 'function') ampSwitchRefused(message.text);   // (a version switch refused: said on its row, amp_send.js)
+    if (typeof snapAmpsRefused === 'function') snapAmpsRefused(message.text);     // (Amp per snapshot: said on its list, snapshot_amps.js)
     snapHeld.clear(); shownPanel = ''; render(); return;
   }
   else if (message.type === 'shown') {
@@ -6542,14 +6548,14 @@ function receive(message) {
     return;
   }
   else if (message.type === 'toolClosed') { toolClosed(); return; }
-  else if (message.type === 'library') { lib = message.library && typeof message.library === 'object' ? message.library : null; storeRemoving = null; shownLib = ''; shownDrawer = ''; drawLibrary(); drawDrawer(); drawLiteMigration(); drawTray(); return; }
+  else if (message.type === 'library') { lib = message.library && typeof message.library === 'object' ? message.library : null; storeRemoving = null; shownLib = ''; shownDrawer = ''; drawLibrary(); drawDrawer(); drawLiteMigration(); drawTray(); if (typeof snapAmpsLibrary === 'function') snapAmpsLibrary(); return; }
   else if (message.type === 'session' && message.kind === 'toneEnded') { toneGone(); shownChain = ''; if (state && catalog) drawChain(); return; }
   else if (message.type === 'session' && message.kind === 'tone') { toolArrived(); toneTray = message.data || null; shownTray = ''; drawTray(); drawMini(); drawChain(); return; }
   else if (message.type === 'session' && message.kind === 'toolOpen') { toolArrived(); return; }
   else if (message.type === 'session' && message.kind === 'toolFailed') { send2page('tone-failed', String(message.data && message.data.text || '') || 'Its window could not start.'); return; }
   else if (message.type === 'session' && message.kind === 'presentation') { toolPresentation(message.data && message.data.mode); return; }
   else if (message.type === 'session' && message.kind === 'ampUsers') { if (typeof ampUsersArrived === 'function') ampUsersArrived(message.data); return; }
-  else if (message.type === 'session' && message.kind === 'ampDone') { if (typeof ampDoneArrived === 'function') ampDoneArrived(message.data); return; }
+  else if (message.type === 'session' && message.kind === 'ampDone') { if (typeof ampDoneArrived === 'function') ampDoneArrived(message.data); if (typeof snapAmpsDone === 'function') snapAmpsDone(message.data); return; }
   else if (message.type === 'session' && message.kind === 'notice') { stickyNote(message.data && message.data.text); return; }
   else if (message.type === 'session') { levelSessionMessage(message.kind, message.data || {}); return; }
 
