@@ -5,6 +5,7 @@ pedalStore), the second read of a fresh block's Index (lastReread), and the laun
 definitions have the NAM A2 Full. The replays run on test_mac_target_binding's model of HX Edit."""
 
 import json
+import os
 from pathlib import Path
 import importlib.util
 import re
@@ -250,6 +251,7 @@ result.reread = b.lastReread();
         self.assertIn('the block was added but its ${', WIN)
 
 
+@unittest.skipIf(os.name == 'nt', 'fcntl')
 class TheLauncher(unittest.TestCase):
     def defs(self, folder, symbols):
         Path(folder, 'HelixModelDefs.bin').write_bytes(msgpack.packb([{'symbolicID': s, 'load': 1.0} for s in symbols]))

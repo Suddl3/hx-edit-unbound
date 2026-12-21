@@ -239,6 +239,7 @@ console.log(JSON.stringify({sent, options, exports: Object.keys(rpc.exports), st
         self.assertEqual(result.returncode, 0, result.stderr)
         return json.loads(result.stdout)
 
+    @unittest.skipIf(os.name == 'nt', 'fcntl')
     @unittest.skipUnless(NODE, 'node is not installed')
     def test_the_whole_script_with_both_senders_is_javascript(self):
         spec = importlib.util.spec_from_file_location('mac_launcher_84', SRC / 'start-hx-edit-nam-macos.py')
@@ -349,9 +350,10 @@ class TheWorkbench(unittest.TestCase):
         with mock.patch('workbench.library_view', lambda *a, **k: {'args': a[1:], 'kw': k}), \
                 mock.patch('workbench.library_problem', lambda library: None):
             self.assertEqual(self.layouts.library_view(self.library),
-                             {'args': (None, ('ready', '', True, (None, None, None, None))), 'kw': {'shown': True}})
+                             {'args': (None, ('ready', '', True, (None, None, None, None))),
+                              'kw': {'shown': True, 'migration': None}})
             self.layouts.store = None
-            self.assertEqual(self.layouts.library_view(self.library), {'args': (None, None), 'kw': {'shown': False}})
+            self.assertEqual(self.layouts.library_view(self.library), {'args': (None, None), 'kw': {'shown': False, 'migration': None}})
 
     def test_send_remove_and_the_floor_views_go_to_the_store(self):
         store = self.layouts.store = Store()

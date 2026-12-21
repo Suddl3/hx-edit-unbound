@@ -77,5 +77,23 @@ assert.deepEqual(writes, [
 writes = [];
 assert.throws(() => api.setModel(editor, 0, 'split', 'HD2_AppDSPFlowSplitY', true), /unsupported block or model/);
 assert.deepEqual(writes, []);
+// The picker's own flag for a tile's folder (issue #86, seen on the Mac): 0x300 Stereo, 0x200 Dual cab, 0x100 Dual Legacy,
+// on the add and on "@model"; any other value, or one with a cab or on the split, refused with nothing written.
+writes = [];
+assert.equal(api.addModel(editor, 0, 1, 4, 'HD2_DelaySimpleDelay', false, 0x300), true);
+assert.equal(api.addModel(editor, 0, 1, 5, 'HD2_Cab1x12Old', false, 0x100), true);
+assert.equal(api.setModel(editor, 1, 'block2', 'HD2_DelaySimpleDelay', false, 0x300), true);
+assert.equal(api.setModel(editor, 1, 'block2', 'HD2_CabMicIr_TweedWithPan', false, 0x200), true);
+assert.deepEqual(writes, [
+  {call: 'add', dsp: 0, value: 'HD2_DelaySimpleDelay', cell: (1 << 16) | 4, flags: 0x80000300},
+  {call: 'add', dsp: 0, value: 'HD2_Cab1x12Old', cell: (1 << 16) | 5, flags: 0x80000100},
+  {call: 'write', dsp: 1, block: 'block2', key: '@model', value: 'HD2_DelaySimpleDelay', flags: 0x80000300},
+  {call: 'write', dsp: 1, block: 'block2', key: '@model', value: 'HD2_CabMicIr_TweedWithPan', flags: 0x80000200},
+]);
+writes = [];
+assert.throws(() => api.addModel(editor, 0, 1, 6, 'HD2_DelaySimpleDelay', false, 0x400), /unsupported cell or model/);
+assert.throws(() => api.addModel(editor, 0, 1, 6, AMP, true, 0x300), /unsupported cell or model/);
+assert.throws(() => api.setModel(editor, 0, 'split', 'HD2_AppDSPFlowSplitY', false, 0x300), /unsupported block or model/);
+assert.deepEqual(writes, []);
 assert.equal(constructions, destructions, 'every native string made for it is destroyed');
 console.log('amp cab probe passed');

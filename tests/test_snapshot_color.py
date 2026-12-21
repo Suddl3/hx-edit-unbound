@@ -75,7 +75,7 @@ class SnapshotColorCheckTests(unittest.TestCase):
 class SnapshotColorRouteTests(unittest.TestCase):
     def test_the_launcher_sends_the_checked_colour_to_the_script(self):
         source = launcher()
-        self.assertIn("'splitType', 'ir', 'rename', 'snapColor', 'setlist'):", source)
+        self.assertIn("'splitType', 'ir', 'rename', 'snapColor', 'setlist', 'cabB', 'cabTab'):", source)
         self.assertIn("'snapColor': view.checked_snapshot_color,", source)
 
     def test_the_script_reads_each_snapshots_colour_beside_its_name(self):
@@ -91,7 +91,7 @@ class SnapshotColorRouteTests(unittest.TestCase):
         self.assertIn('Number.isInteger(value.color) && value.color >= 0 && value.color <= 11 && writes.length < 32', source)
         self.assertIn('targetBinding.setSnapshotColor(editor, command.index, command.color);', source)
         # (a failure says so in the pane, as for any other change of the chain; a change follows the pane's reading)
-        self.assertIn("'redo', 'ir', 'undo', 'rename', 'snapColor'].includes(command.action)) change(command);", source)
+        self.assertIn("'redo', 'ir', 'cabModel', 'cabTab', 'undo', 'rename', 'snapColor'].includes(command.action)) change(command);", source)
         self.assertIn("'redo', 'ir', 'undo', 'rename', 'snapColor'];", source[source.index('const FOCUS_CHANGE_ACTIONS = '):])
         self.assertIn("return FOCUS_CHANGE_ACTIONS.includes(command.action) ? 'HX Edit did not make that change.' : null;", source)
 

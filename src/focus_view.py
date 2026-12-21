@@ -846,9 +846,10 @@ def catalog(resources, settings=None, shown=None, names=None):
                           # what HX Edit can bypass has an "@enabled" switch of its own (an input or an output has none)
                           'bypass': any(isinstance(p, dict) and p.get('symbolicID') == '@enabled' for p in model.get('params') or [])}
     used.add('sync_note')
-    # The models a block can be changed to, as HX Edit's own picker groups them. A stereo folder lists the mono
-    # models again (a block keeps being mono or stereo), so only folders with models of their own are kept; "All"
-    # repeats the folders beside it. Inputs, outputs, splits and merges are not models of a block.
+    # The models a block can be changed to, as HX Edit's own picker groups them. "All" repeats the folders beside it.
+    # A folder HX Edit's picker gives a flag of its own (picker_flags: Stereo, IR's Dual, Cab's Dual and Dual Legacy)
+    # lists models of another folder again, as the same model with that flag (a stereo block, a dual cab): it is kept
+    # whole, borrowed tiles too, and carries its flag (issue #86). Inputs, outputs, splits and merges are not models.
     lists = []
     for category in tree.get('categories') or []:
         name = str(category.get('name') or '')
@@ -862,12 +863,19 @@ def catalog(resources, settings=None, shown=None, names=None):
                     continue
             elif str(folder.get('name') or '') == 'All' and len(category.get('subcategories') or []) > 1:
                 continue
+            flags = picker_flags(name, folder) if folder is not category else 0
+            # (a tile may borrow another folder's tile: no name of its own, "use_subcategory" naming the folder whose
+            # tile HX Edit shows for it, as Distortion's 44 Stereo tiles and Cab's Dual Legacy are listed)
             symbols = [entry['id'] for entry in folder.get('models') or []
-                       if isinstance(entry, dict) and entry.get('id') in models and entry.get('name')
-                       and entry['id'] not in NAM_ENGINES and entry['id'] != FULL_ENGINE and entry['id'] not in seen]
-            seen.update(symbols)                           # (a model listed again under Stereo is the same model)
+                       if isinstance(entry, dict) and entry.get('id') in models
+                       and (entry.get('name') or (flags and entry.get('use_subcategory') is not None))
+                       and entry['id'] not in NAM_ENGINES and entry['id'] != FULL_ENGINE
+                       and (entry['id'] not in seen or flags)]
+            symbols = list(dict.fromkeys(symbols))
+            seen.update(symbols)
             if symbols:
-                shelves.append({'name': str(folder.get('name') or '') if folder is not category else '', 'models': symbols})
+                shelf = {'name': str(folder.get('name') or '') if folder is not category else '', 'models': symbols}
+                shelves.append({**shelf, 'flags': flags} if flags else shelf)
         if shelves:
             lists.append({'name': name, 'tint': _tint(category.get('color')), 'folders': shelves})
     # Amp+Cab is not in the catalog file: HX Edit makes it as it loads the catalog, a copy of Amp put before it
@@ -890,6 +898,22 @@ def catalog(resources, settings=None, shown=None, names=None):
 
 
 AMP_CAB = 'Amp+Cab'
+# The flags HX Edit's own block picker adds to a model's add and "@model" write for the folder its tile is in
+# (HXModelSelectViewController::handleUIModelChange, read in HX Edit 3.82 Mac and watched on a Floor 2026-12-18,
+# issue #86): Cab's Dual (id 10) 0x200 and Dual Legacy (id 8) 0x100; in any other category a folder of id 5 (Stereo,
+# IR's Dual) 0x300. Amp+Cab's 0x200 is the cab request's own (target_binding AMP_CAB_FLAG).
+PICKER_FLAGS = (0x100, 0x200, 0x300)
+CAB_FOLDER_FLAGS = {10: 0x200, 8: 0x100}
+
+
+def picker_flags(category, folder):
+    """The flag HX Edit's picker gives a tile of this folder (0: none)."""
+    number = folder.get('id') if isinstance(folder, dict) else None
+    if not isinstance(number, int) or isinstance(number, bool):
+        return 0
+    if category == 'Cab':
+        return CAB_FOLDER_FLAGS.get(number, 0)
+    return 0x300 if number == 5 else 0
 
 
 def amp_cab_list(amp):
@@ -1235,13 +1259,21 @@ class FocusView:
         block = self._block(value)
         symbol = value.get('symbol') if isinstance(value, dict) else None
         cab = self._cab(value)
-        if not block or not str(block.get('id', '')).startswith('block') or not isinstance(symbol, str) or cab is None:
+        flags = self._picked(value, symbol, cab)
+        if not block or not str(block.get('id', '')).startswith('block') or not isinstance(symbol, str) or cab is None \
+                or flags is None:
             return None
-        if symbol not in self._offered(cab) or (symbol == block.get('model') and cab == bool(block.get('cab'))):
+        # (the same model is still a change when the picker's flag makes it the other kind: a mono block from a Stereo
+        # tile, a stereo one from a Mono tile; a Dual or Dual Legacy cab's kind is not read, so its pick is always asked)
+        same = symbol == block.get('model') and cab == bool(block.get('cab')) and flags not in (0x100, 0x200) \
+            and (flags == 0x300) == bool(block.get('stereo'))
+        if symbol not in self._offered(cab) or same:
             return None
         if self._full_refused(block['dsp'], block=block, becomes=symbol):
             return None
         command = {'action': 'model', 'dsp': block['dsp'], 'id': block['id'], 'symbol': symbol}
+        if flags:
+            return {**command, 'flags': flags}
         return {**command, 'cab': True} if cab else command
 
     @staticmethod
@@ -1255,6 +1287,20 @@ class FocusView:
         """The models HX Edit's picker offers (cab: the amps of its Amp+Cab category)."""
         return {s for group in self.catalog()['lists'] if not cab or group.get('cab')
                 for folder in group['folders'] for s in folder['models']}
+
+    def _picked(self, value, symbol, cab, slot=None):
+        """A request's picker flag: 0 when it names none, the flag when a folder offers the model with it, else None
+        (not one of PICKER_FLAGS, with a cab or a capture, or a model no folder with that flag offers)."""
+        flags = value.get('flags', 0) if isinstance(value, dict) else 0
+        if not isinstance(flags, int) or isinstance(flags, bool):
+            return None
+        if flags == 0:
+            return 0
+        if flags not in PICKER_FLAGS or cab or not isinstance(symbol, str) or slot is not None:
+            return None
+        offered = any(folder.get('flags') == flags and symbol in folder['models']
+                      for group in self.catalog()['lists'] for folder in group['folders'])
+        return flags if offered else None
 
     # The NAM block each version of a capture plays in (floor_lite_store.VARIANT_BLOCKS, the Full left out; the pages'
     # copies, workbench_layout WORKBENCH_VERSION_ENGINES and nam_view LITE_DROP_BLOCKS, are pinned to it by the tests)
@@ -1333,9 +1379,15 @@ class FocusView:
         symbol, slot, cab = value.get('symbol'), value.get('slot'), self._cab(value)
         if cab is None or (cab and (not isinstance(symbol, str) or slot is not None)):
             return None
+        # (flags: the picker's flag for the folder the model was picked in, as HX Edit's own picker adds it; issue #86)
+        flags = self._picked(value, symbol, cab, slot)
+        if flags is None:
+            return None
         if isinstance(symbol, str) and slot is None:
             if symbol not in self._offered(cab) or self._full_refused(where[0], becomes=symbol):
                 return None
+            if flags:
+                return {**command, 'symbol': symbol, 'flags': flags}
             return {**command, 'symbol': symbol, 'cab': True} if cab else {**command, 'symbol': symbol}
         whole = not isinstance(slot, bool) and isinstance(slot, int) and 1 <= slot <= 127
         # (a Lite-store Floor: a capture's store number may be 128 too; _capture_engine checks it against the store's LIST)
@@ -1411,6 +1463,41 @@ class FocusView:
     def _plain_irs(self):
         state = self.state if isinstance(self.state, dict) else {}
         return {i.get('slot') for i in state.get('irs') or [] if isinstance(i, dict)}
+
+    def cab_b_choices(self, block):
+        """The cabs Cab B of a dual cab may be (#86): a Dual cab's from Cab's Dual folder, a Dual Legacy cab's from its
+        Dual Legacy folder (the legacy cabs), as HX Edit's own picker offers them; [] for any other block."""
+        if not isinstance(block, dict) or not isinstance(block.get('cabB'), dict):
+            return []
+        cab = next((group for group in self.catalog()['lists'] if group['name'] == 'Cab'), None)
+        folders = {folder.get('flags'): folder['models'] for folder in (cab or {}).get('folders') or []}
+        for flags in (0x200, 0x100):
+            if block.get('model') in folders.get(flags, ()):
+                return list(folders[flags])
+        return []
+
+    def checked_cab_b(self, value):
+        """The page's request for another Cab B on a dual cab, as the command for focus_view.js ({action: cabModel,
+        dsp, id: the block's cab group, symbol}), or None: a block with a Cab B, and a cab of its kind."""
+        block = self._block(value)
+        symbol = value.get('symbol') if isinstance(value, dict) else None
+        if not block or not str(block.get('id', '')).startswith('block') or not isinstance(symbol, str):
+            return None
+        second = block.get('cabB')
+        if not isinstance(second, dict) or not re.fullmatch(r'cab\d{1,2}', str(second.get('id', ''))) \
+                or symbol == second.get('model') or symbol not in self.cab_b_choices(block):
+            return None
+        return {'action': 'cabModel', 'dsp': block['dsp'], 'id': second['id'], 'symbol': symbol}
+
+    def checked_cab_tab(self, value):
+        """The card's Cab A / Cab B tab of a dual cab, as the command for focus_view.js ({action: cabTab, dsp, id, tab: 0
+        or 1}), or None: a block with a Cab B only. Classic's tabs and the Floor follow it (#86)."""
+        block = self._block(value)
+        tab = value.get('tab') if isinstance(value, dict) else None
+        if not block or not str(block.get('id', '')).startswith('block') or not isinstance(block.get('cabB'), dict) \
+                or isinstance(tab, bool) or tab not in (0, 1):
+            return None
+        return {'action': 'cabTab', 'dsp': block['dsp'], 'id': block['id'], 'tab': tab}
 
     def checked_ir(self, value):
         """The IRs drawer's request to put another of the Floor's plain IRs on an IR block, as the command for
@@ -1595,11 +1682,17 @@ class FocusView:
             return None
         block = next((b for b in state.get('blocks') or [] if isinstance(b, dict) and b.get('dsp') == value.get('dsp')
                       and b.get('id') == value.get('id')), None)
-        model = self.catalog()['models'].get(block.get('model')) if block else None
+        # (cab: a value of the dual cab's Cab B, its own group block.cabB, with that cab's controls; #86)
+        second = block.get('cabB') if block and value.get('cab') is True else None
+        if value.get('cab') is True and not (isinstance(second, dict) and re.fullmatch(r'cab\d{1,2}', str(second.get('id', '')))):
+            return None
+        model = self.catalog()['models'].get(second['model'] if second else block.get('model')) if block else None
         key, new = value.get('key'), value.get('value')
         if not model or not isinstance(key, str) or isinstance(new, str) or new is None:
             return None
-        command = {'action': 'set', 'dsp': block['dsp'], 'id': block['id'], 'key': key, 'phase': value['phase']}
+        command = {'action': 'set', 'dsp': block['dsp'], 'id': second['id'] if second else block['id'], 'key': key, 'phase': value['phase']}
+        if key == '@enabled' and second:
+            return None                                                          # (the block's bypass is Cab A's card)
         if key == '@enabled':
             return {**command, 'value': bool(new)} if model.get('bypass') and isinstance(new, bool) else None
         if key == 'Index' and block.get('model') in NAM_ENGINES:

@@ -192,7 +192,7 @@ CHECKS = {'set': 'checked_set', 'snapshot': 'checked_snapshot', 'preset': 'check
           'capture': 'checked_capture', 'add': 'checked_add', 'remove': 'checked_remove', 'move': 'checked_move',
           'moveSplit': 'checked_split', 'route': 'checked_route', 'assign': 'checked_assign',
           'endpoint': 'checked_endpoint', 'snapValue': 'checked_snap_value', 'splitType': 'checked_split_type',
-          'ir': 'checked_ir', 'rename': 'checked_rename', 'setlist': 'checked_look'}
+          'ir': 'checked_ir', 'rename': 'checked_rename', 'setlist': 'checked_look', 'cabB': 'checked_cab_b', 'cabTab': 'checked_cab_tab'}
 # Asked on the page, not on the Mac yet (each says so): the tools but TONE3000 (slice 3-6), the menu bar's own choice.
 # (Setlists: slice 3-7b, checked as on Windows. A preset load by Program Change: slice 4-2. Floor look's own choices and
 # its file left in slice 4-8b1: _look, _look_save. The library's file dialogs ("choose") and the Floor slots' Clear left
@@ -316,6 +316,9 @@ class MacLayouts:
         # The Floor's capture store (slice 8-4, floor_store_macos.FloorStoreMac), handed in by the launcher, or None: its
         # state on the library page, and the page's Send / Remove capture to Floor and the Floor view's store actions
         self.store = None
+        # The Lite migration (lite_migration_ui.LiteMigration, the .pyw's lite_migration), or None: on a Floor whose store
+        # holds its Lite captures, those still in User IR slots, said on the library page and moved on Review and Move
+        self.migration = None
 
     def classic_shown(self):
         """Whether Classic is what HX Edit's window shows: no Workbench, no Focus Mode, no start-up cover; before
@@ -354,7 +357,77 @@ class MacLayouts:
         store = self.store
         return workbench.library_view(library, workbench.library_problem(library),
                                       store.library_store() if store is not None else None,
-                                      shown=store.shown() if store is not None else False)
+                                      shown=store.shown() if store is not None else False,
+                                      migration=self._migration_view())
+
+    # -- the Lite migration (the .pyw's lite_migration: its view, its Review / Move, its Check Floor slots) -------------
+    def attach_migration(self, store, host, library):
+        """On a Floor whose capture store holds its Lite captures (floor_firmware.lite_store), the Lite captures still
+        in User IR slots: found from what this launch knows, said on the library page, and moved into the store only on
+        the player's Review and Move, as the .pyw makes it. store: FloorStoreMac (its Floor answer, live sender and
+        session); host: MacFloorHost (the slot check's read-back WAVs). Returns the migration, or None on any other Floor."""
+        import floor_firmware
+        floor = getattr(store, 'floor', None)
+        if store is None or library is None or not floor_firmware.lite_store(floor):
+            return None
+        from lite_migration_ui import LiteMigration
+        service = getattr(getattr(host, 'navigation', None), 'service', None)
+        self.migration = LiteMigration(library, store.live, floor, session=lambda: store.session,
+                                       payloads=service.payload_wavs if service is not None else None,
+                                       names=self._migration_names, check_slots=self._migration_check,
+                                       slot_total=self._migration_slot_total)
+        self.migration.changed_callback = self._library_changed     # (its Review and Move redraw the page as they go)
+        return self.migration
+
+    def _seen(self):
+        seen = getattr(self.workbench, 'state', None)
+        return seen if isinstance(seen, dict) else {}
+
+    def _migration_names(self):
+        """Each slot's name as HX Edit's IR list gives it, the Workbench's reading (the store file's name when the
+        library does not know the capture)."""
+        seen = self._seen()
+        return {c['slot']: c.get('name') for key in ('captures', 'otherCaptures', 'versionCaptures')
+                for c in seen.get(key) or [] if isinstance(c, dict) and isinstance(c.get('slot'), int)}
+
+    def _migration_slot_total(self):
+        """The check's "of N": the permanent IR slots that hold something, as the Workbench last read them."""
+        seen = self._seen()
+        used = {c.get('slot') for key in ('captures', 'irs', 'otherCaptures') for c in seen.get(key) or []
+                if isinstance(c, dict) and isinstance(c.get('slot'), int) and 1 <= c['slot'] <= 127}
+        return len(used) or None
+
+    def _migration_check(self):
+        """Check Floor slots asked from the migration's Review; False when it cannot start."""
+        try:
+            self._check_slots()
+        except Exception as error:
+            self.trace({'type': 'liteMigration', 'event': 'check-failed', 'error': f'{type(error).__name__}'})
+            return False
+        return True
+
+    def _migration_view(self):
+        """The migration's part of the library page; None on every other Floor."""
+        try:
+            return self.migration.view() if self.migration is not None else None
+        except Exception as error:
+            self.trace({'type': 'liteMigration', 'event': 'view-failed', 'error': f'{type(error).__name__}'})
+            return None
+
+    def migration_note(self, payload):
+        """Every script message: a Check Floor slots asked from the migration's Review, its progress, then the Review
+        again (the .pyw's, after the Floor host has taken the floorInventory the page sends first when a check ends)."""
+        migration = self.migration
+        if migration is None or not isinstance(payload, dict):
+            return
+        try:
+            if payload.get('type') == 'automaticSlotStatus':
+                migration.slot_status(payload)
+            elif (payload.get('type') == 'toneTrace' and payload.get('reason') == 'slot-check'
+                    and payload.get('stage') == 'check-all-unavailable'):
+                migration.slot_status({'state': 'check-all-unavailable'})
+        except Exception as error:     # (never raised into Frida's message thread)
+            self.trace({'type': 'liteMigration', 'event': 'status-failed', 'error': f'{type(error).__name__}'})
 
     def _library_changed(self):
         try:
@@ -370,6 +443,15 @@ class MacLayouts:
             return
         if value.get('do') == 'view':
             self._library_changed()
+            return
+        if value.get('do') == 'liteMigration':
+            # The Lite migration's Review / Not now / Move / Close / Check (lite_migration_ui.checked): nothing is sent
+            # but by Move, after a Review
+            from lite_migration_ui import checked as migration_command
+            command = migration_command(value)
+            if command is not None and self.migration is not None:
+                self.trace({'type': 'liteMigration', 'event': command})
+                self.migration.act(command)
             return
         if value.get('do') in STORE_ACTIONS:
             # (the capture store's, slice 8-4: Send / Remove capture to Floor, the Floor view's read and Remove by number,

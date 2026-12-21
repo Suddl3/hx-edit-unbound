@@ -293,6 +293,7 @@ if __name__ == '__main__':
     unittest.main()
 
 
+@unittest.skipIf(os.name == 'nt', 'fcntl')
 class EditorForward(unittest.TestCase):
     """./start.sh or the .app: HX Edit comes to the front once its hooks are in, not behind the window it was started
     from (the launcher starts it directly, as a background app)."""
@@ -326,6 +327,7 @@ class EditorForward(unittest.TestCase):
         self.assertIn('        bring_editor_forward(editor, process, record)', text[start:start + 600])
 
 
+@unittest.skipIf(os.name == 'nt', 'fcntl')
 class LibraryIndex(unittest.TestCase):
     """A capture put on the Floor is known as that capture again after a restart: the library's index is built at each
     launch (the .pyw's prime_library), in the background on the Mac, and the slot check is then given the metadata."""
@@ -362,3 +364,26 @@ class LibraryIndex(unittest.TestCase):
         text = (SRC / 'start-hx-edit-nam-macos.py').read_text(encoding='utf-8')
         start = text.index("        if floor is not None and not floor.start():")
         self.assertIn('            index_library(floor, workspace, record)', text[start:start + 300])
+
+
+@unittest.skipIf(os.name == 'nt', 'fcntl')
+class NamesFollowTheFloor(unittest.TestCase):
+    """HX Edit's names on the Mac follow the Floor's firmware where the last reading of the Floor says them, as the .pyw's
+    look sync does (floor_send.gear_shown); else the Real gear names setting, as before."""
+
+    def test_the_floors_reading_decides(self):
+        launcher = mac_launcher()
+        import floor_send
+        for names, real in (('real', True), ('helix', False)):
+            with patch.object(floor_send, 'gear_shown', return_value={'names': names, 'pictures': '3d'}) as shown:
+                self.assertIs(launcher.floor_names(True), real)
+            self.assertIs(shown.call_args.kwargs.get('floor'), True)
+        with patch.object(floor_send, 'gear_shown', side_effect=RuntimeError('no reading')), patch.object(launcher.launch_core, 'trace'):
+            self.assertIsNone(launcher.floor_names(True))                   # the setting decides
+        with patch.object(floor_send, 'gear_shown') as shown:
+            self.assertIsNone(launcher.floor_names(False))                  # no Floor: the setting, no reading asked
+            shown.assert_not_called()
+
+    def test_the_copy_is_named_with_it(self):
+        text = (SRC / 'start-hx-edit-nam-macos.py').read_text(encoding='utf-8')
+        self.assertIn("names = model_names(APP_SUPPORT / 'custom-names.csv', real=floor_names(floor is not None))", text)

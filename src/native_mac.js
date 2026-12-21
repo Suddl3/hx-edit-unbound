@@ -1217,15 +1217,13 @@ function createNamViewNativeMac(symbols = macSymbols) {
         onLeave(result) { if (this.bind && result.toInt32() === 3) result.replace(ptr(2)); },
       });
     },
-    // The IR list draws a row's number from its index; for the NAM list it shows the row's slot instead.
-    numberRowsBySlot(list) {
-      return macAttach(at(O.rowNumber), {
-        onEnter() {
-          const context = this.context;
-          if (!context.x23.equals(list()) || context.x1.readCString() !== '%d') return;
-          context.sp.writeS64(layout.rowSlot(context.x24));
-        },
-      });
+    // Windows numbers the NAM list's rows by their IR slot (native_win.js). The Mac does not: its hook in the middle of
+    // HXLibrarianListBox::DrawItem (+0x3f4, the row number's sprintf) broke that routine on a Floor. In Classic, right-click
+    // an IR slot > Import closed HX Edit every time before the file dialog opened ("pointer being freed was not
+    // allocated" in XGTextCell::SetText under DrawItem, once a null rect in DrawItem), and stock HX Edit 3.82 did not;
+    // without the hook it opens. The NAM list's rows keep HX Edit's own numbers (1, 2, 3 ...), and nothing is hooked.
+    numberRowsBySlot() {
+      return null;
     },
     // The slot check's export file (nam_view exportDiscoverySlot): an absolute POSIX path to a .wav with no '..'
     // segment (the Windows rule asks for a drive letter, so no Mac path passed it: slice 5e-2).
@@ -1294,7 +1292,8 @@ const MAC_FOCUS_EVIDENCE = {
     ['__ZN15L6EdLib_UndoMgr23getCurrentUndoOperationEv+0x20', 'ldr w1, [x19, #0x2c]', 'b9402e61'],
   ]},
 };
-const MAC_FOCUS_LAYOUT = Object.freeze({undoIndex: 0x3fc, undoSize: 0x3f8});
+// (cabTabs: HXParameterViewController's Cab A / Cab B tab group, as its handleEdLibNotification's pageslot branch reads it)
+const MAC_FOCUS_LAYOUT = Object.freeze({undoIndex: 0x3fc, undoSize: 0x3f8, cabTabs: 0x90});
 
 function createFocusViewNativeMac(symbols = macSymbols) {
   if (Process.arch !== 'arm64' || Process.pointerSize !== 8) throw new Error('Focus Mode requires HX Edit arm64');
@@ -1318,6 +1317,38 @@ function createFocusViewNativeMac(symbols = macSymbols) {
         onEnter(args) { callbacks.onEnter(() => layout.notificationName(args[1])); },
         onLeave() { callbacks.onLeave(); },
       });
+    },
+    // Classic's Cab A / Cab B tabs of a dual cab (#86). HX Edit keeps which cab is open for editing only in its parameter
+    // view's tab group (HXParameterViewController +0x90, an HXCustomTabGroup), not in the edit buffer: the Floor's
+    // switch arrives as Device_UIStateChanged {object: "pageslot", attr: 0 | 1} and is put there with SetVal(attr, true,
+    // true); a click on Classic's tab sets it too. Either way the view then calls syncToEditBufferFor(dsp, block, cab
+    // group, ..., tab), as it does when a block is selected: read() is that call's last word, never memory.
+    // choose(tab) is the Floor's own SetVal, on the view that call came from, once its vtable and its tab group's are
+    // checked (a closed view is never called). Run on HX Edit's main thread (the Workbench's writes are).
+    cabTabs() {
+      const sync = symbols.at('__ZN25HXParameterViewController19syncToEditBufferForEiRK8L6StringS2_S2_j');
+      const setVal = new NativeFunction(symbols.at('__ZN8XGWidget6SetValEibb'), 'void', ['pointer', 'int', 'bool', 'bool']);
+      const viewTable = symbols.at('__ZTV25HXParameterViewController+0x10'), tabsTable = symbols.at('__ZTV16HXCustomTabGroup+0x10');
+      let view = null, seen = null;
+      const hook = macAttach(sync, {
+        onEnter(args) {
+          const cab = layout.notificationName(args[3]);
+          view = args[0];
+          seen = /^cab\d{1,2}$/.test(cab || '') ? {dsp: args[1].toInt32(), block: layout.notificationName(args[2]), cab, tab: args[5].toUInt32() ? 1 : 0} : null;
+        },
+      });
+      return {
+        read: () => (seen ? {...seen} : null),
+        choose(tab) {
+          if (!seen || !view || ![0, 1].includes(tab)) return false;
+          if (!view.readPointer().equals(viewTable)) return false;
+          const tabs = view.add(MAC_FOCUS_LAYOUT.cabTabs).readPointer();
+          if (tabs.isNull() || !tabs.readPointer().equals(tabsTable)) return false;
+          setVal(tabs, tab, 1, 1);
+          return true;
+        },
+        detach() { hook.detach(); view = seen = null; },
+      };
     },
     chainProbe() { throw new Error('The chain probe is Windows only'); },
     // (upstream #67's look sync and redo keys: HX Edit 3.82 for Mac's Undo / Redo and its key loop are not found yet;

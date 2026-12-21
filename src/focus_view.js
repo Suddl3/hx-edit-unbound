@@ -56,6 +56,9 @@ function focusEngineStep(memory, blocks, key, now, busy) {
 }
 // A block's @type when it is an amp with its cab (HX Edit's Amp+Cab category; nam_catalog.BLOCK_TYPES)
 const FOCUS_AMP_CAB_TYPE = 3;
+// The flags HX Edit's own block picker adds for a tile's folder (focus_view.PICKER_FLAGS, issue #86): 0x300 a stereo
+// block (Stereo, IR's Dual), 0x200 a Dual cab, 0x100 a Dual Legacy cab
+const FOCUS_PICKER_FLAGS = [0x100, 0x200, 0x300];
 
 // The preset as the pane draws it, from a reader peek(dsp, place, key). Pure: tests run it on a fake reader.
 //   blocks: [{dsp, id, model, position, path, enabled, slot, fullModel, cab}] (slot: a NAM block's capture slot; fullModel:
@@ -74,6 +77,16 @@ function focusSnapshot(peek, cursor, parameters, namEngines) {
       block.path = path === 1 ? 1 : 0;
       block.enabled = peek(dsp, id, '@enabled') !== false;
       if (peek(dsp, id, '@type') === FOCUS_AMP_CAB_TYPE) block.cab = true;
+      if (peek(dsp, id, '@stereo') === true) block.stereo = true;      // (a stereo block: the picker's 0x300, #86)
+      // (a dual cab: its Cab B is a group of its own, named by "@cab", with its own "@model"; #86. An amp's "@cab" is its
+      // Amp+Cab cab, not read here.)
+      if (/^HD2_Cab/.test(model) && /^block/.test(id)) {
+        const group = peek(dsp, id, '@cab');
+        if (typeof group === 'string' && /^cab\d{1,2}$/.test(group)) {
+          const second = peek(dsp, group, '@model');
+          if (typeof second === 'string' && second) block.cabB = {id: group, model: second};
+        }
+      }
       // Where an input takes its signal and an output sends it (HX Edit's input_type / output_type lists), and the
       // split's and the mixer's own settings: the Workbench draws the routing from them.
       const route = id.startsWith('input') ? peek(dsp, id, '@input') : id.startsWith('output') ? peek(dsp, id, '@output') : undefined;
@@ -98,16 +111,17 @@ function focusSnapshot(peek, cursor, parameters, namEngines) {
       blocks.push(block);
     }
   }
-  let selected = null, values = {};
+  let selected = null, values = {}, cabValues = {};
   const at = cursor && blocks.find(block => block.dsp === cursor.dsp && block.id === cursor.block);
   if (at) {
     selected = {dsp: at.dsp, id: at.id};
+    cabValues = focusCabValues(peek, at, parameters);
     for (const key of parameters[at.model] || []) {
       const value = peek(at.dsp, at.id, key);
       if (typeof value === 'number' || typeof value === 'boolean') values[key] = value;
     }
   }
-  return {blocks, selected, values};
+  return {blocks, selected, values, cabValues};
 }
 
 // The selected block: the preset's own cursor (global "@cursor_dsp" / "@cursor_group", which HX Edit writes with every
@@ -165,8 +179,11 @@ function focusCursor(panel, dsp, group) {
 
 // Between full readings, only what a knob, a switch or a footswitch changes: each block's bypass (and a NAM
 // block's capture slot) and the selected block's values. null when the blocks themselves are no longer the same
-// (the selected block's model changed, or the cursor is on a block not seen yet): read everything again.
+// (the selected block's model changed, a dual cab's Cab B changed, or the cursor is on a block not seen yet): read
+// everything again.
 function focusValues(peek, blocks, cursor, parameters, namEngines) {
+  // (Cab B is a group of its own, so no block's "@model" shows a change made on the Floor or in Classic; #86)
+  if (blocks.some(block => block.cabB && peek(block.dsp, block.cabB.id, '@model') !== block.cabB.model)) return null;
   const next = blocks.map(block => {
     const copy = {...block, enabled: peek(block.dsp, block.id, '@enabled') !== false};
     if (namEngines.includes(block.model) || FOCUS_IR_MODEL.test(block.model)) {
@@ -179,17 +196,29 @@ function focusValues(peek, blocks, cursor, parameters, namEngines) {
     }
     return copy;
   });
-  let selected = null, values = {};
+  let selected = null, values = {}, cabValues = {};
   if (cursor && cursor.block) {
     const at = next.find(block => block.dsp === cursor.dsp && block.id === cursor.block);
     if (!at || peek(at.dsp, at.id, '@model') !== at.model) return null;
     selected = {dsp: at.dsp, id: at.id};
+    cabValues = focusCabValues(peek, at, parameters);
     for (const key of parameters[at.model] || []) {
       const value = peek(at.dsp, at.id, key);
       if (typeof value === 'number' || typeof value === 'boolean') values[key] = value;
     }
   }
-  return {blocks: next, selected, values};
+  return {blocks: next, selected, values, cabValues};
+}
+
+// The selected dual cab's Cab B values (its own group, block.cabB.id), for the card's Cab B tab; {} for any other block (#86)
+function focusCabValues(peek, block, parameters) {
+  const values = {};
+  if (!block || !block.cabB) return values;
+  for (const key of parameters[block.cabB.model] || []) {
+    const value = peek(block.dsp, block.cabB.id, key);
+    if (typeof value === 'number' || typeof value === 'boolean') values[key] = value;
+  }
+  return values;
 }
 
 // Where to click HX Edit's own chain to select a block: its cell in the DSP's chain panel, low in the cell (on
@@ -329,7 +358,7 @@ function focusFailureNotice(error, command, liteStore) {
 // Where a chain change that failed was going, for its trace line: an add's path, lane, place and what was added; an
 // IR change's block and slot. {} for anything else.
 function focusFailedTarget(command) {
-  const keys = command && command.action === 'add' ? ['dsp', 'lane', 'place', 'symbol', 'slot', 'engine'] :
+  const keys = command && command.action === 'add' ? ['dsp', 'lane', 'place', 'symbol', 'slot', 'engine', 'flags'] :
                command && command.action === 'ir' ? ['dsp', 'id', 'slot'] : [];
   return Object.fromEntries(keys.filter(key => command[key] !== undefined).map(key => [key, command[key]]));
 }
@@ -836,7 +865,13 @@ function installFocusView(options, parts, native = createFocusViewNativeWin()) {
     // (an Amp+Cab row: the amp with its cab, command.cab; the same amp alone or with its cab is still a change)
     let hasCab = !!block.cab;
     try { hasCab = targetBinding.peekValue(editor, block.dsp, block.id, '@type') === FOCUS_AMP_CAB_TYPE; } catch (_) { /* as read */ }
-    const sameKind = command.action === 'capture' || !!command.cab === hasCab;
+    // (a tile's picker flag, #86: from a Stereo or Mono tile the same model is still a change when the block is the other
+    // kind, as read now; a Dual or Dual Legacy cab's kind is not read, so its pick is always made)
+    let stereo = !!block.stereo;
+    try { stereo = targetBinding.peekValue(editor, block.dsp, block.id, '@stereo') === true; } catch (_) { /* as read */ }
+    const flags = command.action === 'model' && FOCUS_PICKER_FLAGS.includes(command.flags) ? command.flags : 0;
+    const sameKind = command.action === 'capture' ||
+                     (!!command.cab === hasCab && flags !== 0x100 && flags !== 0x200 && (flags === 0x300) === stereo);
     // (a capture: the NAM block its version plays in when the page names one, command.engine, focus_view.checked_capture;
     // else the block's own NAM engine, or NAM A2 Lite for another block)
     const engine = command.action === 'capture' && namEngines.includes(command.engine) ? command.engine : null;
@@ -858,7 +893,7 @@ function installFocusView(options, parts, native = createFocusViewNativeWin()) {
         // A capture on a block of another engine: the engine and its slot as ONE undo step (target_binding
         // setModelCapture), as a capture added is. Two steps apart, one Undo left the block on IR slot 1.
         if (command.action === 'capture') targetBinding.setModelCapture(editor, block.dsp, block.id, next, command.slot);
-        else targetBinding.setModel(editor, block.dsp, block.id, next, !!command.cab);
+        else targetBinding.setModel(editor, block.dsp, block.id, next, !!command.cab, flags);
       } else if (command.action === 'capture') {
         // the same engine: the slot alone (one undo step)
         targetBinding.setIndex(editor, block.dsp, block.id, command.slot);
@@ -958,7 +993,7 @@ function installFocusView(options, parts, native = createFocusViewNativeWin()) {
           const reread = targetBinding.lastReread ? targetBinding.lastReread() : null;
           send({type: 'toneTrace', reason: 'focus-view', stage: 'add-capture-one-step', slot: command.slot, undo: [before, added, undoIndex()], ...(reread ? {reread} : {})});
         } else addFollow = {dsp: command.dsp, lane: command.lane, place: command.place, slot: command.slot, model: next, until: Date.now() + ADD_FOLLOW_MS};
-      } else targetBinding.addModel(editor, command.dsp, command.lane, command.place, next, !!command.cab);
+      } else targetBinding.addModel(editor, command.dsp, command.lane, command.place, next, !!command.cab, command.flags || 0);
     } else if (command.action === 'moveSplit') {
       // The split or the mixer to another gap of lane A (target_binding moveSplit: HX Edit's own move, one undo step).
       const node = (known || []).find(item => item.dsp === command.dsp && item.id === command.id);
@@ -977,6 +1012,14 @@ function installFocusView(options, parts, native = createFocusViewNativeWin()) {
         max: ['controller', `${at}.${command.key}.@max`, 'float']};
       const [group, key, kind] = fields[command.field];
       targetBinding.writeTree(editor, group, key, command.value, kind);
+    } else if (command.action === 'cabTab') {
+      // Cab A or Cab B open for editing, as the Floor's own switch sets it: Classic's tabs and the Floor follow (#86)
+      const block = (known || []).find(item => item.dsp === command.dsp && item.id === command.id);
+      if (!block || !block.cabB || !cabTabs || !cabTabs.choose(command.tab)) { send({type: 'toneTrace', reason: 'focus-view', stage: 'chain-skipped', action: command.action}); return; }
+      changed = true;
+    } else if (command.action === 'cabModel') {
+      // Cab B of a dual cab: its cab group's "@model", flags 0, one undo step (HX Edit's own picker writes it so; #86)
+      targetBinding.setModel(editor, command.dsp, command.id, command.symbol, false, 0);
     } else if (command.action === 'ir') {
       // The IRs drawer: another IR on an IR block (its Index, as HX Edit's IR picker writes it: one undo step)
       const block = (known || []).find(item => item.dsp === command.dsp && item.id === command.id);
@@ -1183,7 +1226,10 @@ function installFocusView(options, parts, native = createFocusViewNativeWin()) {
   function write(command) {
     // One value of one block the pane shows, never anything else. A drag left open is closed first.
     const block = (known || []).find(item => item.dsp === command.dsp && item.id === command.id);
-    const allowed = block && (command.key === '@enabled' || (parameters[block.model] || []).includes(command.key));
+    // (or a value of a dual cab's Cab B: its own group, "cab0", read as block.cabB; #86)
+    const cabOf = !block && /^cab\d{1,2}$/.test(String(command.id)) ? (known || []).find(item => item.dsp === command.dsp && item.cabB && item.cabB.id === command.id) : null;
+    const allowed = block ? command.key === '@enabled' || (parameters[block.model] || []).includes(command.key)
+                          : !!cabOf && (parameters[cabOf.cabB.model] || []).includes(command.key);
     if (!allowed || editor.isNull()) { send({type: 'toneTrace', reason: 'focus-view', stage: 'write-skipped', key: String(command.key).slice(0, 32)}); return; }
     const same = drag && drag.dsp === command.dsp && drag.id === command.id && drag.key === command.key;
     if (drag && !same) endDrag('another value');
@@ -1252,7 +1298,7 @@ function installFocusView(options, parts, native = createFocusViewNativeWin()) {
           changed = true;
           send({type: 'focusPreset', number: command.number});
           send({type: 'toneTrace', reason: 'focus-view', stage: 'preset', number: command.number});
-        } else if (['add', 'remove', 'move', 'moveSplit', 'route', 'endpoint', 'assign', 'snapValue', 'splitType', 'redo', 'ir', 'undo', 'rename', 'snapColor'].includes(command.action)) change(command);
+        } else if (['add', 'remove', 'move', 'moveSplit', 'route', 'endpoint', 'assign', 'snapValue', 'splitType', 'redo', 'ir', 'cabModel', 'cabTab', 'undo', 'rename', 'snapColor'].includes(command.action)) change(command);
         else if (command.action) swap(command); else write(command);
       }
       catch (error) {
@@ -1381,6 +1427,7 @@ function installFocusView(options, parts, native = createFocusViewNativeWin()) {
       // (native.undoSize: how many, 33), not a count, and a preset load leaves it as it was. The Workbench counts the
       // steps made on the loaded preset from its moves (workbenchOwnSteps).
       try { state.undoAt = native.undoIndex(editor); } catch (_) { state.undoAt = null; }
+      try { state.cabTab = cabTabs ? cabTabs.read() : null; } catch (_) { state.cabTab = null; }
       try { const size = native.undoSize(editor); state.undoSize = size >= 2 && size <= 1024 ? size : null; } catch (_) { state.undoSize = null; }
       // Something to undo, as HX Edit's Edit menu asks it (target_binding canUndo); null when it cannot be read
       try { state.undo = targetBinding.canUndo ? targetBinding.canUndo(editor) : null; } catch (_) { state.undo = null; }
@@ -1585,6 +1632,11 @@ function installFocusView(options, parts, native = createFocusViewNativeWin()) {
   // Anything but a plain value change (a block added, moved or replaced, a preset or snapshot loaded) means
   // the blocks are read again; a value change only the values.
   // (eventName: the notification's name, read when asked; it throws when it cannot be read)
+  // A dual cab's Cab A / Cab B tab (#86): which cab Classic and the Floor have open for editing, and the Workbench's
+  // choice of it (native.cabTabs: the Mac's; none on Windows yet, where the page keeps its own tab)
+  let cabTabs = null;
+  try { if (typeof native.cabTabs === 'function') cabTabs = native.cabTabs(); }
+  catch (error) { send({type: 'toneTrace', reason: 'focus-view', stage: 'cab-tabs-unavailable', error: String(error.message)}); }
   const hook = native.onNotification({
     onEnter(eventName) {
       if (!on) return;
@@ -1656,16 +1708,17 @@ function installFocusView(options, parts, native = createFocusViewNativeWin()) {
         queued = false; ask();
       } else if (on && [0, 1].includes(value.dsp) && typeof value.id === 'string' && chainBlock.test(value.id) && writes.length < 32 &&
                  ((value.action === 'model' && typeof value.symbol === 'string' && modelSymbol.test(value.symbol) && !namEngines.includes(value.symbol) &&
-                   [undefined, true].includes(value.cab)) ||
+                   [undefined, true].includes(value.cab) && (value.flags === undefined || (FOCUS_PICKER_FLAGS.includes(value.flags) && !value.cab))) ||
                   (value.action === 'capture' && Number.isInteger(value.slot) && value.slot >= 1 && value.slot <= captureLast &&
                    (value.engine === undefined || namEngines.includes(value.engine))))) {
         writes.push({action: value.action, dsp: value.dsp, id: value.id, symbol: value.symbol, slot: value.slot, engine: value.engine});
         if (value.action === 'model' && value.cab === true) writes[writes.length - 1].cab = true;   // (an Amp+Cab row)
+        if (value.action === 'model' && FOCUS_PICKER_FLAGS.includes(value.flags)) writes[writes.length - 1].flags = value.flags;   // (#86)
         queued = false; ask();
       } else if (on && [0, 1].includes(value.dsp) && writes.length < 32 && (
                  (value.action === 'add' && [0, 1].includes(value.lane) && Number.isInteger(value.place) && value.place >= 0 && value.place <= 7 &&
                   ((typeof value.symbol === 'string' && modelSymbol.test(value.symbol) && !namEngines.includes(value.symbol) && value.slot === undefined &&
-                    [undefined, true].includes(value.cab)) ||
+                    [undefined, true].includes(value.cab) && (value.flags === undefined || (FOCUS_PICKER_FLAGS.includes(value.flags) && !value.cab))) ||
                    ((value.symbol === undefined || (typeof value.symbol === 'string' && FOCUS_IR_MODEL.test(value.symbol))) && Number.isInteger(value.slot) && value.slot >= 1 && value.slot <= (value.symbol === undefined ? captureLast : 127) &&
                     (value.engine === undefined || (value.symbol === undefined && namEngines.includes(value.engine)))) ||
                    (value.symbol === FOCUS_FULL_MODEL && value.dsp === 0 && Number.isInteger(value.slot) && value.slot >= 1 && value.slot <= 128 &&
@@ -1676,6 +1729,8 @@ function installFocusView(options, parts, native = createFocusViewNativeWin()) {
         writes.push({action: value.action, dsp: value.dsp, id: value.id, lane: value.lane, place: value.place, symbol: value.symbol, slot: value.slot,
                      engine: value.action === 'add' ? value.engine : undefined, to: value.action === 'move' ? value.to : undefined});
         if (value.action === 'add' && value.cab === true) writes[writes.length - 1].cab = true;     // (an Amp+Cab row)
+        if (value.action === 'add' && FOCUS_PICKER_FLAGS.includes(value.flags) && typeof value.symbol === 'string' && value.slot === undefined)
+          writes[writes.length - 1].flags = value.flags;                                          // (the picker's flag, #86)
         queued = false; ask();
       } else if (on && value.action === 'moveSplit' && [0, 1].includes(value.dsp) && ['split', 'join'].includes(value.id) &&
                  Number.isInteger(value.place) && value.place >= 0 && value.place <= 8 && writes.length < 32) {
@@ -1686,6 +1741,16 @@ function installFocusView(options, parts, native = createFocusViewNativeWin()) {
                  (value.key === undefined || (typeof value.key === 'string' && /^[A-Za-z0-9_ ]{1,48}$/.test(value.key))) &&
                  (typeof value.value === 'boolean' || Number.isFinite(value.value) || (typeof value.value === 'string' && /^[\x20-\x7e]{0,16}$/.test(value.value)))) {
         writes.push({action: 'assign', dsp: value.dsp, id: value.id, field: value.field, key: value.key, value: value.value});
+        queued = false; ask();
+      } else if (on && value.action === 'cabTab' && [0, 1].includes(value.dsp) && typeof value.id === 'string' && chainBlock.test(value.id) &&
+                 [0, 1].includes(value.tab) && writes.length < 32) {
+        // (Cab A or Cab B of a dual cab open for editing, focus_view.checked_cab_tab; #86)
+        writes.push({action: 'cabTab', dsp: value.dsp, id: value.id, tab: value.tab});
+        queued = false; ask();
+      } else if (on && value.action === 'cabModel' && [0, 1].includes(value.dsp) && typeof value.id === 'string' && /^cab\d{1,2}$/.test(value.id) &&
+                 typeof value.symbol === 'string' && /^HD2_Cab/.test(value.symbol) && modelSymbol.test(value.symbol) && writes.length < 32) {
+        // (Cab B of a dual cab: its cab group's "@model", focus_view.checked_cab_b; #86)
+        writes.push({action: 'cabModel', dsp: value.dsp, id: value.id, symbol: value.symbol});
         queued = false; ask();
       } else if (on && value.action === 'ir' && [0, 1].includes(value.dsp) && typeof value.id === 'string' && chainBlock.test(value.id) &&
                  Number.isInteger(value.slot) && value.slot >= 1 && value.slot <= 127 && writes.length < 32) {
@@ -1779,7 +1844,7 @@ function installFocusView(options, parts, native = createFocusViewNativeWin()) {
     send({type: 'toneTrace', reason: 'focus-view', stage: 'redo-key-unavailable', error: String(error.message)});
   }
   listen(); commands();
-  return { set, dispose() { set(false); if (stripWatch) clearInterval(stripWatch); hook.detach(); for (const one of redoKeyHooks) one.detach(); } };
+  return { set, dispose() { set(false); if (stripWatch) clearInterval(stripWatch); hook.detach(); if (cabTabs) cabTabs.detach(); for (const one of redoKeyHooks) one.detach(); } };
 }
 
 if (typeof module !== 'undefined' && module.exports) {

@@ -394,24 +394,15 @@ result.overridden = [native.menuText(menu), native.setMenuText(menu, 'x')];
         self.assertEqual(out['setCall'], ['__ZN12XGTextWidget7SetTextEPKcb', True, '12: Plexi', 0])
         self.assertEqual(out['overridden'], [None, False])
 
-    def test_row_numbers_show_the_slot_in_the_nam_list_only(self):
+    def test_the_nam_lists_row_numbers_hook_nothing_on_the_mac(self):
+        # A hook inside HXLibrarianListBox::DrawItem made Classic's IR Import close HX Edit (Floor, 2026-12-20): the
+        # Mac keeps HX Edit's own row numbers and installs no hook there.
         out = self.run_operations(r"""
-const list = Memory.alloc(0x300), other = Memory.alloc(0x300), row = Memory.alloc(0x128);
-row.add(0x100).writeU32(41);                               // slot 42
-native.numberRowsBySlot(() => list);
-const hook = hooks.at(-1);
-result.site = hook.name;
-const draw = (x23, format) => {
-  const sp = Memory.alloc(16); sp.writeS64(7);
-  hook.handlers.onEnter.call({context: {x23, x24: row, x1: Memory.allocUtf8String(format), sp}});
-  return memory.get(sp.n);
-};
-result.nam = draw(list, '%d');
-result.ir = draw(other, '%d');
-result.preset = draw(list, '%03d');
+const before = hooks.length;
+result.returned = native.numberRowsBySlot(() => Memory.alloc(0x300));
+result.hooks = hooks.length - before;
 """)
-        self.assertEqual(out['site'], MAC_ROW_NUMBER)
-        self.assertEqual((out['nam'], out['ir'], out['preset']), (42, 7, 7))
+        self.assertEqual((out['returned'], out['hooks']), (None, 0))
 
     def test_the_library_bind_sees_three_tabs_only_for_the_library(self):
         out = self.run_operations(r"""
@@ -457,9 +448,6 @@ hook.handlers.onEnter.call({context: {}}, [new P(21), new P(22), new P(23)]);
                          '__ZN27HXModelSelectViewController23handleEdLibNotificationERK8L6StringRK9L6Variant')
         self.assertEqual(out['notification'], {'self': 21, 'name': 22, 'data': 23})
 
-
-MAC_ROW_NUMBER = ('__ZNK18HXLibrarianListBox8DrawItemEP13XGDrawContextRK6XGRectPKN15XGListBoxWidget11LISTBOXITEMEib'
-                  '+0x3f4')
 
 if __name__ == '__main__':
     unittest.main()

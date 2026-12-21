@@ -240,3 +240,5 @@
 0xa913a0 __ZTV18HelixEditorService
 0xa90d30 __ZTV21HelixLibrarianService
 0xa7c7b8 __ZTV8L6Buffer
+0x57edfc __ZN25HXParameterViewController19syncToEditBufferForEiRK8L6StringS2_S2_j
+0xa962f0 __ZTV25HXParameterViewController
