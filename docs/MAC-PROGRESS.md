@@ -98,6 +98,10 @@ and what waits for the owner. Re-read both after every context compaction.
 ## Next
 - **Snapshot colours in the Workbench (2026-12-21): done in code, Floor check waiting** (MAC-PLAN.md "Snapshot colours in
   the Workbench"). Written through the edit buffer as a snapshot's name is; HX Edit's own Set Snapshot Color was not needed.
+- **mac-groundwork brought up to date (2026-12-21, the owner's OK; local, not pushed): a23df19b.** main (2804dcf, #65 to
+  #84) merged as mac-support's dccbc1e4 resolved it, then cherry-picked: 3f7f1217, 202f3e66 and the 12 shared commits of
+  tmuka's (d336e76a to 4b519b70). Every file Windows runs is byte-identical on both branches again. Two test files check
+  the Mac's launcher only where it is. Not run on Windows yet.
 - **Upstream #67 (v0.9.0, `2424dd3`) on the Mac: the look sync is still open.** Its undo step and clear
   (`target_binding.js` `markChanged` / `clearUndo`: HX Edit's undo open/close and undo-buffer clear at Windows
   addresses) and its Undo / Redo and redo-key hooks have no Mac addresses found yet: `target_binding_macos.js` and
