@@ -267,13 +267,29 @@ def editor_libusb(source):
     return apps[0] / 'Contents' / 'MacOS' / 'libusb-1.0.0.dylib'
 
 
+def floor_names(with_floor):
+    """HX Edit's names as the Floor has them (look sync, the .pyw's gear_now): True for the real gear names when the last
+    reading of the Floor for this library says its firmware shows them, False for Helix names; None (the Real gear names
+    setting decides, as before) when no reading says, without a Floor, or when it can't be worked out."""
+    if not with_floor:
+        return None
+    try:
+        import floor_send
+        from nam_catalog import load_settings
+        shown = floor_send.gear_shown(load_settings(), floor=True)
+        return shown['names'] == 'real' if isinstance(shown, dict) and shown.get('names') in ('helix', 'real') else None
+    except Exception as error:                  # (a convenience: never a failed launch)
+        launch_core.trace({'type': 'gear', 'event': 'follow-failed', 'error': str(error)[:200]})
+        return None
+
+
 def working_editor(source, workspace, hx_nam=None, *, floor=None):
     """floor: the Floor's profile the copy's NAM blocks follow (floor_firmware_macos.catalog_profile, slice 4-1b), or
     None. The bundled copy is used while its NAM blocks match it; otherwise a copy is made from the installed HX Edit
     with the Floor's blocks and costs, as the .pyw's prepare_copy(floor=...) does."""
     from nam_catalog import model_names, patch_hx_catalog, rename_stock_models
 
-    names = model_names(APP_SUPPORT / 'custom-names.csv')
+    names = model_names(APP_SUPPORT / 'custom-names.csv', real=floor_names(floor is not None))
     bundled = ROOT / 'HX Edit.app'
     destination = workspace / 'HX Edit.app'
     fitting = True
