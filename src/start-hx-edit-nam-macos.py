@@ -536,6 +536,8 @@ def run_editor(editor, workspace, profiles, scan_failed, *, firmware=None, floor
             # (slice 3-6: TONE3000 over the Workbench's lower panel, its tray and the Plays on row)
             layouts.attach_preview(preview)
             if floor is not None:
+                # (the Lite migration, as the .pyw's lite_migration: before the library view, which draws its part)
+                layouts.attach_migration(store_now, floor, floor.library)
                 layouts.attach_library(floor.library)    # (slice 4-7: the Workbench's NAM library view)
 
         def receive(event, _data):
@@ -553,7 +555,10 @@ def run_editor(editor, workspace, profiles, scan_failed, *, firmware=None, floor
                 store_now.note(payload)              # (the store's sender's own word on its install, slice 8-4)
             if meter.receive(payload):
                 return
-            if floor is not None and floor.receive(payload) and kind not in TRACED:
+            floor_handled = floor is not None and floor.receive(payload)
+            if layouts is not None:
+                layouts.migration_note(payload)      # (after the host's floorInventory, as the .pyw's lite_migration)
+            if floor_handled and kind not in TRACED:
                 return
             if layouts is not None and layouts.receive(payload):
                 return
