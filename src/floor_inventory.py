@@ -185,6 +185,9 @@ class FloorInventoryService:
         self.clock, self.lock = clock, RLock()
         self.active = None
         self.closed = False
+        # {contentId: the exported WAV as read} of each capture read back this launch (at most KEEP, the newest): the
+        # payload bytes HX Edit Unbound's Lite migration sends to the store (lite_migration_ui; HX Edit holds the link)
+        self.kept = {}
 
     def prepare(self, value):
         with self.lock:
@@ -192,7 +195,7 @@ class FloorInventoryService:
                 raise ValueError('Discovery closed')
             if (not isinstance(value.get('token'), str) or not 1 <= len(value['token']) <= 80
                     or type(value.get('slot')) is not int or not 1 <= value['slot'] <= 127
-                    or type(value.get('device')) is not int or value['device'] != FLOOR
+                    or type(value.get('device')) is not int or value['device'] not in (FLOOR, 0x210004)
                     or type(value.get('revision')) is not int or value['revision'] < 0):
                 raise ValueError('Invalid discovery request')
             if self.active is not None:
@@ -263,6 +266,10 @@ class FloorInventoryService:
                 captured = found['kind'] in ('nam', 'pedal')
                 result = {'token': active['token'], 'status': 'matched' if captured else 'ir'}
                 if captured:
+                    self.kept.pop(found['contentId'], None)
+                    self.kept[found['contentId']] = bytes(raw)
+                    while len(self.kept) > self.KEEP:
+                        self.kept.pop(next(iter(self.kept)))
                     result['kind'] = found['kind']
                     result['evidence'] = {key: submitted[key] for key in ('request', 'sequence', 'slot', 'device', 'revision')}
                     result['evidence'].update(contentId=found['contentId'], automaticToken=active['token'])
@@ -270,6 +277,13 @@ class FloorInventoryService:
                 result = {'token': active['token'], 'status': 'discarded', 'reason': str(error)}
             self.active = None
             return result
+
+    KEEP = 256
+
+    def payload_wavs(self):
+        """{contentId: exported WAV bytes} of the captures read back this launch (the content id is of the bytes)."""
+        with self.lock:
+            return dict(self.kept)
 
     def connection_changed(self):
         with self.lock:

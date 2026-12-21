@@ -11,13 +11,18 @@ import user_data
 import launch_core
 from launch_core import ask_firmware, remembered_captures, startup_line
 import tempfile
-from threading import Event, Thread, Timer
+from threading import Event, Lock, Thread, Timer, enumerate as running_threads
 import time
 
 
 ROOT = Path(__file__).resolve().parent
 # helix-lt-nam's converter: inside a built package (beside src), else beside the repository folder
 FLOOR_SEEN = None   # the Floor's firmware profile for this launch (floor_firmware.detect), set by the launcher
+FLOOR_SETTINGS = None   # the Floor settings page's view for this launch (floor_settings.page_view), in memory only;
+                        # None: no page (not a Floor launch, not a Helix Floor)
+FLOOR_SETTINGS_READ = None   # that reading itself (floor_settings.Reading), for changing a setting (floor_settings_change)
+FLOOR_SETTINGS_KEEP = None   # the kept copy and its question after a firmware install (floor_settings_keep.Keep), when changing is on
+FLOOR_STORE_SESSION = None   # this launch's capture-store session (floor_capture_store.SessionReport), when one ran
 SHOWN = None        # what this launch's copy shows of the gear: gear_follow.follow's answer (name_gear), or None
 # (look sync's two lines, gear_follow: the panes show them for a moment; Art packs keeps the first while it is true)
 NEXT_START = 'HX Edit will match your Floor at its next start.'
@@ -88,12 +93,16 @@ def claim_launch(name=LAUNCH_LOCK):
 
 
 def show_running_editor():
-    """Bring the editor of the launch already running forward (when its window exists yet)."""
+    """Bring the editor of the launch already running forward. With no editor window the running launch is still starting or
+    (more often) finishing with the Floor after HX Edit closed (its capture queue, up to the close bound): say so, so the
+    second start is not silent."""
     window = editor_window()
     if window:
         user32 = ctypes.windll.user32
         user32.ShowWindow(window, 9)            # SW_RESTORE
         user32.SetForegroundWindow(window)
+    else:
+        message('HX Edit Unbound is finishing with the Floor, try again in a moment.', 0x40)     # MB_ICONINFORMATION
 
 
 def message(text, flags):
@@ -114,6 +123,136 @@ def level_di(exe):
 def trace(payload):
     """Append editor diagnostics to TRACE; they hold no capture or preset names (launch_core.trace)."""
     launch_core.trace(payload, TRACE)
+
+
+def floor_firmware_store_with_lite_kinds(floor):
+    """Whether the Floor's own 0x4f answer lists a Lite (2) or Pedal (3) store kind (floor_firmware.lite_store / pedal_store)."""
+    import floor_firmware
+    return floor_firmware.lite_store(floor) or floor_firmware.pedal_store(floor)
+
+
+def run_launch_store_session(floor, library=None, run=None, closing=False):
+    """The Floor's capture store, at the start and again at the close, only when something is queued for it
+    (floor_reference's text): the queue runs with a hard watchdog, then one LIST is kept in FLOOR_STORE_SESSION. Called
+    from apply_floor_look: at the start on the Floor-work thread, at the close (closing) on the close work thread (close_floor_jobs) once HX Edit has
+    let the USB link go. Never raises, never fails the launch (whatever goes wrong is one line in trace.log); returns the
+    session's report or None."""
+    global FLOOR_STORE_SESSION
+    try:
+        from floor_reference import store_session_wanted
+        if not store_session_wanted(floor_reference=True, firmware=floor):
+            return None
+        if library is None:
+            from nam_library import Library
+            library = Library()
+        if run is None:
+            from floor_capture_store import run_store_session as run
+        if closing:
+            from floor_capture_store import CLOSE_WATCHDOG
+            report = run(floor, library, firmware_tools=CONVERTER.parent, watchdog=CLOSE_WATCHDOG)
+        elif os.environ.get('HX_UNBOUND_LIVE_SELF_CHECK') == '1':
+            # (the live sender's self-check: this start's LIST is read even with nothing queued, to compare with the
+            # one read through HX Edit; floor_store_live.SELF_CHECK)
+            report = run(floor, library, firmware_tools=CONVERTER.parent, read_anyway=True, requeue=False)
+        elif floor_firmware_store_with_lite_kinds(floor):
+            # (a Floor whose 0x4f marker has kind 2 or 3: the catalog's store numbers are made fresh from the LIST at every
+            # start, nothing queued or not, before any drag or Clear; a store for the Full only, with no marker, reads only what is queued. A
+            # capture that LIST says needs re-sending is queued for the close, as on every other Floor: requeue as default)
+            report = run(floor, library, firmware_tools=CONVERTER.parent, read_anyway=True)
+        else:
+            report = run(floor, library, firmware_tools=CONVERTER.parent)
+        if report is None:
+            return None
+        FLOOR_STORE_SESSION = report
+        counts = {}
+        for _, _, status in report.results:
+            counts[status] = counts.get(status, 0) + 1
+        trace({'type': 'startup', 'event': 'floor-store-close' if closing else 'floor-store', 'results': counts, 'listed': None if report.listed is None
+               else len(report.listed), 'watchdog': report.watchdog, 'seconds': round(report.seconds, 1),
+               'requests': report.requests, 'arms': report.arms, 'lockUnconfirmed': report.lock_unconfirmed,
+               'workerAlive': report.worker_alive})
+        return report
+    except BaseException as error:                  # (a worker's last word or a bad import: never a failed launch)
+        if isinstance(error, (KeyboardInterrupt, SystemExit)):
+            raise
+        try:
+            trace({'type': 'startup', 'event': 'floor-store-failed', 'error': f'{type(error).__name__}: {error}'[:200]})
+        except Exception:
+            pass
+        return None
+
+
+def store_shown():
+    """Whether the library pages show the capture store's parts (floor_firmware.store_shown: the Floor reported a store,
+    or did not answer and the last one that did had one)."""
+    import floor_firmware
+    return floor_firmware.store_shown(FLOOR_SEEN)
+
+
+def library_store(live=None):
+    """What the Floor's capture store allows from this launch, for the library pages: (state, words), floor_firmware.store_status;
+    with live (floor_store_live.LiveStore) a third value: whether Send / Remove go at once through HX Edit's link."""
+    import floor_firmware
+    state, words = floor_firmware.store_status(FLOOR_SEEN)
+    if live is None:
+        return (state, words)
+    # (and, for the Floor view, the store with its last LIST: through HX Edit, else this start's session)
+    listed, source = live.listing(FLOOR_STORE_SESSION)
+    lite = floor_firmware.lite_store(FLOOR_SEEN)       # (its store holds NAM Lite captures too: one store list of every kind)
+    import focus_view                                  # (and a Lite block's capture is a store number: the picker's check)
+    focus_view.set_store_captures(lite, listed, pedal=floor_firmware.pedal_store(FLOOR_SEEN))
+    shown = getattr(FLOOR_SEEN, 'store', None) if state == 'ready' or lite else None
+    result = (state, words, bool(live.offered), (shown, listed, source, getattr(live, 'list_problem', None)))
+    if lite:                                           # (a fifth value: what each Lite variant can do on this Floor,
+        # and the blocks that play it, smallest first: floor_firmware.store_blocks, as Put on block chooses)
+        result += ({variant: (*floor_firmware.lite_store_status(FLOOR_SEEN, variant),
+                              list(floor_firmware.store_blocks(FLOOR_SEEN, variant)))
+                    for variant in ('original', 'light16', 'light14', 'pedal')},)
+    return result
+
+
+def floor_settings_view(reading):
+    """The Floor settings page's view for this launch (floor_settings.page_view: "floorFirmwareAsk": false says asking is
+    off), with the reading's line in trace.log (no values). None, and the reason in trace.log, when it cannot be made."""
+    try:
+        import floor_firmware
+        import floor_settings
+        from nam_catalog import load_settings
+        line = reading.trace_line() if reading is not None else None
+        if line:
+            trace(line)
+        return floor_settings.page_view(reading, asked=floor_firmware.asking(load_settings()))
+    except Exception as error:                  # (the page only: never the launch)
+        trace({'type': 'floorSettings', 'event': 'view-failed', 'error': f'{type(error).__name__}: {error}'[:200]})
+        return None
+
+
+def floor_settings_changing():
+    """Whether changing a Floor setting is offered this launch: settings.json "floorSettingsChange" is exactly true and
+    the page was read from this Floor. Never raises."""
+    try:
+        import floor_settings_change
+        from nam_catalog import load_settings
+        return (floor_settings_change.switch_on(load_settings()) and isinstance(FLOOR_SETTINGS, dict)
+                and FLOOR_SETTINGS.get('state') == 'read' and FLOOR_SETTINGS_READ is not None)
+    except Exception:
+        return False
+
+
+def floor_settings_kept():
+    """The kept copy of the Floor's settings (floor_settings_keep.Keep, floor-settings.json beside settings.json), compared
+    with this start's reading: only when changing is on and the page was read (floor_settings_changing); otherwise None and
+    no file is read or written. Never raises."""
+    try:
+        if not floor_settings_changing():
+            return None
+        import floor_settings_keep
+        keep = floor_settings_keep.Keep(FLOOR_SETTINGS_READ, trace=trace)
+        keep.at_start()
+        return keep
+    except Exception as error:                  # (the page only: never the launch)
+        trace({'type': 'floorSettingsKeep', 'event': 'unavailable', 'error': f'{type(error).__name__}'[:80]})
+        return None
 
 
 def choose_and_train(payload, workspace):
@@ -197,6 +336,13 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
         except Exception as error:
             trace({'type': 'startup', 'event': 'library-check-failed', 'error': str(error)[:200]})
             return None
+    def migration_view():
+        # (the Lite migration's part of the Workbench's library message; None on every other Floor)
+        try:
+            return lite_migration.view() if lite_migration is not None else None
+        except Exception as error:
+            trace({'type': 'liteMigration', 'event': 'view-failed', 'error': f'{type(error).__name__}'})
+            return None
     memory = None
     if floor_reference:
         try:
@@ -212,6 +358,10 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
             print(f'Could not write the startup line: {error}')
     host = None
     preview = None
+    live_store = None           # Send / Remove capture to Floor while HX Edit is open (floor_store_live.LiveStore)
+    settings_change = None      # changing a Floor setting while HX Edit is open (floor_settings_change.Changes), when on
+    change_settings = False     # (floor_settings_changing: its script goes into HX Edit's)
+    lite_migration = None       # NAM Lite captures still in IR slots, into the store on the player's Review / Move
     sidebar = None
     meter = None
     focus = None
@@ -250,6 +400,22 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
         # Level's logic (level_view.js, shared with macOS) before tone_view.js, which hands it Windows' natives
         tone = '\n'.join((ROOT / name).read_text(encoding='utf-8') for name in ('level_view.js', 'tone_view.js'))
         options = dict(FLOOR_REFERENCE_OPTIONS) if floor_reference else {}
+        if floor_firmware.lite_store(FLOOR_SEEN):
+            # (a Floor whose capture store holds its NAM Lite captures, its own 0x4f answer at this start: a Lite block's
+            # Model is a store number there, never an IR slot. Absent on every other Floor: the scripts as before)
+            options['liteStore'] = True
+            # (and the blocks that play each version, smallest first: a capture dragged from HX Edit's own list goes on
+            # the block Put on block would choose, floor_firmware.store_block)
+            options['storeBlocks'] = {variant: list(floor_firmware.store_blocks(FLOOR_SEEN, variant))
+                                      for variant in ('original', 'light16', 'light14', 'pedal')}
+        elif floor_firmware.pedal_store(FLOOR_SEEN):
+            # (a store that takes Pedal captures, kind 3, without the Lite kind: the NAM Pedal block's Model is a store
+            # number; the Lite blocks keep User IR slots)
+            options['pedalStore'] = True
+        if floor_firmware.store_models(FLOOR_SEEN):
+            # (a Floor with a capture store: the blocks whose Model is a store number there, so the record of opened
+            # presets keeps the numbers they play and a Remove from Floor can say which use it. Absent without a store)
+            options['storeModels'] = list(floor_firmware.store_models(FLOOR_SEEN))
         before, initialize, after = '', '', ''
         if navigation:
             options.update(navigation=True, nativeDiscovery=True, payloadMetadata=library.payload_metadata())
@@ -259,7 +425,7 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
             # (and the names this editor gave its own previews in User IR 128: a leftover of ours is replaced without
             # asking, anything else is asked about first; Batch 3)
             options.update(leftoverPreview=memory.preview(), rememberedSlots=memory.slots(), ownPreviews=list(memory.previews()),
-                           presetUsage=memory.presets(), pickerSides=memory.sides(),
+                           presetUsage=memory.presets(), presetStores=memory.preset_stores(), pickerSides=memory.sides(),
                            favoriteSlots=memory.favorites(), favoriteLooks=memory.looks())
             # The NAM block category exists in this copy's catalog (nam_catalog.patch_nam_category).
             options.update(namCategory=(exe.parent / 'res' / 'icons_category' / 'FX_HX_Category_NAM_Amp.png').is_file())
@@ -310,15 +476,36 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     trace({'type': 'workbench', 'event': 'unavailable', 'error': str(error)})
             # Read-only research probes: only in a copy prepared with this marker file.
             options.update(namProbe=(exe.parent / 'res' / 'nam-probe.flag').is_file())
+            # (the library's words in HX Edit's own messages: the store's on a Floor with one, floor_firmware.store_shown)
+            options.update(storeShown=store_shown())
             before = '\n'.join((ROOT / name).read_text(encoding='utf-8') for name in
-                ('library_slot_state.js', 'automatic_slot_discovery.js', 'native_export_observer.js',
+                ('floor_store_live.js', 'library_slot_state.js', 'automatic_slot_discovery.js', 'native_export_observer.js',
                  'nav_banner.js', 'target_binding.js', 'nam_sidebar.js', 'dsp_meter.js', 'window_keep.js', 'menu_row.js', 'menu_dark.js',
                  'setlists.js', 'focus_view.js')) + '\n'
+            # Changing a Floor setting (floor_settings_live.js): only with settings.json "floorSettingsChange": true and a
+            # page read from this Floor; otherwise its script is not loaded and nothing is hooked for it.
+            change_settings = floor_settings_changing()
+            if change_settings:
+                before += (ROOT / 'floor_settings_live.js').read_text(encoding='utf-8') + '\n'
             config = dict(request=uuid4().hex, repeat=True, automatic=True, requireHostMonitor=True)
+            # The Floor's capture store while HX Edit is open (floor_store_live.js): optional; a failed guard or a missing
+            # object leaves Send / Remove capture to Floor queued for the close, as before. Its hook on HX Edit's request
+            # function goes in only on a Floor that reported a store this editor writes; on any other the script is loaded
+            # but nothing is hooked (its exports answer "unavailable").
+            if getattr(FLOOR_SEEN, 'source', None) == 'floor' and getattr(FLOOR_SEEN, 'store', None) is not None:
+                live_js = ("\nlet floorStoreLive = null; try { floorStoreLive = installFloorStoreLive({editors: () => namView.floorStoreEditors(),"
+                           " busy: () => namView.floorStoreBusy(), pause: (on, seconds) => namView.setFloorStorePause(on, seconds),"
+                           " gate: floorLinkGate});"
+                           " send({type: 'floorStoreLive', event: 'ready'}); }"
+                           " catch (error) { send({type: 'floorStoreLive', event: 'unavailable', error: String(error.message)}); }")
+            else:
+                live_js = "\nlet floorStoreLive = null; send({type: 'floorStoreLive', event: 'unavailable', error: 'no capture store on this Floor'});"
             # Validate original native bytes before namView attaches to shared
             # entry points. The callback runs only after toneView exists and the
             # suspended editor resumes; installing it does not open the browser.
-            initialize = ('\nconst navigationBanner = installNavigationBanner({openBrowser: (window, options) => toneView.openBrowser(window, options)});\n'
+            # (one sender through HX Edit's link at a time: the capture store's and the Floor settings', floorLinkGate)
+            initialize = ("\nconst floorLinkGate = {owner: ''};"
+                          '\nconst navigationBanner = installNavigationBanner({openBrowser: (window, options) => toneView.openBrowser(window, options)});\n'
                           # The DSP meter is optional: a failed byte guard leaves the editor as it was.
                           "try { installDspMeter(); } catch (error) { send({type: 'dspMeter', event: 'unavailable', error: String(error.message)}); }\n"
                           # A reconnect leaves the window as the user has it (maximized stays maximized).
@@ -328,6 +515,9 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                           "try { installMenuRow(); } catch (error) { send({type: 'menuRow', event: 'unavailable', error: String(error.message)}); }\n"
                           # HX Edit's menu row drawn dark while a pane covers its screen (window_frame.py says when).
                           "try { installMenuDark(); } catch (error) { send({type: 'menuDark', event: 'unavailable', error: String(error.message)}); }\n")
+            if change_settings:
+                # (its byte check, before the capture store's hook goes on the same request function and changes its bytes)
+                initialize = '\nconst floorSettingsGuard = floorSettingsLiveGuard();' + initialize
             after = (f'\nconnectNativeExportLibrary({json.dumps(config)}, namView);'
                      '\nnamView.setLibraryOpener(window => toneView.openBrowser(window, {library:true, dockPanel:navigationBanner.dockPanel()}));'
                      '\ninstallNamSidebar(namView);'
@@ -335,9 +525,30 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                      "\nlet setlists = null; try { setlists = installSetlists(); } catch (error) { send({type: 'toneTrace', reason: 'setlists', stage: 'unavailable', error: String(error.message)}); }"
                      # Focus Mode is optional: a failed byte guard leaves the editor as it was.
                      f"\ntry {{ installFocusView({json.dumps(focus_options)}, {{targetBinding, namView, toneView, setlists}}); }}"
-                     " catch (error) { send({type: 'toneTrace', reason: 'focus-view', stage: 'unavailable', error: String(error.message)}); }")
+                     " catch (error) { send({type: 'toneTrace', reason: 'focus-view', stage: 'unavailable', error: String(error.message)}); }"
+                     + live_js +
+                     "\nif (typeof rpc !== 'undefined') rpc.exports = floorStoreLiveExports(() => floorStoreLive,"
+                     # (a Remove from Floor of a store number: the presets that play it, and the edit buffer's blocks on
+                     # it now, unsaved, as the Workbench reads them)
+                     " (number, variant) => namView.storeUsers(number, variant, (dsp, place, key) => targetBinding.peekValue("
+                     "namView.editBuffer(), dsp, place, key)));")
+            if change_settings:
+                # (its hook on HX Edit's request function, and its two exports beside the store's)
+                after += ("\nlet floorSettingsLive = null; try { floorSettingsLive = installFloorSettingsLive({editors: () => namView.floorStoreEditors(),"
+                          " gate: floorLinkGate, guard: floorSettingsGuard}); send({type: 'floorSettingsLive', event: 'ready'}); }"
+                          " catch (error) { send({type: 'floorSettingsLive', event: 'unavailable', error: String(error.message)}); }"
+                          "\nif (typeof rpc !== 'undefined') Object.assign(rpc.exports, floorSettingsLiveExports(() => floorSettingsLive));")
         from dsp_costs import NAM_ENGINES
         binding_options = {'supportedEngines': list(NAM_ENGINES)}
+        import focus_view
+        if focus_view.FULL_MODEL in focus_view.model_loads(exe.parent / 'res'):
+            # (an HX Edit with the NAM A2 Full: its rules for the routes that change a block in HX Edit itself, the NAM
+            # sidebar's, the library's and TONE3000's: target_binding fullRefusal, as focus_view's guard for the pages)
+            binding_options['fullBlock'] = True
+        if options.get('liteStore'):          # (a Lite-store Floor: a NAM block's Model may be store number 128 too)
+            binding_options['liteStore'] = True
+        elif options.get('pedalStore'):       # (a Pedal-only store: the NAM Pedal block's Model may be 128 too, no other's)
+            binding_options['pedalStore'] = True
         script = session.create_script(
             f"{before}{view}\n{imports}\n{IMPORT_INSTALL}\n{tone}\n{initialize}const namView = installNamView({json.dumps(profiles)}, {sidebar_width()}, {json.dumps(ir_parameters(exe.parent / 'res'))}, {json.dumps(options)});"
             # Every NAM engine the firmware may have (A2 Lite, Pedal, Lite 16): a version put on its block is bound to it.
@@ -362,18 +573,75 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                               nam_load=running.nam_load if floor_reference else 36.0,
                               pedal_load=running.pedal_load if floor_reference else 7.5,
                               lite16_block=bool(navigation and floor_lite16),
-                              lite16_load=running.lite16_load if floor_reference else 27.5,
+                              lite16_load=running.lite16_load if floor_reference else 28.0,
                               lite14_block=bool(navigation and floor_lite14),
-                              lite14_load=running.lite14_load if floor_reference else 25.5,
+                              lite14_load=running.lite14_load if floor_reference else 25.75,
                               # (the library card's "On the Floor: slot 11 · 3 presets" under each version)
                               slot_usage=slot_usage if memory else None,
+                              # (what the library card's Send capture to Floor may do: this launch's Floor answer)
+                              floor=FLOOR_SEEN if floor_reference else None,
                               level=bool(navigation), level_di=level_di(exe) if navigation else None)
         if navigation:
+            # Send / Remove capture to Floor at once, through HX Edit's own link (floor_store_live.py); queued as before
+            # when its script is not in place or the Floor cannot take it now
+            from floor_store_live import LiveStore
+            live_store = LiveStore(lambda name, *args: getattr(script.exports_sync, name)(*args), detached,
+                                   job_lock=FLOOR_JOB, trace=trace)
+            preview.live_store = live_store
+            # (the card's "→ Model N" on a Lite-store Floor: the store's last whole LIST, through HX Edit or this start's)
+            preview.store_listing = lambda: live_store.listing(FLOOR_STORE_SESSION)[0]
+            # (the look's store numbers no library capture holds are named from the same LIST: floor_store.store_list)
+            import floor_store
+            floor_store.set_store_list(lambda: live_store.listing(FLOOR_STORE_SESSION)[0])
+            if change_settings:
+                # A Floor setting changed from the Workbench's Floor settings page, through HX Edit's own link
+                # (floor_settings_change: checked here, read, written once, read again; FLOOR_JOB held for it)
+                import floor_settings_change
+                settings_change = floor_settings_change.Changes(
+                    FLOOR_SETTINGS_READ, lambda name, *args: getattr(script.exports_sync, name)(*args), detached,
+                    job_lock=FLOOR_JOB, trace=trace)
+                if FLOOR_SETTINGS_KEEP is not None:
+                    # (putting settings back after a firmware install: its rows go through these same changes, and a
+                    # change from the page goes into the kept copy; floor_settings_keep)
+                    FLOOR_SETTINGS_KEEP.attach(settings_change)
+            if floor_firmware.lite_store(FLOOR_SEEN) and library is not None:
+                # (a Floor whose store holds its Lite captures: those still in IR slots are found from what this launch
+                # knows, said on the Workbench, and moved only on the player's Review and Move; lite_migration_ui)
+                from lite_migration_ui import LiteMigration
+                def migration_names():
+                    # (each slot's name as HX Edit's IR list gives it, the Workbench's reading: the store file's name
+                    # when the library does not know the capture)
+                    seen = getattr(workbench, 'state', None) if workbench is not None else None
+                    seen = seen if isinstance(seen, dict) else {}
+                    return {c['slot']: c.get('name') for key in ('captures', 'otherCaptures', 'versionCaptures')
+                            for c in seen.get(key) or [] if isinstance(c, dict) and isinstance(c.get('slot'), int)}
+                def migration_check():
+                    if detached.is_set():
+                        return False                # (HX Edit's script is gone: no check can start)
+                    script.post({'type': 'checkSlots', 'payload': {}})
+                    return True
+                def migration_slot_total():
+                    # (the check's "of N": the permanent IR slots that hold something, as the Workbench last read them)
+                    seen = getattr(workbench, 'state', None) if workbench is not None else None
+                    seen = seen if isinstance(seen, dict) else {}
+                    used = {c.get('slot') for key in ('captures', 'irs', 'otherCaptures') for c in seen.get(key) or []
+                            if isinstance(c, dict) and isinstance(c.get('slot'), int) and 1 <= c['slot'] <= 127}
+                    return len(used) or None
+                lite_migration = LiteMigration(library, live_store, FLOOR_SEEN, session=lambda: FLOOR_STORE_SESSION,
+                                               payloads=host.service.payload_wavs if host is not None else None,
+                                               names=migration_names, check_slots=migration_check,
+                                               slot_total=migration_slot_total)
             from nam_sidebar import NamSidebar
-            def sidebar_action(action, identity):
+            def sidebar_action(action, identity, variant=None):
+                # (variant: a Lite-store Floor's Put on Floor menu, the version chosen: "load:<id>:<variant>")
                 if not detached.is_set():
-                    script.post({'type': 'namSidebarAction', 'payload': {'action': action, 'id': identity}})
-            sidebar = NamSidebar(script, library, detached, action_handler=sidebar_action, trace=trace)
+                    script.post({'type': 'namSidebarAction', 'payload': {'action': action, 'id': identity,
+                                                                         **({'variant': variant} if variant else {})}})
+            from tone_preview import card_floor_store
+            sidebar = NamSidebar(script, library, detached, action_handler=sidebar_action, trace=trace, store_shown=store_shown,
+                                 store_view=lambda: card_floor_store(FLOOR_SEEN, live_store,
+                                                                     live_store.listing(FLOOR_STORE_SESSION)[0], library)
+                                 if floor_firmware.lite_store(FLOOR_SEEN) else None)
             preview.sidebar_status = sidebar.status
             preview.drop_handler = sidebar.drop       # the library window's drag onto the chain
             preview.native_drag_handler = sidebar.native_drag
@@ -422,6 +690,8 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     meter.set_chain_option(name, on)
                     if not detached.is_set():
                         script.post({'type': 'chainOption', 'payload': {'name': name, 'on': on}})
+                    if name == 'chainLarge' and workbench is not None:
+                        workbench.show_options(menu_options())   # (the Workbench's Larger gear pictures: the same switch)
                 elif name == 'focusMode':
                     focus_mode(not focus_on[0])
                 elif name == 'workbench':
@@ -482,6 +752,14 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     return layout_of(nam_catalog.load_settings())
                 except Exception:
                     return 'workbench'
+            def fill_pictures_kept():
+                # The menu's Larger gear pictures, settings.json "chainLarge" (Classic's Large pictures too); on when it
+                # cannot be read, as Classic's
+                try:
+                    from workbench import fill_pictures_of
+                    return fill_pictures_of(nam_catalog.load_settings())
+                except Exception:
+                    return True
             def scene_pin_kept():
                 # Rig on stage's scene pin (Reveal B11), settings.json "workbenchScenePin"; on when it cannot be read
                 try:
@@ -489,11 +767,31 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     return scene_pin_of(nam_catalog.load_settings())
                 except Exception:
                     return True
+            def drawer_width_kept():
+                # the Captures drawer's dragged width, settings.json "workbenchDrawerWidth"; the default when it cannot be read
+                try:
+                    from workbench import drawer_width_of
+                    return drawer_width_of(nam_catalog.load_settings())
+                except Exception:
+                    return 328
+            def settings_page():
+                # (the Floor settings page as this launch's changes leave it: its values, controls and what each change did)
+                try:
+                    import floor_settings
+                    view = floor_settings.page_view(FLOOR_SETTINGS_READ, change=settings_change) or FLOOR_SETTINGS
+                    back = FLOOR_SETTINGS_KEEP.view() if FLOOR_SETTINGS_KEEP is not None else None
+                    if back is not None and isinstance(view, dict) and view.get('state') == 'read':
+                        view = dict(view, putBack=back)     # (floor_settings_keep.Keep.view)
+                    return view
+                except Exception:
+                    return FLOOR_SETTINGS
             def menu_options():
                 # (firmwareNotice: the Floor did not say which firmware it runs this launch; one line on the page until OK)
                 return {'level': bool(preview.level), 'menuRow': frame.menu_ok, 'menuBar': menu_bar_kept(), 'layout': layout_kept(),
                         'firmwareNotice': firmware_note, 'realNames': names_real(), 'namesFromFloor': names_from_floor(),
-                        'scenePin': scene_pin_kept()}
+                        # (floorSettings: the Floor settings page, read at this start: floor_settings.page_view; None: no page)
+                        'floorSettings': FLOOR_SETTINGS if settings_change is None else settings_page(), 'drawerWidth': drawer_width_kept(), 'scenePin': scene_pin_kept(),
+                        'fillPictures': fill_pictures_kept()}
             def frame_show():
                 try:
                     frame.apply(focus_on[0] or workbench_on[0], menu_bar_kept())
@@ -536,6 +834,12 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                 if focus is not None:
                     if on:                               # the defaults may have been changed on the Floor look page meanwhile
                         focus.show_look(nam_catalog.load_settings())
+                    if on and workbench is not None and library is not None:
+                        try:                             # (and the store as it is now, for Focus Mode: show_library)
+                            from workbench import library_view as library_now
+                            show_library(library_now(library, library_trouble(), library_store(live_store), shown=store_shown(), migration=migration_view()))
+                        except Exception as error:
+                            trace({'type': 'focusView', 'event': 'store-view-failed', 'error': str(error)[:200]})
                     focus.set_on(on)
                 meter.set_chain_option('focusMode', on)
                 if notice:
@@ -573,6 +877,12 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
             floor_actions = [None]                       # Floor look's Art packs (floor_send.FloorActions)
             def floor_panes():
                 return [view for view in (workbench, focus) if view is not None]
+            def show_library(view):
+                # The NAM library's view for the Workbench, and its capture store for Focus Mode, which names, pictures
+                # and offers the store's captures from it as the Workbench does (focus_view.show_store)
+                workbench.show_library(view)
+                if focus is not None:
+                    focus.show_store(view)
             def floor_packs():
                 # Floor look's Art packs (floor_packs.js) in either pane, the same actions as the classic Floor look
                 # page's (floor_send.FloorActions): Send to Floor / Apply now hand over to the send window and HX Edit
@@ -607,6 +917,22 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                 if actions is not None and actions.live is not None:
                     Thread(target=actions.live.change, daemon=True).start()
             look_loaded = [None]                         # the preset loaded, as nam_view.js's look round says it
+            def note_preset_name(key, name, why, same):
+                # A save or a rename the editor saw (HX Edit's Save or Save As, the Workbench's rename): the Floor keeps
+                # that place's number under the new name, and so does the kept reading of the Floor's preset numbers, so
+                # the preset's look goes to the Floor at once (floor_presets.note_name: only while the kept reading is HX
+                # Edit's own Presets list everywhere but that place). -> True when it changed.
+                import floor_send
+                try:
+                    setlist = int(str(key).split(':')[0])
+                except ValueError:
+                    return False
+                seen = [getattr(view, 'names_seen', None) for view in (focus, workbench) if view is not None]
+                shown = next((one['presets'] for one in seen if one and one.get('setlist') == setlist), None)
+                noted = floor_send.note_preset_name(key, name, shown, same=same)
+                if noted:
+                    trace({'type': 'presetNumbers', 'event': 'named', 'why': why, 'key': key})
+                return noted
             def preset_round(payload):
                 # Look sync, stage 2 (docs/LIVE_LOOK.md section 11): a preset's own look is a draft until the preset is
                 # saved. nam_view.js's look round (noteLookRound / lookSaved, apart from the version slots' round, so
@@ -617,10 +943,15 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                 # look_loaded say; anything else drops it. The live look then puts the saved look on the card, or back
                 # on the Floor's screen.
                 import focus_view
+                # (a save seen: the Floor's number at that place kept under the saved name, and in place its look's name too)
+                noted = payload.get('kind') == 'save' and note_preset_name(payload.get('key'), payload.get('name'), 'save',
+                                                                           payload.get('from') == payload.get('key'))
                 settings = nam_catalog.load_settings()
                 draft = focus_view.look_draft(settings)
                 changed, look_loaded[0] = focus_view.draft_round(settings, payload, look_loaded[0])
                 if not changed:
+                    if noted and payload.get('key') in focus_view.preset_looks(settings):
+                        floor_live_change()             # (its look, kept already, can go to the Floor now)
                     return
                 for key, kept in changed.items():
                     nam_catalog.save_setting(key, kept)
@@ -739,7 +1070,7 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     # A block clicked in the pane's chain: HX Edit selects it, and the pane follows.
                     if shown and not detached.is_set():
                         script.post({'type': 'focusCommand', 'payload': {'action': 'select', 'dsp': value['dsp'], 'id': value['id'][:16]}})
-                elif name in ('set', 'snapshot', 'preset', 'model', 'capture', 'add', 'remove', 'move', 'moveSplit', 'route', 'endpoint', 'assign', 'snapValue', 'splitType', 'ir', 'rename', 'snapColor', 'setlist'):
+                elif name in ('set', 'snapshot', 'preset', 'model', 'capture', 'add', 'remove', 'move', 'moveSplit', 'route', 'endpoint', 'assign', 'snapValue', 'splitType', 'ir', 'rename', 'snapColor', 'setlist', 'cabB', 'cabTab'):
                     # A knob, a switch or the bypass (inside the model's own range: view.checked_set), another snapshot,
                     # another preset of the loaded setlist (focus_view.js first closes a drag left open, then asks back:
                     # 'load'), or another model or a capture for the block the pane shows.
@@ -751,6 +1082,8 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                              'endpoint': view.checked_endpoint,              # (an input's or an output's place, R7)
                              'snapValue': view.checked_snap_value, 'splitType': view.checked_split_type,
                              'ir': view.checked_ir,
+                             'cabB': view.checked_cab_b,                     # (Cab B of a dual cab, #86)
+                             'cabTab': view.checked_cab_tab,                 # (Cab A / Cab B open for editing, #86)
                              # the Workbench's name box: a snapshot's name in the edit buffer (one undo step)
                              'rename': view.checked_rename,
                              # its colour list: a snapshot's LED colour in the edit buffer (one undo step)
@@ -837,6 +1170,18 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                 workbench.set_raise(mode == 'floating')
                 workbench.show_session('presentation', {'mode': mode})
             def workbench_action(name, value):
+                if name == 'floorSetting':
+                    # The Floor settings page's pick: {id, to, from}, checked by floor_settings_change; nothing without
+                    # settings.json "floorSettingsChange": true (no Changes then)
+                    if settings_change is not None:
+                        settings_change.ask(value)
+                    return
+                if name == 'floorSettingsBack':
+                    # Put back / Leave them after a firmware install: {do, ids?, at}, checked by floor_settings_keep; nothing
+                    # without the switch and a kept copy (no Keep then), nothing sent without the changes' sender
+                    if settings_change is not None and FLOOR_SETTINGS_KEEP is not None:
+                        FLOOR_SETTINGS_KEEP.message(value)
+                    return
                 if name == 'tool' and isinstance(value, dict) and value.get('name') in ('look', 'level', 'library', 'tone'):
                     # A tool from the Workbench's rail, over its lower panel (the Workbench stays): its window is placed
                     # there (TonePreview.place_over) and the pane stops raising itself above it until it closes.
@@ -894,12 +1239,49 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     if library is None or not workbench_on[0] or focus_on[0]:
                         return
                     if value.get('do') == 'view':
-                        workbench.show_library(library_view(library, library_trouble()))
+                        show_library(library_view(library, library_trouble(), library_store(live_store), shown=store_shown(), migration=migration_view()))
+                        return
+                    if value.get('do') == 'liteMigration':
+                        # The Lite migration's Review / Not now / Move / Close / Check (lite_migration_ui.checked): nothing
+                        # is sent but by Move, after a Review
+                        from lite_migration_ui import checked as migration_command
+                        command = migration_command(value)
+                        if command is not None and lite_migration is not None:
+                            trace({'type': 'liteMigration', 'event': command})
+                            lite_migration.act(command)
+                        return
+                    if value.get('do') == 'storeList':
+                        # The Floor view's "Read the Floor's store": its LIST through HX Edit now (floor_store_live)
+                        if live_store is not None:
+                            live_store.read_list(library, FLOOR_SEEN, done=lambda: show_library(
+                                library_view(library, library_trouble(), library_store(live_store), shown=store_shown(), migration=migration_view())))
+                        return
+                    if value.get('do') == 'storeRemoveNumber':
+                        # The Floor view's Remove from Floor for a store number with no library row on this PC (deleted
+                        # here, or put there from another PC): at once through HX Edit, checked against the Floor's own
+                        # list (floor_store_live.remove_number); the view is drawn again after it
+                        number = checked_store_remove(value)
+                        if number is not None:
+                            import floor_store_live
+                            floor_store_live.remove_number(live_store, library, *number, FLOOR_SEEN, workbench.notice,
+                                                           done=lambda: show_library(library_view(
+                                                               library, library_trouble(), library_store(live_store), shown=store_shown(),
+                                                               migration=migration_view())))
                         return
                     edit = checked_library(value, library.entries())
                     if edit is None:
                         return
                     do, identity, choice = edit
+                    if do in ('storeSend', 'storeRemove'):
+                        # Send capture to Floor / Remove capture from Floor: at once through HX Edit's link when it can
+                        # (floor_store_live), else queued for the close or the next start. choice: a Lite variant on a
+                        # Floor whose store holds them (its store key, nam_library.store_key), else the Full
+                        import floor_store_live
+                        import nam_library
+                        identity = nam_library.store_key(identity, choice or 'full')
+                        floor_store_live.click(live_store, library, identity, 'send' if do == 'storeSend' else 'remove',
+                                               FLOOR_SEEN, workbench.notice)
+                        return
                     try:
                         if do == 'gear':
                             library.update(identity, gear=choice)
@@ -939,6 +1321,10 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     elif preview is not None and isinstance(trial, int) and not isinstance(trial, bool):
                         if value.get('do') == 'keep':
                             preview.tone_action(f'keep:{trial}')
+                        elif value.get('do') == 'full':
+                            preview.tone_action(f'full:{trial}')        # Put on Floor as Full (store slot)
+                        elif value.get('do') == 'put' and value.get('variant') in ('original', 'light16', 'light14', 'pedal', 'full'):
+                            preview.tone_action(f"put:{trial}:{value['variant']}")   # (a Lite-store Floor's Put on Floor)
                         elif value.get('do') == 'save' and isinstance(slot, int) and not isinstance(slot, bool) and 1 <= slot <= 127:
                             preview.tone_action(f'save:{trial}:{slot}')
                     return
@@ -1068,6 +1454,23 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                         nam_catalog.save_setting(SCENE_PIN, choice)
                         workbench.show_options(menu_options())
                     return
+                if name == 'fillPictures':
+                    # The menu's Larger gear pictures: each block's picture fills its block. One switch with Classic's
+                    # "Large pictures in the signal chain" (workbench.FILL_PICTURES): set as the HX Unbound menu sets it
+                    from workbench import checked_fill_pictures
+                    choice = checked_fill_pictures(value)
+                    if choice is not None and choice != chain_options['chainLarge']:
+                        unbound_choice('chainLarge')
+                    elif choice is not None:
+                        workbench.show_options(menu_options())
+                    return
+                if name == 'drawerWidth':
+                    # The Captures drawer dragged to a new width: kept in settings.json, held to its range
+                    choice = checked_drawer_width(value)
+                    if choice is not None:
+                        nam_catalog.save_setting(DRAWER_WIDTH, choice)
+                        workbench.show_options(menu_options())
+                    return
                 if name == 'menu':
                     # The page's Editor | Focus switch and its Unbound menu. The tools are panels of HX Edit's own
                     # screen, which the pane would cover: the Workbench steps aside for them.
@@ -1098,7 +1501,10 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
             if workbench is not None:
                 workbench.on_action = workbench_action
                 workbench.show_options(menu_options())
-                from workbench import (LAYOUT, SCENE_PIN, checked_scene_pin, LEVEL_COMMANDS, PINS, PREFS, UNSAVED, checked_unsaved, SESSION_PAGES, checked_chosen, checked_floor, checked_layout, checked_library, import_files,
+                if settings_change is not None:
+                    # (a change's steps and its end drawn on the page as they come)
+                    settings_change.on_change = lambda: workbench.show_options(menu_options())
+                from workbench import (LAYOUT, SCENE_PIN, DRAWER_WIDTH, checked_drawer_width, checked_scene_pin, LEVEL_COMMANDS, PINS, PREFS, UNSAVED, checked_unsaved, SESSION_PAGES, checked_chosen, checked_floor, checked_layout, checked_library, checked_store_remove, import_files,
                                        library_view, pinned, pins_after, prefs, prefs_after, previews_view, usage_view)
                 workbench.show_pins(pinned(nam_catalog.load_settings()))
                 workbench.show_prefs(prefs(nam_catalog.load_settings()))
@@ -1114,10 +1520,12 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     def library_changed():
                         try:
                             # (with what keeps it from being used, said in place of "No captures yet")
-                            workbench.show_library(library_view(library, library_trouble()))
+                            show_library(library_view(library, library_trouble(), library_store(live_store), shown=store_shown(), migration=migration_view()))
                         except (OSError, ValueError) as error:
                             trace({'type': 'workbench', 'event': 'library-view-failed', 'error': str(error)})
                     library.subscribe(library_changed)
+                    if lite_migration is not None:   # (its Review and Move redraw the page as they go)
+                        lite_migration.changed_callback = library_changed
                     library_changed()
                 workbench.show_look(nam_catalog.load_settings())
                 floor_refresh()                          # (the Floor look's Art packs)
@@ -1155,6 +1563,19 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                 ready.set()
                 return
             payload = event.get('payload', {})
+            if settings_change is not None:
+                settings_change.note(payload)
+            if live_store is not None:
+                live_store.note(payload)
+                if (payload.get('type') == 'floorStoreLive' and payload.get('event') == 'ready' and library is not None
+                        and os.environ.get('HX_UNBOUND_LIVE_SELF_CHECK') == '1'):
+                    # one read-only LIST through HX Edit, compared with this start's (trace.log: self-check)
+                    def checked():
+                        line = live_store.self_check_result or {}
+                        if workbench is not None:
+                            workbench.notice(f"Live store self-check: {line.get('status')}, through HX Edit "
+                                             f"{line.get('live')} of {line.get('total')}, at the start {line.get('start')}")
+                    live_store.self_check(library, FLOOR_SEEN, getattr(FLOOR_STORE_SESSION, 'listed', None), checked)
             if memory:
                 memory.receive(payload)
                 # (the Workbench's Floor slots: which presets use each slot, and our own previews in 128, as they change)
@@ -1186,6 +1607,14 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                 host.receive(payload)
                 if payload.get('type') == 'floorInventory':
                     preview.inventory_changed()
+            if lite_migration is not None:
+                # (a Check Floor slots asked from the migration's Review: its progress, then the Review again; after the
+                # floorInventory above, which the page sends first when a check ends)
+                if payload.get('type') == 'automaticSlotStatus':
+                    lite_migration.slot_status(payload)
+                elif (payload.get('type') == 'toneTrace' and payload.get('reason') == 'slot-check'
+                        and payload.get('stage') == 'check-all-unavailable'):
+                    lite_migration.slot_status({'state': 'check-all-unavailable'})
             if payload.get('type') == 'ready':
                 ready.set()
             if navigation and payload.get('type') == 'presetRound':
@@ -1194,6 +1623,17 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     preset_round(payload)
                 except Exception as error:      # (the look only: never the session)
                     trace({'type': 'lookDraft', 'event': 'failed', 'error': str(error)[:200]})
+            if navigation and payload.get('type') == 'toneTrace' and payload.get('stage') == 'preset-rename-ok':
+                # (the Workbench's rename of a preset's stored copy, seen in HX Edit: the Floor's number kept under the
+                # new name, note_preset_name)
+                try:
+                    import focus_view
+                    key = f"{payload.get('setlist')}:{payload.get('number')}"
+                    if note_preset_name(key, payload.get('name'), 'rename', True) and \
+                            key in focus_view.preset_looks(nam_catalog.load_settings()):
+                        floor_live_change()
+                except Exception as error:      # (the look only: never the session)
+                    trace({'type': 'presetNumbers', 'event': 'failed', 'error': str(error)[:200]})
             if navigation and payload.get('type') == 'lookFollow':
                 # (HX Edit's Undo or Redo of a look mark: the draft parked, back, or dropped, follow_look)
                 try:
@@ -1227,6 +1667,9 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
             if payload.get('type') in {'convert', 'validateImport', 'stageTone'}:
                 try:
                     if payload['type'] == 'convert':
+                        # (a Floor whose store holds its Lite captures: refused before anything is converted or added)
+                        import floor_firmware
+                        floor_firmware.refuse_store_import(FLOOR_SEEN, payload['files'])
                         # The Floor reference has only the original engine. A
                         # different editor's saved LT training preference must
                         # not silently alter this profile's imports.
@@ -1312,19 +1755,96 @@ FLOOR_READ_CAP = 6          # seconds a start-up reading of the Floor may take; 
 # answer. Once HX Edit holds the link the editor cannot ask the Floor anything itself.
 
 
+# One Floor job at a time in this process: the start-up work (the store queue, the reading, the look change) and the close's
+# own run of them each hold FLOOR_JOB for their whole run, so two runs never talk to the Floor's USB link together (the
+# send window is another process: floor_send.HANDED_OVER says it has the link). A run that cannot get it in
+# FLOOR_JOB_WAIT leaves everything where it was: the queued rows stay queued and the next start runs them.
+FLOOR_JOB = Lock()
+FLOOR_JOB_WAIT = 5.0
+# The close's Floor work is waited for this long at most (the launcher never hangs on it): the wait for the lock, HX Edit's
+# release of the link (1.5 s), the store session with its lock-out wait (floor_capture_store.CLOSE_WATCHDOG + LOCK_JOIN),
+# the look change (60 s) and the reading (20 s), with a little over. A job still running after it is left behind with the
+# process; whatever it had not recorded stays queued.
+CLOSE_BOUND = 170.0                 # (the 140 s of the work itself, plus CLICK_WAIT for a click's converter check or session)
+CLICK_WAIT = 34.0                   # a click's converter check (25 s at the latest) or its session through HX Edit
+                                    # (floor_store_live.LIVE_WATCHDOG: one HX Edit timeout and a second attempt fit in it)
+CLICK_THREAD = 'floor-store-queue'  # floor_capture_store.queue_in_background's thread
+
+
 def apply_floor_look(closing=False):
+    """The Floor's jobs of the start or of the close, one at a time (FLOOR_JOB): see run_floor_jobs. A run that cannot get the
+    link in FLOOR_JOB_WAIT does nothing (the queue waits for the next start). Never raises."""
+    try:
+        got = FLOOR_JOB.acquire(timeout=FLOOR_JOB_WAIT)
+    except Exception:
+        return
+    if not got:
+        trace({'type': 'floorLook', 'event': 'skipped', 'why': 'another Floor job has the link; the queue waits for the next start'})
+        return
+    try:
+        run_floor_jobs(closing)
+    finally:
+        FLOOR_JOB.release()
+
+
+def floor_close_work():
+    """The close's Floor jobs (apply_floor_look(closing=True)) on a thread of their own, started; never run on the launch
+    thread. The thread is a daemon: the process does not wait for it beyond close_floor_jobs's bound."""
+    work = Thread(target=apply_floor_look, kwargs={'closing': True}, daemon=True, name='floor-close-work')
+    work.start()
+    return work
+
+
+def wait_for_clicks(limit):
+    """A Send / Remove clicked just before the editor closed is still converting on its own thread (queue_in_background): wait
+    for it, at most `limit` seconds, so its catalog write is done before the close touches the catalog and the process cannot
+    exit in the middle of it. A click that has not ended by then is left (its write is atomic and under the folder's lock)."""
+    end = time.monotonic() + limit
+    for thread in running_threads():
+        if thread.name == CLICK_THREAD and thread.is_alive():
+            thread.join(max(0.0, end - time.monotonic()))
+
+
+def close_floor_jobs(bound=None):
+    """Run the close's Floor jobs and wait for them at most `bound` seconds (CLOSE_BOUND): True when they finished. A click
+    still converting is waited for first (CLICK_WAIT, inside the bound). Past the bound the launcher goes on and exits; the
+    store session's own watchdog keeps a row queued when its time ran out, and a row it never recorded stays queued."""
+    bound = CLOSE_BOUND if bound is None else bound
+    started = time.monotonic()
+    wait_for_clicks(min(CLICK_WAIT, bound))
+    work = floor_close_work()
+    work.join(max(0.0, bound - (time.monotonic() - started)))
+    if work.is_alive():
+        trace({'type': 'floorLook', 'event': 'close-timeout', 'why': 'the Floor jobs at the close ran out of time; queued rows stay queued'})
+        return False
+    return True
+
+
+def run_floor_jobs(closing=False):
     """A look change made while HX Edit held the Floor's USB link goes to the Floor now, before HX Edit takes it again
     (floor_send.apply_look: only after a Send to Floor from this PC, only when the look changed; a few seconds), and the
     Floor is read for Floor look's Art packs (floor_send.read_floor, kept in floor-seen.json). Never stops a launch.
     closing: HX Edit Unbound is closing and HX Edit has let the link go, so a change made in Floor look reaches the Floor
     without a click, and the reading after it is what the next start shows first; not when Send to Floor, Apply now or
-    Check the Floor again handed the link to the send window."""
+    Check the Floor again handed the link to the send window.
+    The Floor's capture store goes first, at the start and at the close (run_launch_store_session: only when something is
+    queued for it, so an empty queue opens no link; bounded as a whole, never raises). It uses the same USB link as the
+    tools after it, so it finishes before they start. At the close it follows the same rules as they do (not when a send
+    window took the link, after HX Edit let it go). When the watchdog cut its worker off, the close waits for the worker (its
+    lock goes out, it closes its link); only a worker that is still running after that (it may still hold the link) leaves
+    the tools after it for the next start, which runs them all again."""
     try:
         import floor_send
         if closing and (floor_send.HANDED_OVER or floor_send.window_running()):
             return
         if closing:
             time.sleep(1.5)                         # (HX Edit's process lets the USB interface go as it ends)
+            report = run_launch_store_session(FLOOR_SEEN, closing=True)     # (before the look and the read: one link at a time)
+            if report is not None and report.worker_alive:
+                trace({'type': 'floorLook', 'event': 'skipped', 'why': 'the store session was cut off'})
+                return
+        else:
+            run_launch_store_session(FLOOR_SEEN)    # (before the Floor read below: one link at a time)
         from floor_memory import FloorMemory
         from nam_library import Library
         library = Library()
@@ -1399,8 +1919,8 @@ def name_gear(resources, shown):
 
 
 def floor_start_work():
-    """The start-up reading and look change, on their own thread while the launcher prepares HX Edit's copy, so nobody
-    waits for them (joined before HX Edit starts: it takes the Floor's link)."""
+    """The Floor's capture store queue, then the start-up reading and look change, on their own thread while the launcher
+    prepares HX Edit's copy, so nobody waits for them (joined before HX Edit starts: it takes the Floor's link)."""
     work = Thread(target=apply_floor_look, daemon=True)
     work.start()
     return work
@@ -1427,7 +1947,7 @@ def prepared_workspace():
 
 
 def main():
-    global FLOOR_SEEN, SHOWN
+    global FLOOR_SEEN, FLOOR_SETTINGS, FLOOR_SETTINGS_READ, FLOOR_SETTINGS_KEEP, SHOWN
     if not claim_launch():
         # A second start while one is running or still starting: show that one instead of starting another.
         show_running_editor()
@@ -1508,9 +2028,29 @@ def main():
             # else the basic NAM firmware (floor_firmware.detect). "floorFirmwareAsk": false skips asking.
             # (kept for run_editor: what the Floor runs, where it came from for trace.log, and the Workbench's notice when
             # it did not answer; it was never set before v0.7.2, so run_editor always fell back to the copy's record)
-            FLOOR_SEEN = floor = floor_firmware.detect(CONVERTER.parent)
+            # (and on the same channel, right after a 0x4f answer, the read-only settings request for the Workbench's
+            # Floor settings page: floor_settings.Reading, its own time limit; kept in memory for this launch only)
+            settings_read = None
+            try:
+                import floor_settings
+                settings_read = floor_settings.Reading()
+            except Exception as error:
+                trace({'type': 'floorSettings', 'event': 'unavailable', 'error': f'{type(error).__name__}: {error}'[:200]})
+            FLOOR_SEEN = floor = floor_firmware.detect(CONVERTER.parent, then=settings_read.take if settings_read else None)
+            FLOOR_SETTINGS = floor_settings_view(settings_read)
+            FLOOR_SETTINGS_READ = settings_read
+            # (the kept copy after a firmware install: read and kept only with changing on and a page read; floor_settings_keep)
+            FLOOR_SETTINGS_KEEP = floor_settings_kept()
             print(f'Floor firmware: {floor.describe()} ({floor.source})')
-            # (after that question, which uses the same link: the Floor read for Art packs and a waiting look change)
+            import focus_view                  # (a Lite-store Floor: no IR slot on a Lite block from the start; its LIST comes later)
+            focus_view.set_store_captures(floor_firmware.lite_store(floor), pedal=floor_firmware.pedal_store(floor))
+            # (the store's LIST for the look, until HX Edit's live one is in place: this launch's start session's, read
+            # before the start's look is written; none read yet: a look clears no number it has not heard about)
+            import floor_store
+            floor_store.set_store_list(lambda: getattr(FLOOR_STORE_SESSION, 'listed', None))
+            # (after that question, which uses the same link: the capture store's queue, then the Floor read for Art packs
+            # and a waiting look change, one after the other on this thread, so nobody waits for them and only one of
+            # them holds the Floor's link at a time; apply_floor_look)
             floor_work = floor_start_work()
         exe = prepare_copy(workspace, scan_error, hx_nam=args.hx_nam, floor=floor, names=False)
         if proxy:
@@ -1559,7 +2099,7 @@ def main():
     # screen when the live look had put a draft there: floor_send.note_draft)
     drop_look_draft('close')
     if args.floor_reference:
-        apply_floor_look(closing=True)
+        close_floor_jobs()
 
 
 if __name__ == '__main__':

@@ -140,10 +140,10 @@ class NewBlockTests(unittest.TestCase):
 
     def test_a5_after_a_choice_the_place_stays_until_the_new_block_is_picked(self):
         page = text('workbench.html')
-        pick = between(page, 'function pickModel(block, symbol, cab) {', '// After a model or a capture is clicked')
+        pick = between(page, 'function pickModel(block, symbol, cab, flags) {', '// After a model or a capture is clicked')
         # (no closePicker before the add: that showed the block picked before until HX Edit's reading picked the new one)
         self.assertNotIn('closePicker()', pick)
-        self.assertEqual(pick.count('startAdding('), 2)
+        self.assertEqual(pick.count('startAdding('), 3)            # (3: a Full card, after putFull asked the add)
         self.assertIn("if (picking && picking.empty && picking.adding) { editFor = ''; drawAdding(placeTarget()); return; }   // (every layout)", page)
         self.assertLess(page.index("drawAdding(placeTarget()); return; }   // (every layout)"), page.index("if (layout === 'classicplus') { drawEdit(block); return; }"))
         # the new block picked by the add's own wait: the card stays until HX Edit shows it picked (or 2 s)
@@ -277,7 +277,7 @@ class PickerCardTests(unittest.TestCase):
         self.assertEqual(page.count('card(block, true)'), 1)
         self.assertIn('card(block, true)', between(page, 'function drawPicker(block) {', '\n}'))
         # what a click on a model does is not changed here (B10)
-        self.assertIn("ask('model', {dsp: block.dsp, id: block.id, symbol, ...withCab});", page)
+        self.assertIn("ask('model', {dsp: block.dsp, id: block.id, symbol, ...added});", page)
 
 
 class OneCategoryListTests(unittest.TestCase):
@@ -287,7 +287,7 @@ class OneCategoryListTests(unittest.TestCase):
     def test_b9_one_list_with_nam_captures_after_the_stock_categories(self):
         page = text('workbench.html')
         rows = between(page, 'function pickCategoryRows(block, s, redraw, cls) {', '\n}')
-        self.assertIn("nam.append(el('span', 'led'), el('span', '', 'NAM captures'), el('b', 'num', String(s.captures.length)));", rows)
+        self.assertIn("nam.append(el('span', 'led'), el('span', '', 'NAM captures'), el('b', 'num', s.found.count));", rows)
         self.assertIn('const caps = [nam];', rows)
         self.assertNotIn("'All captures'", rows)
         # the picker dialog (Workbench, the stage's dock): one column; Classic+'s Edit area: the same rows, no tabs
@@ -308,7 +308,7 @@ class OneCategoryListTests(unittest.TestCase):
         self.assertNotIn("tab('captures'", head)
         choices = between(page, 'function pickChoices(block) {', '\n}')
         self.assertIn('const kinds = [];', choices)
-        self.assertIn("const mine = pickedTab === 'all' ? captures.filter(c => !pickedKind || namKind(c) === pickedKind) : [];", choices)
+        self.assertIn("const mine = pickedTab === 'all' ? shown.items.filter(c => !pickedKind || namKind(c) === pickedKind) : [];", choices)
         self.assertNotIn('captureTabs', choices)
         # a NAM block (and Change capture) opens on NAM captures with its own capture's kind
         home = between(page, 'function pickHome(block, tab) {', '\n}')
@@ -331,7 +331,7 @@ class ClickRuleTests(unittest.TestCase):
         self.assertEqual(page.count("pickRule(block, item, '"), 1)              # (its double-click: a second click, PR #9 P2)
         rule = between(page, 'function pickRule(block, item, how) {', '\n}')
         # a "+": a click adds at once
-        self.assertIn("    item.symbol ? pickModel(block, item.symbol, item.cab) : pickCapture(block, item.capture);\n    return;\n  }", rule)
+        self.assertIn("    item.symbol ? pickModel(block, item.symbol, item.cab, item.flags) : pickCapture(block, item.capture);\n    return;\n  }", rule)
         self.assertIn("if (f.full) { toast(", rule)                                        # (one that does not fit: its reason)
         # a click lines up (no ask), a double-click replaces
         click = between(rule, "if (how === 'click') {", '  }\n')
@@ -341,7 +341,7 @@ class ClickRuleTests(unittest.TestCase):
         # Replace is the same one edit as before (pickModel / pickCapture: one ask, the room check, the repeat guard)
         swap = between(page, 'function replaceWith(block, item, f) {', '\n}')
         self.assertIn('if (f.full || f.inUse) return;', swap)
-        self.assertIn('item.symbol ? pickModel(block, item.symbol, item.cab) : pickCapture(block, item.capture);', swap)
+        self.assertIn('item.symbol ? pickModel(block, item.symbol, item.cab, item.flags) : pickCapture(block, item.capture);', swap)
         self.assertIn('replaced = {dsp: block.dsp, id: block.id, was: title(block),', swap)
         # Enter replaces with what is lined up
         self.assertIn("if (e.key === 'Enter' && visible && lined && !naming && !e.target.closest('input, textarea, select')) { e.preventDefault(); replaceLined(); return; }", page)
@@ -369,8 +369,8 @@ class ClickRuleTests(unittest.TestCase):
         for where, end in (('function closePicker() {', '\n}'), ('function openPicker(tab) {', '\n}'), ('function editHome(target) {', '\n}')):
             self.assertIn('lined = replaced = null;', between(page, where, end))
         # the panel is drawn again for each change of it
-        self.assertIn('s.captures.map(c => [c.slot, c.name, c.icon, c.gear]), lined, replaced]);', page)
-        self.assertIn('s.captures.map(c => [c.slot, c.name, c.icon, c.gear]), lined, replaced] : null,', page)
+        self.assertIn('s.found.read, s.captures.map(c => [c.slot, c.name, c.icon, c.gear, c.state]), lined, replaced]);', page)
+        self.assertIn('s.found.read, s.captures.map(c => [c.slot, c.name, c.icon, c.gear, c.state]), lined, replaced] : null,', page)
 
 
 class ScenePinTests(unittest.TestCase):
@@ -388,7 +388,7 @@ class ScenePinTests(unittest.TestCase):
         self.assertIsNone(checked_scene_pin('false'))
         self.assertIsNone(checked_scene_pin(0))
         launcher = text('start-hx-edit-nam.pyw')
-        self.assertIn("'scenePin': scene_pin_kept()}", launcher)
+        self.assertIn("'scenePin': scene_pin_kept(),", launcher)
         self.assertIn("if name == 'scenePin':", launcher)
         self.assertIn('nam_catalog.save_setting(SCENE_PIN, choice)', launcher)
 
@@ -981,7 +981,7 @@ out
         launcher = text('start-hx-edit-nam.pyw')
         self.assertIn("preview.tone_action(f\"target:{value['dsp']}:{value['id']}\")", launcher)
         preview = text('tone_preview.py')
-        self.assertIn(r"re.fullmatch(r'keep:\d{1,6}|save:\d{1,6}:\d{1,3}|end|target:[01]:block\d{1,2}|model:\d{1,12}|'", preview)
+        self.assertIn(r"re.fullmatch(r'keep:\d{1,6}|full:\d{1,6}|save:\d{1,6}:\d{1,3}|end|target:[01]:block\d{1,2}|model:\d{1,12}|'", preview)
         self.assertIn(r"r'replace:\d{1,3}|auditionSelected|retry|source', action)", preview)
         self.assertIn("reply = self.command(session, 'target', dsp=int(dsp), block=block)", preview)
         self.assertIn("'ask': bool(state.get('ask')), 'none': bool(state.get('none')),", preview)
@@ -1135,7 +1135,7 @@ class ToneTargetAlwaysTests(unittest.TestCase):
         self.assertIn('int width = windowMode == WindowMode.Floating && sideHtml != null ? SideWidth * Math.Max(96, DeviceDpi) / 96 : 0;', strip)
         self.assertIn('layout.Controls.Add(side, 1, 0);', strip)
         self.assertIn('layout.SetColumnSpan(details, 2);', strip)
-        self.assertIn(r'@"^(end|keep:\d{1,6}|save:\d{1,6}:\d{1,3}|target:[01]:block\d{1,2}|model:\d{1,12}|replace:\d{1,3}|auditionSelected|retry|source)$"', strip)
+        self.assertIn(r'@"^(end|keep:\d{1,6}|full:\d{1,6}|save:\d{1,6}:\d{1,3}|target:[01]:block\d{1,2}|model:\d{1,12}|replace:\d{1,3}|auditionSelected|retry|source)$"', strip)
         preview = text('tone_preview.py')
         self.assertIn("browser.send('sidePage', html=SIDE.read_text(encoding='utf-8'))", preview)
         self.assertIn("browser.send('side', data=side)", preview)
@@ -1167,6 +1167,9 @@ const words = node => [node.text || '', node.textContent || '', ...(node.childre
           window.hxToneSide({choices, target: {dsp: 1, id: 'block2'}, tray, trial: 3, free_slots: [29], preview: true});
           r.chosen = words(boxes['#plays']); r.card = words(boxes['#card']);
           r.rings = boxes['#plays'].children[1].children.map(b => b.className.trim());
+          window.hxToneSide({choices, target: {dsp: 1, id: 'block2'}, tray, trial: 3, free_slots: [29], preview: true,
+            full: {state: 'ready', words: '', shown: true}});
+          r.storeCard = words(boxes['#card']);
           window.hxToneSide({none: true, choices: []});
           r.none = words(boxes['#plays']);
           return r;
@@ -1176,20 +1179,28 @@ const words = node => [node.text || '', node.textContent || '', ...(node.childre
         self.assertEqual(out['rings'], ['', 'on'])
         self.assertIn('Playing on', out['card'])
         self.assertIn('Jcm800, Path 2', out['card'])
+        # a Floor without a store: the words as before it, no Full button; one that reports a store: the store's
         self.assertIn('Load on Floor', out['card'])
+        self.assertIn('slot 29', out['card'])
+        self.assertNotIn('Put on Floor as Lite (IR slot)', out['card'])
+        self.assertNotIn('Put on Floor as Full (store slot)', out['card'])
+        self.assertIn('Put on Floor as Lite (IR slot)', out['storeCard'])
+        self.assertIn('slot 29', out['storeCard'])
+        self.assertIn('Put on Floor as Full (store slot)', out['storeCard'])
+        self.assertNotIn('Load on Floor', out['storeCard'])
         self.assertIn('This preset has no NAM block: add one to hear a tone here.', out['none'])
 
     def test_t5_the_chain_shows_a_banner_and_a_preview_tag(self):
         page = text('workbench.html')
         banner = between(page, 'function previewBanner() {', 'function dspShare(k) {')
         self.assertIn("words.textContent = 'Previewing ' + p.tone + (p.block ? ' on ' + title(p.block) + ', Path ' + (p.block.dsp + 1) : '');", banner)
-        for words in ("'Back to TONE3000'", "'Load on Floor'", "'Keep on this PC'", "'Stop'", "ask('toolFront')",
+        for words in ("'Back to TONE3000'", "'Put on Floor as Lite (IR slot)'", "'Keep on this PC'", "'Stop'", "ask('toolFront')",
                       "ask('tray', {do: 'end', trial: p.trial});", "ask('tray', {do: 'keep', trial: p.trial});"):
             self.assertIn(words, banner)
         now = between(page, 'function previewNow() {', 'function previewKey()')
         self.assertIn("if (!t || !t.preview || !state || toolShown !== 'tone') return null;", now)
         chain = between(page, 'function drawChain(force) {', 'function dspShare(k) {')
-        self.assertIn('previewKey()]);', chain)
+        self.assertIn('previewKey(), fullLocked()]);', chain)
         self.assertIn('if (banner) head.unshift(banner);', chain)
         tile = between(page, 'const tileOf = (block, place, y) => {', 'return button;')
         self.assertIn("if (pv) { button.classList.add('previewing'); block = previewed.block; }", tile)
@@ -1269,7 +1280,7 @@ class NickTryTests(unittest.TestCase):
         self.assertEqual(strip.count('CardHeight('), 3)                     # (its definition and both layouts)
         preview = text('tone_preview.py')
         for words in ("'said': said[0], 'busy': said[1],", "'replace': [[int(n), str(name)] for n, name in (taken or [])][:128],",
-                      "'can_retry': browse_failed[0]}", 'said[0], said[1] = str(message or \'\'), bool(busy)'):
+                      "'can_retry': browse_failed[0],", "'full': self.full_offer()}", 'said[0], said[1] = str(message or \'\'), bool(busy)'):
             self.assertIn(words, preview)
         side = text('tone_side.html')
         for words in ("say('replace:' + list.value)", "say('retry')", "say('auditionSelected')", "say('source')", "el('div', 'said'"):
@@ -1513,7 +1524,7 @@ class FreshInstallToneTests(unittest.TestCase):
         # (each slot once since 2026-11-30: workbenchSlotCount, tests/test_version_knobs.py)
         self.assertIn('const floorUsed = () => workbenchSlotCount(state.captures, state.irs, state.otherCaptures).used;', page)
         self.assertIn('const floorFree = () => Math.max(0, 127 - floorUsed());', page)
-        self.assertIn("const n = el('b', 'num', String(floorFree()));", page)
+        self.assertIn("const [freeWords, freeCount] = trayFreeWords(!!t.storeBuild, floorFree());", page)   # (IR builds: floorFree())
         self.assertNotIn('128 - used', page)
 
 

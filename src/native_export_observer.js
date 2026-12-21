@@ -264,7 +264,7 @@ function installNativeExportObserver(config, env) {
       let accepted=false;
       attempt('automatic-submit',()=>{
         const batch=api.submission(args);
-        if(!request || request.revision!==revision || request.device!==0x210001 ||
+        if(!request || request.revision!==revision || (request.device!==0x210001 && request.device!==0x210004) ||
             api.device(manager)!==request.device || batch.indices.length!==1 ||
             batch.paths.length!==1 || batch.indices[0]!==request.slot-1 ||
             batch.paths[0]!==request.path || !Number.isInteger(request.slot) ||

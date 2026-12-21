@@ -57,7 +57,7 @@ def floor_presence():
     if size(C.byref(count),guid,None,0) or not 1<=count.value<=65536:raise OSError('Interface list unavailable')
     buffer=C.create_unicode_buffer(count.value)
     if read(guid,None,buffer,count.value,0):raise OSError('Interface list changed')
-    paths=[p for p in buffer[:].split('\0') if 'vid_0e41&pid_4248&mi_00' in p.lower()]
+    paths=[p for p in buffer[:].split('\0') if 'vid_0e41&pid_4248&mi_00' in p.lower() or 'vid_0e41&pid_424a&mi_00' in p.lower()]
     return len(paths)==1
 
 

@@ -19,6 +19,7 @@ import focus_view  # noqa: E402
 from focus_view import DRAFT_KEY, LOOKS_KEY  # noqa: E402
 import test_workbench_floor_send as packs_tests  # noqa: E402
 from test_workbench_floor_send import run_js_source  # noqa: E402
+from test_floor_presets import unmoved  # noqa: E402
 
 SCENES = {'studio': {}, 'dusk': {}, 'aurora': {}}
 PICTURES = {'model:amp_a.png': {}, 'capture:tweed_bassman': {}}
@@ -58,6 +59,12 @@ class SentTests(unittest.TestCase):
     LOOKS = {LOOKS_KEY: {'0:5': {'name': 'Clean', 'scene': 'dusk', 'blocks': {
         'HD2_AmpA': {'default': True, 'picture': 'model:amp_a.png'}, 'slot:21': {'scene': 'aurora', 'picture': 'capture:tweed_bassman'},
         'HD2_DelayTest': {'picture': 'model:gone.png'}}}}}
+
+    def setUp(self):
+        # (a Floor whose presets were never moved: each preset's number is setlist * 128 + its place)
+        patch = mock.patch.object(floor_send, 'preset_numbers', return_value=unmoved({'0:5': 'Clean'}))
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def test_stored_blocks_as_the_floor_tools_take_them(self):
         with mock.patch.object(floor_send, 'hx_edit_res', return_value=Path('res')), \

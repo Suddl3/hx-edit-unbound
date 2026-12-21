@@ -32,7 +32,16 @@ APP_FILES = ('start-hx-edit-nam-macos.py', 'prepare_editor_macos.py', 'nam_catal
              'tone3000.py', 'tone_browser.py',
              'tone_browser_macos.py', 'tone_card.html', 'tone_macos.js', 'tone_preview.py',
              'capture_icons.py',   # nam_library imports it; it reads nam_capture_icons/
+             # (the NAM library's own modules and the files it reads beside it: tests/test_macos_library_files.py)
+             'library_card.html', 'floor_packs.js', 'engine_badge.js', 'generic_pictures.js', 'floor_store_contract.py', 'floor_lite_store.py',
+             'floor_capture.py', 'floor_inventory.py',
+             # (what the launcher imports, followed through, and the pages they read: tests/test_macos_library_files.py)
+             'floor_capture_store.py', 'floor_firmware.py', 'floor_lite_migration.py', 'floor_memory.py',
+             'floor_raw_converter.py', 'floor_send.py', 'floor_presets.py', 'floor_store.py', 'floor_store_live.py', 'floor_live.py',
+             'gear_follow.py', 'link_proxy.py',
+             'focus_view.py', 'focus_view.html', 'lite_migration_ui.py', 'nam_ab.py', 'nam_level.py', 'nam_level_flow.py',
              'nam_light.py',       # tone_preview imports it as it loads (since 2026-11-20)
+             'nam_modes.py', 'nam_optimize.py', 'nam_tools.py', 'tone_side.html',
              'user_data.py')       # tone3000 and nam_library import it as they load (the user's data folder)
 
 

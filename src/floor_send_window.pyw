@@ -59,14 +59,17 @@ def took(seconds):
 def missing_words(last):
     """The end screen's words when the Floor lacks a capture picture of the look ({"event": "missing", "slots", "rest"}).
     rest: the rest of the look went on (the usual case): that is a success with one slot left, said as one, not
-    "Needs Update your Floor" as if it failed. Without rest nothing changed on the Floor (a background it doesn't hold)."""
+    "Needs Update your Floor" as if it failed. Without rest nothing changed on the Floor (a background it doesn't hold).
+    by_store: the pictures go by store Model number (a Floor with a capture store), so "Model 9", not "Slot 9"."""
     slots = last.get('slots') or []
-    which = ('Slot ' + slots[0] if len(slots) == 1 else 'Slots ' + ', '.join(slots)) if slots else None
+    word = 'Model' if last.get('by_store') else 'Slot'
+    which = (f'{word} {slots[0]}' if len(slots) == 1 else f'{word}s ' + ', '.join(slots)) if slots else None
     if last.get('rest'):
         return {'title': 'The look is on your Floor',
                 'line': (which + (' keeps its old picture: its capture picture isn’t' if len(slots) == 1 else
                                   ' keep their old pictures: their capture pictures aren’t') if which else
-                         'One capture slot keeps its old picture: its picture isn’t') + ' on your Floor yet.',
+                         ('One capture' if last.get('by_store') else 'One capture slot') +
+                         ' keeps its old picture: its picture isn’t') + ' on your Floor yet.',
                 'detail': 'Update your Floor (in Art packs) puts every capture picture there.'}
     return {'title': 'Needs Update your Floor',
             'line': (which + (' uses a picture' if len(slots) == 1 else ' use pictures') if which else
@@ -207,7 +210,8 @@ class Window:
                 pass
             # (Floor tools of CONTRACT 2: the rest of the look went on; its line carries the manifest it wrote)
             floor_send.note_look(last, Path(self.args.record).parent)
-            last = {'event': 'missing', 'slots': floor_send.missing_slots(last, store), 'rest': last.get('event') == 'look'}
+            last = {'event': 'missing', 'slots': floor_send.missing_slots(last, store), 'rest': last.get('event') == 'look',
+                    'by_store': floor_send.floor_store.has_store(settings)}
         elif self.apply and last.get('event') == 'look':
             floor_send.note_look(last, Path(self.args.record).parent)
         if last.get('event') in ('done', 'look') and not self.check:

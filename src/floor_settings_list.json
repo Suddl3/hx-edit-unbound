@@ -1,0 +1,1656 @@
+{
+ "about": "The Helix Floor's Global Settings that the Floor settings page shows, in the order of the Floor's menu (src/floor_settings.py build_list, from hx-unbound-floor helix-floor/docs/settings_list.json). words: [value, the Floor's word]; number: a value without a word is shown as its number.",
+ "firmware": "3.80.0",
+ "settings": [
+  {
+   "id": 31,
+   "group": 2,
+   "name": "Guitar In Pad",
+   "category": "Ins/Outs",
+   "page": "1",
+   "knob": 1,
+   "default": 0,
+   "words": [
+    [
+     0,
+     "Off"
+    ],
+    [
+     1,
+     "On"
+    ]
+   ],
+   "pc": "ask",
+   "type": "bool",
+   "change": false,
+   "why": "changes the input level",
+   "range": [
+    0,
+    1
+   ]
+  },
+  {
+   "id": 8,
+   "group": 2,
+   "name": "Mic In 48V Phantom",
+   "category": "Ins/Outs",
+   "page": "1",
+   "knob": 2,
+   "default": 0,
+   "words": [
+    [
+     0,
+     "Off"
+    ],
+    [
+     1,
+     "On"
+    ]
+   ],
+   "pc": "no",
+   "type": "bool",
+   "change": false,
+   "why": "phantom power can damage connected gear"
+  },
+  {
+   "id": 32,
+   "group": 2,
+   "name": "Mic In Gain",
+   "category": "Ins/Outs",
+   "page": "1",
+   "knob": 3,
+   "default": 0,
+   "words": [
+    [
+     0,
+     "0 dB"
+    ],
+    [
+     1,
+     "9 dB"
+    ],
+    [
+     2,
+     "12 dB"
+    ],
+    [
+     3,
+     "15 dB"
+    ],
+    [
+     4,
+     "18 dB"
+    ],
+    [
+     5,
+     "21 dB"
+    ],
+    [
+     6,
+     "24 dB"
+    ],
+    [
+     7,
+     "27 dB"
+    ],
+    [
+     8,
+     "30 dB"
+    ],
+    [
+     9,
+     "33 dB"
+    ],
+    [
+     10,
+     "36 dB"
+    ],
+    [
+     11,
+     "39 dB"
+    ],
+    [
+     12,
+     "42 dB"
+    ],
+    [
+     13,
+     "45 dB"
+    ],
+    [
+     14,
+     "48 dB"
+    ],
+    [
+     15,
+     "51 dB"
+    ],
+    [
+     16,
+     "54 dB"
+    ],
+    [
+     17,
+     "57 dB"
+    ],
+    [
+     18,
+     "60 dB"
+    ]
+   ],
+   "pc": "ask",
+   "type": "int",
+   "change": false,
+   "why": "changes the input level",
+   "range": [
+    0,
+    18
+   ]
+  },
+  {
+   "id": 150,
+   "group": 0,
+   "name": "Mic In Low Cut",
+   "category": "Ins/Outs",
+   "page": "1",
+   "knob": 4,
+   "default": 19.9,
+   "words": [
+    [
+     19.9,
+     "Off"
+    ]
+   ],
+   "number": true,
+   "pc": "ask",
+   "change": false,
+   "why": "changes the input sound; its range has to be found first"
+  },
+  {
+   "id": 159,
+   "group": 0,
+   "name": "USB In 1/2 Destination",
+   "category": "Ins/Outs",
+   "page": "1",
+   "knob": 5,
+   "default": 1,
+   "words": [
+    [
+     1,
+     "Multi"
+    ],
+    [
+     2,
+     "1/4\""
+    ],
+    [
+     3,
+     "XLR"
+    ],
+    [
+     4,
+     "L6 LINK 1/2"
+    ],
+    [
+     5,
+     "L6 LINK 3/4"
+    ],
+    [
+     6,
+     "S/PDIF"
+    ]
+   ],
+   "pc": "ask",
+   "change": false,
+   "why": "sends the PC's sound to another output; its range has to be found first"
+  },
+  {
+   "id": 153,
+   "group": 0,
+   "name": "USB In 1/2 Trim",
+   "category": "Ins/Outs",
+   "page": "1",
+   "knob": 6,
+   "default": 0.0,
+   "words": [],
+   "number": true,
+   "pc": "ask",
+   "change": false,
+   "why": "changes the level; its range has to be found first"
+  },
+  {
+   "id": 0,
+   "group": 2,
+   "name": "1/4\" Outputs",
+   "category": "Ins/Outs",
+   "page": "2",
+   "knob": 1,
+   "default": 1,
+   "words": [
+    [
+     0,
+     "Instrument"
+    ],
+    [
+     1,
+     "Line"
+    ]
+   ],
+   "pc": "ask",
+   "type": "bool",
+   "change": false,
+   "why": "changes how loud the outputs are",
+   "range": [
+    0,
+    1
+   ]
+  },
+  {
+   "id": 1,
+   "group": 2,
+   "name": "XLR Outputs",
+   "category": "Ins/Outs",
+   "page": "2",
+   "knob": 2,
+   "default": 1,
+   "words": [
+    [
+     0,
+     "Mic"
+    ],
+    [
+     1,
+     "Line"
+    ]
+   ],
+   "pc": "ask",
+   "type": "bool",
+   "change": false,
+   "why": "changes how loud the outputs are",
+   "range": [
+    0,
+    1
+   ]
+  },
+  {
+   "id": 2,
+   "group": 2,
+   "name": "Send/Return 1",
+   "category": "Ins/Outs",
+   "page": "2",
+   "knob": 3,
+   "default": 0,
+   "words": [
+    [
+     0,
+     "Instrument"
+    ],
+    [
+     1,
+     "Line"
+    ]
+   ],
+   "pc": "ask",
+   "type": "bool",
+   "change": false,
+   "why": "changes the level to and from connected gear",
+   "range": [
+    0,
+    1
+   ]
+  },
+  {
+   "id": 3,
+   "group": 2,
+   "name": "Send/Return 2",
+   "category": "Ins/Outs",
+   "page": "2",
+   "knob": 4,
+   "default": 0,
+   "words": [
+    [
+     0,
+     "Instrument"
+    ],
+    [
+     1,
+     "Line"
+    ]
+   ],
+   "pc": "ask",
+   "type": "bool",
+   "change": false,
+   "why": "changes the level to and from connected gear",
+   "range": [
+    0,
+    1
+   ]
+  },
+  {
+   "id": 4,
+   "group": 2,
+   "name": "Send/Return 3",
+   "category": "Ins/Outs",
+   "page": "2",
+   "knob": 5,
+   "default": 0,
+   "words": [
+    [
+     0,
+     "Instrument"
+    ],
+    [
+     1,
+     "Line"
+    ]
+   ],
+   "pc": "ask",
+   "type": "bool",
+   "change": false,
+   "why": "changes the level to and from connected gear",
+   "range": [
+    0,
+    1
+   ]
+  },
+  {
+   "id": 5,
+   "group": 2,
+   "name": "Send/Return 4",
+   "category": "Ins/Outs",
+   "page": "2",
+   "knob": 6,
+   "default": 0,
+   "words": [
+    [
+     0,
+     "Instrument"
+    ],
+    [
+     1,
+     "Line"
+    ]
+   ],
+   "pc": "ask",
+   "type": "bool",
+   "change": false,
+   "why": "changes the level to and from connected gear",
+   "range": [
+    0,
+    1
+   ]
+  },
+  {
+   "id": 160,
+   "group": 0,
+   "name": "Re-amp Src (USB 7)",
+   "category": "Ins/Outs",
+   "page": "3",
+   "knob": 1,
+   "default": 1,
+   "words": [
+    [
+     1,
+     "Guitar"
+    ],
+    [
+     5,
+     "Mic"
+    ]
+   ],
+   "pc": "ask",
+   "change": false,
+   "why": "changes what the PC records; its range has to be found first"
+  },
+  {
+   "id": 161,
+   "group": 0,
+   "name": "Re-amp Src (USB 8)",
+   "category": "Ins/Outs",
+   "page": "3",
+   "knob": 2,
+   "default": 5,
+   "words": [
+    [
+     1,
+     "Guitar"
+    ],
+    [
+     5,
+     "Mic"
+    ]
+   ],
+   "pc": "ask",
+   "change": false,
+   "why": "changes what the PC records; its range has to be found first"
+  },
+  {
+   "id": 156,
+   "group": 0,
+   "name": "Volume Knob Controls",
+   "category": "Ins/Outs",
+   "page": "3",
+   "knob": 3,
+   "default": 1,
+   "words": [
+    [
+     1,
+     "Multi"
+    ],
+    [
+     2,
+     "1/4\"+XLR"
+    ],
+    [
+     3,
+     "1/4\""
+    ],
+    [
+     4,
+     "XLR"
+    ],
+    [
+     5,
+     "Digital"
+    ]
+   ],
+   "pc": "ask",
+   "change": false,
+   "why": "changes which outputs the volume knob turns down; its range has to be found first"
+  },
+  {
+   "id": 158,
+   "group": 0,
+   "name": "Headphones Monitor",
+   "category": "Ins/Outs",
+   "page": "3",
+   "knob": 4,
+   "default": 1,
+   "words": [
+    [
+     1,
+     "Multi"
+    ],
+    [
+     2,
+     "1/4\""
+    ],
+    [
+     3,
+     "XLR"
+    ]
+   ],
+   "pc": "ask",
+   "change": false,
+   "why": "changes what is heard in the headphones; its range has to be found first"
+  },
+  {
+   "id": 6,
+   "group": 2,
+   "name": "Digital Output",
+   "category": "Ins/Outs",
+   "page": "3",
+   "knob": 5,
+   "default": 0,
+   "words": [
+    [
+     0,
+     "S/PDIF"
+    ],
+    [
+     1,
+     "AES/EBU"
+    ]
+   ],
+   "pc": "ask",
+   "type": "int",
+   "change": false,
+   "why": "changes the digital link to connected gear",
+   "range": [
+    0,
+    1
+   ]
+  },
+  {
+   "id": 164,
+   "group": 0,
+   "name": "Digital Out Level",
+   "category": "Ins/Outs",
+   "page": "3",
+   "knob": 6,
+   "default": 0.0,
+   "words": [],
+   "number": true,
+   "pc": "ask",
+   "change": false,
+   "why": "changes the digital output level; its range has to be found first"
+  },
+  {
+   "id": 7,
+   "group": 2,
+   "name": "Sample Rate",
+   "category": "Ins/Outs",
+   "page": "4",
+   "knob": 1,
+   "default": 1,
+   "words": [
+    [
+     0,
+     "44.1 kHz"
+    ],
+    [
+     1,
+     "48 kHz"
+    ],
+    [
+     2,
+     "88.2 kHz"
+    ],
+    [
+     3,
+     "96 kHz"
+    ]
+   ],
+   "pc": "later",
+   "type": "int",
+   "change": false,
+   "why": "changes the audio clock; what it does to a running USB link is not known"
+  },
+  {
+   "id": 73,
+   "group": 2,
+   "name": "Snapshot Edits",
+   "category": "Preferences",
+   "page": "1",
+   "knob": 1,
+   "default": 0,
+   "words": [
+    [
+     0,
+     "Recall"
+    ],
+    [
+     1,
+     "Discard"
+    ]
+   ],
+   "pc": "ok",
+   "type": "int",
+   "change": true
+  },
+  {
+   "id": 65,
+   "group": 2,
+   "name": "Tap Tempo Pitch",
+   "category": "Preferences",
+   "page": "1",
+   "knob": 2,
+   "default": 0,
+   "words": [
+    [
+     0,
+     "Authentic"
+    ],
+    [
+     1,
+     "Transparent"
+    ]
+   ],
+   "pc": "ok",
+   "type": "bool",
+   "change": true
+  },
+  {
+   "id": 27,
+   "group": 2,
+   "name": "Preset Numbering",
+   "category": "Preferences",
+   "page": "1",
+   "knob": 3,
+   "default": 0,
+   "words": [
+    [
+     0,
+     "01A-32D"
+    ],
+    [
+     1,
+     "000-127"
+    ]
+   ],
+   "pc": "ok",
+   "type": "bool",
+   "change": true
+  },
+  {
+   "id": 103,
+   "group": 2,
+   "name": "Snapshot Reselect",
+   "category": "Preferences",
+   "page": "1",
+   "knob": 4,
+   "default": 0,
+   "words": [
+    [
+     0,
+     "Reload"
+    ],
+    [
+     1,
+     "Toggle Prev"
+    ]
+   ],
+   "pc": "ok",
+   "type": "int",
+   "change": true
+  },
+  {
+   "id": 104,
+   "group": 2,
+   "name": "Joystick Encoder",
+   "category": "Preferences",
+   "page": "1",
+   "knob": 5,
+   "default": 0,
+   "words": [
+    [
+     0,
+     "Model"
+    ],
+    [
+     1,
+     "Selection"
+    ]
+   ],
+   "pc": "ok",
+   "type": "int",
+   "change": true
+  },
+  {
+   "id": 128,
+   "group": 2,
+   "name": "Preset Spillover",
+   "category": "Preferences",
+   "page": "1",
+   "knob": 6,
+   "default": 0,
+   "words": [
+    [
+     0,
+     "Off"
+    ],
+    [
+     1,
+     "On"
+    ]
+   ],
+   "pc": "ask",
+   "type": "int",
+   "change": false,
+   "why": "HX Edit calls it Path2Spillover: it may take Path 2 from presets (not tried)",
+   "range": [
+    0,
+    1
+   ]
+  },
+  {
+   "id": 127,
+   "group": 2,
+   "name": "Auto Impedance",
+   "category": "Preferences",
+   "page": "2",
+   "knob": 1,
+   "default": 1,
+   "words": [
+    [
+     0,
+     "First Block"
+    ],
+    [
+     1,
+     "First Enabled"
+    ]
+   ],
+   "pc": "ok",
+   "type": "int",
+   "change": true
+  },
+  {
+   "id": 136,
+   "group": 2,
+   "name": "Link Dual Cabs",
+   "category": "Preferences",
+   "page": "2",
+   "knob": 2,
+   "default": 0,
+   "words": [
+    [
+     0,
+     "Off"
+    ],
+    [
+     1,
+     "On"
+    ]
+   ],
+   "pc": "ok",
+   "type": "int",
+   "change": true
+  },
+  {
+   "id": 118,
+   "group": 2,
+   "name": "Model List View",
+   "category": "Preferences",
+   "page": "2",
+   "knob": 5,
+   "words": [
+    [
+     0,
+     "List"
+    ],
+    [
+     1,
+     "Grid"
+    ]
+   ],
+   "default": 1,
+   "ours": true,
+   "pc": "ok",
+   "type": "int",
+   "change": true
+  },
+  {
+   "id": 119,
+   "group": 2,
+   "name": "Name Entry Keyboard",
+   "category": "Preferences",
+   "page": "2",
+   "knob": 6,
+   "words": [
+    [
+     0,
+     "Wheel"
+    ],
+    [
+     1,
+     "QWERTY"
+    ]
+   ],
+   "default": 1,
+   "ours": true,
+   "pc": "ok",
+   "type": "bool",
+   "change": true
+  },
+  {
+   "id": 9,
+   "group": 2,
+   "name": "MIDI Base Channel",
+   "category": "MIDI/Tempo",
+   "page": "1",
+   "knob": 1,
+   "default": 0,
+   "words": [
+    [
+     0,
+     "1"
+    ],
+    [
+     1,
+     "2"
+    ],
+    [
+     2,
+     "3"
+    ],
+    [
+     3,
+     "4"
+    ],
+    [
+     4,
+     "5"
+    ],
+    [
+     5,
+     "6"
+    ],
+    [
+     6,
+     "7"
+    ],
+    [
+     7,
+     "8"
+    ],
+    [
+     8,
+     "9"
+    ],
+    [
+     9,
+     "10"
+    ],
+    [
+     10,
+     "11"
+    ],
+    [
+     11,
+     "12"
+    ],
+    [
+     12,
+     "13"
+    ],
+    [
+     13,
+     "14"
+    ],
+    [
+     14,
+     "15"
+    ],
+    [
+     15,
+     "16"
+    ],
+    [
+     16,
+     "Omni"
+    ]
+   ],
+   "pc": "ask",
+   "type": "int",
+   "change": false,
+   "why": "a connected MIDI controller may stop working with the Floor",
+   "range": [
+    0,
+    16
+   ]
+  },
+  {
+   "id": 10,
+   "group": 2,
+   "name": "MIDI Thru",
+   "category": "MIDI/Tempo",
+   "page": "1",
+   "knob": 2,
+   "default": 0,
+   "words": [
+    [
+     0,
+     "Off"
+    ],
+    [
+     1,
+     "On"
+    ]
+   ],
+   "pc": "ask",
+   "type": "bool",
+   "change": false,
+   "why": "changes what connected MIDI gear receives",
+   "range": [
+    0,
+    1
+   ]
+  },
+  {
+   "id": 13,
+   "group": 2,
+   "name": "Receive MIDI Clock",
+   "category": "MIDI/Tempo",
+   "page": "1",
+   "knob": 3,
+   "default": 3,
+   "words": [
+    [
+     0,
+     "Off"
+    ],
+    [
+     1,
+     "MIDI"
+    ],
+    [
+     2,
+     "USB"
+    ],
+    [
+     3,
+     "Auto"
+    ]
+   ],
+   "pc": "ask",
+   "type": "int",
+   "change": false,
+   "why": "changes the tempo that presets play at",
+   "range": [
+    0,
+    3
+   ]
+  },
+  {
+   "id": 76,
+   "group": 2,
+   "name": "Send MIDI Clock",
+   "category": "MIDI/Tempo",
+   "page": "1",
+   "knob": 4,
+   "default": 0,
+   "words": [
+    [
+     0,
+     "Off"
+    ],
+    [
+     1,
+     "MIDI"
+    ],
+    [
+     2,
+     "USB"
+    ],
+    [
+     3,
+     "MIDI+USB"
+    ]
+   ],
+   "pc": "ask",
+   "type": "int",
+   "change": false,
+   "why": "changes what connected MIDI gear receives",
+   "range": [
+    0,
+    3
+   ]
+  },
+  {
+   "id": 14,
+   "group": 2,
+   "name": "Tempo Select",
+   "category": "MIDI/Tempo",
+   "page": "1",
+   "knob": 5,
+   "default": 1,
+   "words": [
+    [
+     0,
+     "Per Snapshot"
+    ],
+    [
+     1,
+     "Per Preset"
+    ],
+    [
+     2,
+     "Global"
+    ]
+   ],
+   "pc": "ask",
+   "type": "int",
+   "change": false,
+   "why": "changes the tempo that presets play at",
+   "range": [
+    0,
+    2
+   ]
+  },
+  {
+   "id": 15,
+   "group": 2,
+   "name": "Global BPM",
+   "category": "MIDI/Tempo",
+   "page": "1",
+   "knob": 6,
+   "default": 120.0,
+   "number": true,
+   "unit": "BPM",
+   "pc": "ask",
+   "type": "float",
+   "change": false,
+   "why": "has its own tempo handling; the knob ignores turns while the tempo comes from a MIDI clock"
+  },
+  {
+   "id": 11,
+   "group": 2,
+   "name": "MIDI Over USB",
+   "category": "MIDI/Tempo",
+   "page": "2",
+   "knob": 1,
+   "default": 1,
+   "words": [
+    [
+     0,
+     "Off"
+    ],
+    [
+     1,
+     "On"
+    ]
+   ],
+   "pc": "ask",
+   "type": "bool",
+   "change": false,
+   "why": "turns MIDI over USB off for every program on the PC",
+   "range": [
+    0,
+    1
+   ]
+  },
+  {
+   "id": 12,
+   "group": 2,
+   "name": "MIDI PC Receive",
+   "category": "MIDI/Tempo",
+   "page": "2",
+   "knob": 2,
+   "default": 3,
+   "words": [
+    [
+     0,
+     "Off"
+    ],
+    [
+     1,
+     "MIDI"
+    ],
+    [
+     2,
+     "USB"
+    ],
+    [
+     3,
+     "MIDI+USB"
+    ]
+   ],
+   "pc": "ask",
+   "type": "int",
+   "change": false,
+   "why": "HX Edit Unbound changes presets with MIDI program changes over USB: Off or MIDI stops that",
+   "range": [
+    0,
+    3
+   ]
+  },
+  {
+   "id": 77,
+   "group": 2,
+   "name": "MIDI PC Send",
+   "category": "MIDI/Tempo",
+   "page": "2",
+   "knob": 3,
+   "default": 3,
+   "words": [
+    [
+     0,
+     "Off"
+    ],
+    [
+     1,
+     "MIDI"
+    ],
+    [
+     2,
+     "USB"
+    ],
+    [
+     3,
+     "MIDI+USB"
+    ]
+   ],
+   "pc": "ask",
+   "type": "int",
+   "change": false,
+   "why": "changes what connected MIDI gear receives",
+   "range": [
+    0,
+    3
+   ]
+  },
+  {
+   "id": 79,
+   "group": 2,
+   "name": "Duplicate PC Send",
+   "category": "MIDI/Tempo",
+   "page": "2",
+   "knob": 4,
+   "default": 0,
+   "words": [
+    [
+     0,
+     "Off"
+    ],
+    [
+     1,
+     "On"
+    ]
+   ],
+   "pc": "ask",
+   "type": "bool",
+   "change": false,
+   "why": "changes what connected MIDI gear receives",
+   "range": [
+    0,
+    1
+   ]
+  },
+  {
+   "id": 135,
+   "group": 2,
+   "name": "Snapshot CC Send",
+   "category": "MIDI/Tempo",
+   "page": "2",
+   "knob": 5,
+   "default": 0,
+   "words": [
+    [
+     0,
+     "Off"
+    ],
+    [
+     1,
+     "On"
+    ]
+   ],
+   "pc": "ask",
+   "type": "int",
+   "change": false,
+   "why": "changes what connected MIDI gear receives",
+   "range": [
+    0,
+    1
+   ]
+  },
+  {
+   "id": 17,
+   "group": 2,
+   "name": "Stomp Select",
+   "category": "Footswitches",
+   "page": "1",
+   "knob": 1,
+   "default": 1,
+   "words": [
+    [
+     0,
+     "Off"
+    ],
+    [
+     1,
+     "Touch"
+    ],
+    [
+     2,
+     "Press"
+    ],
+    [
+     3,
+     "Touch+Press"
+    ]
+   ],
+   "pc": "ok",
+   "type": "int",
+   "change": true
+  },
+  {
+   "id": 18,
+   "group": 2,
+   "name": "Preset Mode Switches",
+   "category": "Footswitches",
+   "page": "1",
+   "knob": 2,
+   "default": 0,
+   "words": [
+    [
+     0,
+     "8 Presets"
+    ],
+    [
+     1,
+     "Preset/Stomp"
+    ],
+    [
+     2,
+     "Stomp/Preset"
+    ],
+    [
+     3,
+     "Preset/Snap"
+    ],
+    [
+     4,
+     "Snap/Preset"
+    ],
+    [
+     5,
+     "Snap/Stomp"
+    ],
+    [
+     6,
+     "Stomp/Snap"
+    ],
+    [
+     7,
+     "8 Snapshots"
+    ]
+   ],
+   "pc": "ok",
+   "type": "int",
+   "change": true
+  },
+  {
+   "id": 19,
+   "group": 2,
+   "name": "Stomp Mode Switches",
+   "category": "Footswitches",
+   "page": "1",
+   "knob": 3,
+   "default": 0,
+   "words": [
+    [
+     0,
+     "8 Switches"
+    ],
+    [
+     1,
+     "10 Switches"
+    ]
+   ],
+   "pc": "ok",
+   "type": "bool",
+   "change": true
+  },
+  {
+   "id": 67,
+   "group": 2,
+   "name": "Snapshot Mode Switches",
+   "category": "Footswitches",
+   "page": "1",
+   "knob": 4,
+   "default": 0,
+   "words": [
+    [
+     0,
+     "Auto Return"
+    ],
+    [
+     1,
+     "Manual Return"
+    ]
+   ],
+   "pc": "ok",
+   "type": "int",
+   "change": true
+  },
+  {
+   "id": 20,
+   "group": 2,
+   "name": "Up/Down Switches",
+   "category": "Footswitches",
+   "page": "1",
+   "knob": 5,
+   "default": 0,
+   "words": [
+    [
+     0,
+     "Banks"
+    ],
+    [
+     1,
+     "Presets"
+    ],
+    [
+     2,
+     "Snapshots"
+    ]
+   ],
+   "pc": "ok",
+   "type": "int",
+   "change": true
+  },
+  {
+   "id": 117,
+   "group": 2,
+   "name": "Swap Up/Down",
+   "category": "Footswitches",
+   "page": "1",
+   "knob": 6,
+   "default": 0,
+   "words": [
+    [
+     0,
+     "Off"
+    ],
+    [
+     1,
+     "On"
+    ]
+   ],
+   "pc": "ok",
+   "type": "int",
+   "change": true
+  },
+  {
+   "id": 68,
+   "group": 2,
+   "name": "EXP 1 Polarity",
+   "category": "EXP Pedals",
+   "page": "1",
+   "knob": 1,
+   "default": 0,
+   "words": [
+    [
+     0,
+     "Normal"
+    ],
+    [
+     1,
+     "Inverted"
+    ]
+   ],
+   "pc": "ask",
+   "type": "int",
+   "change": false,
+   "why": "flips a pedal: a volume pedal can jump to full",
+   "range": [
+    0,
+    1
+   ]
+  },
+  {
+   "id": 69,
+   "group": 2,
+   "name": "EXP 2 Polarity",
+   "category": "EXP Pedals",
+   "page": "1",
+   "knob": 2,
+   "default": 0,
+   "words": [
+    [
+     0,
+     "Normal"
+    ],
+    [
+     1,
+     "Inverted"
+    ]
+   ],
+   "pc": "ask",
+   "type": "int",
+   "change": false,
+   "why": "flips a pedal: a volume pedal can jump to full",
+   "range": [
+    0,
+    1
+   ]
+  },
+  {
+   "id": 70,
+   "group": 2,
+   "name": "EXP 3 Polarity",
+   "category": "EXP Pedals",
+   "page": "1",
+   "knob": 3,
+   "default": 0,
+   "words": [
+    [
+     0,
+     "Normal"
+    ],
+    [
+     1,
+     "Inverted"
+    ]
+   ],
+   "pc": "ask",
+   "type": "int",
+   "change": false,
+   "why": "flips a pedal: a volume pedal can jump to full",
+   "range": [
+    0,
+    1
+   ]
+  },
+  {
+   "id": 66,
+   "group": 2,
+   "name": "EXP 1 Pedal Position",
+   "category": "EXP Pedals",
+   "page": "1",
+   "knob": 4,
+   "default": 1,
+   "words": [
+    [
+     0,
+     "Per Snapshot"
+    ],
+    [
+     1,
+     "Per Preset"
+    ],
+    [
+     2,
+     "Global"
+    ]
+   ],
+   "pc": "ok",
+   "type": "int",
+   "change": true
+  },
+  {
+   "id": 71,
+   "group": 2,
+   "name": "EXP 2 Pedal Position",
+   "category": "EXP Pedals",
+   "page": "1",
+   "knob": 5,
+   "default": 1,
+   "words": [
+    [
+     0,
+     "Per Snapshot"
+    ],
+    [
+     1,
+     "Per Preset"
+    ],
+    [
+     2,
+     "Global"
+    ]
+   ],
+   "pc": "ok",
+   "type": "int",
+   "change": true
+  },
+  {
+   "id": 72,
+   "group": 2,
+   "name": "EXP 3 Pedal Position",
+   "category": "EXP Pedals",
+   "page": "1",
+   "knob": 6,
+   "default": 1,
+   "words": [
+    [
+     0,
+     "Per Snapshot"
+    ],
+    [
+     1,
+     "Per Preset"
+    ],
+    [
+     2,
+     "Global"
+    ]
+   ],
+   "pc": "ok",
+   "type": "int",
+   "change": true
+  },
+  {
+   "id": 25,
+   "group": 2,
+   "name": "LED Ring Brightness",
+   "category": "Displays",
+   "page": "1",
+   "knob": 1,
+   "default": 1,
+   "words": [
+    [
+     0,
+     "Off/Bright"
+    ],
+    [
+     1,
+     "Dim/Bright"
+    ]
+   ],
+   "pc": "ok",
+   "type": "bool",
+   "change": true
+  },
+  {
+   "id": 26,
+   "group": 2,
+   "name": "Tap Tempo LED",
+   "category": "Displays",
+   "page": "1",
+   "knob": 2,
+   "default": 1,
+   "words": [
+    [
+     0,
+     "Off"
+    ],
+    [
+     1,
+     "On"
+    ]
+   ],
+   "pc": "ok",
+   "type": "bool",
+   "change": true
+  },
+  {
+   "id": 102,
+   "group": 2,
+   "name": "Pedal Position Display",
+   "category": "Displays",
+   "page": "1",
+   "knob": 3,
+   "default": 0,
+   "words": [
+    [
+     0,
+     "Temporary"
+    ],
+    [
+     1,
+     "Persistent"
+    ]
+   ],
+   "pc": "ok",
+   "type": "int",
+   "change": true
+  },
+  {
+   "id": 126,
+   "group": 2,
+   "name": "Tempo BPM Display",
+   "category": "Displays",
+   "page": "1",
+   "knob": 4,
+   "default": 0,
+   "words": [
+    [
+     0,
+     "Temporary"
+    ],
+    [
+     1,
+     "Persistent"
+    ]
+   ],
+   "pc": "ok",
+   "type": "int",
+   "change": true
+  },
+  {
+   "id": 74,
+   "group": 2,
+   "name": "DSP Meter Blocks",
+   "category": "Unbound",
+   "page": "DSP Meter",
+   "knob": 1,
+   "words": [
+    [
+     0,
+     "On"
+    ],
+    [
+     1,
+     "Off"
+    ]
+   ],
+   "default": 1,
+   "ours": true,
+   "pc": "ok",
+   "type": "int",
+   "change": true
+  },
+  {
+   "id": 122,
+   "group": 2,
+   "name": "DSP Meter Paths",
+   "category": "Unbound",
+   "page": "DSP Meter",
+   "knob": 2,
+   "words": [
+    [
+     0,
+     "Off"
+    ],
+    [
+     1,
+     "Meters"
+    ],
+    [
+     2,
+     "Numbers"
+    ]
+   ],
+   "default": 1,
+   "ours": true,
+   "pc": "ok",
+   "type": "int",
+   "change": true
+  },
+  {
+   "id": 61,
+   "group": 2,
+   "name": "IR/NAM Slot Filter",
+   "category": "Unbound",
+   "page": "IR/NAM Filter",
+   "knob": 1,
+   "words": [
+    [
+     0,
+     "Off"
+    ],
+    [
+     1,
+     "On"
+    ]
+   ],
+   "default": 1,
+   "ours": true,
+   "pc": "ok",
+   "type": "int",
+   "change": true
+  }
+ ]
+}

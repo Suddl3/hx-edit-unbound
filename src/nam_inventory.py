@@ -61,6 +61,70 @@ def read_profiles(channel):
     return profiles
 
 
+class Payloads(dict):
+    """read_payloads' answer: {User IR slot: (name, payload)}, and unreadable: the slots (1..128) that said they hold
+    something but could not be read (a refused GET_IR_INFO or GET_IR_DATA, no data): what they hold is not known."""
+    unreadable = ()
+
+
+def read_payloads(channel):
+    """read_profiles, keeping the bytes: {User IR slot (1..128): (name, 8,192-byte payload)} of every slot that holds a
+    NAM capture or pedal model (the migration into the capture store, floor_lite_migration). A slot that could not be
+    read is listed in the answer's `unreadable` (Payloads), never left out silently: the migration says it in its plan
+    and moves no Full capture onto its number (it may hold a Lite that needs it)."""
+    from hx_ctl import HxError, clean_name
+
+    found, unreadable = Payloads(), []
+    channel.request(BEGIN_EXPORT, {})
+    try:
+        for slot in range(128):
+            try:
+                info = channel.request(GET_IR_INFO, {0x70: slot})
+            except HxError:
+                unreadable.append(slot + 1)
+                continue
+            if not isinstance(info, dict) or info.get(0x70) != slot or info.get(0x72) != 1:
+                continue
+            name = clean_name(info.get(0x6D))
+            if not name or name == '<EMPTY>':
+                continue
+            try:
+                data = channel.request(GET_IR_DATA, {0x70: slot, 0x65: 2})
+            except HxError:
+                unreadable.append(slot + 1)
+                continue
+            if not isinstance(data, (bytes, bytearray)):
+                unreadable.append(slot + 1)
+                continue
+            if is_nam_profile(data):
+                found[slot + 1] = (name, bytes(data))
+    finally:
+        channel.request(END_EXPORT, {})
+    found.unreadable = tuple(unreadable)
+    return found
+
+
+def scan_payloads(firmware_tools, hx_nam=None):
+    """read_payloads over a link of its own, before HX Edit takes the editor interface ({} when no Floor is there)."""
+    path = device_path(hx_nam)
+    if not path:
+        return {}
+    with open_link(path) as link:
+        sys.path.insert(0, str(firmware_tools))
+        try:
+            from hx_ctl import Channel, LIBRARIAN
+        finally:
+            sys.path.pop(0)
+        deadline = time.monotonic() + 0.5
+        while time.monotonic() < deadline and link.read(50):
+            pass
+        channel = Channel(link, timeout=1.5, **LIBRARIAN)
+        try:
+            return read_payloads(channel)
+        finally:
+            channel.close()
+
+
 def win_api(dll, name, result, *arguments):
     function = getattr(dll, name)
     function.restype = result

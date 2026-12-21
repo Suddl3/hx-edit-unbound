@@ -287,6 +287,9 @@ function createNamViewLayoutWin() {
     },
     managerBusy: manager => manager.add(0x40).readU8() !== 0,
     managerDevice: manager => manager.add(0x44).readU32(),
+    // ...and its owner, whose editor-librarian (+0x100) the capture store's requests go through (floorStoreEditors)
+    managerOwner: manager => manager.add(4).readPointer(),
+    ownerEditor: owner => owner.add(0x100).readPointer(),
     // The library view (showLibraryTab's and libraryDestroyed's self) and the radio binding
     libraryWidget: view => view.add(0x10).readPointer(),
     libraryIrController: view => view.add(0x5c).readPointer(),

@@ -9,7 +9,8 @@ Two things, both small and both checked again against the device before they are
   name at that time. A slot whose name is unchanged is not read back again, so opening the NAM
   tab does not lock HX Edit while every slot is exported.
 * which IR slots each preset used when it was last opened or saved in this editor, so clearing
-  a slot can name the presets that use it. Only presets opened here are known.
+  a slot can name the presets that use it. Only presets opened here are known. On a Floor with a
+  capture store, also the store numbers its NAM blocks play, so a Remove from Floor can name them.
 * the side (All / Guitar / Bass) last picked in each block picker category's dropdown.
 * the names this editor gave its own previews in User IR 128 (each carries a random tag), with the
   day each was made: a leftover of ours found in 128 is replaced without asking, anything else is
@@ -31,6 +32,7 @@ BLOCK = re.compile(r'block\d{1,2}')
 CONTENT = re.compile(r'[0-9a-f]{64}')
 NAME_LIMIT = 255
 ICON = re.compile(r'[a-z0-9_]{0,40}')   # capture_icons id ('' when none)
+STORE_MODEL = re.compile(r'HD2_AmpNAM[A-Za-z0-9]{1,20}')   # a NAM block whose Model is a capture store number
 PREVIEWS = 32                            # the previews of ours remembered (the newest)
 
 
@@ -70,8 +72,26 @@ def preset_usage(value):
         return None
     if slots is not None and not (isinstance(slots, list) and all(_slot(slot) for slot in slots)):
         return None
-    return {'setlist': setlist, 'preset': preset, 'name': name,
-            'slots': sorted(set(slots)) if slots is not None else None}
+    record = {'setlist': setlist, 'preset': preset, 'name': name,
+              'slots': sorted(set(slots)) if slots is not None else None}
+    if 'store' in value:                # (a Floor with a capture store: the store numbers it plays, per NAM block)
+        store = _store_numbers(value['store'])
+        if store is False:
+            return None
+        record['store'] = store
+    return record
+
+
+def _store_numbers(value):
+    """A preset's store numbers ({NAM block symbol: [numbers 1..128]}, None: its tree was not read), or False."""
+    if value is None:
+        return None
+    if not (isinstance(value, dict) and len(value) <= 8 and all(isinstance(model, str) and STORE_MODEL.fullmatch(model)
+                                                                and isinstance(numbers, list) and len(numbers) <= 128
+                                                                and all(type(n) is int and 1 <= n <= 128 for n in numbers)
+                                                                for model, numbers in value.items())):
+        return False
+    return {model: sorted(set(numbers)) for model, numbers in sorted(value.items()) if numbers}
 
 
 def preview_record(value):
@@ -184,6 +204,14 @@ class FloorMemory:
         with self.lock:
             return [[entry['setlist'], entry['preset'], entry['name'], entry['slots']]
                     for _, entry in sorted(self._presets.items(), key=lambda item: (item[1]['setlist'], item[1]['preset']))]
+
+    def preset_stores(self):
+        """[[setlist, preset, store numbers or None], …] for the presets recorded with them (a Floor with a capture store),
+        for the native side's starting memory."""
+        with self.lock:
+            return [[entry['setlist'], entry['preset'], entry['store']]
+                    for _, entry in sorted(self._presets.items(), key=lambda item: (item[1]['setlist'], item[1]['preset']))
+                    if 'store' in entry]
 
     def receive(self, payload):
         """Apply a 'tonePreviewState', 'slotMemory' or 'presetUsage' message. False: not one of ours."""
