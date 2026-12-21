@@ -868,6 +868,28 @@ result.addPlain = attempt(() => b.addModel(editor, 1, 0, 1, 'HD2_AmpBritPlexiBrt
         self.check_strings(out['counts'])
         self.assertIn('const AMP_CAB_FLAG = 0x200;', WIN)
 
+    def test_a_tiles_picker_flag_reaches_the_add_and_the_model_write(self):
+        # Issue #86: HX Edit's own picker (handleUIModelChange) adds the folder's flag, watched on a Floor 2026-12-18:
+        # Stereo 0x300 (add and "@model"), Cab Dual 0x200, Dual Legacy 0x100, IR Dual 0x300; none from Mono.
+        out = self.run_js(self.SETUP + """
+result.stereo = attempt(() => b.addModel(editor, 1, 0, 2, 'HD2_DelaySimpleDelay', false, 0x300));
+result.mono = attempt(() => b.addModel(editor, 1, 0, 3, 'HD2_DelaySimpleDelay'));
+result.legacy = attempt(() => b.addModel(editor, 1, 0, 4, 'HD2_Cab2x12DoubleC12N', false, 0x100));
+result.model = attempt(() => b.setModel(editor, 1, 'block0', 'HD2_DelaySimpleDelay', false, 0x300));
+result.bad = attempt(() => b.addModel(editor, 1, 0, 5, 'HD2_DelaySimpleDelay', false, 0x400));
+result.both = attempt(() => b.setModel(editor, 1, 'block0', 'HD2_AmpBritPlexiBrt', true, 0x200));
+""")
+        r, chain, w = out['result'], out['chainLog'], out['writes']
+        self.assertEqual((r['stereo'], r['mono'], r['legacy'], r['model']), ({'value': True},) * 4)
+        self.assertEqual(r['bad'], {'error': 'NAM target binding: unsupported cell or model'})
+        self.assertEqual(r['both'], {'error': 'NAM target binding: unsupported block or model'})
+        self.assertEqual([(c['op'], c['item'], c['cell'], c['flags']) for c in chain],
+                         [('add', 'HD2_DelaySimpleDelay', 2, 0x80000300), ('add', 'HD2_DelaySimpleDelay', 3, 0x80000000),
+                          ('add', 'HD2_Cab2x12DoubleC12N', 4, 0x80000100)])
+        self.assertEqual([(x['key'], x['value'], x['flags']) for x in w], [('@model', 'HD2_DelaySimpleDelay', 0x80000300)])
+        self.check_strings(out['counts'])
+        self.assertIn('const PICKER_FLAGS = [0x100, 0x200, 0x300];', WIN)
+
     def test_the_model_methods_take_windows_arguments(self):
         for name in ('setModel', 'addModel'):
             win = re.search(r'function %s\(([^)]*)\)' % name, WIN).group(1)

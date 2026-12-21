@@ -259,7 +259,7 @@ class CheckedAddTests(unittest.TestCase):
         self.assertIn('Index', focus_view.frida_options({FULL: {'params': params}})['focusParameters'][FULL])
         write = source('focus_view.js')
         write = write[write.index('  function write(command) {'):write.index('  function refresh(window) {')]
-        self.assertIn("const allowed = block && (command.key === '@enabled' || (parameters[block.model] || []).includes(command.key));", write)
+        self.assertIn("const allowed = block ? command.key === '@enabled' || (parameters[block.model] || []).includes(command.key)", write)
 
     def test_a_lite_add_is_unchanged(self):
         # (next to a Full on path 1; path 2 is the Full's engine's then: test_chain_add_failures)
