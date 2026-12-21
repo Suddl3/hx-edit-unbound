@@ -269,6 +269,73 @@ function focusGridStep(job, seen, now, landed = 1000, latest = 5000) {
   return {job, do: 'wait'};
 }
 
+// A snapshot job (Amp per snapshot, snapshot_amps.js): values written into several snapshots of one block, one after the
+// other, the way the Snapshot values grid writes one (focusGridStep): each snapshot recalled, written once HX Edit is
+// on it, the next recalled once every value reads back; at the end the snapshot that was on comes back (back) or the
+// last one stays (a Change on one row: the player hears the amp there). A snapshot that cannot be reached or whose
+// values do not read back is passed over and named (failed); nothing is retried by itself.
+// job: {steps: [{snapshot, values: {key: value}}], i, stage: 'landing' | 'written' | 'returning', from, back, here (the
+// first step is the snapshot that was on: no recall, written at once), preset, at, failed: [{snapshot, why}], written:
+// [snapshot]}; seen: {snapshot, preset, editor, values (each key of the step, read only once written)}. Another preset
+// or editor ends the job at once. Returns {job (null when over), do: 'wait' | 'write' | 'recall' | 'restore' | 'done' |
+// 'abort', snapshot (to recall), why, failed, written}. Pure: tests run it.
+function focusSnapJobNext(job, why, now, onSnapshot) {
+  const step = job.steps[job.i];
+  const failed = why ? [...job.failed, {snapshot: step.snapshot, why}] : job.failed;
+  const written = why ? job.written : [...job.written, step.snapshot];
+  const i = job.i + 1;
+  if (i < job.steps.length) return {job: {...job, i, stage: 'landing', at: now, failed, written, here: false}, do: 'recall', snapshot: job.steps[i].snapshot, failed, written};
+  if (job.back && onSnapshot !== job.from) return {job: {...job, i, stage: 'returning', at: now, failed, written}, do: 'restore', snapshot: job.from, failed, written};
+  return {job: null, do: 'done', why: null, failed, written};
+}
+function focusSnapJobStep(job, seen, now, landed = 1000, latest = 5000) {
+  const elapsed = now - job.at;
+  if (!seen.editor || seen.preset === null || seen.preset !== job.preset) {
+    const left = job.steps.slice(job.i + (job.stage === 'landing' ? 0 : 1)).map(s => ({snapshot: s.snapshot, why: 'stopped'}));
+    return {job: null, do: 'abort', why: !seen.editor ? 'editor' : 'preset', failed: [...job.failed, ...left], written: job.written};
+  }
+  if (job.stage === 'returning') {
+    if (seen.snapshot === job.from) return {job: null, do: 'done', why: null, failed: job.failed, written: job.written};
+    if (elapsed > latest) return {job: null, do: 'done', why: 'not-returned', failed: job.failed, written: job.written};
+    return {job, do: 'wait'};
+  }
+  const step = job.steps[job.i];
+  if (job.stage === 'landing') {
+    if (seen.snapshot === step.snapshot && (elapsed >= landed || (job.here && job.i === 0))) return {job: {...job, stage: 'written', at: now}, do: 'write'};
+    if (elapsed > latest) return focusSnapJobNext(job, 'not-landed', now, seen.snapshot);
+    return {job, do: 'wait'};
+  }
+  // written
+  if (seen.snapshot !== step.snapshot) {             // (someone else recalled a snapshot: the job stops there)
+    const left = job.steps.slice(job.i).map(s => ({snapshot: s.snapshot, why: 'snapshot-moved'}));
+    return {job: null, do: 'done', why: 'snapshot-moved', failed: [...job.failed, ...left], written: job.written};
+  }
+  const values = seen.values || {};
+  if (Object.entries(step.values).every(([key, value]) => focusSameValue(values[key], value))) return focusSnapJobNext(job, null, now, seen.snapshot);
+  if (elapsed > latest) return focusSnapJobNext(job, 'not-confirmed', now, seen.snapshot);
+  return {job, do: 'wait'};
+}
+// The job's steps in the order they are run: the snapshot that is on first (written without a recall), then the others
+// in their order. Duplicates and snapshots outside 0..7 were refused before (focus_view.checked_snap_job).
+function focusSnapJobOrder(steps, now) {
+  return [...steps.filter(s => s.snapshot === now), ...steps.filter(s => s.snapshot !== now).sort((a, b) => a.snapshot - b.snapshot)];
+}
+// The script's own check of a snapshot job the launcher sent (focus_view.checked_snap_job checked it first): a block of
+// the chain, a short token, controllers {key: 0 | 19}, up to 8 steps of distinct snapshots with up to 16 values each;
+// Index a whole number 1..last (the amp's number), every other value a number or an on/off.
+function focusSnapJobValid(value, chainBlock, last) {
+  const keyOk = key => typeof key === 'string' && /^(?:[A-Za-z0-9_]{1,48}|@enabled)$/.test(key);
+  if (!value || ![0, 1].includes(value.dsp) || typeof value.id !== 'string' || !chainBlock.test(value.id)) return false;
+  if (typeof value.token !== 'string' || !/^[A-Za-z0-9-]{1,24}$/.test(value.token) || ![undefined, true, false].includes(value.back)) return false;
+  const controllers = value.controllers === undefined ? {} : value.controllers;
+  if (!controllers || typeof controllers !== 'object' || Array.isArray(controllers) || Object.keys(controllers).length > 16 ||
+      !Object.entries(controllers).every(([key, code]) => keyOk(key) && key !== '@enabled' && (code === 0 || code === 19))) return false;
+  if (!Array.isArray(value.steps) || value.steps.length > 8 || new Set(value.steps.map(s => s && s.snapshot)).size !== value.steps.length) return false;
+  return value.steps.every(s => s && Number.isInteger(s.snapshot) && s.snapshot >= 0 && s.snapshot <= 7 && s.values && typeof s.values === 'object' &&
+    !Array.isArray(s.values) && Object.keys(s.values).length >= 1 && Object.keys(s.values).length <= 16 &&
+    Object.entries(s.values).every(([key, v]) => keyOk(key) && (key === 'Index' ? Number.isInteger(v) && v >= 1 && v <= last : typeof v === 'boolean' || Number.isFinite(v))));
+}
+
 // Whether a DSP has room for model `next` in place of model `now`, as HX Edit itself decides it: what the Floor's
 // meter shows on the DSP (dsp_meter.js: what its blocks use of what they may), less what the block replaced uses
 // there, plus the new model's own figure in HX Edit's catalog (costs.admit: HelixModelDefs; a NAM block: the Floor
@@ -317,7 +384,7 @@ function focusRefusal(error, dsp) {
          (path ? ` on Path ${dsp + 1}` : '') + ' first.';
 }
 // The pane's chain changes the page is told about when HX Edit did not make them.
-const FOCUS_CHANGE_ACTIONS = ['add', 'remove', 'move', 'moveSplit', 'route', 'endpoint', 'assign', 'snapValue', 'splitType', 'redo', 'ir', 'undo', 'rename', 'snapColor'];
+const FOCUS_CHANGE_ACTIONS = ['add', 'remove', 'move', 'moveSplit', 'route', 'endpoint', 'assign', 'snapValue', 'snapJob', 'splitType', 'redo', 'ir', 'undo', 'rename', 'snapColor'];
 // The notice for a pane command that failed (command: {action, dsp}), else null. liteStore: a Floor whose capture store
 // holds its NAM Lite captures (options.focusLiteStore). -8611 (no DSP room) in its own words (focusRefusal); there a
 // capture swap that failed is said too: -8200, the model change refused (seen once, an engine-changing swap), as such.
@@ -1045,6 +1112,52 @@ function installFocusView(options, parts) {
                                                     `Another preset or device came up; nothing was changed in ${where}.`});
     } else if (step.why === 'not-returned') send({type: 'dspNotice', text: `HX Edit did not go back to snapshot ${job.from + 1}.`});
   }
+  // A snapshot job under way (Amp per snapshot: focusSnapJobStep), and the last one that ended, for the page (state
+  // snapJob {token, done, failed, written, why}): the page reads the block back itself after it and says what it found.
+  let snapJob = null, snapJobLast = null;
+  function snapJobOver(job, step) {
+    snapJob = null;
+    snapJobLast = {token: job.token, done: true, failed: step.failed || job.failed, written: step.written || job.written, why: step.why || null, at: Date.now()};
+    send({type: 'toneTrace', reason: 'focus-view', stage: 'snapjob-' + step.do, token: job.token, why: step.why || null, failed: snapJobLast.failed, written: snapJobLast.written});
+  }
+  function snapJobWrite(job) {
+    // One snapshot's values: the Model (Index) as the amp picker writes it (setIndex, one undo step), any other knob as
+    // a knob writes it ('single', one undo step). Nothing else.
+    const step = job.steps[job.i];
+    for (const [key, value] of Object.entries(step.values)) {
+      if (key === 'Index') targetBinding.setIndex(editor, job.dsp, job.id, value);
+      else targetBinding.setValue(editor, job.dsp, job.id, key, value, 'single');
+      finish(editor, job.dsp, job.id, key, value);
+    }
+  }
+  function snapJobStep() {
+    const job = snapJob;
+    let snapshot, values;
+    try { snapshot = targetBinding.peekGlobal(editor, 'global', '@current_snapshot'); } catch (_) { snapshot = undefined; }
+    if (job.stage === 'written') {
+      values = {};
+      for (const key of Object.keys(job.steps[job.i].values)) { try { values[key] = targetBinding.peekValue(editor, job.dsp, job.id, key); } catch (_) { values[key] = undefined; } }
+    }
+    const same = !editor.isNull() && (editor === job.editor || (typeof editor.equals === 'function' && editor.equals(job.editor)));
+    const step = focusSnapJobStep(job, {snapshot, preset: job.moved ? null : gridPreset(), editor: same, values}, Date.now(), GRID_LANDED_MS, GRID_LATEST_MS);
+    snapJob = step.job;
+    if (step.do === 'wait') return;
+    changed = true;
+    send({type: 'toneTrace', reason: 'focus-view', stage: 'snapjob-' + step.do, token: job.token, at: job.i, snapshot: step.snapshot ?? null, why: step.why || null});
+    if (step.do === 'write') {
+      try { snapJobWrite(job); }
+      catch (error) {
+        send({type: 'toneTrace', reason: 'focus-view', stage: 'snapjob-write-failed', error: String(error.message)});
+        const next = focusSnapJobNext({...job, stage: 'written'}, 'not-written', Date.now(), snapshot);
+        snapJob = next.job;
+        if (next.do === 'recall' || next.do === 'restore') { try { targetBinding.recallSnapshot(editor, next.snapshot); } catch (_) { snapJobOver(job, {...next, do: 'abort', why: 'recall'}); } }
+        else snapJobOver(job, next);
+      }
+    } else if (step.do === 'recall' || step.do === 'restore') {
+      try { targetBinding.recallSnapshot(editor, step.snapshot); }
+      catch (_) { snapJobOver(job, {...step, do: 'abort', why: 'recall'}); }
+    } else snapJobOver(job, step);
+  }
   function change(command) {
     if (editor.isNull()) { send({type: 'toneTrace', reason: 'focus-view', stage: 'chain-skipped', action: command.action}); return; }
     endDrag('a chain change');
@@ -1137,7 +1250,7 @@ function installFocusView(options, parts) {
       // (HX Edit has no write of its own into a snapshot that is not on; seen with the chain probe 2026-11-22).
       // The snapshot that is on: written at once. Another: recalled here, then written and recalled back on later
       // readings (gridStep, focusGridStep), never in the same breath as the recall (R5).
-      if (gridJob) { writes.unshift(command); return; }      // (one at a time; refresh takes nothing while one is on)
+      if (gridJob || snapJob) { writes.unshift(command); return; }      // (one at a time; refresh takes nothing while one is on)
       const block = (known || []).find(item => item.dsp === command.dsp && item.id === command.id);
       const now = targetBinding.peekGlobal(editor, 'global', '@current_snapshot');
       if (!block || !Number.isInteger(now)) { send({type: 'toneTrace', reason: 'focus-view', stage: 'chain-skipped', action: command.action}); return; }
@@ -1152,6 +1265,30 @@ function installFocusView(options, parts) {
                    preset, editor, at: Date.now()};
         send({type: 'toneTrace', reason: 'focus-view', stage: 'grid-recall', from: now, to: command.snapshot, key: command.key});
       }
+    } else if (command.action === 'snapJob') {
+      // Amp per snapshot (snapshot_amps.js; focus_view.checked_snap_job has checked every key and value): the block's
+      // controllers first (Snapshots 19 or None 0 on a key, as the Bypass and controllers tab writes them: not in HX
+      // Edit's undo), then each snapshot's values by recall and write (focusSnapJobStep, on later readings), the snapshot
+      // that is on first and without a recall. back: the snapshot that was on comes back at the end.
+      if (gridJob || snapJob) { writes.unshift(command); return; }
+      const block = (known || []).find(item => item.dsp === command.dsp && item.id === command.id);
+      const now = targetBinding.peekGlobal(editor, 'global', '@current_snapshot');
+      if (!block || !Number.isInteger(now)) { send({type: 'toneTrace', reason: 'focus-view', stage: 'chain-skipped', action: command.action}); return; }
+      const preset = gridPreset();
+      if (preset === null) throw new Error('the loaded preset could not be read');
+      for (const [key, code] of Object.entries(command.controllers || {})) {
+        targetBinding.writeTree(editor, 'controller', `dsp${block.dsp}.${block.id}.${key}.@controller`, code, 'enum');
+      }
+      const steps = focusSnapJobOrder(command.steps || [], now);
+      snapJobLast = null;
+      if (!steps.length) snapJobLast = {token: command.token, done: true, failed: [], written: [], why: null, at: Date.now()};
+      else {
+        snapJob = {token: command.token, dsp: block.dsp, id: block.id, steps, i: 0, stage: 'landing', from: now, back: command.back === true,
+                   here: steps[0].snapshot === now, preset, editor, at: Date.now(), failed: [], written: []};
+        if (steps[0].snapshot !== now) targetBinding.recallSnapshot(editor, steps[0].snapshot);
+      }
+      send({type: 'toneTrace', reason: 'focus-view', stage: 'snapjob-start', token: command.token, from: now, back: command.back === true,
+            controllers: command.controllers || {}, steps: steps.map(s => ({snapshot: s.snapshot, keys: Object.keys(s.values)}))});
     } else if (command.action === 'endpoint') {
       // An input's source or an output's destination (R7): HX Edit's own value for it, written as its list writes it
       // (the single-change flag: one undo step; Levels writes @output / @input the same way)
@@ -1321,7 +1458,12 @@ function installFocusView(options, parts) {
       try { gridStep(); }
       catch (error) { gridJob = null; changed = true; send({type: 'toneTrace', reason: 'focus-view', stage: 'grid-failed', error: String(error.message)}); }
     }
-    while (writes.length && !gridJob) {
+    if (snapJob) {
+      const job = snapJob;
+      try { snapJobStep(); }
+      catch (error) { changed = true; snapJobOver(job, {do: 'abort', why: 'failed', failed: [...job.failed, ...job.steps.slice(job.i).map(s => ({snapshot: s.snapshot, why: 'stopped'}))]}); send({type: 'toneTrace', reason: 'focus-view', stage: 'snapjob-failed', error: String(error.message)}); }
+    }
+    while (writes.length && !gridJob && !snapJob) {
       const command = writes.shift();
       try {
         if (command.action === 'snapshot') {
@@ -1370,7 +1512,7 @@ function installFocusView(options, parts) {
           changed = true;
           send({type: 'focusPreset', number: command.number});
           send({type: 'toneTrace', reason: 'focus-view', stage: 'preset', number: command.number});
-        } else if (['add', 'remove', 'move', 'moveSplit', 'route', 'endpoint', 'assign', 'snapValue', 'splitType', 'redo', 'ir', 'undo', 'rename', 'snapColor'].includes(command.action)) change(command);
+        } else if (['add', 'remove', 'move', 'moveSplit', 'route', 'endpoint', 'assign', 'snapValue', 'snapJob', 'splitType', 'redo', 'ir', 'undo', 'rename', 'snapColor'].includes(command.action)) change(command);
         else if (command.action) swap(command); else write(command);
       }
       catch (error) {
@@ -1431,7 +1573,7 @@ function installFocusView(options, parts) {
         // The Full's engine HX Edit kept after the Floor removed it (focusEngineStep): dropped from HX Edit's buffer, no
         // undo step, once two full readings apart in time say so, never while a gesture or a load is open
         const p = header.preset, presetKey = p && presetFresh ? `${editor}|${p.setlist}/${p.number}` : null;
-        const step = focusEngineStep(engineMemory, state.blocks, presetKey, began, !!(drag || gridJob || addFollow || downFollow || loadingIn));
+        const step = focusEngineStep(engineMemory, state.blocks, presetKey, began, !!(drag || gridJob || snapJob || addFollow || downFollow || loadingIn));
         engineMemory = step.memory;
         if (step.still) { send({type: 'toneTrace', reason: 'focus-view', stage: 'engine-drop-unseen', id: step.still, preset: presetKey}); send({type: 'dspNotice', text: FOCUS_ENGINE_KEPT}); }
         if (step.drop) {
@@ -1495,6 +1637,10 @@ function installFocusView(options, parts) {
       // grid cell changed meanwhile is asked for that snapshot, and waits; gridEdit: the one being set)
       if (gridJob) state.snapshot = gridJob.from;
       state.gridEdit = gridJob ? {snapshot: gridJob.to, stage: gridJob.stage} : null;
+      // (a snapshot job under way: shown as the snapshot it comes back to; its outcome until the next one: snapshot_amps.js)
+      if (snapJob && snapJob.back) state.snapshot = snapJob.from;
+      state.snapJob = snapJob ? {token: snapJob.token, done: false, step: Math.min(snapJob.i + 1, snapJob.steps.length), of: snapJob.steps.length, stage: snapJob.stage}
+                              : snapJobLast;
       // HX Edit's own undo position (as tone_view reads it): the index of the last step in its ring of undo records
       // (editor+0x290: how many, 33), not a count, and a preset load leaves it as it was. The Workbench counts the
       // steps made on the loaded preset from its moves (workbenchOwnSteps).
@@ -1678,6 +1824,17 @@ function installFocusView(options, parts) {
       });
       send({type: 'toneTrace', reason: 'focus-view', stage: 'grid-dropped', stage_was: job.stage});
     }
+    if (snapJob) {
+      // (the same for a snapshot job: nothing more is written; back to the snapshot that was on when it was to come back)
+      const job = snapJob;
+      snapJobOver(job, {do: 'abort', why: 'pane', failed: [...job.failed, ...job.steps.slice(job.i).map(s => ({snapshot: s.snapshot, why: 'stopped'}))]});
+      namView.queueSidebarAction(() => {
+        try {
+          if (job.back && gridPreset() === job.preset && !job.moved && !editor.isNull() && editor.equals(job.editor) &&
+              targetBinding.peekGlobal(editor, 'global', '@current_snapshot') !== job.from) targetBinding.recallSnapshot(editor, job.from);
+        } catch (_) { /* the editor is gone */ }
+      });
+    }
     if (on && value !== true && drag) {
       // Turned off in the middle of a drag: HX Edit is told the drag has ended, on its own thread.
       const open = drag; drag = null; writes.length = 0;
@@ -1717,6 +1874,7 @@ function installFocusView(options, parts) {
         if (name === 'EditBuffer_DevicePresetChanged' || name === 'EditBuffer_TargetDeviceChanged') {
           pickKey = null;                                   // a preset loaded, the same one too
           if (gridJob) gridJob.moved = name;                // a grid change under way is given up (gridStep)
+          if (snapJob) snapJob.moved = name;                // a snapshot job too (snapJobStep)
         }
       } catch (_) { changed = true; }
     },
@@ -1782,6 +1940,9 @@ function installFocusView(options, parts) {
                    (value.engine === undefined || namEngines.includes(value.engine))))) {
         writes.push({action: value.action, dsp: value.dsp, id: value.id, symbol: value.symbol, slot: value.slot, engine: value.engine});
         if (value.action === 'model' && value.cab === true) writes[writes.length - 1].cab = true;   // (an Amp+Cab row)
+        // (the Version row's switch, focus_view.checked_version: the knobs kept in the same undo step, swap; it was
+        // dropped here before 2026-12-20, so a switch went through as a plain capture swap)
+        if (value.action === 'capture' && value.keep === true) writes[writes.length - 1].keep = true;
         queued = false; ask();
       } else if (on && [0, 1].includes(value.dsp) && writes.length < 32 && (
                  (value.action === 'add' && [0, 1].includes(value.lane) && Number.isInteger(value.place) && value.place >= 0 && value.place <= 7 &&
@@ -1840,6 +2001,10 @@ function installFocusView(options, parts) {
                  Number.isInteger(value.snapshot) && value.snapshot >= 0 && value.snapshot <= 7 && typeof value.key === 'string' && value.key.length < 49 &&
                  (typeof value.value === 'boolean' || Number.isFinite(value.value)) && writes.length < 32) {
         writes.push({action: 'snapValue', dsp: value.dsp, id: value.id, snapshot: value.snapshot, key: value.key, value: value.value});
+        queued = false; ask();
+      } else if (on && value.action === 'snapJob' && focusSnapJobValid(value, chainBlock, captureLast) && writes.length < 32) {
+        writes.push({action: 'snapJob', dsp: value.dsp, id: value.id, token: value.token, controllers: {...(value.controllers || {})}, back: value.back === true,
+                     steps: value.steps.map(s => ({snapshot: s.snapshot, values: {...s.values}}))});
         queued = false; ask();
       } else if (on && value.action === 'endpoint' && [0, 1].includes(value.dsp) && ['inputA', 'inputB', 'outputA', 'outputB'].includes(value.id) &&
                  value.key === '@' + (value.id.startsWith('input') ? 'input' : 'output') && Number.isInteger(value.value) && value.value >= 0 && value.value < 32 &&
@@ -1917,5 +2082,5 @@ function installFocusView(options, parts) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { focusGridStep, focusSameValue, focusStepsGone, focusPreviewSteps, focusPreviewChain, focusViewGuards, focusSnapshot, focusValues, focusChainPoint, focusFirstBlock, focusPaneBounds, focusPresetNames, focusLookStep, focusLookCrossed, focusLookSilent, focusRedoKey, focusQueue, focusRoom, focusMeasured, focusCostKey, focusAssign, focusCursor, focusCaptures, focusAddMade, focusRefusal, focusStripDue, focusStripTrace, FOCUS_STRIP_CHECK_MS, installFocusView, focusStaleEngine, focusEngineStep, FOCUS_ENGINE_GAP_MS, focusFailedTarget };
+  module.exports = { focusSnapJobStep, focusSnapJobNext, focusSnapJobOrder, focusSnapJobValid, focusGridStep, focusSameValue, focusStepsGone, focusPreviewSteps, focusPreviewChain, focusViewGuards, focusSnapshot, focusValues, focusChainPoint, focusFirstBlock, focusPaneBounds, focusPresetNames, focusLookStep, focusLookCrossed, focusLookSilent, focusRedoKey, focusQueue, focusRoom, focusMeasured, focusCostKey, focusAssign, focusCursor, focusCaptures, focusAddMade, focusRefusal, focusStripDue, focusStripTrace, FOCUS_STRIP_CHECK_MS, installFocusView, focusStaleEngine, focusEngineStep, FOCUS_ENGINE_GAP_MS, focusFailedTarget };
 }

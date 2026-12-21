@@ -1280,9 +1280,151 @@ class FocusView:
         if variant not in versions.get(slot, ()) and (slot, variant) not in old:
             self.notice(self.VERSION_NOT_THERE.format(name=self.VERSION_NAMES[variant], n=slot))
             return None
+        # Amp per snapshot (snapshot_amps.js): the block plays another amp in some snapshots; every one of them must have
+        # this version on the Floor, and a NAM A2 Full holds one amp only
+        numbers = self._snapshot_numbers(block)
+        if numbers:
+            if engine == FULL_MODEL:
+                self.notice(self.SNAP_FULL_VERSION)
+                return None
+            missing = sorted(n for n in numbers if variant not in versions.get(n, ()) and (n, variant) not in old)
+            if missing:
+                self.notice(self.SNAP_VERSION_MISSING.format(name=self.VERSION_NAMES[variant], numbers=', '.join(map(str, missing))))
+                return None
         if self._full_refused(block['dsp'], block=block, becomes=engine):
             return None
         return {'action': 'capture', 'dsp': block['dsp'], 'id': block['id'], 'slot': slot, 'engine': engine, 'keep': True}
+
+    # Amp per snapshot (snapshot_amps.js, docs/AMP-SEND.md "Amp per snapshot")
+    SNAPSHOTS = 19                       # the controller number of Snapshots (CONTROLLERS)
+    SNAP_FULL = 'A NAM A2 Full holds one amp at a time, so its amp cannot change per snapshot. Nothing was changed.'
+    SNAP_FULL_VERSION = 'Turn Amp per snapshot off first: a NAM A2 Full holds one amp at a time. Nothing was changed.'
+    SNAP_VERSION_MISSING = 'The {name} version is not on the Floor for number {numbers}. Nothing was changed.'
+    SNAP_NOT_READ = 'The Floor\u2019s numbers are not read yet, so the amp could not be set. Nothing was changed.'
+    SNAP_NOT_THERE = 'Number {n} has no {name} on the Floor. Nothing was changed.'
+    TOKEN = re.compile(r'[A-Za-z0-9-]{1,24}')
+
+    def _assign_of(self, block):
+        """The assignments the last reading has for this block (state.assign), or None."""
+        state = self.state if isinstance(self.state, dict) else {}
+        assign = state.get('assign') if isinstance(state.get('assign'), dict) else None
+        if not assign or (assign.get('dsp'), assign.get('id')) != (block.get('dsp'), block.get('id')):
+            return None
+        return assign
+
+    def _snapshot_numbers(self, block):
+        """The amps (numbers) a NAM block plays in the preset's snapshots when its Model (Index) is snapshot-controlled,
+        as the last reading has them (state.assign); an empty set when it is not, or not read."""
+        assign = self._assign_of(block)
+        state = self.state if isinstance(self.state, dict) else {}
+        if not assign or ((assign.get('controls') or {}).get('Index') or {}).get('controller') != self.SNAPSHOTS:
+            return set()
+        count = min(len(state.get('snapshots') or []), 8)
+        found = set()
+        for snapshot in (assign.get('snapshots') or [])[:count]:
+            number = ((snapshot or {}).get('values') or {}).get('Index')
+            if isinstance(number, float) and number.is_integer():
+                number = int(number)
+            if isinstance(number, int) and not isinstance(number, bool):
+                found.add(number)
+        return found
+
+    def _number_plays(self, number, model):
+        """Whether a number holds, whole on the Floor, a version a NAM block of this model plays (the last SUMMARY, or a
+        v0.10.0 copy of that kind at file n). None when the numbers are not read."""
+        import floor_lite_store
+        versions = STORE_CAPTURES.get('versions')
+        if versions is None:
+            return None
+        variant = {b: v for v, b in floor_lite_store.VARIANT_BLOCKS.items()}.get(model)
+        old = {(n, v) for n, v in STORE_CAPTURES.get('list') or ()}
+        return variant is not None and (variant in versions.get(number, ()) or (number, variant) in old)
+
+    def checked_snap_job(self, value):
+        """Amp per snapshot (snapshot_amps.js): values of the selected block written into some of its snapshots, as the
+        command for focus_view.js (focusSnapJobStep: each snapshot recalled, written, the next; back: the snapshot that was
+        on comes back), or None. controllers {key: 0 | 19}: a control's controller set first (Snapshots or None). A step's
+        values: the Model (Index) of a NAM Lite, Lite 16, Lite 14 or Pedal block, a number that holds the version that
+        block plays (never a NAM A2 Full: said); any other control only where snapshots move it (Snapshots, after the
+        job's own controllers), checked as a knob's value is (checked_set); the block's on/off. The Model in another
+        snapshot than the one on only while snapshots move it. Nothing else is ever written."""
+        state = self.state if isinstance(self.state, dict) else {}
+        block = self._block(value)
+        if not isinstance(value, dict) or not block or not re.fullmatch(r'block\d{1,2}', str(block.get('id', ''))):
+            return None
+        selected = state.get('selected') or {}
+        assign = self._assign_of(block)
+        if (block.get('dsp'), block.get('id')) != (selected.get('dsp'), selected.get('id')) or assign is None:
+            return None
+        token, back = value.get('token'), value.get('back', False)
+        if not isinstance(token, str) or not self.TOKEN.fullmatch(token) or not isinstance(back, bool):
+            return None
+        model = block.get('model')
+        params = {p.get('id') for p in (self.catalog()['models'].get(model) or {}).get('params') or []}
+        controllers = value.get('controllers', {})
+        if not isinstance(controllers, dict) or len(controllers) > 16:
+            return None
+        for key, code in controllers.items():
+            if key not in params or isinstance(code, bool) or code not in (0, self.SNAPSHOTS):
+                return None
+        touches_model = 'Index' in controllers or any(isinstance(s, dict) and isinstance(s.get('values'), dict) and 'Index' in s['values']
+                                                      for s in value.get('steps') or [] if isinstance(value.get('steps'), list))
+        if touches_model and model == FULL_MODEL:
+            self.notice(self.SNAP_FULL)
+            return None
+        if touches_model and model not in NAM_ENGINES:
+            return None
+        now = (assign.get('controls') or {})
+        after = {key: controllers.get(key, (now.get(key) or {}).get('controller')) for key in params}
+        steps, count, seen = value.get('steps'), min(len(state.get('snapshots') or []), 8), set()
+        if not isinstance(steps, list) or len(steps) > 8:
+            return None
+        checked_steps = []
+        for step in steps:
+            snapshot = step.get('snapshot') if isinstance(step, dict) else None
+            values = step.get('values') if isinstance(step, dict) else None
+            if isinstance(snapshot, bool) or not isinstance(snapshot, int) or not 0 <= snapshot < count or snapshot in seen:
+                return None
+            if not isinstance(values, dict) or not 1 <= len(values) <= 16:
+                return None
+            seen.add(snapshot)
+            kept = {}
+            for key, new in values.items():
+                if key == 'Index':
+                    if isinstance(new, bool) or not isinstance(new, int) or not 1 <= new <= 128:
+                        return None
+                    if after.get('Index') != self.SNAPSHOTS and snapshot != state.get('snapshot'):
+                        return None                 # (one amp for every snapshot: only the snapshot that is on)
+                    plays = self._number_plays(new, model)
+                    if plays is None:
+                        self.notice(self.SNAP_NOT_READ)
+                        return None
+                    if not plays:
+                        self.notice(self.SNAP_NOT_THERE.format(n=new, name=self.VERSION_NAMES.get(self._variant(model), 'version')))
+                        return None
+                    kept[key] = new
+                elif key == '@enabled':
+                    checked = self.checked_set({'dsp': block['dsp'], 'id': block['id'], 'key': key, 'value': new, 'phase': 'single'})
+                    if not checked:
+                        return None
+                    kept[key] = checked['value']
+                else:
+                    if after.get(key) != self.SNAPSHOTS:
+                        return None                 # (a value the same in every snapshot is never rewritten here)
+                    checked = self.checked_set({'dsp': block['dsp'], 'id': block['id'], 'key': key, 'value': new, 'phase': 'single'})
+                    if not checked:
+                        return None
+                    kept[key] = checked['value']
+            checked_steps.append({'snapshot': snapshot, 'values': kept})
+        if not checked_steps and not controllers:
+            return None
+        return {'action': 'snapJob', 'dsp': block['dsp'], 'id': block['id'], 'token': token, 'controllers': dict(controllers),
+                'steps': checked_steps, 'back': back}
+
+    @staticmethod
+    def _variant(model):
+        import floor_lite_store
+        return {b: v for v, b in floor_lite_store.VARIANT_BLOCKS.items()}.get(model)
 
     def _empty(self, dsp, lane, place):
         """Whether a place of a path's lane is empty in the state the page was shown."""
@@ -1506,6 +1648,9 @@ class FocusView:
         if not isinstance(key, str) or key not in {p.get('id') for p in model.get('params') or []}:
             return None
         command['key'] = key
+        if field == 'controller' and key == 'Index' and new == self.SNAPSHOTS and block.get('model') == FULL_MODEL:
+            self.notice(self.SNAP_FULL)                 # (Amp per snapshot: a NAM A2 Full holds one amp at a time)
+            return None
         if field == 'controller':
             return {**command, 'value': new} if whole and new in self.CONTROLLERS else None
         if field == 'cc':                                                       # a control's CC number on MIDI CC
