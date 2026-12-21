@@ -143,6 +143,8 @@ function createAutomaticSlotDiscovery(api) {
       // Only a requested pass makes later changed slots rechecked by themselves (verifiedOnce).
       if(slot===undefined){verifiedOnce=verifiedOnce||requested;requested=false;recall=false;allowWhileBrowsing=false;
         fresh=false;force.clear();
+        // (the rows this steady list shows empty: what this PC remembered there is gone, emptied while it was closed too)
+        if(Array.isArray(snapshot.empty))api.settled?.(snapshot.empty);
         status(unidentified.size || snapshot.excluded>0 ? 'complete-partial' : 'complete');return;}
       // A recall pass never reads back: what it accepted stays checked for the next request.
       if(!requested){recall=false;return;}
@@ -193,6 +195,7 @@ function installAutomaticSlotDiscovery(namView, observer, options={}) {
     export:(request,snapshot)=>namView.exportDiscoverySlot(request,snapshot,observer.automaticSubmit),
     remembered:(slot,name)=>namView.acceptRememberedSlot?.(slot,name)===true,
     learned:(slot,status,name,contentId)=>namView.rememberSlot?.(slot,status,name,contentId),
+    settled:empty=>namView.forgetEmptiedSlots?.(empty),
     changed:slots=>slots===null?observer.inventoryChanged():observer.slotsChanged(slots)
   });
   const hook=Interceptor.attach(win.getExportByName('DispatchMessageW'),{
