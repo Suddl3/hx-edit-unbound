@@ -227,6 +227,72 @@ def _url(host, name):
     return f'https://{HOSTS[host]}/{quote(name)}'
 
 
+# The Workbench's Larger gear pictures (workbench.FILL_PICTURES): each gear picture cut to its gear's own outline before it
+# is fitted in its block. The picture files are square, the gear in the middle (a rack unit fills its width and a fifth of
+# its height), so fitting the whole file leaves the gear small. The outline is measured once per file, kept with the file's
+# size and time (BOXES_FILE), and sent to the page as {url: [x, y, w, h, aspect]}: fractions of the file, its width/height.
+BOX_HOSTS = ('models', 'full', 'realgear', 'captures', 'capturesfull')
+BOXES_FILE = 'picture-boxes.json'
+
+
+def picture_box(path):
+    """[x, y, w, h, aspect] of a picture's opaque part (alpha above 8), as fractions of the picture; None for a picture
+    that cannot be read, has no transparency or nothing opaque."""
+    try:
+        from PIL import Image
+        with Image.open(path) as image:
+            if image.mode not in ('RGBA', 'LA', 'PA') and 'transparency' not in image.info:
+                return None
+            alpha = (image if image.mode in ('RGBA', 'LA') else image.convert('RGBA')).getchannel('A')
+            width, height = image.size
+            found = alpha.point(lambda a: 255 if a > 8 else 0).getbbox()
+    except Exception:
+        return None
+    if not found or not width or not height:
+        return None
+    left, top, right, bottom = found
+    return [round(left / width, 4), round(top / height, 4), round((right - left) / width, 4),
+            round((bottom - top) / height, 4), round(width / height, 4)]
+
+
+def picture_boxes(folders, cache_path, measure=picture_box):
+    """{url: box} for every picture of the gear folders (BOX_HOSTS of art_folders). A file's box is measured once and
+    kept in cache_path by its path, size and time; the cache is written again only when something was measured."""
+    cache_path = Path(cache_path)
+    try:
+        kept = json.loads(cache_path.read_text(encoding='utf-8'))
+        kept = kept if isinstance(kept, dict) else {}
+    except (OSError, ValueError):
+        kept = {}
+    boxes, fresh, changed = {}, {}, False
+    for host in BOX_HOSTS:
+        folder = folders.get(host)
+        if not folder:
+            continue
+        for path in sorted(Path(folder).glob('*.png')):
+            try:
+                stat = path.stat()
+            except OSError:
+                continue
+            stamp, entry = [stat.st_size, stat.st_mtime_ns], kept.get(str(path))
+            if isinstance(entry, dict) and entry.get('stamp') == stamp:
+                box = entry.get('box')
+            else:
+                box, changed = measure(path), True
+            fresh[str(path)] = {'stamp': stamp, 'box': box}
+            if isinstance(box, list) and len(box) == 5:
+                boxes[_url(host, path.name)] = box
+    if changed or len(fresh) != len(kept):
+        try:
+            cache_path.parent.mkdir(parents=True, exist_ok=True)
+            temporary = cache_path.with_name(cache_path.name + '.tmp')
+            temporary.write_text(json.dumps(fresh), encoding='utf-8')
+            os.replace(temporary, cache_path)
+        except OSError:
+            pass
+    return boxes
+
+
 def scenes(folders):
     """{scene: {name, pictures: [urls, best first], w, h, focus, zoom, gain}}: where the gear stands in each."""
     try:
@@ -951,6 +1017,8 @@ class FocusView:
         self.closed = Event()
         self._catalog = None
         self._pictures = {}
+        self.boxes = None                                # picture_boxes, once measured (measure_pictures)
+        self._measuring = False
         self.dsp = None
         self.look = look_view(self.settings)             # the defaults and every preset's look (show_look after a change)
         self.floor = None                                # floor_view: Floor look's Art packs (show_floor)
@@ -962,6 +1030,22 @@ class FocusView:
         if self._catalog is None:
             self._catalog = catalog(self.resources, self.settings, self.shown, self.names)
         return self._catalog
+
+    def measure_pictures(self):
+        """The gear pictures' outlines (picture_boxes), measured once on a thread of their own (about 9 ms a new
+        picture), then sent to the page: the Workbench's Larger gear pictures cuts each picture to its gear with them."""
+        if self._measuring or self.boxes is not None:
+            return
+        self._measuring = True
+
+        def run():
+            try:
+                found = picture_boxes(art_folders(self.resources, self.settings, self.shown), user_data.folder() / BOXES_FILE)
+            except Exception as error:
+                self.trace({'type': 'focusView', 'event': 'boxes-failed', 'error': str(error)[:200]})
+                found = {}
+            self.queue.put(('boxes', found))
+        Thread(target=run, daemon=True).start()
 
     def show_gear(self, shown, names=None):
         """The gear as HX Edit now shows it (gear_follow: the Floor's names and pictures): the catalog again, drawn at once.
@@ -1791,6 +1875,10 @@ class FocusView:
             self.floor = value
             if self.page_ready:
                 self._write('P', {'type': 'floor', 'floor': value})
+        elif kind == 'boxes':
+            self.boxes = value if isinstance(value, dict) else {}
+            if self.page_ready:
+                self._write('P', {'type': 'boxes', 'boxes': self.boxes})
         elif kind == 'load':
             if self.on and isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 127:
                 self._act('load', value)
@@ -1814,6 +1902,8 @@ class FocusView:
                 self._show_store()
                 if getattr(self, 'floor', None) is not None:
                     self._write('P', {'type': 'floor', 'floor': self.floor})
+                if getattr(self, 'boxes', None):
+                    self._write('P', {'type': 'boxes', 'boxes': self.boxes})
                 self._place()
                 self._show_state()
                 self._show_dsp()

@@ -508,7 +508,7 @@ class MacLayouts:
                 self.trace({'type': 'floorSettings', 'event': 'page-failed', 'error': str(error)[:200]})
         return {'level': bool(getattr(self.preview, 'level', False)), 'menuRow': False, 'menuBar': True, 'layout': workbench.layout_of(settings),
                 'firmwareNotice': self.firmware_note, 'realNames': settings.get('realNames') is True, 'scenePin': workbench.scene_pin_of(settings),
-                'floorSettings': page}
+                'fillPictures': workbench.fill_pictures_of(settings), 'floorSettings': page}
 
     def floor_settings_changed(self):
         """A change's steps and its end, drawn on the page as they come (the .pyw's settings_change.on_change)."""
@@ -626,11 +626,17 @@ class MacLayouts:
         elif name in CHAIN_CHOICES:
             # Large pictures, Block names, Glow behind them (slice 4-15b; the .pyw's unbound_choice of the same names):
             # kept for the next launch (settings of the same names), the chain drawn again now (chain_macos.js).
-            on = not chain_choices(self.load_settings())[name]
-            self.save_setting(name, on)
-            self.trace({'type': 'workbench', 'event': 'chain-option', 'option': name, 'on': on})
-            self.post('chainOption', {'name': name, 'on': on})
-            self._checked()
+            self._chain_option(name, not chain_choices(self.load_settings())[name])
+
+    def _chain_option(self, name, on):
+        """One of Classic's chain switches set, from the menu bar or (Large pictures) the Workbench's Larger gear
+        pictures: kept, HX Edit's chain drawn again, the menu bar's ticks and the Workbench's menu told."""
+        self.save_setting(name, on)
+        self.trace({'type': 'workbench', 'event': 'chain-option', 'option': name, 'on': on})
+        self.post('chainOption', {'name': name, 'on': on})
+        self._checked()
+        if name == workbench.FILL_PICTURES:
+            self.workbench.show_options(self.options())
 
     # -- the start-up (slice 3-7c) --------------------------------------------------------------------------------
     def start(self):
@@ -1062,8 +1068,9 @@ class MacLayouts:
                 self._workbench_mode(False)
             elif choice == 'focus':
                 self._focus_mode(True)
-            elif choice == 'realNames':          # (a setting: the Workbench stays)
+            elif choice == 'realNames':          # (a setting: the Workbench stays; the menu bar's tick follows)
                 self._real_names()
+                self._checked()
             elif choice == 'checkSlots':         # (not a panel: the Workbench stays; slice 4-12)
                 if shown:
                     self._check_slots()
@@ -1085,6 +1092,12 @@ class MacLayouts:
             if choice is not None:
                 self.save_setting(workbench.SCENE_PIN, choice)
                 self.workbench.show_options(self.options())
+        elif name == 'fillPictures':
+            # (Larger gear pictures: one switch with Classic's Large pictures, workbench.FILL_PICTURES; HX Edit's chain
+            # under the Workbench is drawn again with it, and the menu bar's tick follows)
+            choice = workbench.checked_fill_pictures(value)
+            if choice is not None:
+                self._chain_option(workbench.FILL_PICTURES, choice)
         elif name == 'notice':
             self.workbench.notice(value if isinstance(value, str) else '')
         elif name == 'levels':

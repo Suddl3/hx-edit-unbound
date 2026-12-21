@@ -30,10 +30,9 @@ HOST = (SRC / 'pane_host_macos.m').read_text(encoding='utf-8')
 NODE = shutil.which('node')
 ITEMS = [['workbench', 'Workbench'], ['focus', 'Focus Mode'], ['classic', 'Classic'], ['level', 'Level presets…'],
          ['-', ''], ['look', 'Floor look…'], ['library', 'NAM library…'], ['checkSlots', 'Check Floor slots'], ['-', ''],
-         ['irDots', 'Mark NAM slots', 'tick'], ['chainArt', '3D pictures in the signal chain', 'tick'],
-         ['chainLarge', 'Large pictures in the signal chain', 'tick'],
-         ['chainNames', 'Block names under large pictures', 'tick'], ['chainGlow', 'Glow behind them', 'tick'],
-         ['realNames', 'Real gear names (next start)', 'tick']]
+         ['chainLarge', 'Larger gear pictures', 'tick'], ['realNames', 'Real gear names (next start)', 'tick'], ['-', ''],
+         ['irDots', 'Classic: Mark NAM slots', 'tick'], ['chainArt', 'Classic: 3D pictures in the signal chain', 'tick'],
+         ['chainNames', 'Classic: Block names under large pictures', 'tick'], ['chainGlow', 'Classic: Glow behind them', 'tick']]
 
 
 def function(text, name):
@@ -84,6 +83,32 @@ class TheLauncher(Base):
         self.layouts.menu('realNames')
         self.assertIs(self.settings['realNames'], True)
         self.assertEqual(self.sent('unboundMenu')[-1]['ticked']['realNames'], True)
+
+    def test_real_gear_names_from_the_workbench_ticks_the_menu_bar(self):
+        self.layouts.menu('classic')
+        self.layouts.workbench_action('menu', 'realNames')
+        self.assertIs(self.settings['realNames'], True)
+        self.assertEqual(self.sent('unboundMenu')[-1]['ticked']['realNames'], True)
+
+    def test_larger_gear_pictures_is_one_switch_for_classic_and_the_workbench(self):
+        self.layouts.menu('classic')
+        self.assertEqual(self.sent('unboundMenu')[-1]['ticked']['chainLarge'], True)   # (on unless turned off)
+        self.assertIs(self.layouts.options()['fillPictures'], True)
+        self.layouts.workbench_action('fillPictures', False)                   # (the Workbench's menu)
+        self.assertIs(self.settings['chainLarge'], False)
+        self.assertEqual(self.sent('chainOption')[-1], {'name': 'chainLarge', 'on': False})
+        self.assertEqual(self.sent('unboundMenu')[-1]['ticked']['chainLarge'], False)
+        self.assertIs(self.layouts.options()['fillPictures'], False)
+        self.workbench.calls.clear()
+        self.layouts.menu('chainLarge')                                         # (the menu bar's)
+        self.assertIs(self.settings['chainLarge'], True)
+        self.assertEqual(self.sent('chainOption')[-1], {'name': 'chainLarge', 'on': True})
+        told = [call[1] for call in self.workbench.calls if call[0] == 'show_options']
+        self.assertIs(told[-1]['fillPictures'], True)                          # (the Workbench's menu told at once)
+        self.workbench.calls.clear()
+        self.layouts.menu('chainGlow')                                          # (a Classic-only switch: not told)
+        self.assertEqual([call for call in self.workbench.calls if call[0] == 'show_options'], [])
+        self.assertNotIn('workbenchFillPictures', self.settings)
 
     def test_the_nam_library_opens_over_classic_as_all_captures(self):
         self.layouts.attach_preview(LevelPreview())
@@ -252,15 +277,15 @@ class TheHostRuns(unittest.TestCase):
 
     def test_made_with_separators_and_ticks(self):
         self.assertEqual(self.result['made'], ['workbench=1', 'focus=0', 'classic=0', 'level=0', '-', 'look=0', 'library=0',
-                                               'checkSlots=0', '-', 'irDots=1', 'chainArt=0', 'chainLarge=0', 'chainNames=0', 'chainGlow=0', 'realNames=0'])
+                                               'checkSlots=0', '-', 'chainLarge=0', 'realNames=0', '-', 'irDots=1', 'chainArt=0', 'chainNames=0', 'chainGlow=0'])
 
     def test_the_check_moves_among_the_layouts_and_leaves_the_ticks(self):
         self.assertEqual(self.result['checked'], ['workbench=0', 'focus=0', 'classic=1', 'level=0', '-', 'look=0', 'library=0',
-                                                  'checkSlots=0', '-', 'irDots=1', 'chainArt=0', 'chainLarge=0', 'chainNames=0', 'chainGlow=0', 'realNames=0'])
+                                                  'checkSlots=0', '-', 'chainLarge=0', 'realNames=0', '-', 'irDots=1', 'chainArt=0', 'chainNames=0', 'chainGlow=0'])
 
     def test_ticks_are_set_by_name_only_on_ticks(self):
         self.assertEqual(self.result['ticked'], ['workbench=0', 'focus=0', 'classic=1', 'level=0', '-', 'look=0', 'library=0',
-                                                 'checkSlots=0', '-', 'irDots=0', 'chainArt=0', 'chainLarge=0', 'chainNames=0', 'chainGlow=0', 'realNames=1'])
+                                                 'checkSlots=0', '-', 'chainLarge=0', 'realNames=1', '-', 'irDots=0', 'chainArt=0', 'chainNames=0', 'chainGlow=0'])
 
     def test_a_tick_is_chosen_as_any_item(self):
         self.assertEqual([json.loads(e) for e in self.result['events']], [{'type': 'menu', 'name': 'irDots'}])

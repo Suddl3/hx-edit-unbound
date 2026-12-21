@@ -135,12 +135,14 @@ function installPaneHostMac() {
   // (slice 4-5b: Level presets, as Windows' HX Unbound menu has it; never checked. Hidden until the launcher says
   // Level is on: Windows has the menu only when it is)
   // (slice 4-13: what Windows' Classic HX Unbound button has and the Mac's shared code does; '-' a separator, 'tick' an
-  // item ticked on its own, by the launcher's 'ticked')
+  // item ticked on its own, by the launcher's 'ticked'. On the Mac the menu bar is there in every layout, so the switches
+  // for both come first (Larger gear pictures is Classic's Large pictures and the Workbench's switch at once,
+  // workbench.FILL_PICTURES) and the ones for HX Edit's own screen say Classic)
   menuCommand({items: [['workbench', 'Workbench'], ['focus', 'Focus Mode'], ['classic', 'Classic'],
     ['level', 'Level presets…'], ['-', ''], ['look', 'Floor look…'], ['library', 'NAM library…'], ['checkSlots', 'Check Floor slots'], ['-', ''],
-    ['irDots', 'Mark NAM slots', 'tick'], ['chainArt', '3D pictures in the signal chain', 'tick'],
-    ['chainLarge', 'Large pictures in the signal chain', 'tick'], ['chainNames', 'Block names under large pictures', 'tick'],
-    ['chainGlow', 'Glow behind them', 'tick'], ['realNames', 'Real gear names (next start)', 'tick']],
+    ['chainLarge', 'Larger gear pictures', 'tick'], ['realNames', 'Real gear names (next start)', 'tick'], ['-', ''],
+    ['irDots', 'Classic: Mark NAM slots', 'tick'], ['chainArt', 'Classic: 3D pictures in the signal chain', 'tick'],
+    ['chainNames', 'Classic: Block names under large pictures', 'tick'], ['chainGlow', 'Classic: Glow behind them', 'tick']],
     checked: 'classic', hidden: ['level']});
   listenPanes();
   listenMenu();

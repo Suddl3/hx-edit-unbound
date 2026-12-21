@@ -378,7 +378,7 @@ class SmallPictureTests(unittest.TestCase):
 
     def test_the_tile_and_the_card_use_it(self):
         text = source('workbench.html')
-        self.assertIn("image(smallPictures(block), 'pic')", text[text.index('function drawPath('):text.index('function fullEngineTile(')])
+        self.assertIn("gearPicture(smallPictures(block))", text[text.index('function drawPath('):text.index('function fullEngineTile(')])
         card = text[text.index('function capturePanel(block) {'):text.index('function captureLineWords(')]
         self.assertIn("who.append(image(smallPictures(block), 'pic'), words);", card)
 
