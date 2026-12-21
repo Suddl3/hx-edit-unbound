@@ -5851,6 +5851,41 @@ snapshot's dot and pick another colour: the dot changes and keeps it (no "HX Edi
 snapshot colour and the Floor's switch (snapshot mode) follow, the Edit menu has one step; Undo takes it back. Save
 nothing, Workbench on, quit with HX Edit's own Quit. Note the log's build (the third-party NAM Lite build from 3.80.0).
 
+### A look change marks the preset unsaved: scope (2026-12-21; upstream #67's look sync, stage 2)
+
+*Windows code read*: a preset's own look (This block, This preset) is a draft, `presetLookDraft`, until the preset is
+saved. The .pyw's `mark_look` posts `markLook` / `unmarkLook` (`focus_view.look_mark_step`); `focus_view.js`
+`lookMarkCommand` runs `target_binding.js` `markChanged` (one empty undo step, nothing written) or `clearUndo` (HX Edit's
+undo clear, only while the mark is the whole history). `followUndo` hooks HX Edit's Undo and Redo and sends `lookFollow`
+(`follow_look`: the draft parked or back). `nam_view.js` sends `presetRound` at a load, a save and a discard
+(`preset_round`: the draft kept by the save of its own preset, else dropped). `drop_look_draft` at the start and close.
+
+*What the Mac has today*: the shared scripts already send all of it, but `target_binding_macos.js` refuses the step and
+the clear, `native_mac.js` refuses `onUndoRedo`, and no Mac file reads `presetRound` or `lookFollow`. **So a preset's own
+look has never been kept by Save on the Mac**: it stays the draft, and the next preset's look takes its place.
+
+*Read in HX Edit 3.82 for Mac (static, `MAC_FOCUS_EVIDENCE`)*:
+- `beginCompoundOperation(0x80000000)` and `endCompoundOperation(0)` keep an empty group as a step, as Windows' do.
+- `HelixEditorLibrarian::clearUndoStack` empties the records and keeps the position. It is called by name.
+- `undoEditBuffer` / `redoEditBuffer` are three instructions each, side by side: too short to hook safely. Both go
+  straight to `L6EdLib_UndoMgr::doUndo` / `doRedo` (the editor in x1), which are hooked instead.
+- **Not as on Windows**: Save Preset and the preset name's unsaved style do not follow the undo history. Both ask
+  `isEditBufferModified()` (vtable +0xc0). An empty step was not seen setting it; HX Edit's own Undo and Redo set it with
+  `setEditBufferModified(true)` (+0xc8, a flag in HX Edit only). So the mark does the same.
+- The name is redrawn by `HXPresetNameViewController::updateModifiedState`, which the undo buffer's change does not call.
+  That change does reach the view as UI event 0x2f, so its `onUIEvent` is the place to call it: on HX Edit's own thread,
+  with a view that is alive.
+
+**Scope (Mac-only files, Windows untouched).** `markChanged` (the step, then the flag) and `clearUndo` in
+`target_binding_macos.js`; `onUndoRedo` in `native_mac.js`, with the name's redraw; `MacLayouts` takes `presetRound` and
+`lookFollow` and marks a look change; the launcher drops a draft left over at the start and the close. A draft an earlier
+Mac build left is kept as the saved look, once: it was never offered to Save.
+*A difference kept on purpose*: a look put back to the saved one clears the step but leaves the preset marked in HX Edit.
+A block changed on the Floor meanwhile sets the same flag, so taking it off could hide a real change. HX Edit for Mac's
+own Undo leaves it on as well.
+*Not in this slice*: the redo keys (`onKeyMessages`), the live look on the Floor (`floor_live_change`), and the preset's
+number kept under its name (`note_preset_name`).
+
 **Total:** roughly 4–6 weeks of calendar time, mostly set by Floor sessions. Phase 0 tells us whether that holds: if
 Frida or the re-signed HX Edit misbehaves on macOS 27, everything after it moves.
 
