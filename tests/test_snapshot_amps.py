@@ -524,6 +524,17 @@ class LauncherTests(unittest.TestCase):
         self.assertIsNone(view.checked_snap_job({'dsp': 0, 'id': 'block1', 'token': 't', 'steps': [{'snapshot': 4, 'values': {'Index': 5}}]}))
         self.assertEqual(self.notices(view), [focus_view.FocusView.SNAP_NOT_READ])
 
+    def test_an_amp_only_the_floors_list_knows_is_taken_as_the_capture_check_takes_it(self):
+        from floor_lite_store import KIND_LITE
+        entry = lambda idx, layers: type('E', (), {'idx': idx, 'kind': KIND_LITE, 'layers': layers, 'state': 'ok'})()
+        focus_view.set_store_captures(True, [entry(40, 0), entry(41, 16)])
+        focus_view.set_version_captures(Summary({}))
+        lite = self.view(model=LITE)
+        for n in (40, 41):         # (an A2 Lite block plays an A2 Lite or a Lite 16 file)
+            self.assertTrue(lite.checked_snap_job({'dsp': 0, 'id': 'block1', 'token': 't', 'steps': [{'snapshot': 4, 'values': {'Index': n}}]}), n)
+        l14 = self.view(model=L14)
+        self.assertIsNone(l14.checked_snap_job({'dsp': 0, 'id': 'block1', 'token': 't', 'steps': [{'snapshot': 4, 'values': {'Index': 41}}]}))
+
     def test_on_off_and_the_model_off_snapshots(self):
         view = self.view(controls={})
         on = view.checked_snap_job({'dsp': 0, 'id': 'block1', 'token': 't', 'controllers': {'Index': 19}, 'steps': []})
@@ -658,3 +669,112 @@ class ScriptJobTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+# ---- after the first live run (2026-12-20, firmware 287a0baf, a fresh empty library): amps only the Floor's list knows
+
+FLOOR_ONLY = r"""
+lib = {rows: [], amps: {shown: true, read: true, rows: {}, nextFree: 30, used: 29,
+       numbers: {'9': {id: null, name: 'FNDR BFDRI VB Clean BAL2 CAB', what: 'unknown'}, '10': {id: null, name: 'BRIT50 Plexi Crunch Bal2 CAB', what: 'unknown'},
+                 '11': {id: null, name: 'RECTO Modern Lead', what: 'unknown'}, '12': {id: null, name: 'TWEED Full', what: 'unknown'}}},
+       storeSlots: {state: 'read', lite: true, slots: [
+         {idx: 9, name: 'FNDR BFDRI VB Clean BAL2 CAB', state: 'ok', id: null, kind: 2, variant: 'original', kindName: 'A2 Lite'},
+         {idx: 10, name: 'BRIT50 Plexi Crunch Bal2 CAB', state: 'ok', id: null, kind: 2, variant: 'original', kindName: 'A2 Lite'},
+         {idx: 11, name: 'RECTO Modern Lead', state: 'ok', id: null, kind: 2, variant: 'light16', kindName: 'Lite 16'},
+         {idx: 12, name: 'TWEED Full', state: 'ok', id: null, kind: 1, variant: 'full', kindName: 'Full'}]}};
+"""
+
+
+def floor_only(on=True, numbers=(9, 10, 9, 9, 9, 9, 9, 9)):
+    return dict(model=LITE, numbers=list(numbers), on=on, now=0, extra=FLOOR_ONLY)
+
+
+@unittest.skipUnless(NODE, 'node is not installed')
+class FloorOnlyTests(unittest.TestCase):
+    """An amp the library does not know, that the Floor's own list shows at a number in a version the block plays:
+    offered by its Floor name and number, said plainly, played as the block's version."""
+
+    def test_the_rows_say_on_the_floor_not_in_your_library(self):
+        got = page(VIEW, SHOWN, **floor_only())
+        self.assertIn('FNDR BFDRI VB Clean BAL2 CAB No. 9 On Floor, not in library', got['rows'][0])
+        self.assertIn('BRIT50 Plexi Crunch Bal2 CAB No. 10 On Floor, not in library', got['rows'][1])
+        self.assertNotIn('Not in your library', ' '.join(got['rows']))
+
+    def test_the_picker_offers_them_by_floor_name_and_number(self):
+        body = "snapPop = {dsp: 0, id: 'block1', s: 1, ask: null, copy: null, query: ''}; const p = snapPopBox(b());"
+        got = page(body, "all(p, x => x.attrs.role === 'option' || /^g$/.test(x.className)).map(x => text(x))", **floor_only())
+        self.assertEqual(got[:4], ['On the Floor as A2 Lite', 'FNDR BFDRI VB Clean BAL2 CAB No. 9 · not in library',
+                                   'BRIT50 Plexi Crunch Bal2 CAB No. 10 · now · not in library',
+                                   'RECTO Modern Lead No. 11 · not in library'])      # (a Lite 16 file plays on an A2 Lite block)
+        self.assertNotIn('None yet', got)
+        self.assertFalse(any('TWEED Full' in x for x in got))                                # (a Full file: not for this block)
+        got = page(body + "all(p, x => x.attrs.role === 'option' && text(x).startsWith('RECTO'))[0].click();", 'asked[0][1].steps', **floor_only())
+        self.assertEqual(got, [{'snapshot': 1, 'values': {'Index': 11}}])
+        got = page('', 'snapAmpChoices(lib.amps, [], "light14", "", lib.storeSlots).floor.map(x => x.num)', **floor_only())
+        self.assertEqual(got, [])                                                             # (no Lite 14 file: none for a Lite 14 block)
+
+    def test_the_panel_is_truthful_and_the_version_row_shows(self):
+        got = page("const p = ampPanel(b()); const r = all(p, x => x.className === 'vsw')[0];",
+                   "{t: text(p), segs: all(r, x => x.attrs.role === 'option').map(s => [s.dataset.v, s.attrs['aria-disabled'] || null])}", **floor_only(on=False, numbers=[9] * 8))
+        self.assertIn('FNDR BFDRI VB Clean BAL2 CAB On the Floor, not in your library', got['t'])
+        self.assertNotIn('Nothing at number', got['t'])
+        self.assertNotIn('No amp is at this number', got['t'])
+        self.assertIn('This NAM A2 Lite block plays its A2 Lite.', got['t'])
+        self.assertEqual(got['segs'], [['original', None], ['light16', 'true'], ['light14', 'true'], ['full', 'true']])
+        self.assertEqual(got['t'].count('Not on the Floor. Only an amp in your library can be made in another version.'), 1)
+
+    def test_per_snapshot_panel_and_its_version_check(self):
+        got = page("const p = ampPanel(b());", 'text(p)', **floor_only())
+        self.assertIn('All 2 amps have an A2 Lite on the Floor.', got)
+        self.assertNotIn('no A2 Lite', got)
+        # (the block's own amp has no Lite 16 and cannot be made: the segment is greyed with why, a pick opens nothing)
+        body = "const r = ampVersionRow(b(), ampCapture(b())); const seg = all(r, x => x.dataset && x.dataset.v === 'light16')[0]; seg.click();"
+        got = page(body, "{dis: seg.attrs['aria-disabled'], why: seg.title, check: snapCheck, asked}", **floor_only())
+        self.assertEqual(got['dis'], 'true')
+        self.assertIn('Not on the Floor. Only an amp in your library can be made in another version', got['why'])
+        self.assertEqual((got['check'], got['asked']), (None, []))
+        # (the check itself, when another block's amps ask for it: an amp only the Floor knows cannot be made)
+        got = page('', "snapVersionCheck(snapAmpRead(state.assign, b(), 8, 0), lib.amps, [], 'light16', lib.storeSlots)", **floor_only())
+        self.assertEqual([l['words'] for l in got['lines']], ['Not on the Floor: needs an amp in your library'] * 2)
+        self.assertEqual((got['ready'], got['doable']), (False, False))
+        got = page('', "snapVersionCheck(snapAmpRead(state.assign, b(), 8, 0), lib.amps, [], 'original', lib.storeSlots)", **floor_only())
+        self.assertEqual((got['ready'], [l['act'] for l in got['lines']]), (True, ['ok', 'ok']))
+
+    def test_the_rule_matches_the_launchers(self):
+        # (amp_send.js AMP_PLAYS is floor_store_contract.BLOCK_VARIANTS, which the launcher's capture check uses)
+        from floor_store_contract import BLOCK_VARIANTS
+        got = node_eval(AMP.replace("'use strict';", ''), 'AMP_PLAYS')
+        self.assertEqual({k: tuple(v) for k, v in got.items()}, BLOCK_VARIANTS)
+
+
+@unittest.skipUnless(NODE, 'node is not installed')
+class PickerCloseTests(unittest.TestCase):
+    """The amp list's box follows snapPop: a change that did not come from a click inside it closes it too."""
+
+    OPEN = ("const anchor = el('button'); snapPop = {dsp: 0, id: 'block1', s: 4, ask: null, copy: null, query: ''}; snapOpenPop(b(), anchor);\n"
+            "const box = snapPopShown.box; let removed = 0; box.remove = () => { removed++; };\n")
+
+    def test_a_change_closes_it(self):
+        got = page(self.OPEN + 'snapChange(b(), 4, 12);', '{shown: snapPopShown, removed, pop: snapPop}')
+        self.assertEqual(got, {'shown': None, 'removed': 1, 'pop': None})
+
+    def test_send_and_use_landing_closes_it(self):
+        body = (self.OPEN + f"snapSendUse = {{dsp: 0, id: 'block1', s: 4, rowId: '{D}', num: 9, variant: 'light16', name: 'VOX', at: 0}};\n"
+                f"lib.amps.rows['{D}'].versions.light16.state = 'floor'; lib.amps.rows['{D}'].num = 9; snapAmpsReading(state); snapAmpsLibrary();")
+        got = page(body, '{shown: snapPopShown, removed, asked: asked.map(a => a[0])}')
+        self.assertEqual(got, {'shown': None, 'removed': 1, 'asked': ['snapJob']})
+
+    def test_another_block_or_a_reading_closes_it(self):
+        got = page(self.OPEN + "state.selected = {dsp: 0, id: 'block2'}; snapAmpsReading(state);", '{shown: snapPopShown, removed}')
+        self.assertEqual(got, {'shown': None, 'removed': 1})
+        got = page(self.OPEN + 'snapAmpsReading(state);', '{open: !!snapPopShown, removed}')
+        self.assertEqual(got, {'open': True, 'removed': 0})                 # (a plain reading leaves it open)
+
+
+class TileKindTests(unittest.TestCase):
+    """The block tile's kind: from the capture's gear, which only the library knows; plain "NAM" when it is not known,
+    never "NAM Other" for an amp only the Floor's list knows."""
+
+    def test_unknown_gear_reads_nam(self):
+        self.assertIn("if (taken) return 'gear' in taken ? (taken.gear ? namKind(taken) : 'NAM') : model(block).name;", PAGE)
+        self.assertIn("gear: '', row: null,\n            amp: ampFloorOnlyRow(only, variant), state: 'floor', missing: false, floorOnly: true};", AMP)

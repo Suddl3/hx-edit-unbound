@@ -114,7 +114,27 @@ function ampNothingWords(n, still, touched) {
 // (what the block plays then, silence or dry signal, is not settled with the Floor side: the words do not say)
 const ampSilentWords = (state, name) => state === 'damaged' || state === 'damagedx' ? name + ' is damaged on the Floor' : 'No ' + name + ' on the Floor';
 // A NAM block on a version Floor: {num, variant, id, name, icon, gear, state, words} or null
-function ampOnBlock(amps, rows, block) {
+// The versions a block of this type plays from the Floor's own list (file n), as the launcher's capture check takes them
+// (floor_store_contract.BLOCK_VARIANTS): an A2 Lite block plays a number whose file holds an A2 Lite, a Lite 16 or a Lite 14
+const AMP_PLAYS = {HD2_AmpNAMLite: ['original', 'light16', 'light14'], HD2_AmpNAMLite16: ['light16', 'light14'], HD2_AmpNAMLite14: ['light14'],
+                   HD2_AmpNAMPedal: ['pedal'], HD2_AmpNAMA2Full: ['full']};
+// An amp this library does not know, that the Floor's own list (lib.storeSlots: its LIST, file n, place 0) shows at
+// `num` in a version a block of `model` plays: {num, name, variant, kindName}, else null. (A v0.10.0 capture at file n
+// counts as on the Floor in its listed version: floor_amps.old_copies; with no library record nothing else is known.)
+function ampFloorOnly(slots, num, model) {
+  const plays = AMP_PLAYS[model] || [];
+  const list = slots && slots.state === 'read' && Array.isArray(slots.slots) ? slots.slots : [];
+  const slot = list.find(x => x && x.idx === num && (x.state || 'ok') === 'ok' && plays.includes(x.variant));
+  return slot ? {num, name: String(slot.name || ''), variant: slot.variant, kindName: slot.kindName || ''} : null;
+}
+// That amp as a row of the amps list: the listed version on the Floor (and the block's own, which plays it); every other
+// version absent (only an amp of the library can be made in another version)
+function ampFloorOnlyRow(only, current) {
+  const versions = {};
+  for (const v of AMP_VERSIONS) versions[v] = {state: v === only.variant || v === current ? 'floor' : v === 'pedal' && current !== 'pedal' ? 'no' : 'absent', words: ''};
+  return {num: only.num, versions, todo: {}, message: '', live: '', floorOnly: true};
+}
+function ampOnBlock(amps, rows, block, slots) {
   if (!ampsShown({amps}) || !block) return null;
   const variant = AMP_ENGINES[block.model];
   if (!variant) return null;
@@ -122,6 +142,12 @@ function ampOnBlock(amps, rows, block) {
   if (!Number.isInteger(num) || num < 1 || num > 128) return null;
   const spot = (amps.numbers || {})[String(num)] || null, id = spot && spot.id;
   const libRow = id ? (rows || []).find(r => r && r.id === id) : null, row = id ? ampRow(amps, id) : null;
+  // (an amp known only from the Floor's own list: at this number, played as this block's version)
+  const only = !libRow && spot && spot.what !== 'damaged' ? ampFloorOnly(slots, num, block.model) : null;
+  if (only) {
+    return {num, variant, id: null, name: only.name || (spot && spot.name) || 'Number ' + num, icon: '', gear: '', row: null,
+            amp: ampFloorOnlyRow(only, variant), state: 'floor', missing: false, floorOnly: true};
+  }
   const state = row ? ampState(row, variant) : 'empty';
   return {num, variant, id: id || null, name: (libRow && libRow.name) || (spot && spot.name) || 'Number ' + num, icon: libRow ? libRow.icon || '' : '',
           gear: libRow ? libRow.gear || '' : '', row: libRow, amp: row, state, missing: !['floor', 'old'].includes(state)};
@@ -168,7 +194,7 @@ const ampLightest = variants => AMP_LITE_ORDER.find(v => variants.includes(v)) |
 // why the block may not become it beside a NAM A2 Full on path 1, '': workbenchFullBeside)}.
 // null when there is nothing to switch between (not an amp of this library, or one version only).
 function ampVersionChoices(on, ctx) {
-  if (!on || !on.amp || !on.row) return null;
+  if (!on || !on.amp || (!on.row && !on.floorOnly)) return null;
   const row = on.amp, block = ctx.block, current = on.variant, num = on.num;
   const order = ampVersionOrder(row, current);
   if (order.length < 2) return null;
@@ -183,6 +209,7 @@ function ampVersionChoices(on, ctx) {
     if (AMP_LITE_ORDER.includes(v) && mates.length) { const both = ampLightest([v, ...mates]); if (both !== v) seg.plays = both; }
     if (seg.current) { seg.why = ['floor', 'old'].includes(s) ? 'This block plays it' : ampSilentWords(s, AMP_NAMES[v]); return seg; }
     if (every && v === 'full') { seg.why = 'A Full holds one amp at a time: turn Amp per snapshot off first'; return seg; }
+    if (s === 'absent') { seg.why = 'Not on the Floor. Only an amp in your library can be made in another version'; return seg; }
     if (s === 'pc' || s === 'bad' || s === 'damaged') { seg.why = s === 'damaged' ? 'Damaged on the Floor: send it again' : s === 'bad' ? 'Did not arrive on the Floor: send it again' : 'Not on the Floor yet'; seg.offer = 'send'; return seg; }
     if (s === 'damagedx') { seg.why = 'Damaged on the Floor, and not on this PC'; return seg; }
     if (s === 'going') { seg.why = 'On its way to the Floor'; return seg; }
@@ -698,7 +725,7 @@ function ampDrawGoing(d) {
 }
 
 // ---- a NAM block (pictures 5 and 6): its panel, its picker and its tile -----------------------------------------------
-const ampCapture = block => ampsOn() ? ampOnBlock(lib.amps, lib.rows, block) : null;
+const ampCapture = block => ampsOn() ? ampOnBlock(lib.amps, lib.rows, block, lib.storeSlots) : null;
 function ampPanel(block) {
   const on = ampCapture(block);
   if (!on) return null;
@@ -715,7 +742,7 @@ function ampPanel(block) {
     return box;
   }
   const who = el('div', 'who'), w = el('div');
-  w.append(el('b', '', on.id ? on.name : 'Nothing at number ' + on.num), el('small', '', on.row ? (on.row.gearLabel || 'Unsorted') + (libFromWords(on.row) === 'tone3000' ? ' · from TONE3000' : '') : on.id ? 'A capture this library does not know' : 'No amp is at this number'));
+  w.append(el('b', '', on.id || on.floorOnly ? on.name : 'Nothing at number ' + on.num), el('small', '', on.row ? (on.row.gearLabel || 'Unsorted') + (libFromWords(on.row) === 'tone3000' ? ' · from TONE3000' : '') : on.floorOnly ? 'On the Floor, not in your library' : on.id ? 'A capture this library does not know' : 'No amp is at this number'));
   who.append(image(on.row ? libPicture(on.row.icon, on.row) : [], '', true), w); box.append(who);
   const versions = ampVersionRow(block, on); if (versions) box.append(versions);     // (its Version: every version of the amp)
   const name = AMP_NAMES[on.variant], blockName = AMP_BLOCKS[on.variant];
@@ -810,7 +837,9 @@ function ampVersionRow(block, on) {
   box.append(head, seg);
   // (the versions that cannot be picked: why, and the Send or Make that would change it)
   const why = el('div', 'vsw-why');
-  for (const s of facts.segments.filter(x => !x.can && !x.current && !facts.every)) {
+  const absent = facts.segments.filter(x => !x.can && !x.current && x.why.startsWith('Not on the Floor. Only'));
+  if (absent.length) { const line = el('div'); line.append(...absent.map(x => ampBadge(x.v, true)), el('span', '', 'Not on the Floor. Only an amp in your library can be made in another version.')); why.append(line); }
+  for (const s of facts.segments.filter(x => !x.can && !x.current && !facts.every && !absent.includes(x))) {
     const line = el('div'); line.append(ampBadge(s.v, true), el('span', '', s.name + ': ' + s.why));
     if (s.offer === 'send' && on.row) { const b = el('button', 'btn sm', 'Send'); b.setAttribute('aria-label', 'Send ' + s.name + ' to number ' + facts.num); b.onclick = () => ampSendNow(on.row, facts.num, [s.v]); line.append(b); }
     if (s.offer === 'make' && on.row) { const b = el('button', 'btn sm', 'Make'); b.setAttribute('aria-label', 'Make ' + s.name); b.onclick = () => ampMake(on.row, s.v); line.append(b); }

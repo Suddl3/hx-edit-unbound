@@ -23,6 +23,7 @@ const SNAP_SWITCH_MS = 6000;         // as amp_send.js AMP_SWITCH_MS
 const SNAP_SECONDS = 3;              // about this long per snapshot stepped through (recall, write, read back)
 const SNAP_V = {original: 'A2 Lite', light16: 'Lite 16', light14: 'Lite 14', pedal: 'Pedal', full: 'Full'};
 const SNAP_ENGINES = {HD2_AmpNAMLite: 'original', HD2_AmpNAMLite16: 'light16', HD2_AmpNAMLite14: 'light14', HD2_AmpNAMPedal: 'pedal', HD2_AmpNAMA2Full: 'full'};
+const SNAP_VERSION_BLOCK = {original: 'HD2_AmpNAMLite', light16: 'HD2_AmpNAMLite16', light14: 'HD2_AmpNAMLite14', pedal: 'HD2_AmpNAMPedal', full: SNAP_FULL_BLOCK};
 const SNAP_ORDER = ['original', 'light16', 'light14', 'pedal', 'full'];
 const SNAP_PIP = {original: '#b98ae6', light16: '#6fa8dc', light14: '#7fd4c0', pedal: '#d9d47a', full: '#e0a050'};   // (as the Version row's badges)
 const SNAP_MAKE = {light16: 'about 6 min', light14: 'about 5 min', pedal: 'about 25 s'};
@@ -57,20 +58,30 @@ function snapAmpRead(assign, block, count, now) {
   const numbers = model.values.map((v, s) => s === now && live !== null ? live : snapNumber(v));
   return {on: model.snap, numbers, read: !!assign};
 }
-// Who is at a number for this block's version: {num, id, name, icon, row, amp, state}
-function snapAt(amps, rows, num, variant) {
+// An amp the library does not know, at a number in the Floor's own list (lib.storeSlots), as a block of `variant`'s
+// type plays it: amp_send.js ampFloorOnly (the same rule as the launcher's capture check)
+const snapFloorOnly = (slots, num, variant) => typeof ampFloorOnly === 'function' ? ampFloorOnly(slots, num, SNAP_VERSION_BLOCK[variant]) : null;
+const snapListed = (slots, num) => !!(slots && slots.state === 'read' && (slots.slots || []).some(x => x && x.idx === num && (x.state || 'ok') === 'ok'));
+// Who is at a number for this block's version: {num, id, name, icon, row, amp, state, floorOnly}. slots: the Floor's
+// own list (lib.storeSlots), for an amp only the Floor knows
+function snapAt(amps, rows, num, variant, slots) {
   if (num === null || num === undefined) return {num: null, id: null, name: 'Not read yet', state: 'unread'};
   const spot = amps && amps.numbers ? amps.numbers[String(num)] : null;
   if (!spot) return {num, id: null, name: 'Nothing at No. ' + num, state: 'empty'};
   const row = spot.id ? (rows || []).find(r => r && r.id === spot.id) || null : null;
+  if (!row && spot.what !== 'damaged' && snapListed(slots, num)) {
+    const only = snapFloorOnly(slots, num, variant), any = (slots.slots || []).find(x => x && x.idx === num);
+    return {num, id: null, name: spot.name || (any && any.name) || 'Number ' + num, state: only ? 'floor' : 'absent', row: null, floorOnly: true};
+  }
   if (!row) return {num, id: spot.id || null, name: spot.name || 'Not in your library', state: 'unknown', row: null};
   const amp = amps.rows && amps.rows[row.id] ? amps.rows[row.id] : {versions: {}};
   const state = ((amp.versions || {})[variant] || {}).state || 'no';
   return {num, id: row.id, name: row.name, icon: row.icon || '', row, amp, state};
 }
 // A version's state at a number, in a few plain words: {words, cls: ok | warn | bad | dim}
-function snapStateWords(state, variant, num) {
+function snapStateWords(state, variant, num, floorOnly) {
   const v = SNAP_V[variant] || variant;
+  if (floorOnly) return state === 'floor' ? {words: 'On Floor, not in library', cls: 'ok'} : {words: 'No ' + v + ' (not in your library)', cls: 'bad'};
   if (state === 'floor' || state === 'old') return {words: v + ' on the Floor', cls: 'ok'};
   if (state === 'pc' || state === 'bad') return {words: v + ' not sent yet', cls: 'warn'};
   if (state === 'going') return {words: v + ' on its way', cls: 'warn'};
@@ -84,20 +95,20 @@ function snapStateWords(state, variant, num) {
 }
 // The list's rows: one per snapshot, {s, name, num, at (snapAt), words, cls, same (the amp of the row above), current}.
 // variant: the version shown (the block's own, or the one a version change checks)
-function snapAmpLines(read, names, current, amps, rows, variant) {
+function snapAmpLines(read, names, current, amps, rows, variant, slots) {
   return read.numbers.map((num, s) => {
-    const at = snapAt(amps, rows, num, variant), w = snapStateWords(at.state, variant, num);
+    const at = snapAt(amps, rows, num, variant, slots), w = snapStateWords(at.state, variant, num, at.floorOnly);
     return {s, name: (names || [])[s] || 'Snapshot ' + (s + 1), num, at, words: w.words, cls: w.cls,
             same: s > 0 && num !== null && num === read.numbers[s - 1], current: s === current};
   });
 }
 // The amps the snapshots use, in the order they first come: [{num, name, id, snapshots: [s]}]
-function snapAmpsUsed(read, amps, rows, variant) {
+function snapAmpsUsed(read, amps, rows, variant, slots) {
   const out = [];
   read.numbers.forEach((num, s) => {
     if (num === null) return;
     let a = out.find(x => x.num === num);
-    if (!a) { const at = snapAt(amps, rows, num, variant); a = {num, name: at.name, id: at.id, at, snapshots: []}; out.push(a); }
+    if (!a) { const at = snapAt(amps, rows, num, variant, slots); a = {num, name: at.name, id: at.id, at, snapshots: []}; out.push(a); }
     a.snapshots.push(s);
   });
   return out;
@@ -109,8 +120,19 @@ function snapSummary(read) {
 }
 // The amp picker's groups for this block's version: floor (pick at once) and library (send first, or make first).
 // [{id, name, icon, num, state, act: 'use' | 'send' | 'make' | 'none', words}]
-function snapAmpChoices(amps, rows, variant, query) {
+function snapAmpChoices(amps, rows, variant, query, slots) {
   const q = String(query || '').trim().toLowerCase(), floor = [], library = [];
+  // (the amps only the Floor's own list knows, that this block plays: by their Floor name and number)
+  const known = new Set((rows || []).filter(r => r && r.id).map(r => r.id));
+  for (const slot of (slots && slots.state === 'read' && slots.slots) || []) {
+    if (!slot || (slot.id && known.has(slot.id)) || !snapFloorOnly(slots, slot.idx, variant)) continue;
+    const spot = amps && amps.numbers ? amps.numbers[String(slot.idx)] : null;
+    if (spot && spot.id && known.has(spot.id)) continue;
+    const name = String((spot && spot.name) || slot.name || 'Number ' + slot.idx);
+    if (q && !name.toLowerCase().includes(q) && String(slot.idx) !== q) continue;
+    if (floor.some(x => x.num === slot.idx)) continue;
+    floor.push({id: null, name, icon: '', num: slot.idx, state: 'floor', act: 'use', words: 'No. ' + slot.idx + ' · not in library', floorOnly: true});
+  }
   const numOf = id => { const r = amps && amps.rows ? amps.rows[id] : null; return r && Number.isInteger(r.num) ? r.num : null; };
   for (const row of rows || []) {
     if (!row || !row.id || (q && !String(row.name).toLowerCase().includes(q) && String(numOf(row.id)) !== q)) continue;
@@ -144,13 +166,14 @@ function snapSendPlan(amp, variant, nextFree) {
 }
 // The version check before a block changes version (decision 3): one line per amp the snapshots use, with what it needs
 // for that version. {lines: [{num, id, name, row, state, act: ok | send | make | going | none, words}], ready, doable}
-function snapVersionCheck(read, amps, rows, variant) {
-  const lines = snapAmpsUsed(read, amps, rows, variant).map(a => {
+function snapVersionCheck(read, amps, rows, variant, slots) {
+  const lines = snapAmpsUsed(read, amps, rows, variant, slots).map(a => {
     const s = a.at.state, line = {num: a.num, id: a.id, name: a.name, row: a.at.row || null, state: s, act: 'none', words: '', snapshots: a.snapshots};
     if (s === 'floor' || s === 'old') { line.act = 'ok'; line.words = 'on the Floor'; }
     else if (['pc', 'bad', 'damaged'].includes(s)) { line.act = 'send'; line.words = 'Send'; }
     else if (s === 'make') { line.act = 'make'; line.words = 'Make (' + (SNAP_MAKE[variant] || 'a few min') + ')'; }
     else if (s === 'going') { line.act = 'going'; line.words = 'Sending…'; }
+    else if (a.at.floorOnly) line.words = 'Not on the Floor: needs an amp in your library';
     else line.words = snapStateWords(s, variant, a.num).words;
     return line;
   });
@@ -308,7 +331,22 @@ const snapNames = () => ((typeof state !== 'undefined' && state && state.snapsho
 const snapNow = () => (typeof state !== 'undefined' && state && Number.isInteger(state.snapshot) ? state.snapshot : null);
 const snapPreset = () => (typeof state !== 'undefined' && state && state.preset ? state.preset.setlist + ':' + state.preset.number : '');
 const snapAssign = block => (typeof state !== 'undefined' && state && state.assign && state.assign.dsp === block.dsp && state.assign.id === block.id ? state.assign : null);
-const snapRedraw = () => { if (typeof shownPanel !== 'undefined') shownPanel = ''; if (typeof drawPanel === 'function' && typeof catalog !== 'undefined' && catalog && state) drawPanel(); };
+// The amp list's box on the page follows snapPop: whatever ends it (a Change, a job, a reading, another block), the box
+// goes with it, not only a click inside it
+let snapPopShown = null;      // {box, away}
+function snapPopClose() {
+  const shown = snapPopShown;
+  snapPopShown = null;
+  if (!shown) return;
+  if (shown.box && shown.box.remove) shown.box.remove();
+  if (typeof removeEventListener === 'function') removeEventListener('pointerdown', shown.away, true);
+}
+function snapPopSync() {
+  if (!snapPopShown) return;
+  const sel = typeof state !== 'undefined' && state && state.selected;
+  if (!snapPop || (snapJobNow && snapOf(snapJobNow, snapPop)) || !sel || sel.dsp !== snapPop.dsp || sel.id !== snapPop.id) { snapPop = null; snapPopClose(); }
+}
+const snapRedraw = () => { snapPopSync(); if (typeof shownPanel !== 'undefined') shownPanel = ''; if (typeof drawPanel === 'function' && typeof catalog !== 'undefined' && catalog && state) drawPanel(); };
 const snapKeys = block => ((typeof catalog !== 'undefined' && catalog && catalog.models && catalog.models[block.model] || {}).params || []).map(p => p.id);
 const snapLabel = block => key => { const p = ((catalog && catalog.models && catalog.models[block.model] || {}).params || []).find(x => x.id === key); return p ? p.name : key; };
 // The block this applies to: a NAM Lite kind block of a version Floor's library (amp_send.js ampCapture), or the Full
@@ -323,7 +361,7 @@ function snapState(block) {
   const kind = snapBlockKind(block);
   if (!kind || !kind.kind) return null;
   const assign = snapAssign(block), read = snapAmpRead(assign, block, snapCount(), snapNow());
-  return {kind: kind.kind, on: kind.on, variant: SNAP_ENGINES[block.model], assign, read, amps: lib.amps, rows: lib.rows || []};
+  return {kind: kind.kind, on: kind.on, variant: SNAP_ENGINES[block.model], assign, read, amps: lib.amps, rows: lib.rows || [], slots: lib.storeSlots || null};
 }
 // Whether the block plays an amp per snapshot (amp_send.js asks: its Version row, its panel)
 function snapAmpsOn(block) { const s = snapState(block); return !!(s && s.kind === 'lite' && s.read.on); }
@@ -498,6 +536,7 @@ function snapAmpsReading(now) {
     snapSeen[key] = seenNow;
   }
   if (snapCheck) snapCheckTick();
+  snapPopSync();
 }
 // A notice from the launcher while a job of ours waits for its switch or its check: the block is as it was
 function snapAmpsRefused(text) {
@@ -544,7 +583,7 @@ function snapCheckTick() {
   if (!c.auto) return;
   const st = snapState(block);
   if (!st) { snapCheck = null; return; }
-  const check = snapVersionCheck(st.read, st.amps, st.rows, c.to);
+  const check = snapVersionCheck(st.read, st.amps, st.rows, c.to, st.slots);
   if (check.ready) { c.auto = false; snapSwitch(block, SNAP_VERSION_BLOCK[c.to]); return; }
   if (!check.doable) { c.auto = false; snapSaid = {dsp: c.dsp, id: c.id, kind: 'refused', text: 'Stopped: ' + check.lines.filter(l => !['ok', 'send', 'make', 'going'].includes(l.act)).map(l => l.name + ' (' + l.words + ')').join(', ') + '.'}; return; }
   for (const l of check.lines) {
@@ -561,7 +600,6 @@ function snapCheckTick() {
 }
 // The Version row on a block whose amp changes per snapshot (amp_send.js ampVersionPick asks first): a pick opens the
 // check for every amp; nothing changes until Switch. true when it was ours.
-const SNAP_VERSION_BLOCK = {original: 'HD2_AmpNAMLite', light16: 'HD2_AmpNAMLite16', light14: 'HD2_AmpNAMLite14', pedal: 'HD2_AmpNAMPedal', full: SNAP_FULL_BLOCK};
 function snapAmpsVersionPick(block, on, seg) {
   if (!snapAmpsOn(block)) return false;
   if (seg.current || snapBusy(block)) return true;
@@ -598,8 +636,8 @@ function snapAmpsView(block) {
   const box = el('section', 'sa'), head = el('div', 'sa-h'), names = snapNames(), now = snapNow();
   box.setAttribute('aria-label', 'Amp in each snapshot');
   const checking = snapCheck && snapOf(snapCheck, block) && st.read.on ? snapCheck : null;
-  const lines = st.read.on ? snapAmpLines(st.read, names, now, st.amps, st.rows, checking ? checking.to : st.variant) : null;
-  const used = st.read.on ? snapAmpsUsed(st.read, st.amps, st.rows, st.variant) : [];
+  const lines = st.read.on ? snapAmpLines(st.read, names, now, st.amps, st.rows, checking ? checking.to : st.variant, st.slots) : null;
+  const used = st.read.on ? snapAmpsUsed(st.read, st.amps, st.rows, st.variant, st.slots) : [];
   const sum = el('span', 'sum', !st.read.on ? '' : checking ? 'Switching this block to ' + SNAP_V[checking.to] + ': checking its ' + snapPlural(used.length, 'amp', 'amps') : snapSummary(st.read));
   head.append(el('b', '', st.read.on ? 'Amp in each snapshot' : 'Amp'), sum, snapSwitchButton(block, st));
   box.append(head);
@@ -679,6 +717,7 @@ function snapSaidLine(block) {
 }
 // The amp list on a row (picture 2): the amps on the Floor for this block's version, then the library's
 function snapOpenPop(block, anchor) {
+  snapPopClose();
   const old = document.querySelector('.sa-pop'); if (old) old.remove();
   if (!snapPop) return;
   const box = snapPopBox(block);
@@ -687,9 +726,10 @@ function snapOpenPop(block, anchor) {
   const r = anchor.getBoundingClientRect(), h = box.offsetHeight;
   box.style.left = Math.max(8, Math.min(r.right - box.offsetWidth, innerWidth - box.offsetWidth - 8)) + 'px';
   box.style.top = (r.bottom + 4 + h > innerHeight - 8 ? Math.max(8, r.top - 4 - h) : r.bottom + 4) + 'px';
-  const away = e => { if (!box.contains(e.target) && e.target !== anchor) { box.remove(); snapPop = null; removeEventListener('pointerdown', away, true); } };
+  const away = e => { const now = snapPopShown ? snapPopShown.box : box; if (!now.contains(e.target) && e.target !== anchor) { snapPop = null; snapPopClose(); } };
   addEventListener('pointerdown', away, true);
-  box.onkeydown = e => { if (e.key === 'Escape') { e.stopPropagation(); box.remove(); snapPop = null; removeEventListener('pointerdown', away, true); anchor.focus(); } };
+  snapPopShown = {box, away};
+  box.onkeydown = e => { if (e.key === 'Escape') { e.stopPropagation(); snapPop = null; snapPopClose(); anchor.focus(); } };
   const q = box.querySelector('input.q'); if (q) q.focus();
 }
 function snapPopBox(block) {
@@ -697,17 +737,17 @@ function snapPopBox(block) {
   if (!st || !pop) return null;
   const box = el('div', 'sa-pop'), names = snapNames(), sName = names[pop.s] || 'snapshot ' + (pop.s + 1), v = SNAP_V[st.variant];
   box.setAttribute('role', 'listbox'); box.setAttribute('aria-label', 'Amps for ' + sName);
-  const redraw = () => { const old = document.querySelector('.sa-pop'); const next = snapPopBox(block); if (old && next) { next.style.cssText = old.style.cssText; next.onkeydown = old.onkeydown; old.replaceWith(next); } };
+  const redraw = () => { const old = document.querySelector('.sa-pop'); const next = snapPopBox(block); if (old && next) { next.style.cssText = old.style.cssText; next.onkeydown = old.onkeydown; old.replaceWith(next); if (snapPopShown) snapPopShown.box = next; } };
   const q = el('input', 'q'); q.placeholder = 'Find an amp'; q.value = pop.query || ''; q.setAttribute('aria-label', 'Find an amp');
   q.oninput = () => { pop.query = q.value; redraw(); const again = document.querySelector('.sa-pop input.q'); if (again) { again.focus(); again.selectionStart = again.selectionEnd = again.value.length; } };
   box.append(q);
-  const choices = snapAmpChoices(st.amps, st.rows, st.variant, pop.query), here = st.read.numbers[pop.s];
+  const choices = snapAmpChoices(st.amps, st.rows, st.variant, pop.query, st.slots), here = st.read.numbers[pop.s];
   if (pop.copy) return snapCopyBox(block, st, box);
   box.append(el('div', 'g', 'On the Floor as ' + v));
   if (!choices.floor.length) box.append(el('div', 'g', 'None yet'));
   for (const item of choices.floor) {
     const o = el('button', item.num === here ? 'on' : ''); o.setAttribute('role', 'option'); o.setAttribute('aria-selected', String(item.num === here));
-    o.append(el('b', '', item.name), el('span', '', 'No. ' + item.num + (item.num === here ? ' · now' : '')));
+    o.append(el('b', '', item.name), el('span', '', 'No. ' + item.num + (item.num === here ? ' · now' : '') + (item.floorOnly ? ' · not in library' : '')));
     o.onclick = () => { if (item.num !== here) snapChange(block, pop.s, item.num); else { snapPop = null; box.remove(); } };
     box.append(o);
   }
@@ -741,14 +781,14 @@ function snapSendAsk(block, st, item, sName) {
   ask_.append(el('b', '', 'Send ' + item.name + ' to number ' + plan.num + ', then use it in ' + sName + '?'),
     el('small', '', 'It goes as ' + plan.variants.slice().reverse().map(x => SNAP_V[x]).join(' and ') + '. The Floor keeps playing while it is sent.'));
   const row = el('div', 'btnrow'), no = el('button', 'btn sm', 'Cancel'), go = el('button', 'btn sm pri', 'Send and use');
-  no.onclick = () => { snapPop.ask = null; const old = document.querySelector('.sa-pop'); const next = snapPopBox(block); if (old && next) { next.style.cssText = old.style.cssText; old.replaceWith(next); } };
+  no.onclick = () => { snapPop.ask = null; const old = document.querySelector('.sa-pop'); const next = snapPopBox(block); if (old && next) { next.style.cssText = old.style.cssText; next.onkeydown = old.onkeydown; old.replaceWith(next); if (snapPopShown) snapPopShown.box = next; } };
   go.onclick = () => { const old = document.querySelector('.sa-pop'); if (old) old.remove(); snapSendAndUse(block, snapPop.s, item); };
   row.append(no, go); ask_.append(row);
   return ask_;
 }
 function snapCopyBox(block, st, box) {
   const pop = snapPop, names = snapNames(), here = st.read.numbers[pop.s];
-  box.replaceChildren(el('div', 'g', 'Copy ' + (snapAt(st.amps, st.rows, here, st.variant).name) + ' to'));
+  box.replaceChildren(el('div', 'g', 'Copy ' + (snapAt(st.amps, st.rows, here, st.variant, st.slots).name) + ' to'));
   const grid = el('div', 'copy');
   for (let s = 0; s < snapCount(); s++) {
     if (s === pop.s) continue;
@@ -769,7 +809,7 @@ function snapCopyBox(block, st, box) {
 function snapAmpsPanel(block) {
   const st = snapState(block);
   if (!st || st.kind !== 'lite' || !st.read.on) return null;
-  const used = snapAmpsUsed(st.read, st.amps, st.rows, st.variant), side = el('div', 'sa-side');
+  const used = snapAmpsUsed(st.read, st.amps, st.rows, st.variant, st.slots), side = el('div', 'sa-side');
   for (const a of used) {
     const r = el('div', 'r');
     r.append(el('span', 'n', String(a.num)), el('b', '', a.name), el('small', '', (a.snapshots.length === 1 ? 'snapshot ' : 'snapshots ') + a.snapshots.map(s => s + 1).join(' · ')));
@@ -777,12 +817,12 @@ function snapAmpsPanel(block) {
   }
   const missing = used.filter(a => !['floor', 'old'].includes(a.at.state));
   const summary = missing.length ? snapPlural(missing.length, 'amp has', 'amps have') + ' no ' + SNAP_V[st.variant] + ' on the Floor.'
-                                 : (used.length === 1 ? 'Its amp has a ' : 'All ' + used.length + ' amps have a ') + SNAP_V[st.variant] + ' on the Floor.';
+                                 : (used.length === 1 ? 'Its amp has ' : 'All ' + used.length + ' amps have ') + (st.variant === 'original' ? 'an ' : 'a ') + SNAP_V[st.variant] + ' on the Floor.';
   const check = snapCheck && snapOf(snapCheck, block) ? snapCheckBox(block, st) : null;
   return {side, summary, check, change: 'Change amp in ' + (snapNames()[snapNow()] || 'this snapshot')};
 }
 function snapCheckBox(block, st) {
-  const c = snapCheck, check = snapVersionCheck(st.read, st.amps, st.rows, c.to), box = el('div', 'sa-check');
+  const c = snapCheck, check = snapVersionCheck(st.read, st.amps, st.rows, c.to, st.slots), box = el('div', 'sa-check');
   box.setAttribute('role', 'group'); box.setAttribute('aria-label', 'Switch to ' + SNAP_V[c.to]);
   box.append(el('h6', '', 'Switch to ' + SNAP_V[c.to] + '?'));
   for (const l of check.lines) {

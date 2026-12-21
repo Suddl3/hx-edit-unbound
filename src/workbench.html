@@ -1356,7 +1356,8 @@ function slotLabel(v) {
 function kindOf(block) {
   if (irOn(block)) return model(block).name;
   const taken = capture(block);
-  if (taken) return 'gear' in taken ? namKind(taken) : model(block).name;
+  // (a capture whose gear is not known: an amp only the Floor's list knows has no gear, and its kind is not "NAM Other")
+  if (taken) return 'gear' in taken ? (taken.gear ? namKind(taken) : 'NAM') : model(block).name;
   if (block.id === 'split') return 'Split';
   if (block.id === 'join') return 'Mixer';
   if (isEnd(block)) return block.id.startsWith('input') ? 'Input' : 'Output';

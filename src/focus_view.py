@@ -1336,9 +1336,11 @@ class FocusView:
         versions = STORE_CAPTURES.get('versions')
         if versions is None:
             return None
+        from floor_store_contract import BLOCK_VARIANTS
         variant = {b: v for v, b in floor_lite_store.VARIANT_BLOCKS.items()}.get(model)
-        old = {(n, v) for n, v in STORE_CAPTURES.get('list') or ()}
-        return variant is not None and (variant in versions.get(number, ()) or (number, variant) in old)
+        # (a file at n in the Floor's own list: in a version this block plays, as the capture check takes it, BLOCK_VARIANTS)
+        old = any(n == number and v in BLOCK_VARIANTS.get(model, ()) for n, v in STORE_CAPTURES.get('list') or ())
+        return variant is not None and (variant in versions.get(number, ()) or old)
 
     def checked_snap_job(self, value):
         """Amp per snapshot (snapshot_amps.js): values of the selected block written into some of its snapshots, as the

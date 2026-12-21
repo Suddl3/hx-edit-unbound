@@ -374,6 +374,13 @@ DESIGN.md` (Option A), with the owner's changes below. Pictures of the built pan
 - **The Floor's Version knob** changes the type and does not keep the snapshot link (`version_knob.py`). If a block
   that had Amp per snapshot shows a new type without it, the list says "Amp per snapshot went off when the version
   changed" with "Put the amps back".
+- **Amps only the Floor knows** (first live run, 2026-12-20, a fresh empty library): an amp the Floor's own list
+  (LIST, file n, place 0: `lib.storeSlots`) shows at a number in a version this block plays is offered by its Floor name
+  and number, "not in library", and the panel says "On the Floor, not in your library" and that the block plays it. The
+  rule is the launcher's capture check (`floor_store_contract.BLOCK_VARIANTS`, `amp_send.js` AMP_PLAYS): an A2 Lite block
+  plays a file holding an A2 Lite, Lite 16 or Lite 14; a Lite 16 block a Lite 16 or Lite 14; a Lite 14 block a Lite 14.
+  Its other versions are greyed "Not on the Floor. Only an amp in your library can be made in another version." Its
+  tile reads plain "NAM": the kind comes from the library's gear, which the Floor's list does not carry.
 - **Fixed on the way.** The HX Edit side dropped `keep` from a capture ask in its own check, so the Version row's
   knob keeping never reached the swap; it does now.
 
