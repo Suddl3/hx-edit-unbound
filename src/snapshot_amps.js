@@ -498,6 +498,15 @@ function snapAfterSwitch(block) {
 function snapVerify(block) {
   const job = snapJobNow;
   if (!job) return;
+  // (the reading is another block's, another one being selected: this block's snapshots are not judged from it; the
+  // job waits for a reading of this block, then says it could not check them, never "Not set")
+  if (!snapAssign(block)) {
+    if (job.phase !== 'verify') Object.assign(job, {phase: 'verify', at: Date.now()});
+    if (Date.now() - job.at <= SNAP_JOB_MS) return;
+    snapJobNow = null;
+    snapSaid = snapUnchecked(job);
+    return;
+  }
   snapJobNow = null;
   const assign = snapAssign(block), names = snapNames(), read = snapAmpRead(assign, block, snapCount(), snapNow());
   const say = (kind, text, back) => { snapSaid = {dsp: block.dsp, id: block.id, kind, text, back: back || null}; };
@@ -586,6 +595,14 @@ function snapAmpsRefused(text) {
   // (after a put the snapshots did change: the launcher's "Nothing was changed" is not said then)
   snapSaid = snapJobNow.put ? snapNotSwitched(snapJobNow, 'Not switched: ' + why.replace(/\s*Nothing was changed\.?$/, '')) : {dsp: snapJobNow.dsp, id: snapJobNow.id, kind: 'refused', text: 'Nothing was changed: ' + why};
   snapJobNow = null;
+}
+// A job HX Edit finished while another block was selected, never read back on this one: said as not checked, Put back
+// kept; a switch it was for not made
+function snapUnchecked(job) {
+  const back = job.kind === 'bulk' ? {kind: 'numbers', numbers: job.before.numbers, touched: job.touched} : null;
+  const text = 'HX Edit finished, but this block\u2019s snapshots were not read back (another block was selected). Select it to check them.'
+    + (job.then ? ' The block was not switched to ' + SNAP_V[job.then.to] + '.' : '');
+  return {dsp: job.dsp, id: job.id, kind: 'problem', text, back};
 }
 // What a put-current's snapshots now play, in words: "Lead and Solo play No. 12 now."
 function snapPutWords(job, names) {

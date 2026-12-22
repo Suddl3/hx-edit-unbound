@@ -57,6 +57,7 @@ FULL_PLACE_SAYS = 'A NAM A2 Full goes only on path 1, with path 2 empty and no o
 # PRE_DOC_FN6A with FN6b and PRE_LAYERS_BESIDE_FULL): one NAM A2 Lite, Lite 16 or Lite 14 beside the Full, never a NAM Pedal;
 # a Full only while path 1 holds no NAM Pedal and at most one Lite. The page's own words (workbench_layout.js
 # WORKBENCH_BESIDE_FULL_WORDS), with a full stop.
+VERSION_KINDS = ('HD2_AmpNAMLite', 'HD2_AmpNAMLite16', 'HD2_AmpNAMLite14', 'HD2_AmpNAMPedal')   # (the blocks the Version row switches between)
 LITE_KIND = ('HD2_AmpNAMLite', 'HD2_AmpNAMLite16', 'HD2_AmpNAMLite14', 'HD2_AmpNAMPedal')
 NAM_PEDAL = 'HD2_AmpNAMPedal'
 BESIDE_FULL_SAYS = {
@@ -1272,6 +1273,10 @@ class FocusView:
         # (the block it ends as, as focus_view.js takes a capture: the engine named, else a NAM block's own, else A2 Lite)
         model = block.get('model')
         plays = asked if isinstance(asked, str) and asked in NAM_ENGINES else model if model in NAM_ENGINES else LITE_KIND[0]
+        if model in VERSION_KINDS and plays in VERSION_KINDS and plays != model and self._version_floor():
+            # (a capture never switches a NAM Lite block's version: the Version row does, keeping every snapshot's amp)
+            self.notice(self.CAPTURE_KEEPS_VERSION.format(name=self.VERSION_NAMES[self._variant(model)]))
+            return None
         engine = self._capture_engine(slot, asked, plays)
         if engine is None:
             return None
@@ -1284,11 +1289,18 @@ class FocusView:
         command = {'action': 'capture', 'dsp': block['dsp'], 'id': block['id'], 'slot': slot}
         return {**command, 'engine': engine} if engine else command
 
+    CAPTURE_KEEPS_VERSION = ('A capture keeps this block\u2019s version ({name}). Switch the version with the Version row, '
+                             'which keeps every snapshot\u2019s amp. Nothing was changed.')
+
+    @staticmethod
+    def _version_floor():
+        return STORE_CAPTURES.get('versions') is not None or bool(STORE_CAPTURES.get('versionFloor'))
+
     def _rule_lets(self, block, model, number):
         """Whether the Floor's version rule lets this NAM block become `model` playing `number` now (a capture that
         names another engine): as checked_version, with the number as the playing snapshot's amp; said when not. Only on
         a version Floor; elsewhere the older checks stand."""
-        if STORE_CAPTURES.get('versions') is None and not STORE_CAPTURES.get('versionFloor'):
+        if not self._version_floor():
             return True
         import amp_version_rule
         facts = self.rule_facts(block)

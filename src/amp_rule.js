@@ -48,18 +48,19 @@ function ampRuleSnapshotsText(blocking, v) {
   const shown = [...new Set(blocking.map(s => s + 1))].sort((a, b) => a - b);
   return shown.length === 1 ? 'Snapshot ' + shown[0] + ' has no ' + ampRuleName(v) : 'Snapshots ' + ampRuleRanges(shown) + ' have no ' + ampRuleName(v);
 }
-// The amp a controller's range end (a fraction 0..1 of the travel) stands for, on the Model's range low..high; null
-// when it cannot be told (amp_version_rule.end_amp)
-function ampRuleEndAmp(x, low, high) {
+// The amps a controller's range end (a fraction 0..1 of the travel) may stand for, on the Model's range low..high: the
+// step it lands on, or both steps it lies between; null when it cannot be told (amp_version_rule.end_amps)
+function ampRuleEndAmps(x, low, high) {
   const whole = v => typeof v === 'number' && Number.isFinite(v) && Number.isInteger(v);
   if (typeof x !== 'number' || !Number.isFinite(x) || x < 0 || x > 1 || !whole(low) || !whole(high) || high <= low) return null;
-  return low + Math.floor(x * (high - low) + 0.5);
+  const at = x * (high - low), near = Math.floor(at + 0.5);
+  return Math.abs(at - near) <= 1e-6 ? [low + near] : [low + Math.floor(at), low + Math.floor(at) + 1];
 }
 // The Model's controller as ampRuleCheck takes it (amp_version_rule.controllers_of)
 function ampRuleControllers(control, low, high) {
   const code = (control || {}).controller;
   if (code === undefined || code === null || code === 0 || code === 19 || typeof code === 'boolean') return [];
-  const min = ampRuleEndAmp((control || {}).min, low, high), max = ampRuleEndAmp((control || {}).max, low, high);
+  const min = ampRuleEndAmps((control || {}).min, low, high), max = ampRuleEndAmps((control || {}).max, low, high);
   return min === null || max === null ? [{controller: code, unread: true}] : [{controller: code, min, max}];
 }
 // May a block switch to v? facts: {amps (the 8 saved), table, perSnapshot, playing, live, snapshotEdits, controllers}.
@@ -70,10 +71,11 @@ function ampRuleCheck(v, facts) {
   const live = ampRuleNumber(f.live), per = f.perSnapshot !== false;
   if (per) {
     const amps = Array.isArray(f.amps) ? f.amps.slice(0, AMP_RULE_SNAPSHOTS) : [];
-    let unread = false;
+    // (the snapshot being played not read: its live amp has no snapshot to be judged in, so nothing is let through)
+    let unread = !(Number.isInteger(f.playing) && f.playing >= 0 && f.playing < AMP_RULE_SNAPSHOTS);
     for (let s = 0; s < AMP_RULE_SNAPSHOTS; s++) {
       const saved = ampRuleNumber(amps[s]);
-      const counted = s === f.playing && live !== null ? (f.snapshotEdits === 'Recall' ? [live] : [live, saved]) : [saved];
+      const counted = s === f.playing ? (f.snapshotEdits === 'Recall' ? [live] : [live, saved]) : [saved];
       if (counted.includes(null)) unread = true;
       if (counted.some(n => n !== null && ampRuleLacks(f.table, n, v))) out.blocking.push(s);
     }
@@ -85,7 +87,7 @@ function ampRuleCheck(v, facts) {
     for (const c of f.controllers || []) {
       if (!c || !codes.includes(c.controller)) continue;
       if (c.unread) unknown.push(name);
-      else if (['min', 'max'].some(end => ampRuleLacks(f.table, ampRuleNumber(c[end]), v)) && !out.controllers.includes(name)) out.controllers.push(name);
+      else if (['min', 'max'].some(end => (Array.isArray(c[end]) ? c[end] : [c[end]]).some(n => ampRuleLacks(f.table, ampRuleNumber(n), v))) && !out.controllers.includes(name)) out.controllers.push(name);
     }
   }
   if (unknown.length && !out.blocking.length && !out.controllers.length) { out.text = AMP_RULE_CONTROLLER_NOT_READ(unknown[0]); out.unread = true; return out; }

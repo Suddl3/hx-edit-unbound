@@ -128,26 +128,34 @@ def snapshot_edits_of(view):
     return None
 
 
-def end_amp(fraction, low, high):
-    """The amp a controller's range end stands for. HX Edit keeps @min / @max as a fraction 0..1 of the control's travel
-    (pane_controls.js ownValueAt, focus_view.checked_assign); the Model's travel is its catalog range low..high, whole
-    steps. None when it cannot be told (not a fraction, no range): the caller fails closed."""
+END_EXACT = 1e-6        # (a fraction this near a whole step lands on it: 11 / 127 of 1..128 is 12)
+
+
+def end_amps(fraction, low, high):
+    """The amps a controller's range end may stand for. HX Edit keeps @min / @max as a fraction 0..1 of the control's
+    travel (pane_controls.js ownValueAt, focus_view.checked_assign); the Model's travel is its catalog range low..high,
+    whole steps. A fraction on a step: that amp; between two: both (which one the Floor rounds to is not known, so both
+    are judged). None when it cannot be told (not a fraction, no range): the caller fails closed."""
     import math
     whole = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and float(v).is_integer()
     if (isinstance(fraction, bool) or not isinstance(fraction, (int, float)) or not math.isfinite(fraction)
             or not 0.0 <= fraction <= 1.0 or not whole(low) or not whole(high) or high <= low):
         return None
-    return int(low + math.floor(fraction * (high - low) + 0.5))
+    at = fraction * (high - low)
+    near = math.floor(at + 0.5)
+    if abs(at - near) <= END_EXACT:
+        return [int(low + near)]
+    return [int(low + math.floor(at)), int(low + math.floor(at)) + 1]
 
 
 def controllers_of(control, low, high):
     """The Model's controller as version_check takes it, from HX Edit's reading of its control ({controller, min, max},
     the ends as fractions) and the Model's catalog range: [] when nothing (or Snapshots) moves it; one entry with the
-    amps of its ends, or `unread` when they cannot be told."""
+    amps of its ends (each a list: one amp, or the two it lies between), or `unread` when they cannot be told."""
     code = (control or {}).get('controller')
     if code in (None, 0, SNAPSHOT_CONTROLLER) or isinstance(code, bool):
         return []
-    ends = {end: end_amp((control or {}).get(end), low, high) for end in ('min', 'max')}
+    ends = {end: end_amps((control or {}).get(end), low, high) for end in ('min', 'max')}
     if None in ends.values():
         return [{'controller': code, 'unread': True}]
     return [{'controller': code, **ends}]
@@ -199,9 +207,11 @@ def version_check(variant, *, amps, table, per_snapshot=True, playing=None, live
     live = _number(live)
     if per_snapshot:
         records = [_number(a) for a in list(amps or ())[:SNAPSHOTS]] + [None] * max(0, SNAPSHOTS - len(list(amps or ())))
-        blocking, unread = [], False
+        # (the snapshot being played not read: its live amp has no snapshot to be judged in, so nothing is let through)
+        blocking = []
+        unread = isinstance(playing, bool) or not isinstance(playing, int) or not 0 <= playing < SNAPSHOTS
         for s, saved in enumerate(records):
-            if s == playing and live is not None:
+            if s == playing:
                 counted = [live] if snapshot_edits == 'Recall' else [live, saved]
             else:
                 counted = [saved]
@@ -220,7 +230,8 @@ def version_check(variant, *, amps, table, per_snapshot=True, playing=None, live
                 continue
             if c.get('unread'):
                 unknown.append(name)            # (its amps not told: never let through, controllers_of)
-            elif any(lacks(table, _number(c.get(end)), variant) for end in ('min', 'max')) and name not in named:
+            elif any(lacks(table, _number(n), variant) for end in ('min', 'max')
+                     for n in (c.get(end) if isinstance(c.get(end), (list, tuple)) else [c.get(end)])) and name not in named:
                 named.append(name)
     out['controllers'] = named
     if unknown and not out['blocking'] and not named:
