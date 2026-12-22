@@ -5924,6 +5924,12 @@ draws, so the Workbench and Focus Mode show nothing when the window did not star
 "Run setup.ps1 again" (`floor_packs.js`), and a refusal on the Floor look page over Classic, whose line is TonePreview's
 (traced only).
 
+**Scope, the shared part (2026-12-22; the owner: "yes").** `floor_send.SETUP` is this computer's setup script (`setup.ps1`
+on Windows, so its words do not change; `./setup.sh` on a Mac) in every "run ... again", and the page gets it as
+`connection.setup` for the Floor connection sheet. `floor_send_window.pyw` runs its work through `work_or_say_why`: an
+exception ends on "Not finished" with the reason, on Windows too. The Mac's own hook and `mac_words` then go.
+*Not in it*: `floor_capture_store.py`'s "setup.ps1 gets them", the capture store's note when its converter is missing.
+
 **Record.** As scoped; no shared file changed. Tests first (7 failed before the change): `test_mac_send_window_front`
 (`TheWindowSaysWhyItStopped`: the hook, the words, and the real .pyw through the bootstrap with no Floor tools: "Not
 finished", "The Floor tools are not there: run ./setup.sh again.", Resume; before, it stayed on "Waiting for HX Edit to
