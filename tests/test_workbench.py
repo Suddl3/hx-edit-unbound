@@ -1268,7 +1268,7 @@ class SnapshotWriteTests(unittest.TestCase):
         self.assertIn('targetBinding.recallSnapshot(editor, job.from)', step)
         # (refresh takes nothing else from the pane while one is under way)
         refresh = script[script.index('  function refresh(window) {'):]
-        self.assertLess(refresh.index('if (gridJob) {'), refresh.index('while (writes.length && !gridJob) {'))
+        self.assertLess(refresh.index('if (gridJob) {'), refresh.index('while (writes.length && !gridJob && !snapJob) {'))   # (nor while an amp-per-snapshot job is)
         self.assertIn("'snapValue': view.checked_snap_value", (ROOT / 'start-hx-edit-nam.pyw').read_text(encoding='utf-8'))
         page = (ROOT / 'workbench.html').read_text(encoding='utf-8')
         self.assertIn("ask('snapValue', {dsp: block.dsp, id: block.id, snapshot: s, key, value});", page)
@@ -1546,8 +1546,8 @@ class ScriptTests(unittest.TestCase):
         self.assertIn("value.pane === 'workbench' ? 'workbench' : 'focus'", script)   # Focus Mode's own messages carry no pane
         self.assertIn("targetBinding.peekGlobal(editor, 'global', '@tempo')", script)
         # Still only values, a model, a capture, a snapshot and a click on the chain are ever written.
-        self.assertEqual(script.count('targetBinding.setValue('), 7)   # (and a value in another snapshot: on, or once recalled, R5)
-        self.assertEqual((script.count('targetBinding.setModel('), script.count('targetBinding.setIndex(')), (2, 3))   # (a swap, the split's type; a capture added, an IR)
+        self.assertEqual(script.count('targetBinding.setValue('), 8)   # (and a value in another snapshot: on, or once recalled, R5; an amp-per-snapshot job's step, focusSnapJobStep)
+        self.assertEqual((script.count('targetBinding.setModel('), script.count('targetBinding.setIndex(')), (2, 4))   # (a swap, the split's type; a capture added, an IR, an amp-per-snapshot job's Model)
 
 
 class WiringTests(unittest.TestCase):
