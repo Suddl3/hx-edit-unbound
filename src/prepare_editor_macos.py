@@ -108,14 +108,13 @@ def editor_source(source, work):
 def patch_floor_catalog(resources, floor):
     """The NAM blocks for this launch: the Floor's own, at its costs, recorded in the copy (as the .pyw's
     prepare_copy(floor=...), slice 4-1b); with no profile, the firmware question's (namLayers / namPedal), as before."""
-    from nam_catalog import nam_layers, nam_pedal, patch_catalog
+    from nam_catalog import floor_catalog_loads, nam_layers, nam_pedal, patch_catalog
     if floor is None:
         patch_catalog(resources, nam_layers(), nam_pedal())
         return
     import floor_firmware
-    patch_catalog(resources, False, floor.pedal, nam_load=floor.nam_load, pedal_load=floor.pedal_load,
-                  lite16_load=floor.lite16_load if floor.lite16 else None,
-                  lite14_load=floor.lite14_load if floor.lite14 else None)
+    # (the .pyw's own loads: the NAM A2 Full and its engine when the Floor lists both, and the store's Model knobs)
+    patch_catalog(resources, False, floor.pedal, **floor_catalog_loads(floor))
     floor_firmware.record(resources, floor)
 
 

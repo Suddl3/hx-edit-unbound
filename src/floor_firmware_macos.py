@@ -100,7 +100,11 @@ def copy_matches(firmware, resources, model_loads=None):
     if model_loads is None:
         from nam_catalog import model_loads
     have = {symbol: load for symbol, load in model_loads(resources).items() if symbol.startswith('HD2_AmpNAM')}
-    want = firmware.declared
+    want = dict(firmware.declared)
+    if getattr(firmware, 'full', False) and getattr(firmware, 'engine', False):
+        from nam_catalog import NAM_ENGINE_MODEL, NAM_FULL_MODEL      # (the Full and its engine, as floor_catalog_loads)
+        want[NAM_FULL_MODEL[0]] = firmware.full_cost / 100
+        want[NAM_ENGINE_MODEL[0]] = firmware.engine_cost / 100
     return bool(have) and have.keys() == want.keys() and all(abs(have[k] - want[k]) < 1e-3 for k in want)
 
 
