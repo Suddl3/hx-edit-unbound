@@ -323,7 +323,7 @@ class FloorSendTests(unittest.TestCase):
 
     def test_the_words_name_this_computers_setup_script(self):
         self.assertEqual(floor_send.SETUP, './setup.sh' if sys.platform == 'darwin' else 'setup.ps1')
-        self.assertTrue((floor_send.ROOT / floor_send.SETUP).is_file())
+        self.assertTrue((floor_send.ROOT / 'setup.ps1').is_file())      # (setup.sh: test_mac_setup, where the Mac port is)
         for script in ('setup.ps1', './setup.sh'):
             with mock.patch.object(floor_send, 'SETUP', script), mock.patch.object(floor_send, 'tools_root', return_value=None):
                 self.assertIn(f'the Floor tools (hx-unbound-floor next to this editor: run {script} again)',
