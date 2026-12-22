@@ -45,6 +45,8 @@ class FloorActionsTests(unittest.TestCase):
         self.root = Path(tmp.name)
         self.library = FakeLibrary(self.root)
         self.said = []
+        # (hand_over says the send window has the Floor's link for the rest of the run: not for the tests after these)
+        self.addCleanup(setattr, floor_send, 'HANDED_OVER', floor_send.HANDED_OVER)
 
     def actions(self, **options):
         options.setdefault('say', lambda words, busy=False: self.said.append((words, busy)))
