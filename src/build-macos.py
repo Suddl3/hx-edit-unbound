@@ -33,7 +33,7 @@ APP_FILES = ('start-hx-edit-nam-macos.py', 'prepare_editor_macos.py', 'nam_catal
              'tone_browser_macos.py', 'tone_card.html', 'tone_macos.js', 'tone_preview.py',
              'capture_icons.py',   # nam_library imports it; it reads nam_capture_icons/
              # (the NAM library's own modules and the files it reads beside it: tests/test_macos_library_files.py)
-             'library_card.html', 'floor_packs.js', 'engine_badge.js', 'generic_pictures.js', 'floor_store_contract.py', 'floor_lite_store.py',
+             'library_card.html', 'floor_packs.js', 'engine_badge.js', 'amp_send.js', 'snapshot_amps.js', 'generic_pictures.js', 'floor_store_contract.py', 'floor_lite_store.py', 'floor_amps.py',
              'floor_capture.py', 'floor_inventory.py',
              # (what the launcher imports, followed through, and the pages they read: tests/test_macos_library_files.py)
              'floor_capture_store.py', 'floor_firmware.py', 'floor_lite_migration.py', 'floor_memory.py',

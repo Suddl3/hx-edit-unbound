@@ -53,6 +53,19 @@ FULL_ENGINE_SAYS = ('The NAM Full\u2019s engine comes and goes with the NAM A2 F
 FULL_ENGINE_LEFT_SAYS = 'This is the NAM Full engine. Use \u201cRemove the unused engine\u201d to remove it.'
 # Why a block does not become a NAM A2 Full there (FocusView._full_room)
 FULL_PLACE_SAYS = 'A NAM A2 Full goes only on path 1, with path 2 empty and no other NAM A2 Full in the preset.'
+# The Lite kind beside a NAM A2 Full on path 1 (FocusView._full_beside; the Floor's rules, helix-floor/floor/fullnam_cost.py
+# PRE_DOC_FN6A with FN6b and PRE_LAYERS_BESIDE_FULL): one NAM A2 Lite, Lite 16 or Lite 14 beside the Full, never a NAM Pedal;
+# a Full only while path 1 holds no NAM Pedal and at most one Lite. The page's own words (workbench_layout.js
+# WORKBENCH_BESIDE_FULL_WORDS), with a full stop.
+LITE_KIND = ('HD2_AmpNAMLite', 'HD2_AmpNAMLite16', 'HD2_AmpNAMLite14', 'HD2_AmpNAMPedal')
+NAM_PEDAL = 'HD2_AmpNAMPedal'
+BESIDE_FULL_SAYS = {
+    'pedal': 'A NAM Pedal does not go beside a NAM A2 Full on path 1: use an A2 Lite, Lite 16 or Lite 14 block there.',
+    'second': 'One Lite block goes beside a NAM A2 Full on path 1, and this preset has one there already.',
+    'fullPedal': 'Not while path 1 holds a NAM Pedal block: delete it first, then add the Full.',
+    'fullOwnPedal': 'A NAM Pedal block does not become a NAM A2 Full: delete it, then add the Full.',
+    'fullLites': 'Path 1 holds two Lite blocks: a NAM A2 Full takes only one beside it, so delete one first.',
+}
 # A Floor whose capture store holds its NAM Lite captures (floor_firmware.lite_store; set by the launcher as soon as the
 # Floor answered, set_store_captures): a Lite block's capture is then a store number of a variant its kernel plays
 # (floor_store_contract.BLOCK_VARIANTS), never an IR slot; list: [(number, variant)] from the store's last whole LIST,
@@ -60,7 +73,7 @@ FULL_PLACE_SAYS = 'A NAM A2 Full goes only on path 1, with path 2 empty and no o
 # pedal: a store that takes Pedal captures without the Lite kind (floor_firmware.pedal_store): the NAM Pedal block's Model
 # is a store number there, so a Pedal version's User IR slot is never put on it (_capture_engine); the Lite blocks keep
 # their IR slots.
-STORE_CAPTURES = {'lite': False, 'list': None, 'pedal': False}
+STORE_CAPTURES = {'lite': False, 'list': None, 'pedal': False, 'versions': None}
 
 
 def set_store_captures(lite, listed=None, *, pedal=False):
@@ -72,6 +85,22 @@ def set_store_captures(lite, listed=None, *, pedal=False):
     STORE_CAPTURES['list'] = None if not lite or listed is None else [
         (entry.idx, floor_lite_store.variant_of_entry(entry.kind, entry.layers)) for entry in listed
         if getattr(entry, 'state', 'ok') == 'ok']
+
+
+def set_version_captures(summary):
+    """One amp, one number (docs/AMP-SEND.md): the versions each number holds whole in the version region, from the
+    store's last whole SUMMARY ({number: (mask, amp id)}, its `bad` the damaged places), for the Workbench's Version row
+    (checked_version). None: not a Floor with the version region, or SUMMARY not read: then no switch is accepted."""
+    from floor_store_contract import VERSION_PLACES
+    if not isinstance(summary, dict):
+        STORE_CAPTURES['versions'] = None
+        return
+    bad = getattr(summary, 'bad', None) or {}
+    STORE_CAPTURES['versions'] = {
+        number: frozenset(v for v, place in VERSION_PLACES.items() if mask & (1 << place) and not bad.get(number, 0) & (1 << place))
+        for number, (mask, _amp) in summary.items()}
+
+
 NAM_TINT = (0xB0, 0x70, 0xE0)          # nam_catalog.NAM_CATEGORY_COLOR: HX Edit shows NAM blocks in this colour
 # The kinds of NAM capture, as the block picker's NAM categories file them by a capture's gear (tone_view.js
 # captureGroup; the names are nam_catalog.NAM_CATEGORY_GROUPS). A gear in none of them is "NAM Other".
@@ -1211,12 +1240,193 @@ class FocusView:
         engine = self._capture_engine(slot, value.get('engine') if isinstance(value, dict) else None)
         if not block or not str(block.get('id', '')).startswith('block') or engine is None:
             return None
-        if self._full_refused(block['dsp'], block=block, becomes=engine or None):
+        if self._full_refused(block['dsp'], block=block, becomes=engine or (None if block.get('model') in LITE_KIND else LITE_KIND[0])):
             return None
         if engine is False and STORE_CAPTURES['pedal'] and block.get('model') == self.VERSION_ENGINES['pedal']:
             return None                 # (a Pedal-only store: a NAM Pedal block's Model is a store number, not IR slot N)
         command = {'action': 'capture', 'dsp': block['dsp'], 'id': block['id'], 'slot': slot}
         return {**command, 'engine': engine} if engine else command
+
+    # Why a Version switch is not made (checked_version), as the page's row says it
+    VERSION_NOT_READ = 'The Floor\u2019s numbers are not read yet, so the version could not be switched. Nothing was changed.'
+    VERSION_NOT_THERE = 'The {name} version is not at number {n} on the Floor. Nothing was changed.'
+    VERSION_NAMES = {'original': 'A2 Lite', 'light16': 'Lite 16', 'light14': 'Lite 14', 'pedal': 'Pedal', 'full': 'Full'}
+
+    def checked_version(self, value):
+        """The Workbench's Version row (amp_send.js): a NAM block of the chain switched to another version of the amp at
+        its number, the number kept and the type changed (the same change the Floor's knob makes), as the command for
+        focus_view.js: a capture swap whose knobs are kept in the same undo step (keep, target_binding setModelCapture).
+        Only on a Floor whose store keeps every version at a number (set_version_captures from its SUMMARY), only to a
+        version that is whole at that number (or the number's v0.10.0 file n of that kind), on a block HX Edit has, and
+        within the NAM A2 Full's rules. None (and the reason said, where there is one) for anything else."""
+        from floor_store_contract import BLOCK_VARIANTS
+        import floor_lite_store
+        versions = STORE_CAPTURES.get('versions')
+        block = self._block(value)
+        if not isinstance(value, dict) or not block or not re.fullmatch(r'block\d{1,2}', str(block.get('id', ''))):
+            return None
+        engine, slot, model = value.get('engine'), value.get('slot'), block.get('model')
+        variant = {b: v for v, b in floor_lite_store.VARIANT_BLOCKS.items()}.get(engine)
+        if (variant is None or model not in BLOCK_VARIANTS or engine == model or isinstance(slot, bool)
+                or not isinstance(slot, int) or not 1 <= slot <= 128 or engine not in (self.catalog().get('models') or {})):
+            return None
+        number = block.get('fullModel') if model == FULL_MODEL else block.get('slot')
+        if number != slot:
+            return None                 # (the number stays: a block on another number is not this switch)
+        if versions is None:
+            self.notice(self.VERSION_NOT_READ)
+            return None
+        old = {(n, v) for n, v in STORE_CAPTURES.get('list') or ()}
+        if variant not in versions.get(slot, ()) and (slot, variant) not in old:
+            self.notice(self.VERSION_NOT_THERE.format(name=self.VERSION_NAMES[variant], n=slot))
+            return None
+        # Amp per snapshot (snapshot_amps.js): the block plays another amp in some snapshots; every one of them must have
+        # this version on the Floor, and a NAM A2 Full holds one amp only
+        numbers = self._snapshot_numbers(block)
+        if numbers:
+            if engine == FULL_MODEL:
+                self.notice(self.SNAP_FULL_VERSION)
+                return None
+            missing = sorted(n for n in numbers if variant not in versions.get(n, ()) and (n, variant) not in old)
+            if missing:
+                self.notice(self.SNAP_VERSION_MISSING.format(name=self.VERSION_NAMES[variant], numbers=', '.join(map(str, missing))))
+                return None
+        if self._full_refused(block['dsp'], block=block, becomes=engine):
+            return None
+        return {'action': 'capture', 'dsp': block['dsp'], 'id': block['id'], 'slot': slot, 'engine': engine, 'keep': True}
+
+    # Amp per snapshot (snapshot_amps.js, docs/AMP-SEND.md "Amp per snapshot")
+    SNAPSHOTS = 19                       # the controller number of Snapshots (CONTROLLERS)
+    SNAP_FULL = 'A NAM A2 Full holds one amp at a time, so its amp cannot change per snapshot. Nothing was changed.'
+    SNAP_FULL_VERSION = 'Turn Amp per snapshot off first: a NAM A2 Full holds one amp at a time. Nothing was changed.'
+    SNAP_VERSION_MISSING = 'The {name} version is not on the Floor for number {numbers}. Nothing was changed.'
+    SNAP_NOT_READ = 'The Floor\u2019s numbers are not read yet, so the amp could not be set. Nothing was changed.'
+    SNAP_NOT_THERE = 'Number {n} has no {name} on the Floor. Nothing was changed.'
+    TOKEN = re.compile(r'[A-Za-z0-9-]{1,24}')
+
+    def _assign_of(self, block):
+        """The assignments the last reading has for this block (state.assign), or None."""
+        state = self.state if isinstance(self.state, dict) else {}
+        assign = state.get('assign') if isinstance(state.get('assign'), dict) else None
+        if not assign or (assign.get('dsp'), assign.get('id')) != (block.get('dsp'), block.get('id')):
+            return None
+        return assign
+
+    def _snapshot_numbers(self, block):
+        """The amps (numbers) a NAM block plays in the preset's snapshots when its Model (Index) is snapshot-controlled,
+        as the last reading has them (state.assign); an empty set when it is not, or not read."""
+        assign = self._assign_of(block)
+        state = self.state if isinstance(self.state, dict) else {}
+        if not assign or ((assign.get('controls') or {}).get('Index') or {}).get('controller') != self.SNAPSHOTS:
+            return set()
+        count = min(len(state.get('snapshots') or []), 8)
+        found = set()
+        for snapshot in (assign.get('snapshots') or [])[:count]:
+            number = ((snapshot or {}).get('values') or {}).get('Index')
+            if isinstance(number, float) and number.is_integer():
+                number = int(number)
+            if isinstance(number, int) and not isinstance(number, bool):
+                found.add(number)
+        return found
+
+    def _number_plays(self, number, model):
+        """Whether a number holds, whole on the Floor, a version a NAM block of this model plays (the last SUMMARY, or a
+        v0.10.0 copy of that kind at file n). None when the numbers are not read."""
+        import floor_lite_store
+        versions = STORE_CAPTURES.get('versions')
+        if versions is None:
+            return None
+        from floor_store_contract import BLOCK_VARIANTS
+        variant = {b: v for v, b in floor_lite_store.VARIANT_BLOCKS.items()}.get(model)
+        # (a file at n in the Floor's own list: in a version this block plays, as the capture check takes it, BLOCK_VARIANTS)
+        old = any(n == number and v in BLOCK_VARIANTS.get(model, ()) for n, v in STORE_CAPTURES.get('list') or ())
+        return variant is not None and (variant in versions.get(number, ()) or old)
+
+    def checked_snap_job(self, value):
+        """Amp per snapshot (snapshot_amps.js): values of the selected block written into some of its snapshots, as the
+        command for focus_view.js (focusSnapJobStep: each snapshot recalled, written, the next; back: the snapshot that was
+        on comes back), or None. controllers {key: 0 | 19}: a control's controller set first (Snapshots or None). A step's
+        values: the Model (Index) of a NAM Lite, Lite 16, Lite 14 or Pedal block, a number that holds the version that
+        block plays (never a NAM A2 Full: said); any other control only where snapshots move it (Snapshots, after the
+        job's own controllers), checked as a knob's value is (checked_set); the block's on/off. The Model in another
+        snapshot than the one on only while snapshots move it. Nothing else is ever written."""
+        state = self.state if isinstance(self.state, dict) else {}
+        block = self._block(value)
+        if not isinstance(value, dict) or not block or not re.fullmatch(r'block\d{1,2}', str(block.get('id', ''))):
+            return None
+        selected = state.get('selected') or {}
+        assign = self._assign_of(block)
+        if (block.get('dsp'), block.get('id')) != (selected.get('dsp'), selected.get('id')) or assign is None:
+            return None
+        token, back = value.get('token'), value.get('back', False)
+        if not isinstance(token, str) or not self.TOKEN.fullmatch(token) or not isinstance(back, bool):
+            return None
+        model = block.get('model')
+        params = {p.get('id') for p in (self.catalog()['models'].get(model) or {}).get('params') or []}
+        controllers = value.get('controllers', {})
+        if not isinstance(controllers, dict) or len(controllers) > 16:
+            return None
+        for key, code in controllers.items():
+            if key not in params or isinstance(code, bool) or code not in (0, self.SNAPSHOTS):
+                return None
+        touches_model = 'Index' in controllers or any(isinstance(s, dict) and isinstance(s.get('values'), dict) and 'Index' in s['values']
+                                                      for s in value.get('steps') or [] if isinstance(value.get('steps'), list))
+        if touches_model and model == FULL_MODEL:
+            self.notice(self.SNAP_FULL)
+            return None
+        if touches_model and model not in NAM_ENGINES:
+            return None
+        now = (assign.get('controls') or {})
+        after = {key: controllers.get(key, (now.get(key) or {}).get('controller')) for key in params}
+        steps, count, seen = value.get('steps'), min(len(state.get('snapshots') or []), 8), set()
+        if not isinstance(steps, list) or len(steps) > 8:
+            return None
+        checked_steps = []
+        for step in steps:
+            snapshot = step.get('snapshot') if isinstance(step, dict) else None
+            values = step.get('values') if isinstance(step, dict) else None
+            if isinstance(snapshot, bool) or not isinstance(snapshot, int) or not 0 <= snapshot < count or snapshot in seen:
+                return None
+            if not isinstance(values, dict) or not 1 <= len(values) <= 16:
+                return None
+            seen.add(snapshot)
+            kept = {}
+            for key, new in values.items():
+                if key == 'Index':
+                    if isinstance(new, bool) or not isinstance(new, int) or not 1 <= new <= 128:
+                        return None
+                    if after.get('Index') != self.SNAPSHOTS and snapshot != state.get('snapshot'):
+                        return None                 # (one amp for every snapshot: only the snapshot that is on)
+                    plays = self._number_plays(new, model)
+                    if plays is None:
+                        self.notice(self.SNAP_NOT_READ)
+                        return None
+                    if not plays:
+                        self.notice(self.SNAP_NOT_THERE.format(n=new, name=self.VERSION_NAMES.get(self._variant(model), 'version')))
+                        return None
+                    kept[key] = new
+                elif key == '@enabled':
+                    checked = self.checked_set({'dsp': block['dsp'], 'id': block['id'], 'key': key, 'value': new, 'phase': 'single'})
+                    if not checked:
+                        return None
+                    kept[key] = checked['value']
+                else:
+                    if after.get(key) != self.SNAPSHOTS:
+                        return None                 # (a value the same in every snapshot is never rewritten here)
+                    checked = self.checked_set({'dsp': block['dsp'], 'id': block['id'], 'key': key, 'value': new, 'phase': 'single'})
+                    if not checked:
+                        return None
+                    kept[key] = checked['value']
+            checked_steps.append({'snapshot': snapshot, 'values': kept})
+        if not checked_steps and not controllers:
+            return None
+        return {'action': 'snapJob', 'dsp': block['dsp'], 'id': block['id'], 'token': token, 'controllers': dict(controllers),
+                'steps': checked_steps, 'back': back}
+
+    @staticmethod
+    def _variant(model):
+        import floor_lite_store
+        return {b: v for v, b in floor_lite_store.VARIANT_BLOCKS.items()}.get(model)
 
     def _empty(self, dsp, lane, place):
         """Whether a place of a path's lane is empty in the state the page was shown."""
@@ -1258,7 +1468,7 @@ class FocusView:
         if symbol is None and (whole or stored):
             # (a capture: its original on NAM A2 Lite, or its default version on that version's block: _capture_engine)
             engine = self._capture_engine(slot, value.get('engine'))
-            if engine is None or self._full_refused(where[0], becomes=engine or None):
+            if engine is None or self._full_refused(where[0], becomes=engine or LITE_KIND[0]):
                 return None
             return {**command, 'slot': slot, 'engine': engine} if engine else {**command, 'slot': slot}
         # a NAM A2 Full with a Full of the capture store as its Model (the Captures drawer, workbench_layout workbenchFullDrop)
@@ -1295,6 +1505,27 @@ class FocusView:
         return (dsp == 0 and not any(b.get('model') == FULL_MODEL for b in chain)
                 and not any(b.get('dsp') == 1 and b.get('model') != FULL_ENGINE for b in chain))
 
+    def _full_beside(self, dsp, block, becomes):
+        """Why a block on path dsp+1 may not become becomes beside a NAM A2 Full (BESIDE_FULL_SAYS), None when it may:
+        block: the block changed (None: a new one). workbench_layout.js workbenchFullBeside, the same rules and words."""
+        if dsp != 0 or (block is not None and block.get('model') == becomes):
+            return None
+        state = self.state if isinstance(self.state, dict) else {}
+        others = [b for b in state.get('blocks') or [] if isinstance(b, dict) and b.get('dsp') == 0
+                  and re.fullmatch(r'block\d{1,2}', str(b.get('id', ''))) and not (block is not None and b.get('id') == block.get('id'))]
+        lites = [b for b in others if b.get('model') in LITE_KIND]
+        if becomes == FULL_MODEL:
+            if block is not None and block.get('model') == NAM_PEDAL:
+                return BESIDE_FULL_SAYS['fullOwnPedal']
+            if any(b.get('model') == NAM_PEDAL for b in lites):
+                return BESIDE_FULL_SAYS['fullPedal']
+            return BESIDE_FULL_SAYS['fullLites'] if len(lites) > 1 else None
+        if becomes not in LITE_KIND or not any(b.get('model') == FULL_MODEL for b in others):
+            return None
+        if becomes == NAM_PEDAL:
+            return BESIDE_FULL_SAYS['pedal']
+        return BESIDE_FULL_SAYS['second'] if lites else None
+
     def _full_refused(self, dsp, *, block=None, becomes=None, remove=False):
         """The NAM A2 Full's rules, for every request that changes a block's model, adds, moves or removes a block (Focus
         Mode, the Workbench and its layouts alike): True, with the words shown, when the request breaks one. dsp: the
@@ -1303,7 +1534,8 @@ class FocusView:
         - the engine (HD2_AmpNAMEngine, path 2) is never changed or moved; it is removed only when no Full is on path 1
           (the Workbench's "Remove the unused engine")
         - nothing is added, changed or moved onto path 2 while a Full is on path 1 (_full_locked)
-        - a block becomes a NAM A2 Full only on path 1, with path 2 empty and no other Full (_full_room)"""
+        - a block becomes a NAM A2 Full only on path 1, with path 2 empty and no other Full (_full_room)
+        - beside a Full on path 1: one Lite, no NAM Pedal; a Full not beside a NAM Pedal or two Lites (_full_beside)"""
         if FULL_MODEL not in (self.catalog().get('models') or {}):
             return False
         words = None
@@ -1314,6 +1546,8 @@ class FocusView:
         elif (becomes == FULL_MODEL and not (block is not None and block.get('model') == FULL_MODEL)
               and not self._full_room(dsp, block)):
             words = FULL_PLACE_SAYS
+        elif becomes is not None:
+            words = self._full_beside(dsp, block, becomes)
         if words:
             self.notice(words)
         return bool(words)
@@ -1416,6 +1650,9 @@ class FocusView:
         if not isinstance(key, str) or key not in {p.get('id') for p in model.get('params') or []}:
             return None
         command['key'] = key
+        if field == 'controller' and key == 'Index' and new == self.SNAPSHOTS and block.get('model') == FULL_MODEL:
+            self.notice(self.SNAP_FULL)                 # (Amp per snapshot: a NAM A2 Full holds one amp at a time)
+            return None
         if field == 'controller':
             return {**command, 'value': new} if whole and new in self.CONTROLLERS else None
         if field == 'cc':                                                       # a control's CC number on MIDI CC
