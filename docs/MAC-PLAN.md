@@ -5948,6 +5948,33 @@ unchecked. Neither button was pressed.
 the download's thread starts inside `ToolsJob(...)`, so its stand-in command could cancel `job` before the test had it.
 Scope: the test waits for the job first. Test only; `nam_tools.py` is unchanged, on Windows too.
 
+### The small Mac gaps: scope (2026-12-22; the owner: "do the small gaps")
+
+1. **The Floor look page over Classic says why a send did not start.** *Code read*: on Windows TonePreview's own
+   `FloorActions` says it through `status`, its page's line. On the Mac Send / Apply now / Check go to
+   `MacLayouts.look_hand_over`, whose refusal is only traced. The page's line is the last `status` the session was sent:
+   `pane_host_macos.m` keeps that command whole and draws the card from it. *Scope (Mac-only files)*: `look_hand_over`
+   answers with the reason, and `MacToneBrowser` sends its last `status` again with those words. The rest of that
+   command (slots, trial, inventory) stays as TonePreview sent it. Not `browseError`: that also marks the catalog as failed.
+2. **The capture store's note names this computer's setup script.** `floor_capture_store.CONVERTER_MISSING_MESSAGE`
+   takes `floor_send.SETUP`. *A shared file (the owner: "do the small gaps", asked with this message named)*: its own
+   commit, and on `mac-groundwork`. The words do not change on Windows.
+3. **The redo keys (upstream #67's `onKeyMessages`).** *Windows code read*: while a pane is on, Ctrl+Y and Ctrl+Shift+Z
+   in HX Edit's own window are the page's Redo whenever that is lit (`focusRedoKey`), taken before HX Edit's loop runs
+   them. It matters for a look draft parked by the undo clear: HX Edit has nothing to redo then, only the page has.
+   *HX Edit 3.82 for Mac read* (`MainMenu.nib`): Undo is Cmd+Z and Redo Cmd+Shift+Z (tags 208, 209); nothing has Cmd+Y.
+   Menu keys pass `-[NSApplication sendEvent:]`, where the window host already sits. *Scope (Mac-only files)*:
+   - `window_host_macos.m` gives a key press its character, its modifiers, whether it repeats, its time, and whether the
+     keyboard is in one of our panes. Such a press is the page's own (`undoKey` takes Cmd already; a text box keeps its
+     own Redo). On Windows a pane is a window of its own, so HX Edit's loop never has it.
+   - `native_mac.js` `onKeyMessages`: Cmd stands for Ctrl; Option or Control held is not a redo key. Only in HX Edit's main
+     window. A key taken is swallowed there, so the menu does not run it as well. The view and the Workbench share one
+     window layer (the host has one handler).
+   A key not taken (Classic, nothing to redo, Cmd+Z) goes to HX Edit as before.
+4. **Three live-look tests fail after `test_workbench_floor_send`.** `FloorActions.hand_over` sets
+   `floor_send.HANDED_OVER` for the rest of the run, as it should in the app; `FloorActionsTests` leaves it set, and
+   `LiveLook.watch` then never starts a worker. Test only: that class puts it back.
+
 **Total:** roughly 4–6 weeks of calendar time, mostly set by Floor sessions. Phase 0 tells us whether that holds: if
 Frida or the re-signed HX Edit misbehaves on macOS 27, everything after it moves.
 
