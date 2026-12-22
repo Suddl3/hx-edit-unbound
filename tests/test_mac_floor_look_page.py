@@ -8,6 +8,7 @@ import json
 import shutil
 import subprocess
 import sys
+import threading
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -91,6 +92,28 @@ class TheHandOver(Base):
         self.assertEqual(actions.asked, ['apply'])
         self.assertEqual(self.sent('editorQuit'), [])
 
+    def test_why_the_window_did_not_start_is_answered_to_the_page_that_asked(self):
+        words = 'Floor: Missing: the Floor tools (run ./setup.sh again).'
+        made = []
+
+        class Refusing:
+            def __init__(self, say, says):
+                self.say, self.says = say, says
+
+            def hand_over(self, kind):
+                if self.says:
+                    self.say(words)
+                return False
+        self.layouts.library = object()
+        self.layouts.floor_actions = lambda library, say, post: made.append(Refusing(say, True)) or made[-1]
+        self.assertEqual(self.layouts.look_hand_over('send'), words)
+        self.assertIn({'type': 'floorLook', 'event': 'hand-over-refused', 'do': 'send', 'why': words}, self.traced)
+        made[0].says = False                                                # (an older line is never given as the reason)
+        self.assertIsNone(self.layouts.look_hand_over('send'))
+        made[0].hand_over = lambda kind: True
+        self.assertIsNone(self.layouts.look_hand_over('send'))
+        self.assertIsNone(self.layouts.look_hand_over('erase'))
+
 
 class Script:
     def __init__(self):
@@ -102,7 +125,7 @@ class Script:
 
 class TheBrowser(unittest.TestCase):
     def browser(self, hand_over):
-        return MacToneBrowser(Script(), 5, 77, {}, None, hand_over=hand_over)
+        return MacToneBrowser(Script(), 5, 77, {}, threading.Event(), hand_over=hand_over)
 
     def test_the_hand_overs_never_reach_tone_preview(self):
         asked = []
@@ -116,6 +139,25 @@ class TheBrowser(unittest.TestCase):
         browser = self.browser(None)
         browser.receive({'session': 5, 'type': 'action', 'value': 'floorSend'})
         self.assertTrue(browser.actions.empty())
+
+    def test_a_refusal_is_the_pages_line_with_the_rest_of_its_status_kept(self):
+        browser = self.browser(lambda kind: 'Floor: Missing: the Floor tools.')
+        browser.send('status', text='Floor look: the pictures.', busy=True, trial=7, free_slots=[3], look={'floor': {}})
+        browser.send('chrome', targetBar=False)
+        browser.receive({'session': 5, 'type': 'action', 'value': 'floorSend'})
+        said = [m['payload'] for m in browser.script.posted if m['payload']['type'] == 'status']
+        self.assertEqual(said[1], {'type': 'status', 'session': 5, 'text': 'Floor: Missing: the Floor tools.', 'busy': False,
+                                   'trial': 7, 'free_slots': [3], 'look': {'floor': {}}})
+        self.assertEqual(len(said), 2)
+
+    def test_a_send_that_started_or_a_page_not_drawn_yet_says_nothing(self):
+        browser = self.browser(lambda kind: None)
+        browser.send('status', text='Floor look.', busy=False)
+        browser.receive({'session': 5, 'type': 'action', 'value': 'floorApply'})
+        self.assertEqual(len(browser.script.posted), 1)
+        browser = self.browser(lambda kind: 'why')
+        browser.receive({'session': 5, 'type': 'action', 'value': 'floorApply'})
+        self.assertEqual(browser.script.posted, [])
 
     def test_the_rest_of_the_page_is_tone_previews(self):
         asked = []

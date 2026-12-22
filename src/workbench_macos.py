@@ -789,8 +789,8 @@ class MacLayouts:
     def _hand_over(self, actions, kind, view=None):
         """The send window (FloorActions.hand_over: the store file, the window with the Mac's relaunch, HANDED_OVER),
         then, a moment later, HX Edit's own Quit from inside it (the script's editorQuit: it asks about unsaved changes
-        itself). When the window did not start, why (what hand_over said) as a notice in view, the pane that asked: no
-        page draws the state's said."""
+        itself). When the window did not start, why (what hand_over said) as a notice in view, the pane that asked (no
+        page draws the state's said), and as the answer; None otherwise."""
         self._forwarded.set()                    # (set again by window_started while hand_over starts the window)
         self._forward_pid = None
         said = self._floor[2] if self._floor is not None else {}
@@ -800,11 +800,12 @@ class MacLayouts:
                 self.trace({'type': 'floorLook', 'event': 'hand-over-refused', 'do': kind, 'why': said['text'][:200]})
                 if view is not None:
                     view.notice(said['text'])
-            return
+            return said['text'] or None
         self.trace({'type': 'floorLook', 'event': 'handed-over', 'do': kind})
         later = self.timer(QUIT_AFTER, self._quit_after_forward)
         later.daemon = True
         later.start()
+        return None
 
     def window_started(self, pid):
         """floor_tools_macos.bring_window_forward_with's callback: the send window's process started; HX Edit is asked to
@@ -822,14 +823,16 @@ class MacLayouts:
     def look_hand_over(self, kind):
         """Art packs' Send to Floor / Apply now / Check the Floor again on TonePreview's Floor look page (slice 4-14;
         MacToneBrowser hands them here): the Mac's way, as the Workbench's (_hand_over), never TonePreview's own
-        FloorActions, whose defaults are Windows' (relaunch_command, WM_CLOSE)."""
+        FloorActions, whose defaults are Windows' (relaunch_command, WM_CLOSE). Answers why the window did not start, for
+        that page's line, or None."""
         if kind not in ('send', 'apply', 'check') or self.library is None:
-            return
+            return None
         self.trace({'type': 'floorLook', 'event': 'look-hand-over', 'do': kind})
         try:
-            self._hand_over(self._floor_actions_for(self.library), kind)
+            return self._hand_over(self._floor_actions_for(self.library), kind)
         except Exception as error:               # (Art packs only: never the launcher)
             self.trace({'type': 'floorLook', 'event': 'packs-action-failed', 'do': kind, 'error': str(error)[:200]})
+            return None
 
     def _look(self, view, value, shown):
         """Floor look's choices (the Workbench's This block / This preset / Defaults, Focus Mode's Change look), checked
