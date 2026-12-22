@@ -17,7 +17,6 @@ import time
 import uuid
 
 import focus_view
-from floor_tools_macos import mac_words
 import workbench
 
 # (the drivers' exe: given, so focus_view.prepare_focus never builds FocusView.exe; never run)
@@ -714,7 +713,7 @@ class MacLayouts:
             said = {'text': '', 'busy': False}
 
             def say(words, busy=False):
-                said.update(text=mac_words(words), busy=bool(busy))
+                said.update(text=str(words or ''), busy=bool(busy))
 
             def post(art):
                 actions.art_event(art)

@@ -396,9 +396,9 @@ class HandOver(unittest.TestCase):
         self.assertNotIn('handed-over', [line.get('event') for line in self.traced])
 
     def test_why_the_window_did_not_start_is_shown_where_it_was_asked(self):
-        # (floor_send says why through say, and no page draws the state's said; setup.ps1 is Windows' script)
+        # (floor_send says why through say, and no page draws the state's said)
         def refuse(kind):
-            self.made[0].say('Floor: Missing: the Floor tools (run setup.ps1 again).')
+            self.made[0].say('Floor: Missing: the Floor tools (run ./setup.sh again).')
             return False
         self.layouts.floor_actions = lambda library, say, post: self.made.append(FakeActions(library, say, post)) or self.made[-1]
         self.layouts.workbench_action('floor', {'do': 'refresh'})

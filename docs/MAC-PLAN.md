@@ -5930,7 +5930,11 @@ on Windows, so its words do not change; `./setup.sh` on a Mac) in every "run ...
 exception ends on "Not finished" with the reason, on Windows too. The Mac's own hook and `mac_words` then go.
 *Not in it*: `floor_capture_store.py`'s "setup.ps1 gets them", the capture store's note when its converter is missing.
 
-**Record.** As scoped; no shared file changed. Tests first (7 failed before the change): `test_mac_send_window_front`
+**Record, the shared part (2026-12-22).** As scoped, in its own commit: `floor_send.py`, `floor_send_window.pyw`,
+`floor_packs.js`, five tests failing before it; the same change on `mac-groundwork`. The Mac's hook and `mac_words` are
+gone; the refusal's notice and the real-window test stay. Not run on Windows yet.
+
+**Record, the Mac-only part (2026-12-21).** As scoped; no shared file changed. Tests first (7 failed before the change): `test_mac_send_window_front`
 (`TheWindowSaysWhyItStopped`: the hook, the words, and the real .pyw through the bootstrap with no Floor tools: "Not
 finished", "The Floor tools are not there: run ./setup.sh again.", Resume; before, it stayed on "Waiting for HX Edit to
 close ..."), `test_mac_floor_look` (the refusal shown in the pane that asked, an older line never given as the reason).

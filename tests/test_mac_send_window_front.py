@@ -549,78 +549,10 @@ print(out)
 
 
 class TheWindowSaysWhyItStopped(unittest.TestCase):
-    """Floor run s91's findings (MAC-PLAN.md "The send window says why it stopped"): an exception in the window's work
-    thread left it on its last line for good, and the words named Windows' setup.ps1. The .pyw stays as Windows runs it."""
+    """Floor run s91's findings (MAC-PLAN.md "The send window says why it stopped"), the whole way the Mac runs it. The
+    shared parts have their own tests (test_workbench_floor_send, test_floor_send)."""
 
     BOOT = str(SRC / 'floor_send_window_macos.py')
-
-    class Window:
-        """The .pyw's Window as the hook sees it: events, and a work thread that raises."""
-        def __init__(self, error):
-            import queue
-            self.events, self.error = queue.Queue(), error
-
-        def work(self):
-            self.deeper()
-
-        def deeper(self):
-            raise self.error
-
-    def after(self, error, run=None):
-        """What a thread that ends on error leaves in the window's events, and what the former hook was given."""
-        import floor_send_window_macos as boot
-        former = []
-        fake = types.SimpleNamespace(excepthook=former.append)
-        boot.say_why_it_stopped(fake)
-        window = self.Window(error)
-        with unittest.mock.patch.object(threading, 'excepthook', fake.excepthook):
-            thread = threading.Thread(target=run or window.work)
-            thread.start()
-            thread.join(5)
-        return [window.events.get_nowait() for _ in range(window.events.qsize())], former
-
-    def test_a_send_error_is_the_end_screens_message_in_the_macs_words(self):
-        import floor_send
-        events, former = self.after(floor_send.SendError('The Floor tools are not there: run setup.ps1 again.'))
-        self.assertEqual(events, [{'event': 'finished', 'last': {
-            'event': 'error', 'message': 'The Floor tools are not there: run ./setup.sh again.'}}])
-        self.assertEqual(len(former), 1)                              # (the traceback still goes where it went)
-
-    def test_any_other_error_is_named(self):
-        for error, words in ((KeyError('nam'), "KeyError: 'nam'"), (ValueError(), 'ValueError'),
-                             (FileNotFoundError(2, 'No such file or directory', '/x'),
-                              "[Errno 2] No such file or directory: '/x'")):
-            events, _ = self.after(error)
-            self.assertTrue(events[0]['last']['message'].endswith(words), events)
-
-    def test_another_threads_error_ends_nothing(self):
-        events, former = self.after(None, run=lambda: 1 / 0)
-        self.assertEqual((events, len(former)), ([], 1))
-
-    def test_a_former_hook_that_fails_keeps_nothing_from_the_window(self):
-        import floor_send_window_macos as boot
-        fake = types.SimpleNamespace(excepthook=lambda args: 1 / 0)   # (no stderr to write to)
-        boot.say_why_it_stopped(fake)
-        window = self.Window(OSError('gone'))
-        try:
-            window.work()
-        except OSError as error:
-            fake.excepthook(types.SimpleNamespace(exc_type=type(error), exc_value=error, exc_traceback=error.__traceback__,
-                                                  thread=None))
-        self.assertEqual(window.events.get_nowait()['last']['message'], 'gone')
-
-    def test_the_shared_window_still_works_as_the_hook_expects(self):
-        window = (SRC / 'floor_send_window.pyw').read_text(encoding='utf-8')
-        self.assertIn('def work(self):', window)
-        self.assertIn('self.events = queue.Queue()', window)
-        self.assertIn("self.finish(event['last'])", window)
-
-    def test_every_setup_script_floor_send_names_is_the_macs(self):
-        text = (SRC / 'floor_send.py').read_text(encoding='utf-8')
-        self.assertNotIn('setup.ps1', floor_tools_macos.mac_words(text))
-        self.assertEqual(floor_tools_macos.mac_words('Missing: the USB packages (pyusb: run setup.ps1 again).'),
-                         'Missing: the USB packages (pyusb: run ./setup.sh again).')
-        self.assertEqual(floor_tools_macos.mac_words(None), '')
 
     def tk(self):
         try:
