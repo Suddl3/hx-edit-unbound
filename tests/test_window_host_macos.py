@@ -118,6 +118,23 @@ class WindowHostRuns(unittest.TestCase):
         self.assertEqual(self.result['swallowedReached'], [2])         # the press swallowed, the release not
         self.assertEqual([e['phase'] for e in self.result['swallowed']], [0, 1] * 3)   # (left even when swallowed)
 
+    def test_a_key_press_says_its_character_its_modifiers_and_whether_a_pane_has_the_keyboard(self):
+        COMMAND, SHIFT, OPTION, CONTROL, REPEAT, PANE = 1, 2, 4, 8, 16, 32
+        keys = [(e['keyCode'], chr(e['character']) if e['character'] else '', e['keyFlags'])
+                for e in self.result['keys'] if e['phase'] == 0]
+        self.assertEqual(keys, [(6, 'z', COMMAND | SHIFT), (16, 'y', COMMAND), (16, 'y', COMMAND | REPEAT),
+                                (6, 'z', OPTION | CONTROL), (53, '\x1b', 0)])
+        self.assertTrue(all(e['time'] > 0 for e in self.result['keys']))
+        self.assertEqual(self.result['keysReached'], 5)
+        # in a pane: still seen (nam_view.js's Escape), and said to be there
+        self.assertTrue(self.result['paneFocused'])
+        self.assertEqual([(e['keyCode'], e['keyFlags']) for e in self.result['paneKeys'] if e['phase'] == 0],
+                         [(6, COMMAND | SHIFT | PANE)])
+
+    def test_a_swallowed_key_never_reaches_the_app(self):
+        self.assertEqual(len([e for e in self.result['swallowedKey'] if e['phase'] == 0]), 1)
+        self.assertEqual(self.result['swallowedKeyReached'], 0)
+
     def test_a_wake_is_seen_by_the_handler_only(self):
         self.assertEqual(self.result['woke'], 1)
         self.assertEqual(self.entered('wake'), [(0x100, 0, 0, 0)])
@@ -162,11 +179,16 @@ class TheHostReadsAsHxEdit(unittest.TestCase):
         self.assertIn('NSMakePoint(x + 1.5, view.frame.size.height - y - 2.5)', HOST)   # (its inverse, mid-pixel)
 
     def test_the_event_layout_is_the_one_the_hooks_read(self):
-        self.assertIn('const MAC_UI_EVENT = {type: 0, clickCount: 4, keyCode: 8, buttons: 0xc, x: 0x10, y: 0x14, window: 0x18};', MAC)
-        for field in ('int32_t type;', 'int32_t clickCount;', 'int32_t keyCode;', 'int32_t buttons;', 'int32_t x, y;', 'void *window;'):
+        self.assertIn('const MAC_UI_EVENT = {type: 0, clickCount: 4, keyCode: 8, buttons: 0xc, x: 0x10, y: 0x14, window: 0x18,\n'
+                      '  character: 0x20, keyFlags: 0x24, time: 0x28};', MAC)
+        self.assertIn('const MAC_UI_KEY = {command: 1, shift: 2, option: 4, control: 8, repeat: 16, pane: 32};', MAC)
+        for field in ('int32_t type;', 'int32_t clickCount;', 'int32_t keyCode;', 'int32_t buttons;', 'int32_t x, y;', 'void *window;',
+                      'int32_t character;', 'int32_t keyFlags;', 'double time;'):
             self.assertIn(field, HOST)
         for kind, value in (('WAKE', '0x100'), ('SIZE', '0x101'), ('RESIGN_KEY', '0x102'), ('RESIGN_APP', '0x103'), ('CLOSE', '0x104')):
             self.assertIn(f'HXUI_{kind} = {value}', HOST)
+        for flag, value in (('COMMAND', 1), ('SHIFT', 2), ('OPTION', 4), ('CONTROL', 8), ('REPEAT', 16), ('PANE', 32)):
+            self.assertIn(f'HXUI_KEY_{flag} = {value}', HOST)
 
     def test_the_font_is_asked_for_as_hx_edit_asks(self):
         self.assertIn('fontWithFamily:@(family) traits:0 weight:5 size:size', HOST)
@@ -237,6 +259,21 @@ result.names = Object.keys(E);
         win = WIN[WIN.index('const EVENTS = {'):WIN.index('const ESCAPE')]
         import re
         self.assertEqual(set(out['names']), set(re.findall(r'(\w+): (?:0x[0-9a-f]+|\d+)', win)))
+
+    def test_a_key_press_carries_its_character_and_modifiers(self):
+        out = self.run_ui(r'''
+const seen = [];
+ui.onEvent({onEnter(e) { seen.push(e.key); }});
+for (const r of [raw(K.keyDown, {keyCode: 6, character: 0x7a, keyFlags: 1 | 2 | 32, time: 12.5}),
+                 raw(K.keyDown, {keyCode: 16, character: 0x79, keyFlags: 4 | 8 | 16, time: 13}), raw(K.leftDown, {clickCount: 1})]) {
+  dispatch(0, r); dispatch(1, r);
+}
+result.seen = seen;
+''')
+        self.assertEqual(out['seen'], [
+            {'character': 'z', 'command': True, 'shift': True, 'option': False, 'control': False, 'repeat': False, 'pane': True, 'time': 12500},
+            {'character': 'y', 'command': False, 'shift': False, 'option': True, 'control': True, 'repeat': True, 'pane': False, 'time': 13000},
+            None])
 
     def test_each_listener_keeps_its_own_this_from_enter_to_leave_and_nesting_unwinds(self):
         out = self.run_ui(r'''

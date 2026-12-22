@@ -258,6 +258,59 @@ console.log(JSON.stringify({where: made.map(h => Object.keys(at).find(k => at[k]
         self.assertEqual(out['redrawn'], [['__ZN26HXPresetNameViewController19updateModifiedStateEv', True]])
         self.assertEqual(out['detached'], [True, True, True])
 
+    def test_the_redo_keys_are_hx_edits_own_key_presses(self):
+        # (upstream #67's onKeyMessages, driven by focus_view.js's own redoKey rule: Cmd for Ctrl)
+        rule = FOCUS[FOCUS.index('function focusRedoKey('):FOCUS.index('function focusLookForget(')]
+        out = node(self.PRELUDE + rule, r'''
+const n = createFocusViewNativeMac(symbols);
+const main = new P(0x10), other = new P(0x20);
+let listener = null, detached = 0;
+const ui = {EVENTS: {keyDown: 10, leftDown: 1}, isMainWindow: w => w.equals(main),
+  onEvent(handlers) { listener = handlers; return {detach() { detached++; }}; }};
+const can = {redo: false, lookRedo: true};
+let times = [], vias = new Set();
+const handles = n.onKeyMessages((message, via) => {
+  vias.add(via);
+  const down = message.isNull() ? null : message.down();
+  if (!down) return false;
+  times.push(down.time);
+  return focusRedoKey({event: 0x100, key: down.key, lParam: down.lParam}, message.held(), can) === 'redo';
+}, ui);
+const press = (key, more = {}) => {
+  let swallowed = false;
+  listener.onEnter.call({}, {code: 10, window: main, swallow() { swallowed = true; }, ...more,
+    key: {character: 'z', command: true, shift: false, option: false, control: false, repeat: false, pane: false, time: 5, ...key}});
+  return swallowed;
+};
+const result = {
+  shiftZ: press({shift: true}), y: press({character: 'y'}),
+  undo: press({}), shiftY: press({character: 'y', shift: true}), plain: press({command: false, character: 'y'}),
+  control: press({control: true, character: 'y'}), realCtrl: press({command: false, control: true, character: 'y'}),
+  option: press({option: true, shift: true}), repeat: press({shift: true, repeat: true}), letter: press({character: 'a'}),
+  pane: press({shift: true, pane: true}), otherWindow: press({shift: true}, {window: other}),
+  mouse: press({shift: true}, {code: 1}), swallowedBefore: press({shift: true}, {code: 0})};
+can.lookRedo = false; result.unlit = press({shift: true}); can.redo = true; result.lit = press({shift: true, time: 9});
+result.time = times[times.length - 1]; result.vias = [...vias];
+handles.forEach(handle => handle.detach()); result.detached = detached;
+n.onKeyMessages(() => { throw new Error('gone'); }, ui); result.throwing = press({shift: true});
+console.log(JSON.stringify(result));''')
+        taken = {key for key, value in out.items() if value is True}
+        self.assertEqual(taken, {'shiftZ', 'y', 'lit'})
+        self.assertEqual((out['time'], out['vias'], out['detached']), (9, ['send-event'], 1))
+
+    def test_the_redo_keys_share_the_views_window_layer(self):
+        # (the host has one handler: a second layer of its own would take the view's events away)
+        out = node(self.PRELUDE, r'''
+const asked = [], handlers = [];
+Process.getModuleByName = name => { asked.push(name); return {getExportByName: name => { const p = alloc(16); if (name === 'hx_ui_set_handler') impl[p.n] = h => { handlers.push(h); return 1; }; return p; }}; };
+globalThis.NativeCallback = function (fn) { return fn; };
+Interceptor.replace = () => {};
+const view = createNamViewNativeMac(symbols);
+view.ui.onEvent({});
+createFocusViewNativeMac(symbols).onKeyMessages(() => false);
+console.log(JSON.stringify({asked, handlers: handlers.length}));''')
+        self.assertEqual(out, {'asked': ['pane-host-macos.dylib'], 'handlers': 1})
+
     def test_the_undo_offsets_cite_their_instructions(self):
         self.assertIn('const MAC_FOCUS_EVIDENCE = {', MAC)
         block = MAC[MAC.index('const MAC_FOCUS_EVIDENCE = {'):MAC.index('\n};\n', MAC.index('const MAC_FOCUS_EVIDENCE = {'))]

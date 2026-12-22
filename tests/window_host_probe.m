@@ -9,11 +9,13 @@
 #include <dlfcn.h>
 #include <objc/runtime.h>
 
-typedef struct { int32_t type, clickCount, keyCode, buttons, x, y; void *window; } HXUIEvent;
+typedef struct { int32_t type, clickCount, keyCode, buttons, x, y; void *window;
+                 int32_t character, keyFlags; double time; } HXUIEvent;
 typedef int (*Handler)(int, const HXUIEvent *);
 
 static NSMutableArray *seen, *reached, *hits;   // hits: which view a press or release reached (XGView or a pane)
 //   // what the handler saw; what HX Edit's side (the app's own sendEvent:) got
+static int keysReached;
 static int swallowType = -1;
 static void *ourWindow;
 
@@ -46,6 +48,7 @@ static void UserClick(NSWindow *window, int32_t x, int32_t y) {
     if (event.type == NSEventTypeLeftMouseDown || event.type == NSEventTypeLeftMouseUp ||
         event.type == NSEventTypeApplicationDefined)
         [reached addObject:@(event.type)];
+    if (event.type == NSEventTypeKeyDown) { keysReached++; return; }     // (counted, never acted on: no beep, no menu)
     // what the window's hit test finds at the press or release, as the window is about to deliver it (the probe's
     // window is never shown, so AppKit delivers no press into it: the hit test is what decides who would get it)
     if ((event.type == NSEventTypeLeftMouseDown || event.type == NSEventTypeLeftMouseUp) && event.window.contentView) {
@@ -59,7 +62,8 @@ static void UserClick(NSWindow *window, int32_t x, int32_t y) {
 
 static int Observe(int phase, const HXUIEvent *event) {
     [seen addObject:@{@"phase": @(phase), @"type": @(event->type), @"clicks": @(event->clickCount), @"x": @(event->x),
-                      @"y": @(event->y), @"buttons": @(event->buttons), @"ours": @(event->window == ourWindow)}];
+                      @"y": @(event->y), @"buttons": @(event->buttons), @"keyCode": @(event->keyCode),
+                      @"character": @(event->character), @"keyFlags": @(event->keyFlags), @"time": @(event->time), @"ours": @(event->window == ourWindow)}];
     return phase == 0 && event->type == swallowType;
 }
 
@@ -70,6 +74,14 @@ static void Pump(double seconds) {
                                                inMode:NSDefaultRunLoopMode dequeue:YES];
         if (event) [NSApp sendEvent:event];
     }
+}
+
+// A key press of the user's own.
+static void UserKey(NSWindow *window, unsigned short code, NSString *character, NSEventModifierFlags flags, BOOL repeat) {
+    [NSApp postEvent:[NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:flags
+                                     timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:window.windowNumber
+                                       context:nil characters:character charactersIgnoringModifiers:character
+                                     isARepeat:repeat keyCode:code] atStart:NO];
 }
 
 // A mouse move of the user's own to an XG point of the window.
@@ -187,6 +199,35 @@ int main(int argc, char **argv) {
         Pump(0.3);
         result[@"swallowed"] = [seen copy]; result[@"swallowedReached"] = [reached copy];
         [seen removeAllObjects]; [reached removeAllObjects]; swallowType = -1;
+
+        // key presses: the hooks learn the character, the modifiers and whether the keyboard is in a pane of ours
+        NSEventModifierFlags command = NSEventModifierFlagCommand, shift = NSEventModifierFlagShift;
+        UserKey(window, 6, @"Z", command | shift, NO);
+        UserKey(window, 16, @"y", command, NO);
+        UserKey(window, 16, @"y", command, YES);
+        UserKey(window, 6, @"z", NSEventModifierFlagOption | NSEventModifierFlagControl, NO);
+        UserKey(window, 53, @"\x1b", 0, NO);
+        Pump(0.3);
+        result[@"keys"] = [seen copy]; result[@"keysReached"] = @(keysReached);
+        [seen removeAllObjects]; keysReached = 0;
+        swallowType = NSEventTypeKeyDown;
+        UserKey(window, 6, @"z", command | shift, NO);
+        Pump(0.2);
+        result[@"swallowedKey"] = [seen copy]; result[@"swallowedKeyReached"] = @(keysReached);
+        [seen removeAllObjects]; keysReached = 0; swallowType = -1;
+        NSView *typed = Cover(view.bounds);
+        NSTextView *box = [[NSTextView alloc] initWithFrame:view.bounds];
+        if (typed) {
+            [typed addSubview:box];
+            [view addSubview:typed];
+            result[@"paneFocused"] = @([window makeFirstResponder:box]);
+            UserKey(window, 6, @"z", command | shift, NO);
+            Pump(0.2);
+            result[@"paneKeys"] = [seen copy];
+            [window makeFirstResponder:nil];
+            [typed removeFromSuperview];
+        }
+        [seen removeAllObjects]; [reached removeAllObjects]; keysReached = 0;
 
         result[@"woke"] = @(wake(ourWindow));
         Pump(0.2);

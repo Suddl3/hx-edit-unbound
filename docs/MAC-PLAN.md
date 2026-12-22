@@ -5975,6 +5975,30 @@ Scope: the test waits for the job first. Test only; `nam_tools.py` is unchanged,
    `floor_send.HANDED_OVER` for the rest of the run, as it should in the app; `FloorActionsTests` leaves it set, and
    `LiveLook.watch` then never starts a worker. Test only: that class puts it back.
 
+**Record (2026-12-22).** As scoped, each in its own commit, each test seen failing first.
+1. `test_mac_floor_look_page`: the refusal answered and sent as the page's line with the rest of its status kept; nothing
+   said for a send that started. *Not seen on screen.*
+2. `test_floor_store_queue`: the note as the queue keeps it, with this computer's script. Also on `mac-groundwork`, with
+   the test of 4. Not run on Windows yet.
+3. `test_window_host_macos` (the real library in a throwaway app: a key's character, modifiers and repeat, the keyboard in
+   a pane or not, a swallowed key never reaching the app), `test_focus_view_native` (`focusRedoKey` driven by those presses:
+   only Cmd+Y and Cmd+Shift+Z are taken, and only while there is something to redo; one window layer for both users).
+   *Not run in HX Edit*: it needs a preset, so a Floor. *Hypothesis until then*: HX Edit's window reports its Cmd keys here
+   before its menu acts on them, as AppKit does for any app.
+4. `test_workbench_floor_send` before `test_floor_live`: 130 passed (3 failed before).
+
+Suite: 3,751 passed, 149 skipped. The app was not rebuilt.
+
+*Floor run for the redo keys (prepared, not run; after steps 1 to 5 of "A look change marks the preset unsaved")*: check the
+Helix is connected, stop if not. Workbench on, a saved preset, nothing to undo.
+1. Change the look (This preset), then the page's Undo: the look goes back. Click an empty part of HX Edit's own window (not a
+   pane), press Cmd+Shift+Z: the look returns; trace.log has `redo-key` with `key` `ctrl+shift+z`, `via` `send-event`, `taken` true.
+2. The same with Cmd+Y (`ctrl+y`). With nothing to redo, Cmd+Y does nothing and Cmd+Shift+Z is HX Edit's own.
+3. Change a knob, Cmd+Z, Cmd+Shift+Z: one step back, one step forward, never two.
+4. In a pane's text box, Cmd+Shift+Z is the box's own Redo. In Classic both keys are HX Edit's own.
+5. Undo every edit, save nothing, Workbench on, quit with HX Edit's own Quit. Note the log's build (the third-party NAM Lite
+   build from 3.80.0, not stock 3.80).
+
 **Total:** roughly 4–6 weeks of calendar time, mostly set by Floor sessions. Phase 0 tells us whether that holds: if
 Frida or the re-signed HX Edit misbehaves on macOS 27, everything after it moves.
 

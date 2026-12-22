@@ -27,7 +27,16 @@ typedef struct {
     int32_t buttons;      // +0x0c mouse moves: 1 left held, 2 right held
     int32_t x, y;         // +0x10 / +0x14 XG coordinates in the window (as -[XGView XGPointFromEvent:] gives them)
     void *window;         // +0x18 the NSWindow, or NULL
+    int32_t character;    // +0x20 key events: the key's character, lower case (with Cmd held, the one the menus match)
+    int32_t keyFlags;     // +0x24 key events: HXUI_KEY_* below
+    double time;          // +0x28 key events: the event's own timestamp, seconds
 } HXUIEvent;
+
+enum {
+    HXUI_KEY_COMMAND = 1, HXUI_KEY_SHIFT = 2, HXUI_KEY_OPTION = 4, HXUI_KEY_CONTROL = 8,
+    HXUI_KEY_REPEAT = 16,     // a held key's repeat
+    HXUI_KEY_PANE = 32,       // the keyboard is in one of our panes (on Windows a window of its own)
+};
 
 enum {
     HXUI_WAKE = 0x100,        // wake(): an application-defined event of ours, never passed on
@@ -94,6 +103,28 @@ static int Deliver(int phase, HXUIEvent *event) {
     return current ? current(phase, event) : 0;
 }
 
+// Whether a view is, or is inside, one of our panes (pane_host_macos.m: HXPaneView, HXStartCover).
+static BOOL InPane(NSView *view) {
+    static Class paneView, startCover;
+    if (!paneView) { paneView = NSClassFromString(@"HXPaneView"); startCover = NSClassFromString(@"HXStartCover"); }
+    for (; view; view = view.superview)
+        if ((paneView && [view isKindOfClass:paneView]) || (startCover && [view isKindOfClass:startCover])) return YES;
+    return NO;
+}
+
+static void DescribeKey(NSEvent *source, HXUIEvent *event) {
+    event->keyCode = source.keyCode;
+    NSString *characters = source.characters.lowercaseString;
+    event->character = characters.length ? [characters characterAtIndex:0] : 0;
+    NSEventModifierFlags flags = source.modifierFlags;
+    NSResponder *focus = source.window.firstResponder;
+    event->keyFlags = (flags & NSEventModifierFlagCommand ? HXUI_KEY_COMMAND : 0) |
+        (flags & NSEventModifierFlagShift ? HXUI_KEY_SHIFT : 0) | (flags & NSEventModifierFlagOption ? HXUI_KEY_OPTION : 0) |
+        (flags & NSEventModifierFlagControl ? HXUI_KEY_CONTROL : 0) | (source.isARepeat ? HXUI_KEY_REPEAT : 0) |
+        ([focus isKindOfClass:NSView.class] && InPane((NSView *)focus) ? HXUI_KEY_PANE : 0);
+    event->time = source.timestamp;
+}
+
 static BOOL Describe(NSEvent *source, HXUIEvent *event) {
     memset(event, 0, sizeof *event);
     NSEventType type = source.type;
@@ -105,7 +136,7 @@ static BOOL Describe(NSEvent *source, HXUIEvent *event) {
         case NSEventTypeMouseMoved: break;
         case NSEventTypeLeftMouseDragged: event->buttons = 1; break;
         case NSEventTypeRightMouseDragged: event->buttons = 2; break;
-        case NSEventTypeKeyDown: event->keyCode = source.keyCode; break;
+        case NSEventTypeKeyDown: DescribeKey(source, event); break;
         case NSEventTypeApplicationDefined:
             if (source.subtype != WAKE_SUBTYPE) return NO;
             event->type = HXUI_WAKE;
@@ -133,11 +164,7 @@ static void PassOn(id app, SEL selector, NSEvent *source, BOOL posted) {
 static BOOL OverPane(NSEvent *source) {
     NSView *frame = source.window.contentView.superview;
     if (!frame) return NO;
-    static Class paneView, startCover;
-    if (!paneView) { paneView = NSClassFromString(@"HXPaneView"); startCover = NSClassFromString(@"HXStartCover"); }
-    for (NSView *view = [frame hitTest:source.locationInWindow]; view; view = view.superview)
-        if ((paneView && [view isKindOfClass:paneView]) || (startCover && [view isKindOfClass:startCover])) return YES;
-    return NO;
+    return InPane([frame hitTest:source.locationInWindow]);
 }
 // Whether the user's latest pointer event (never one we posted) was over one of our panes. nam_view.js asks for the
 // resize cursor on a move along HX Edit's sidebar edge, which the Workbench covers; on Windows those moves never reach

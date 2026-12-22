@@ -944,7 +944,9 @@ const MAC_VIEW_UI_HYPOTHESES = [
 ];
 
 // HXUIEvent of window_host_macos.m, and its kinds: AppKit's NSEventType numbers, and the host's own above 0xff.
-const MAC_UI_EVENT = {type: 0, clickCount: 4, keyCode: 8, buttons: 0xc, x: 0x10, y: 0x14, window: 0x18};
+const MAC_UI_EVENT = {type: 0, clickCount: 4, keyCode: 8, buttons: 0xc, x: 0x10, y: 0x14, window: 0x18,
+  character: 0x20, keyFlags: 0x24, time: 0x28};
+const MAC_UI_KEY = {command: 1, shift: 2, option: 4, control: 8, repeat: 16, pane: 32};
 const MAC_UI_KIND = {leftDown: 1, leftUp: 2, rightDown: 3, rightUp: 4, mouseMoved: 5, leftDragged: 6, rightDragged: 7,
   keyDown: 10, wake: 0x100, size: 0x101, resignKey: 0x102, resignApp: 0x103, close: 0x104};
 const MAC_UI_INFO = {window: 1, parent: 2, canBeMain: 4, visible: 8, xgView: 16};
@@ -981,6 +983,13 @@ function createNamViewMacUiCore(host) {
       default: return null;
     }
   }
+  // A key press beyond its code (macOS only; onKeyMessages reads it), null for every other event.
+  const keyOf = raw => {
+    if (raw.type !== K.keyDown) return null;
+    const flag = bit => ((raw.keyFlags || 0) & bit) !== 0, F = MAC_UI_KEY;
+    return {character: raw.character ? String.fromCharCode(raw.character) : '', command: flag(F.command), shift: flag(F.shift),
+      option: flag(F.option), control: flag(F.control), repeat: flag(F.repeat), pane: flag(F.pane), time: Math.round((raw.time || 0) * 1000)};
+  };
   const listeners = [], frames = [];
   let installed = false, captured = null;
   // phase 0 before HX Edit sees the event (each listener's onEnter with a `this` of its own; true: swallow it),
@@ -999,12 +1008,13 @@ function createNamViewMacUiCore(host) {
     if (!known) return false;
     if (known.code === EVENTS.destroy && captured && raw.window && captured.equals(raw.window)) captured = null;
     let swallowed = false;
+    const key = keyOf(raw);
     for (const listener of listeners.slice()) {
       const context = {};
       frame.push([listener, context]);
       if (!listener.onEnter) continue;
       // (after a swallow the rest see the empty event, as on Windows, where it became WM_NULL)
-      const event = {code: swallowed ? 0 : known.code, window: raw.window, wparam: known.wparam, x: raw.x, y: raw.y,
+      const event = {code: swallowed ? 0 : known.code, window: raw.window, wparam: known.wparam, x: raw.x, y: raw.y, key,
                      swallow() { swallowed = true; }};
       try { listener.onEnter.call(context, event); } catch (error) { console.error('native.ui onEnter: ' + error.stack); }
     }
@@ -1076,7 +1086,8 @@ function createNamViewMacUi(library = Process.getModuleByName('pane-host-macos.d
   let handler = null;                                   // (kept: the host calls it for as long as HX Edit runs)
   const read = event => ({type: event.add(E.type).readS32(), clickCount: event.add(E.clickCount).readS32(),
     keyCode: event.add(E.keyCode).readS32(), buttons: event.add(E.buttons).readS32(), x: event.add(E.x).readS32(),
-    y: event.add(E.y).readS32(), window: event.add(E.window).readPointer()});
+    y: event.add(E.y).readS32(), window: event.add(E.window).readPointer(), character: event.add(E.character).readS32(),
+    keyFlags: event.add(E.keyFlags).readS32(), time: event.add(E.time).readDouble()});
   return createNamViewMacUiCore({
     NULL,
     setHandler(dispatch) {
@@ -1098,6 +1109,10 @@ function createNamViewMacUi(library = Process.getModuleByName('pane-host-macos.d
     alert: (title, text, question) => alert(Memory.allocUtf8String(title), Memory.allocUtf8String(text), question ? 1 : 0) === 1,
   });
 }
+
+// The one window layer of this script: the host has one handler, so the view (native.ui) and the redo keys share it.
+let macWindowLayer = null;
+const macUi = () => macWindowLayer || (macWindowLayer = createNamViewMacUi());
 
 // The view calls with the Windows shapes, where a data word is a 32-bit int (appendRow's data: 1 marks a NAM row).
 // Where the arm64 signature takes a pointer, a number is passed as that pointer: Frida refuses a number there
@@ -1152,12 +1167,12 @@ function createNamViewNativeMac(symbols = macSymbols) {
     },
   });
   const missing = new Set();
-  let ui = null, mainQueue = null;
+  let mainQueue = null;
   return {
     platform: 'macos',
     complete: true,                // every role, operation and native.ui (5c)
     // The window system, made when the view first asks (it needs pane-host-macos.dylib, loaded with the hooks).
-    get ui() { return ui || (ui = createNamViewMacUi()); },
+    get ui() { return macUi(); },
     fn,
     layout,
     missing,
@@ -1400,9 +1415,31 @@ function createFocusViewNativeMac(symbols = macSymbols) {
         onLeave() { if (this.view) redraw(this.view); },
       })];
     },
-    // (upstream #67's redo keys: HX Edit for Mac's key loop is not read yet; focus_view.js traces them as unavailable
-    // and goes on without: docs/MAC-PROGRESS.md)
-    onKeyMessages() { throw new Error('The redo keys are not on the Mac yet'); },
+    // The redo keys (upstream #67, focus_view.js redoKey) as native_win.js onKeyMessages gives them: a y or z pressed in
+    // HX Edit's main window, seen where the window host sits (-[NSApplication sendEvent:]), before the menu matches it.
+    // HX Edit for Mac's own keys (MainMenu.nib): Cmd+Z Undo, Cmd+Shift+Z Redo, no Cmd+Y. Cmd is given as Windows' Ctrl;
+    // Option or Control held as its Alt, so neither makes a redo key. A key pressed while one of our panes has the
+    // keyboard is the page's own (its undoKey; a text box keeps its own Redo). A key take() answers true for is
+    // swallowed: neither HX Edit's view nor its menu gets it.
+    onKeyMessages(take, ui = macUi()) {
+      const KEYS = {y: 0x59, z: 0x5a};                         // (focusRedoKey's codes: Windows' virtual keys)
+      return [ui.onEvent({
+        onEnter(event) {
+          const key = event.key;
+          if (event.code !== ui.EVENTS.keyDown || !key || key.pane || !Object.hasOwn(KEYS, key.character)) return;
+          if (!ui.isMainWindow(event.window, 0)) return;
+          let taken = false;
+          try {
+            taken = take({
+              isNull: () => false,
+              down: () => ({key: KEYS[key.character], lParam: key.repeat ? 0x40000000 : 0, time: key.time}),
+              held: () => ({ctrl: key.command, shift: key.shift, alt: key.option || key.control}),
+            }, 'send-event');
+          } catch (_) { taken = false; }
+          if (taken) event.swallow();
+        },
+      })];
+    },
   };
 }
 

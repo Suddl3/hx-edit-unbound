@@ -104,8 +104,12 @@ and what waits for the owner. Re-read both after every context compaction.
   the Mac's launcher only where it is. Not run on Windows yet.
 - **A look change marks the preset unsaved (2026-12-21; upstream #67's look sync): done in code, Floor check waiting**
   (MAC-PLAN.md "A look change marks the preset unsaved", with the run's steps). Found on the way and fixed: no Mac file
-  took HX Edit's saves, so a preset's own look was never kept by Save on the Mac. Still open from #67: the redo keys
-  (`onKeyMessages`) and the live look on the Floor.
+  took HX Edit's saves, so a preset's own look was never kept by Save on the Mac. Still open from #67: the live look on
+  the Floor.
+- **The small Mac gaps (2026-12-22; the owner: "do the small gaps"): done in code** (MAC-PLAN.md "The small Mac gaps"). The
+  Floor look page over Classic says why a send did not start; the capture store's note names this computer's setup script
+  (a shared file, on `mac-groundwork` too, not run on Windows yet); Cmd+Y and Cmd+Shift+Z in HX Edit's window are the
+  page's Redo while a pane is on (Floor check waiting, its steps in the plan); the live-look tests pass in any order.
 - **The send window says why it stopped (2026-12-21; s91's two findings): done; its error screen
   checked in the built app (2026-12-22: its words and sizes read from the live window, no picture)**
   (MAC-PLAN.md "The send window says why it stopped"). The window's end screen and the setup script's name are in
