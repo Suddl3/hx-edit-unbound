@@ -313,13 +313,25 @@ class FloorSendTests(unittest.TestCase):
                     self.assertFalse(any('Floor tools' in m for m in missing), missing)
                     continue
                 self.assertFalse(ready)
-                self.assertTrue(any('older than it: run setup.ps1 again' in m for m in missing), missing)
+                self.assertTrue(any(f'older than it: run {floor_send.SETUP} again' in m for m in missing), missing)
                 with self.assertRaises(floor_send.SendError) as said:
                     floor_send.start_window('send', lib, FakeMemory(), [], settings)
-                self.assertIn('run setup.ps1 again', str(said.exception))
+                self.assertIn(f'run {floor_send.SETUP} again', str(said.exception))
                 self.assertIsNone(floor_send.apply_look(lib, FakeMemory(), settings))        # (not at start or close)
                 tool.assert_not_called()
         self.assertEqual(floor_send.tools_contract(self.root / 'nothing here'), 0)
+
+    def test_the_words_name_this_computers_setup_script(self):
+        self.assertEqual(floor_send.SETUP, './setup.sh' if sys.platform == 'darwin' else 'setup.ps1')
+        self.assertTrue((floor_send.ROOT / floor_send.SETUP).is_file())
+        for script in ('setup.ps1', './setup.sh'):
+            with mock.patch.object(floor_send, 'SETUP', script), mock.patch.object(floor_send, 'tools_root', return_value=None):
+                self.assertIn(f'the Floor tools (hx-unbound-floor next to this editor: run {script} again)',
+                              floor_send.readiness({})[1])
+                for command in (lambda: floor_send.tool_command('send', 's', 'r', {}), lambda: floor_send.status_command('r', {})):
+                    with self.assertRaises(floor_send.SendError) as said:
+                        command()
+                    self.assertEqual(str(said.exception), f'The Floor tools are not there: run {script} again.')
 
     def test_setup_updates_floor_tools_older_than_this_editor(self):
         """setup.ps1 used to skip an existing hx-unbound-floor checkout: now it brings one older than the commit this

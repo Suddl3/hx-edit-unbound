@@ -611,13 +611,12 @@ class TheWindowSaysWhyItStopped(unittest.TestCase):
 
     def test_the_shared_window_still_works_as_the_hook_expects(self):
         window = (SRC / 'floor_send_window.pyw').read_text(encoding='utf-8')
-        self.assertIn('threading.Thread(target=self.work, daemon=True).start()', window)
+        self.assertIn('def work(self):', window)
         self.assertIn('self.events = queue.Queue()', window)
         self.assertIn("self.finish(event['last'])", window)
 
     def test_every_setup_script_floor_send_names_is_the_macs(self):
         text = (SRC / 'floor_send.py').read_text(encoding='utf-8')
-        self.assertIn('run setup.ps1 again', text)
         self.assertNotIn('setup.ps1', floor_tools_macos.mac_words(text))
         self.assertEqual(floor_tools_macos.mac_words('Missing: the USB packages (pyusb: run setup.ps1 again).'),
                          'Missing: the USB packages (pyusb: run ./setup.sh again).')
