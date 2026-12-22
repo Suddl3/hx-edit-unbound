@@ -1,7 +1,7 @@
-"""One amp, one number: a damaged version slot, as agreed with the Floor side (hx-unbound-floor#76 part 3, still
-[proposed]). LIST returns the place with a damaged state (amp id, store id, name and kind only when readable); SUMMARY
-marks it in `bad`; DELETE works by number and place; a damaged slot whose amp id cannot be read is not "another amp".
-Through the simulated store (FakeFloor.damage); no device, no HX Edit."""
+"""One amp, one number: a damaged (or not-ours) version slot, as the Floor builds it (hx-unbound-floor db94457). LIST
+returns the place with its state and nothing of the header; SUMMARY marks it in `bad`; DELETE works by number and place
+(a damaged slot without an id; a not-ours one not at all); a damaged or not-ours slot is not "another amp". Through the
+simulated store (FakeFloor.damage); no device, no HX Edit."""
 import json
 from pathlib import Path
 import tempfile
@@ -35,34 +35,37 @@ def summary_reply(*entries, total=None):
 
 
 class ContractTests(unittest.TestCase):
-    def test_bad_is_the_next_free_reply_key_and_proposed(self):
+    def test_bad_is_the_next_free_reply_key_and_settled(self):
         self.assertEqual(R['bad'], 41)
         self.assertEqual(list(R.values()).count(41), 1)
         text = open(contract.__file__, encoding='utf-8').read()
         line = next(line for line in text.splitlines() if 'bad=41' in line.replace(' ', ''))
-        self.assertIn('[proposed]', line)
+        self.assertNotIn('[proposed]', line)
+        self.assertEqual(contract.BARE_STATES, (1, 2))             # (damaged, foreign: listed without a header)
 
 
 class SimulatedFloorTests(unittest.TestCase):
-    """FakeFloor.damage: a slot damaged with its header readable, or not."""
+    """FakeFloor.damage: a damaged or not-ours slot, listed without its header as the Floor does."""
 
     def setUp(self):
         self.floor = FakeFloor(versions=True)
         store(self.floor, 5, 'original', amp=A, cid=b'\x01' * 16)
         store(self.floor, 5, 'full', amp=A, cid=b'\x02' * 16)
 
-    def test_a_readable_damaged_slot_lists_everything_with_its_state(self):
+    def test_summary_takes_the_amp_id_from_another_slot(self):
         self.floor.damage(5, 'original')
-        entry = next(e for e in listing(self.floor, {P['places']: 1}) if e[R['place']] == 1)
-        self.assertEqual((entry[R['state']], entry[R['amp']], entry[R['cid']]), (1, A, b'\x01' * 16))
         reply = self.floor.request(0x13, {P['op']: fcs.OP['SUMMARY']})[R['entries']][0]
         self.assertEqual((reply[R['mask']], reply[R['bad']], reply[R['amp']]), (0b100010, 0b10, A))
 
-    def test_an_unreadable_one_lists_idx_place_and_state_only(self):
-        self.floor.damage(5, 'original', readable=False)
+    def test_a_damaged_or_not_ours_slot_lists_idx_place_and_state_only(self):
+        for state in (1, 2):
+            self.floor.damage(5, 'original', state)
+            entry = next(e for e in listing(self.floor, {P['places']: 1}) if e[R['place']] == 1)
+            self.assertEqual(entry, {R['idx']: 5, R['place']: 1, R['state']: state})
+        self.floor.damage(5, 'original')
         entry = next(e for e in listing(self.floor, {P['places']: 1}) if e[R['place']] == 1)
         self.assertEqual(set(entry), {R['idx'], R['place'], R['state']})
-        self.floor.damage(5, 'full', readable=False)
+        self.floor.damage(5, 'full')
         reply = self.floor.request(0x13, {P['op']: fcs.OP['SUMMARY']})[R['entries']][0]
         self.assertEqual((reply[R['mask']], reply[R['bad']], reply[R['amp']]), (0b100010, 0b100010, 0))
 
@@ -70,18 +73,25 @@ class SimulatedFloorTests(unittest.TestCase):
         self.floor.armed = 1
         with self.assertRaises(TransportError):
             self.floor.request(0x13, {P['op']: fcs.OP['DELETE'], P['idx']: 5, P['place']: 5})
-        self.floor.damage(5, 'full', readable=False)
+        self.floor.damage(5, 'full')
         self.floor.armed = 1
         self.floor.request(0x13, {P['op']: fcs.OP['DELETE'], P['idx']: 5, P['place']: 5})
         self.assertNotIn((5, 5), self.floor.region)
         self.floor.damage(5, 'original')
         self.floor.armed = 1
-        with self.assertRaises(TransportError):                     # (an id that is sent must match)
-            self.floor.request(0x13, {P['op']: fcs.OP['DELETE'], P['idx']: 5, P['place']: 1, P['cid']: b'\x09' * 16})
+        with self.assertRaises(TransportError) as said:             # (a damaged slot has no id to match: -3)
+            self.floor.request(0x13, {P['op']: fcs.OP['DELETE'], P['idx']: 5, P['place']: 1, P['cid']: b'\x01' * 16})
+        self.assertEqual(said.exception.code, fcs.BAD_PARAMS)
+        self.floor.damage(5, 'original', 2)
+        self.floor.armed = 1
+        with self.assertRaises(TransportError) as said:             # (not ours: never without an id either)
+            self.floor.request(0x13, {P['op']: fcs.OP['DELETE'], P['idx']: 5, P['place']: 1})
+        self.assertEqual(said.exception.code, fcs.BAD_PARAMS)
+        self.assertIn((5, 1), self.floor.region)
 
     def test_an_unreadable_amp_id_is_not_another_amp_and_replace_writes_over_it(self):
-        self.floor.damage(5, 'original', readable=False)
-        self.floor.damage(5, 'full', readable=False)
+        self.floor.damage(5, 'original')
+        self.floor.damage(5, 'full')
         store(self.floor, 5, 'light16', amp=B, cid=b'\x03' * 16)                # (another place: no -69)
         with self.assertRaises(TransportError) as raised:
             begin(self.floor, 5, 'original', amp=B, cid=b'\x04' * 16)      # (the same place: only with REPLACE)
@@ -89,9 +99,13 @@ class SimulatedFloorTests(unittest.TestCase):
         store(self.floor, 5, 'original', amp=B, cid=b'\x04' * 16, flag=1)
         self.assertEqual(self.floor.region[(5, 1)]['amp'], B)
 
-    def test_a_readable_id_of_another_amp_still_counts(self):
+    def test_only_an_ok_or_needs_resend_slot_of_another_amp_counts(self):
         self.floor.damage(5, 'original')
-        self.floor.damage(5, 'full')
+        self.floor.damage(5, 'full', 2)
+        begin(self.floor, 5, 'light16', amp=B, cid=b'\x03' * 16)                # (no readable amp: no -69)
+        self.floor.region[(5, 5)]['state'] = 4                                  # (needs-fix: not read either)
+        begin(self.floor, 5, 'light16', amp=B, cid=b'\x03' * 16)
+        self.floor.region[(5, 5)]['state'] = 3                                  # (needs-resend: read)
         with self.assertRaises(TransportError) as raised:
             begin(self.floor, 5, 'light16', amp=B, cid=b'\x03' * 16)
         self.assertEqual(raised.exception.code, fcs.AMP_OTHER)
@@ -105,7 +119,7 @@ class ClientTests(unittest.TestCase):
         self.client = StoreClient(self.floor, AMPS, token=iter(range(1, 999)).__next__, time_cap=None)
 
     def test_list_accepts_an_unreadable_damaged_entry(self):
-        self.floor.damage(5, 'original', readable=False)
+        self.floor.damage(5, 'original')
         listed = self.client.list_number(5)
         self.assertTrue(listed.ok, listed)
         entry = next(e for e in listed.data if e.place == 1)
@@ -124,7 +138,7 @@ class ClientTests(unittest.TestCase):
         self.assertEqual(self.client.list_number(5).status, 'list-incomplete')
 
     def test_summary_reads_bad(self):
-        self.floor.damage(5, 'original', readable=False)
+        self.floor.damage(5, 'original')
         result = self.client.summary()
         self.assertTrue(result.ok, result)
         self.assertEqual(result.data[5], (0b100010, A))
@@ -142,7 +156,7 @@ class ClientTests(unittest.TestCase):
         self.assertTrue(reply(e(idx=5, mask=0b110, bad=0b10, amp=A)).ok)
 
     def test_delete_version_by_number_and_place(self):
-        self.floor.damage(5, 'original', readable=False)
+        self.floor.damage(5, 'original')
         entry = next(e for e in self.client.list_number(5).data if e.place == 1)
         self.assertTrue(self.client.delete_version(entry).ok)
         self.assertNotIn((5, 1), self.floor.region)
@@ -158,6 +172,40 @@ class ClientTests(unittest.TestCase):
         self.assertFalse(result.ok)
         self.assertIn((5, 5), self.floor.region)
         self.assertEqual(self.floor.params('DELETE'), [])
+
+
+    def test_a_not_ours_slot_is_listed_and_only_a_replace_goes_over_it(self):
+        self.floor.damage(5, 'original', 2)
+        listed = self.client.list_number(5)
+        self.assertTrue(listed.ok, listed)
+        entry = next(e for e in listed.data if e.place == 1)
+        self.assertEqual((entry.state, entry.amp, entry.cid), ('foreign', 0, None))
+        result = self.client.delete_version(entry)
+        self.assertEqual((result.ok, result.status, result.message), (False, 'refused', fcs.NOT_OURS_SLOT_MESSAGE))
+        self.assertEqual(self.floor.params('DELETE'), [])
+        raw, meta = convert()('x', 'original')
+        self.assertTrue(self.client.upload_version(raw, meta, 5, A, replace=True).ok)
+        self.assertEqual(self.floor.region[(5, 1)]['state'], 0)
+
+    def test_an_unmounted_region_is_never_read_as_empty(self):
+        floor = FakeFloor(versions=True, vmount='unmounted')
+        floor.put_file(4, b'\x04' * 16, 'original')
+        client = StoreClient(floor, AMPS, token=iter(range(1, 99)).__next__, time_cap=None)
+        self.assertEqual(client.summary().status, 'not-mounted')
+        self.assertEqual(client.list_number(5).status, 'not-mounted')
+        self.assertEqual(client.info().data['region'], 'unmounted')
+        raw, meta = convert()('x', 'original')
+        self.assertEqual(client.upload_version(raw, meta, 5, A).status, 'not-mounted')
+        self.assertEqual(floor.params('BEGIN'), [])
+
+    def test_a_blank_region_is_empty_and_takes_the_first_version(self):
+        floor = FakeFloor(versions=True, vmount='blank')
+        client = StoreClient(floor, AMPS, token=iter(range(1, 99)).__next__, time_cap=None)
+        self.assertEqual(client.info().data['region'], 'blank')
+        self.assertEqual(dict(client.summary().data), {})
+        raw, meta = convert()('x', 'original')
+        self.assertTrue(client.upload_version(raw, meta, 5, A).ok)
+        self.assertEqual(client.info().data['region'], 'mounted')
 
 
 class Base(unittest.TestCase):
@@ -210,7 +258,7 @@ class EngineTests(Base):
 
     def test_a_damaged_version_made_here_is_to_send_and_the_send_replaces_it(self):
         self.sent(self.a, 5, ['original', 'light16'])
-        self.floor.damage(5, 'light16', readable=False)
+        self.floor.damage(5, 'light16')
         self.reconcile()
         self.assertEqual(self.record()['num'], 5)
         floor_amps.queue_send(self.library, self.a, 5, ['light16'])
@@ -234,7 +282,7 @@ class EngineTests(Base):
 
     def test_take_off_clears_damaged_slots_too(self):
         self.sent(self.a, 5, ['original', 'light16', 'full'])
-        self.floor.damage(5, 'light16', readable=False)
+        self.floor.damage(5, 'light16')
         self.floor.damage(5, 'full')
         self.reconcile()
         floor_amps.queue_off(self.library, self.a)
@@ -245,7 +293,7 @@ class EngineTests(Base):
 
     def test_a_number_holding_only_unreadable_damaged_slots_is_taken(self):
         self.floor.put_version(7, 'original', b'\x07' * 16, 0x7777)
-        self.floor.damage(7, 'original', readable=False)
+        self.floor.damage(7, 'original')
         view = self.view()
         self.assertEqual(view['numbers']['7']['what'], 'damaged')
         self.assertNotEqual(view['nextFree'], 7)
@@ -259,7 +307,7 @@ class EngineTests(Base):
 
     def test_its_own_number_with_an_unreadable_damaged_slot_is_still_its_own(self):
         self.sent(self.a, 5, ['original'])
-        self.floor.damage(5, 'original', readable=False)
+        self.floor.damage(5, 'original')
         self.reconcile()
         self.assertEqual(self.record()['num'], 5)
         self.assertEqual(self.record()['versions']['original']['state'], 'damaged')
@@ -273,7 +321,7 @@ class OtherWaysTests(Base):
     def setUp(self):
         super().setUp()
         self.floor.put_version(1, 'original', b'\x07' * 16, 0x7777)
-        self.floor.damage(1, 'original', readable=False)
+        self.floor.damage(1, 'original')
 
     def test_fresh_number_skips_it(self):
         self.assertEqual(fcs.amps_fresh_number(self.client()), (2, None))

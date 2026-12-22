@@ -60,8 +60,9 @@ from floor_store_contract import (  # noqa: F401  (the wire's names, re-exported
     BAD_PARAMS, BUSY, BAD_INDEX, NOT_MOUNTED, STORE_FULL, OUT_OF_STEP, CRC_MISMATCH, REFUSED, WRITE_FAILED, READBACK,
     OCCUPIED, LOCKED, ERROR_TEXT, IDLE_PENDING, IDLE_BLANK, IDLE_STATE_MASK, KIND_LITE, KIND_PEDAL, KINDS, LITE_PLEN, LITE_LAYOUT, LITE_VMAP, VARIANTS, kind_word,
     split_kind,
-    # one amp, one number [proposed]: floor_store_contract's last section
-    AMP_OTHER, REGION_REQUEST_KEYS, PLACE_FILE_N, VERSION_PLACES, VERSION_ORDER, VERSION_SLOTS, SUMMARY_MAX)
+    # one amp, one number: floor_store_contract's last section
+    AMP_OTHER, REGION_REQUEST_KEYS, PLACE_FILE_N, VERSION_PLACES, VERSION_ORDER, VERSION_SLOTS, SUMMARY_MAX, BARE_STATES,
+    VREGION_NONE, VREGION_MOUNTED, VREGION_BLANK, SLOT_N, LIST_START_MAX)
 
 # The wire is one table, floor_store_contract: the firmware side (hx-unbound-floor's 0x13) is built to the same one.
 
@@ -104,6 +105,8 @@ TOO_BIG_MESSAGE = 'Too big for a file of the Floor store'
 NOT_THERE_MESSAGE = 'The Floor put it at another number than the one asked for'
 OTHER_AMP_MESSAGE = 'Another amp is at that number on the Floor: nothing was sent'
 NO_VERSIONS_MESSAGE = 'This Floor firmware keeps one version per number'
+NOT_OURS_SLOT_MESSAGE = ('The Floor cannot read a version file at that number and will not take it off: '
+                         'replace it by sending a version to that place')
 UPDATE_MESSAGES = {'floor': 'Update your Floor firmware: its capture store is an older version; will retry next start',
                    'editor': 'Update HX Edit Unbound: this Floor has a newer capture store; will retry next start'}
 
@@ -144,8 +147,8 @@ class StoreEntry:
     layout: int = None
     state: str = 'ok'                   # ok, damaged, foreign, needs-resend, needs-fix
     layers: int = None                  # a Lite / Pedal file's layer byte (0 / 16 / 14; key 5's second byte); None: a Full
-    place: int = 0                      # [proposed] 0 file n; 1..5 a version slot (VERSION_PLACES): a version Floor's LIST
-    amp: int = 0                        # [proposed] the amp id of a version file (0: file n)
+    place: int = 0                      # 0 file n; 1..5 a version slot (VERSION_PLACES): a version Floor's LIST
+    amp: int = 0                        # the amp id of a version file (0: file n, or a slot LIST gives without its header)
 
     @property
     def variant(self):
@@ -329,9 +332,11 @@ def _flag(value):
 
 
 class Listing(list):
-    """A whole LIST ([StoreEntry]); total: the count the Floor gave for it (None when it gave none). Only a LIST that
-    came back whole is one (StoreClient._list_all): nam_library.reconcile_floor_list checks the count again."""
+    """A LIST ([StoreEntry]); total: the count the Floor gave for it (None when it gave none); missing: how many of that
+    count did not come (StoreClient._paged). Only a LIST that came back whole (missing 0) is used to change anything
+    (StoreClient._list_all): nam_library.reconcile_floor_list checks the count again."""
     total = None
+    missing = 0
 
 
 def mount_state(info):
@@ -365,31 +370,30 @@ def _entry(item):
                       layers=layers)
 
 
-DAMAGED_STATE = next(code for code, name in STATES.items() if name == 'damaged')
 DAMAGED_ONLY = 'Only a damaged file can be taken off without its id: read the Floor again.'
 
 
-def _damaged_slot(item):
-    """[proposed] A damaged version slot whose header cannot be read: idx, place and the damaged state only (its kind is
-    its place's; no store id, amp id 0). Any other entry without its fields: None."""
+def _bare_slot(item):
+    """A version slot the Floor lists without its header: damaged or not ours (BARE_STATES), idx, place and state only
+    (its kind is its place's; no store id, amp id 0). Any other entry without its fields: None."""
     if not isinstance(item, dict):
         return None
     idx, place, state = _int(_get(item, 'idx')), _int(_get(item, 'place')), _get(item, 'state')
     variant = next((v for v, k in VERSION_PLACES.items() if k == place), None)
-    if idx is None or variant is None or state != DAMAGED_STATE:
+    if idx is None or variant is None or state not in BARE_STATES or isinstance(state, bool):
         return None
     if any(_get(item, name) is not None for name in ('cid', 'amp', 'kind', 'name')):
         return None                                     # (a header partly read: read whole, or not at all)
     kind, layers = VARIANTS[variant]
-    return StoreEntry(idx=idx, cid=None, name='', kind=kind, state='damaged', layers=layers, place=place, amp=0)
+    return StoreEntry(idx=idx, cid=None, name='', kind=kind, state=STATES[state], layers=layers, place=place, amp=0)
 
 
 def _version_entry(item):
-    """A LIST entry of a version Floor (places=1): _entry with its place (0 file n, 1..5) and amp id, or None. A damaged
-    version slot whose header cannot be read, and only that, comes without them (_damaged_slot)."""
+    """A LIST entry of a version Floor (places=1): _entry with its place (0 file n, 1..5) and amp id, or None. A version
+    slot that is damaged or not ours, and only that, comes without them (_bare_slot)."""
     entry = _entry(item)
     if entry is None:
-        return _damaged_slot(item)
+        return _bare_slot(item)
     place, amp = _int(_get(item, 'place')), _int(_get(item, 'amp'))
     place, amp = (0 if place is None else place), (0 if amp is None else amp)
     if place not in (PLACE_FILE_N, *VERSION_PLACES.values()) or not 0 <= amp < 1 << 32 or bool(place) != bool(amp):
@@ -400,11 +404,26 @@ def _version_entry(item):
 
 
 class Summary(dict):
-    """[proposed] SUMMARY's data: {number: (mask, amp id)}, and bad: {number: mask of its damaged version slots}."""
+    """SUMMARY's data: {number: (mask, amp id)}, and bad: {number: mask of its damaged or not-ours version slots}."""
 
     def __init__(self, *args, **kw):
         super().__init__(*args, **kw)
         self.bad = {}
+
+
+def _short_words(entries):
+    """What a short Listing lacks, in words."""
+    words = f'{len(entries)} of the {entries.total} entries the Floor reported came, {entries.missing} missing'
+    if entries.total > LIST_START_MAX:
+        words += f' (the Floor\'s LIST does not page past position {LIST_START_MAX})'
+    return words
+
+
+def _whole(entries):
+    """A Listing that must be whole: _Fail('incomplete') naming what is missing when it is short."""
+    if entries.missing:
+        raise _Fail('incomplete', text=f'LIST: {_short_words(entries)}')
+    return entries
 
 
 def _cid_bytes(value):
@@ -453,7 +472,7 @@ class _Capture:
     vmap: int
     kind: int = KIND_FULL
     layers: int = None                  # the Lite kind's layer byte (VARIANTS); None for the Full
-    amp: int = None                     # [proposed] a version of an amp: its amp id (the file goes to the version region)
+    amp: int = None                     # a version of an amp: its amp id (the file goes to the version region)
     place: int = None                   # ... and the slot the Floor puts it in (VERSION_PLACES)
     at: int = None                      # ... at this number
 
@@ -490,8 +509,8 @@ class StoreClient:
         return self.time_cap is not None and self._clock() - self._started >= self.time_cap + grace
 
     def _region_keys_ok(self, params):
-        """[proposed] Keys 15 / 16 / 17 go only to a Floor whose 0x4f says versions 1: today's firmware ignores request keys
-        16 and up, so a DELETE with a place would delete file n there."""
+        """Keys 15 / 16 / 17 go only to a Floor whose 0x4f says versions 1: the v0.10.0 firmware ignores request keys 16
+        and up, so a DELETE with a place would delete file n there."""
         return getattr(self.store, 'amps', False) or not any(key in params for key in REGION_REQUEST_KEYS)
 
     def _send(self, op, params=None, *, committing=False, final=False):
@@ -602,8 +621,9 @@ class StoreClient:
             data[name] = _flag(data[name])
         data['idle_st'] = _int(_get(result, 'idle_st'))
         data['store'] = mount_state(data)
-        if getattr(self.store, 'amps', False):          # [proposed] the version region's own mount and room
-            data['vmounted'], data['vfree'] = _flag(_get(result, 'vmounted')), _int(_get(result, 'vfree'))
+        if getattr(self.store, 'amps', False):          # the version region's own mount (VREGION_*) and room
+            data['vmounted'], data['vfree'] = _int(_get(result, 'vmounted')), _int(_get(result, 'vfree'))
+            data['region'] = {VREGION_MOUNTED: 'mounted', VREGION_BLANK: 'blank'}.get(data['vmounted'], 'unmounted')
         return StoreResult(True, 'ok', data=data)
 
     def list(self):
@@ -629,24 +649,34 @@ class StoreClient:
     def _list_raw(self):
         """The whole LIST (a Listing), or _Fail('incomplete') when an entry has no id or name or fewer entries came
         than the Floor's total: a short list is never read as "these are all"."""
+        return _whole(self._paged({}, _entry, self.store.n // PAGE + 2))
+
+    def _paged(self, params, read, pages):
+        """A LIST from position 0, PAGE entries a request (params: its other keys), read(item) -> StoreEntry or None.
+        Ends at a page shorter than PAGE, at the Floor's total, or at a page that brings no entry not already held: the
+        Floor clamps LIST's start to LIST_START_MAX (128), so past it every page is the one at 128 again, never anything
+        new. Returns a Listing whose `missing` says how many of the Floor's total did not come (0: whole); an entry read()
+        refuses is _Fail('incomplete'), more than `pages` requests _Fail('bad')."""
         entries, start, said = Listing(), 0, None
-        for _ in range(self.store.n // PAGE + 2):
-            result = self._send('LIST', {P['start']: start, P['count']: PAGE})
+        for _ in range(pages):
+            result = self._send('LIST', {P['start']: start, P['count']: PAGE, **params})
             items = result if isinstance(result, list) else _get(result, 'entries')
             if not isinstance(items, list):
                 raise _Fail('bad', text='LIST: no entries')
-            page = list(map(_entry, items))
+            page = [read(item) for item in items]
             if any(e is None for e in page):
                 raise _Fail('incomplete', text=f'LIST: {sum(e is None for e in page)} of {len(page)} entries without id or name')
-            entries += page
             total = _int(_get(result, 'total'))
             if total is not None:
                 said = total
+            new = [e for e in page if e not in entries]
+            entries += new
             start += len(items)
-            if len(items) < PAGE or (total is not None and start >= total):
-                if said is not None and len(entries) != said:
-                    raise _Fail('incomplete', text=f'LIST: {len(entries)} entries of {said}')
+            if len(items) < PAGE or not new or (said is not None and start >= said):
                 entries.total = said
+                entries.missing = max(0, said - len(entries)) if said is not None else 0
+                if said is not None and len(entries) > said:
+                    raise _Fail('incomplete', text=f'LIST: {len(entries)} entries, more than the {said} the Floor reported')
                 return entries
         raise _Fail('bad', text='LIST: does not end')
 
@@ -746,8 +776,8 @@ class StoreClient:
         this is read here, after the gate's rescan, before anything is sent."""
         if capture.amp is not None:                     # a version: its own slot at that number, of this amp
             at = next((e for e in self._list_at(idx) if e.place == capture.place), None)
-            # (or a damaged slot whose amp id cannot be read: REPLACE may write over it, [proposed])
-            return at is not None and (at.amp == capture.amp or (at.state == 'damaged' and not at.amp))
+            # (or a slot listed without its header, damaged or not ours: REPLACE writes over it)
+            return at is not None and (at.amp == capture.amp or (at.state in ('damaged', 'foreign') and not at.amp))
         at = next((e for e in self._list_all() if e.idx == idx), None)
         return at is not None and ((at.cid == capture.cid and at.kind == capture.kind)
                                    or at.state in ('damaged', 'needs-fix'))
@@ -833,7 +863,7 @@ class StoreClient:
         if capture.kind != KIND_FULL:                   # (the Full's BEGIN is exactly as it always was)
             begin = {k: v for k, v in begin.items() if v is not None}
             begin[P['kind']] = kind_word(capture.kind, capture.layers)      # (the layer byte in key 5's second byte)
-        if capture.amp is not None:                     # [proposed] a version of an amp: the version region at `at`
+        if capture.amp is not None:                     # a version of an amp: the version region at `at`
             begin[P['amp']] = capture.amp
         if replace_idx is not None:
             begin[P['flag']] = FLAG_REPLACE
@@ -894,7 +924,7 @@ class StoreClient:
                 return {R['idx']: done if done else idx}
         raise _Fail('time', text='COMMIT: still running after the poll limit', committing=True)
 
-    # -- one amp, one number [proposed]: the version region (only on a Floor whose 0x4f says it has one: store.amps)
+    # -- one amp, one number: the version region (only on a Floor whose 0x4f says it has one: store.amps)
 
     def _amps_guard(self, work, *args, writes=False):
         if self.store is not None and not getattr(self.store, 'amps', False):
@@ -902,7 +932,7 @@ class StoreClient:
         return self._guard(self._region, work, *args, writes=writes)
 
     def _region(self, work, *args):
-        """A region operation: the region's own NOT_MOUNTED is the store's not-mounted (nothing is read as empty)."""
+        """A region operation: the region's NOT_MOUNTED (a version COMMIT or DELETE) is the store's not-mounted."""
         try:
             return work(*args)
         except _Fail as fail:
@@ -915,6 +945,18 @@ class StoreClient:
         """Which places are filled at each used number, and the amp id there, in one reply (SUMMARY): data = {number:
         (mask, amp id)}; mask bit 0 = file n, bit k = version slot k (VERSION_PLACES); amp 0 = no version file there."""
         return self._amps_guard(self._summary)
+
+    def _mounted_or_fail(self, what):
+        """SUMMARY and LIST list what is mounted and never say when the store or the region is not: before a reply with
+        no version file is taken as such, INFO must show both mounted or blank. Else _Fail as _list_all's."""
+        data = self._info().data
+        if data['store'] == 'pending':
+            raise _Fail('error', BUSY, f'{what}: the store is not read yet (mounted 0, pending)')
+        if data['store'] not in ('mounted', 'blank'):
+            raise _Fail('unmounted', text=f'{what}: INFO says the store is not mounted')
+        if data.get('region') not in ('mounted', 'blank'):
+            raise _Fail('unmounted', text=f'{what}: INFO says the version region is not mounted '
+                                          f'(vmounted {data.get("vmounted")})')
 
     def _summary(self):
         result = self._send('SUMMARY')
@@ -937,6 +979,8 @@ class StoreClient:
         total = _int(_get(result, 'total')) if isinstance(result, dict) else None
         if total is not None and total != len(found):
             raise _Fail('incomplete', text=f'SUMMARY: {len(found)} entries of {total}')
+        if not any(mask & ~1 for mask, _ in found.values()):     # (no version anywhere: or no region mounted?)
+            self._mounted_or_fail('SUMMARY')
         return StoreResult(True, 'ok', data=found)
 
     def list_number(self, idx):
@@ -946,28 +990,30 @@ class StoreClient:
         return self._amps_guard(lambda: StoreResult(True, 'ok', idx=idx, data=self._list_at(idx)))
 
     def _list_at(self, idx):
-        entries, start, said = Listing(), 0, None
-        for _ in range(4):                               # (at most 6 files at a number: one page)
-            result = self._send('LIST', {P['start']: start, P['count']: PAGE, P['places']: 1, P['idx']: idx})
-            items = result if isinstance(result, list) else _get(result, 'entries')
-            if not isinstance(items, list):
-                raise _Fail('bad', text='LIST: no entries')
-            page = [_version_entry(item) for item in items]
-            if any(e is None or e.idx != idx for e in page):
-                raise _Fail('incomplete', text='LIST: an entry of the number that cannot be read')
-            entries += page
-            total = _int(_get(result, 'total'))
-            said = total if total is not None else said
-            start += len(items)
-            if len(items) < PAGE or (total is not None and start >= total):
-                if said is not None and len(entries) != said:
-                    raise _Fail('incomplete', text=f'LIST: {len(entries)} entries of {said}')
-                places = [e.place for e in entries]
-                if len(set(places)) != len(places) or len({e.amp for e in entries if e.place and e.amp}) > 1:
-                    raise _Fail('incomplete', text='LIST: the number lists a place twice, or two amps')
-                entries.total = said
-                return entries
-        raise _Fail('bad', text='LIST: does not end')
+        def read(item):                                  # (an entry of another number: as one that cannot be read)
+            entry = _version_entry(item)
+            return entry if entry is not None and entry.idx == idx else None
+        entries = _whole(self._paged({P['places']: 1, P['idx']: idx}, read, 4))     # (at most 6 files: one page)
+        places = [e.place for e in entries]
+        if len(set(places)) != len(places) or len({e.amp for e in entries if e.place and e.amp}) > 1:
+            raise _Fail('incomplete', text='LIST: the number lists a place twice, or two amps')
+        if not any(e.place for e in entries):            # (no version at the number: or no region mounted?)
+            self._mounted_or_fail(f'LIST of number {idx}')
+        return entries
+
+    def list_region(self):
+        """Every file of the store and of the version region, all numbers (LIST places 1 without idx), paged. The
+        launcher reads SUMMARY and one number's LIST instead; this is for the developer tool and the tests. data: a
+        Listing. When the Floor reported more entries than came (its LIST cannot page past position LIST_START_MAX):
+        status list-incomplete, data = the entries that came, and the message and detail say how many are missing."""
+        def work():
+            entries = self._paged({P['places']: 1}, _version_entry, (SLOT_N * 6) // PAGE + 2)
+            if entries.missing:
+                words = _short_words(entries)
+                return StoreResult(False, 'list-incomplete', f'{LIST_INCOMPLETE_MESSAGE} ({words})', detail=words,
+                                   data=entries)
+            return StoreResult(True, 'ok', data=entries)
+        return self._amps_guard(work)
 
     def upload_version(self, raw, meta, idx, amp, *, replace=False):
         """Store one version of an amp at number idx: BEGIN with the amp id (the Floor picks its slot from the kind word),
@@ -1007,7 +1053,10 @@ class StoreClient:
         if there is None:
             return StoreResult(True, 'absent', idx=entry.idx)
         if entry.cid is None:
-            # [proposed] by number and place: without a store id only a slot the LIST calls damaged, and still has no id
+            # by number and place: without a store id only a slot the LIST calls damaged, and still has no id. One not
+            # ours the Floor never deletes (-3): only a version sent to its place with REPLACE writes over it
+            if there.state == 'foreign' and there.cid is None:
+                return StoreResult(False, 'refused', NOT_OURS_SLOT_MESSAGE)
             if there.state != 'damaged' or there.cid is not None:
                 return StoreResult(False, 'refused', DAMAGED_ONLY)
         elif there.cid != entry.cid:

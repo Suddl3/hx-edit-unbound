@@ -1,8 +1,10 @@
 # One amp, one number: how HX Edit Unbound sends an amp (design)
 
 Status: design 2026-12-16; the HX Edit side is built against a simulated store on branch `feat/amp-send` (see
-[What was built](#what-was-built-2026-12-16) and [What to try on a Floor](#what-to-try-on-a-floor)). No Floor runs it
-yet: every Floor-side key below is a proposal. It follows the agreed plan in
+[What was built](#what-was-built-2026-12-16) and [What to try on a Floor](#what-to-try-on-a-floor)). The Floor side is
+on hx-unbound-floor main since 2026-12-20 (db94457, pull request 89), and the wire here was matched to it on
+2026-12-20 ([The wire as the Floor builds it](#the-wire-as-the-floor-builds-it-2026-12-20)); no Floor has run this
+editor's amp send yet. It follows the agreed plan in
 [hx-unbound-floor#76](https://github.com/Suddl3/hx-unbound-floor/issues/76) part 3: option B, one slot per version
 (k = 1..5) in a separate region with its own descriptor, file n kept for v0.10.0 captures, an amp id in every version
 file, and the Floor refuses a version of another amp at that number.
@@ -17,17 +19,18 @@ Pictures 1 to 6 (the real Workbench with made-up amps) are kept outside the repo
 Offline, against the simulated store; no Floor, no HX Edit run. Pictures of the real page (made-up amps) are in
 `research/amp-send-built/` outside the repository.
 
-- **The wire, proposed** (`floor_store_contract.py`, the section marked PROPOSED; nothing else names a new key or
-  code): 0x4f `store.versions = 1`; BEGIN key 15 = amp id (a version goes to slot k = `VERSION_PLACES`: A2 Lite 1,
+- **The wire** (`floor_store_contract.py`, its last section; nothing else names a new key or code; proposed on
+  2026-12-16, matched to the Floor's on 2026-12-20, see below): 0x4f `store.versions = 1`; BEGIN key 15 = amp id (a version goes to slot k = `VERSION_PLACES`: A2 Lite 1,
   Lite 16 2, Lite 14 3, Pedal 4, Full 5); LIST key 16 `places = 1` (with key 11 `idx`: one number) lists file n
   (place 0) and the slots with reply keys 42 place and 43 amp; SUMMARY op 0x0A answers per used number key 38 mask
   (bit 0 file n, bit k slot k), 41 bad and 43 amp; DELETE with key 17 place clears one slot; INFO keys 39/40 the region's
   mount and free count; refusal -69 "another amp is at this number"; amp id = the first non-zero 32-bit word of the
   library row's identity, in header bytes 0x1C..0x1F. Region 0x3C8100..0x3F0200: 641 files of 0x100 sectors, file 0
   the region's descriptor, 640 usable slots (savedadodo, #76 part 3).
-- **Simulated store** (`tests/test_floor_capture_store.py` FakeFloor `versions=True`): slots, the amp id rule at BEGIN
-  and COMMIT, SUMMARY, LIST by number, the region's mount, and every old fault. Without `versions` it is the v0.10.0
-  store (ignores the new keys, SUMMARY refused).
+- **Simulated store** (`tests/test_floor_capture_store.py` FakeFloor `versions=True`): slots, the amp id rule at BEGIN,
+  SUMMARY, LIST by number, the region's mount (mounted, blank, not ours), LIST's start clamp, and every old fault, as
+  the Floor's command module does them (2026-12-20). Without `versions` it is the v0.10.0 store (ignores the new keys,
+  SUMMARY refused).
 - **Engine** (`floor_amps.py`, StoreClient's `summary / list_number / upload_version / delete_version`): one
   `floorAmp` record per library row (number, versions, what is still to do); `floorStore` / `floorLite` keep
   describing file n, so an older editor reads the catalog as before. Steps: clear (a replace takes the other amp and a
@@ -197,9 +200,37 @@ The Floor's 0x4f store table says whether it has the version region. HX Edit goe
 - **Going back to v0.10.0 firmware** after sending amps: it sees only file n. Amps sent with versions do not play there;
   v0.10.0 captures still play. Nothing is lost; the versions wait for the newer firmware.
 
+## The wire as the Floor builds it (2026-12-20)
+
+Read from hx-unbound-floor db94457 (`helix-floor/floor/m4/nam_store_cmd.s`, `nam_store_emmc.s`, `nam_store.py`); the
+row-by-row comparison is kept outside the repository (`firmware-tests/editor-store-match-20261220/MATCH.md`). Every key,
+op, code, place and size proposed below is what the Floor built. What it does differently from the proposal, and what
+the editor now does about it:
+
+- **-69 at BEGIN only.** BEGIN with an amp id scans the number's five slots; a slot of another amp counts only when its
+  header is readable and whole (state ok or needs-resend). COMMIT does not look again. The place itself: empty, or
+  anything with REPLACE; without it a needs-fix slot is -62 and anything else -67. A version BEGIN with the region not
+  mounted starts its session; its COMMIT answers -60.
+- **INFO 39 has three values**: 0 neither (not ours, or a card error), 1 mounted, 2 blank (the first armed version
+  operation formats it; 40 then says 640). The editor refuses a version send only on 0.
+- **LIST and SUMMARY never answer -60 for the region**: they list what is mounted. So the editor asks INFO before it
+  takes a SUMMARY with no version, or a number's LIST with no version, as empty (status not-mounted otherwise).
+- **A slot listed without its header** is a damaged one or one that is not ours (state 1 or 2): {idx, place, state}
+  only. SUMMARY puts both in `bad`. DELETE without a store id clears a damaged slot only; a not-ours slot cannot be
+  deleted at all (-3), only written over by a version sent to its place with REPLACE. The editor reads both, and says so
+  instead of sending a DELETE the Floor refuses.
+- **File n in LIST places 1** has key 42 = 0 and no key 43. SUMMARY always sends 38, 41 and 43 (amp 0: none).
+- **LIST clamps its start to 128**, the expanded list included, so a listing of every number cannot page past position
+  144. The editor lists one number at a time (at most six entries); its paging now stops at a page with nothing new and
+  says how many of the Floor's total are missing (`StoreClient._paged`, `list_region`).
+- **A Full in place 5 is stored and listed but not played yet**: the Floor's AFB still reads file n only.
+- **The Floor's Full-only builds say `versions: 1` too** (without the kinds marker). The editor uses the region only
+  beside the kinds marker, as before.
+
 ## Asked of the Floor side (command 0x13, LIST, 0x4f)
 
-Proposals and questions for savedadodo, to be written down in #76 before either side builds on them.
+Proposals and questions for savedadodo, as written down in #76 before either side built on them (kept as the record;
+what was built is in [The wire as the Floor builds it](#the-wire-as-the-floor-builds-it-2026-12-20)).
 
 **Answered (savedadodo, #76 part 3, 2026-12-16; nothing built on the Floor yet).** They agree with the keys: op 0x0A,
 BEGIN/LIST/DELETE keys 15/16/17 and reply keys 36 to 40 clash with nothing the store uses now (corrected below).
@@ -252,8 +283,8 @@ region (164,096 sectors) comes before any Floor write.
 10. **File n beside version slots of another amp**: an old editor (or old firmware) can still write file n. The Floor
     cannot check it (file n has no amp id). LIST must show both, so HX Edit can say "number 7 holds two amps" and offer
     to fix it.
-11. **A damaged version slot** (*agreed*, built against the simulated store, still [proposed] in
-    `floor_store_contract.py`):
+11. **A damaged version slot** (*agreed*; built on the Floor with one change: a damaged slot never lists its header,
+    and a slot not ours lists as bare too, see above):
     - LIST: the entry carries idx, place and the damaged state as file n's does today; amp id, store id, name and kind
       only when the header can be read. HX Edit reads such an entry, and only such an entry, without them; a slot that
       is not damaged is as strict as before.
