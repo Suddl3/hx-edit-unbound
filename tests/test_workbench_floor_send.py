@@ -599,6 +599,7 @@ class PacksStateTests(unittest.TestCase):
             state = self.state(self.named)
         self.assertEqual((state['headline']['key'], state['chip']), ('no-tools', None))
         self.assertFalse(state['connection']['tools'])
+        self.assertEqual(state['connection']['setup'], floor_send.SETUP)
         # (capture-set review X1: Floor tools older than this editor are as none: the words say to run setup.ps1 again)
         with mock.patch.object(floor_send, 'tools_contract', return_value=floor_send.TOOLS_CONTRACT - 1):
             state = self.state(self.named)
@@ -1703,6 +1704,10 @@ const chip = P.FloorChip((d, more) => asked.push(more ? [d, more] : [d]), {openP
         found = self.draw(state, "find(packs.el, 'Floor connection…').onclick();")
         self.assertIn('Floor tools Not found. Run setup.ps1 again', found['text'])
         self.assertIn('Last reading None yet.', found['text'])
+        # (the Mac's script, as floor_send.SETUP names it: every line of the sheet)
+        state['connection'].update(setup='./setup.sh', firmware={'artPacks': None})
+        words = self.draw(state, "find(packs.el, 'Floor connection…').onclick();")['text']
+        self.assertEqual((words.count('un ./setup.sh again'), words.count('setup.ps1')), (3, 0))
         self.assertTrue(found['chipHidden'])                                       # (no tools: no line in the other tabs)
 
     def test_the_sheet_says_what_the_firmware_said(self):
@@ -1857,6 +1862,29 @@ class LinkHeldTests(unittest.TestCase):
                                 check=True)
         self.assertEqual(ran, ['status', 'status'])
         self.assertEqual(events[-1]['last'], {'event': 'look', 'message': 'Your Floor was read.'})
+
+    def test_work_that_raises_ends_on_not_finished_with_the_reason(self):
+        # (it left the window on its last line for good: "Waiting for HX Edit to close ...", nothing said)
+        import io
+        import queue
+        module = self.window()
+        for error, words in ((floor_send.SendError('The Floor tools are not there.'), 'The Floor tools are not there.'),
+                             (PermissionError(13, 'Permission denied'), '[Errno 13] Permission denied'),
+                             (KeyError('nam'), "Something went wrong: KeyError: 'nam'"),
+                             (ValueError(), 'Something went wrong: ValueError')):
+            window = module.Window.__new__(module.Window)
+            window.events = queue.Queue()
+            with mock.patch.object(module.Window, 'work', side_effect=error), mock.patch('sys.stderr', io.StringIO()) as log:
+                window.work_or_say_why()
+            self.assertEqual(window.events.get_nowait(), {'event': 'finished', 'last': {'event': 'error', 'message': words}})
+            self.assertIn(type(error).__name__, log.getvalue())
+        window = module.Window.__new__(module.Window)
+        window.events = queue.Queue()
+        with mock.patch.object(module.Window, 'work', side_effect=OSError('x')), mock.patch('sys.stderr', None):
+            window.work_or_say_why()                    # (pythonw: no stderr)
+        self.assertEqual(window.events.qsize(), 1)
+        source = (ROOT / 'floor_send_window.pyw').read_text(encoding='utf-8')
+        self.assertIn('threading.Thread(target=self.work_or_say_why, daemon=True).start()', source)
 
 
 if __name__ == '__main__':

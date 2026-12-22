@@ -185,6 +185,8 @@ def python():
     return console if console.is_file() else exe
 
 
+# The setup script that gets the Floor tools and the USB packages, as this computer's own is called.
+SETUP = './setup.sh' if sys.platform == 'darwin' else 'setup.ps1'
 # The firmware's .live.json, in plain words: what it is and where it came from; the builder's own label once, to find it by.
 LIVE_MISSING = 'the small ".live.json" file the firmware builder gave you with your firmware (its "Developer file (.live.json)")'
 
@@ -195,9 +197,9 @@ def readiness(settings=None):
     missing = []
     root = tools_root(settings)
     if not root:
-        missing.append('the Floor tools (hx-unbound-floor next to this editor: run setup.ps1 again)')
+        missing.append(f'the Floor tools (hx-unbound-floor next to this editor: run {SETUP} again)')
     elif tools_contract(root) < TOOLS_CONTRACT:
-        missing.append('newer Floor tools (the hx-unbound-floor next to this editor is older than it: run setup.ps1 again)')
+        missing.append(f'newer Floor tools (the hx-unbound-floor next to this editor is older than it: run {SETUP} again)')
     if not live_json(settings):
         missing.append(LIVE_MISSING)
     if not hx_edit_res():
@@ -206,14 +208,14 @@ def readiness(settings=None):
         import usb  # noqa: F401
         import libusb_package  # noqa: F401
     except ImportError:
-        missing.append('the USB packages (pyusb, libusb-package: run setup.ps1 again)')
+        missing.append(f'the USB packages (pyusb, libusb-package: run {SETUP} again)')
     return not missing, missing
 
 
 def tool_command(action, store, record, settings=None):
     root = tools_root(settings)
     if not root:
-        raise SendError('The Floor tools are not there: run setup.ps1 again.')
+        raise SendError(f'The Floor tools are not there: run {SETUP} again.')
     return [str(python()), str(root / 'helix-floor' / 'floor' / 'auto' / 'floor_look.py'), action, '--input', str(store),
             '--record', str(record), '--json']
 
@@ -1363,7 +1365,7 @@ def status_command(record, settings=None):
     store header ("verified") and floor-sent.json can be rebuilt from it (record_from_floor)."""
     root = tools_root(settings)
     if not root:
-        raise SendError('The Floor tools are not there: run setup.ps1 again.')
+        raise SendError(f'The Floor tools are not there: run {SETUP} again.')
     full = [] if Path(str(record)).is_file() else ['--full']
     return [str(python()), str(root / 'helix-floor' / 'floor' / 'auto' / 'floor_look.py'), 'status', '--record', str(record),
             *full, '--json']
@@ -1774,7 +1776,7 @@ def packs_state(library, memory, settings=None, art=None, launched_at=None, live
                       'minutes_shared': send_minutes(send_bytes(store), BRIDGE_PACE)},
             # (the Floor tools can go through HX Edit's link now: Send to Floor and Apply now leave HX Edit open)
             'bridge': bridge_ready(settings),
-            'connection': {'tools': tools_current(settings),'live': bool(live_json(settings)), 'hx_edit': hx_edit_res() is not None,
+            'connection': {'setup': SETUP, 'tools': tools_current(settings),'live': bool(live_json(settings)), 'hx_edit': hx_edit_res() is not None,
                            'usb': not any('USB packages' in m for m in missing), 'can_read': can_read(settings),
                            'last': None if side['read_at'] is None else {'at': side['read_at'], 'why': side['why'],
                                                                          'via': (seen or {}).get('via'),

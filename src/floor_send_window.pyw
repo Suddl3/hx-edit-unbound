@@ -22,6 +22,7 @@ import threading
 import time
 import tkinter as tk
 from tkinter import filedialog, ttk
+import traceback
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import floor_send  # noqa: E402
@@ -165,7 +166,19 @@ class Window:
             self.bar.config(mode='indeterminate')
             self.bar.start(12)
         keep_awake(True)
-        threading.Thread(target=self.work, daemon=True).start()
+        threading.Thread(target=self.work_or_say_why, daemon=True).start()
+
+    def work_or_say_why(self):
+        """The work, ended on the "Not finished" screen with the reason when it raises: without that the window stayed on
+        its last line for good (the Floor tools moved away, a file that can't be written)."""
+        try:
+            self.work()
+        except Exception as error:
+            traceback.print_exc()
+            words = str(error)
+            if not words or not isinstance(error, (floor_send.SendError, OSError)):   # (not words for a person: named too)
+                words = f'Something went wrong: {type(error).__name__}' + (f': {words}' if words else '')
+            self.events.put({'event': 'finished', 'last': {'event': 'error', 'message': words}})
 
     def work(self):
         settings = floor_send._settings()
