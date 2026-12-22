@@ -183,6 +183,15 @@ class TheCopysCatalog(unittest.TestCase):
                       {}):                                                                   # unreadable
             self.assertFalse(mac.copy_matches(pedal, Path('/r'), model_loads=lambda _: loads), loads)
 
+    def test_a_full_floors_copy_needs_the_full_and_its_engine(self):
+        full = FloorFirmware(nam_cost=3250, source='floor', full=True, engine=True)
+        lite = {floor_firmware.NAM_SYMBOL: 32.5}
+        both = {**lite, 'HD2_AmpNAMA2Full': 1.0, 'HD2_AmpNAMEngine': 75.0}
+        self.assertTrue(mac.copy_matches(full, Path('/r'), model_loads=lambda _: both))
+        self.assertFalse(mac.copy_matches(full, Path('/r'), model_loads=lambda _: lite))     # (a copy made before the fix)
+        self.assertFalse(mac.copy_matches(FloorFirmware(nam_cost=3250, source='floor'), Path('/r'),
+                                          model_loads=lambda _: both))
+
 
 INSTALLED = Path('/Applications/Line6/HX Edit.app/Contents/Resources')
 
@@ -216,6 +225,14 @@ class ThePatchedCatalog(unittest.TestCase):
                               source='floor')
         loads, _, matches = self.patched(floor)
         self.assertEqual(loads, {'HD2_AmpNAMLite': 32.5, 'HD2_AmpNAMLite16': 28.0, 'HD2_AmpNAMLite14': 25.75})
+        self.assertTrue(matches)
+
+    def test_a_full_floor_gets_the_full_and_its_engine_as_on_windows(self):
+        floor = FloorFirmware(nam_cost=3250, pedal=True, pedal_cost=750, source='floor', full=True, engine=True)
+        loads, recorded, matches = self.patched(floor)
+        self.assertEqual(loads, {'HD2_AmpNAMLite': 32.5, 'HD2_AmpNAMPedal': 7.5, 'HD2_AmpNAMA2Full': 1.0,
+                                 'HD2_AmpNAMEngine': 75.0})
+        self.assertTrue(recorded.full)
         self.assertTrue(matches)
 
     def test_without_a_profile_it_is_the_firmware_questions_catalog(self):
