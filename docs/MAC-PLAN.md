@@ -5944,6 +5944,10 @@ finished", "The Floor tools are not there: run ./setup.sh again.", Resume and Op
 520x250 window. *Not seen*: a picture of it (macOS refused: no Screen Recording permission), so how it looks on screen is
 unchecked. Neither button was pressed.
 
+**A test's timing (2026-12-22; the owner: "yes").** `test_training_tools`'s `test_cancel_cleans_up` failed now and then:
+the download's thread starts inside `ToolsJob(...)`, so its stand-in command could cancel `job` before the test had it.
+Scope: the test waits for the job first. Test only; `nam_tools.py` is unchanged, on Windows too.
+
 **Total:** roughly 4–6 weeks of calendar time, mostly set by Floor sessions. Phase 0 tells us whether that holds: if
 Frida or the re-signed HX Edit misbehaves on macOS 27, everything after it moves.
 

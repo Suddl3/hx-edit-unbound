@@ -141,7 +141,7 @@ class WordsTests(unittest.TestCase):
 class DownloadTests(Place):
     def run_job(self, codes=None, cancel_at=None):
         """The job with a stand-in for each command; returns (events, commands)."""
-        codes, commands, events, done = codes or {}, [], [], Event()
+        codes, commands, events, done, made = codes or {}, [], [], Event(), Event()
 
         def run(command, **_):
             commands.append(command)
@@ -153,6 +153,7 @@ class DownloadTests(Place):
                 nam_tools.venv_python().parent.mkdir(parents=True, exist_ok=True)
                 nam_tools.venv_python().write_text('', encoding='utf-8')
             if word == cancel_at:
+                self.assertTrue(made.wait(10))      # (the job's thread can get here before `job` is set below)
                 job.cancel()
             lines = ['Collecting torch==2.15.0+cpu\n', '  Downloading torch-2.15.0+cpu-cp311-cp311-win_amd64.whl (231.4 MB)\n'] \
                 if word == 'pip' else []
@@ -167,6 +168,7 @@ class DownloadTests(Place):
 
         with patch('nam_tools.shutil.disk_usage', return_value=Mock(free=10 * 1024 ** 3)):
             job = nam_tools.ToolsJob(self.converter, on_event, run=run)
+            made.set()
             self.assertTrue(done.wait(10))
         return events, commands
 
