@@ -5938,7 +5938,11 @@ gone; the refusal's notice and the real-window test stay. Not run on Windows yet
 (`TheWindowSaysWhyItStopped`: the hook, the words, and the real .pyw through the bootstrap with no Floor tools: "Not
 finished", "The Floor tools are not there: run ./setup.sh again.", Resume; before, it stayed on "Waiting for HX Edit to
 close ..."), `test_mac_floor_look` (the refusal shown in the pane that asked, an older line never given as the reason).
-*Not run*: the built app. It needs a rebuild, but no Floor: the window stops before any USB use.
+*Run in the built app (2026-12-22, build of 9444b63a; no Floor, no USB, nothing of the owner's touched)*: the app's own
+Python started its send window (`--check`, a scratch data folder, no Floor tools). Read from the live window: "Not
+finished", "The Floor tools are not there: run ./setup.sh again.", Resume and Open HX Edit Unbound; every text fits its
+520x250 window. *Not seen*: a picture of it (macOS refused: no Screen Recording permission), so how it looks on screen is
+unchecked. Neither button was pressed.
 
 **Total:** roughly 4–6 weeks of calendar time, mostly set by Floor sessions. Phase 0 tells us whether that holds: if
 Frida or the re-signed HX Edit misbehaves on macOS 27, everything after it moves.
