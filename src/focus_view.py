@@ -73,7 +73,7 @@ BESIDE_FULL_SAYS = {
 # pedal: a store that takes Pedal captures without the Lite kind (floor_firmware.pedal_store): the NAM Pedal block's Model
 # is a store number there, so a Pedal version's User IR slot is never put on it (_capture_engine); the Lite blocks keep
 # their IR slots.
-STORE_CAPTURES = {'lite': False, 'list': None, 'pedal': False, 'versions': None}
+STORE_CAPTURES = {'lite': False, 'list': None, 'pedal': False, 'versions': None, 'versionFloor': False}
 
 
 def set_store_captures(lite, listed=None, *, pedal=False):
@@ -87,12 +87,15 @@ def set_store_captures(lite, listed=None, *, pedal=False):
         if getattr(entry, 'state', 'ok') == 'ok']
 
 
-def set_version_captures(summary):
+def set_version_captures(summary, version_floor=None):
     """One amp, one number (docs/AMP-SEND.md): the versions each number holds whole in the version region, from the
     store's last whole SUMMARY ({number: (mask, amp id)}, its `bad` the damaged places), for the Workbench's Version row
     (checked_version). None: not a Floor with the version region, or SUMMARY not read: then no switch is accepted."""
     import amp_version_rule
     STORE_CAPTURES['versions'] = amp_version_rule.versions_from_summary(summary)
+    # (version_floor: the launcher says this Floor has the version region even while its SUMMARY is not read, so the
+    # Floor's rule applies and nothing falls back to the older store's checks: amp_version_rule's fail closed)
+    STORE_CAPTURES['versionFloor'] = bool(version_floor) if version_floor is not None else summary is not None
 
 
 def rule_table():
@@ -1215,7 +1218,7 @@ class FocusView:
     # copies, workbench_layout WORKBENCH_VERSION_ENGINES and nam_view LITE_DROP_BLOCKS, are pinned to it by the tests)
     VERSION_ENGINES = {variant: block for variant, block in floor_lite_store.VARIANT_BLOCKS.items() if variant != 'full'}
 
-    def _capture_engine(self, slot, engine):
+    def _capture_engine(self, slot, engine, plays=None):
         """The NAM engine a capture's slot is put on the chain with, or None when the pair is not one the page was shown:
         the original's slot (state.captures) on NAM A2 Lite, or a version's verified slot (state.versionCaptures) on
         that version's block, when this HX Edit has it. engine None: an older page's request, the original's slot."""
@@ -1227,14 +1230,19 @@ class FocusView:
             if (isinstance(slot, bool) or not isinstance(slot, int) or block not in BLOCK_VARIANTS
                     or (engine is not None and engine not in self.catalog()['models'])):
                 return None
-            if STORE_CAPTURES.get('versions') is not None:
+            if STORE_CAPTURES.get('versions') is not None or STORE_CAPTURES.get('versionFloor'):
                 # (a version Floor: the Floor's rule, a block's Model only an amp that has the block's version,
-                # amp_version_rule; never the lighter version a bigger block could play)
+                # amp_version_rule; never the lighter version a bigger block could play. plays: the block the capture
+                # ends on, as focus_view.js takes it; not read: refused, said)
                 import amp_version_rule
-                variant = self._variant(block)
-                if amp_version_rule.may_use(rule_table(), slot, variant):
+                variant = self._variant(plays or block)
+                table = rule_table()
+                if table is None:
+                    self.notice(self.SNAP_NOT_READ)
+                    return None
+                if amp_version_rule.may_use(table, slot, variant):
                     return engine or False
-                if amp_version_rule.holds(rule_table(), slot):
+                if amp_version_rule.holds(table, slot):
                     self.notice(self.RULE_NO_VERSION.format(n=slot, name=amp_version_rule.name_of(variant)))
                 return None
             return (engine or False) if slot in {i for i, v in stored if v in BLOCK_VARIANTS[block]} else None
@@ -1258,15 +1266,42 @@ class FocusView:
         changed to it first when it is another (as Load on Floor does for a version)."""
         block = self._block(value)
         slot = value.get('slot') if isinstance(value, dict) else None
-        engine = self._capture_engine(slot, value.get('engine') if isinstance(value, dict) else None)
-        if not block or not str(block.get('id', '')).startswith('block') or engine is None:
+        asked = value.get('engine') if isinstance(value, dict) else None
+        if not block or not str(block.get('id', '')).startswith('block'):
             return None
+        # (the block it ends as, as focus_view.js takes a capture: the engine named, else a NAM block's own, else A2 Lite)
+        model = block.get('model')
+        plays = asked if isinstance(asked, str) and asked in NAM_ENGINES else model if model in NAM_ENGINES else LITE_KIND[0]
+        engine = self._capture_engine(slot, asked, plays)
+        if engine is None:
+            return None
+        if model in NAM_ENGINES + (FULL_MODEL,) and plays != model and not self._rule_lets(block, plays, slot):
+            return None             # (a capture that changes a NAM block's type is a version change: the Floor's rule)
         if self._full_refused(block['dsp'], block=block, becomes=engine or (None if block.get('model') in LITE_KIND else LITE_KIND[0])):
             return None
         if engine is False and STORE_CAPTURES['pedal'] and block.get('model') == self.VERSION_ENGINES['pedal']:
             return None                 # (a Pedal-only store: a NAM Pedal block's Model is a store number, not IR slot N)
         command = {'action': 'capture', 'dsp': block['dsp'], 'id': block['id'], 'slot': slot}
         return {**command, 'engine': engine} if engine else command
+
+    def _rule_lets(self, block, model, number):
+        """Whether the Floor's version rule lets this NAM block become `model` playing `number` now (a capture that
+        names another engine): as checked_version, with the number as the playing snapshot's amp; said when not. Only on
+        a version Floor; elsewhere the older checks stand."""
+        if STORE_CAPTURES.get('versions') is None and not STORE_CAPTURES.get('versionFloor'):
+            return True
+        import amp_version_rule
+        facts = self.rule_facts(block)
+        if facts is None:
+            self.notice(self.ASSIGN_NOT_READ)
+            return False
+        if facts['per_snapshot'] and model == FULL_MODEL:
+            self.notice(self.SNAP_FULL_VERSION)
+            return False
+        check = amp_version_rule.version_check(self._variant(model), table=rule_table(), **dict(facts, live=number))
+        if not check['ok']:
+            self.notice(check['text'] + ('' if check['text'].endswith('.') else '. Nothing was changed.'))
+        return check['ok']
 
     # Why a Version switch is not made (checked_version), as the page's row says it
     VERSION_NOT_READ = 'The Floor\u2019s numbers are not read yet, so the version could not be switched. Nothing was changed.'
@@ -1297,13 +1332,14 @@ class FocusView:
         if versions is None:
             self.notice(self.VERSION_NOT_READ)
             return None
-        old = {(n, v) for n, v in STORE_CAPTURES.get('list') or ()}
-        if variant not in versions.get(slot, ()) and (slot, variant) not in old:
-            self.notice(self.VERSION_NOT_THERE.format(name=self.VERSION_NAMES[variant], n=slot))
-            return None
         # The Floor's rule (amp_version_rule, the owner's decisions 2 and 3): every snapshot's amp (all eight) and the min /
         # max amps of the Model on EXP 1, EXP 2 or a footswitch must have the version; a NAM A2 Full holds one amp only
+        if self._full_refused(block['dsp'], block=block, becomes=engine):
+            return None                 # (the Full's place and company first: they do not depend on the snapshots)
         facts = self.rule_facts(block)
+        if facts is None:
+            self.notice(self.ASSIGN_NOT_READ)
+            return None
         if facts['per_snapshot'] and engine == FULL_MODEL:
             self.notice(self.SNAP_FULL_VERSION)
             return None
@@ -1311,8 +1347,6 @@ class FocusView:
         check = amp_version_rule.version_check(variant, table=rule_table(), **facts)
         if not check['ok']:
             self.notice(check['text'] + ('' if check['text'].endswith('.') else '. Nothing was changed.'))
-            return None
-        if self._full_refused(block['dsp'], block=block, becomes=engine):
             return None
         return {'action': 'capture', 'dsp': block['dsp'], 'id': block['id'], 'slot': slot, 'engine': engine, 'keep': True}
 
@@ -1334,18 +1368,25 @@ class FocusView:
         return assign
 
     RULE_NO_VERSION = 'Number {n} has no {name}. Nothing was changed.'
+    ASSIGN_NOT_READ = 'This block\u2019s snapshots are not read yet, so the version could not be switched. Nothing was changed.'
 
     def rule_facts(self, block):
         """What the version rule needs of a block (amp_version_rule.version_check), as the last reading has it: the eight
         snapshots' saved amps (state.assign; None where not read), whether Snapshots move the Model, the snapshot being
         played and the block's amp now, Snapshot Edits, and the Model's controller with its min / max."""
         state = self.state if isinstance(self.state, dict) else {}
-        assign = self._assign_of(block) or {}
+        assign = self._assign_of(block)
+        if assign is None:
+            return None                 # (this block's snapshots and controllers not read: nothing is judged)
         model = (assign.get('controls') or {}).get('Index') or {}
         amps = [((s or {}).get('values') or {}).get('Index') for s in (assign.get('snapshots') or [])[:8]]
         playing = state.get('snapshot')
         live = block.get('fullModel') if block.get('model') == FULL_MODEL else block.get('slot')
-        controllers = [model] if model.get('controller') not in (None, 0, self.SNAPSHOTS) else []
+        # (the Model's EXP / footswitch ends: fractions of its travel in HX Edit's reading, as amps on its catalog range)
+        import amp_version_rule
+        index = next((p for p in (self.catalog()['models'].get(block.get('model')) or {}).get('params') or []
+                      if p.get('id') == 'Index'), {})
+        controllers = amp_version_rule.controllers_of(model, index.get('min'), index.get('max'))
         return {'amps': amps, 'per_snapshot': model.get('controller') == self.SNAPSHOTS,
                 'playing': playing if isinstance(playing, int) and not isinstance(playing, bool) else None,
                 'live': live, 'snapshot_edits': SNAPSHOT_EDITS['value'], 'controllers': controllers}

@@ -32,6 +32,8 @@ CONTROLLER_NAMES = (('EXP 1', (1,)), ('EXP 2', (2,)), ('Footswitch', tuple(range
 SNAPSHOT_EDITS_ID = 73                  # Global Settings > Preferences > Snapshot Edits (0 Recall, 1 Discard)
 
 NOT_READ = 'The Floor\u2019s numbers are not read yet, so the version could not be switched. Nothing was changed.'
+CONTROLLER_NOT_READ = ('The {name} amps of this block\u2019s Model could not be read, so the version could not be switched. '
+                       'Nothing was changed.')
 SNAPS_NOT_READ = 'The amps of the snapshots are not read yet, so the version could not be switched. Nothing was changed.'
 
 
@@ -126,6 +128,31 @@ def snapshot_edits_of(view):
     return None
 
 
+def end_amp(fraction, low, high):
+    """The amp a controller's range end stands for. HX Edit keeps @min / @max as a fraction 0..1 of the control's travel
+    (pane_controls.js ownValueAt, focus_view.checked_assign); the Model's travel is its catalog range low..high, whole
+    steps. None when it cannot be told (not a fraction, no range): the caller fails closed."""
+    import math
+    whole = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and float(v).is_integer()
+    if (isinstance(fraction, bool) or not isinstance(fraction, (int, float)) or not math.isfinite(fraction)
+            or not 0.0 <= fraction <= 1.0 or not whole(low) or not whole(high) or high <= low):
+        return None
+    return int(low + math.floor(fraction * (high - low) + 0.5))
+
+
+def controllers_of(control, low, high):
+    """The Model's controller as version_check takes it, from HX Edit's reading of its control ({controller, min, max},
+    the ends as fractions) and the Model's catalog range: [] when nothing (or Snapshots) moves it; one entry with the
+    amps of its ends, or `unread` when they cannot be told."""
+    code = (control or {}).get('controller')
+    if code in (None, 0, SNAPSHOT_CONTROLLER) or isinstance(code, bool):
+        return []
+    ends = {end: end_amp((control or {}).get(end), low, high) for end in ('min', 'max')}
+    if None in ends.values():
+        return [{'controller': code, 'unread': True}]
+    return [{'controller': code, **ends}]
+
+
 def _ranges(numbers):
     """1-based snapshot numbers as the Floor writes them: runs of three or more as "5-7", the rest one by one."""
     out, run = [], []
@@ -186,14 +213,20 @@ def version_check(variant, *, amps, table, per_snapshot=True, playing=None, live
             out['text'] = SNAPS_NOT_READ
             return out
         out['blocking'] = blocking
-    named = []
+    named, unknown = [], []
     for name, codes in CONTROLLER_NAMES:
         for c in controllers or ():
             if not isinstance(c, dict) or c.get('controller') not in codes:
                 continue
-            if any(lacks(table, _number(c.get(end)), variant) for end in ('min', 'max')) and name not in named:
+            if c.get('unread'):
+                unknown.append(name)            # (its amps not told: never let through, controllers_of)
+            elif any(lacks(table, _number(c.get(end)), variant) for end in ('min', 'max')) and name not in named:
                 named.append(name)
     out['controllers'] = named
+    if unknown and not out['blocking'] and not named:
+        out.update(text=CONTROLLER_NOT_READ.format(name=unknown[0]), unread=True)
+        return out
+    out['unread'] = out['unread'] or bool(unknown)
     if not per_snapshot and live is not None and lacks(table, live, variant):
         out['amp'] = True
     if out['blocking']:

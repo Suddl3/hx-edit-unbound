@@ -8,6 +8,7 @@ const AMP_RULE_SNAPSHOTS = 8;
 const AMP_RULE_CONTROLLERS = [['EXP 1', [1]], ['EXP 2', [2]], ['Footswitch', [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]]];
 const AMP_RULE_SNAPSHOT_EDITS_ID = 73;
 const AMP_RULE_NOT_READ = 'The Floor’s numbers are not read yet, so the version could not be switched. Nothing was changed.';
+const AMP_RULE_CONTROLLER_NOT_READ = name => 'The ' + name + ' amps of this block’s Model could not be read, so the version could not be switched. Nothing was changed.';
 const AMP_RULE_SNAPS_NOT_READ = 'The amps of the snapshots are not read yet, so the version could not be switched. Nothing was changed.';
 
 const ampRuleName = v => AMP_RULE_NAMES[v] || String(v);
@@ -47,6 +48,20 @@ function ampRuleSnapshotsText(blocking, v) {
   const shown = [...new Set(blocking.map(s => s + 1))].sort((a, b) => a - b);
   return shown.length === 1 ? 'Snapshot ' + shown[0] + ' has no ' + ampRuleName(v) : 'Snapshots ' + ampRuleRanges(shown) + ' have no ' + ampRuleName(v);
 }
+// The amp a controller's range end (a fraction 0..1 of the travel) stands for, on the Model's range low..high; null
+// when it cannot be told (amp_version_rule.end_amp)
+function ampRuleEndAmp(x, low, high) {
+  const whole = v => typeof v === 'number' && Number.isFinite(v) && Number.isInteger(v);
+  if (typeof x !== 'number' || !Number.isFinite(x) || x < 0 || x > 1 || !whole(low) || !whole(high) || high <= low) return null;
+  return low + Math.floor(x * (high - low) + 0.5);
+}
+// The Model's controller as ampRuleCheck takes it (amp_version_rule.controllers_of)
+function ampRuleControllers(control, low, high) {
+  const code = (control || {}).controller;
+  if (code === undefined || code === null || code === 0 || code === 19 || typeof code === 'boolean') return [];
+  const min = ampRuleEndAmp((control || {}).min, low, high), max = ampRuleEndAmp((control || {}).max, low, high);
+  return min === null || max === null ? [{controller: code, unread: true}] : [{controller: code, min, max}];
+}
 // May a block switch to v? facts: {amps (the 8 saved), table, perSnapshot, playing, live, snapshotEdits, controllers}.
 // {ok, text, blocking, controllers, amp, unread}, as amp_version_rule.version_check
 function ampRuleCheck(v, facts) {
@@ -65,12 +80,16 @@ function ampRuleCheck(v, facts) {
     out.unread = unread;
     if (unread && !out.blocking.length) { out.text = AMP_RULE_SNAPS_NOT_READ; return out; }
   }
+  const unknown = [];
   for (const [name, codes] of AMP_RULE_CONTROLLERS) {
     for (const c of f.controllers || []) {
       if (!c || !codes.includes(c.controller)) continue;
-      if (['min', 'max'].some(end => ampRuleLacks(f.table, ampRuleNumber(c[end]), v)) && !out.controllers.includes(name)) out.controllers.push(name);
+      if (c.unread) unknown.push(name);
+      else if (['min', 'max'].some(end => ampRuleLacks(f.table, ampRuleNumber(c[end]), v)) && !out.controllers.includes(name)) out.controllers.push(name);
     }
   }
+  if (unknown.length && !out.blocking.length && !out.controllers.length) { out.text = AMP_RULE_CONTROLLER_NOT_READ(unknown[0]); out.unread = true; return out; }
+  out.unread = out.unread || unknown.length > 0;
   if (!per && live !== null && ampRuleLacks(f.table, live, v)) out.amp = true;
   if (out.blocking.length) out.text = ampRuleSnapshotsText(out.blocking, v);
   else if (out.controllers.length) out.text = out.controllers[0] + ' amp has no ' + ampRuleName(v);
@@ -94,6 +113,17 @@ function ampRulePick(amps, id, model, name) {
   if (table ? !ampRuleMayUse(table, num, v) : !['floor', 'old'].includes(state))
     return {slot: null, why: 'Number ' + num + ' has no ' + ampRuleName(v) + '. ' + (keep ? 'This block keeps its type, so it cannot play ' + who + '.' : 'Send its A2 Lite from the NAM library first.')};
   return {slot: num, engine: AMP_RULE_BLOCKS[v]};
+}
+// A number picked for a NAM block from the Floor's own list (the Captures drawer, a store row): the block keeps its type
+// (decision 1), so the number must hold the block's version. {slot, engine} or {slot: null, why}; null when the block is
+// no NAM Lite kind (another block or a new place: the row's own version, as before)
+function ampRuleKeep(amps, slot, model) {
+  const v = Object.keys(AMP_RULE_BLOCKS).find(k => AMP_RULE_BLOCKS[k] === model);
+  if (!v) return null;
+  const table = ampRuleTable(amps && amps.held);
+  if (!table) return {slot: null, why: 'The Floor’s numbers are not read yet, so the amp could not be set. Nothing was changed.'};
+  if (!ampRuleMayUse(table, slot, v)) return {slot: null, why: 'Number ' + slot + ' has no ' + ampRuleName(v) + '. This block keeps its type. Nothing was changed.'};
+  return {slot, engine: model};
 }
 // The one action with a refusal: amp (the snapshot being edited's) on every blocking snapshot; null when that cannot
 // make the change go through

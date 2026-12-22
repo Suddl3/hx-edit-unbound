@@ -432,7 +432,7 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
             summary = getattr(live_store, 'summary', None)
             if summary is None:
                 summary = getattr(FLOOR_STORE_SESSION, 'summary', None)
-            focus_view.set_version_captures(summary)       # (the Workbench's Version row: what each number holds)
+            focus_view.set_version_captures(summary, version_floor=True)   # (the Version row's numbers; unread: refused)
             listed = (live_store.listing(FLOOR_STORE_SESSION)[0] if live_store is not None
                       else getattr(FLOOR_STORE_SESSION, 'listed', None))
             return floor_amps.amps_view(library, FLOOR_SEEN, summary, listed)

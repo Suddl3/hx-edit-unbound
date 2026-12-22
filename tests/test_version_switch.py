@@ -317,7 +317,7 @@ class OnlyOnAVersionFloorTests(unittest.TestCase):
         launcher = (ROOT / 'start-hx-edit-nam.pyw').read_text(encoding='utf-8')
         body = launcher[launcher.index('    def amps_view():'):launcher.index('    memory = None')]
         self.assertLess(body.index('focus_view.set_version_captures(None)'), body.index('if library is None or not floor_firmware.version_store(FLOOR_SEEN):'))
-        self.assertLess(body.index('if library is None or not floor_firmware.version_store(FLOOR_SEEN):'), body.index('focus_view.set_version_captures(summary)'))
+        self.assertLess(body.index('if library is None or not floor_firmware.version_store(FLOOR_SEEN):'), body.index('focus_view.set_version_captures(summary, version_floor=True)'))
 
 
 LAYOUT = (ROOT / 'workbench_layout.js').read_text(encoding='utf-8')
@@ -457,7 +457,7 @@ class BesideFullLauncherTests(unittest.TestCase):
         view = self.view([full, {'dsp': 0, 'id': 'block2', 'model': 'HD2_DelaySimple', 'position': 2, 'path': 0}])
         view._offered = lambda cab: {PEDAL, LITE}
         self.assertEqual(view.checked_add({'dsp': 0, 'lane': 0, 'place': 5, 'symbol': LITE})['symbol'], LITE)    # the one Lite
-        view._capture_engine = lambda slot, engine: PEDAL
+        view._capture_engine = lambda slot, engine, plays=None: PEDAL
         self.assertIsNone(view.checked_capture({'dsp': 0, 'id': 'block2', 'slot': 5}))                 # a capture on a Pedal
         self.assertEqual(self.notices(view), [WORDS['pedal']])
         view = self.view([nam(PEDAL), {'dsp': 0, 'id': 'block2', 'model': 'HD2_DelaySimple', 'position': 2, 'path': 0}])
@@ -488,7 +488,10 @@ class CheckedTests(unittest.TestCase):
     def view(blocks, models=(FULL, ENGINE, LITE, L16, L14)):
         view = focus_view.FocusView.__new__(focus_view.FocusView)
         view.queue = queue.Queue()
-        view.state = {'blocks': ENDS + list(blocks), 'irs': []}
+        # (block1's assignments as the Workbench reads the selected block: nothing per snapshot, no controller; without a
+        # reading the rule refuses, review MEDIUM 5)
+        view.state = {'blocks': ENDS + list(blocks), 'irs': [], 'snapshot': 0,
+                      'assign': {'dsp': 0, 'id': 'block1', 'controls': {}, 'footswitch': {}, 'snapshots': [{'values': {}} for _ in range(8)]}}
         catalog = {'models': {m: {'params': []} for m in models}, 'lists': [{'name': 'NAM Full', 'folders': [{'name': 'All', 'models': [FULL]}]}]}
         view.catalog = lambda: catalog
         return view
@@ -514,9 +517,9 @@ class CheckedTests(unittest.TestCase):
     def test_refused_and_said(self):
         view = self.view([nam(LITE)])
         self.assertIsNone(view.checked_version({'dsp': 0, 'id': 'block1', 'slot': 5, 'engine': L14}))     # not at 5
-        self.assertEqual(self.notices(view), ['The Lite 14 version is not at number 5 on the Floor. Nothing was changed.'])
+        self.assertEqual(self.notices(view), ['Number 5 has no Lite 14. Nothing was changed.'])            # (the Floor's words)
         self.assertIsNone(view.checked_version({'dsp': 0, 'id': 'block1', 'slot': 5, 'engine': FULL}))     # damaged there
-        self.assertEqual(self.notices(view), ['The Full version is not at number 5 on the Floor. Nothing was changed.'])
+        self.assertEqual(self.notices(view), ['Number 5 has no Full. Nothing was changed.'])
         focus_view.set_version_captures(None)
         self.assertIsNone(view.checked_version({'dsp': 0, 'id': 'block1', 'slot': 5, 'engine': L16}))
         self.assertEqual(self.notices(view), [focus_view.FocusView.VERSION_NOT_READ])

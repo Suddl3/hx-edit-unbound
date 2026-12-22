@@ -346,17 +346,20 @@ function snapRule(block, v) {
   const amp = snapNumber(block.slot);
   const check = ampRuleCheck(v, {amps, table, perSnapshot: model.controller === SNAP_BY, playing: snapNow(), live: amp,
     snapshotEdits: ampRuleSnapshotEdits(typeof options !== 'undefined' && options ? options.floorSettings : null),
-    controllers: model.controller && model.controller !== SNAP_BY ? [model] : []});
+    controllers: (() => { const p = ((typeof catalog !== 'undefined' && catalog && catalog.models && catalog.models[block.model] || {}).params || []).find(x => x.id === SNAP_MODEL) || {};
+                          return ampRuleControllers(model, p.min, p.max); })()});
   return {check, plan: ampRulePutPlan(v, check, table, amp), amp};
 }
 // The one action with a refusal: the amp of the snapshot being edited put on every blocking snapshot (warned first, as
-// any job over several snapshots), after which the version change goes through (snapAmpsReading: thenSwitch)
+// any job over several snapshots), after which the version change goes through. The switch is the job's own (job.then:
+// this block, its model, the preset, the version confirmed): it goes only when that job ends whole on that block in that
+// preset (snapVerify); a preset change, another block, a time-out or a failed step ends the job and the switch with it.
 async function snapPutCurrent(block, v, plan) {
   const st = snapState(block), now = snapNow();
   if (!st || !plan || !plan.length || snapBusy(block) || now === null) return false;
   if (typeof confirmBox === 'function' && !(await confirmBox(snapStepWords(plan, now, snapNames()) + ' Then the block switches to ' + SNAP_V[v] + '.', 'Put it there and switch'))) return false;
-  snapCheck = {dsp: block.dsp, id: block.id, to: v, auto: false, making: {}, sent: {}, thenSwitch: true};
-  snapAsk(block, 'bulk', {steps: plan, back: true}, {before: {numbers: st.read.numbers.slice()}, touched: plan.map(x => x.snapshot), num: plan[0].values[SNAP_MODEL]});
+  snapAsk(block, 'bulk', {steps: plan, back: true}, {before: {numbers: st.read.numbers.slice()}, touched: plan.map(x => x.snapshot), num: plan[0].values[SNAP_MODEL],
+                                                     then: {to: v, model: block.model}});
   return true;
 }
 // The amp list's box on the page follows snapPop: whatever ends it (a Change, a job, a reading, another block), the box
@@ -461,12 +464,13 @@ async function snapPutBack(block, back) {
 }
 // A version change (or a Put back of one): the type changed through the Version row's own ask (focus_view.checked_version
 // checks every amp the snapshots use), then the snapshots put back as `before` had them, then read back
-function snapSwitch(block, engine, before) {
+function snapSwitch(block, engine, before, put) {
   const assign = snapAssign(block);
   if (!assign || snapBusy(block)) return false;
   const keep = before || {kind: 'block', model: block.model, slot: block.slot, assign: JSON.parse(JSON.stringify(assign)), plain: snapPlain(block, assign)};
   snapCheck = null; snapSaid = null;
-  snapJobNow = {token: null, kind: before ? 'putback' : 'version', dsp: block.dsp, id: block.id, phase: 'switching', at: Date.now(), preset: snapPreset(), to: engine, before: keep};
+  snapJobNow = {token: null, kind: before ? 'putback' : 'version', dsp: block.dsp, id: block.id, phase: 'switching', at: Date.now(), preset: snapPreset(), to: engine, before: keep,
+                put: put || null};
   if (engine !== block.model) ask('version', {dsp: block.dsp, id: block.id, slot: block.slot, engine});
   else snapAfterSwitch(block);
   snapRedraw();
@@ -521,13 +525,22 @@ function snapVerify(block) {
     const want = job.kind === 'bulk' ? s => job.num : s => job.before.numbers[s];
     const bad = job.touched.filter(s => read.numbers[s] !== want(s));
     const back = job.kind === 'bulk' ? {kind: 'numbers', numbers: job.before.numbers, touched: job.touched} : null;
+    if (job.then) {
+      // (the put-current action: the switch confirmed for this block goes only after the whole put, and if the rule lets it)
+      const to = SNAP_V[job.then.to], put = snapPutWords(job, names);
+      if (bad.length) { say('problem', 'Not set in ' + bad.map(s => names[s] || 'snapshot ' + (s + 1)).join(', ') + '. ' + put + ' The block was not switched to ' + to + '.', back); return; }
+      const rule = block.model === job.then.model ? snapRule(block, job.then.to) : null;
+      if (!rule || !rule.check.ok) { say('problem', put + ' The block was not switched to ' + to + (rule ? ': ' + rule.check.text + '.' : ': it changed meanwhile.'), back); return; }
+      snapSwitch(block, SNAP_VERSION_BLOCK[job.then.to], undefined, {words: put, back});
+      return;
+    }
     if (bad.length) say('problem', 'Not set in ' + bad.map(s => names[s] || 'snapshot ' + (s + 1)).join(', ') + '. The others are.', back);
     else say('done', job.kind === 'bulk' ? 'Done.' : 'Put back.', back);
     return;
   }
   // a version change, or its Put back: everything as `before` had it
   const before = job.before, left = snapLeft(before.assign, assign, snapCount(), before.plain, (typeof state !== 'undefined' && state && state.values) || {});
-  if (block.model !== job.to) { say('refused', 'HX Edit did not switch the block. It is as it was.'); return; }
+  if (block.model !== job.to) { say(job.put ? 'problem' : 'refused', 'HX Edit did not switch the block.' + (job.put ? ' ' + job.put.words : ' It is as it was.'), job.put ? job.put.back : null); return; }
   const back = job.kind === 'version' && !job.relink ? before : null;
   if (left.length) say('problem', 'Could not put back ' + snapLeftWords(left, snapLabel(block), names) + '.' + (back ? ' Put back returns to ' + SNAP_V[SNAP_ENGINES[before.model]] + ' as it was.' : ''), back);
   else say('done', job.kind === 'version' ? 'Done. Every snapshot kept its amp.' : 'Put back.', back);
@@ -539,10 +552,10 @@ function snapAmpsReading(now) {
   if (job) {
     const block = now.blocks.find(b => b && b.dsp === job.dsp && b.id === job.id);
     const preset = now.preset ? now.preset.setlist + ':' + now.preset.number : '';
-    if (!block || preset !== job.preset) { snapJobNow = null; snapSaid = null; }
+    if (!block || preset !== job.preset) { snapJobNow = null; snapSaid = null; if (snapCheck && snapOf(snapCheck, job)) snapCheck = null; }
     else if (job.phase === 'switching') {
       if (block.model === job.to && now.assign && now.assign.dsp === job.dsp && now.assign.id === job.id) snapAfterSwitch(block);
-      else if (Date.now() - job.at > SNAP_SWITCH_MS) { snapJobNow = null; snapSaid = {dsp: job.dsp, id: job.id, kind: 'refused', text: 'HX Edit did not switch the block. It is as it was.'}; }
+      else if (Date.now() - job.at > SNAP_SWITCH_MS) { snapJobNow = null; snapSaid = snapNotSwitched(job, 'HX Edit did not switch the block.'); }
     } else if (job.phase === 'job') {
       const seen = snapJobSeen(now.snapJob, job.token);
       if (seen === 'over') { job.failed = now.snapJob.failed || []; snapVerify(block); }
@@ -562,14 +575,6 @@ function snapAmpsReading(now) {
       if (typeof shownPanel !== 'undefined') shownPanel = '';
     }
     snapSeen[key] = seenNow;
-    // (the put-current action done: the version change it was for goes through, if the Floor's rule now lets it)
-    const c = snapCheck;
-    if (c && c.thenSwitch && !snapJobNow && snapOf(c, sel)) {
-      const rule = snapRule(sel, c.to);
-      c.thenSwitch = false;
-      if (rule && rule.check.ok) snapSwitch(sel, SNAP_VERSION_BLOCK[c.to]);
-      else if (rule) snapSaid = {dsp: sel.dsp, id: sel.id, kind: 'refused', text: rule.check.text + '. Nothing was switched.'};
-    }
   }
   if (snapCheck) snapCheckTick();
   snapPopSync();
@@ -577,8 +582,21 @@ function snapAmpsReading(now) {
 // A notice from the launcher while a job of ours waits for its switch or its check: the block is as it was
 function snapAmpsRefused(text) {
   if (!snapJobNow || snapJobNow.phase === 'job') return;
-  snapSaid = {dsp: snapJobNow.dsp, id: snapJobNow.id, kind: 'refused', text: 'Nothing was changed: ' + String(text || 'HX Edit did not make that change.')};
+  const why = String(text || 'HX Edit did not make that change.');
+  // (after a put the snapshots did change: the launcher's "Nothing was changed" is not said then)
+  snapSaid = snapJobNow.put ? snapNotSwitched(snapJobNow, 'Not switched: ' + why.replace(/\s*Nothing was changed\.?$/, '')) : {dsp: snapJobNow.dsp, id: snapJobNow.id, kind: 'refused', text: 'Nothing was changed: ' + why};
   snapJobNow = null;
+}
+// What a put-current's snapshots now play, in words: "Lead and Solo play No. 12 now."
+function snapPutWords(job, names) {
+  const where = job.touched.map(s => names[s] || 'snapshot ' + (s + 1));
+  const list = where.length > 1 ? where.slice(0, -1).join(', ') + ' and ' + where[where.length - 1] : where[0];
+  return list + (where.length > 1 ? ' play' : ' plays') + ' No. ' + job.num + ' now.';
+}
+// A switch after a put that did not go: the snapshots it changed are said, with Put back to their amps before
+function snapNotSwitched(job, first) {
+  return job.put ? {dsp: job.dsp, id: job.id, kind: 'problem', text: first + ' ' + job.put.words, back: job.put.back}
+                 : {dsp: job.dsp, id: job.id, kind: 'refused', text: first + ' It is as it was.'};
 }
 // The library changed (a send arrived, a version was made): the version check and "Send and use" follow it
 function snapAmpsLibrary() {
@@ -615,7 +633,8 @@ function snapSendAndUse(block, s, item) {
 // The version check: "Make and send, then switch" goes one amp at a time, a send only once nothing else is on its way
 function snapCheckTick() {
   const c = snapCheck, block = c && state && (state.blocks || []).find(b => b.dsp === c.dsp && b.id === c.id);
-  if (!c || !block) { snapCheck = null; return; }
+  // (the check belongs to this block of this preset, on the type it was opened on: anything else ends it, never a switch)
+  if (!c || !block || (c.preset !== undefined && c.preset !== snapPreset()) || (c.model !== undefined && block.model !== c.model)) { snapCheck = null; return; }
   if (!c.auto) return;
   const st = snapState(block);
   if (!st) { snapCheck = null; return; }
@@ -647,7 +666,7 @@ function snapAmpsVersionPick(block, on, seg) {
   if (seg.current || snapBusy(block)) return true;
   if (seg.v === 'full') { snapSaid = {dsp: block.dsp, id: block.id, kind: 'refused', text: 'A Full holds one amp at a time. Turn Amp per snapshot off first.'}; snapRedraw(); return true; }
   if (!seg.can && !seg.offer) return true;          // (no block for it, no room, the Full's rules: greyed with its reason)
-  snapCheck = {dsp: block.dsp, id: block.id, to: seg.v, auto: false, making: {}, sent: {}};
+  snapCheck = {dsp: block.dsp, id: block.id, to: seg.v, auto: false, making: {}, sent: {}, preset: snapPreset(), model: block.model};
   snapSaid = null;
   snapRedraw();
   return true;

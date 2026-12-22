@@ -228,7 +228,9 @@ function ampVersionChoices(on, ctx) {
     }
     // (the Floor's version rule, amp_rule.js: refused with the Floor's own words; not read: the launcher says it)
     const rule = !every && typeof ctx.rule === 'function' ? ctx.rule(v) : null;
-    if (rule && !rule.ok && !rule.unread) { seg.why = rule.text; seg.refused = true; return seg; }
+    // (refused, or a controller's amps not told: greyed with why; the Floor's numbers not read: the launcher refuses and
+    // says it, the row does not grey every version for it)
+    if (rule && !rule.ok && rule.text !== (typeof AMP_RULE_NOT_READ === 'string' ? AMP_RULE_NOT_READ : null)) { seg.why = rule.text; seg.refused = true; return seg; }
     seg.can = true;
     if (every) { seg.why = 'Check every amp of the snapshots, then switch this block to ' + AMP_BLOCKS[v]; if (s !== own) seg.offer = ['pc', 'bad', 'damaged'].includes(own) ? 'send' : own === 'make' ? 'make' : null; return seg; }
     seg.why = 'Switch this block to ' + AMP_BLOCKS[v] + ', number ' + num + (v === 'full' && ctx.spill !== 'Off' && ctx.spill !== 'On' ? ' (a Full needs Preset Spillover off)' : '');

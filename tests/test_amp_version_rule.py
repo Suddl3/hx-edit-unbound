@@ -66,6 +66,8 @@ CASES = [
      dict(per_snapshot=False, live=9, controllers=[{'controller': 1, 'min': 1, 'max': 128}]), True, '', [], []),
     ('the block\'s own amp lacking it', 'light16', dict(per_snapshot=False, live=11), False,
      'Number 11 has no Lite 16', [], []),
+    ('a controller\'s amps not told', 'light16', dict(per_snapshot=False, live=9, controllers=[{'controller': 1, 'unread': True}]),
+     False, rule.CONTROLLER_NOT_READ.format(name='EXP 1'), [], []),
     ('not read', 'light16', dict(amps=[9] * 8, playing=0, live=9, table=None), False, rule.NOT_READ, [], []),
     ('a snapshot not read', 'light16', dict(amps=[9, 9, None, 9, 9, 9, 9, 9], playing=0, live=9), False,
      rule.SNAPS_NOT_READ, [], []),
@@ -143,16 +145,47 @@ class LauncherTests(unittest.TestCase):
         # 5, 12: A2 Lite, Lite 16, Lite 14; 23: A2 Lite, Lite 16; 9: A2 Lite only
         focus_view.set_version_captures(Summary({5: (0b1110, 1), 12: (0b1110, 2), 23: (0b0110, 3), 9: (0b0010, 4)}))
 
+    def model_range(self, view, low=1, high=128):
+        for m in view.catalog()['models'].values():
+            for p in m['params']:
+                if p['id'] == 'Index':
+                    p.update(min=low, max=high)
+        return view
+
+    def view(self, **kw):
+        return self.model_range(self.Snap.view(**kw))
+
     def test_a_footswitch_on_the_model_blocks_with_the_floors_words(self):
+        """The ends as HX Edit keeps them: fractions of the Model's travel (1..128 here), review MEDIUM 3."""
         L14 = 'HD2_AmpNAMLite14'
-        view = self.Snap.view(controls={'Index': {'controller': 7, 'min': 12, 'max': 9}}, numbers=[12] * 8)
+        f = lambda n: (n - 1) / 127
+        view = self.view(controls={'Index': {'controller': 7, 'min': f(12), 'max': f(9)}}, numbers=[12] * 8)
         self.assertIsNone(view.checked_version({'dsp': 0, 'id': 'block1', 'slot': 12, 'engine': L14}))
         self.assertEqual(self.Snap.notices(view), ['Footswitch amp has no Lite 14. Nothing was changed.'])
-        exp = self.Snap.view(controls={'Index': {'controller': 2, 'min': 5, 'max': 23}}, numbers=[12] * 8)
+        exp = self.view(controls={'Index': {'controller': 2, 'min': f(5), 'max': f(23)}}, numbers=[12] * 8)
         self.assertIsNone(exp.checked_version({'dsp': 0, 'id': 'block1', 'slot': 12, 'engine': L14}))
         self.assertEqual(self.Snap.notices(exp), ['EXP 2 amp has no Lite 14. Nothing was changed.'])
-        empty = self.Snap.view(controls={'Index': {'controller': 1, 'min': 1, 'max': 128}}, numbers=[12] * 8)
+        empty = self.view(controls={'Index': {'controller': 1, 'min': 0.0, 'max': 1.0}}, numbers=[12] * 8)
         self.assertTrue(empty.checked_version({'dsp': 0, 'id': 'block1', 'slot': 12, 'engine': L14}), 'empty ends never block')
+        # (an end that is no fraction, or a Model with no range: not told, refused and said)
+        for controls, view in (({'Index': {'controller': 1, 'min': 12, 'max': 23}}, self.view),
+                               ({'Index': {'controller': 1, 'min': 0.1, 'max': 0.2}}, lambda **kw: self.model_range(self.Snap.view(**kw), None, None))):
+            odd = view(controls=controls, numbers=[12] * 8)
+            self.assertIsNone(odd.checked_version({'dsp': 0, 'id': 'block1', 'slot': 12, 'engine': L14}))
+            self.assertEqual(self.Snap.notices(odd), ['The EXP 1 amps of this block\u2019s Model could not be read, so the version '
+                                                      'could not be switched. Nothing was changed.'])
+
+    def test_the_ends_as_amps(self):
+        self.assertEqual([rule.end_amp(x, 1, 128) for x in (0.0, 11 / 127, 22 / 127, 1.0)], [1, 12, 23, 128])
+        self.assertEqual([rule.end_amp(x, 1, 128) for x in (12, -0.1, True, None, float('nan'))], [None] * 5)
+        self.assertIsNone(rule.end_amp(0.5, None, None))
+        self.assertEqual(rule.controllers_of({'controller': 19, 'min': 0, 'max': 1}, 1, 128), [])
+        self.assertEqual(rule.controllers_of({'controller': 6, 'min': 0.0, 'max': 1.0}, 1, 128), [{'controller': 6, 'min': 1, 'max': 128}])
+        self.assertEqual(rule.controllers_of({'controller': 6, 'min': 12, 'max': 1.0}, 1, 128), [{'controller': 6, 'unread': True}])
+        check = rule.version_check('light16', amps=[], table=TABLE, per_snapshot=False, live=9, controllers=[{'controller': 2, 'unread': True}])
+        self.assertEqual((check['ok'], check['text']), (False, rule.CONTROLLER_NOT_READ.format(name='EXP 2')))
+        other = rule.version_check('light16', amps=[], table=TABLE, per_snapshot=False, live=9, controllers=[{'controller': 4, 'unread': True}])
+        self.assertTrue(other['ok'], 'a Variax knob is no amp the Floor checks')
 
     def test_the_playing_snapshot_and_snapshot_edits(self):
         L14 = 'HD2_AmpNAMLite14'
@@ -185,6 +218,51 @@ class LauncherTests(unittest.TestCase):
         self.assertEqual(self.Snap.notices(view), ['Number 9 has no Lite 16. Nothing was changed.'])
         self.assertIsNone(view.checked_capture({'dsp': 0, 'id': 'block1', 'slot': 60, 'engine': L16}), 'nothing there')
         self.assertEqual(self.Snap.notices(view), [], 'an empty number is not said to lack it')
+
+    def test_a_capture_naming_another_engine_is_a_version_change(self):
+        """Review HIGH 2: a Lite 16 block (snapshots 5, 12, 12, 23, 23, 5, 12, 5) given number 5 as Lite 14 by a capture
+        is refused as the Version row's change is; with no engine it stays Lite 16 and is judged as Lite 16."""
+        L14, L16 = 'HD2_AmpNAMLite14', 'HD2_AmpNAMLite16'
+        view = self.Snap.view()
+        self.assertIsNone(view.checked_capture({'dsp': 0, 'id': 'block1', 'slot': 5, 'engine': L14}))
+        self.assertEqual(self.Snap.notices(view), ['Snapshots 4, 5 have no Lite 14. Nothing was changed.'])
+        self.assertIsNone(view.checked_version({'dsp': 0, 'id': 'block1', 'slot': 12, 'engine': L14}))
+        self.assertEqual(self.Snap.notices(view), ['Snapshots 4, 5 have no Lite 14. Nothing was changed.'], 'the same words')
+        self.assertTrue(view.checked_capture({'dsp': 0, 'id': 'block1', 'slot': 23, 'engine': L16}), 'its own type: no version change')
+        self.assertIsNone(view.checked_capture({'dsp': 0, 'id': 'block1', 'slot': 9}), 'no engine: still a Lite 16')
+        self.assertEqual(self.Snap.notices(view), ['Number 9 has no Lite 16. Nothing was changed.'])
+        plain = self.Snap.view(controls={}, numbers=[5] * 8)
+        self.assertTrue(plain.checked_capture({'dsp': 0, 'id': 'block1', 'slot': 5, 'engine': L14}), 'every snapshot has it')
+
+    def test_not_read_fails_closed(self):
+        """Review MEDIUM 5: another block's reading, or a version Floor whose SUMMARY is not read, refuses."""
+        L14 = 'HD2_AmpNAMLite14'
+        view = self.Snap.view(numbers=[5] * 8)
+        view.state['assign']['id'] = 'block7'
+        self.assertIsNone(view.checked_version({'dsp': 0, 'id': 'block1', 'slot': 5, 'engine': L14}))
+        self.assertEqual(self.Snap.notices(view), [self.fv.FocusView.ASSIGN_NOT_READ])
+        self.fv.set_version_captures(None, version_floor=True)
+        view = self.Snap.view(controls={}, numbers=[5] * 8)
+        self.assertIsNone(view.checked_capture({'dsp': 0, 'id': 'block1', 'slot': 5, 'engine': 'HD2_AmpNAMLite16'}))
+        self.assertEqual(self.Snap.notices(view), [self.fv.FocusView.SNAP_NOT_READ])
+        self.assertIsNone(view.checked_add({'dsp': 1, 'lane': 0, 'place': 3, 'slot': 5}))
+
+    def test_an_empty_live_number_never_blocks(self):
+        """Review LOW: the block's own number holding nothing is no lack."""
+        view = self.Snap.view(controls={}, numbers=[60] * 8)
+        self.assertTrue(view.checked_version({'dsp': 0, 'id': 'block1', 'slot': 60, 'engine': 'HD2_AmpNAMLite14'}))
+
+    def test_the_amps_view_carries_the_table(self):
+        """Review LOW: the page's table goes out with the library message."""
+        import floor_amps
+        from floor_capture_store import Summary
+
+        class Library:
+            def entries(self):
+                return {}
+        view = floor_amps.amps_view(Library(), {}, Summary({5: (0b0110, 1), 9: (0b1000, 2)}), [])
+        self.assertEqual(view['held'], {'5': ['original', 'light16'], '9': ['light14']})
+        self.assertIsNone(floor_amps.amps_view(Library(), {}, None, [])['held'])
 
     def test_an_amp_added_by_name_comes_in_as_a2_lite(self):
         view = self.Snap.view(controls={}, numbers=[12] * 8)
@@ -255,6 +333,54 @@ snapAmpsReading(state);"""
         self.assertIn('Then the block switches to Lite 14.', got['confirmed'][0][0])
         self.assertEqual(got['asked'][1], ['version', {'dsp': 0, 'id': 'block1', 'slot': 12, 'engine': 'HD2_AmpNAMLite14'}])
 
+    PUT = OPEN + """
+await buttons(box, 'Put')[0].click();
+const job = asked[0][1];
+"""
+
+    def test_a_preset_change_during_the_put_never_switches(self):
+        """Review HIGH 1: the switch is the put job's own; another preset ends both."""
+        from test_snapshot_amps import page
+        body = self.PUT + """
+state.preset = {setlist: 0, number: 5, name: 'Other'};
+state.assign.snapshots[3].values.Index = 12; state.assign.snapshots[4].values.Index = 12;
+snapAmpsReading(state);
+state.snapJob = {token: job.token, done: true, failed: []};
+snapAmpsReading(state); snapAmpsReading(state);"""
+        got = page(body, '{asked: asked.map(a => a[0]), check: snapCheck}', **self.world())
+        self.assertEqual(got, {'asked': ['snapJob'], 'check': None})
+
+    def test_the_make_and_send_check_ends_with_its_preset(self):
+        from test_snapshot_amps import page
+        body = ("snapCheck = {dsp: 0, id: 'block1', to: 'light16', auto: true, making: {}, sent: {}, preset: '0:4', model: b().model};"
+                "state.preset = {setlist: 0, number: 5, name: 'Other'}; snapCheckTick();")
+        got = page(body, '{asked, check: snapCheck}', **self.world())
+        self.assertEqual(got, {'asked': [], 'check': None})
+
+    def test_a_put_not_set_everywhere_says_so_and_keeps_put_back(self):
+        """Review MEDIUM 4: a partial put is said as it is, with Put back, and nothing is switched."""
+        from test_snapshot_amps import page
+        body = self.PUT + """
+state.assign.snapshots[3].values.Index = 12;
+state.snapJob = {token: job.token, done: true, failed: [{snapshot: 4, why: 'not-landed'}]};
+snapAmpsReading(state);"""
+        got = page(body, '{asked: asked.map(a => a[0]), said: snapSaid}', **self.world())
+        self.assertEqual(got['asked'], ['snapJob'])
+        self.assertEqual(got['said']['text'], 'Not set in Solo. Lead and Solo play No. 12 now. The block was not switched to Lite 14.')
+        self.assertEqual(got['said']['back'], {'kind': 'numbers', 'numbers': [5, 12, 12, 23, 23, 5, 12, 5], 'touched': [3, 4]})
+
+    def test_a_switch_refused_after_the_put_says_what_was_changed(self):
+        from test_snapshot_amps import page
+        body = self.PUT + """
+state.assign.snapshots[3].values.Index = 12; state.assign.snapshots[4].values.Index = 12;
+state.snapJob = {token: job.token, done: true, failed: []};
+snapAmpsReading(state);
+snapAmpsRefused('Number 12 has no Lite 14. Nothing was changed.');"""
+        got = page(body, '{asked: asked.map(a => a[0]), said: snapSaid}', **self.world())
+        self.assertEqual(got['asked'], ['snapJob', 'version'])
+        self.assertEqual(got['said']['text'], 'Not switched: Number 12 has no Lite 14. Lead and Solo play No. 12 now.')
+        self.assertEqual(got['said']['back']['touched'], [3, 4])
+
     def test_declined_changes_nothing(self):
         from test_snapshot_amps import page
         got = page("globalThis.answer = false;" + self.OPEN + "await buttons(box, 'Put')[0].click();", 'asked', **self.world())
@@ -268,11 +394,55 @@ snapAmpsReading(state);"""
 
     def test_a_plain_block_with_the_model_on_exp_1(self):
         from test_snapshot_amps import page
-        body = ("state.assign.controls = {Index: {controller: 1, min: 12, max: 23}};"
+        body = ("for (const m of Object.values(catalog.models)) for (const p of m.params) if (p.id === 'Index') { p.min = 1; p.max = 128; }"
+                "state.assign.controls = {Index: {controller: 1, min: 11 / 127, max: 22 / 127}};"
                 "const r = ampVersionChoices(ampCapture(b()), {block: b(), blocks: state.blocks, models: catalog.models, rule: v => snapRule(b(), v).check});")
         got = page(body, "r.segments.map(s => [s.v, s.can, s.why])", on=False, **self.world())
         self.assertIn(['light14', False, 'EXP 1 amp has no Lite 14'], got)
         self.assertIn(['original', True, 'Switch this block to NAM A2 Lite, number 12'], got)
+
+
+def store_capture_version(calls):
+    """Runs workbench.html's own storeCaptureVersion (the picker's and the Captures drawer's path) in node with amp_rule.js,
+    a version Floor's library (numbers 5: A2 Lite, Lite 16; 9: Lite 16 only) and stubs for the older store's helpers."""
+    page = (ROOT / 'workbench.html').read_text(encoding='utf-8')
+    fn = page[page.index('function storeCaptureVersion('):page.index('function pickCapture(')]
+    lib = {'floorStore': {'lite': True, 'variants': {}}, 'rows': [{'id': 'a', 'name': 'Plexi'}, {'id': 'b', 'name': 'Recto'}],
+           'amps': {'shown': True, 'held': {'5': ['original', 'light16'], '9': ['light16']},
+                    'rows': {'a': {'num': 5, 'versions': {}}, 'b': {'num': 9, 'versions': {}}}}}
+    source = ((ROOT / 'amp_rule.js').read_text(encoding='utf-8') +
+              f"\nconst lib = {json.dumps(lib)}; const said = []; const toast = w => said.push(w); const ampsOn = () => true;\n"
+              "const workbenchStoreRowRefusal = () => ''; const workbenchStoreEngine = (vs, v, m) => m || 'HD2_AmpNAMLite16';\n"
+              "const workbenchStoreNote = () => ''; const storeHeld = () => null; const WORKBENCH_VERSION_ENGINES = {original: 'HD2_AmpNAMLite'};\n"
+              "const workbenchFullCaptureWords = () => '';\n" + fn +
+              f"\nconsole.log(JSON.stringify({calls}.map(([c, m]) => [storeCaptureVersion(c, m), said.splice(0)])));")
+    run = subprocess.run([NODE, '-e', source], capture_output=True, text=True, encoding='utf-8', timeout=60)
+    if run.returncode:
+        raise AssertionError(run.stderr)
+    return json.loads(run.stdout)
+
+
+@unittest.skipUnless(NODE, 'node is needed to run the page')
+class PagePathTests(unittest.TestCase):
+    """Review HIGH 2: the page's own capture paths, run, not read: by name, and a row of the Captures drawer."""
+
+    def test_by_name_comes_in_as_a2_lite_or_keeps_the_blocks_version(self):
+        got = store_capture_version("[[{id: 'a', name: 'Plexi'}, null], [{id: 'a', name: 'Plexi'}, 'HD2_AmpHelixDelay'],"
+                                    " [{id: 'a', name: 'Plexi'}, 'HD2_AmpNAMLite16'], [{id: 'b', name: 'Recto'}, null],"
+                                    " [{id: 'a', name: 'Plexi'}, 'HD2_AmpNAMLite14']]")
+        self.assertEqual(got[0], [{'slot': 5, 'engine': 'HD2_AmpNAMLite'}, []])
+        self.assertEqual(got[1], [{'slot': 5, 'engine': 'HD2_AmpNAMLite'}, []])
+        self.assertEqual(got[2], [{'slot': 5, 'engine': 'HD2_AmpNAMLite16'}, []])
+        self.assertEqual(got[3][0]['slot'], None, 'Recto has no A2 Lite: never its Lite 16 by name')
+        self.assertEqual(got[3][1], ['Number 9 has no A2 Lite. Send its A2 Lite from the NAM library first.'])
+        self.assertEqual(got[4][0]['slot'], None)
+
+    def test_a_captures_drawer_row_keeps_a_nam_blocks_version(self):
+        got = store_capture_version("[[{slot: 9, variant: 'light16'}, 'HD2_AmpNAMLite'], [{slot: 5, variant: 'original'}, 'HD2_AmpNAMLite16'],"
+                                    " [{slot: 9, variant: 'light16'}, null]]")
+        self.assertEqual(got[0], [{'slot': None, 'engine': None}, ['Number 9 has no A2 Lite. This block keeps its type. Nothing was changed.']])
+        self.assertEqual(got[1], [{'slot': 5, 'engine': 'HD2_AmpNAMLite16'}, []], 'its own version, its own type')
+        self.assertEqual(got[2], [{'slot': 9, 'engine': 'HD2_AmpNAMLite16'}, []], 'a new place: the row\'s own version')
 
 JS = r"""
 const cases = JSON.parse(process.argv[process.argv.length - 1]), out = [];
@@ -284,6 +454,8 @@ for (const c of cases) {
   out.push({ok: got.ok, text: got.text, blocking: got.blocking, controllers: got.controllers,
             plan: ampRulePutPlan(c.variant, got, table, c.amp), offered: ampRuleOffered(table, c.variant)});
 }
+for (const [x, lo, hi] of [[0, 1, 128], [0.5, 1, 128], [11 / 127, 1, 128], [1, 1, 128], [12, 1, 128], [0.3, null, null], [0.25, 0, 127]])
+  out.push(ampRuleEndAmp(x, lo, hi));
 console.log(JSON.stringify(out));
 """
 
@@ -310,6 +482,8 @@ class PageParityTests(unittest.TestCase):
         run = subprocess.run([NODE, '-e', source, json.dumps(cases)], capture_output=True, text=True, encoding='utf-8', timeout=60)
         self.assertEqual(run.returncode, 0, run.stderr)
         got = json.loads(run.stdout)
+        ends = [rule.end_amp(x, lo, hi) for x, lo, hi in ((0, 1, 128), (0.5, 1, 128), (11 / 127, 1, 128), (1, 1, 128), (12, 1, 128), (0.3, None, None), (0.25, 0, 127))]
+        self.assertEqual(got[len(CASES):], ends)
         for (name, *_), g, w in zip(CASES, got, want):
             self.assertEqual(g, w, name)
 
@@ -340,7 +514,7 @@ class PageParityTests(unittest.TestCase):
         for build in ('build-windows.py', 'build-macos.py'):
             self.assertIn("'amp_rule.js'", (ROOT / build).read_text(encoding='utf-8'))
         self.assertIn("'amp_version_rule.py'", (ROOT / 'build-windows.py').read_text(encoding='utf-8'))
-        self.assertIn('ampRulePick(lib.amps, row.id, model, c.name)', page, 'the picker\'s by-name path uses the rule')
+
 
 
 if __name__ == '__main__':
