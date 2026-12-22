@@ -1200,6 +1200,7 @@
 <script src="engine_badge.js"></script>
 <script src="amp_send.js"></script>
 <script src="snapshot_amps.js"></script>
+<script src="amp_rule.js"></script>
 <script src="generic_pictures.js"></script>
 <script src="floor_packs.js"></script>
 <script src="floor_settings.js"></script>
@@ -2497,6 +2498,10 @@ function storeCaptureVersion(c, model = null) {
     return {slot: c.slot, engine};
   }
   const row = ((lib && lib.rows) || []).find(r => r.id === c.id) || c, want = row.defaultVersion || 'original';
+  // (one amp, one number: the Floor's rule, amp_rule.js ampRulePick: the block's own version, or A2 Lite by name)
+  if (typeof ampRulePick === 'function' && typeof ampsOn === 'function' && ampsOn() && lib.amps && lib.amps.rows && lib.amps.rows[row.id]) {
+    const pick = ampRulePick(lib.amps, row.id, model, c.name); if (pick.slot === null) toast(pick.why); return pick;
+  }
   const variants = lib && lib.floorStore ? lib.floorStore.variants : null, name = key => ({original: 'A2 Lite', light16: 'Lite 16', light14: 'Lite 14', pedal: 'Pedal'})[key] || key;   // (a store Floor: named by its block)
   for (const key of [want, 'original', 'light16', 'light14', 'pedal']) {
     const held = storeHeld(row, key), engine = workbenchStoreEngine(variants, key, model);

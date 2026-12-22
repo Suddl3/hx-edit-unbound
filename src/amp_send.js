@@ -226,6 +226,9 @@ function ampVersionChoices(on, ctx) {
       seg.why = 'Does not fit DSP ' + (block.dsp + 1) + ': HX Edit needs ' + pct(need) + ' free for it, ' + pct(ctx.room.left) + ' is free';
       return seg;
     }
+    // (the Floor's version rule, amp_rule.js: refused with the Floor's own words; not read: the launcher says it)
+    const rule = !every && typeof ctx.rule === 'function' ? ctx.rule(v) : null;
+    if (rule && !rule.ok && !rule.unread) { seg.why = rule.text; seg.refused = true; return seg; }
     seg.can = true;
     if (every) { seg.why = 'Check every amp of the snapshots, then switch this block to ' + AMP_BLOCKS[v]; if (s !== own) seg.offer = ['pc', 'bad', 'damaged'].includes(own) ? 'send' : own === 'make' ? 'make' : null; return seg; }
     seg.why = 'Switch this block to ' + AMP_BLOCKS[v] + ', number ' + num + (v === 'full' && ctx.spill !== 'Off' && ctx.spill !== 'On' ? ' (a Full needs Preset Spillover off)' : '');
@@ -803,7 +806,10 @@ function ampVersionFacts(block, on) {
   const pending = ampSwitch && ampSwitch.dsp === block.dsp && ampSwitch.id === block.id ? ampSwitch : null;
   const beside = engine => typeof workbenchFullBeside === 'function' ? workbenchFullBeside(engine, block, state && state.blocks, catalog && catalog.models) : '';
   const every = typeof snapAmpsOn === 'function' && snapAmpsOn(block);     // (Amp per snapshot: snapshot_amps.js)
-  return ampVersionChoices(on, {block, blocks: state && state.blocks, room: space, need, models: catalog && catalog.models, spill: ampSpillover(), pending, beside, every});
+  // (the Floor's version rule for a block whose amp is the same in every snapshot: the EXP / footswitch amps of its Model;
+  // per snapshot, the check box says it, snapshot_amps.js snapRule)
+  const rule = v => typeof snapRule === 'function' ? (snapRule(block, v) || {}).check || null : null;
+  return ampVersionChoices(on, {block, blocks: state && state.blocks, room: space, need, models: catalog && catalog.models, spill: ampSpillover(), pending, beside, every, rule});
 }
 // The row (null when it has nothing to switch between): one segment per version, its reasons and its notes
 function ampVersionRow(block, on) {
@@ -907,7 +913,12 @@ function ampPickerCards(block, cards, query, seg) {
     const counts = ampChipCounts(all.map(x => x.row), ['', ...namKinds().map(k => k.name)], namKind);
     [...seg.children].forEach((button, i) => { const b = button.querySelector('b.num'); if (b && i < counts.length) b.textContent = String(counts[i]); });
   }
-  const items = all.filter(x => !q || x.row.name.toLowerCase().includes(q) || String(x.n) === q)
+  // (the Floor's rule, the owner's decision 1: a block's Model only an amp that has the block's version; the others are
+  // not offered, as the Floor's Model knob skips them. amp_rule.js, the launcher's table lib.amps.held)
+  const table = typeof ampRuleTable === 'function' ? ampRuleTable(amps.held) : null;
+  const offered = all.filter(x => ['floor', 'old'].includes(ampState(x.amp, want)) && (typeof ampRuleOffers !== 'function' || ampRuleOffers(table, x.n, want)));
+  const hidden = all.length - offered.length;
+  const items = offered.filter(x => !q || x.row.name.toLowerCase().includes(q) || String(x.n) === q)
     .filter(x => typeof pickedKind === 'undefined' || !pickedKind || typeof namKind !== 'function' || namKind(x.row) === pickedKind);
   const g = el('div', 'ag');
   g.setAttribute('role', 'listbox'); g.setAttribute('aria-label', 'Amps by number');
@@ -926,7 +937,8 @@ function ampPickerCards(block, cards, query, seg) {
     t.onclick = () => ampPickNumber(block, x.n, x.row);
     g.append(t);
   }
-  const head = el('p', 'agp', items.length ? 'Pick an amp by name. The block keeps its type and plays that amp’s ' + AMP_NAMES[want] + '.' : q ? 'No amp here matches.' : 'No amp has a number yet. Send one from the NAM library.');
+  const head = el('p', 'agp', (items.length ? 'Pick an amp by name. The block keeps its type and plays that amp’s ' + AMP_NAMES[want] + '.' : q ? 'No amp here matches.' : hidden ? 'No amp on the Floor has a ' + AMP_NAMES[want] + ' yet.' : 'No amp has a number yet. Send one from the NAM library.') +
+    (hidden ? ' Only amps with a ' + AMP_NAMES[want] + ' on the Floor are listed (' + hidden + (hidden === 1 ? ' amp has' : ' amps have') + ' none).' : ''));
   cards.replaceChildren(head, g);
 }
 function ampPickNumber(block, n, row) {

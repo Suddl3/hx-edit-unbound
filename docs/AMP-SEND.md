@@ -432,6 +432,32 @@ Version knob dropping the link.
 5. Set Global Settings > Snapshot Edits to Discard, repeat 2, change preset and come back: is the amp still there?
 6. Turn it off: "Keep which amp?" Pick one that is not playing, and check every snapshot plays it.
 
+## The Floor's version rule in HX Edit (2026-12-22, branch `feat/snapshot-amp-rules`)
+
+The owner's decisions of 2026-12-20 to 22, as the Floor's Version knob has them (hx-unbound-floor
+`feat/version-knob-two-knobs`, `test_version_knob_notice.py`), in one rule: `src/amp_version_rule.py` (the launcher) and
+`src/amp_rule.js` (the page), the same functions, run on the same cases by `tests/test_amp_version_rule.py`.
+
+- **The table** (which versions number n holds): the last whole SUMMARY's places (damaged ones left out) and the last
+  whole LIST's file n (a v0.10.0 copy counts for its own kind only). The launcher keeps it (`focus_view.rule_table`);
+  the page gets it as `lib.amps.held` (`floor_amps.amps_view`). Not read: no amp is offered by the rule, the launcher
+  refuses every change ("The Floor's numbers are not read yet"). It is as fresh as the last SUMMARY (each library
+  message): a change made on the Floor since is seen at the next reading.
+- **A block's Model** only an amp whose number holds the block's version: the block's amp picker and the
+  amp-per-snapshot picker list only those; the launcher's capture, add and snapshot-job checks refuse the rest
+  ("Number 9 has no Lite 16. Nothing was changed."). No lighter version a bigger block could play: an A2 Lite block is
+  never given a number holding only a Lite 16 (this was allowed before, `AMP_PLAYS`).
+- **By name**: an amp picked for a new place or another block comes in as A2 Lite; a NAM Lite block keeps its type and
+  needs that version (`ampRulePick`).
+- **A version change** is refused when a snapshot's amp (all eight; the one playing by its live amp, and by its saved
+  one too unless Snapshot Edits is Recall; not read: judged as Discard) or the Model's EXP 1, EXP 2 or footswitch min /
+  max amp lacks it. Empty numbers never block. The words are the Floor's: "Snapshots 1, 3, 5-7 have no Lite 16", else
+  "EXP 1 amp has no Lite 16" (EXP 1, EXP 2, Footswitch: the first). The check box offers one action, "Put <the amp of
+  the snapshot being edited> on Snapshots 4, 5 and switch" (asked first, only when that amp has the version and no
+  controller blocks); after the job the switch goes through if the rule now lets it. Nothing else is written.
+- **Not checked on a Floor**: whether HX Edit's tree gives the Model's EXP / footswitch min and max as amp numbers
+  (a fraction would be read as no amp, so it would not block); Snapshot Edits changed on the Floor after HX Edit read it.
+
 ## Safest first
 
 1. Extend `FakeFloor` (tests) into a simulated store with the version region: the slots, the amp id rule and its

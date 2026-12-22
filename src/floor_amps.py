@@ -704,7 +704,10 @@ def amps_view(library, firmware, summary=None, listed=None, *, problem=None, kep
                           'message': (record or {}).get('message') or '', 'live': live or ''}
     used = set(numbers)
     free = next((n for n in range(1, 129) if n not in used and n not in set(kept or ())), None)
+    import amp_version_rule
     return {'shown': True, 'read': summary is not None, 'problem': str(problem) if problem else None,
             'lo': 1, 'hi': 128, 'rows': rows,
+            # (the Floor's version rule's table, amp_version_rule / amp_rule.js: what each number holds; None not read)
+            'held': amp_version_rule.held_view(summary, listed),
             'numbers': {str(n): spot for n, spot in sorted(numbers.items())},
             'nextFree': free, 'used': len(used), 'offered': sorted(offered, key=VERSION_ORDER.index)}

@@ -28,6 +28,7 @@ AMP = (ROOT / 'amp_send.js').read_text(encoding='utf-8')
 BADGE = (ROOT / 'engine_badge.js').read_text(encoding='utf-8')
 SNAP = (ROOT / 'snapshot_amps.js').read_text(encoding='utf-8')
 FOCUS = (ROOT / 'focus_view.js').read_text(encoding='utf-8')
+RULE = (ROOT / 'amp_rule.js').read_text(encoding='utf-8')
 PAGE = (ROOT / 'workbench.html').read_text(encoding='utf-8')
 L16, L14, PEDAL = 'HD2_AmpNAMLite16', 'HD2_AmpNAMLite14', 'HD2_AmpNAMPedal'
 A, B, C, D, E = ('a' * 64, 'b' * 64, 'c' * 64, 'd' * 64, 'e' * 64)
@@ -99,7 +100,7 @@ def world(*, model=L16, numbers=NUMBERS, on=True, bass=BASS, now=1, amps=None, s
 
 def page(body, expression, **kw):
     """Runs `body` (may await) on the page with the world, then returns `expression`."""
-    source = DOM + BADGE + AMP + SNAP + world(**kw) + f'\n(async () => {{\nconst b = () => state.blocks[0];\n{body}\nprocess.stdout.write(JSON.stringify({expression}));\n}})().catch(e => {{ process.stderr.write(String(e && e.stack || e)); process.exit(1); }});'
+    source = DOM + BADGE + AMP + SNAP + RULE + world(**kw) + f'\n(async () => {{\nconst b = () => state.blocks[0];\n{body}\nprocess.stdout.write(JSON.stringify({expression}));\n}})().catch(e => {{ process.stderr.write(String(e && e.stack || e)); process.exit(1); }});'
     with tempfile.TemporaryDirectory() as folder:
         script = Path(folder) / 'run.cjs'
         script.write_text(source, encoding='utf-8')
@@ -530,8 +531,13 @@ class LauncherTests(unittest.TestCase):
         focus_view.set_store_captures(True, [entry(40, 0), entry(41, 16)])
         focus_view.set_version_captures(Summary({}))
         lite = self.view(model=LITE)
-        for n in (40, 41):         # (an A2 Lite block plays an A2 Lite or a Lite 16 file)
-            self.assertTrue(lite.checked_snap_job({'dsp': 0, 'id': 'block1', 'token': 't', 'steps': [{'snapshot': 4, 'values': {'Index': n}}]}), n)
+        # (the Floor's rule, the owner's decision 1, 2026-12-22: an A2 Lite block takes only a number that has an A2 Lite,
+        # never the Lite 16 file its kernel could play)
+        self.assertTrue(lite.checked_snap_job({'dsp': 0, 'id': 'block1', 'token': 't', 'steps': [{'snapshot': 4, 'values': {'Index': 40}}]}))
+        self.assertIsNone(lite.checked_snap_job({'dsp': 0, 'id': 'block1', 'token': 't', 'steps': [{'snapshot': 4, 'values': {'Index': 41}}]}))
+        self.assertEqual(self.notices(lite), ['Number 41 has no A2 Lite on the Floor. Nothing was changed.'])
+        l16 = self.view(model=L16)
+        self.assertTrue(l16.checked_snap_job({'dsp': 0, 'id': 'block1', 'token': 't', 'steps': [{'snapshot': 4, 'values': {'Index': 41}}]}))
         l14 = self.view(model=L14)
         self.assertIsNone(l14.checked_snap_job({'dsp': 0, 'id': 'block1', 'token': 't', 'steps': [{'snapshot': 4, 'values': {'Index': 41}}]}))
 
@@ -570,7 +576,7 @@ class LauncherTests(unittest.TestCase):
     def test_the_version_row_checks_every_snapshots_amp(self):
         view = self.view()
         self.assertIsNone(view.checked_version({'dsp': 0, 'id': 'block1', 'slot': 12, 'engine': L14}))
-        self.assertEqual(self.notices(view), ['The Lite 14 version is not on the Floor for number 23. Nothing was changed.'])
+        self.assertEqual(self.notices(view), ['Snapshots 4, 5 have no Lite 14. Nothing was changed.'])
         ok = self.view(numbers=[5, 12, 12, 5, 5, 5, 12, 5])
         self.assertEqual(ok.checked_version({'dsp': 0, 'id': 'block1', 'slot': 12, 'engine': L14})['keep'], True)
         focus_view.set_version_captures(Summary({5: (0b101110, 1), 12: (0b101110, 2)}))
@@ -703,13 +709,15 @@ class FloorOnlyTests(unittest.TestCase):
     def test_the_picker_offers_them_by_floor_name_and_number(self):
         body = "snapPop = {dsp: 0, id: 'block1', s: 1, ask: null, copy: null, query: ''}; const p = snapPopBox(b());"
         got = page(body, "all(p, x => x.attrs.role === 'option' || /^g$/.test(x.className)).map(x => text(x))", **floor_only())
-        self.assertEqual(got[:4], ['On the Floor as A2 Lite', 'FNDR BFDRI VB Clean BAL2 CAB No. 9 · not in library',
-                                   'BRIT50 Plexi Crunch Bal2 CAB No. 10 · now · not in library',
-                                   'RECTO Modern Lead No. 11 · not in library'])      # (a Lite 16 file plays on an A2 Lite block)
+        self.assertEqual(got[:3], ['On the Floor as A2 Lite', 'FNDR BFDRI VB Clean BAL2 CAB No. 9 · not in library',
+                                   'BRIT50 Plexi Crunch Bal2 CAB No. 10 · now · not in library'])
         self.assertNotIn('None yet', got)
+        # (the Floor's rule, the owner's decision 1, 2026-12-22: a Lite 16 file is no A2 Lite, so an A2 Lite block is not
+        # offered it, though its kernel could play it)
+        self.assertFalse(any('RECTO' in x for x in got))
         self.assertFalse(any('TWEED Full' in x for x in got))                                # (a Full file: not for this block)
-        got = page(body + "all(p, x => x.attrs.role === 'option' && text(x).startsWith('RECTO'))[0].click();", 'asked[0][1].steps', **floor_only())
-        self.assertEqual(got, [{'snapshot': 1, 'values': {'Index': 11}}])
+        got = page('', 'snapAmpChoices(lib.amps, [], "light16", "", lib.storeSlots).floor.map(x => x.num)', **floor_only())
+        self.assertEqual(got, [11])
         got = page('', 'snapAmpChoices(lib.amps, [], "light14", "", lib.storeSlots).floor.map(x => x.num)', **floor_only())
         self.assertEqual(got, [])                                                             # (no Lite 14 file: none for a Lite 14 block)
 

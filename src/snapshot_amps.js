@@ -122,10 +122,13 @@ function snapSummary(read) {
 // [{id, name, icon, num, state, act: 'use' | 'send' | 'make' | 'none', words}]
 function snapAmpChoices(amps, rows, variant, query, slots) {
   const q = String(query || '').trim().toLowerCase(), floor = [], library = [];
+  // (the Floor's rule, amp_rule.js: only an amp whose number holds this block's version, never a lighter one it plays)
+  const table = typeof ampRuleTable === 'function' ? ampRuleTable(amps && amps.held) : null;
+  const offers = num => typeof ampRuleOffers !== 'function' || ampRuleOffers(table, num, variant);
   // (the amps only the Floor's own list knows, that this block plays: by their Floor name and number)
   const known = new Set((rows || []).filter(r => r && r.id).map(r => r.id));
   for (const slot of (slots && slots.state === 'read' && slots.slots) || []) {
-    if (!slot || (slot.id && known.has(slot.id)) || !snapFloorOnly(slots, slot.idx, variant)) continue;
+    if (!slot || (slot.id && known.has(slot.id)) || !snapFloorOnly(slots, slot.idx, variant) || slot.variant !== variant || !offers(slot.idx)) continue;
     const spot = amps && amps.numbers ? amps.numbers[String(slot.idx)] : null;
     if (spot && spot.id && known.has(spot.id)) continue;
     const name = String((spot && spot.name) || slot.name || 'Number ' + slot.idx);
@@ -139,7 +142,8 @@ function snapAmpChoices(amps, rows, variant, query, slots) {
     const amp = amps && amps.rows ? amps.rows[row.id] : null, num = numOf(row.id);
     const state = amp ? ((amp.versions || {})[variant] || {}).state || 'no' : 'no';
     const item = {id: row.id, name: row.name, icon: row.icon || '', num, state, act: 'none', words: ''};
-    if (num !== null && (state === 'floor' || state === 'old')) { item.act = 'use'; item.words = 'No. ' + num; floor.push(item); continue; }
+    if (num !== null && (state === 'floor' || state === 'old') && offers(num)) { item.act = 'use'; item.words = 'No. ' + num; floor.push(item); continue; }
+    if (num !== null && (state === 'floor' || state === 'old')) { item.words = 'No ' + SNAP_V[variant] + ' at No. ' + num + ' on the Floor'; library.push(item); continue; }
     if (['pc', 'bad', 'damaged'].includes(state)) { item.act = 'send'; item.words = 'Not on the Floor'; }
     else if (state === 'make') { item.act = 'make'; item.words = 'No ' + SNAP_V[variant] + ' yet: Make (' + (SNAP_MAKE[variant] || 'a few min') + ')'; }
     else if (state === 'going') item.words = 'On its way';
@@ -331,6 +335,30 @@ const snapNames = () => ((typeof state !== 'undefined' && state && state.snapsho
 const snapNow = () => (typeof state !== 'undefined' && state && Number.isInteger(state.snapshot) ? state.snapshot : null);
 const snapPreset = () => (typeof state !== 'undefined' && state && state.preset ? state.preset.setlist + ':' + state.preset.number : '');
 const snapAssign = block => (typeof state !== 'undefined' && state && state.assign && state.assign.dsp === block.dsp && state.assign.id === block.id ? state.assign : null);
+// The Floor's version rule for this block and a version v (amp_rule.js, the launcher's amp_version_rule): the eight
+// snapshots' saved amps, the one playing with its live amp and Snapshot Edits (Floor settings), the Model's EXP /
+// footswitch min and max. {check, plan (the put-current action's steps, or null), amp (the edited snapshot's amp)}
+function snapRule(block, v) {
+  if (typeof ampRuleCheck !== 'function') return null;
+  const assign = snapAssign(block), model = ((assign && assign.controls) || {})[SNAP_MODEL] || {};
+  const table = ampRuleTable(typeof lib !== 'undefined' && lib && lib.amps ? lib.amps.held : null);
+  const amps = Array.from({length: 8}, (_, s) => { const x = assign && Array.isArray(assign.snapshots) ? assign.snapshots[s] : null; return x && x.values ? x.values[SNAP_MODEL] : null; });
+  const amp = snapNumber(block.slot);
+  const check = ampRuleCheck(v, {amps, table, perSnapshot: model.controller === SNAP_BY, playing: snapNow(), live: amp,
+    snapshotEdits: ampRuleSnapshotEdits(typeof options !== 'undefined' && options ? options.floorSettings : null),
+    controllers: model.controller && model.controller !== SNAP_BY ? [model] : []});
+  return {check, plan: ampRulePutPlan(v, check, table, amp), amp};
+}
+// The one action with a refusal: the amp of the snapshot being edited put on every blocking snapshot (warned first, as
+// any job over several snapshots), after which the version change goes through (snapAmpsReading: thenSwitch)
+async function snapPutCurrent(block, v, plan) {
+  const st = snapState(block), now = snapNow();
+  if (!st || !plan || !plan.length || snapBusy(block) || now === null) return false;
+  if (typeof confirmBox === 'function' && !(await confirmBox(snapStepWords(plan, now, snapNames()) + ' Then the block switches to ' + SNAP_V[v] + '.', 'Put it there and switch'))) return false;
+  snapCheck = {dsp: block.dsp, id: block.id, to: v, auto: false, making: {}, sent: {}, thenSwitch: true};
+  snapAsk(block, 'bulk', {steps: plan, back: true}, {before: {numbers: st.read.numbers.slice()}, touched: plan.map(x => x.snapshot), num: plan[0].values[SNAP_MODEL]});
+  return true;
+}
 // The amp list's box on the page follows snapPop: whatever ends it (a Change, a job, a reading, another block), the box
 // goes with it, not only a click inside it
 let snapPopShown = null;      // {box, away}
@@ -534,6 +562,14 @@ function snapAmpsReading(now) {
       if (typeof shownPanel !== 'undefined') shownPanel = '';
     }
     snapSeen[key] = seenNow;
+    // (the put-current action done: the version change it was for goes through, if the Floor's rule now lets it)
+    const c = snapCheck;
+    if (c && c.thenSwitch && !snapJobNow && snapOf(c, sel)) {
+      const rule = snapRule(sel, c.to);
+      c.thenSwitch = false;
+      if (rule && rule.check.ok) snapSwitch(sel, SNAP_VERSION_BLOCK[c.to]);
+      else if (rule) snapSaid = {dsp: sel.dsp, id: sel.id, kind: 'refused', text: rule.check.text + '. Nothing was switched.'};
+    }
   }
   if (snapCheck) snapCheckTick();
   snapPopSync();
@@ -584,7 +620,13 @@ function snapCheckTick() {
   const st = snapState(block);
   if (!st) { snapCheck = null; return; }
   const check = snapVersionCheck(st.read, st.amps, st.rows, c.to, st.slots);
-  if (check.ready) { c.auto = false; snapSwitch(block, SNAP_VERSION_BLOCK[c.to]); return; }
+  if (check.ready) {
+    c.auto = false;
+    const rule = snapRule(block, c.to);
+    if (rule && !rule.check.ok) { snapSaid = {dsp: c.dsp, id: c.id, kind: 'refused', text: rule.check.text + '. Nothing was switched.'}; return; }
+    snapSwitch(block, SNAP_VERSION_BLOCK[c.to]);
+    return;
+  }
   if (!check.doable) { c.auto = false; snapSaid = {dsp: c.dsp, id: c.id, kind: 'refused', text: 'Stopped: ' + check.lines.filter(l => !['ok', 'send', 'make', 'going'].includes(l.act)).map(l => l.name + ' (' + l.words + ')').join(', ') + '.'}; return; }
   for (const l of check.lines) {
     if (l.act === 'send' && c.sent[l.id] && l.state === 'bad') { c.auto = false; snapSaid = {dsp: c.dsp, id: c.id, kind: 'refused', text: l.name + ' did not arrive. Nothing was switched.'}; return; }
@@ -832,10 +874,25 @@ function snapCheckBox(block, st) {
     else line.append(el('em', l.act === 'ok' ? '' : 'warn', l.words));
     box.append(line);
   }
+  // (the Floor's rule: every snapshot, the one playing as Snapshot Edits has it, and the Model's EXP / footswitch amps)
+  const rule = snapRule(block, c.to), refused = rule && !rule.check.ok;
+  if (refused) {
+    const said = el('p', 'warn sa-rule', rule.check.text + (rule.check.unread ? '' : '.'));
+    said.setAttribute('role', 'status');
+    box.append(said);
+    if (rule.plan) {
+      const at = snapAt(st.amps, st.rows, rule.amp, c.to, st.slots), who = at.name || 'No. ' + rule.amp;
+      const put = el('button', 'btn sm pri', 'Put ' + who + ' on ' + ampRuleSnapshotsText(rule.check.blocking, c.to).replace(/ ha(s|ve) no .*$/, '') + ' and switch');
+      put.title = 'The amp of ' + (snapNames()[snapNow()] || 'this snapshot') + ' (No. ' + rule.amp + ') goes on every snapshot without ' + SNAP_V[c.to] + ', then the block switches. Nothing else changes.';
+      put.disabled = snapBusy(block);
+      put.onclick = () => snapPutCurrent(block, c.to, rule.plan);
+      box.append(put);
+    }
+  }
   box.append(el('p', '', 'After the switch the Floor steps through the snapshots for a few seconds to check each amp. Turn down first.'));
   const row = el('div', 'btnrow'), cancel = el('button', 'btn sm', 'Cancel'), go = el('button', 'btn sm', 'Switch');
   cancel.onclick = () => { snapCheck = null; snapRedraw(); };
-  go.disabled = !check.ready || snapBusy(block);
+  go.disabled = !check.ready || refused || snapBusy(block);
   go.onclick = () => snapSwitch(block, SNAP_VERSION_BLOCK[c.to]);
   row.append(cancel, go);
   if (!check.ready && check.doable) {

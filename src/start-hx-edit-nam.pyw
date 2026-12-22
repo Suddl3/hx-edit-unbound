@@ -241,6 +241,16 @@ def floor_settings_view(reading):
         return None
 
 
+def snapshot_edits_follow(view):
+    """The version rule's Snapshot Edits (focus_view.SNAPSHOT_EDITS, amp_version_rule) from a Floor settings page view:
+    at the start and after each change on the page. Never stops anything."""
+    try:
+        import focus_view
+        focus_view.set_snapshot_edits(view)
+    except Exception as error:
+        trace({'type': 'floorSettings', 'event': 'snapshot-edits-failed', 'error': f'{type(error).__name__}'})
+
+
 def floor_settings_changing():
     """Whether changing a Floor setting is offered this launch: settings.json "floorSettingsChange" is exactly true and
     the page was read from this Floor. Never raises."""
@@ -860,6 +870,7 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                 try:
                     import floor_settings
                     view = floor_settings.page_view(FLOOR_SETTINGS_READ, change=settings_change) or FLOOR_SETTINGS
+                    snapshot_edits_follow(view)
                     back = FLOOR_SETTINGS_KEEP.view() if FLOOR_SETTINGS_KEEP is not None else None
                     if back is not None and isinstance(view, dict) and view.get('state') == 'read':
                         view = dict(view, putBack=back)     # (floor_settings_keep.Keep.view)
@@ -2148,6 +2159,7 @@ def main():
                 FLOOR_SEEN = floor = SIM_STORE.firmware(floor)
             FLOOR_SETTINGS = floor_settings_view(settings_read)
             FLOOR_SETTINGS_READ = settings_read
+            snapshot_edits_follow(FLOOR_SETTINGS)
             # (the kept copy after a firmware install: read and kept only with changing on and a page read; floor_settings_keep)
             FLOOR_SETTINGS_KEEP = floor_settings_kept()
             print(f'Floor firmware: {floor.describe()} ({floor.source})')
