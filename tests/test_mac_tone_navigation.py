@@ -158,7 +158,7 @@ class TheWiring(unittest.TestCase):
 
     def test_the_model_is_read_when_the_block_or_slot_changes(self):
         body = self.body('  function bindLibrary(state) {', '  // Every UI save')
-        self.assertIn('if (changed || state.blockSlot !== seen.slot)', body)
+        self.assertIn('if (changed || state.blockSlot !== seen.slot || state.storeTarget !== seen.store)', body)
         self.assertIn('state.blockModel = modelOf(seen.controller);', body)
         self.assertIn("reason: 'navigation-target'", body)
         model = self.body('function modelOf(controller) {', 'let active = null;')

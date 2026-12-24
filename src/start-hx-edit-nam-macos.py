@@ -105,14 +105,19 @@ def view_options(options, settings, resources=None):
             'chainArtFiles': chain_art_files(resources) if resources is not None else []}
 
 
-def binding_options(resources):
+def binding_options(resources, options=None):
     """What installTargetBindingMac reads (the .pyw's binding_options): every NAM engine the firmware may have, and
     fullBlock when this copy's model definitions have the NAM A2 Full (its rules for the routes that change a block in
-    HX Edit itself: target_binding_macos.js fullRefusal, slice 8-3)."""
+    HX Edit itself: target_binding_macos.js fullRefusal, slice 8-3). options: the view's; its liteStore, else its
+    pedalStore: a NAM block's Model, else the NAM Pedal block's only, may be store number 128 too (slice 9-2)."""
     import focus_view
     found = {'supportedEngines': list(NAM_ENGINES)}
     if focus_view.FULL_MODEL in focus_view.model_loads(resources):
         found['fullBlock'] = True
+    for key in ('liteStore', 'pedalStore'):
+        if (options or {}).get(key):
+            found[key] = True
+            break
     return found
 
 
@@ -490,6 +495,8 @@ def run_editor(editor, workspace, profiles, scan_failed, *, firmware=None, floor
         options = view_options(options, load_settings(), resources)
         if store_now is not None:
             options.update(store_now.view_options())     # (the store's words and models, as the .pyw's; slice 8-4)
+            # (slice 9-2: whose blocks' Model is a store number, for the library's and TONE3000's block)
+            tone_options.update({key: options[key] for key in ('liteStore', 'pedalStore') if key in options})
         # The Floor link through HX Edit (floor_link_macos.js): once, for the capture store's sender and, when changing,
         # the settings' (slices 8-2, 8-4)
         import floor_store_macos
@@ -501,7 +508,7 @@ def run_editor(editor, workspace, profiles, scan_failed, *, firmware=None, floor
         script = session.create_script(compose_script(scripts, profiles, sidebar_width(), ir_parameters(resources),
                                                       options, slot_check, tone_options=tone_options,
                                                       focus_options=focus_options, floor_link=floor_link,
-                                                      binding_options=binding_options(resources)))
+                                                      binding_options=binding_options(resources, options)))
         posting['script'] = script
         if floor_settings_now is not None and floor_link is not None:
             # A Floor setting changed from the page, through HX Edit's own link (floor_settings_change on
@@ -691,6 +698,7 @@ def main():
             from floor_store_macos import FloorStoreMac
             store_now = FloorStoreMac(floor, libusb=editor_libusb(args.hx_edit_source), firmware_tools=CONVERTER.parent,
                                       trace=launch_core.trace, job=floor_settings_now.job)
+            store_now.tell_panes()
             print(f'Floor firmware: {floor.describe()} ({floor.source})', file=sys.stderr, flush=True)
         asked = firmware is None
         if asked:

@@ -447,10 +447,11 @@ class TheWiring(unittest.TestCase):
         # (3-1: reads only; 3-2 adds the give-back's capture / read / restore / release and the by-name setIndex)
         self.assertIn('function installToneMac(nam, options = {}, binding = null) {', TONE)
         uses = set(re.findall(r'binding\.([A-Za-z]+)\(', TONE))
-        # (4-4: Level's natives, through toneLevelNative; 4-6: a version's block switch, knobs and roll back)
+        # (4-4: Level's natives, through toneLevelNative; 4-6: a version's block switch, knobs and roll back; 9-2: the NAM Full's
+        # rules before a stored capture goes on a block)
         self.assertEqual(uses, {'peekModel', 'peekSlot', 'capture', 'read', 'restore', 'release', 'setIndex',
                                 'editorReady', 'editBufferRead', 'editBufferWrite', 'saveEditBufferTo',
-                                'peekValue', 'setModelCapture', 'setValues', 'undo'})
+                                'peekValue', 'setModelCapture', 'setValues', 'undo', 'fullRefusal'})
         self.assertIn('typedCheck: toneTypedCheck(typed, seen.slot, state.blockModel)', TONE)
 
     @unittest.skipUnless(NODE, 'node is not installed')

@@ -184,9 +184,25 @@ class FloorStoreMac:
         of opened presets keeps the store numbers they play, and a Remove can say which use it)."""
         import floor_firmware
         options = {'storeShown': self.shown()}
+        if floor_firmware.lite_store(self.floor):
+            # (slice 9-2, the .pyw's: a NAM block's Model is a store number there, never a User IR slot; and the blocks
+            # that play each version, smallest first)
+            options['liteStore'] = True
+            options['storeBlocks'] = {variant: list(floor_firmware.store_blocks(self.floor, variant))
+                                      for variant in ('original', 'light16', 'light14', 'pedal')}
+        elif floor_firmware.pedal_store(self.floor):
+            options['pedalStore'] = True             # (the NAM Pedal block's only; the Lite blocks keep User IR slots)
         if floor_firmware.store_models(self.floor):
             options['storeModels'] = list(floor_firmware.store_models(self.floor))
         return options
+
+    def tell_panes(self):
+        """The Workbench's and Focus Mode's captures are store numbers on such a Floor from the start (the .pyw's
+        set_store_captures right after the question; slice 9-2): before their options are made. Its LIST comes later
+        (library_store)."""
+        import floor_firmware
+        import focus_view
+        focus_view.set_store_captures(floor_firmware.lite_store(self.floor), pedal=floor_firmware.pedal_store(self.floor))
 
     # -- while HX Edit is open -----------------------------------------------------------------------------------------
     def script_install(self):

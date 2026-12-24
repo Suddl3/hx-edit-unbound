@@ -173,6 +173,10 @@ function toneLibraryCommand(action) {
 const TONE_NAM_BLOCKS = {HD2_AmpNAMLite: 'NAM A2 Lite', HD2_AmpNAMPedal: 'NAM Pedal', HD2_AmpNAMLite16: 'NAM Lite 16',
   HD2_AmpNAMLite14: 'NAM Lite 14'};
 function tonePreviewRefusal(block) {
+  // (slice 9-2: store: its number is a store number, so there is no IR slot to give back; Windows' words)
+  if (block.store) {
+    return 'Preview on this Floor comes later: this block plays from the Floor’s capture store, not from User IR 128. Put the capture on the Floor from the NAM library.';
+  }
   if (block.model === 'HD2_AmpNAMPedal') {
     return 'This is a NAM Pedal block: it plays pedal versions only. Pick a NAM A2 Lite block, or the Pedal version of this capture.';
   }
@@ -206,7 +210,9 @@ function toneLibraryBind(state, seen) {
   return true;
 }
 
-function toneLibraryLabel(block, name, slot) {
+function toneLibraryLabel(block, name, slot, store = false) {
+  // (slice 9-2: a store number is not a User IR slot, and what that slot holds is not what the block plays)
+  if (store) return `${block} · Model ${slot}`;
   return `${block} · ${name || 'NAM'} · User IR ${slot}`;
 }
 
@@ -245,7 +251,7 @@ function toneLibraryTarget(state) {
       !preview && state.note ? state.note :
       !bound ? state.connectionNote || toneSteerText(state.steer) || 'Select a NAM block to audition.' :
       preview ? 'Auditioning in User IR 128. Input and EQ stay with this block.' :
-      slot === 128 ? 'This block is still on the preview slot (User IR 128). Pick a capture for it in the NAM tab, then preview.' :
+      slot === 128 && !state.storeTarget ? 'This block is still on the preview slot (User IR 128). Pick a capture for it in the NAM tab, then preview.' :
       'Ready to audition on this NAM block.'};
 }
 
@@ -268,6 +274,38 @@ function toneVersionOf(request) {
   return {...asked, model: request.model};
 }
 
+// A Floor whose capture store holds its NAM Lite captures (slice 9-2; tone_view.js liteStore, pedalStore, the Floor's own
+// 0x4f answer): a NAM block's Model is a store number there; one that takes Pedal captures only: the NAM Pedal block's.
+// options: installToneMac's. 'lite' | 'pedal' | ''.
+function toneStoreKind(options) {
+  return options.liteStore === true ? 'lite' : options.pedalStore === true ? 'pedal' : '';
+}
+// The store number a block plays (tone_view.js storeSlotOf). read: {model, slot} from the edit buffer; null: not such a block.
+function toneStoreSlot(store, read) {
+  if (!store || !read || !Object.prototype.hasOwnProperty.call(TONE_NAM_BLOCKS, read.model)) return null;
+  if (store === 'pedal' && read.model !== 'HD2_AmpNAMPedal') return null;
+  return Number.isInteger(read.slot) && read.slot >= 1 && read.slot <= 128 ? read.slot : null;
+}
+// Which versions each block plays from the store (tone_view.js STORE_BLOCK_VERSIONS).
+const TONE_STORE_BLOCK_VERSIONS = {HD2_AmpNAMLite: ['original', 'light16', 'light14'], HD2_AmpNAMLite16: ['light16', 'light14'],
+  HD2_AmpNAMLite14: ['light14'], HD2_AmpNAMPedal: ['pedal']};
+// Put on block with a store number (TonePreview sent the capture to the store first), checked as tone_view.js installStore
+// checks it: the block's model it asks for. Throws Windows' refusal.
+function toneStoreOf(request, store) {
+  const own = (table, key) => Object.prototype.hasOwnProperty.call(table, key);
+  const version = request.version === undefined ? 'original' : request.version;
+  if (store !== 'lite' && !(store === 'pedal' && version === 'pedal')) {
+    throw new Error('This Floor keeps NAM Lite captures in User IR slots. Nothing was changed.');
+  }
+  if (!Number.isInteger(request.store) || request.store < 1 || request.store > 128) throw new Error('Unknown store number. Nothing was changed.');
+  if (version !== 'original' && !own(TONE_VERSION_BLOCKS, version)) throw new Error('Unknown capture version.');
+  const model = request.model !== undefined ? request.model : version === 'original' ? 'HD2_AmpNAMLite' : TONE_VERSION_BLOCKS[version];
+  if (!own(TONE_STORE_BLOCK_VERSIONS, model) || !TONE_STORE_BLOCK_VERSIONS[model].includes(version)) {
+    throw new Error('This version does not play in that block.');
+  }
+  return model;
+}
+
 // The knobs a version keeps (tone_view.js VERSION_KNOBS, keepKnobs): what to write back after the model changed, each
 // value the old block had that the new block has too, of the same kind, where the new block's default differs.
 const TONE_VERSION_KNOBS = ['Drive', 'Bass', 'Mid', 'Treble', 'Presence', 'ChVol', 'Polarity', '@enabled', '@bypassvolume'];
@@ -284,7 +322,7 @@ function toneVersionKnobs(before, after) {
 const TONE_VERSION_UNDO = 2;
 
 // A library command checked against the bound block before anything runs: '' = go on.
-function toneLibraryRequest(request, state) {
+function toneLibraryRequest(request, state, store = '') {
   if (!['audition', 'load', 'use'].includes(request.action)) return '';
   if (!state.bound) return 'Select a NAM block in HX Edit, then try again.';
   if (request.targetVersion !== state.version) return 'The selected NAM block changed. Select the capture again for the current block.';
@@ -296,7 +334,16 @@ function toneLibraryRequest(request, state) {
     }
     return typeof request.file === 'string' && request.file ? '' : 'No capture file to preview.';
   }
-  try { toneVersionOf(request); } catch (error) { return String(error.message); }
+  // (slice 9-2: with a store number, the store's checks; without one, no IR slot goes to a block that plays store numbers)
+  try {
+    if (request.store !== undefined) toneStoreOf(request, store);
+    else {
+      toneVersionOf(request);
+      if (store === 'lite' || (store === 'pedal' && request.version === 'pedal')) {
+        return 'This Floor plays that capture from its capture store, not from a User IR slot. Put it on the Floor from the NAM library. Nothing was changed.';
+      }
+    }
+  } catch (error) { return String(error.message); }
   return typeof request.identity === 'string' && /^[a-f0-9]{64}$/.test(request.identity) ? '' : 'Invalid library capture identity.';
 }
 
@@ -857,6 +904,14 @@ function installToneMac(nam, options = {}, binding = null) {
     } catch (_) { return null; }
   }
   const undoIndex = editor => editor.add(0x3fc).readS32();
+  // (slice 9-2: a block whose Model is a store number has no IR slot control, so nam.modelSlot() says nothing for it: its
+  // number is read from the edit buffer. null: not such a Floor, not such a block, or unreadable)
+  const store = toneStoreKind(options);
+  function storeSlotAt(editor, dsp, block) {
+    if (!store || !binding) return null;
+    try { return toneStoreSlot(store, {model: binding.peekModel(editor, dsp, block)?.model, slot: binding.peekSlot(editor, dsp, block)}); }
+    catch (_) { return null; }
+  }
 
   // The names this editor gave its own previews in User IR 128 (each carries a random tag: nam_convert
   // stage_tone_import), kept by the launcher (Floor memory) from one launch to the next: one of them found in 128 is
@@ -1153,9 +1208,13 @@ function installToneMac(nam, options = {}, binding = null) {
     if (controller.isNull()) return null;
     const editor = editorOf(controller);
     if (editor.isNull() || !editor.readPointer().equals(librarianTable)) return null;
-    const slot = nam.modelSlot();          // (a slot only while a NAM block's Model is shown)
+    let slot = nam.modelSlot(), stored = false;      // (a slot only while a NAM block's Model is shown)
+    if (!Number.isInteger(slot) && store) {          // (slice 9-2: store: slot is the block's store number)
+      slot = storeSlotAt(editor, dspOf(controller), blockOf(controller));
+      stored = slot !== null;
+    }
     if (!Number.isInteger(slot) || slot < 1 || slot > 128) return null;
-    return {controller, editor, position: positionOf(controller), block: blockOf(controller), slot};
+    return {controller, editor, position: positionOf(controller), block: blockOf(controller), slot, store: stored};
   }
   function typedRead(editor, dsp, block) {
     // (slice 3-1: the binding's own read of the block, for the trace; nothing acts on it yet)
@@ -1178,20 +1237,22 @@ function installToneMac(nam, options = {}, binding = null) {
       state.editor = seen ? seen.editor : NULL;
       state.blockSlot = null;
       state.blockModel = null;
+      state.storeTarget = !!seen && seen.store;
     }
     if (seen && state.bound && !state.busy && !state.trial && sameTarget(state)) {
       state.index = undoIndex(state.editor);   // (the player's own edits since: the next command starts from here)
       let name = '';
       try { name = nam.profileLabel(seen.slot) || ''; } catch (_) { name = ''; }
-      state.label = toneLibraryLabel(state.block, name, seen.slot);
+      state.label = toneLibraryLabel(state.block, name, seen.slot, seen.store);
       // (its model is read from the preset when the block or its slot changes, not on every poll: the command reads it
       // again before a preview)
-      if (changed || state.blockSlot !== seen.slot) {
+      if (changed || state.blockSlot !== seen.slot || state.storeTarget !== seen.store) {
         state.blockSlot = seen.slot;
+        state.storeTarget = seen.store;
         state.blockModel = modelOf(seen.controller);
         const typed = typedRead(seen.editor, dspOf(seen.controller), seen.block);
         send({type: 'toneTrace', reason: 'navigation-target', stage: changed ? 'bound' : 'slot', version: state.version,
-          dsp: dspOf(seen.controller), slot: seen.slot, model: state.blockModel, typed,
+          dsp: dspOf(seen.controller), slot: seen.slot, store: seen.store, model: state.blockModel, typed,
           typedCheck: toneTypedCheck(typed, seen.slot, state.blockModel)});
       }
     } else if (changed && !seen) {
@@ -1632,11 +1693,13 @@ function installToneMac(nam, options = {}, binding = null) {
         let selected = null;
         try {
           const seen = readSelected();
-          selected = seen && {dsp: dspOf(seen.controller), block: seen.block, slot: seen.slot};
+          // (slice 9-2: never a block whose number is a store number: 128 is not the preview slot there)
+          selected = seen && !seen.store && {dsp: dspOf(seen.controller), block: seen.block, slot: seen.slot};
         } catch (_) { selected = null; }
         // (slice 3-2: the recorded block read through the edit buffer, whichever block is shown; peekSlot is null
         // unless it is a supported NAM engine)
-        const typed = binding && holds && connection.present && !state.editor.isNull() ?
+        const typed = binding && holds && connection.present && !state.editor.isNull() &&
+          storeSlotAt(state.editor, record.dsp, record.block) === null ?
           binding.peekSlot(state.editor, record.dsp, record.block) : null;
         return toneConnectionEndStep({offline: !connection.present, read: !!nam.slotName(record.originalSlot), holds,
           empty: !holds && nam.slotEmpty(AUDITION_SLOT), record, selected, typed});
@@ -1810,6 +1873,7 @@ function installToneMac(nam, options = {}, binding = null) {
     // connection, waiting up to 10 s for one only remembered; Load then puts it in a free slot 1–127 (never 128). Every
     // refusal comes before the block changes.
     if (state.trial) throw new Error('End the current preview before loading a library capture.');
+    if (request.store !== undefined) return installStore(state, request);
     const identity = request.identity;
     const {version, model} = toneVersionOf(request);      // (slice 4-6: before anything is asked or written)
     let slot = await main(() => { requireTarget(state); return nam.verifiedCaptureSlot(identity, true, version); });
@@ -1839,6 +1903,41 @@ function installToneMac(nam, options = {}, binding = null) {
     request.uploaded = free;
     if (!await placeVersion(state, request, saved.slot, model, saved)) await apply(state, saved, false);
     return {loadedSlot: free};
+  }
+
+  async function installStore(state, request) {
+    // Slice 9-2 (tone_view.js installStore): the capture is in the Floor's store already (TonePreview sent it and passes its
+    // number); only the block changes: its model to one that plays the version, with the number, as ONE undo step, else its
+    // number only. No IR slot, no import. Everything that can refuse comes before the write (toneStoreOf at the request).
+    const model = toneStoreOf(request, store), number = request.store;
+    const {editor, dsp, block} = await main(() => {
+      requireTarget(state);
+      const editor = state.editor, dsp = dspOf(state.controller), block = state.block;
+      const refused = binding ? binding.fullRefusal(editor, {dsp, block, becomes: model}) : 'Versions need HX Edit’s reviewed build on this Mac. Nothing was changed.';
+      if (refused) throw new Error(refused);
+      const was = binding.peekModel(editor, dsp, block)?.model;
+      if (!Object.prototype.hasOwnProperty.call(TONE_NAM_BLOCKS, was)) throw new Error('Select a NAM block in HX Edit first. Nothing was changed.');
+      if (was !== model) {
+        const back = {undo: undoIndex(editor), model: was};
+        try { binding.setModelCapture(editor, dsp, block, model, number); } catch (error) {
+          // (nothing written, or the model without its number, which rollBack undoes)
+          throw new Error(rollBack(state, {editor, back}, String(error.message), null));
+        }
+      } else if (binding.peekSlot(editor, dsp, block) !== number) binding.setIndex(editor, dsp, block, number);
+      send({type: 'toneTrace', reason: 'store-capture', from: was, to: model, number});
+      return {editor, dsp, block};
+    });
+    const confirmed = await until(() => {
+      const read = binding.peekModel(editor, dsp, block);
+      if (!read || read.model !== model || read.index !== number) return false;
+      // (a model change rebuilds the block's parameter view: the selected one is this block's again)
+      const seen = readSelected();
+      if (seen && seen.position + '|' + seen.block === state.key) Object.assign(state, {controller: seen.controller, editor: seen.editor});
+      Object.assign(state, {index: undoIndex(editor), blockModel: model, blockSlot: number, storeTarget: true});
+      return true;
+    }, 3500);
+    if (!confirmed) throw new Error(`Could not confirm Model ${number} on the selected NAM block. Check it in HX Edit.`);
+    return {storeSlot: number};
   }
 
   async function placeVersion(state, request, slot, model, transfer) {
@@ -1954,7 +2053,7 @@ function installToneMac(nam, options = {}, binding = null) {
         Object.assign(result, await main(() => levelAction(request)));
         return;
       }
-      const refused = toneLibraryCommand(request.action) || toneLibraryRequest(request, state);
+      const refused = toneLibraryCommand(request.action) || toneLibraryRequest(request, state, store);
       if (refused) throw new Error(refused);
       // (slice 2-3: no new edit while a preview is ending by itself, or was kept after it could not end)
       // (slice 2-4: nor while the session is held after a connection change or an unconfirmed upload)
@@ -1970,7 +2069,8 @@ function installToneMac(nam, options = {}, binding = null) {
           if (!sameTarget(state)) throw new Error('The target changed. Select TONE3000 again on the desired block.');
           const slot = state.trial ? state.originalSlot : nam.modelSlot();
           state.blockModel = modelOf(state.controller);
-          return {model: state.blockModel, slot};
+          return {model: state.blockModel, slot,
+            store: storeSlotAt(state.editor, dspOf(state.controller), state.block) !== null};
         });
         const refusal = tonePreviewRefusal(block);
         if (refusal) throw new Error(refusal);
@@ -2175,7 +2275,7 @@ function installToneMac(nam, options = {}, binding = null) {
     if (!nam.slotName(leftover.originalSlot)) return;
     if (nam.slotName(AUDITION_SLOT) !== leftover.name) return forgetPreview('preview-gone');
     const seen = readSelected();
-    const step = toneRecoveryStep(leftover, seen && {dsp: dspOf(seen.controller), block: seen.block, slot: seen.slot});
+    const step = toneRecoveryStep(leftover, seen && !seen.store && {dsp: dspOf(seen.controller), block: seen.block, slot: seen.slot});
     if (step === 'moved-on') {
       send({type: 'toneTrace', reason: 'leftover-preview', stage: 'block-moved-on', dsp: leftover.dsp,
         block: leftover.block, slot: seen.slot});

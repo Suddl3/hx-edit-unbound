@@ -189,7 +189,7 @@ class TheWiring(unittest.TestCase):
         body = TONE[TONE.index('async function place('):TONE.index('function listenCommands(')]
         for action in ("'end'", "'bind'", "'load'", "'use'"):
             self.assertIn(action, body)
-        self.assertIn('toneLibraryRequest(request, state)', body)
+        self.assertIn('toneLibraryRequest(request, state, store)', body)
         self.assertIn('loadedSlot', body)
         self.assertIn('usedSlot', body)
         self.assertIn('ended', body)

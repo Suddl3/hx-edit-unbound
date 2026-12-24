@@ -6058,6 +6058,39 @@ block: go to another snapshot and back, then pick another capture for the block.
 value". The same after picking an IR for an IR block, and with a knob of the block. Undo every edit, save nothing, Workbench
 on, quit with HX Edit's own Quit.
 
+**Slice 9-2, scope in detail (2026-12-24; the owner: "Yes" to starting it).** On a Floor whose store holds its NAM Lite
+captures a Lite block's Model is a store number, not a User IR slot; on one that takes only Pedal captures, the NAM Pedal
+block's is. The Mac's copy already has the plain number knob there (`floor_catalog_loads`), but the scripts were not told, so
+the selected block was no target at all and Put on block could not run.
+*Windows code read*: the .pyw (`options`, `binding_options`, `set_store_captures` at the start), `tone_view.js`
+(`storeSlotOf`, `selectedTarget`, `bindSelectedTarget`, `installPermanent`, `installStore`, the audition's refusal),
+`tone_preview.py` (`install_store`, `put_in_store`), `nam_view.js` (`liteStoreIrParameters`, `liteStoreDropOf`),
+`focus_view.py` (`frida_options`).
+- `floor_store_macos.view_options`: `liteStore` with `storeBlocks`, else `pedalStore`, on the .pyw's conditions. The launcher
+  gives the first and last to the binding and `tone_macos.js` too, and says `set_store_captures` right after the question at
+  the start, before the panes' options are made (so `focusLiteStore` is in them).
+- `tone_macos.js`: the selected block's store number read through the binding when HX Edit shows no IR slot control for it;
+  a request with `store` (Put on block, Use, Load) changes the block only: its model and number as one undo step, or the
+  number alone, confirmed by the block's own values. No IR slot, no import. Refusals before the write, as Windows'.
+- Such a block takes no preview (Windows' words). A preview left in User IR 128 is never "given back" to a block whose
+  number is a store number. A load without a store number is refused on such a Floor, so no IR slot lands on a block there.
+- *Different from Windows, on purpose*: the target's label says "Model 5" for such a block, not the name of what User IR 5
+  holds. And a model change HX Edit only half takes is undone, as the Mac's versions do.
+- *Not on the Mac, so nothing to do*: captures dragged from HX Edit's own list, and the NAM categories in its model list.
+
+**Slice 9-2 record (2026-12-24).** Built as scoped, in `floor_store_macos.py`, `start-hx-edit-nam-macos.py` and
+`tone_macos.js`. Tests first (`test_mac_lite_store`, seen failing): the options against the .pyw's conditions on every kind
+of Floor the tests know, the checks and refusals against Windows' own words and table, the write with a stand-in for HX
+Edit. Three tests that read the old source lines follow the new ones. No shared file changed. On a Floor without such a
+store none of it applies. *Not tried on a Floor*, nor in the rebuilt app.
+*Floor run (prepared, not run)*: check the Helix is connected, stop if not; note the log's build, and that its 0x4f reports a
+Lite store. (1) Select a NAM A2 Lite block: the library names it "block… · Model N", N as the Floor shows. (2) Put on block
+of a capture already in the store: the number changes, it plays, one Undo brings the old one back. (3) Its Pedal version:
+the block becomes NAM Pedal with its number, one Undo. (4) A capture not in the store yet: this writes to the store, so
+only with the owner's OK for that run, then Remove from Floor. (5) Preview on such a block is refused. (6) The Workbench's
+capture list on a Lite block shows store numbers, 128 included. Undo every edit, save nothing, Workbench on, quit with HX
+Edit's own Quit.
+
 **What a Floor must show.** 9-1: any Floor. 9-2 to 9-5: a build with a Lite store, and `versions: 1` for the last two; the
 owner's Floor reported no store (s93), so tmuka's, or the owner's on such a build. 9-6: a build whose 0x4f has `set`.
 Known on Windows and to expect here: Undo after a version switch is not reliable, a job over several snapshots is not one

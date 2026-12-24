@@ -278,7 +278,7 @@ class TheLauncher(unittest.TestCase):
         self.assertIn(f'targetBinding = installTargetBindingMac({json.dumps({"supportedEngines": list(module.NAM_ENGINES)})}); }}',
                       plain)
         source = (SRC / 'start-hx-edit-nam-macos.py').read_text(encoding='utf-8')
-        self.assertRegex(source, r'binding_options=binding_options\(resources\)')
+        self.assertRegex(source, r'binding_options=binding_options\(resources, options\)')
 
 
 if __name__ == '__main__':
