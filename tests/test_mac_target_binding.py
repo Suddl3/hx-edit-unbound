@@ -745,6 +745,43 @@ result.modelRejected = attempt(() => b.setModel(editor, 0, 'block0', 'HD2_Compre
         for sentence in ('unsupported block or model', 'unsupported block, engine or slot', 'model change was rejected ('):
             self.assertIn(sentence, WIN)
 
+    def test_a_version_switch_keeps_the_knobs_in_the_same_step(self):
+        # (slice 9-3, target_binding.js setModelCapture's keep: HX Edit gives a new model its defaults; what the block had
+        # and the new model has too, of the same kind, goes back inside the step, then once more to refresh the views)
+        out = self.run_js(self.SETUP + """
+const plain = impl.get(addresses.get('write').a), DEFAULTS = {Drive: [8, 5], Bass: [8, 5], '@enabled': [11, 1], Polarity: [7, 0], Index: [5, 1], ChVol: [8, 0.5]};
+let refuse = '';
+impl.set(addresses.get('write').a, (editor, dsp, group, key, value, flags) => {
+  if (stringOf(key) === refuse) { writes.push({key: refuse, refused: true}); return -4; }
+  const answer = plain(editor, dsp, group, key, value, flags);
+  if (stringOf(key) === '@model' && answer >= 0) for (const [k, v] of Object.entries(DEFAULTS)) buffer[`${dsp}|${stringOf(group)}|${k}`] = [...v];
+  return answer;
+});
+const v = mac.installTargetBindingMac({supportedEngines: ['HD2_AmpNAMLite', 'HD2_AmpNAMPedal']}, symbols);
+const keep = {Drive: 7.5, Bass: 5, '@enabled': false, Polarity: 1, ChVol: true, Presence: 3, Index: 9, '@model': 1, 'x;y': 2};
+result.kept = attempt(() => v.setModelCapture(editor, 0, 'block4', 'HD2_AmpNAMPedal', 10, keep));
+result.after = ['Drive', 'Bass', '@enabled', 'Polarity', 'Index'].map(k => b.peekValue(editor, 0, 'block4', k));
+const n = writes.length; result.count = n;
+result.full = attempt(() => v.setModelCapture(editor, 0, 'block4', 'HD2_AmpNAMA2Full', 100, {}));
+result.fullAlone = attempt(() => v.setModelCapture(editor, 0, 'block4', 'HD2_AmpNAMA2Full', 10));
+result.fullEngine = attempt(() => v.setModelCapture(editor, 0, 'block4', 'HD2_AmpNAMEngine', 10, {}));
+refuse = 'Drive';
+result.knobRefused = attempt(() => v.setModelCapture(editor, 0, 'block4', 'HD2_AmpNAMLite', 3, keep));
+""")
+        r, w = out['result'], out['writes']
+        self.assertEqual(r['kept'], {'value': ['Drive', '@enabled', 'Polarity']})
+        self.assertEqual(r['after'], [7.5, 5, False, 1, 10])
+        self.assertEqual([(x['key'], x['tag'], x['value'], x['flags']) for x in w[:r['count']]],
+                         [('@model', 10, 'HD2_AmpNAMPedal', 0), ('Index', 5, 10, 0), ('Drive', 8, 7.5, 0), ('@enabled', 11, 0, 0),
+                          ('Polarity', 4, 1, 0), ('Drive', 8, 7.5, 0x40000000), ('@enabled', 11, 0, 0x40000000),
+                          ('Polarity', 4, 1, 0x40000000)])
+        self.assertEqual(out['undoLog'], [['begin', 0x80000000], ['end', 0]] * 3)
+        self.assertEqual(r['full'], {'value': []})
+        self.assertEqual({r['fullAlone']['error'], r['fullEngine']['error']}, {'NAM target binding: unsupported block, engine or slot'})
+        # (a knob HX Edit refuses stays on the new model's default: the switch itself holds)
+        self.assertEqual(r['knobRefused'], {'value': ['@enabled', 'Polarity']})
+        self.check_strings(out['counts'])
+
     def test_an_add_gives_hx_edit_an_item_it_may_replace(self):
         out = self.run_js(self.SETUP + """
 result.add = attempt(() => b.addModel(editor, 0, 0, 7, 'HD2_EQParametric'));

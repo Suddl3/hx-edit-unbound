@@ -6091,6 +6091,13 @@ only with the owner's OK for that run, then Remove from Floor. (5) Preview on su
 capture list on a Lite block shows store numbers, 128 included. Undo every edit, save nothing, Workbench on, quit with HX
 Edit's own Quit.
 
+**Slice 9-3 record (2026-12-24; the owner: "No, let's build more 1st", so nothing from here is pushed).**
+`setModelCapture(..., keep)` in `target_binding_macos.js`, by Windows' rules: each kept value of the same kind whose default
+differs goes back inside the switch's own undo step, then once with the refresh flag; the keys come back; the NAM A2 Full
+only with `keep`; a knob HX Edit refuses never fails the switch. `version` is in `workbench_macos.CHECKS`. Test first (seen
+failing). No shared file changed. The page offers the row only once the library sends its amps (9-4). *Not tried on a
+Floor*; its steps are with 9-4's.
+
 **What a Floor must show.** 9-1: any Floor. 9-2 to 9-5: a build with a Lite store, and `versions: 1` for the last two; the
 owner's Floor reported no store (s93), so tmuka's, or the owner's on such a build. 9-6: a build whose 0x4f has `set`.
 Known on Windows and to expect here: Undo after a version switch is not reliable, a job over several snapshots is not one

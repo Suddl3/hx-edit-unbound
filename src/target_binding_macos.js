@@ -637,11 +637,19 @@ function installTargetBindingMac(options = {}, symbols = macSymbols) {
     if (result < 0) fail(`model change was rejected (${result})`);
     return true;
   }
-  function setModelCapture(editor, dsp, blockName, symbol, slot) {
+  function setModelCapture(editor, dsp, blockName, symbol, slot, keep = null) {
     // A block to another NAM engine with its capture as ONE undo step: the model, then the slot, flags 0 inside it.
-    if (!editorReady(editor) || ![0, 1].includes(dsp) || !/^block\d{1,2}$/.test(blockName) || !engines.has(symbol) ||
+    // keep (slice 9-3, target_binding.js's: the Workbench's Version row): the block's own values before the switch ({key:
+    // number | boolean}, never a model, a place or the slot); each one the new model has too, of the same kind, whose
+    // default differs, is written back inside the same step, then once more with the refresh flag alone for HX Edit's own
+    // views. Returns the keys written back (true without keep). The NAM A2 Full too, for a Version switch only.
+    if (!editorReady(editor) || ![0, 1].includes(dsp) || !/^block\d{1,2}$/.test(blockName) ||
+        !(engines.has(symbol) || (keep && symbol === FULL_MODEL)) ||
         !Number.isInteger(slot) || slot < 1 || slot > lastSlot(symbol)) fail('unsupported block, engine or slot');
     onMain();
+    const kept = keep && typeof keep === 'object' ? Object.keys(keep).filter(key => keyPattern.test(key) && !fixedKeys.has(key) &&
+      key !== 'Index').slice(0, 32) : [];
+    const back = {};
     const open = entries.open(editor), close = entries.close(editor);
     let result = -1;
     open(editor, MAC_WRITE_FLAGS.single);
@@ -649,11 +657,22 @@ function installTargetBindingMac(options = {}, symbols = macSymbols) {
       result = writeOne(editor, dsp, blockName, '@model', T.string, symbol, 0);
       // (a slot refused after the model: the step is closed with the model's outcome, so one Undo puts the old back)
       if (result >= 0) setIndex(editor, dsp, blockName, slot, 0);
+      // (a knob that does not fit, or that HX Edit refuses, stays on the new model's default: it never fails the switch)
+      for (const name of result >= 0 ? kept : []) {
+        let now;
+        try { now = parameter({editor, dsp, blockName}, name); } catch (_) { continue; }
+        const type = macStoredType(now.type, keep[name], now.value);
+        if (type === null || now.value === keep[name]) continue;
+        if (writeOne(editor, dsp, blockName, name, type, keep[name], 0) >= 0) back[name] = type;
+      }
     } finally {
       close(editor, result);
     }
     if (result < 0) fail(`model change was rejected (${result})`);
-    return true;
+    for (const name of Object.keys(back)) {
+      try { writeOne(editor, dsp, blockName, name, back[name], keep[name], MAC_WRITE_FLAGS.refresh); } catch (_) { /* its views only */ }
+    }
+    return keep ? Object.keys(back) : true;
   }
   function addModel(editor, dsp, row, col, symbol, withCab = false, picked = 0) {
     // A block on an empty cell, as the block picker adds one: one undo step (an amp with its cab: withCab, as setModel;
