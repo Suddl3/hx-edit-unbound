@@ -228,7 +228,7 @@ def floor_settings_view(reading):
 
 
 def floor_settings_changing():
-    """Whether changing a Floor setting is offered this launch: settings.json "floorSettingsChange" is exactly true and
+    """Whether changing a Floor setting is offered this launch: on unless settings.json "floorSettingsChange" is false, and
     the page was read from this Floor. Never raises."""
     try:
         import floor_settings_change
@@ -533,7 +533,7 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                 ('floor_store_live.js', 'library_slot_state.js', 'automatic_slot_discovery.js', 'native_export_observer.js',
                  'nav_banner.js', 'target_binding.js', 'nam_sidebar.js', 'dsp_meter.js', 'window_keep.js', 'menu_row.js', 'menu_dark.js',
                  'setlists.js', 'focus_view.js')) + '\n'
-            # Changing a Floor setting (floor_settings_live.js): only with settings.json "floorSettingsChange": true and a
+            # Changing a Floor setting (floor_settings_live.js): not with settings.json "floorSettingsChange": false, and only with a
             # page read from this Floor; otherwise its script is not loaded and nothing is hooked for it.
             change_settings = floor_settings_changing()
             if change_settings:
@@ -1211,8 +1211,8 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                 workbench.show_session('presentation', {'mode': mode})
             def workbench_action(name, value):
                 if name == 'floorSetting':
-                    # The Floor settings page's pick: {id, to, from}, checked by floor_settings_change; nothing without
-                    # settings.json "floorSettingsChange": true (no Changes then)
+                    # The Floor settings page's pick: {id, to, from}, checked by floor_settings_change; nothing with
+                    # settings.json "floorSettingsChange": false (no Changes then)
                     if settings_change is not None:
                         settings_change.ask(value)
                     return
