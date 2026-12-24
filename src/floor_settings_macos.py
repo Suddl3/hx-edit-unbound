@@ -93,6 +93,7 @@ class FloorSettingsMac:
         except Exception as error:
             self.view = None
             self._trace({'type': 'floorSettings', 'event': 'view-failed', 'error': f'{type(error).__name__}: {error}'[:200]})
+        self._follow(self.view)
         self.keep = None
         if self.changing():
             try:
@@ -102,6 +103,15 @@ class FloorSettingsMac:
             except Exception as error:
                 self.keep = None
                 self._trace({'type': 'floorSettingsKeep', 'event': 'unavailable', 'error': f'{type(error).__name__}'[:80]})
+
+    def _follow(self, view):
+        """The version rule's Snapshot Edits (focus_view.SNAPSHOT_EDITS) from a page view: at the start and after each
+        change on the page (the .pyw's snapshot_edits_follow, slice 9-5). Never stops anything."""
+        try:
+            import focus_view
+            focus_view.set_snapshot_edits(view)
+        except Exception as error:
+            self._trace({'type': 'floorSettings', 'event': 'snapshot-edits-failed', 'error': f'{type(error).__name__}'})
 
     def changing(self):
         """Whether changing a setting is offered this launch: the switch is exactly true and the page was read from
@@ -163,6 +173,7 @@ class FloorSettingsMac:
         try:
             import floor_settings
             view = floor_settings.page_view(self.reading, change=self.changes) or self.view
+            self._follow(view)
             back = self.keep.view() if self.keep is not None else None
             if back is not None and isinstance(view, dict) and view.get('state') == 'read':
                 view = dict(view, putBack=back)

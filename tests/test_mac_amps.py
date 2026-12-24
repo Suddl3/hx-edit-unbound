@@ -165,6 +165,18 @@ class TheWorkbench(OnAVersionFloor):
         self.assertEqual([c.args[:4] for c in store.amp_action.call_args_list],
                          [('ampSend', self.a, ask['value'], self.library), ('ampUsers', None, {'num': 5}, self.library)])
 
+    def test_a_snapshot_job_goes_to_the_script_only_as_its_check_leaves_it(self):
+        # (slice 9-5: focus_view.FocusView.checked_snap_job, then focus_view.js runs it, as on Windows)
+        posted = []
+        layouts, view = self.layouts(None)
+        layouts.post = lambda kind, payload: posted.append((kind, payload))
+        job = {'dsp': 0, 'id': 'block1', 'token': 'sa1-1', 'steps': [{'snapshot': 4, 'values': {'Index': 5}}], 'back': False}
+        layouts.workbench_action('snapJob', job)                                 # (the Workbench is not shown)
+        layouts.menu('workbench')
+        layouts.workbench_action('snapJob', 'bad')
+        layouts.workbench_action('snapJob', job)
+        self.assertEqual([p for k, p in posted if k == 'focusCommand'], [{'action': 'snap_job', 'value': job}])
+
     def test_another_floors_page_is_as_before(self):
         layouts, view = self.layouts(self.store(OLD))
         layouts.attach_library(self.library)

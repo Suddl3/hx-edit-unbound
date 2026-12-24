@@ -268,8 +268,7 @@ class TheLayouts(unittest.TestCase):
         start = source.index("elif name in ('set', 'snapshot', 'preset',")
         names = re.findall(r"'(\w+)'", source[start:source.index('):', start)])
         self.assertIn('snapColor', names)
-        # (Amp per snapshot is not on the Mac yet: docs/MAC-PLAN.md slice 9-5)
-        self.assertEqual(set(names) - set(workbench_macos.CHECKS), {'snapJob'})
+        self.assertEqual(set(names) - set(workbench_macos.CHECKS), set())
         for check in workbench_macos.CHECKS.values():
             self.assertTrue(callable(getattr(workbench.WorkbenchView, check, None)), check)
 

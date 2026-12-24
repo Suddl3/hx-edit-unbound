@@ -147,6 +147,25 @@ class TheLaunchsSettings(unittest.TestCase):
             self.assertEqual(mac.page()['state'], 'read')
             self.assertIn('changing', mac.page())
 
+    def test_the_version_rule_follows_snapshot_edits(self):
+        # (slice 9-5, the .pyw's snapshot_edits_follow: at the start, and after each change on the page)
+        import focus_view
+        from threading import Event
+        row = {'categories': [{'pages': [{'rows': [{'id': 73, 'value': 'Recall'}]}]}], 'state': 'read'}
+        with mock.patch.dict(focus_view.SNAPSHOT_EDITS, {'value': 'Discard'}), tempfile.TemporaryDirectory() as folder, \
+                mock.patch('floor_settings_keep.default_path', return_value=Path(folder) / 'floor-settings.json'):
+            self.make({})                                                    # (no answer: not known, so refused)
+            self.assertIsNone(focus_view.SNAPSHOT_EDITS['value'])
+            with mock.patch.object(floor_settings, 'page_view', return_value=row):
+                mac, _ = self.make({'floorSettingsChange': True}, read_reading())
+                self.assertEqual(focus_view.SNAPSHOT_EDITS['value'], 'Recall')
+                mac.attach(lambda *_: {'ready': False}, Event())
+                row['categories'][0]['pages'][0]['rows'][0]['value'] = 'Discard'
+                mac.page()
+                self.assertEqual(focus_view.SNAPSHOT_EDITS['value'], 'Discard')
+                with mock.patch.object(focus_view, 'set_snapshot_edits', side_effect=ValueError('x')):
+                    self.assertEqual(mac.page()['state'], 'read')            # (never the page's fault)
+
     def test_without_changing_the_pages_messages_do_nothing(self):
         mac, _ = self.make({}, read_reading())
         from threading import Event

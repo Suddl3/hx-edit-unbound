@@ -216,7 +216,7 @@ class MacPanes:
 # What the pages ask of HX Edit, each checked by the driver's own check before it is posted (the Windows launcher's
 # pane_request).
 CHECKS = {'set': 'checked_set', 'snapshot': 'checked_snapshot', 'preset': 'checked_preset', 'model': 'checked_model',
-          'capture': 'checked_capture', 'version': 'checked_version', 'add': 'checked_add', 'remove': 'checked_remove', 'move': 'checked_move',
+          'capture': 'checked_capture', 'version': 'checked_version', 'snapJob': 'checked_snap_job', 'add': 'checked_add', 'remove': 'checked_remove', 'move': 'checked_move',
           'moveSplit': 'checked_split', 'route': 'checked_route', 'assign': 'checked_assign',
           'endpoint': 'checked_endpoint', 'snapValue': 'checked_snap_value', 'splitType': 'checked_split_type',
           'ir': 'checked_ir', 'rename': 'checked_rename', 'snapColor': 'checked_snapshot_color',

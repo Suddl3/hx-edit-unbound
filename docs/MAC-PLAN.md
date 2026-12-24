@@ -6108,6 +6108,12 @@ Send an amp with two versions to a free number; the Version row on a block playi
 one Undo brings both back; a control on a pedal still moves its knob; Take off refused while the preset plays it; undo all,
 take the amp off again, save nothing.
 
+**Slice 9-5 record (2026-12-24).** `snapJob` is in `CHECKS`, so the shared `focus_view.js` runs the job over the Mac's
+`recallSnapshot`, `setIndex`, `setValue` and `writeTree`, all there since phase 3. `FloorSettingsMac` tells the version rule
+Snapshot Edits at the start and after each change on the page (unread: a switch the rule needs it for is refused). No
+shared file changed. *Not tried on a Floor.* The Floor run: a NAM block with its Model on Snapshots, another amp in
+snapshot 2 from the grid; recall both and hear both; Switch and put back over three snapshots; undo all, save nothing.
+
 **What a Floor must show.** 9-1: any Floor. 9-2 to 9-5: a build with a Lite store, and `versions: 1` for the last two; the
 owner's Floor reported no store (s93), so tmuka's, or the owner's on such a build. 9-6: a build whose 0x4f has `set`.
 Known on Windows and to expect here: Undo after a version switch is not reliable, a job over several snapshots is not one
