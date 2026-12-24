@@ -87,6 +87,12 @@ function installTargetBinding(options = {}) {
     if (type === 11) return { type, value: value.add(8).readU8() !== 0 };   // a switch (@enabled, Polarity, …)
     fail(`unsupported native parameter type ${type}`);
   }
+  // A whole number as HX Edit keeps one in a block: 4 or 5, a float (8), and 6 or 7 (64 bits) once a snapshot change
+  // brought it (a NAM block's Index: seen on a Floor 2026-12-23, "unexpected slot value (type 7)" in the middle of a
+  // version switch, which left the new type without its amps). The kind to write one back with: the stored one, for a
+  // 64-bit one the plain whole number HX Edit's own slider writes (4).
+  const slotKind = read => [4, 5, 8].includes(read.type) || ([6, 7].includes(read.type) && Number.isInteger(read.value));
+  const writeKind = type => type === 6 || type === 7 ? 4 : type;
   function editorReady(editor) {
     if (editor.isNull() || !editor.readPointer().equals(base.add(0x963dfc))) return false;
     const table = editor.readPointer();
@@ -206,7 +212,7 @@ function installTargetBinding(options = {}) {
       const model = parameter(state, '@model');
       if (model.type !== 10 || !engines.has(model.value)) return null;
       const value = parameter(state, 'Index');
-      return [4, 5, 8].includes(value.type) && Number.isInteger(value.value) && value.value >= 1 && value.value <= 128 ?
+      return slotKind(value) && Number.isInteger(value.value) && value.value >= 1 && value.value <= 128 ?
         value.value : null;
     } catch (_) { return null; }
   }
@@ -221,7 +227,7 @@ function installTargetBinding(options = {}) {
       let index = null;
       try {                                    // a block with no Index (most models) still has a model
         const value = parameter(state, 'Index');
-        if ([4, 5, 8].includes(value.type) && Number.isInteger(value.value)) index = value.value;
+        if (slotKind(value) && Number.isInteger(value.value)) index = value.value;
       } catch (_) { index = null; }
       return {model: model.value, index};
     } catch (_) { return null; }
@@ -364,10 +370,10 @@ function installTargetBinding(options = {}) {
   function storedType(editor, dsp, blockName, key, value) {
     // The stored value's own type, when the value fits it (a switch for a switch, a number for a number).
     const current = parameter({editor, dsp, blockName}, key);
-    if (current.type === 11 ? typeof value !== 'boolean' : !([4, 5, 8].includes(current.type) && Number.isFinite(value))) {
+    if (current.type === 11 ? typeof value !== 'boolean' : !(slotKind(current) && Number.isFinite(value) && (writeKind(current.type) === current.type || Number.isInteger(value)))) {
       fail('value does not fit the stored type');
     }
-    return current.type;
+    return writeKind(current.type);
   }
   function writeTyped(editor, dsp, blockName, key, type, value, flags) {
     let block = null, name = null;
@@ -548,14 +554,14 @@ function installTargetBinding(options = {}) {
     const said = read => read.error ? String(read.error.message).replace(/^NAM target binding: /, '') : read.type;
     let current = slotValue(), first = null;
     if (fresh) indexReread = null;
-    if (fresh && ![4, 5, 8].includes(current.type)) { first = current; settle(50); current = slotValue(); }
-    if (![4, 5, 8].includes(current.type)) fail(`unexpected slot value (type ${first ? said(first) + ', then ' : ''}${said(current)})`);
+    if (fresh && (current.error || ![4, 5, 8].includes(current.type))) { first = current; settle(50); current = slotValue(); }
+    if (current.error || !slotKind(current)) fail(`unexpected slot value (type ${first ? said(first) + ', then ' : ''}${said(current)})`);
     if (first) indexReread = {block: blockName, first: said(first), then: current.type};
     let block = null, key = null;
     const value = emptyVariant();
     try {
       block = string(blockName); key = string('Index');
-      value.writeU32(current.type);
+      value.writeU32(writeKind(current.type));
       if (current.type === 8) value.add(8).writeFloat(slot); else value.add(8).writeU32(slot);
       const result = writeValue(editor, dsp, block, key, value, flags === 0 ? 0 : 0x80000000);
       if (result < 0) fail(`write was rejected (${result})`);
@@ -695,9 +701,9 @@ function installTargetBinding(options = {}) {
           const was = keep[name];
           let now;
           try { now = parameter({editor, dsp, blockName}, name); } catch (_) { continue; }
-          const fits = typeof was === 'boolean' ? now.type === 11 : Number.isFinite(was) && [4, 5, 8].includes(now.type);
+          const fits = typeof was === 'boolean' ? now.type === 11 : Number.isFinite(was) && slotKind(now) && (writeKind(now.type) === now.type || Number.isInteger(was));
           if (!fits || now.value === was) continue;
-          if (writeTyped(editor, dsp, blockName, name, now.type, was, 0) >= 0) back[name] = now.type;
+          if (writeTyped(editor, dsp, blockName, name, writeKind(now.type), was, 0) >= 0) back[name] = writeKind(now.type);
         }
       } finally {
         close(editor, result);
