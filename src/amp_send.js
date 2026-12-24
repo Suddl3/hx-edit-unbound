@@ -286,6 +286,10 @@ function ampSwitchLost(before, after) {
       (!after.footswitch || after.footswitch.index !== before.footswitch.index)) lost.push('its footswitch');
   const moved = Object.keys(b).filter(k => b[k] && b[k].controller && (!a[k] || a[k].controller !== b[k].controller));
   if (moved.length) lost.push('the controller on ' + named(moved));
+  // (a controller still there, on another range: a pedal's or a switch's two ends)
+  const far = (x, y) => typeof x === 'number' && (typeof y !== 'number' || Math.abs(x - y) > 1e-3);
+  const ranged = Object.keys(b).filter(k => b[k] && b[k].controller && b[k].controller !== 19 && !moved.includes(k) && (far(b[k].min, a[k].min) || far(b[k].max, a[k].max)));
+  if (ranged.length) lost.push('the range on ' + named(ranged));
   const snaps = s => Array.isArray(s) ? s : [];
   const keys = new Set(snaps(before.snapshots).flatMap(s => Object.keys(s.values || {})));
   const changed = [...keys].filter(k => snaps(before.snapshots).some((s, i) => (s.values || {})[k] !== ((snaps(after.snapshots)[i] || {}).values || {})[k]));
@@ -910,7 +914,7 @@ function ampSwitchReading(now) {
     // (what HX Edit did not keep, once its reading of the block's assignments came with the new type)
     const after = now.assign && now.assign.dsp === was.dsp && now.assign.id === was.id ? now.assign : null;
     const lost = ampSwitchLost(was.assign, after);
-    if (lost.length) ampSwitchSaid = {dsp: was.dsp, id: was.id, kind: 'lost', text: 'HX Edit did not keep ' + lost.join(', ') + '. Undo puts the block back as it was.'};
+    if (lost.length) ampSwitchSaid = {dsp: was.dsp, id: was.id, kind: 'lost', text: 'HX Edit did not keep ' + lost.join(', ') + '. Check the block before you save.'};
   }
   if (was !== ampSwitch && typeof shownPanel !== 'undefined') shownPanel = '';
 }
