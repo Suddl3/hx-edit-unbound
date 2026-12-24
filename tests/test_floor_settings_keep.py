@@ -561,7 +561,7 @@ class SwitchTests(Folder):
         import nam_catalog
         launcher = launcher_module()
         read_page = {'state': 'read', 'categories': []}
-        for settings, page, the_reading in (({}, read_page, reading()), ({'floorSettingsChange': 1}, read_page, reading()),
+        for settings, page, the_reading in (({'floorSettingsChange': False}, read_page, reading()),
                                             ({'floorSettingsChange': True}, {'state': 'no-answer'}, reading()),
                                             ({'floorSettingsChange': True}, read_page, None)):
             with self.subTest(settings=settings, page=page):

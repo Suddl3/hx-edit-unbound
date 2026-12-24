@@ -6,8 +6,8 @@
 // one setting, params {118: id}) and 25 (0x19, write one, params {118: id, 119: value}). The params are made here from
 // (command, id, value), never taken as bytes. A value is true / false or a whole number up to 0xffff; the settings that
 // may hold the Unbound settings (FLOOR_SETTINGS_WORDS) also take a pack word (floor_unbound.py: bits 31..27 01010).
-// HX Edit 3.82 x86 only. Installed only with settings.json
-// "floorSettingsChange": true.
+// HX Edit 3.82 x86 only. Installed unless settings.json has
+// "floorSettingsChange": false.
 //
 // What it relies on (offsets from the module's base; the same functions as floor_store_live.js, checked the same way):
 //   0x477410  the transport's request (thiscall: transport, service, command, params variant, result variant): one
