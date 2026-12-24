@@ -164,41 +164,40 @@ class LauncherTests(unittest.TestCase):
         return self.model_range(self.Snap.view(**kw))
 
     def test_a_footswitch_on_the_model_blocks_with_the_floors_words(self):
-        """The ends as HX Edit keeps them: fractions of the Model's travel (1..128 here), review MEDIUM 3."""
+        """The ends as HX Edit keeps them: the amps' own numbers, 1..128 (a Floor, 2026-12-23)."""
         L14 = 'HD2_AmpNAMLite14'
-        f = lambda n: (n - 1) / 127
-        view = self.view(controls={'Index': {'controller': 7, 'min': f(12), 'max': f(9)}}, numbers=[12] * 8)
+        view = self.view(controls={'Index': {'controller': 7, 'min': 12, 'max': 9}}, numbers=[12] * 8)
         self.assertIsNone(view.checked_version({'dsp': 0, 'id': 'block1', 'slot': 12, 'engine': L14}))
         self.assertEqual(self.Snap.notices(view), ['Footswitch amp has no Lite 14. Nothing was changed.'])
-        exp = self.view(controls={'Index': {'controller': 2, 'min': f(5), 'max': f(23)}}, numbers=[12] * 8)
+        exp = self.view(controls={'Index': {'controller': 2, 'min': 5, 'max': 23.0}}, numbers=[12] * 8)
         self.assertIsNone(exp.checked_version({'dsp': 0, 'id': 'block1', 'slot': 12, 'engine': L14}))
         self.assertEqual(self.Snap.notices(exp), ['EXP 2 amp has no Lite 14. Nothing was changed.'])
-        empty = self.view(controls={'Index': {'controller': 1, 'min': 0.0, 'max': 1.0}}, numbers=[12] * 8)
+        empty = self.view(controls={'Index': {'controller': 1, 'min': 1, 'max': 128}}, numbers=[12] * 8)
         self.assertTrue(empty.checked_version({'dsp': 0, 'id': 'block1', 'slot': 12, 'engine': L14}), 'empty ends never block')
-        # (an end that is no fraction, or a Model with no range: not told, refused and said)
-        for controls, view in (({'Index': {'controller': 1, 'min': 12, 'max': 23}}, self.view),
-                               ({'Index': {'controller': 1, 'min': 0.1, 'max': 0.2}}, lambda **kw: self.model_range(self.Snap.view(**kw), None, None))):
+        # (an end that is no amp number, or a Model with no range: not told, refused and said)
+        for controls, view in (({'Index': {'controller': 1, 'min': 0.1, 'max': 0.2}}, self.view),
+                               ({'Index': {'controller': 1, 'min': 12, 'max': 23}}, lambda **kw: self.model_range(self.Snap.view(**kw), None, None))):
             odd = view(controls=controls, numbers=[12] * 8)
             self.assertIsNone(odd.checked_version({'dsp': 0, 'id': 'block1', 'slot': 12, 'engine': L14}))
             self.assertEqual(self.Snap.notices(odd), ['The EXP 1 amps of this block\u2019s Model could not be read, so the version '
                                                       'could not be switched. Nothing was changed.'])
 
     def test_the_ends_as_amps(self):
-        self.assertEqual([rule.end_amps(x, 1, 128) for x in (0.0, 11 / 127, 22 / 127, 1.0)], [[1], [12], [23], [128]])
-        self.assertEqual([rule.end_amps(x, 1, 128) for x in (12, -0.1, True, None, float('nan'))], [None] * 5)
-        self.assertIsNone(rule.end_amps(0.5, None, None))
+        self.assertEqual([rule.end_amps(x, 1, 128) for x in (1, 12.0, 23.0000001, 128)], [[1], [12], [23], [128]])
+        self.assertEqual([rule.end_amps(x, 1, 128) for x in (0.5, 129, -0.1, True, None, float('nan'))], [None] * 6)
+        self.assertIsNone(rule.end_amps(12, None, None))
         # (re-check item 2: between two steps, both are judged)
-        self.assertEqual(rule.end_amps(11.5 / 127, 1, 128), [12, 13])
-        self.assertEqual(rule.end_amps(0.5, 1, 128), [64, 65])
+        self.assertEqual(rule.end_amps(12.5, 1, 128), [12, 13])
+        self.assertEqual(rule.end_amps(64.2, 1, 128), [64, 65])
         self.assertEqual(rule.controllers_of({'controller': 19, 'min': 0, 'max': 1}, 1, 128), [])
-        self.assertEqual(rule.controllers_of({'controller': 6, 'min': 0.0, 'max': 1.0}, 1, 128), [{'controller': 6, 'min': [1], 'max': [128]}])
-        between = rule.controllers_of({'controller': 6, 'min': 11.4 / 127, 'max': 1.0}, 1, 128)
+        self.assertEqual(rule.controllers_of({'controller': 6, 'min': 1, 'max': 128}, 1, 128), [{'controller': 6, 'min': [1], 'max': [128]}])
+        between = rule.controllers_of({'controller': 6, 'min': 12.4, 'max': 128}, 1, 128)
         self.assertEqual(between, [{'controller': 6, 'min': [12, 13], 'max': [128]}])
         # (12 holds a Lite 16, 13 only an A2 Lite: rounded to 12 alone it would pass)
         table = rule.table_from({12: ['light16'], 13: ['original'], 128: ['light16']}, {})
         check = rule.version_check('light16', amps=[], table=table, per_snapshot=False, live=12, controllers=between)
         self.assertEqual((check['ok'], check['text']), (False, 'Footswitch amp has no Lite 16'))
-        self.assertEqual(rule.controllers_of({'controller': 6, 'min': 12, 'max': 1.0}, 1, 128), [{'controller': 6, 'unread': True}])
+        self.assertEqual(rule.controllers_of({'controller': 6, 'min': 0.78, 'max': 12}, 1, 128), [{'controller': 6, 'unread': True}])
         check = rule.version_check('light16', amps=[], table=TABLE, per_snapshot=False, live=9, controllers=[{'controller': 2, 'unread': True}])
         self.assertEqual((check['ok'], check['text']), (False, rule.CONTROLLER_NOT_READ.format(name='EXP 2')))
         other = rule.version_check('light16', amps=[], table=TABLE, per_snapshot=False, live=9, controllers=[{'controller': 4, 'unread': True}])
@@ -468,7 +467,7 @@ snapAmpsReading(state);"""
     def test_a_plain_block_with_the_model_on_exp_1(self):
         from test_snapshot_amps import page
         body = ("for (const m of Object.values(catalog.models)) for (const p of m.params) if (p.id === 'Index') { p.min = 1; p.max = 128; }"
-                "state.assign.controls = {Index: {controller: 1, min: 11 / 127, max: 22 / 127}};"
+                "state.assign.controls = {Index: {controller: 1, min: 12, max: 23}};"
                 "const r = ampVersionChoices(ampCapture(b()), {block: b(), blocks: state.blocks, models: catalog.models, rule: v => snapRule(b(), v).check});")
         got = page(body, "r.segments.map(s => [s.v, s.can, s.why])", on=False, **self.world())
         self.assertIn(['light14', False, 'EXP 1 amp has no Lite 14'], got)
@@ -527,7 +526,7 @@ for (const c of cases) {
   out.push({ok: got.ok, text: got.text, blocking: got.blocking, controllers: got.controllers,
             plan: ampRulePutPlan(c.variant, got, table, c.amp), offered: ampRuleOffered(table, c.variant)});
 }
-for (const [x, lo, hi] of [[0, 1, 128], [0.5, 1, 128], [11 / 127, 1, 128], [1, 1, 128], [12, 1, 128], [0.3, null, null], [0.25, 0, 127]])
+for (const [x, lo, hi] of [[0, 1, 128], [12.5, 1, 128], [128, 1, 128], [1, 1, 128], [12, 1, 128], [3, null, null], [0.25, 0, 127]])
   out.push(ampRuleEndAmps(x, lo, hi));
 console.log(JSON.stringify(out));
 """
@@ -555,7 +554,7 @@ class PageParityTests(unittest.TestCase):
         run = subprocess.run([NODE, '-e', source, json.dumps(cases)], capture_output=True, text=True, encoding='utf-8', timeout=60)
         self.assertEqual(run.returncode, 0, run.stderr)
         got = json.loads(run.stdout)
-        ends = [rule.end_amps(x, lo, hi) for x, lo, hi in ((0, 1, 128), (0.5, 1, 128), (11 / 127, 1, 128), (1, 1, 128), (12, 1, 128), (0.3, None, None), (0.25, 0, 127))]
+        ends = [rule.end_amps(x, lo, hi) for x, lo, hi in ((0, 1, 128), (12.5, 1, 128), (128, 1, 128), (1, 1, 128), (12, 1, 128), (3, None, None), (0.25, 0, 127))]
         self.assertEqual(got[len(CASES):], ends)
         for (name, *_), g, w in zip(CASES, got, want):
             self.assertEqual(g, w, name)

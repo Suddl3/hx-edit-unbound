@@ -460,8 +460,10 @@ The owner's decisions of 2026-12-20 to 22, as the Floor's Version knob has them 
   "EXP 1 amp has no Lite 16" (EXP 1, EXP 2, Footswitch: the first). The check box offers one action, "Put <the amp of
   the snapshot being edited> on Snapshots 4, 5 and switch" (asked first, only when that amp has the version and no
   controller blocks); after the job the switch goes through if the rule now lets it. Nothing else is written.
-- **Not checked on a Floor**: whether HX Edit's tree gives the Model's EXP / footswitch min and max as amp numbers
-  (a fraction would be read as no amp, so it would not block); Snapshot Edits changed on the Floor after HX Edit read it.
+- **Seen on a Floor (2026-12-23)**: HX Edit's tree gives the Model's EXP / footswitch min and max as amp numbers (1 and
+  128 when just assigned), while a knob's are 0..1. With Snapshot Edits on Recall a version change keeps every snapshot's
+  amp, the refusal and put-then-switch work, and Put back returns the block.
+- **Not checked on a Floor**: Snapshot Edits changed on the Floor after HX Edit read it.
 
 ## Safest first
 

@@ -131,26 +131,25 @@ def snapshot_edits_of(view):
 END_EXACT = 1e-6        # (a fraction this near a whole step lands on it: 11 / 127 of 1..128 is 12)
 
 
-def end_amps(fraction, low, high):
-    """The amps a controller's range end may stand for. HX Edit keeps @min / @max as a fraction 0..1 of the control's
-    travel (pane_controls.js ownValueAt, focus_view.checked_assign); the Model's travel is its catalog range low..high,
-    whole steps. A fraction on a step: that amp; between two: both (which one the Floor rounds to is not known, so both
-    are judged). None when it cannot be told (not a fraction, no range): the caller fails closed."""
+def end_amps(value, low, high):
+    """The amps a controller's range end may stand for. HX Edit keeps the Model's @min / @max as amp numbers, on its
+    catalog range low..high (a Floor, 2026-12-23: 1 and 128 as soon as EXP 1 was put on it), not as the 0..1 of a knob.
+    A whole number: that amp; between two: both (which one the Floor rounds to is not known, so both are judged). None
+    when it cannot be told (outside the range, no range): the caller fails closed."""
     import math
     whole = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and float(v).is_integer()
-    if (isinstance(fraction, bool) or not isinstance(fraction, (int, float)) or not math.isfinite(fraction)
-            or not 0.0 <= fraction <= 1.0 or not whole(low) or not whole(high) or high <= low):
+    if (isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value)
+            or not whole(low) or not whole(high) or high <= low or not low <= value <= high):
         return None
-    at = fraction * (high - low)
-    near = math.floor(at + 0.5)
-    if abs(at - near) <= END_EXACT:
-        return [int(low + near)]
-    return [int(low + math.floor(at)), int(low + math.floor(at)) + 1]
+    near = math.floor(value + 0.5)
+    if abs(value - near) <= END_EXACT:
+        return [int(near)]
+    return [int(math.floor(value)), int(math.floor(value)) + 1]
 
 
 def controllers_of(control, low, high):
     """The Model's controller as version_check takes it, from HX Edit's reading of its control ({controller, min, max},
-    the ends as fractions) and the Model's catalog range: [] when nothing (or Snapshots) moves it; one entry with the
+    the ends as amp numbers) and the Model's catalog range: [] when nothing (or Snapshots) moves it; one entry with the
     amps of its ends (each a list: one amp, or the two it lies between), or `unread` when they cannot be told."""
     code = (control or {}).get('controller')
     if code in (None, 0, SNAPSHOT_CONTROLLER) or isinstance(code, bool):

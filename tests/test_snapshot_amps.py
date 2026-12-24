@@ -561,6 +561,18 @@ class LauncherTests(unittest.TestCase):
         self.assertEqual(self.notices(view), [focus_view.FocusView.SNAP_FULL])
         self.assertTrue(view.checked_assign({'dsp': 0, 'id': 'block1', 'field': 'controller', 'key': 'Bass', 'value': 19}))
 
+    def test_the_models_range_ends_are_amp_numbers(self):
+        view = self.view()
+        model = view.catalog()['models'][view.state['blocks'][-1]['model']]
+        own = {**model, 'params': [{**p, 'min': 1, 'max': 128} if p.get('id') == 'Index' else p for p in model['params']]}
+        full = view.catalog()
+        view.catalog = lambda: {**full, 'models': {**full['models'], view.state['blocks'][-1]['model']: own}}
+        ask = lambda key, value: view.checked_assign({'dsp': 0, 'id': 'block1', 'field': 'min', 'key': key, 'value': value})
+        self.assertEqual(ask('Index', 101)['value'], 101.0)
+        self.assertEqual([ask('Index', x) for x in (0, 0.5, 12.5, 129, True)], [None] * 5)
+        self.assertEqual(ask('Bass', 0.5)['value'], 0.5)
+        self.assertIsNone(ask('Bass', 12))
+
     def test_bad_shapes_are_refused(self):
         view = self.view()
         good = {'dsp': 0, 'id': 'block1', 'token': 't', 'steps': [{'snapshot': 4, 'values': {'Index': 5}}]}

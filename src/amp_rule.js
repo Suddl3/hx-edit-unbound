@@ -48,13 +48,13 @@ function ampRuleSnapshotsText(blocking, v) {
   const shown = [...new Set(blocking.map(s => s + 1))].sort((a, b) => a - b);
   return shown.length === 1 ? 'Snapshot ' + shown[0] + ' has no ' + ampRuleName(v) : 'Snapshots ' + ampRuleRanges(shown) + ' have no ' + ampRuleName(v);
 }
-// The amps a controller's range end (a fraction 0..1 of the travel) may stand for, on the Model's range low..high: the
-// step it lands on, or both steps it lies between; null when it cannot be told (amp_version_rule.end_amps)
+// The amps a controller's range end may stand for: HX Edit keeps the Model's range ends as amp numbers, low..high (not
+// the 0..1 of a knob): that amp, or both it lies between; null when it cannot be told (amp_version_rule.end_amps)
 function ampRuleEndAmps(x, low, high) {
   const whole = v => typeof v === 'number' && Number.isFinite(v) && Number.isInteger(v);
-  if (typeof x !== 'number' || !Number.isFinite(x) || x < 0 || x > 1 || !whole(low) || !whole(high) || high <= low) return null;
-  const at = x * (high - low), near = Math.floor(at + 0.5);
-  return Math.abs(at - near) <= 1e-6 ? [low + near] : [low + Math.floor(at), low + Math.floor(at) + 1];
+  if (typeof x !== 'number' || !Number.isFinite(x) || !whole(low) || !whole(high) || high <= low || x < low || x > high) return null;
+  const near = Math.floor(x + 0.5);
+  return Math.abs(x - near) <= 1e-6 ? [near] : [Math.floor(x), Math.floor(x) + 1];
 }
 // The Model's controller as ampRuleCheck takes it (amp_version_rule.controllers_of)
 function ampRuleControllers(control, low, high) {
