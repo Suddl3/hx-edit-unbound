@@ -106,6 +106,7 @@ and what waits for the owner. Re-read both after every context compaction.
   same part of MAC-PLAN.md). It needs a Floor with a Lite store. Not pushed.
 - **9-3, the Version row's switch (2026-12-24): done in code, Floor check waiting.** Not pushed (the owner: build more
   first).
+- **9-4, the amps in the library (2026-12-24): done in code, Floor check waiting.** Not pushed.
 - **Snapshot colours in the Workbench (2026-12-21): done in code, Floor check waiting** (MAC-PLAN.md "Snapshot colours in
   the Workbench"). Written through the edit buffer as a snapshot's name is; HX Edit's own Set Snapshot Color was not needed.
 - **mac-groundwork brought up to date (2026-12-21, the owner's OK; local, not pushed): a23df19b.** main (2804dcf, #65 to

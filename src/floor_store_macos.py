@@ -179,6 +179,66 @@ class FloorStoreMac:
                         for variant in ('original', 'light16', 'light14', 'pedal')},)
         return result
 
+    # -- one amp, one number (slice 9-4): only on a Floor whose 0x4f says its store keeps every version ------------------
+    def migrate_amps(self, library):
+        """v0.10.0 copies give their amp its number, once this launch's store session is over (the .pyw's, at its start)."""
+        try:
+            import floor_firmware
+            if library is not None and floor_firmware.version_store(self.floor):
+                import floor_amps
+                self._trace({'type': 'amps', 'event': 'migrated', 'rows': floor_amps.migrate(library)})
+        except Exception as error:
+            self._trace({'type': 'amps', 'event': 'migrate-failed', 'error': f'{type(error).__name__}'})
+
+    def amps_view(self, library):
+        """The .pyw's amps_view: the library page's amps, and the numbers the Version row's rule goes by (unread: refused);
+        None on every other Floor, whose page stays as it was."""
+        try:
+            import floor_firmware
+            import focus_view
+            focus_view.set_version_captures(None)
+            if library is None or not floor_firmware.version_store(self.floor):
+                return None
+            import floor_amps
+            live, session = self.live, self.session
+            summary = getattr(live, 'summary', None)
+            if summary is None:
+                summary = getattr(session, 'summary', None)
+            focus_view.set_version_captures(summary, version_floor=True)
+            listed = live.listing(session)[0] if live is not None else getattr(session, 'listed', None)
+            names = {**(getattr(session, 'amp_names', None) or {}), **(getattr(live, 'amp_names', None) or {})}
+            return floor_amps.amps_view(library, self.floor, summary, listed, names=names)
+        except Exception as error:
+            self._trace({'type': 'amps', 'event': 'view-failed', 'error': f'{type(error).__name__}: {error}'[:200]})
+            return None
+
+    def amp_action(self, do, identity, request, library, notice, tell):
+        """The amp page's asks as workbench.checked_amp let them through (the .pyw's amp_action): Send, Take off, Change
+        number at once through HX Edit's link, else queued for the close or the next start; Cancel; who plays a number.
+        notice(words): the page's line; tell(kind, data): its send dialog (workbench.show_session)."""
+        import floor_firmware
+        if not floor_firmware.version_store(self.floor):
+            return
+        import floor_amps
+        import floor_store_live
+        live = self.live if self.live is not None and self.live.installed is True else None
+        if do == 'ampUsers':
+            def ask():
+                users = (floor_store_live.AmpSender(live).users(request['num'], self.floor) if live is not None
+                         else {'state': 'unknown', 'presets': []})
+                tell('ampUsers', {'num': request['num'], **users})
+            threading.Thread(target=ask, daemon=True, name='amp-users').start()
+            return
+        if do == 'ampCancel':
+            floor_amps.cancel(library, identity)
+            return
+        outcome = lambda said: tell('ampDone', {'id': identity, **said})
+        asked = {'do': {'ampSend': 'send', 'ampOff': 'off', 'ampMove': 'move'}[do], **request}
+        if live is not None:
+            floor_store_live.AmpSender(live).click(library, identity, asked, self.floor, notice, outcome=outcome)
+        else:
+            floor_store_live.amp_queued(self.live, library, identity, asked, self.floor, notice, outcome)
+
     def view_options(self):
         """What nam_view.js reads of the store (the .pyw's storeShown, and storeModels on a Floor with a store: the record
         of opened presets keeps the store numbers they play, and a Remove can say which use it)."""

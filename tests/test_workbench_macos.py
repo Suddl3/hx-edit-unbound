@@ -2,7 +2,6 @@
 workbench.WorkbenchView) run as they are, with a Mac stand-in for their pane's process (workbench_macos.MacPaneProcess:
 the WKWebView pane in HX Edit's own process, reached through the script), and the Mac launcher's share of what the
 Windows launcher does for the panes (workbench_macos.MacLayouts). No HX Edit, no device."""
-import inspect
 import json
 from pathlib import Path
 import re
@@ -269,10 +268,8 @@ class TheLayouts(unittest.TestCase):
         start = source.index("elif name in ('set', 'snapshot', 'preset',")
         names = re.findall(r"'(\w+)'", source[start:source.index('):', start)])
         self.assertIn('snapColor', names)
-        # (Amp per snapshot is not on the Mac yet: docs/MAC-PLAN.md "Main merged again". The page offers neither it nor the
-        # Version row: both need the library's amps, and the Mac's _library_view gives none)
+        # (Amp per snapshot is not on the Mac yet: docs/MAC-PLAN.md slice 9-5)
         self.assertEqual(set(names) - set(workbench_macos.CHECKS), {'snapJob'})
-        self.assertNotIn('amps=', inspect.getsource(workbench_macos.MacLayouts._library_view))
         for check in workbench_macos.CHECKS.values():
             self.assertTrue(callable(getattr(workbench.WorkbenchView, check, None)), check)
 

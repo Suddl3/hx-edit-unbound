@@ -328,6 +328,12 @@ class Store:
     def shown(self):
         return True
 
+    def migrate_amps(self, library):
+        pass
+
+    def amps_view(self, library):
+        return None
+
     def library_action(self, value, library, notice, redraw):
         self.calls.append((value, library, notice, redraw))
         return value.get('do') in floor_store_macos.STORE_ACTIONS
@@ -351,9 +357,9 @@ class TheWorkbench(unittest.TestCase):
                 mock.patch('workbench.library_problem', lambda library: None):
             self.assertEqual(self.layouts.library_view(self.library),
                              {'args': (None, ('ready', '', True, (None, None, None, None))),
-                              'kw': {'shown': True, 'migration': None}})
+                              'kw': {'shown': True, 'migration': None, 'amps': None}})
             self.layouts.store = None
-            self.assertEqual(self.layouts.library_view(self.library), {'args': (None, None), 'kw': {'shown': False, 'migration': None}})
+            self.assertEqual(self.layouts.library_view(self.library), {'args': (None, None), 'kw': {'shown': False, 'migration': None, 'amps': None}})
 
     def test_send_remove_and_the_floor_views_go_to_the_store(self):
         store = self.layouts.store = Store()

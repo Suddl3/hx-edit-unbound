@@ -6098,6 +6098,16 @@ only with `keep`; a knob HX Edit refuses never fails the switch. `version` is in
 failing). No shared file changed. The page offers the row only once the library sends its amps (9-4). *Not tried on a
 Floor*; its steps are with 9-4's.
 
+**Slice 9-4 record (2026-12-24).** `FloorStoreMac.amps_view`, `amp_action` and `migrate_amps`, the .pyw's three, and
+`MacLayouts` hands the page the amps and its asks to the store (after the store's own actions, before the library's edits).
+The rule's numbers come from the live summary, else the start's; unread, every version switch is refused. Only on a Floor
+whose 0x4f says its store keeps every version; tested that the other four answers get nothing of it. Send, who plays a
+number, Take off (refused while a preset plays it), Cancel and the queue run through the simulated store in
+`tests/test_mac_amps.py`. No shared file changed. *Not tried on a Floor.* The Floor run (9-3 and 9-4, a version Floor):
+Send an amp with two versions to a free number; the Version row on a block playing it: change a knob, switch, the knob stays,
+one Undo brings both back; a control on a pedal still moves its knob; Take off refused while the preset plays it; undo all,
+take the amp off again, save nothing.
+
 **What a Floor must show.** 9-1: any Floor. 9-2 to 9-5: a build with a Lite store, and `versions: 1` for the last two; the
 owner's Floor reported no store (s93), so tmuka's, or the owner's on such a build. 9-6: a build whose 0x4f has `set`.
 Known on Windows and to expect here: Undo after a version switch is not reliable, a job over several snapshots is not one

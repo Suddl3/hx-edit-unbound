@@ -374,6 +374,8 @@ class MacLayouts:
         """The Floor host's NAM library (slice 4-7): drawn on the page now and again whenever it changes, with what
         keeps it from being used said in place of "No captures yet"; with the pins and the Levels page's choices kept."""
         self.library = library
+        if self.store is not None:
+            self.store.migrate_amps(library)         # (slice 9-4: before the first view)
         settings = self.load_settings()
         self.workbench.show_pins(workbench.pinned(settings))
         self.workbench.show_prefs(workbench.prefs(settings))
@@ -387,7 +389,8 @@ class MacLayouts:
         return workbench.library_view(library, workbench.library_problem(library),
                                       store.library_store() if store is not None else None,
                                       shown=store.shown() if store is not None else False,
-                                      migration=self._migration_view())
+                                      migration=self._migration_view(),
+                                      amps=store.amps_view(library) if store is not None else None)
 
     # -- the Lite migration (the .pyw's lite_migration: its view, its Review / Move, its Check Floor slots) -------------
     def attach_migration(self, store, host, library):
@@ -487,6 +490,12 @@ class MacLayouts:
             # as the .pyw routes them; nothing without this launch's store)
             if self.store is not None:
                 self.store.library_action(value, library, self.workbench.notice, self._library_changed)
+            return
+        amp = workbench.checked_amp(value, library.entries())
+        if amp is not None:
+            # (one amp, one number, slice 9-4: Send / Take off / Change number / Cancel and who plays a number)
+            if self.store is not None:
+                self.store.amp_action(*amp, library, self.workbench.notice, self.workbench.show_session)
             return
         edit = workbench.checked_library(value, library.entries())
         if edit is None:

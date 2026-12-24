@@ -62,6 +62,9 @@ class Store:
     def shown(self):
         return True
 
+    def amps_view(self, library):
+        return None
+
 
 class Service:
     def payload_wavs(self):
