@@ -1031,7 +1031,6 @@ function installFocusView(options, parts) {
     try { return focusLinks((group, key) => targetBinding.peekTree(target, group, key), block, parameters[model] || []); } catch (_) { return null; }
   }
   function versionLinksBack(target, block, model, links) {
-    if (!links) return;
     const back = focusLinksBack(links, versionLinks(target, block, model), block, parameters[model] || []), failed = [];
     for (const w of back) {
       try { targetBinding.writeTree(target, w.group, w.key, w.value, w.kind); }
@@ -1093,7 +1092,7 @@ function installFocusView(options, parts) {
       // A NAM block's capture at once: left on slot 1 (a plain IR) it would silence the Floor (tone_view drop-replace).
       if (command.action === 'capture') finish(editor, block.dsp, block.id, 'Index', command.slot);
       // (last: a value written to a control a pedal or a switch moves could change that control's range)
-      versionLinksBack(editor, block, next, links);
+      if (links) versionLinksBack(editor, block, next, links);
     } catch (error) {
       // (what was asked, for the trace of the failure: refresh's catch)
       if (error && typeof error === 'object') {
