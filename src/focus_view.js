@@ -1038,6 +1038,31 @@ function installFocusView(options, parts) {
     }
     if (back.length) send({type: 'toneTrace', reason: 'focus-view', stage: 'version-links', back: back.map(w => ({key: w.key, value: w.value})), failed});
   }
+  // Undo and Redo of a group put the whole preset back, and HX Edit writes that preset without the controllers of its NAM
+  // blocks (a stock amp's are in it: read off the wire, a Floor, 2026-12-24). So the page's Undo and Redo note the
+  // links of every NAM block before the step and write back, as a Version switch does, what is missing after it on the
+  // blocks that are still NAM blocks. A controller is never part of an undo step of HX Edit, so none is brought back that
+  // the step meant to take. Not Snapshots (19), and not HX Edit's own Undo outside the Workbench and Focus Mode.
+  function undoLinks(target) {
+    const found = [];
+    for (const block of known || []) {
+      if (!chainBlock.test(block.id)) continue;
+      const model = namModelNow(target, block), links = model && versionLinks(target, block, model);
+      if (links && (Object.keys(links.controls).length || Object.keys(links.footswitch).length)) found.push({block, links});
+    }
+    return found;
+  }
+  function undoLinksBack(target, found) {
+    for (const {block, links} of found) {
+      const model = namModelNow(target, block);
+      if (model) versionLinksBack(target, block, model, links);
+    }
+  }
+  function namModelNow(target, block) {
+    let model = null;
+    try { model = (targetBinding.peekModel(target, block.dsp, block.id) || {}).model; } catch (_) { model = null; }
+    return namEngines.includes(model) || model === FOCUS_FULL_MODEL ? model : null;
+  }
   function swap(command) {
     // Another model, or a capture, for a block of the chain: refused with a word by the DSP meter when the DSP
     // has no room (HX Edit itself would answer with an error box).
@@ -1102,7 +1127,7 @@ function installFocusView(options, parts) {
       throw error;
     }
     changed = true;
-    send({type: 'toneTrace', reason: 'focus-view', stage: 'swap', action: command.action, to: next, undo: [before, undoIndex()]});
+    send({type: 'toneTrace', reason: 'focus-view', stage: 'swap', action: command.action, to: next, undo: [before, undoIndex()], held: targetBinding.floorRecordsHeld ? targetBinding.floorRecordsHeld() : 0});
   }
   // The Workbench changes the chain itself: a block added on an empty place, removed, or moved to an empty place of
   // its own path (HX Edit's own entries: target_binding addModel, removeBlock, moveBlock; one undo step each). A capture
@@ -1278,6 +1303,7 @@ function installFocusView(options, parts) {
       // (an alone look mark: taken back by the clear, or made again, without HX Edit's Undo / Redo: lookSilent)
       const silent = !!lookMark && lookSilent(command.action, before);
       const over = silent ? null : previewStepsAt(undoing);
+      const links = silent ? [] : undoLinks(editor);
       if (silent) { /* done: nothing sent to the Floor */ }
       else if (over) {
         for (let i = 0; i < over.count; i++) step();
@@ -1286,6 +1312,7 @@ function installFocusView(options, parts) {
         if (more) step();
         send({type: 'toneTrace', reason: 'focus-view', stage: 'undo-preview-steps', action: command.action, count: over.count, chain: over.chain, tainted: over.tainted, more});
       } else step();
+      undoLinksBack(editor, links);
       if (lookMark && !silent) followMove(command.action, before, position(), 'page');
       if (undoAsked) undoAsked.call = Date.now() - began;
     } else if (command.action === 'splitType') {

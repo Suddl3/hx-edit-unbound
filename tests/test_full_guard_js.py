@@ -150,7 +150,7 @@ class ToneViewRouteTests(unittest.TestCase):
         self.assertIn('clearSelection(', helper)
         # every other build: nothing is read, HX Edit takes the row as before
         self.assertLess(helper.index('targetBinding?.fullBlock !== true'), helper.index('controller.add('))
-        self.assertIn('fullRefusal, fullBlock }', source('target_binding.js'))
+        self.assertIn('fullRefusal, fullBlock, floorRecordsHeld }', source('target_binding.js'))
 
     def test_make_nam_block_asks_before_the_block_row(self):
         make = body(self.view, '  function makeNamBlock(gear, options = {}) {')
@@ -177,7 +177,7 @@ class ToneViewRouteTests(unittest.TestCase):
                                       '\nconst asked = [];')
         hook = self.view[self.view.index('    function insertBetween(D, info, symbol, slot) {'):
                          self.view.index('    Interceptor.attach(base.add(0x513620), {')]
-        insert = tib.BINDING[tib.BINDING.index('  function insertBlock('):tib.BINDING.index('  // The Workbench: a block removed')]
+        insert = "const stepOpens = open => open, stepCloses = close => close;\n" + tib.BINDING[tib.BINDING.index('  function insertBlock('):tib.BINDING.index('  // The Workbench: a block removed')]
         blocks = [tib.AMP, tib.IR, tib.COMP]
         for case in ({'blocks': blocks, 'mode': 0, 'row': 0, 'col': 1, 'plan': None},                  # a model onto it
                      {'blocks': blocks, 'mode': 0, 'row': 0, 'col': 1, 'slot': 24, 'plan': None},      # a capture onto it
@@ -197,7 +197,7 @@ class ToneViewRouteTests(unittest.TestCase):
         import test_insert_between as tib
         hook = self.view[self.view.index('    function insertBetween(D, info, symbol, slot) {'):
                          self.view.index('    Interceptor.attach(base.add(0x513620), {')]
-        insert = tib.BINDING[tib.BINDING.index('  function insertBlock('):tib.BINDING.index('  // The Workbench: a block removed')]
+        insert = "const stepOpens = open => open, stepCloses = close => close;\n" + tib.BINDING[tib.BINDING.index('  function insertBlock('):tib.BINDING.index('  // The Workbench: a block removed')]
         harness = tib.HARNESS.replace('  fullRefused = () => null;', '  fullRefusedStub = null;')
         script = (f'const options = {{fullBlock: {json.dumps(full)}}}, FULL_MODEL = {json.dumps(FULL)};\n'
                   f'const chain = {json.dumps(chain)};\n'

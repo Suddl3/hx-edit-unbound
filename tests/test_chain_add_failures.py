@@ -88,7 +88,7 @@ function settle(ms) { waits.push(ms); }
 def binding_pieces():
     binding = source('target_binding.js')
     set_index = binding[binding.index('  function setIndex('):binding.index("  // HX Edit's own Redo")]
-    add = binding[binding.index('  function addCapture('):binding.index('  // What the block picker itself does')]
+    add = "const stepOpens = open => open, stepCloses = close => close;\n" + binding[binding.index('  function addCapture('):binding.index('  // What the block picker itself does')]
     kinds = binding[binding.index('  const slotKind = '):binding.index('  function editorReady(')]
     return kinds + set_index + add
 
