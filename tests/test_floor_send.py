@@ -313,13 +313,25 @@ class FloorSendTests(unittest.TestCase):
                     self.assertFalse(any('Floor tools' in m for m in missing), missing)
                     continue
                 self.assertFalse(ready)
-                self.assertTrue(any('older than it: run setup.ps1 again' in m for m in missing), missing)
+                self.assertTrue(any(f'older than it: run {floor_send.SETUP} again' in m for m in missing), missing)
                 with self.assertRaises(floor_send.SendError) as said:
                     floor_send.start_window('send', lib, FakeMemory(), [], settings)
-                self.assertIn('run setup.ps1 again', str(said.exception))
+                self.assertIn(f'run {floor_send.SETUP} again', str(said.exception))
                 self.assertIsNone(floor_send.apply_look(lib, FakeMemory(), settings))        # (not at start or close)
                 tool.assert_not_called()
         self.assertEqual(floor_send.tools_contract(self.root / 'nothing here'), 0)
+
+    def test_the_words_name_this_computers_setup_script(self):
+        self.assertEqual(floor_send.SETUP, './setup.sh' if sys.platform == 'darwin' else 'setup.ps1')
+        self.assertTrue((floor_send.ROOT / 'setup.ps1').is_file())      # (setup.sh: test_mac_setup, where the Mac port is)
+        for script in ('setup.ps1', './setup.sh'):
+            with mock.patch.object(floor_send, 'SETUP', script), mock.patch.object(floor_send, 'tools_root', return_value=None):
+                self.assertIn(f'the Floor tools (hx-unbound-floor next to this editor: run {script} again)',
+                              floor_send.readiness({})[1])
+                for command in (lambda: floor_send.tool_command('send', 's', 'r', {}), lambda: floor_send.status_command('r', {})):
+                    with self.assertRaises(floor_send.SendError) as said:
+                        command()
+                    self.assertEqual(str(said.exception), f'The Floor tools are not there: run {script} again.')
 
     def test_setup_updates_floor_tools_older_than_this_editor(self):
         """setup.ps1 used to skip an existing hx-unbound-floor checkout: now it brings one older than the commit this
@@ -328,6 +340,50 @@ class FloorSendTests(unittest.TestCase):
         self.assertRegex(setup, r"(?m)^\$FloorToolsCommit = '[0-9a-f]{40}'$")
         self.assertIn('merge-base --is-ancestor $FloorToolsCommit HEAD', setup)
         self.assertIn('git -C $FloorTools merge --quiet --ff-only $FloorToolsCommit', setup)
+
+
+
+class HxEditResTests(unittest.TestCase):
+    """Where HX Edit's own res folder (Helix.sym, for the Floor tools' HX_EDIT_RES) is: Windows' places, and on a Mac the
+    Resources folder of an HX Edit.app (it has no res folder: Helix.sym sits in Contents/Resources)."""
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+
+    def app(self, path):
+        resources = Path(path) / 'Contents' / 'Resources'
+        resources.mkdir(parents=True)
+        (resources / 'Helix.sym').write_text('[]', encoding='utf-8')
+        return resources
+
+    def test_on_a_mac_the_apps_own_copy_comes_first(self):
+        here = self.root / 'HX Edit NAM.app' / 'Contents' / 'Resources'
+        copy = self.app(here / 'HX Edit.app')
+        source = self.app(self.root / 'Applications' / 'HX Edit.app')
+        with mock.patch.object(floor_send, 'HERE', here), mock.patch.object(sys, 'platform', 'darwin'), \
+                mock.patch.dict('os.environ', {'HX_EDIT_SOURCE': str(source.parents[1])}):
+            self.assertEqual(floor_send.hx_edit_res(), copy)
+
+    def test_on_a_mac_the_installed_app_when_there_is_no_copy(self):
+        source = self.app(self.root / 'Applications' / 'HX Edit.app')
+        with mock.patch.object(floor_send, 'HERE', self.root / 'src'), mock.patch.object(sys, 'platform', 'darwin'), \
+                mock.patch.dict('os.environ', {'HX_EDIT_SOURCE': str(source.parents[1])}):
+            self.assertEqual(floor_send.hx_edit_res(), source)
+
+    def test_on_a_mac_none_without_helix_sym(self):
+        with mock.patch.object(floor_send, 'HERE', self.root / 'src'), mock.patch.object(sys, 'platform', 'darwin'), \
+                mock.patch.object(floor_send, 'MAC_HX_EDIT', self.root / 'nowhere' / 'HX Edit.app'), \
+                mock.patch.dict('os.environ', {'HX_EDIT_SOURCE': str(self.root / 'none.app')}):
+            self.assertIsNone(floor_send.hx_edit_res())
+
+    def test_windows_places_are_unchanged(self):
+        res = self.root / 'HX Edit' / 'res'
+        res.mkdir(parents=True)
+        (res / 'Helix.sym').write_text('[]', encoding='utf-8')
+        with mock.patch.object(sys, 'platform', 'win32'), \
+                mock.patch.dict('os.environ', {'HX_EDIT_SOURCE_DIRECTORY': str(self.root / 'HX Edit')}):
+            self.assertEqual(floor_send.hx_edit_res(), res)
 
 
 if __name__ == '__main__':

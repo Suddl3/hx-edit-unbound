@@ -6,6 +6,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 import os
 from pathlib import Path
+import user_data
 import re
 import secrets
 import tempfile
@@ -30,7 +31,7 @@ class ToneError(Exception):
 
 # TONE3000 model ID -> the tone page it came from, so opening TONE3000 on a block whose profile was loaded
 # from there goes back to that tone. Profile names end with the model ID (prepare_model).
-LINKS = Path(os.environ.get('LOCALAPPDATA', Path.home())) / 'HX Edit NAM' / 'tone-links.json'
+LINKS = user_data.folder() / 'tone-links.json'
 
 
 def tone_url(tone):

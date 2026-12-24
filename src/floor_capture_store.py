@@ -54,6 +54,7 @@ import zlib
 
 import floor_firmware
 import floor_raw_converter
+import floor_send
 
 from floor_store_contract import (  # noqa: F401  (the wire's names, re-exported: callers and tests read them here)
     COMMAND, OP, DEBUG_OPS, ARM_MAGIC, GATE_OPEN, GATE_LOCKED, P, R, FLAG_REPLACE, FLAG_DAMAGED, KIND_FULL, PAGE, STATES,
@@ -1187,7 +1188,8 @@ CONVERT_BUDGET = 12.0               # of the session, for converting the queued 
 CONNECT_MAX = 4 * SESSION_LINK_TIMEOUT + DRAIN_SECONDS         # the first request's connect tries and drain, at worst
 LOCK_JOIN = REQUEST_TIMEOUT + CONNECT_MAX + LOCK_TIMEOUT + 1.0  # after a watchdog: the worker's request in flight, a fresh
                                                                 # stream for the lock, the lock (then the session returns)
-CONVERTER_MISSING_MESSAGE = 'Needs the hx-unbound-floor tools beside the editor (setup.ps1 gets them); will retry next start'
+# (floor_send.SETUP: setup.ps1 on Windows, ./setup.sh on a Mac)
+CONVERTER_MISSING_MESSAGE = f'Needs the hx-unbound-floor tools beside the editor ({floor_send.SETUP} gets them); will retry next start'
 NOT_A2_FULL_MESSAGE = 'Not an A2 Full capture (8 channels needed)'     # nam_library.FLOOR_NOT_A2_FULL says the same
 
 

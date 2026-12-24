@@ -5,6 +5,7 @@ checkout brought up to it, a newer one left as it is, a checkout that can't get 
 5c downloads the link bridge file (link-bridge\\WinUSB.dll) and keeps it only with src\\link_proxy.py's PINNED SHA-256."""
 from hashlib import sha256
 from pathlib import Path
+import os
 import re
 import shutil
 import subprocess
@@ -13,7 +14,9 @@ import unittest
 
 REPO = Path(__file__).resolve().parents[1]
 SETUP = (REPO / 'setup.ps1').read_text(encoding='utf-8')
-POWERSHELL = shutil.which('powershell')
+# Windows PowerShell only: setup.ps1 is Windows's. A macOS runner's `powershell` is PowerShell 7, whose download refuses
+# the file:// URL these steps are fed (run 50283265024: "The 'file' scheme is not supported.").
+POWERSHELL = shutil.which('powershell') if os.name == 'nt' else None
 GIT = shutil.which('git')
 
 PREAMBLE = r"""

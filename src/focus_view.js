@@ -11,11 +11,9 @@
 // begin, its changes and an end, so HX Edit undoes it in one step. A model or a capture chosen from
 // the pane's list is set as HX Edit's own block picker sets it (target_binding setModel, setIndex),
 // after checking the DSP has room. Nothing else is ever written.
-// (The notification handler 0x218a00 is hooked by nam_view and tone_view before this script installs, so its
-// first bytes are already Frida's jump: it is guarded there, and by the launcher's check of the whole exe.)
-const focusViewGuards = Object.freeze({
-  '3b7e00': '558bec83ec08568b7508578bf9c70600',   // a widget's origin in the window (as nav_banner uses it)
-});
+// What it reads of HX Edit itself (the undo position, a view's place, the editor's notifications) comes from its
+// platform's adapter, the last argument of installFocusView: native_win.js createFocusViewNativeWin (the default),
+// native_mac.js createFocusViewNativeMac (docs/MAC-PLAN.md, slice 3-4). This script names no address or offset.
 
 // Where things sit on a DSP, in signal order. A block's place on its path is @position; @path 1 is the lower path.
 const FOCUS_ENDS = Object.freeze(['inputA', 'inputB', 'split', 'join', 'outputA', 'outputB']);
@@ -58,6 +56,9 @@ function focusEngineStep(memory, blocks, key, now, busy) {
 }
 // A block's @type when it is an amp with its cab (HX Edit's Amp+Cab category; nam_catalog.BLOCK_TYPES)
 const FOCUS_AMP_CAB_TYPE = 3;
+// The flags HX Edit's own block picker adds for a tile's folder (focus_view.PICKER_FLAGS, issue #86): 0x300 a stereo
+// block (Stereo, IR's Dual), 0x200 a Dual cab, 0x100 a Dual Legacy cab
+const FOCUS_PICKER_FLAGS = [0x100, 0x200, 0x300];
 
 // The preset as the pane draws it, from a reader peek(dsp, place, key). Pure: tests run it on a fake reader.
 //   blocks: [{dsp, id, model, position, path, enabled, slot, fullModel, cab}] (slot: a NAM block's capture slot; fullModel:
@@ -76,6 +77,16 @@ function focusSnapshot(peek, cursor, parameters, namEngines) {
       block.path = path === 1 ? 1 : 0;
       block.enabled = peek(dsp, id, '@enabled') !== false;
       if (peek(dsp, id, '@type') === FOCUS_AMP_CAB_TYPE) block.cab = true;
+      if (peek(dsp, id, '@stereo') === true) block.stereo = true;      // (a stereo block: the picker's 0x300, #86)
+      // (a dual cab: its Cab B is a group of its own, named by "@cab", with its own "@model"; #86. An amp's "@cab" is its
+      // Amp+Cab cab, not read here.)
+      if (/^HD2_Cab/.test(model) && /^block/.test(id)) {
+        const group = peek(dsp, id, '@cab');
+        if (typeof group === 'string' && /^cab\d{1,2}$/.test(group)) {
+          const second = peek(dsp, group, '@model');
+          if (typeof second === 'string' && second) block.cabB = {id: group, model: second};
+        }
+      }
       // Where an input takes its signal and an output sends it (HX Edit's input_type / output_type lists), and the
       // split's and the mixer's own settings: the Workbench draws the routing from them.
       const route = id.startsWith('input') ? peek(dsp, id, '@input') : id.startsWith('output') ? peek(dsp, id, '@output') : undefined;
@@ -100,16 +111,17 @@ function focusSnapshot(peek, cursor, parameters, namEngines) {
       blocks.push(block);
     }
   }
-  let selected = null, values = {};
+  let selected = null, values = {}, cabValues = {};
   const at = cursor && blocks.find(block => block.dsp === cursor.dsp && block.id === cursor.block);
   if (at) {
     selected = {dsp: at.dsp, id: at.id};
+    cabValues = focusCabValues(peek, at, parameters);
     for (const key of parameters[at.model] || []) {
       const value = peek(at.dsp, at.id, key);
       if (typeof value === 'number' || typeof value === 'boolean') values[key] = value;
     }
   }
-  return {blocks, selected, values};
+  return {blocks, selected, values, cabValues};
 }
 
 // The selected block: the preset's own cursor (global "@cursor_dsp" / "@cursor_group", which HX Edit writes with every
@@ -167,8 +179,11 @@ function focusCursor(panel, dsp, group) {
 
 // Between full readings, only what a knob, a switch or a footswitch changes: each block's bypass (and a NAM
 // block's capture slot) and the selected block's values. null when the blocks themselves are no longer the same
-// (the selected block's model changed, or the cursor is on a block not seen yet): read everything again.
+// (the selected block's model changed, a dual cab's Cab B changed, or the cursor is on a block not seen yet): read
+// everything again.
 function focusValues(peek, blocks, cursor, parameters, namEngines) {
+  // (Cab B is a group of its own, so no block's "@model" shows a change made on the Floor or in Classic; #86)
+  if (blocks.some(block => block.cabB && peek(block.dsp, block.cabB.id, '@model') !== block.cabB.model)) return null;
   const next = blocks.map(block => {
     const copy = {...block, enabled: peek(block.dsp, block.id, '@enabled') !== false};
     if (namEngines.includes(block.model) || FOCUS_IR_MODEL.test(block.model)) {
@@ -181,17 +196,29 @@ function focusValues(peek, blocks, cursor, parameters, namEngines) {
     }
     return copy;
   });
-  let selected = null, values = {};
+  let selected = null, values = {}, cabValues = {};
   if (cursor && cursor.block) {
     const at = next.find(block => block.dsp === cursor.dsp && block.id === cursor.block);
     if (!at || peek(at.dsp, at.id, '@model') !== at.model) return null;
     selected = {dsp: at.dsp, id: at.id};
+    cabValues = focusCabValues(peek, at, parameters);
     for (const key of parameters[at.model] || []) {
       const value = peek(at.dsp, at.id, key);
       if (typeof value === 'number' || typeof value === 'boolean') values[key] = value;
     }
   }
-  return {blocks: next, selected, values};
+  return {blocks: next, selected, values, cabValues};
+}
+
+// The selected dual cab's Cab B values (its own group, block.cabB.id), for the card's Cab B tab; {} for any other block (#86)
+function focusCabValues(peek, block, parameters) {
+  const values = {};
+  if (!block || !block.cabB) return values;
+  for (const key of parameters[block.cabB.model] || []) {
+    const value = peek(block.dsp, block.cabB.id, key);
+    if (typeof value === 'number' || typeof value === 'boolean') values[key] = value;
+  }
+  return values;
 }
 
 // Where to click HX Edit's own chain to select a block: its cell in the DSP's chain panel, low in the cell (on
@@ -398,7 +425,7 @@ function focusFailureNotice(error, command, liteStore) {
 // Where a chain change that failed was going, for its trace line: an add's path, lane, place and what was added; an
 // IR change's block and slot. {} for anything else.
 function focusFailedTarget(command) {
-  const keys = command && command.action === 'add' ? ['dsp', 'lane', 'place', 'symbol', 'slot', 'engine'] :
+  const keys = command && command.action === 'add' ? ['dsp', 'lane', 'place', 'symbol', 'slot', 'engine', 'flags'] :
                command && command.action === 'ir' ? ['dsp', 'id', 'slot'] : [];
   return Object.fromEntries(keys.filter(key => command[key] !== undefined).map(key => [key, command[key]]));
 }
@@ -650,105 +677,17 @@ function focusPaneBounds(sf, ed, main) {
   return {x: main.x, y: top, w: main.w, h: bottom - top};
 }
 
-// Research only (options.chainProbe, a copy with res/chain-probe.flag): the edit buffer's chain entries HX Edit itself
-// calls go to the trace with their arguments and outcome, so a change made on HX Edit's own screen (its menu's
-// "Restore Split", say) can be done the same way here. Reads only; changes nothing; a few hundred lines at most.
-function focusChainProbe(base) {
-  let budget = 900;
-  // A Variant as the edit buffer passes them (target_binding decode): type at +0, the value at +8; a string is a
-  // String object there (its representation at +4: length at +4, characters at +16). Else a bare String object.
-  const chars = object => {
-    const rep = object.add(4).readPointer(); if (rep.isNull()) return null;
-    const length = rep.add(4).readU32(); if (length < 1 || length > 128) return null;
-    const s = rep.add(16).readPointer().readUtf8String(length); return /^[\x20-\x7e]{1,128}$/.test(s) ? s : null;
-  };
-  const text = p => {
-    try {
-      const type = p.readU32();
-      if (type === 10) return chars(p.add(8).readPointer());
-      if (type === 4) return p.add(8).readS32();
-      if (type === 5) return p.add(8).readU32();
-      if (type === 8) return Math.round(p.add(8).readFloat() * 1e4) / 1e4;
-      if (type === 11) return p.add(8).readU8() !== 0;
-      return chars(p);
-    } catch (_) { return null; }
-  };
-  const cell = p => { try { return {type: p.readU32(), value: p.add(8).readU32()}; } catch (_) { return null; } };
-  const entries = {
-    remove: [0x514bc0, a => ({dsp: a[0].toInt32(), item: text(a[1]), flags: a[2].toUInt32()})],
-    add: [0x4ff300, a => ({dsp: a[0].toInt32(), item: text(a[1]), at: cell(a[2]), flags: a[3].toUInt32()})],
-    move: [0x5123c0, a => ({dsp: a[0].toInt32(), item: text(a[1]), at: cell(a[2]), flags: a[3].toUInt32()})],
-    paste: [0x513620, a => ({store: a[0].toInt32(), dsp: a[1].toInt32(), at: cell(a[2]), flags: a[3].toUInt32()})],
-    write: [0x5178c0, a => ({dsp: a[0].toInt32(), group: text(a[1]), key: text(a[2]), value: text(a[3]) ?? cell(a[3]), flags: a[4].toUInt32()})],
-  };
-  for (const [name, [rva, read]] of Object.entries(entries)) {
-    Interceptor.attach(base.add(rva), {
-      onEnter(args) {
-        this.seen = null;
-        if (budget <= 0) return;
-        try {
-          const seen = read(args);
-          // (a value write is kept only for the routing — the path's shape, its ends, positions, the cursor — and for
-          // what the Bypass and controllers / Snapshot values tabs show: the controller, footswitch and snapshot sections)
-          // (any write to the preset's own tree, dsp -1, is kept too)
-          if (name === 'write' && seen.dsp !== -1 && !(typeof seen.key === 'string' && /^@(topology|input|output|position|path|cursor)/.test(seen.key)) &&
-              !(typeof seen.group === 'string' && /^(controller|footswitch|snapshot[0-7])$/.test(seen.group)) &&
-              !(typeof seen.key === 'string' && /@(controller|min|max|cc|snapshot_disable|fs_)/.test(seen.key))) return;
-          this.seen = seen;
-        } catch (_) { /* unreadable: not reported */ }
-      },
-      onLeave(result) {
-        if (!this.seen || budget-- <= 0) return;
-        send({type: 'toneTrace', reason: 'chain-probe', call: name, ...this.seen, result: result.toInt32()});
-      },
-    });
-  }
-  // The edit buffer's other entries a controller assignment may go through (not readers: +0x84/+0x88 run all the
-  // time): each call with its first arguments as numbers and text, 25 per entry at most.
-  const table = base.add(0x963dfc), plain = [0x8c, 0x90, 0x94, 0x98, 0x9c, 0xcc, 0xd0, 0xdc, 0xe0, 0xe4, 0xe8, 0xec, 0xf0, 0xf4, 0xf8, 0xfc,
-    0x100, 0x104, 0x108, 0x10c, 0x110, 0x114, 0x118, 0x11c, 0x120, 0x124, 0x128, 0x12c, 0x130, 0x134, 0x138];
-  const hooked = new Set(Object.values(entries).map(([rva]) => rva));
-  for (const slot of plain) {
-    const target = table.add(slot).readPointer(), rva = target.sub(base).toInt32();
-    if (hooked.has(rva) || rva < 0x400000 || rva > 0x600000) continue;
-    hooked.add(rva);
-    let left = 60;
-    try { Interceptor.attach(target, {
-      onEnter(args) {
-        if (left <= 0 || budget <= 0) { this.skip = true; return; }
-        this.skip = false;
-        const seen = [];
-        for (let i = 0; i < 5; i++) { try { const t = text(args[i]); seen.push(t !== null ? t : args[i].toInt32()); } catch (_) { seen.push(null); } }
-        this.seen = seen;
-      },
-      onLeave(result) {
-        if (this.skip || left-- <= 0 || budget-- <= 0) return;
-        send({type: 'toneTrace', reason: 'chain-probe', call: '+0x' + slot.toString(16), rva: '0x' + rva.toString(16), args: this.seen, result: result.toInt32()});
-      },
-    }); } catch (error) { send({type: 'toneTrace', reason: 'chain-probe', stage: 'not-hooked', slot: '+0x' + slot.toString(16), error: String(error.message)}); }
-  }
-  send({type: 'toneTrace', reason: 'chain-probe', stage: 'on'});
-}
-
-function installFocusView(options, parts) {
-  if (Process.arch !== 'ia32' || Process.pointerSize !== 4) throw new Error('Focus Mode requires HX Edit x86');
-  const base = Process.mainModule.base;
-  for (const [rva, hex] of Object.entries(focusViewGuards)) {
-    const bytes = new Uint8Array(base.add(parseInt(rva, 16)).readByteArray(hex.length / 2));
-    const actual = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
-    if (actual !== hex) throw new Error(`Focus Mode native byte guard failed at ${rva}`);
-  }
+function installFocusView(options, parts, native = createFocusViewNativeWin()) {
+  // (native: the platform's reads, made first: on Windows its check of the platform and of its byte guard throws here)
   const {targetBinding, namView, toneView} = parts;
   const setlists = parts.setlists || null;      // setlists.js (the Workbench's setlists), when it installed
   if (options.chainProbe === true) {
-    try { focusChainProbe(base); } catch (error) { send({type: 'toneTrace', reason: 'chain-probe', stage: 'failed', error: String(error.message)}); }
+    try { native.chainProbe(); } catch (error) { send({type: 'toneTrace', reason: 'chain-probe', stage: 'failed', error: String(error.message)}); }
   }
   const parameters = options.focusParameters || {}, namEngines = options.focusNamEngines || ['HD2_AmpNAMLite'];
   // (a Floor whose capture store holds its NAM Lite captures, focus_view.STORE_CAPTURES: a capture's number is a store
   // number, 1 to 128; everywhere else, and for a plain IR always, 1 to 127 as before: 128 is the preview slot)
   const captureLast = options.focusLiteStore === true ? 128 : 127;
-  const widgetOrigin = new NativeFunction(base.add(0x3b7e00), 'pointer', ['pointer', 'pointer'], 'thiscall');
-  const point = Memory.alloc(8);
   const SFVC = 0x73667663, EDVW = 0x65647677, MAIN = 0x6d61696e;
   // Values are read four times a second; the blocks themselves when HX Edit says something other than a value
   // changed, and every two seconds in any case.
@@ -843,7 +782,7 @@ function installFocusView(options, parts) {
     try { can.undo = targetBinding.canUndo(editor); can.redo = targetBinding.canRedo(editor); } catch (_) { /* unread: HX Edit's own */ }
     const way = focusLookSilent(lookMark, what, at, can);
     if (!way) return false;
-    const position = () => { try { return editor.add(0x294).readS32(); } catch (_) { return null; } };
+    const position = () => { try { return native.undoIndex(editor); } catch (_) { return null; } };
     const mark = {at: lookMark.at, from: lookMark.from, parked: lookMark.parked === true};
     if (way === 'clear') {
       try { targetBinding.clearUndo(editor); } catch (error) {
@@ -872,36 +811,33 @@ function installFocusView(options, parts) {
     return true;
   }
   function followUndo() {
-    // HX Edit's own Undo (vtbl+0xdc = 0x51aaf0) and Redo (+0xe0 = 0x514bb0), however asked (its menu, keys, toolbar,
-    // the Workbench): the undo position before and after each, against the look mark (focusLookFollow). Hooked at the
-    // first mark only, so with "lookMarksPreset" off nothing is.
+    // HX Edit's own Undo and Redo, however asked (its menu, keys, toolbar, the Workbench; the platform's adapter:
+    // native.onUndoRedo): the undo position before and after each, against the look mark (focusLookFollow). Hooked at
+    // the first mark only, so with "lookMarksPreset" off nothing is.
     if (lookFollowHooked) return;
     lookFollowHooked = true;
-    for (const [what, rva] of [['undo', 0x51aaf0], ['redo', 0x514bb0]]) {
-      Interceptor.attach(base.add(rva), {
-        onEnter() {
-          this.from = null;
-          if (!lookMark || editor.isNull()) return;
-          if (!this.context.ecx.equals(editor)) {
-            send({type: 'toneTrace', reason: 'focus-view', stage: 'look-follow', event: 'none', what, via: 'hook-other-editor', key: lookMark.key});
-            return;
-          }
-          try { this.from = editor.add(0x294).readS32(); } catch (_) { this.from = null; }
-        },
-        onLeave() {
-          if (this.from === null || !lookMark) return;
-          let to = null;
-          try { to = editor.add(0x294).readS32(); } catch (_) { to = null; }
-          followMove(what, this.from, to, 'hook');
-        },
-      });
-    }
+    native.onUndoRedo({
+      onEnter(what, self) {
+        if (!lookMark || editor.isNull()) return null;
+        if (!self.equals(editor)) {
+          send({type: 'toneTrace', reason: 'focus-view', stage: 'look-follow', event: 'none', what, via: 'hook-other-editor', key: lookMark.key});
+          return null;
+        }
+        try { return native.undoIndex(editor); } catch (_) { return null; }
+      },
+      onLeave(what, from) {
+        if (from === null || from === undefined || !lookMark) return;
+        let to = null;
+        try { to = native.undoIndex(editor); } catch (_) { to = null; }
+        followMove(what, from, to, 'hook');
+      },
+    });
   }
   function lookMarkCommand(command) {
     // Look sync, "lookMarksPreset" (target_binding markChanged): a look draft marks the preset changed in HX Edit with
     // one empty undo step (nothing written); the draft gone on the same preset takes it back by HX Edit's undo clear
     // when the mark is its whole history (focusLookClear), else leaves it.
-    const undoIndex = () => { try { return editor.add(0x294).readS32(); } catch (_) { return null; } };
+    const undoIndex = () => { try { return native.undoIndex(editor); } catch (_) { return null; } };
     if (editor.isNull()) { send({type: 'toneTrace', reason: 'focus-view', stage: 'look-mark-skipped', action: command.action}); return; }
     if (command.action === 'markLook') {
       endDrag('a look mark');
@@ -1053,7 +989,13 @@ function installFocusView(options, parts) {
     // (an Amp+Cab row: the amp with its cab, command.cab; the same amp alone or with its cab is still a change)
     let hasCab = !!block.cab;
     try { hasCab = targetBinding.peekValue(editor, block.dsp, block.id, '@type') === FOCUS_AMP_CAB_TYPE; } catch (_) { /* as read */ }
-    const sameKind = command.action === 'capture' || !!command.cab === hasCab;
+    // (a tile's picker flag, #86: from a Stereo or Mono tile the same model is still a change when the block is the other
+    // kind, as read now; a Dual or Dual Legacy cab's kind is not read, so its pick is always made)
+    let stereo = !!block.stereo;
+    try { stereo = targetBinding.peekValue(editor, block.dsp, block.id, '@stereo') === true; } catch (_) { /* as read */ }
+    const flags = command.action === 'model' && FOCUS_PICKER_FLAGS.includes(command.flags) ? command.flags : 0;
+    const sameKind = command.action === 'capture' ||
+                     (!!command.cab === hasCab && flags !== 0x100 && flags !== 0x200 && (flags === 0x300) === stereo);
     // (a capture: the NAM block its version plays in when the page names one, command.engine, focus_view.checked_capture;
     // else the block's own NAM engine, or NAM A2 Lite for another block)
     const engine = command.action === 'capture' && namEngines.includes(command.engine) ? command.engine : null;
@@ -1065,7 +1007,7 @@ function installFocusView(options, parts) {
       return;
     }
     // (HX Edit's undo position before and after: one step for each swap)
-    const undoIndex = () => { try { return editor.add(0x294).readS32(); } catch (_) { return null; } };
+    const undoIndex = () => { try { return native.undoIndex(editor); } catch (_) { return null; } };
     const before = undoIndex();
     if (next !== model || !sameKind) {
       const full = focusRoom(typeof dspLoadsNow === 'undefined' ? null : dspLoadsNow[block.dsp], costsNow(), focusCostKey(block.model, block.slot, onFloor),
@@ -1084,7 +1026,7 @@ function installFocusView(options, parts) {
           const kept = targetBinding.setModelCapture(editor, block.dsp, block.id, next, command.slot, focusVersionKnobs(editor, block));
           send({type: 'toneTrace', reason: 'focus-view', stage: 'version-knobs', kept: Array.isArray(kept) ? kept : []});
         } else if (command.action === 'capture') targetBinding.setModelCapture(editor, block.dsp, block.id, next, command.slot);
-        else targetBinding.setModel(editor, block.dsp, block.id, next, !!command.cab);
+        else targetBinding.setModel(editor, block.dsp, block.id, next, !!command.cab, flags);
       } else if (command.action === 'capture') {
         // the same engine: the slot alone (one undo step)
         targetBinding.setIndex(editor, block.dsp, block.id, command.slot);
@@ -1222,7 +1164,7 @@ function installFocusView(options, parts) {
         // step of its own, only when the new block could not be found at once
         // (HX Edit's undo index before the add, after it and after finish: one live add once made two records, sweep
         // fixes check 2026-11-25 00:47:20, 0 -> 2; these say whether the second is ours or HX Edit's afterwards)
-        const undoIndex = () => { try { return editor.add(0x294).readS32(); } catch (_) { return null; } };
+        const undoIndex = () => { try { return native.undoIndex(editor); } catch (_) { return null; } };
         const before = undoIndex();
         const made = targetBinding.addCapture(editor, command.dsp, command.lane, command.place, next, command.slot);   // (or an IR)
         if (made) {
@@ -1232,7 +1174,7 @@ function installFocusView(options, parts) {
           const reread = targetBinding.lastReread ? targetBinding.lastReread() : null;
           send({type: 'toneTrace', reason: 'focus-view', stage: 'add-capture-one-step', slot: command.slot, undo: [before, added, undoIndex()], ...(reread ? {reread} : {})});
         } else addFollow = {dsp: command.dsp, lane: command.lane, place: command.place, slot: command.slot, model: next, until: Date.now() + ADD_FOLLOW_MS};
-      } else targetBinding.addModel(editor, command.dsp, command.lane, command.place, next, !!command.cab);
+      } else targetBinding.addModel(editor, command.dsp, command.lane, command.place, next, !!command.cab, command.flags || 0);
     } else if (command.action === 'moveSplit') {
       // The split or the mixer to another gap of lane A (target_binding moveSplit: HX Edit's own move, one undo step).
       const node = (known || []).find(item => item.dsp === command.dsp && item.id === command.id);
@@ -1251,6 +1193,14 @@ function installFocusView(options, parts) {
         max: ['controller', `${at}.${command.key}.@max`, 'float']};
       const [group, key, kind] = fields[command.field];
       targetBinding.writeTree(editor, group, key, command.value, kind);
+    } else if (command.action === 'cabTab') {
+      // Cab A or Cab B open for editing, as the Floor's own switch sets it: Classic's tabs and the Floor follow (#86)
+      const block = (known || []).find(item => item.dsp === command.dsp && item.id === command.id);
+      if (!block || !block.cabB || !cabTabs || !cabTabs.choose(command.tab)) { send({type: 'toneTrace', reason: 'focus-view', stage: 'chain-skipped', action: command.action}); return; }
+      changed = true;
+    } else if (command.action === 'cabModel') {
+      // Cab B of a dual cab: its cab group's "@model", flags 0, one undo step (HX Edit's own picker writes it so; #86)
+      targetBinding.setModel(editor, command.dsp, command.id, command.symbol, false, 0);
     } else if (command.action === 'ir') {
       // The IRs drawer: another IR on an IR block (its Index, as HX Edit's IR picker writes it: one undo step)
       const block = (known || []).find(item => item.dsp === command.dsp && item.id === command.id);
@@ -1272,7 +1222,7 @@ function installFocusView(options, parts) {
       // step back and left the block on the emptied slot 128 (live 2026-11-25 15:49:50).
       const began = Date.now(), undoing = command.action === 'undo';
       // (look sync: the script's own call never reaches the Undo / Redo hooks, so the look mark is followed here)
-      const position = () => { try { return editor.add(0x294).readS32(); } catch (_) { return null; } };
+      const position = () => { try { return native.undoIndex(editor); } catch (_) { return null; } };
       const before = lookMark ? position() : null;
       const step = () => { if (undoing) targetBinding.undo(editor); else targetBinding.redo(editor); };
       // (an alone look mark: taken back by the clear, or made again, without HX Edit's Undo / Redo: lookSilent)
@@ -1405,7 +1355,7 @@ function installFocusView(options, parts) {
     try {
       const steps = toneView.previewSteps ? toneView.previewSteps() : null;
       if (!steps) return null;
-      return focusPreviewSteps(steps, editor.add(0x294).readS32(), editor.add(0x290).readS32(), undoing,
+      return focusPreviewSteps(steps, native.undoIndex(editor), native.undoSize(editor), undoing,
                                undoing ? true : !!targetBinding.canRedo(editor));
     } catch (_) { return null; }
   }
@@ -1429,23 +1379,17 @@ function installFocusView(options, parts) {
     catch (error) { send({type: 'toneTrace', reason: 'focus-view', stage: 'refresh-failed', error: String(error.message)}); }
   }
 
-  function box(widget) {
-    const geometry = widget.add(0x54).readPointer();
-    widgetOrigin(widget, point);
-    return {x: point.readS32(), y: point.add(4).readS32(),
-            w: geometry.add(12).readS32() - geometry.add(4).readS32(), h: geometry.add(16).readS32() - geometry.add(8).readS32()};
-  }
+  const box = widget => native.widgetBox(widget);     // {x, y, w, h}: its place in the window, its size
   function paneBounds() {
-    // From the chain's own view up to the window's root view, by each view's id.
+    // From the chain's own view up to the window's root view, by each view's id (null: a widget without its data).
     let widget = namView.chainPanel(), sf = null, ed = null, main = null;
     for (let depth = 0; depth < 12 && widget && !widget.isNull(); depth++) {
-      const geometry = widget.add(0x54).readPointer();
-      if (geometry.isNull()) break;
-      const id = geometry.readU32();
+      const id = native.widgetId(widget);
+      if (id === null) break;
       if (id === SFVC) sf = box(widget);
       else if (id === EDVW) ed = box(widget);
       else if (id === MAIN) { main = box(widget); break; }
-      widget = geometry.add(0x14).readPointer();
+      widget = native.widgetParent(widget);
     }
     return focusPaneBounds(sf, ed, main);
   }
@@ -1487,7 +1431,10 @@ function installFocusView(options, parts) {
   function write(command) {
     // One value of one block the pane shows, never anything else. A drag left open is closed first.
     const block = (known || []).find(item => item.dsp === command.dsp && item.id === command.id);
-    const allowed = block && (command.key === '@enabled' || (parameters[block.model] || []).includes(command.key));
+    // (or a value of a dual cab's Cab B: its own group, "cab0", read as block.cabB; #86)
+    const cabOf = !block && /^cab\d{1,2}$/.test(String(command.id)) ? (known || []).find(item => item.dsp === command.dsp && item.cabB && item.cabB.id === command.id) : null;
+    const allowed = block ? command.key === '@enabled' || (parameters[block.model] || []).includes(command.key)
+                          : !!cabOf && (parameters[cabOf.cabB.model] || []).includes(command.key);
     if (!allowed || editor.isNull()) { send({type: 'toneTrace', reason: 'focus-view', stage: 'write-skipped', key: String(command.key).slice(0, 32)}); return; }
     const same = drag && drag.dsp === command.dsp && drag.id === command.id && drag.key === command.key;
     if (drag && !same) endDrag('another value');
@@ -1561,7 +1508,7 @@ function installFocusView(options, parts) {
           changed = true;
           send({type: 'focusPreset', number: command.number});
           send({type: 'toneTrace', reason: 'focus-view', stage: 'preset', number: command.number});
-        } else if (['add', 'remove', 'move', 'moveSplit', 'route', 'endpoint', 'assign', 'snapValue', 'snapJob', 'splitType', 'redo', 'ir', 'undo', 'rename', 'snapColor'].includes(command.action)) change(command);
+        } else if (['add', 'remove', 'move', 'moveSplit', 'route', 'endpoint', 'assign', 'snapValue', 'snapJob', 'splitType', 'redo', 'ir', 'cabModel', 'cabTab', 'undo', 'rename', 'snapColor'].includes(command.action)) change(command);
         else if (command.action) swap(command); else write(command);
       }
       catch (error) {
@@ -1691,10 +1638,11 @@ function installFocusView(options, parts) {
       state.snapJob = snapJob ? {token: snapJob.token, done: false, step: Math.min(snapJob.i + 1, snapJob.steps.length), of: snapJob.steps.length, stage: snapJob.stage}
                               : snapJobLast;
       // HX Edit's own undo position (as tone_view reads it): the index of the last step in its ring of undo records
-      // (editor+0x290: how many, 33), not a count, and a preset load leaves it as it was. The Workbench counts the
+      // (native.undoSize: how many, 33), not a count, and a preset load leaves it as it was. The Workbench counts the
       // steps made on the loaded preset from its moves (workbenchOwnSteps).
-      try { state.undoAt = editor.add(0x294).readS32(); } catch (_) { state.undoAt = null; }
-      try { const size = editor.add(0x290).readS32(); state.undoSize = size >= 2 && size <= 1024 ? size : null; } catch (_) { state.undoSize = null; }
+      try { state.undoAt = native.undoIndex(editor); } catch (_) { state.undoAt = null; }
+      try { state.cabTab = cabTabs ? cabTabs.read() : null; } catch (_) { state.cabTab = null; }
+      try { const size = native.undoSize(editor); state.undoSize = size >= 2 && size <= 1024 ? size : null; } catch (_) { state.undoSize = null; }
       // Something to undo, as HX Edit's Edit menu asks it (target_binding canUndo); null when it cannot be read
       try { state.undo = targetBinding.canUndo ? targetBinding.canUndo(editor) : null; } catch (_) { state.undo = null; }
       // (the last preview that ended with its block back on its own capture: the undo positions before it and after
@@ -1908,15 +1856,17 @@ function installFocusView(options, parts) {
   // is read at once rather than at the next poll.
   // Anything but a plain value change (a block added, moved or replaced, a preset or snapshot loaded) means
   // the blocks are read again; a value change only the values.
-  function eventName(value) {
-    const data = value.add(4).readPointer();
-    return data.isNull() ? '' : data.add(0x10).readPointer().readUtf8String();
-  }
-  const hook = Interceptor.attach(base.add(0x218a00), {
-    onEnter(args) {
+  // (eventName: the notification's name, read when asked; it throws when it cannot be read)
+  // A dual cab's Cab A / Cab B tab (#86): which cab Classic and the Floor have open for editing, and the Workbench's
+  // choice of it (native.cabTabs: the Mac's; none on Windows yet, where the page keeps its own tab)
+  let cabTabs = null;
+  try { if (typeof native.cabTabs === 'function') cabTabs = native.cabTabs(); }
+  catch (error) { send({type: 'toneTrace', reason: 'focus-view', stage: 'cab-tabs-unavailable', error: String(error.message)}); }
+  const hook = native.onNotification({
+    onEnter(eventName) {
       if (!on) return;
       try {
-        const name = eventName(args[0]);
+        const name = eventName();
         if (name !== 'EditBuffer_ParamChanged') changed = true;
         // (a preset loaded or about to change, another device: the engine rule starts over)
         if (/^EditBuffer_(?:DevicePresetChanged|TargetDeviceChanged|PresetContentsWillChange)$/.test(name)) engineMemory = null;
@@ -1984,11 +1934,12 @@ function installFocusView(options, parts) {
         queued = false; ask();
       } else if (on && [0, 1].includes(value.dsp) && typeof value.id === 'string' && chainBlock.test(value.id) && writes.length < 32 &&
                  ((value.action === 'model' && typeof value.symbol === 'string' && modelSymbol.test(value.symbol) && !namEngines.includes(value.symbol) &&
-                   [undefined, true].includes(value.cab)) ||
+                   [undefined, true].includes(value.cab) && (value.flags === undefined || (FOCUS_PICKER_FLAGS.includes(value.flags) && !value.cab))) ||
                   (value.action === 'capture' && Number.isInteger(value.slot) && value.slot >= 1 && value.slot <= captureLast &&
                    (value.engine === undefined || namEngines.includes(value.engine))))) {
         writes.push({action: value.action, dsp: value.dsp, id: value.id, symbol: value.symbol, slot: value.slot, engine: value.engine});
         if (value.action === 'model' && value.cab === true) writes[writes.length - 1].cab = true;   // (an Amp+Cab row)
+        if (value.action === 'model' && FOCUS_PICKER_FLAGS.includes(value.flags)) writes[writes.length - 1].flags = value.flags;   // (#86)
         // (the Version row's switch, focus_view.checked_version: the knobs kept in the same undo step, swap; it was
         // dropped here before 2026-12-20, so a switch went through as a plain capture swap)
         if (value.action === 'capture' && value.keep === true) writes[writes.length - 1].keep = true;
@@ -1996,7 +1947,7 @@ function installFocusView(options, parts) {
       } else if (on && [0, 1].includes(value.dsp) && writes.length < 32 && (
                  (value.action === 'add' && [0, 1].includes(value.lane) && Number.isInteger(value.place) && value.place >= 0 && value.place <= 7 &&
                   ((typeof value.symbol === 'string' && modelSymbol.test(value.symbol) && !namEngines.includes(value.symbol) && value.slot === undefined &&
-                    [undefined, true].includes(value.cab)) ||
+                    [undefined, true].includes(value.cab) && (value.flags === undefined || (FOCUS_PICKER_FLAGS.includes(value.flags) && !value.cab))) ||
                    ((value.symbol === undefined || (typeof value.symbol === 'string' && FOCUS_IR_MODEL.test(value.symbol))) && Number.isInteger(value.slot) && value.slot >= 1 && value.slot <= (value.symbol === undefined ? captureLast : 127) &&
                     (value.engine === undefined || (value.symbol === undefined && namEngines.includes(value.engine)))) ||
                    (value.symbol === FOCUS_FULL_MODEL && value.dsp === 0 && Number.isInteger(value.slot) && value.slot >= 1 && value.slot <= 128 &&
@@ -2007,6 +1958,8 @@ function installFocusView(options, parts) {
         writes.push({action: value.action, dsp: value.dsp, id: value.id, lane: value.lane, place: value.place, symbol: value.symbol, slot: value.slot,
                      engine: value.action === 'add' ? value.engine : undefined, to: value.action === 'move' ? value.to : undefined});
         if (value.action === 'add' && value.cab === true) writes[writes.length - 1].cab = true;     // (an Amp+Cab row)
+        if (value.action === 'add' && FOCUS_PICKER_FLAGS.includes(value.flags) && typeof value.symbol === 'string' && value.slot === undefined)
+          writes[writes.length - 1].flags = value.flags;                                          // (the picker's flag, #86)
         queued = false; ask();
       } else if (on && value.action === 'moveSplit' && [0, 1].includes(value.dsp) && ['split', 'join'].includes(value.id) &&
                  Number.isInteger(value.place) && value.place >= 0 && value.place <= 8 && writes.length < 32) {
@@ -2017,6 +1970,16 @@ function installFocusView(options, parts) {
                  (value.key === undefined || (typeof value.key === 'string' && /^[A-Za-z0-9_ ]{1,48}$/.test(value.key))) &&
                  (typeof value.value === 'boolean' || Number.isFinite(value.value) || (typeof value.value === 'string' && /^[\x20-\x7e]{0,16}$/.test(value.value)))) {
         writes.push({action: 'assign', dsp: value.dsp, id: value.id, field: value.field, key: value.key, value: value.value});
+        queued = false; ask();
+      } else if (on && value.action === 'cabTab' && [0, 1].includes(value.dsp) && typeof value.id === 'string' && chainBlock.test(value.id) &&
+                 [0, 1].includes(value.tab) && writes.length < 32) {
+        // (Cab A or Cab B of a dual cab open for editing, focus_view.checked_cab_tab; #86)
+        writes.push({action: 'cabTab', dsp: value.dsp, id: value.id, tab: value.tab});
+        queued = false; ask();
+      } else if (on && value.action === 'cabModel' && [0, 1].includes(value.dsp) && typeof value.id === 'string' && /^cab\d{1,2}$/.test(value.id) &&
+                 typeof value.symbol === 'string' && /^HD2_Cab/.test(value.symbol) && modelSymbol.test(value.symbol) && writes.length < 32) {
+        // (Cab B of a dual cab: its cab group's "@model", focus_view.checked_cab_b; #86)
+        writes.push({action: 'cabModel', dsp: value.dsp, id: value.id, symbol: value.symbol});
         queued = false; ask();
       } else if (on && value.action === 'ir' && [0, 1].includes(value.dsp) && typeof value.id === 'string' && chainBlock.test(value.id) &&
                  Number.isInteger(value.slot) && value.slot >= 1 && value.slot <= 127 && writes.length < 32) {
@@ -2075,29 +2038,26 @@ function installFocusView(options, parts) {
   }
   // Ctrl+Y and Ctrl+Shift+Z in HX Edit's own window (focusRedoKey): seen where HX Edit's loop translates its
   // accelerators (TranslateAcceleratorW, which took Ctrl+Shift+Z) and, for a loop that does not, where it dispatches
-  // (Ctrl+Y was seen there). A key taken here is not written over (the script writes no memory of HX Edit's): the call
-  // is given an empty message instead (nothing to translate or dispatch), and TranslateAcceleratorW answers 1, so HX
-  // Edit's loop takes the key as translated and neither dispatches it nor runs its own accelerator.
+  // (Ctrl+Y was seen there): the platform's adapter, native.onKeyMessages. A key taken here is not written over (the
+  // script writes no memory of HX Edit's): HX Edit's loop takes it as translated and neither dispatches it nor runs its
+  // own accelerator.
   // Only while a pane is on: in Classic HX Edit's own Ctrl+Shift+Z, as before. Ctrl+Z stays HX Edit's own (its Undo,
   // followed by the hooks: followUndo). UI thread, in HX Edit's message loop: the Redo itself runs on the next reading.
   const redoKeyHooks = [];
-  const noMessage = Memory.alloc(64);        // (an empty MSG: all zero, hwnd NULL, WM_NULL)
   let redoKeyReports = 20, paneKeyReports = 20, redoKeySeen = '';
   try {
-    const user = Process.getModuleByName('user32.dll');
-    const keyState = new NativeFunction(user.getExportByName('GetKeyState'), 'int16', ['int'], 'stdcall');
     const redoKey = (message, via) => {
       if (!on || message.isNull()) return false;
-      if (message.add(4).readU32() !== 0x100) return false;
-      const key = message.add(8).readU32();
+      const down = message.down();
+      if (!down) return false;
+      const key = down.key;
       if (key !== 0x59 && key !== 0x5a) return false;
-      const held = code => (keyState(code) & 0x8000) !== 0;
-      const keys = {ctrl: held(0x11), shift: held(0x10), alt: held(0x12)};
-      const seen = {event: 0x100, key, lParam: message.add(12).readU32()};
+      const keys = message.held();
+      const seen = {event: 0x100, key, lParam: down.lParam};
       // (a plain y or z, Ctrl+Z, a repeat: no reading of HX Edit's redo)
       if (!focusRedoKey(seen, keys, null)) return false;
       // (one press, seen at both hooks when HX Edit's accelerator leaves it: decided and traced once; MSG.time)
-      const stamp = message.add(16).readU32() + ':' + key + ':' + seen.lParam;
+      const stamp = down.time + ':' + key + ':' + seen.lParam;
       if (stamp === redoKeySeen) return false;
       redoKeySeen = stamp;
       const can = {redo: null, lookRedo: !!lookMark && lookMark.parked === true && lookMark.cleared === true};
@@ -2112,24 +2072,14 @@ function installFocusView(options, parts) {
       }
       return taken;
     };
-    for (const [name, at] of [['TranslateAcceleratorW', 2], ['DispatchMessageW', 0]]) {
-      const accelerator = name === 'TranslateAcceleratorW';
-      redoKeyHooks.push(Interceptor.attach(user.getExportByName(name), {
-        onEnter(args) {
-          this.taken = false;
-          try { this.taken = redoKey(args[at], accelerator ? 'accelerator' : 'dispatch'); } catch (_) { this.taken = false; }
-          if (this.taken) args[at] = noMessage;
-        },
-        onLeave(result) { if (this.taken && accelerator) result.replace(ptr(1)); },
-      }));
-    }
+    redoKeyHooks.push(...native.onKeyMessages(redoKey));
   } catch (error) {
     send({type: 'toneTrace', reason: 'focus-view', stage: 'redo-key-unavailable', error: String(error.message)});
   }
   listen(); commands();
-  return { set, dispose() { set(false); if (stripWatch) clearInterval(stripWatch); hook.detach(); for (const one of redoKeyHooks) one.detach(); } };
+  return { set, dispose() { set(false); if (stripWatch) clearInterval(stripWatch); hook.detach(); if (cabTabs) cabTabs.detach(); for (const one of redoKeyHooks) one.detach(); } };
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { focusSnapJobStep, focusSnapJobNext, focusSnapJobOrder, focusSnapJobValid, focusGridStep, focusSameValue, focusStepsGone, focusPreviewSteps, focusPreviewChain, focusViewGuards, focusSnapshot, focusValues, focusChainPoint, focusFirstBlock, focusPaneBounds, focusPresetNames, focusLookStep, focusLookCrossed, focusLookSilent, focusRedoKey, focusQueue, focusRoom, focusMeasured, focusCostKey, focusAssign, focusLinks, focusLinksBack, focusCursor, focusCaptures, focusAddMade, focusRefusal, focusStripDue, focusStripTrace, FOCUS_STRIP_CHECK_MS, installFocusView, focusStaleEngine, focusEngineStep, FOCUS_ENGINE_GAP_MS, focusFailedTarget };
+  module.exports = { focusSnapJobStep, focusSnapJobNext, focusSnapJobOrder, focusSnapJobValid, focusGridStep, focusSameValue, focusStepsGone, focusPreviewSteps, focusPreviewChain, focusSnapshot, focusValues, focusChainPoint, focusFirstBlock, focusPaneBounds, focusPresetNames, focusLookStep, focusLookCrossed, focusLookSilent, focusRedoKey, focusQueue, focusRoom, focusMeasured, focusCostKey, focusAssign, focusLinks, focusLinksBack, focusCursor, focusCaptures, focusAddMade, focusRefusal, focusStripDue, focusStripTrace, FOCUS_STRIP_CHECK_MS, installFocusView, focusStaleEngine, focusEngineStep, FOCUS_ENGINE_GAP_MS, focusFailedTarget };
 }

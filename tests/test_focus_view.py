@@ -74,9 +74,9 @@ def resources(folder):
     tree = {'categories': [
         {'name': 'Delay', 'id': 5, 'color': '0x00CC00', 'subcategories': [
             {'name': 'All', 'models': [{'id': 'HD2_DelayTest', 'name': 'Test Delay', 'image': 'FX_Delay.png', 'params': DELAY_ORDER}]},
-            {'name': 'Mono', 'models': [{'id': 'HD2_DelayTest', 'name': 'Test Delay', 'image': 'FX_Delay.png', 'params': DELAY_ORDER},
+            {'name': 'Mono', 'id': 4, 'models': [{'id': 'HD2_DelayTest', 'name': 'Test Delay', 'image': 'FX_Delay.png', 'params': DELAY_ORDER},
                                         {'id': 'HD2_DelayOther', 'name': 'Other Delay', 'image': 'FX_Delay.png', 'params': []}]},
-            {'name': 'Stereo', 'models': [{'id': 'HD2_DelayTest', 'use_subcategory': 4}, {'id': 'HD2_DelayOther', 'name': 'Other Delay'},
+            {'name': 'Stereo', 'id': 5, 'models': [{'id': 'HD2_DelayTest', 'use_subcategory': 4}, {'id': 'HD2_DelayOther', 'name': 'Other Delay'},
                                           {'id': 'HD2_DelayWide', 'name': 'Wide Delay', 'image': 'FX_Delay.png', 'params': []}]}]},
         {'name': 'Input', 'id': 18, 'color': '0x989898', 'models': [{'id': 'HD2_In', 'name': 'Input', 'image': 'icon-inputs_%18.png', 'params': []}]},
         {'name': 'NAM Amp', 'id': 24, 'color': '0xB070E0', 'subcategories': [
@@ -163,13 +163,14 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual((nam['name'], nam['category'], nam['key'], nam['scene']), ('NAM A2 Lite', 'NAM', 'amp', 'stage'))
         self.assertEqual(nam['tint'], [0xB0, 0x70, 0xE0])
 
-    def test_the_lists_a_model_is_chosen_from_are_hx_edits_own_without_repeats(self):
+    def test_the_lists_a_model_is_chosen_from_are_hx_edits_own(self):
         lists = focus_view.catalog(self.res, {})['lists']
         self.assertEqual([group['name'] for group in lists], ['Delay'])           # no Input, no NAM category: those are not models to pick
         self.assertEqual(lists[0]['tint'], [0, 204, 0])
-        # "All" repeats the folders beside it; a model listed again under Stereo is the same model.
+        # "All" repeats the folders beside it and is left out; Stereo (id 5) is kept whole, borrowed tile too, as HX Edit
+        # lists it, with the flag HX Edit's picker gives it: a model added from it is the stereo block (issue #86)
         self.assertEqual(lists[0]['folders'], [{'name': 'Mono', 'models': ['HD2_DelayTest', 'HD2_DelayOther']},
-                                               {'name': 'Stereo', 'models': ['HD2_DelayWide']}])
+                                               {'name': 'Stereo', 'models': ['HD2_DelayTest', 'HD2_DelayOther', 'HD2_DelayWide'], 'flags': 0x300}])
         self.assertEqual(focus_view.model_loads(self.res), {'HD2_DelayOther': 30.0, 'HD2_DelayWide': 4.5})
         # (the lists must not disturb the pictures' addresses: a capture's picture comes from these)
         self.assertEqual(focus_view.catalog(self.res, {})['captures']['pictures'], ['https://captures.focus.example/{icon}.png'])
@@ -638,7 +639,8 @@ def run_js_source(source, expression):
     with tempfile.TemporaryDirectory() as folder:
         script = Path(folder) / 'piece.cjs'
         script.write_text(source + f'\nprocess.stdout.write(JSON.stringify({expression}));', encoding='utf-8')
-        return json.loads(subprocess.run(['node', str(script)], capture_output=True, text=True, check=True, timeout=30).stdout)
+        return json.loads(subprocess.run(['node', str(script)], capture_output=True, text=True, encoding='utf-8',
+                                         check=True, timeout=30).stdout)
 
 
 def run_js(files, expression):
@@ -648,7 +650,7 @@ def run_js(files, expression):
     with tempfile.TemporaryDirectory() as folder:
         script = Path(folder, 'run.cjs')
         script.write_text(source + f'\nprocess.stdout.write(JSON.stringify({expression}));', encoding='utf-8')
-        result = subprocess.run([NODE, str(script)], capture_output=True, text=True, timeout=30)
+        result = subprocess.run([NODE, str(script)], capture_output=True, text=True, encoding='utf-8', timeout=30)
     if result.returncode:
         raise AssertionError(result.stderr)
     return json.loads(result.stdout)
@@ -698,6 +700,16 @@ class ScriptTests(unittest.TestCase):
         self.assertIsNone(run_js(['focus_view.js'], f'focusValues({self.READER}, {json.dumps(blocks)}, {{dsp: 1, block: "block5"}}, {{}}, [])'))
         idle = run_js(['focus_view.js'], f'focusValues({self.READER}, {json.dumps(blocks)}, {{dsp: -1, block: ""}}, {{}}, [])')
         self.assertIsNone(idle['selected'])
+
+    def test_a_cab_b_changed_on_the_floor_reads_everything_again(self):
+        # (#86: a dual cab's Cab B is its own group, "cab0"; a change made on the Floor shows in no block's "@model")
+        dual = [{'dsp': 0, 'id': 'block0', 'model': 'HD2_Cab2x12Interstate', 'position': 0, 'path': 0, 'enabled': True,
+                 'cabB': {'id': 'cab0', 'model': 'HD2_Cab2x12BlueBell'}}]
+        values = {'cab0': 'HD2_Cab2x12BlueBell', 'block0': 'HD2_Cab2x12Interstate'}
+        call = lambda cab_b: run_js(['focus_view.js'], 'focusValues((dsp, place, key) => key === "@model" ? %s[place] : undefined, '
+                                    '%s, null, {}, [])' % (json.dumps(dict(values, cab0=cab_b)), json.dumps(dual)))
+        self.assertEqual(call('HD2_Cab2x12BlueBell')['blocks'][0]['cabB'], dual[0]['cabB'])
+        self.assertIsNone(call('HD2_Cab4x12Greenback25'))
 
     def test_captures_stay_named_while_hx_edit_rechecks_the_slots(self):
         before = [{'slot': 16, 'name': 'Klon'}, {'slot': 25, 'name': 'Tweed'}, {'slot': 30, 'name': 'Gone'}]
@@ -785,7 +797,7 @@ class ScriptTests(unittest.TestCase):
         for write in ('write', 'selectRow', 'clearSelection', 'appendRow', 'postMessage'):   # reading only
             self.assertNotIn(write, names)
         script = (ROOT / 'focus_view.js').read_text(encoding='utf-8')
-        load = script[script.index("} else if (command.action === 'preset') {"):script.index("} else if (['add', 'remove', 'move', 'moveSplit', 'route', 'endpoint', 'assign', 'snapValue', 'snapJob', 'splitType', 'redo', 'ir', 'undo', 'rename', 'snapColor'].includes(command.action)) change(command);")]
+        load = script[script.index("} else if (command.action === 'preset') {"):script.index("} else if (['add', 'remove', 'move', 'moveSplit', 'route', 'endpoint', 'assign', 'snapValue', 'snapJob', 'splitType', 'redo', 'ir', 'cabModel', 'cabTab', 'undo', 'rename', 'snapColor'].includes(command.action)) change(command);")]
         self.assertLess(load.index("endDrag('a preset change')"), load.index("send({type: 'focusPreset', number: command.number})"))
         self.assertNotIn('targetBinding', load)                                      # nothing is written to load it
         launcher = (ROOT / 'start-hx-edit-nam.pyw').read_text(encoding='utf-8')
@@ -939,7 +951,8 @@ class ScriptTests(unittest.TestCase):
         self.assertIsNone(run_js(['focus_view.js'], 'focusPaneBounds({x:318,y:45,w:300,h:100}, {x:308,y:0,w:300,h:200}, {x:0,y:0,w:500,h:240})'))
 
     def test_the_script_checks_the_same_native_bytes_as_the_hooks_it_shares(self):
-        guards = run_js(['focus_view.js', 'nav_banner.js'], '[focusViewGuards, navigationBannerGuards]')
+        # (the guard moved with the reads to native_win.js createFocusViewNativeWin, slice 3-4)
+        guards = run_js(['native_win.js', 'nav_banner.js'], '[focusViewGuardsWin(), navigationBannerGuards]')
         self.assertEqual(guards[0]['3b7e00'], guards[1]['3b7e00'])
         # 0x218a00 is already hooked when this script installs (its bytes are Frida's jump): never guarded here.
         self.assertEqual(list(guards[0]), ['3b7e00'])
@@ -970,7 +983,7 @@ class WiringTests(unittest.TestCase):
             self.assertEqual(script.count(call), times, call)
             self.assertIn(call, body)
         # A model or a capture from the pane's list: HX Edit's own picker calls, on a block of the chain, room checked first.
-        self.assertEqual((script.count('targetBinding.setModel('), script.count('targetBinding.setIndex(')), (2, 4))   # (and a snapshot job's Model)   # (a swap, the split's type; a capture added, an IR)
+        self.assertEqual((script.count('targetBinding.setModel('), script.count('targetBinding.setIndex(')), (3, 4))   # (a swap, the split's type, Cab B of a dual cab (#86); a capture added, an IR, a snapshot job's Model)
         swap = script[script.index('function swap(command)'):script.index('function finish(') if script.index('function finish(') > script.index('function swap(command)') else script.index('function endDrag(')]
         self.assertLess(swap.index('focusRoom('), swap.index('targetBinding.setModel('))
         self.assertIn('!chainBlock.test(block.id)', swap)
@@ -1009,7 +1022,7 @@ class WiringTests(unittest.TestCase):
         self.assertIn("ask('select', {dsp: b.dsp, id: b.id})", page)
         shared = (ROOT / 'pane_controls.js').read_text(encoding='utf-8')               # its controls' writes, shared with the Workbench
         self.assertIn('<script src="pane_controls.js"></script>', page)
-        self.assertIn("ask('set', {dsp: block.dsp, id: block.id, key, value, phase})", shared)
+        self.assertIn("ask('set', {dsp: block.dsp, id: block.id, key, value, phase, ...(cabSide() ? {cab: true} : {})})", shared)
         self.assertIn("ask('model', {dsp: block.dsp, id: block.id, symbol})", page)
         self.assertIn("ask('capture', {dsp: block.dsp, id: block.id, slot: c.slot})", page)
         pane = (ROOT / 'focus_view.cs').read_text(encoding='utf-8')

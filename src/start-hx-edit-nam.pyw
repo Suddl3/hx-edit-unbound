@@ -7,6 +7,9 @@ import json
 import os
 import re
 from pathlib import Path
+import user_data
+import launch_core
+from launch_core import ask_firmware, remembered_captures, startup_line
 import tempfile
 from threading import Event, Lock, Thread, Timer, enumerate as running_threads
 import time
@@ -29,7 +32,11 @@ CONVERTER = next((base / 'helix-lt-nam' / 'tools' / 'nam2ir.py' for base in (ROO
                   if (base / 'helix-lt-nam' / 'tools' / 'nam2ir.py').is_file()),
                  ROOT.parent.parent / 'helix-lt-nam' / 'tools' / 'nam2ir.py')
 TITLE = 'HX Edit Unbound'
-TRACE = Path(os.environ.get('LOCALAPPDATA', Path.home())) / 'HX Edit NAM' / 'trace.log'
+# nam_import.js installed with this build's import api (native_win.js), and the Windows names tone_view.js reads from the
+# script's top level (nam_import.js declared them before it was split, docs/MAC-PLAN.md slice 5d)
+IMPORT_INSTALL = ('installNamImport(createNamImportApiWin());\n'
+                  'const { base, user32, getActiveWindow, messageBox } = createToneViewNativesWin();')
+TRACE = user_data.folder() / 'trace.log'
 
 
 def editor_window():
@@ -115,15 +122,8 @@ def level_di(exe):
 
 
 def trace(payload):
-    """Append editor diagnostics to TRACE; they hold no capture or preset names."""
-    line = json.dumps({'time': datetime.now().isoformat(timespec='seconds'), **payload})
-    print(line)
-    try:
-        TRACE.parent.mkdir(parents=True, exist_ok=True)
-        with TRACE.open('a', encoding='utf-8') as log:
-            log.write(line + '\n')
-    except OSError:
-        pass
+    """Append editor diagnostics to TRACE; they hold no capture or preset names (launch_core.trace)."""
+    launch_core.trace(payload, TRACE)
 
 
 def floor_firmware_store_with_lite_kinds(floor):
@@ -277,58 +277,6 @@ def floor_settings_kept():
     except Exception as error:                  # (the page only: never the launch)
         trace({'type': 'floorSettingsKeep', 'event': 'unavailable', 'error': f'{type(error).__name__}'[:80]})
         return None
-
-
-def startup_line(firmware, library, primed, problem=None):
-    """The one "startup" line of trace.log, so a launch that went wrong can be told apart afterwards: the Floor firmware
-    for this launch (floor_firmware.detect) and where it came from (floor, remembered, configured or assumed), the
-    library folder and how many captures it lists, the library index's result (floor_inventory.prime_library: indexed,
-    how many refused, the first reason, timed out) and the library's trouble, if any (workbench.library_problem's kind).
-    No capture names."""
-    import floor_firmware
-    line = {'type': 'startup', 'firmware': None, 'firmwareSource': None, 'library': None, 'entries': None,
-            'primed': None, 'libraryProblem': None}
-    if firmware is not None:
-        line['firmware'] = firmware.describe()
-        line['firmwareSource'] = floor_firmware.origin(firmware)
-    try:
-        line['library'] = str(library.folder)
-        line['entries'] = len(library.entries())
-    except Exception as error:                  # (said, not raised: this line never stops a launch)
-        line['libraryError'] = str(error)[:200]
-    if isinstance(primed, dict):
-        refused = [item for item in primed.get('unsupported') or () if isinstance(item, dict)]
-        line['primed'] = {'indexed': primed.get('indexed'), 'unsupported': len(refused),
-                          'firstReason': str(refused[0].get('reason'))[:200] if refused else None,
-                          'timedOut': bool(primed.get('timedOut'))}
-    if isinstance(problem, dict):
-        line['libraryProblem'] = problem.get('kind')
-    return line
-
-
-def remembered_captures(memory):
-    """How many of the Floor's slots floor-memory.json last saw holding a capture (its content known), or 0."""
-    try:
-        return sum(1 for _, _, content in memory.slots() if content)
-    except Exception:
-        return 0
-
-
-def ask_firmware():
-    """Ask which NAM firmware the unit runs (Enter: the last answer) and keep it in settings.json: it sets
-    the NAM blocks of HX Edit's catalog and the import modes. Cancel keeps the last answer."""
-    import nam_modes
-    from nam_catalog import nam_layers, nam_pedal, save_setting
-    current = 'pedal' if nam_pedal() else 'layers' if nam_layers() else 'plain'
-    try:
-        key = nam_modes.choose_firmware(current)
-    except OSError as error:                      # no task dialog: keep the last answer
-        print(f'Could not ask for the firmware: {error}')
-        return current
-    key = key or current
-    save_setting('namPedal', key == 'pedal')
-    save_setting('namLayers', key in ('pedal', 'layers'))
-    return key
 
 
 def choose_and_train(payload, workspace):
@@ -499,8 +447,10 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
         errors = []
         session.on('detached', lambda *_: detached.set())
         imports = (ROOT / 'nam_import.js').read_text(encoding='utf-8')
-        view = (ROOT / 'nam_view.js').read_text(encoding='utf-8')
-        tone = (ROOT / 'tone_view.js').read_text(encoding='utf-8')
+        # nam_view.js names what it calls and hooks by role; native_win.js is this build's (docs/MAC-PLAN.md)
+        view = (ROOT / 'native_win.js').read_text(encoding='utf-8') + '\n' + (ROOT / 'nam_view.js').read_text(encoding='utf-8')
+        # Level's logic (level_view.js, shared with macOS) before tone_view.js, which hands it Windows' natives
+        tone = '\n'.join((ROOT / name).read_text(encoding='utf-8') for name in ('level_view.js', 'tone_view.js'))
         options = dict(FLOOR_REFERENCE_OPTIONS) if floor_reference else {}
         if floor_firmware.lite_store(FLOOR_SEEN):
             # (a Floor whose capture store holds its NAM Lite captures, its own 0x4f answer at this start: a Lite block's
@@ -652,7 +602,7 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
         elif options.get('pedalStore'):       # (a Pedal-only store: the NAM Pedal block's Model may be 128 too, no other's)
             binding_options['pedalStore'] = True
         script = session.create_script(
-            f"{before}{view}\n{imports}\n{tone}\n{initialize}const namView = installNamView({json.dumps(profiles)}, {sidebar_width()}, {json.dumps(ir_parameters(exe.parent / 'res'))}, {json.dumps(options)});"
+            f"{before}{view}\n{imports}\n{IMPORT_INSTALL}\n{tone}\n{initialize}const namView = installNamView({json.dumps(profiles)}, {sidebar_width()}, {json.dumps(ir_parameters(exe.parent / 'res'))}, {json.dumps(options)});"
             # Every NAM engine the firmware may have (A2 Lite, Pedal, Lite 16): a version put on its block is bound to it.
             f"\nconst targetBinding = {f'installTargetBinding({json.dumps(binding_options)})' if navigation else 'null'};"
             f"\nconst toneView = installToneView({json.dumps(nam_modes.tiles(firmware))}, {json.dumps(options)}, targetBinding);{after}\nsend({{ type: 'ready' }});"
@@ -793,6 +743,8 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     meter.set_chain_option(name, on)
                     if not detached.is_set():
                         script.post({'type': 'chainOption', 'payload': {'name': name, 'on': on}})
+                    if name == 'chainLarge' and workbench is not None:
+                        workbench.show_options(menu_options())   # (the Workbench's Larger gear pictures: the same switch)
                 elif name == 'focusMode':
                     focus_mode(not focus_on[0])
                 elif name == 'workbench':
@@ -853,6 +805,14 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     return layout_of(nam_catalog.load_settings())
                 except Exception:
                     return 'workbench'
+            def fill_pictures_kept():
+                # The menu's Larger gear pictures, settings.json "chainLarge" (Classic's Large pictures too); on when it
+                # cannot be read, as Classic's
+                try:
+                    from workbench import fill_pictures_of
+                    return fill_pictures_of(nam_catalog.load_settings())
+                except Exception:
+                    return True
             def scene_pin_kept():
                 # Rig on stage's scene pin (Reveal B11), settings.json "workbenchScenePin"; on when it cannot be read
                 try:
@@ -886,7 +846,8 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                 return {'level': bool(preview.level), 'menuRow': frame.menu_ok, 'menuBar': menu_bar_kept(), 'layout': layout_kept(),
                         'firmwareNotice': firmware_note, 'realNames': names_real(), 'namesFromFloor': names_from_floor(),
                         # (floorSettings: the Floor settings page, read at this start: floor_settings.page_view; None: no page)
-                        'floorSettings': FLOOR_SETTINGS if settings_change is None and unbound_files is None else settings_page(), 'drawerWidth': drawer_width_kept(), 'scenePin': scene_pin_kept()}
+                        'floorSettings': FLOOR_SETTINGS if settings_change is None and unbound_files is None else settings_page(), 'drawerWidth': drawer_width_kept(), 'scenePin': scene_pin_kept(),
+                        'fillPictures': fill_pictures_kept()}
             def frame_show():
                 try:
                     frame.apply(focus_on[0] or workbench_on[0], menu_bar_kept())
@@ -1165,7 +1126,7 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     # A block clicked in the pane's chain: HX Edit selects it, and the pane follows.
                     if shown and not detached.is_set():
                         script.post({'type': 'focusCommand', 'payload': {'action': 'select', 'dsp': value['dsp'], 'id': value['id'][:16]}})
-                elif name in ('set', 'snapshot', 'preset', 'model', 'capture', 'version', 'add', 'remove', 'move', 'moveSplit', 'route', 'endpoint', 'assign', 'snapValue', 'snapJob', 'splitType', 'ir', 'rename', 'snapColor', 'setlist'):
+                elif name in ('set', 'snapshot', 'preset', 'model', 'capture', 'version', 'add', 'remove', 'move', 'moveSplit', 'route', 'endpoint', 'assign', 'snapValue', 'snapJob', 'splitType', 'ir', 'rename', 'snapColor', 'setlist', 'cabB', 'cabTab'):
                     # A knob, a switch or the bypass (inside the model's own range: view.checked_set), another snapshot,
                     # another preset of the loaded setlist (focus_view.js first closes a drag left open, then asks back:
                     # 'load'), or another model or a capture for the block the pane shows.
@@ -1181,6 +1142,8 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                              # Amp per snapshot: values written into some snapshots of the block (snapshot_amps.js)
                              'snapJob': view.checked_snap_job,
                              'ir': view.checked_ir,
+                             'cabB': view.checked_cab_b,                     # (Cab B of a dual cab, #86)
+                             'cabTab': view.checked_cab_tab,                 # (Cab A / Cab B open for editing, #86)
                              # the Workbench's name box: a snapshot's name in the edit buffer (one undo step)
                              'rename': view.checked_rename,
                              # its colour list: a snapshot's LED colour in the edit buffer (one undo step)
@@ -1593,6 +1556,16 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     choice = checked_scene_pin(value)
                     if choice is not None:
                         nam_catalog.save_setting(SCENE_PIN, choice)
+                        workbench.show_options(menu_options())
+                    return
+                if name == 'fillPictures':
+                    # The menu's Larger gear pictures: each block's picture fills its block. One switch with Classic's
+                    # "Large pictures in the signal chain" (workbench.FILL_PICTURES): set as the HX Unbound menu sets it
+                    from workbench import checked_fill_pictures
+                    choice = checked_fill_pictures(value)
+                    if choice is not None and choice != chain_options['chainLarge']:
+                        unbound_choice('chainLarge')
+                    elif choice is not None:
                         workbench.show_options(menu_options())
                     return
                 if name == 'drawerWidth':

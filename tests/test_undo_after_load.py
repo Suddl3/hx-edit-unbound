@@ -92,7 +92,7 @@ class OwnStepsTests(unittest.TestCase):
         script = (ROOT / 'focus_view.js').read_text(encoding='utf-8')
         self.assertNotIn('state.undo = state.undoAt > 0', script)
         self.assertIn('state.undo = targetBinding.canUndo ? targetBinding.canUndo(editor) : null;', script)
-        self.assertIn("const size = editor.add(0x290).readS32();", script)
+        self.assertIn("const size = native.undoSize(editor);", script)             # (editor +0x290 on Windows: native_win.js)
         self.assertIn("stage: 'undo-can', undo: state.undo, redo: state.redo, at: undoWord", script)
         # (a capture add traces HX Edit's undo index before it, after it and after the refresh write: one live add made
         # two records once, 2026-11-25 00:47:20)
@@ -127,7 +127,7 @@ class OneStepPerChoiceTests(unittest.TestCase):
 
     def test_the_page_and_the_script_ask_once(self):
         page = (ROOT / 'workbench.html').read_text(encoding='utf-8')
-        self.assertIn("else if ((symbol !== block.model || !!cab !== !!block.cab) && !workbenchSwapRepeat(swapAsked, block, {symbol, ...withCab}, Date.now())) {", page)
+        self.assertIn("else if ((symbol !== block.model || !!cab !== !!block.cab || (!cab && otherKind)) && !workbenchSwapRepeat(swapAsked, block, {symbol, ...added}, Date.now())) {", page)
         self.assertIn("!workbenchSwapRepeat(swapAsked, block, {slot: v.slot}, Date.now())) {", page)   # (the capture's default version since 2026-12-04: test_leftovers_capture_version)
         # (the row clicked shows as in use at once; a refusal redraws the list as it was)
         self.assertIn("choice.classList.add('on'); choice.querySelector('i').textContent = 'in use';", page)

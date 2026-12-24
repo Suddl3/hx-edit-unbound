@@ -47,6 +47,8 @@ class ToneImportPipelineTests(unittest.TestCase):
             ]
             run = subprocess.run(['node', str(ROOT.parent / 'tests' / 'tone_import_pipeline_probe.cjs')],
                                  input=json.dumps({'root': str(ROOT), 'source': str(ROOT / 'nam_import.js'),
+                                                   'native': str(ROOT / 'native_win.js'),
+                                                   'install': 'installNamImport(createNamImportApiWin());',
                                                    'python': sys.executable, 'scenarios': scenarios}),
                                  capture_output=True, text=True, encoding='utf-8', timeout=30)
             self.assertEqual(run.returncode, 0, run.stdout + run.stderr)

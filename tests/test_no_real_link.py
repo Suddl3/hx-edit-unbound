@@ -27,6 +27,11 @@ HX = _tools()
 @pytest.fixture
 def real_pipe_there(monkeypatch):
     """As with HX Edit open: the real pipe's name among the PC's pipes."""
+    # (Windows' named pipes. Skipped first, before os.name is set to 'nt': with it set, any report of the test (a
+    # failure, or a later fixture's skip) made pytest itself stop on macOS's Python 3.11, "cannot instantiate
+    # 'WindowsPath'". Every test that uses this fixture skips off Windows.)
+    if sys.platform != 'win32':
+        pytest.skip("Windows' named pipes")
     listdir = os.listdir
     prefix = '\\\\.\\pipe\\'
 

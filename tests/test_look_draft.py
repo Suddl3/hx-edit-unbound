@@ -698,8 +698,13 @@ class LookFollowTests(unittest.TestCase):
     def test_wiring(self):
         view = (ROOT / 'focus_view.js').read_text(encoding='utf-8').replace('\r\n', '\n')
         hooks = view[view.index('  function followUndo() {'):view.index('  function lookMarkCommand(command) {')]
-        self.assertIn("[['undo', 0x51aaf0], ['redo', 0x514bb0]]", hooks)
-        self.assertIn("followMove(what, this.from, to, 'hook');", hooks)
+        # (HX Edit's own Undo and Redo, hooked by the platform's adapter: native_win.js onUndoRedo)
+        self.assertIn('native.onUndoRedo({', hooks)
+        self.assertIn("followMove(what, from, to, 'hook');", hooks)
+        adapter = (ROOT / 'native_win.js').read_text(encoding='utf-8').replace('\r\n', '\n')
+        adapter = adapter[adapter.index('    onUndoRedo(callbacks) {'):adapter.index('    onKeyMessages(take) {')]
+        self.assertIn("[['undo', 0x51aaf0], ['redo', 0x514bb0]]", adapter)
+        self.assertIn('this.kept = callbacks.onEnter(what, this.context.ecx);', adapter)
         self.assertNotRegex(hooks, r'targetBinding\.(undo|redo|clearUndo|markChanged)')    # (nothing done to HX Edit)
         mark = view[view.index('  function lookMarkCommand(command) {'):view.index('  const RENAME_PRESET_MS')]
         self.assertIn('followUndo();', mark)                                                # (hooked at the first mark)
@@ -844,7 +849,11 @@ class RedoKeyTests(unittest.TestCase):
     def test_the_key_hook_is_the_pages_redo(self):
         view = self.view()
         hook = view[view.index('  const redoKeyHooks = [];'):view.index('  listen(); commands();\n  return {')]
-        self.assertIn("for (const [name, at] of [['TranslateAcceleratorW', 2], ['DispatchMessageW', 0]]) {", hook)
+        # (HX Edit's message loop, hooked by the platform's adapter: native_win.js onKeyMessages)
+        self.assertIn('redoKeyHooks.push(...native.onKeyMessages(redoKey));', hook)
+        adapter = (ROOT / 'native_win.js').read_text(encoding='utf-8').replace('\r\n', '\n')
+        adapter = adapter[adapter.index('    onKeyMessages(take) {'):adapter.index("    // Research only (options.chainProbe)")]
+        self.assertIn("for (const [name, at] of [['TranslateAcceleratorW', 2], ['DispatchMessageW', 0]]) {", adapter)
         self.assertIn('if (!on || message.isNull()) return false;', hook)          # Classic: HX Edit's own keys
         self.assertIn('const can = {redo: null, lookRedo: !!lookMark && lookMark.parked === true && lookMark.cleared === true};', hook)
         self.assertIn('can.redo = editor.isNull() ? null : targetBinding.canRedo(editor);', hook)
@@ -852,16 +861,18 @@ class RedoKeyTests(unittest.TestCase):
         # (no reading of HX Edit's redo for a key that is not one; a press seen at both hooks decided and traced once)
         self.assertIn('if (!focusRedoKey(seen, keys, null)) return false;', hook)
         self.assertLess(hook.index('if (!focusRedoKey(seen, keys, null)) return false;'), hook.index('targetBinding.canRedo(editor)'))
-        self.assertIn("const stamp = message.add(16).readU32() + ':' + key + ':' + seen.lParam;", hook)
+        self.assertIn("const stamp = down.time + ':' + key + ':' + seen.lParam;", hook)
+        self.assertIn('time: message.add(16).readU32()', adapter)
         self.assertIn('if (stamp === redoKeySeen) return false;', hook)
         self.assertLess(hook.index('if (stamp === redoKeySeen) return false;'), hook.index('targetBinding.canRedo(editor)'))
         # (taken from HX Edit without writing its memory: an empty message in its place, and "translated" answered, so
         # HX Edit's loop neither runs its accelerator nor dispatches the key)
         self.assertIn("if (taken) askUndo('redo');", hook)
-        self.assertIn('const noMessage = Memory.alloc(64);', hook)
-        self.assertIn('if (this.taken) args[at] = noMessage;', hook)
-        self.assertIn('onLeave(result) { if (this.taken && accelerator) result.replace(ptr(1)); },', hook)
+        self.assertIn('const noMessage = Memory.alloc(64);', adapter)
+        self.assertIn('if (this.taken) args[at] = noMessage;', adapter)
+        self.assertIn('onLeave(result) { if (this.taken && accelerator) result.replace(ptr(1)); },', adapter)
         self.assertNotIn('write', hook.replace('writes.', ''))
+        self.assertNotIn('write', adapter)
         self.assertNotRegex(hook, r'targetBinding\.(undo|redo)\(')             # (the Redo runs as the page's, on a reading)
         self.assertIn('for (const one of redoKeyHooks) one.detach();', view)
         # one way in for the page's buttons and the keys

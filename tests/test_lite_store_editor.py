@@ -484,7 +484,10 @@ class LibraryCardTests(unittest.TestCase):
         self.assertIn('public const string LiteLoadLabel="Put on Floor as Lite", LiteUseLabel="Use as Lite (IR slot)";', cs)
         import hashlib
         stamp = (ROOT / 'NamLibrary.exe.sha256').read_text(encoding='ascii').strip()
-        self.assertEqual(stamp, hashlib.sha256((ROOT / 'NamLibrary.cs').read_bytes()).hexdigest())
+        # (the stamp is of the source as a Windows checkout has it, CR LF; a macOS or Linux checkout has LF, so the
+        # line ends are made CR LF before hashing, as tests/test_windows_untouched.py normalises them)
+        text = (ROOT / 'NamLibrary.cs').read_bytes().replace(b'\r\n', b'\n').replace(b'\n', b'\r\n')
+        self.assertEqual(stamp, hashlib.sha256(text).hexdigest())
 
 
 

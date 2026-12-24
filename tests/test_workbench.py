@@ -163,7 +163,7 @@ class ChainTests(unittest.TestCase):
         # (HX Edit's answer and an undo made on this preset, both: test_undo_after_load)
         self.assertIn("$('redo').disabled = !can.redo;", page)
         script = (ROOT / 'focus_view.js').read_text(encoding='utf-8')
-        self.assertIn('state.undoAt = editor.add(0x294).readS32();', script)
+        self.assertIn('state.undoAt = native.undoIndex(editor);', script)          # (editor +0x294 on Windows: native_win.js)
 
     def pending(self, chain, change):
         return run_js(['workbench_layout.js'], f'workbenchPending({json.dumps(chain)}, {json.dumps(change)}, "HD2_AmpNAMLite")')
@@ -668,6 +668,33 @@ class LevelsTests(unittest.TestCase):
         self.assertEqual(out['target']['value'], -14.2)                # Strat Work's main sound (the first, all of one size)
         self.assertNotIn('6', out['changes'])
 
+    @unittest.skipUnless(NODE, 'node is not installed')
+    def test_a_first_guitar_can_be_recorded_while_nams_input_file_is_the_signal(self):
+        # (Floor run s52: with NAM's input file found and no guitar recorded, the page chose the file and hid Record
+        # my guitar, and "No guitar recorded yet" cannot be chosen: no way to record. The library pane's own list ends
+        # with "Record a new guitar…"; the Workbench's does now too.)
+        page = (ROOT / 'workbench.html').read_text(encoding='utf-8')
+        start = page.index('  // the test signal\n')
+        end = page.index('  const guitar = guitars.find(g => g.id === signal);', start)
+        piece = page[start:end]
+        code = """const calls = [];
+function Option(text, value, _d, selected) { this.textContent = text; this.value = value; this.disabled = false; this.selected = !!selected; }
+const el = () => ({options: [], value: '', append(...items) { this.options.push(...items); }});
+const leveling = {guitars: [], nam: true}, running = '';
+const levelSignal = () => 'nam';
+const saveLevelPrefs = value => calls.push(['prefs', value]);
+const levelRecord = name => calls.push(['record', name]);
+""" + piece + """
+const listed = guitarPick.options.map(o => [o.value, o.textContent, o.disabled]);
+guitarPick.value = 'new'; guitarPick.onchange();
+const afterNew = guitarPick.value;
+guitarPick.value = 'nam'; guitarPick.onchange();"""
+        out = run_js([], '(() => {' + code + '\nreturn {listed, calls, afterNew}; })()')
+        self.assertEqual(out['listed'], [['', 'No guitar recorded yet', True], ['nam', 'NAM input file', False],
+                                         ['new', 'Record a new guitar\u2026', False]])
+        self.assertEqual(out['calls'], [['record', ''], ['prefs', {'signal': 'nam'}]])
+        self.assertEqual(out['afterNew'], 'nam')                  # (the list shows the signal in use again)
+
     def test_the_session_without_a_window_runs_the_level_page_and_hands_its_view_on(self):
         import tempfile
         from queue import Queue
@@ -1130,7 +1157,7 @@ class SplitMoveTests(unittest.TestCase):
         body = binding[binding.index('const SPLIT_MODELS'):binding.index('function setModel(') + 400]
         for symbol in ('HD2_AppDSPFlowSplitY', 'HD2_AppDSPFlowSplitAB', 'HD2_AppDSPFlowSplitXOver', 'HD2_AppDSPFlowSplitDyn'):
             self.assertIn(symbol, body)
-        self.assertIn("const split = blockName === 'split' && SPLIT_MODELS.includes(symbol);", body)
+        self.assertIn("const split = blockName === 'split' && SPLIT_MODELS.includes(symbol), cabB = /^cab\\d{1,2}$/.test(blockName);", body)
         script = (ROOT / 'focus_view.js').read_text(encoding='utf-8')
         self.assertIn("targetBinding.setModel(editor, command.dsp, 'split', command.symbol);", script)
         self.assertIn("/^HD2_AppDSPFlowSplit(Y|AB|XOver|Dyn)$/.test(value.symbol)", script)
@@ -1547,7 +1574,7 @@ class ScriptTests(unittest.TestCase):
         self.assertIn("targetBinding.peekGlobal(editor, 'global', '@tempo')", script)
         # Still only values, a model, a capture, a snapshot and a click on the chain are ever written.
         self.assertEqual(script.count('targetBinding.setValue('), 8)   # (and a value in another snapshot: on, or once recalled, R5; an amp-per-snapshot job's step, focusSnapJobStep)
-        self.assertEqual((script.count('targetBinding.setModel('), script.count('targetBinding.setIndex(')), (2, 4))   # (a swap, the split's type; a capture added, an IR, an amp-per-snapshot job's Model)
+        self.assertEqual((script.count('targetBinding.setModel('), script.count('targetBinding.setIndex(')), (3, 4))   # (a swap, the split's type, Cab B of a dual cab (#86); a capture added, an IR, an amp-per-snapshot job's Model)
 
 
 class WiringTests(unittest.TestCase):
@@ -1610,7 +1637,7 @@ class WiringTests(unittest.TestCase):
             self.assertIn(script, page)
         import re
         asked = set(re.findall(r"(?:ask|chainAsk|askUndo)\('([a-zA-Z]+)'", page + (ROOT / 'pane_controls.js').read_text(encoding='utf-8')))
-        self.assertEqual(asked, {'select', 'set', 'model', 'capture', 'snapshot', 'preset', 'undo', 'redo', 'save', 'menu', 'add', 'remove', 'move', 'moveSplit', 'route', 'assign', 'snapValue', 'splitType', 'ir', 'tool', 'toolPlace', 'toolClose', 'toolDock', 'toolFront', 'pin', 'export', 'look', 'levels', 'prefs', 'unsavedNote', 'library', 'choose', 'tray', 'menuBar', 'rename', 'snapColor', 'setlist', 'clear', 'layout', 'scenePin', 'drawerWidth', 'endpoint', 'floor', 'floorSetting', 'floorSettingsBack'})
+        self.assertEqual(asked, {'cabB', 'cabTab', 'select', 'set', 'model', 'capture', 'snapshot', 'preset', 'undo', 'redo', 'save', 'menu', 'add', 'remove', 'move', 'moveSplit', 'route', 'assign', 'snapValue', 'splitType', 'ir', 'tool', 'toolPlace', 'toolClose', 'toolDock', 'toolFront', 'pin', 'export', 'look', 'levels', 'prefs', 'unsavedNote', 'library', 'choose', 'tray', 'menuBar', 'rename', 'snapColor', 'setlist', 'clear', 'layout', 'scenePin', 'fillPictures', 'drawerWidth', 'endpoint', 'floor', 'floorSetting', 'floorSettingsBack'})
 
     def test_the_menu_is_the_logo_and_holds_the_layout_and_hx_edits_menu_bar(self):
         # Batch 1 (Nick, 2026-11-23): the app icon top left opens the menu, the "Unbound" button is gone, and the menu

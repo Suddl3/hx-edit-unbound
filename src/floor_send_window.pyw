@@ -22,6 +22,7 @@ import threading
 import time
 import tkinter as tk
 from tkinter import filedialog, ttk
+import traceback
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import floor_send  # noqa: E402
@@ -165,7 +166,19 @@ class Window:
             self.bar.config(mode='indeterminate')
             self.bar.start(12)
         keep_awake(True)
-        threading.Thread(target=self.work, daemon=True).start()
+        threading.Thread(target=self.work_or_say_why, daemon=True).start()
+
+    def work_or_say_why(self):
+        """The work, ended on the "Not finished" screen with the reason when it raises: without that the window stayed on
+        its last line for good (the Floor tools moved away, a file that can't be written)."""
+        try:
+            self.work()
+        except Exception as error:
+            traceback.print_exc()
+            words = str(error)
+            if not words or not isinstance(error, (floor_send.SendError, OSError)):   # (not words for a person: named too)
+                words = f'Something went wrong: {type(error).__name__}' + (f': {words}' if words else '')
+            self.events.put({'event': 'finished', 'last': {'event': 'error', 'message': words}})
 
     def work(self):
         settings = floor_send._settings()
@@ -188,12 +201,13 @@ class Window:
                     continue
                 if turn == 'ask':                     # (the window asks before HX Edit is closed)
                     return
-            if last.get('event') == 'error' and last.get('busy') and time.time() < deadline and self.running:
+            # (HX Edit still letting go of the link: however the tool says so, floor_send.link_held)
+            if floor_send.link_held(last) and time.time() < deadline and self.running:
                 self.events.put({'event': 'waiting'})
                 time.sleep(3)
                 continue
             break
-        if self.check and not (last.get('event') == 'error' and last.get('busy')):
+        if self.check and not floor_send.link_held(last):
             floor_send.keep_reading(last, Path(self.args.record).parent)
             last = {'event': 'look', 'message': {'status': 'Your Floor was read.'}.get(last.get('event'),
                                                  last.get('message') or 'Your Floor could not be read.')}

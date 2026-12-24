@@ -267,7 +267,8 @@ function installTargetBinding(options = {}) {
   // Focus Mode: any value of a block, an input, an output, the split or the join, read from the edit
   // buffer by its name in HX Edit's model definitions ("Drive", "@enabled", "@model", …). Read-only.
   // A number, a string or a boolean; undefined when the block or the value is not there.
-  const placePattern = /^(?:block\d{1,2}|input[AB]|output[AB]|split|join)$/, keyPattern = /^@?[A-Za-z0-9_ ]{1,48}$/;
+  // (cab\d: a dual cab's second cab, Cab B, a group of its own named by the block's "@cab"; #86)
+  const placePattern = /^(?:block\d{1,2}|cab\d{1,2}|input[AB]|output[AB]|split|join)$/, keyPattern = /^@?[A-Za-z0-9_ ]{1,48}$/;
   function peekValue(editor, dsp, blockName, key) {
     try {
       if (!editorReady(editor) || ![0, 1].includes(dsp) || !placePattern.test(blockName) || !keyPattern.test(key)) return undefined;
@@ -649,19 +650,25 @@ function installTargetBinding(options = {}) {
   // the legacy cabs and 0x200 for one with the current cabs (sides 11 / 12, 0x3c76c0; 0x21a6c8-0x21a6dc), on the same
   // two writes. withCab asks for the current cabs, as its Guitar and Bass sides do.
   const AMP_CAB_FLAG = 0x200;
+  // The flag HX Edit's own block picker adds for the folder a tile is in (issue #86, read and watched on the Mac's
+  // HX Edit 3.82; not checked on Windows): 0x300 a folder of id 5 (Stereo, IR's Dual), 0x200 Cab's Dual, 0x100 Cab's
+  // Dual Legacy. For an add and for "@model", as AMP_CAB_FLAG is.
+  const PICKER_FLAGS = [0x100, 0x200, 0x300];
+  const pickedOk = picked => picked === 0 || PICKER_FLAGS.includes(picked);
   const symbolPattern = /^[A-Za-z0-9_]{3,64}$/;
   // (the split's own type is its model too, as HX Edit's panel offers it: Split Y, A/B, Crossover, Dynamic)
   const SPLIT_MODELS = ['HD2_AppDSPFlowSplitY', 'HD2_AppDSPFlowSplitAB', 'HD2_AppDSPFlowSplitXOver', 'HD2_AppDSPFlowSplitDyn'];
-  function setModel(editor, dsp, blockName, symbol, withCab = false) {
-    const split = blockName === 'split' && SPLIT_MODELS.includes(symbol);
-    if (!editorReady(editor) || ![0, 1].includes(dsp) || !(split || /^block\d{1,2}$/.test(blockName)) || !symbolPattern.test(symbol) ||
-        (withCab && split)) {
+  function setModel(editor, dsp, blockName, symbol, withCab = false, picked = 0) {
+    // (a cab group, Cab B of a dual cab: its own "@model", flags 0 and no cab, as HX Edit's picker writes it; #86)
+    const split = blockName === 'split' && SPLIT_MODELS.includes(symbol), cabB = /^cab\d{1,2}$/.test(blockName);
+    if (!editorReady(editor) || ![0, 1].includes(dsp) || !(split || cabB || /^block\d{1,2}$/.test(blockName)) || !symbolPattern.test(symbol) ||
+        (withCab && (split || cabB)) || !pickedOk(picked) || (picked && (withCab || split || cabB))) {
       fail('unsupported block or model');
     }
     let block = null, key = null, value = null;
     try {
       block = string(blockName); key = string('@model'); value = string(symbol);
-      const result = writeValue(editor, dsp, block, key, value, (0x80000000 | (withCab ? AMP_CAB_FLAG : 0)) >>> 0);
+      const result = writeValue(editor, dsp, block, key, value, (0x80000000 | (withCab ? AMP_CAB_FLAG : picked)) >>> 0);
       if (result < 0) fail(`model change was rejected (${result})`);
     } finally {
       if (value) destroyVariant(value);
@@ -717,9 +724,9 @@ function installTargetBinding(options = {}) {
     for (const name of Object.keys(back)) { try { writeTyped(editor, dsp, blockName, name, back[name], keep[name], WRITE_FLAGS.refresh); } catch (_) { /* its views only */ } }
     return keep ? Object.keys(back) : true;
   }
-  function addModel(editor, dsp, row, col, symbol, withCab = false) {
+  function addModel(editor, dsp, row, col, symbol, withCab = false, picked = 0) {
     if (!editorReady(editor) || ![0, 1].includes(dsp) || ![0, 1].includes(row) || !Number.isInteger(col) ||
-        col < 0 || col > 15 || !symbolPattern.test(symbol)) fail('unsupported cell or model');
+        col < 0 || col > 15 || !symbolPattern.test(symbol) || !pickedOk(picked) || (picked && withCab)) fail('unsupported cell or model');
     const entry = editor.readPointer().add(0xa8).readPointer();
     if (!entry.equals(base.add(0x4ff300))) fail('unexpected editor add-block entry');
     const add = new NativeFunction(entry, 'int', ['pointer', 'int', 'pointer', 'pointer', 'uint'], 'thiscall');
@@ -728,7 +735,7 @@ function installTargetBinding(options = {}) {
     try {
       value = string(symbol);
       cell.writeU32(5); cell.add(8).writeU32(((row << 16) | col) >>> 0);
-      const result = add(editor, dsp, value, cell, (0x80000000 | (withCab ? AMP_CAB_FLAG : 0)) >>> 0);
+      const result = add(editor, dsp, value, cell, (0x80000000 | (withCab ? AMP_CAB_FLAG : picked)) >>> 0);
       if (result < 0) fail(`adding the block was rejected (${result})`);
     } finally {
       if (value) destroyVariant(value);
@@ -743,7 +750,9 @@ function installTargetBinding(options = {}) {
   // or an IR instead: seconds, and for a capture two more steps after it (a plain IR, then the NAM block, then the slot).
   // Nothing is changed and null is returned when the moves and the place do not add up against the edit buffer as it
   // is (a block not found, a place taken): the caller then leaves the drop to HX Edit. Else the new block's name ('' when
-  // it could not be found at once).
+  // it could not be found at once). When HX Edit refuses the add or a move (-8611: no room on that DSP), the blocks
+  // already moved are moved back, in the reverse order, inside the step: closed with a refusal, HX Edit keeps no step
+  // and puts nothing back itself (no Undo would reach those moves; Mac disassembly, docs/MAC-PLAN.md 3-3b).
   function insertBlock(editor, dsp, moves, row, col, symbol, slot = null) {
     const capture = slot !== null;
     if (!editorReady(editor) || ![0, 1].includes(dsp) || ![0, 1].includes(row) || !Number.isInteger(col) || col < 0 || col > 15 ||
@@ -752,6 +761,7 @@ function installTargetBinding(options = {}) {
       fail('unsupported insert');
     }
     const at = new Map(blockCells(editor, dsp).map(b => [b.name, {path: b.path, position: b.position}]));
+    const origin = new Map(at);
     const taken = (path, position, except) => [...at].some(([name, c]) => name !== except && c.path === path && c.position === position);
     for (const move of moves) {
       if (!move || !/^block\d{1,2}$/.test(move.name) || !at.has(move.name) || ![0, 1].includes(move.row) ||
@@ -765,19 +775,24 @@ function installTargetBinding(options = {}) {
     const close = new NativeFunction(editorEntry(editor, 0xd8, 0x5044b0, 'undo-close'), 'int', ['pointer', 'int'], 'thiscall');
     const before = [...at.keys()];
     let made = null, result = 0;
+    const moved = [];
+    const moveTo = (blockName, path, position) => {
+      let name = null;
+      const cell = emptyVariant();
+      try {
+        name = string(blockName);
+        cell.writeU32(5); cell.add(8).writeU32(((path << 16) | position) >>> 0);
+        return move(editor, dsp, name, cell, 0);
+      } finally {
+        if (name) destroyVariant(name);
+      }
+    };
     open(editor, 0x80000000);
     try {
       for (const step of moves) {
-        let name = null;
-        const cell = emptyVariant();
-        try {
-          name = string(step.name);
-          cell.writeU32(5); cell.add(8).writeU32(((step.row << 16) | step.col) >>> 0);
-          result = move(editor, dsp, name, cell, 0);
-        } finally {
-          if (name) destroyVariant(name);
-        }
+        result = moveTo(step.name, step.row, step.col);
         if (result < 0) break;
+        moved.push(step.name);
       }
       if (result >= 0) {
         let value = null;
@@ -793,6 +808,9 @@ function installTargetBinding(options = {}) {
           made = blockCells(editor, dsp).find(b => !before.includes(b.name) && b.path === row && b.position === col) || null;
           if (made && capture) setIndex(editor, dsp, made.name, slot, 0);
         }
+      }
+      if (result < 0) {
+        for (const name of moved.reverse()) moveTo(name, origin.get(name).path, origin.get(name).position);
       }
     } finally {
       close(editor, result);

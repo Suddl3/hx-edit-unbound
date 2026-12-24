@@ -45,6 +45,8 @@ class FloorActionsTests(unittest.TestCase):
         self.root = Path(tmp.name)
         self.library = FakeLibrary(self.root)
         self.said = []
+        # (hand_over says the send window has the Floor's link for the rest of the run: not for the tests after these)
+        self.addCleanup(setattr, floor_send, 'HANDED_OVER', floor_send.HANDED_OVER)
 
     def actions(self, **options):
         options.setdefault('say', lambda words, busy=False: self.said.append((words, busy)))
@@ -599,6 +601,7 @@ class PacksStateTests(unittest.TestCase):
             state = self.state(self.named)
         self.assertEqual((state['headline']['key'], state['chip']), ('no-tools', None))
         self.assertFalse(state['connection']['tools'])
+        self.assertEqual(state['connection']['setup'], floor_send.SETUP)
         # (capture-set review X1: Floor tools older than this editor are as none: the words say to run setup.ps1 again)
         with mock.patch.object(floor_send, 'tools_contract', return_value=floor_send.TOOLS_CONTRACT - 1):
             state = self.state(self.named)
@@ -970,9 +973,19 @@ class RebuildTests(unittest.TestCase):
         auto = Path(root or '.') / 'helix-floor' / 'floor' / 'auto'
         if not root or not (auto / 'floor_manifest.py').is_file():
             self.skipTest('no hx-unbound-floor checkout with Art packs (#47)')
+        res = floor_send.hx_edit_res()          # (look_bytes reads HX Edit's Helix.sym: HX_EDIT_RES, as tool_env sets it)
+        if res is None:
+            self.skipTest('no HX Edit res folder (Helix.sym) on this computer')
+        environ = mock.patch.dict('os.environ', {'HX_EDIT_RES': str(res)})
+        environ.start()
+        self.addCleanup(environ.stop)
         kept = list(sys.path)
         self.addCleanup(lambda: sys.path.__setitem__(slice(None), kept))      # (look_bytes imports bg_store as it runs)
         sys.path[:0] = [str(auto), str(auto.parent), str(auto / 'hx')]
+        import art_map                          # (its RES is read once, at import: an earlier import kept another)
+        patch = mock.patch.object(art_map, 'RES', str(res))
+        patch.start()
+        self.addCleanup(patch.stop)
         import floor_look
         record = floor_send.adopt_floor_record(self.seen('full-verified-no-record'), self.folder)
         self.assertEqual(floor_look.load_record(str(self.sent_path)), record)
@@ -1693,6 +1706,10 @@ const chip = P.FloorChip((d, more) => asked.push(more ? [d, more] : [d]), {openP
         found = self.draw(state, "find(packs.el, 'Floor connection…').onclick();")
         self.assertIn('Floor tools Not found. Run setup.ps1 again', found['text'])
         self.assertIn('Last reading None yet.', found['text'])
+        # (the Mac's script, as floor_send.SETUP names it: every line of the sheet)
+        state['connection'].update(setup='./setup.sh', firmware={'artPacks': None})
+        words = self.draw(state, "find(packs.el, 'Floor connection…').onclick();")['text']
+        self.assertEqual((words.count('un ./setup.sh again'), words.count('setup.ps1')), (3, 0))
         self.assertTrue(found['chipHidden'])                                       # (no tools: no line in the other tabs)
 
     def test_the_sheet_says_what_the_firmware_said(self):
@@ -1767,6 +1784,109 @@ const chip = P.FloorChip((d, more) => asked.push(more ? [d, more] : [d]), {openP
         self.assertGreaterEqual(len(keys), 12)
         for key in keys - {'in-step'}:
             self.assertIn(f"case '{key}':", packs)
+
+
+class LinkHeldTests(unittest.TestCase):
+    """The Floor's USB link still held by HX Edit as it closes: the send window waits and tries again (up to
+    WAIT_FOR_LINK), whichever way the tool says it. Mac Floor run s62: the tool's first contact (the Look A peek, before
+    its own connect) said "cannot claim interface 0 ([Errno 13] Access denied ...)" with no busy flag, and the window
+    stopped at "Not finished" while HX Edit was still letting go."""
+    S62 = ('error: cannot claim interface 0 ([Errno 13] Access denied (insufficient permissions)). Quit HX Edit, Line 6 '
+           'Updater and anything else talking to the unit, then retry.')
+
+    def test_what_says_the_link_is_held(self):
+        held = floor_send.link_held
+        self.assertTrue(held({'event': 'error', 'busy': True, 'message': "The Floor's USB link is in use"}))
+        self.assertTrue(held({'event': 'error', 'code': 1, 'message': self.S62}))
+        self.assertTrue(held({'event': 'error', 'why': 'busy'}))
+        self.assertTrue(held({'event': 'error', 'message': 'USBError: [Errno 13] Access denied (insufficient permissions)'}))
+        self.assertTrue(held({'event': 'error', 'message': 'Cannot claim the interface'}))
+        for other in ({'event': 'error', 'message': 'No Floor on USB (not found)'}, {'event': 'error', 'message': 'checksum'},
+                      {'event': 'done', 'message': 'in use'}, {'event': 'cancelled'}, {}, None):
+            self.assertFalse(held(other), other)
+        # (a reading kept for Art packs says the same: busy, not an error)
+        self.assertEqual(floor_send.seen_from_status({'event': 'error', 'code': 1, 'message': self.S62}, 1)['why'], 'busy')
+
+    def window(self):
+        import importlib.util
+        from importlib.machinery import SourceFileLoader
+        import types
+        loader = SourceFileLoader('floor_send_window', str(ROOT / 'floor_send_window.pyw'))
+        module = importlib.util.module_from_spec(importlib.util.spec_from_loader('floor_send_window', loader))
+        # (the work loop never touches Tk: a stand-in where this Python has no _tkinter)
+        tk = types.ModuleType('tkinter')
+        tk.filedialog, tk.ttk = types.ModuleType('tkinter.filedialog'), types.ModuleType('tkinter.ttk')
+        with mock.patch.dict(sys.modules, {'tkinter': tk, 'tkinter.filedialog': tk.filedialog, 'tkinter.ttk': tk.ttk}):
+            loader.exec_module(module)
+        return module
+
+    def work(self, lines, check=False):
+        module = self.window()
+        import queue
+        import types
+        window = module.Window.__new__(module.Window)
+        folder = tempfile.mkdtemp()
+        window.args = types.SimpleNamespace(store=str(Path(folder) / 'floor-send.json'), record=str(Path(folder) / 'floor-sent.json'),
+                                            apply=False, check=check)
+        window.events, window.running, window.apply, window.check = queue.Queue(), True, check, check
+        window.bridge = False                       # (the usual way, over USB: upstream #67's bridge is off)
+        lines, ran = list(lines), []
+
+        def run_tool(action, store, record, on_event=None, settings=None, timeout=None, command=None, link=None):
+            ran.append(action)
+            return lines.pop(0)
+        with mock.patch.object(floor_send, '_settings', return_value={}), \
+                mock.patch.object(floor_send, 'live_json', return_value=Path('x.live.json')), \
+                mock.patch.object(floor_send, 'run_tool', run_tool), \
+                mock.patch.object(floor_send, 'status_command', return_value=['status']), \
+                mock.patch.object(floor_send, 'keep_reading', return_value={}), \
+                mock.patch.object(floor_send, 'note_send'), mock.patch.object(module.time, 'sleep'):
+            window.work()
+        events = []
+        while not window.events.empty():
+            events.append(window.events.get())
+        return ran, events
+
+    def test_a_send_waits_while_hx_edit_still_holds_the_link(self):
+        ran, events = self.work([{'event': 'error', 'code': 1, 'message': self.S62},
+                                 {'event': 'error', 'busy': True, 'message': 'in use'}, {'event': 'done', 'pictures': 520}])
+        self.assertEqual(ran, ['send', 'send', 'send'])
+        self.assertEqual([e['event'] for e in events], ['waiting', 'waiting', 'finished'])
+        self.assertEqual(events[-1]['last']['event'], 'done')
+
+    def test_another_error_stops_at_once(self):
+        ran, events = self.work([{'event': 'error', 'message': 'No Floor on USB (not found)'}])
+        self.assertEqual(ran, ['send'])
+        self.assertEqual(events[-1], {'event': 'finished', 'last': {'event': 'error', 'message': 'No Floor on USB (not found)'}})
+
+    def test_check_the_floor_again_waits_too(self):
+        ran, events = self.work([{'event': 'error', 'code': 1, 'message': self.S62}, {'event': 'status', 'ok': True}],
+                                check=True)
+        self.assertEqual(ran, ['status', 'status'])
+        self.assertEqual(events[-1]['last'], {'event': 'look', 'message': 'Your Floor was read.'})
+
+    def test_work_that_raises_ends_on_not_finished_with_the_reason(self):
+        # (it left the window on its last line for good: "Waiting for HX Edit to close ...", nothing said)
+        import io
+        import queue
+        module = self.window()
+        for error, words in ((floor_send.SendError('The Floor tools are not there.'), 'The Floor tools are not there.'),
+                             (PermissionError(13, 'Permission denied'), '[Errno 13] Permission denied'),
+                             (KeyError('nam'), "Something went wrong: KeyError: 'nam'"),
+                             (ValueError(), 'Something went wrong: ValueError')):
+            window = module.Window.__new__(module.Window)
+            window.events = queue.Queue()
+            with mock.patch.object(module.Window, 'work', side_effect=error), mock.patch('sys.stderr', io.StringIO()) as log:
+                window.work_or_say_why()
+            self.assertEqual(window.events.get_nowait(), {'event': 'finished', 'last': {'event': 'error', 'message': words}})
+            self.assertIn(type(error).__name__, log.getvalue())
+        window = module.Window.__new__(module.Window)
+        window.events = queue.Queue()
+        with mock.patch.object(module.Window, 'work', side_effect=OSError('x')), mock.patch('sys.stderr', None):
+            window.work_or_say_why()                    # (pythonw: no stderr)
+        self.assertEqual(window.events.qsize(), 1)
+        source = (ROOT / 'floor_send_window.pyw').read_text(encoding='utf-8')
+        self.assertIn('threading.Thread(target=self.work_or_say_why, daemon=True).start()', source)
 
 
 if __name__ == '__main__':
