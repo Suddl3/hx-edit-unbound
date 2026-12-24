@@ -1,7 +1,7 @@
 // The Workbench's Floor settings page (docs/FLOOR-SETTINGS.md): the Floor's Global Settings as the launcher read them at
 // this start (floor_settings.page_view, the menu options' floorSettings), in the order and words of the Floor's own menu.
 // It opens from its own rail button, under the chain, at full width.
-// With settings.json "floorSettingsChange": true (floor_settings_change.py) a row the launcher may change comes with its
+// Unless settings.json has "floorSettingsChange": false (floor_settings_change.py) a row the launcher may change comes with its
 // choices: its value is then a control (two short choices: a switch, a radio group; more: a drop-down), and a pick goes
 // back to the launcher as {id, to, from} (the numbers of the value picked and of the value shown); the launcher checks
 // it, changes it on the Floor and sends the page again, with what happened to the row (said). Nothing here asks the

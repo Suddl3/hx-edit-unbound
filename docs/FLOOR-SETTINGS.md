@@ -1,8 +1,8 @@
 # Floor settings in HX Edit (built)
 
-A page in HX Edit Unbound that shows the Floor's Global Settings. By default it only shows them: it has no controls and
-sends nothing that changes the Floor. Changing a setting is built behind a switch in settings.json
-(`"floorSettingsChange": true`), tried on a Floor: see [Changing a setting](#changing-a-setting-built-2026-12-16-off-by-default).
+A page in HX Edit Unbound that shows the Floor's Global Settings and changes them. Nothing is sent until the player picks
+a value: see [Changing a setting](#changing-a-setting-built-2026-12-16-on-by-default-since-2026-12-23).
+`"floorSettingsChange": false` in settings.json makes the page read-only.
 
 **State:** built and covered by offline tests (a stand-in for the Floor's link; made-up answers from the list's stock
 defaults), and run once inside HX Edit with a Floor on our build (2026-12-16). What has not been tried is under
@@ -136,7 +136,7 @@ one of twelve IDs, 58 and 59 first) and the Unbound pages with their titles.
   "Unbound". The old rows for 61, 74, 122, 118 and 119 are not shown for a build that sends the key, read or not.
 - **Values:** the pack words come with the other settings (command 85). A word is valid only with its mark in bits
   30..27; a bad word, or a value above a setting's range, reads as the default, as on the Floor.
-- **Changing** needs `"floorSettingsChange": true`, as for the other rows. A choice is a switch or a drop-down, a number
+- **Changing** is off with `"floorSettingsChange": false`, as for the other rows. A choice is a switch or a drop-down, a number
   a box with its range. One change: read the word (24) right then, check the setting still has the value the page
   showed, put only its field into that word, write the word once (25), read it again and show what it says (every
   setting of the word, so one turned on the Floor meanwhile shows too). An invalid word is written from all defaults.
@@ -216,7 +216,7 @@ All of this only reads.
    Floor job at the start (the capture store, the Floor read for Art packs) still gets its link afterwards.
 6. Our rows on a build with the IR/NAM filter. (The DSP meter's two rows showed on the test Floor, the marker set.)
 
-## Changing a setting (built 2026-12-16, off by default)
+## Changing a setting (built 2026-12-16, on by default since 2026-12-23)
 
 **State:** built as designed below and tried on the test Floor (2026-12-16, below), with offline tests (`tests/test_floor_settings_change.py`, the script
 against a fake HX Edit in `tests/floor_settings_live_probe.cjs`). What still has to be
@@ -244,8 +244,8 @@ tried on one is under [To try on a Floor](#to-try-on-a-floor-before-the-switch-g
 - **With the capture store's sender**: both hook the same function and share one gate (`floorLinkGate`): whoever holds
   it sends, the other refuses as busy, so they never send at once and neither ever holds the other's request. The
   store's sender without a gate behaves as before. The launcher's `FLOOR_JOB` serialises them as well.
-- **The launcher**: the script, its hook and its two exports go into HX Edit only when `"floorSettingsChange"` is exactly
-  `true` and the page was read from this Floor at the start; otherwise nothing of it is loaded.
+- **The launcher**: the script, its hook and its two exports go into HX Edit unless `"floorSettingsChange"` is exactly
+  `false`, and only when the page was read from this Floor at the start; otherwise nothing of it is loaded.
 
 Choices the design left open: after the write, HX Edit's own codes -19, -25, -28 and -2000 count as "not known" (the write
 may have gone), -1000 (an error answer without a code) as refused. A refusal of the script for busy sent nothing, so it
@@ -313,8 +313,8 @@ Reads first, then one harmless write. On a test copy of HX Edit, with the Floor'
 
 ### The design, as it was written
 
-Off unless settings.json has `"floorSettingsChange": true`. With it off the page is what it is today: no controls, and
-nothing that could send a change is installed. There is no switch in the app until this has been tried on a Floor.
+On unless settings.json has `"floorSettingsChange": false` (until 2026-12-23 it was off unless `true`). With it off the page
+has no controls, and nothing that could send a change is installed. There is no switch for it in the app.
 
 **Which settings.** Only rows marked `ok` in the firmware repo's list, that have a word for every value, and that the
 page shows (our own ones only when the build has them). Everything marked `ask`, `later` or `no` stays read-only, and so
@@ -370,7 +370,7 @@ Run on a Floor 2026-12-16 with a made-up copy, and one real install noticed (ste
   build's). A copy written before `own` was added (main from PR 80 until this fix; no release had the kept copy) has
   none: it is read as "none of ours known", so none of our rows is listed for it until the next copy is kept.
 - **Only with changing on:** the launcher (`floor_settings_kept`) reads and writes the file only when
-  `floor_settings_changing()` is true (`"floorSettingsChange": true` and the page read at this start). With the switch off
+  `floor_settings_changing()` is true (not `"floorSettingsChange": false`, and the page read at this start). With the switch off
   no file is read or written.
 - **At each start** (`Keep.at_start`), one of: `first` (no copy yet: the reading is kept), `kept` (no reset: the reading
   replaces the copy), `reset` (the question opens: written into the file as `question: {since}`, the values left as they

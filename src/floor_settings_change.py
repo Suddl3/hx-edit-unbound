@@ -1,7 +1,7 @@
 """Changing one of the Floor's Global Settings from the Workbench's Floor settings page (docs/FLOOR-SETTINGS.md,
 "Changing a setting").
 
-Off unless settings.json has "floorSettingsChange": true (switch_on). With it off the page has no controls and the
+On unless settings.json has "floorSettingsChange": false (switch_on). With it off the page has no controls and the
 launcher installs nothing that could send a change (no script, no hook).
 
 A change goes through HX Edit's own link (floor_settings_live.js: HX Edit's request sender on its editor service, 6),
@@ -44,8 +44,8 @@ SENDING, CHANGED, KEPT, REFUSED, UNKNOWN, NOT_SENT, FLOOR_CHANGED = (
 
 
 def switch_on(settings):
-    """settings.json "floorSettingsChange" is exactly true."""
-    return isinstance(settings, dict) and settings.get(SWITCH) is True
+    """On unless settings.json "floorSettingsChange" is exactly false."""
+    return isinstance(settings, dict) and settings.get(SWITCH) is not False
 
 
 def changeable(row):

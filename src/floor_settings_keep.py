@@ -1,5 +1,5 @@
 """Putting the Floor's settings back after a firmware install (docs/FLOOR-SETTINGS.md, "Putting settings back after a
-firmware install"). Only while changing is turned on (settings.json "floorSettingsChange": true) and the page was read
+firmware install"). Only while changing is on (not settings.json "floorSettingsChange": false) and the page was read
 from the Floor at this start; otherwise nothing here reads or writes a file.
 
 The kept copy: floor-settings.json beside settings.json, the last reading that was the player's own ({version, at,
