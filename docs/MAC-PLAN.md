@@ -6114,6 +6114,14 @@ Snapshot Edits at the start and after each change on the page (unread: a switch 
 shared file changed. *Not tried on a Floor.* The Floor run: a NAM block with its Model on Snapshots, another amp in
 snapshot 2 from the grid; recall both and hear both; Switch and put back over three snapshots; undo all, save nothing.
 
+**Slice 9-6 record (2026-12-24).** `floor_unbound_files.Files` made by `FloorSettingsMac.attach_files` once the changes are
+there or known not to be, `files` on the page, the page's answer to it first, and the two panels in `hx_choose` (an
+NSSavePanel named "HX Unbound settings.json", an NSOpenPanel for .json), checked by `checked_settings_chosen`. Backing up
+works with changing off, from the start's reading; restoring needs it on. Changing stays opt-in on the Mac, as recommended:
+no pack word has been changed on a Floor from a Mac yet. No shared file changed. *Not tried on a Floor, and the two panels
+not yet seen on the page* (it needs a Floor that lists its settings). The Floor run: Back up, look at the file; with
+`floorSettingsChange` true change one pack setting, Restore the file, answer, the setting is back.
+
 **What a Floor must show.** 9-1: any Floor. 9-2 to 9-5: a build with a Lite store, and `versions: 1` for the last two; the
 owner's Floor reported no store (s93), so tmuka's, or the owner's on such a build. 9-6: a build whose 0x4f has `set`.
 Known on Windows and to expect here: Undo after a version switch is not reliable, a job over several snapshots is not one

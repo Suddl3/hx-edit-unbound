@@ -55,6 +55,7 @@ class FloorSettingsMac:
         self.view = None            # the page as read at this start (floor_settings.page_view), None: not a Floor
         self.keep = None            # floor_settings_keep.Keep, only when changing
         self.changes = None         # floor_settings_change.Changes, once attached and changing
+        self.files = None           # floor_unbound_files.Files: Back up and Restore, on a build that lists its settings
         self.job = Lock()           # (the .pyw's FLOOR_JOB: one Floor job at a time while HX Edit runs)
         try:
             import floor_settings
@@ -159,6 +160,23 @@ class FloorSettingsMac:
             self._trace({'type': 'floorSettingsLive', 'event': 'attach-failed', 'error': f'{type(error).__name__}: {error}'[:200]})
         return self.changes
 
+    def attach_files(self, on_change=None):
+        """Back up and Restore of the build's Unbound settings (slice 9-6), once the changes are there or known not to
+        be: only when the page was read and the Floor listed its settings. Backing up only reads."""
+        try:
+            if (getattr(self.reading, 'table', None) is not None and isinstance(self.view, dict)
+                    and self.view.get('state') == 'read'):
+                import floor_unbound_files
+                self.files = floor_unbound_files.Files(self.reading, self.changes, trace=self._trace, on_change=on_change)
+        except Exception as error:
+            self._trace({'type': 'floorUnbound', 'event': 'unavailable', 'error': f'{type(error).__name__}'[:80]})
+        return self.files
+
+    def chosen(self, kind, path):
+        """The settings file the panel chose (workbench.checked_settings_chosen): written, or read and asked about."""
+        if self.files is not None:
+            (self.files.save if kind == 'settingsSave' else self.files.load)(path)
+
     def note(self, payload):
         """Every script message: the sender's own word on its install (Changes.note)."""
         if self.changes is not None:
@@ -168,13 +186,15 @@ class FloorSettingsMac:
 
     def page(self):
         """The page as this launch's changes leave it (the .pyw's settings_page), or as read."""
-        if self.changes is None:
+        if self.changes is None and self.files is None:
             return self.view
         try:
             import floor_settings
             view = floor_settings.page_view(self.reading, change=self.changes) or self.view
             self._follow(view)
-            back = self.keep.view() if self.keep is not None else None
+            if self.files is not None and isinstance(view, dict) and view.get('state') == 'read':
+                view = dict(view, files={'restore': self.files.restoring, 'notice': self.files.notice})
+            back = self.keep.view() if self.keep is not None and self.changes is not None else None
             if back is not None and isinstance(view, dict) and view.get('state') == 'read':
                 view = dict(view, putBack=back)
             return view
@@ -189,6 +209,9 @@ class FloorSettingsMac:
                 self.changes.ask(value)
             return True
         if name == 'floorSettingsBack':
+            # (first the answer to a settings file's "Restore these?": {do: 'restore' | 'cancel', seq})
+            if self.files is not None and self.files.answer(value):
+                return True
             if self.changes is not None and self.keep is not None:
                 self.keep.message(value)
             return True

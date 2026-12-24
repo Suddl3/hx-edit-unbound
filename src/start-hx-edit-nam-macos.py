@@ -515,6 +515,10 @@ def run_editor(editor, workspace, profiles, scan_failed, *, firmware=None, floor
             # floor_link_macos.js); the page drawn again as a change goes
             floor_settings_now.attach(lambda name, *args: getattr(script.exports_sync, name)(*args), detached,
                                       on_change=layouts.floor_settings_changed if layouts is not None else None)
+        if floor_settings_now is not None and layouts is not None:
+            # (Back up and Restore of the Unbound settings, slice 9-6: after the changes, which a restore goes through)
+            if floor_settings_now.attach_files(layouts.floor_settings_changed) is not None:
+                layouts.workbench.show_options(layouts.options())
         if store_now is not None and floor_link is not None:
             # Send / Remove capture to Floor at once through HX Edit's own link (floor_store_live.LiveStore over
             # floor_link_macos.js), as the .pyw's live_store

@@ -923,7 +923,12 @@ class MacLayouts:
     # -- what the pages ask --------------------------------------------------------------------------------------
     def _choose(self, value, shown):
         """The library's file dialogs (slice 4-9): the page's "choose" {kind, id}, checked as checked_chosen will check
-        what comes back, asked of the script's own panel (pane_macos.js listenChoose, hx_choose)."""
+        what comes back, asked of the script's own panel (pane_macos.js listenChoose, hx_choose). The Floor settings
+        page's Back up and Restore (slice 9-6) ask no library, only a Floor that listed its settings."""
+        if shown and isinstance(value, dict) and value.get('kind') in workbench.SETTINGS_CHOICES:
+            if getattr(self.floor_settings, 'files', None) is not None:
+                self.post('choose', {'kind': value['kind'], 'id': None})
+            return
         if not shown or self.library is None or not isinstance(value, dict) or value.get('kind') not in workbench.CHOOSE:
             return
         kind, identity = value['kind'], value.get('id')
@@ -941,6 +946,12 @@ class MacLayouts:
             self.workbench.notice(payload['error'][:300])
             return
         value, library = payload.get('value'), self.library
+        settings_file = workbench.checked_settings_chosen(value)
+        if settings_file is not None:
+            settings = self.floor_settings
+            if settings is not None:
+                self.run_apart(lambda: settings.chosen(*settings_file))
+            return
         if library is None or not isinstance(value, dict):
             return
         temp = tempfile.gettempdir()

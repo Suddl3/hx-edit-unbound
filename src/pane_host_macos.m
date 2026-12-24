@@ -218,27 +218,32 @@ void hx_choose(const char *json, PaneMessage message) {
         if (![command isKindOfClass:NSDictionary.class]) return;
         NSString *kind = command[@"kind"];
         id identity = [command[@"id"] isKindOfClass:NSString.class] ? command[@"id"] : NSNull.null;
-        NSArray *kinds = @[@"nam", @"namFolder", @"picture", @"export"];
+        // (settingsSave, settingsOpen: the Floor settings page's Back up and Restore, a .json file; slice 9-6)
+        NSArray *kinds = @[@"nam", @"namFolder", @"picture", @"export", @"settingsSave", @"settingsOpen"];
         if (![kind isKindOfClass:NSString.class] || ![kinds containsObject:kind]) return;
         chooseMessage = message;
-        NSOpenPanel *panel = [NSOpenPanel openPanel];
+        BOOL saving = [kind isEqual:@"settingsSave"], settings = saving || [kind isEqual:@"settingsOpen"];
+        NSOpenPanel *open = saving ? nil : [NSOpenPanel openPanel];
+        NSSavePanel *panel = saving ? [NSSavePanel savePanel] : open;     // (an open panel is a save panel too)
         BOOL folder = [kind isEqual:@"namFolder"] || [kind isEqual:@"export"];
-        panel.canChooseFiles = !folder;
-        panel.canChooseDirectories = folder;
-        panel.canCreateDirectories = [kind isEqual:@"export"];
-        panel.allowsMultipleSelection = [kind isEqual:@"nam"];
-        panel.message = [kind isEqual:@"nam"] ? @"Import NAM files"
+        open.canChooseFiles = !folder;
+        open.canChooseDirectories = folder;
+        open.allowsMultipleSelection = [kind isEqual:@"nam"];
+        panel.canCreateDirectories = saving || [kind isEqual:@"export"];
+        if (saving) panel.nameFieldStringValue = @"HX Unbound settings.json";
+        panel.message = saving ? @"Back up the Unbound settings" : settings ? @"Restore Unbound settings from a file"
+            : [kind isEqual:@"nam"] ? @"Import NAM files"
             : [kind isEqual:@"export"] ? @"Export the capture to this folder"
             : [kind isEqual:@"namFolder"] ? @"Import every .nam file in this folder and its subfolders" : @"Choose a picture";
-        panel.prompt = [kind isEqual:@"export"] ? @"Export" : [kind isEqual:@"picture"] ? @"Choose" : @"Import";
-        NSArray *extensions = [kind isEqual:@"nam"] ? @[@"nam"]
+        panel.prompt = saving ? @"Save" : settings ? @"Open" : [kind isEqual:@"export"] ? @"Export" : [kind isEqual:@"picture"] ? @"Choose" : @"Import";
+        NSArray *extensions = settings ? @[@"json"] : [kind isEqual:@"nam"] ? @[@"nam"]
             : [kind isEqual:@"picture"] ? @[@"png", @"jpg", @"jpeg", @"webp", @"gif", @"bmp"] : nil;
         // (allowedFileTypes: the app's target is macOS 11, where allowedContentTypes would need UniformTypeIdentifiers)
         if (extensions) panel.allowedFileTypes = extensions;
         void (^done)(NSModalResponse) = ^(NSModalResponse result) {
             if (result != NSModalResponseOK || !chooseMessage) return;
             NSMutableArray *paths = [NSMutableArray array];
-            for (NSURL *url in panel.URLs) if (url.isFileURL && url.path) [paths addObject:url.path];
+            for (NSURL *url in saving ? (panel.URL ? @[panel.URL] : @[]) : open.URLs) if (url.isFileURL && url.path) [paths addObject:url.path];
             if (!paths.count) return;
             NSString *answer = JSONText(@{@"kind": kind, @"id": identity, @"paths": paths});
             if (answer) chooseMessage(answer.UTF8String);
