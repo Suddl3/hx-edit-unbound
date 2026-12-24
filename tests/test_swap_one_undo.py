@@ -29,7 +29,9 @@ const targetBinding = {
   setModelCapture: (editor, dsp, id, model, slot) => step(() => { tree[id].model = model; tree[id].index = slot; }),
 };
 const editor = {isNull: () => false, add: () => ({readS32: () => undo.length})};
-const namEngines = ENGINES, chainBlock = /^block\d{1,2}$/, onFloor = [];
+// (HX Edit's undo position through the platform's adapter, slice 3-4: native_win.js reads the editor's +0x294)
+const native = {undoIndex: () => undo.length, undoSize: () => 33};
+const namEngines = ENGINES, chainBlock = /^block\d{1,2}$/, onFloor = [], FOCUS_PICKER_FLAGS = [0x100, 0x200, 0x300];
 let known, changed = false;
 const send = message => sent.push(message), endDrag = () => {}, finish = () => {}, costsNow = () => ({});
 const focusRoom = () => null, focusCostKey = (model, slot) => model + ':' + slot;

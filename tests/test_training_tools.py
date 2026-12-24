@@ -141,7 +141,7 @@ class WordsTests(unittest.TestCase):
 class DownloadTests(Place):
     def run_job(self, codes=None, cancel_at=None):
         """The job with a stand-in for each command; returns (events, commands)."""
-        codes, commands, events, done = codes or {}, [], [], Event()
+        codes, commands, events, done, made = codes or {}, [], [], Event(), Event()
 
         def run(command, **_):
             commands.append(command)
@@ -153,6 +153,7 @@ class DownloadTests(Place):
                 nam_tools.venv_python().parent.mkdir(parents=True, exist_ok=True)
                 nam_tools.venv_python().write_text('', encoding='utf-8')
             if word == cancel_at:
+                self.assertTrue(made.wait(10))      # (the job's thread can get here before `job` is set below)
                 job.cancel()
             lines = ['Collecting torch==2.15.0+cpu\n', '  Downloading torch-2.15.0+cpu-cp311-cp311-win_amd64.whl (231.4 MB)\n'] \
                 if word == 'pip' else []
@@ -167,6 +168,7 @@ class DownloadTests(Place):
 
         with patch('nam_tools.shutil.disk_usage', return_value=Mock(free=10 * 1024 ** 3)):
             job = nam_tools.ToolsJob(self.converter, on_event, run=run)
+            made.set()
             self.assertTrue(done.wait(10))
         return events, commands
 
@@ -304,3 +306,38 @@ class WiringTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class PlatformTests(Place):
+    """Mac slice 4-3 (shared): the training Python's places off Windows, and a requirements file per platform."""
+
+    def test_the_venvs_python_follows_the_platform(self):
+        with patch.object(nam_tools.sys, 'platform', 'win32'):
+            self.assertEqual(nam_tools.venv_python(), nam_tools.venv() / 'Scripts' / 'python.exe')
+        with patch.object(nam_tools.sys, 'platform', 'darwin'):
+            self.assertEqual(nam_tools.venv_python(), nam_tools.venv() / 'bin' / 'python')
+
+    def test_the_base_python_off_windows_is_the_launchers_own_else_python3(self):
+        own = Path(self.temporary.name, 'python3.13')
+        own.write_text('', encoding='utf-8')
+        with patch.object(nam_tools.sys, 'platform', 'darwin'):
+            with patch.object(nam_tools.sys, '_base_executable', str(own), create=True):
+                self.assertEqual(nam_tools.base_python(), str(own))
+            with patch.object(nam_tools.sys, '_base_executable', str(own) + '-gone', create=True):
+                self.assertEqual(nam_tools.base_python(), 'python3')
+
+    def test_windows_keeps_its_python_exe_or_py(self):
+        with patch.object(nam_tools.sys, 'platform', 'win32'), \
+                patch.object(nam_tools.sys, '_base_executable', '/nowhere/python3', create=True), \
+                patch.object(nam_tools.sys, 'base_prefix', '/nowhere'):
+            self.assertEqual(nam_tools.base_python(), 'py')
+
+    def test_the_requirements_follow_the_platform_beside_the_module_first(self):
+        self.assertEqual(nam_tools.requirements_file('win32'), ROOT / 'requirements-train.txt')
+        self.assertEqual(nam_tools.requirements_file('darwin'), ROOT / 'requirements-train-macos.txt')
+        beside = Path(self.temporary.name, 'Resources').resolve()
+        beside.mkdir()
+        (beside / 'requirements-train-macos.txt').write_text('torch==2.15.0\n', encoding='utf-8')
+        self.assertEqual(nam_tools.requirements_file('darwin', beside / 'nam_tools.py'),
+                         beside / 'requirements-train-macos.txt')
+        self.assertTrue(nam_tools.requirements_file('darwin').is_file())

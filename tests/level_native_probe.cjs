@@ -1,6 +1,7 @@
 'use strict';
-// Level presets' native actions (tone_view.js level*): the production function bodies, run with HX Edit's
-// edit buffer replaced by a map (levelGet / levelSet) and the preset header by a plain value. No device.
+// Level presets' native actions (level_view.js level*, shared by Windows and macOS since slice 4-4): the production
+// function bodies, run with HX Edit's edit buffer replaced by a map (levelGet / levelSet) and the preset header by a
+// plain value. No device.
 // Code review 2026-11-27: R2 (an output B of its own), R3 (restore only into the prepared preset), R4 (an
 // output Level on a pedal or MIDI is never replaced), and Apply only into the preset that was measured (R1).
 const fs = require('node:fs');
@@ -8,10 +9,10 @@ const path = require('node:path');
 const vm = require('node:vm');
 const assert = require('node:assert/strict');
 
-const tone = fs.readFileSync(path.join(__dirname, '..', 'src', 'tone_view.js'), 'utf8');
+const tone = fs.readFileSync(path.join(__dirname, '..', 'src', 'level_view.js'), 'utf8');
 function fn(name) {
   const start = tone.indexOf('  function ' + name + '(');
-  assert.ok(start >= 0, 'tone_view.js has no ' + name);
+  assert.ok(start >= 0, 'level_view.js has no ' + name);
   const end = tone.indexOf('\n  }', start);
   return tone.slice(start, end + 4);
 }
@@ -40,6 +41,11 @@ function world() {
       writes.push({d, g, k, v}); put(d, g, k, v); return 0;
     }
     function levelEditor() { return {}; }
+    // (what level_view.js takes from its adapter: the preset header, the connection, a preview playing, saves)
+    function levelHeader() { try { return namView.presetHeader?.() || null; } catch (_) { return null; } }
+    function levelConnection() { return connectionGeneration; }
+    function levelTransfer() { return !!active?.transfer; }
+    function levelSavedTime() { return levelSavedAt; }
     function load(setlist, preset, name) { header = {setlist, preset, name}; }
     put(-1, 'global', '@current_snapshot', 0); put(-1, 'snapshot0', '@name', 'One'); put(-1, 'snapshot1', '@name', 'Two');
     put(-1, 'global', '@topology0', 'A'); put(-1, 'global', '@topology1', 'A');

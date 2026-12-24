@@ -24,6 +24,7 @@ WINDOWS_NOT_LISTED = {
     'tone_browser.cs': 'built into build/tone-browser-*/ToneBrowser.exe when the package is made (prepare_browser); '
                        'the app uses that build and needs no source',
     'build': 'the work folder each launch makes (the TONE3000 window\'s build is copied into it)',
+    'audio_macos.py': 'macOS only: nam_ab.default_output imports it when sys.platform is darwin',
     'dev_sim_store.py': 'developer only, never shipped: a test copy\'s simulated Floor store (the launcher runs without it)',
 }
 
@@ -145,16 +146,37 @@ class MacPackageTests(unittest.TestCase):
     app leaves out the Floor and the Windows windows, and which of their lazy imports a Mac reaches is not checked
     here."""
 
-    def test_every_module_level_import_of_a_listed_module_is_listed(self):
+    # (the Mac branch: build-macos.py lists no modules but finds them, local_imports from its ENTRY_MODULES, so what
+    # it bundles is that finder's answer)
+    # (read, not run, as build_module does: the same walk as build-macos.py's local_imports, any import at any depth)
+    def bundled(self):
         build = build_module('build-macos.py')
-        listed = set(build.APP_FILES)
+        local = {path.stem for path in SRC.glob('*.py')}
+        found, pending = set(), [Path(name).stem for name in build.ENTRY_MODULES]
+        while pending:
+            name = pending.pop()
+            if name in found:
+                continue
+            found.add(name)
+            for node in ast.walk(ast.parse((SRC / f'{name}.py').read_text(encoding='utf-8'))):
+                if isinstance(node, ast.Import):
+                    modules = [alias.name for alias in node.names]
+                elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+                    modules = [node.module]
+                else:
+                    continue
+                pending += [module.split('.')[0] for module in modules if module.split('.')[0] in local]
+        return {f'{name}.py' for name in found} | set(build.DATA_FILES)
+
+    def test_every_module_level_import_of_a_listed_module_is_listed(self):
+        listed = self.bundled()
         missing = {}
         for name in listed:
             if name.endswith('.py'):
                 for other, by in loaded(name, top_level_imports_only=True).items():
                     if other not in listed:
                         missing[other] = by
-        self.assertEqual(missing, {}, 'modules a listed module imports as it loads, not in build-macos.py APP_FILES')
+        self.assertEqual(missing, {}, 'modules a bundled module imports as it loads, not bundled by build-macos.py')
 
     def test_nam_light_is_listed(self):
-        self.assertIn('nam_light.py', build_module('build-macos.py').APP_FILES)   # (tone_preview imports it, 2026-11-20)
+        self.assertIn('nam_light.py', self.bundled())   # (tone_preview imports it, 2026-11-20)

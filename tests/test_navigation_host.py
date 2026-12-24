@@ -199,3 +199,25 @@ def test_the_floor_turned_off_ends_art_packs_restart_note(tmp_path):
     host.connection_changed({'generation': 3, 'ready': True, 'present': False})
     gone.assert_called_once_with()
     host_fixture(tmp_path)[0].connection_changed({'generation': 1, 'ready': True, 'present': False})   # (none given: fine)
+
+
+def test_the_platform_gives_its_presence_and_may_leave_tone_events_out(tmp_path):
+    # Slice 6-1 (macOS): the watch reads IOKit (device_watch_macos.floor_presence), and tone_macos.js has no
+    # toneDeviceChange listener, so only the slot check's hostDeviceChange is posted there.
+    script, library, service, watch = Mock(), Mock(), Mock(), Mock()
+    presence = Mock(return_value=True)
+    host = NavigationHost(script, tmp_path, library, Event(), service=service, watch_factory=watch,
+                          presence=presence, tone_events=False)
+    assert watch.call_args.kwargs['presence'] is presence
+    host.connection_changed({'generation': 1, 'ready': True, 'present': True})
+    assert [call.args[0]['type'] for call in script.post.call_args_list] == ['hostDeviceChange']
+    service.connection_changed.assert_called_once()
+
+
+def test_windows_keeps_its_presence_and_tone_events(tmp_path):
+    from device_connection_watch import floor_presence
+    script, watch = Mock(), Mock()
+    host = NavigationHost(script, tmp_path, Mock(), Event(), service=Mock(), watch_factory=watch)
+    assert watch.call_args.kwargs['presence'] is floor_presence
+    host.connection_changed({'generation': 1, 'ready': True})
+    assert [call.args[0]['type'] for call in script.post.call_args_list] == ['toneDeviceChange', 'hostDeviceChange']

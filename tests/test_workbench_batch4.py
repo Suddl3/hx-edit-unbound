@@ -201,12 +201,12 @@ class ClassicPlusTests(unittest.TestCase):
         self.assertIn("pickChoice(block, s, item, 'card')", picker)
         self.assertIn("pickChoice(target, s, item, 'row')", edit)
         # the asks: the same as the picker's always were (a model, a capture, an add at the "+" picked)
-        pick = between(text, 'function pickModel(block, symbol, cab) {', '// The choices shown')
-        self.assertIn("chainAsk('add', {dsp: block.dsp, lane: block.lane, place: block.place, symbol, ...withCab});", pick)
-        self.assertIn("ask('model', {dsp: block.dsp, id: block.id, symbol, ...withCab});", pick)
+        pick = between(text, 'function pickModel(block, symbol, cab, flags) {', '// The choices shown')
+        self.assertIn("chainAsk('add', {dsp: block.dsp, lane: block.lane, place: block.place, symbol, ...added});", pick)
+        self.assertIn("ask('model', {dsp: block.dsp, id: block.id, symbol, ...added});", pick)
         self.assertIn("chainAsk('add', {dsp: block.dsp, lane: block.lane, place: block.place, slot: v.slot, engine: v.engine});", pick)   # (the capture's default version since 2026-12-04: test_leftovers_capture_version)
         self.assertIn("ask('capture', {dsp: block.dsp, id: block.id, slot: v.slot, engine: v.engine});", pick)
-        self.assertIn('item.symbol ? pickModel(block, item.symbol, item.cab) : pickCapture(block, item.capture);', shared)
+        self.assertIn('item.symbol ? pickModel(block, item.symbol, item.cab, item.flags) : pickCapture(block, item.capture);', shared)
         # the same DSP room check: the room line, a choice that does not fit marked "full"
         self.assertIn('space: room(block)', shared)
         self.assertIn('full = !inUse && !!space && Number.isFinite(need) && need > space.left + 1e-6;', shared)
@@ -334,7 +334,7 @@ class StageTests(unittest.TestCase):
         self.assertIn("layout === 'stage' ? [stageHead()]", chain)
         path = between(text, 'function drawPath(p, g, now) {', '// ---- moving a block')
         self.assertIn("if (layout === 'stage') button.classList.add(...gearClass(block));", path)
-        self.assertIn("layout === 'stage' ? image(stagePictures(block), 'pic', false, true) : image(smallPictures(block), 'pic')", path)
+        self.assertIn("layout === 'stage' ? image(stagePictures(block), 'pic', false, true) : gearPicture(smallPictures(block))", path)
         for kept in ('button.onclick = () => { if (!dragDone) pickBlock(real); };', 'button.onpointerdown = event => liftBlock(event, real, button);',
                      'plus.onclick = () => openPlacePicker(p.dsp, lane, place);', "node.onpointerdown = event => liftNode(event, p, 'split', node, g);",
                      "node.onpointerdown = event => liftNode(event, p, 'join', node, g);", 'out.push(io(p.inputB, YB, false));', 'out.push(io(p.outputB, YB, true));'):

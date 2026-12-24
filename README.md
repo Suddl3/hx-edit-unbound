@@ -5,9 +5,11 @@
 ![HX Edit Unbound: the Workbench with the block picker open on NAM captures](docs/screenshots/picker-showcase.png)
 <p align="center"><em>The Workbench on a full preset, picking a NAM capture for a new block.</em></p>
 
-> **A test build.** Windows only. It has run on one Helix Floor with HX Unbound Floor firmware. Not tested: stock Floor firmware, the NAM Pedal firmware, other Helix units. [What has run on a Floor](docs/FLOOR-WORKFLOW.md#status-november-26).
+> **A test build.** For Windows, and for macOS on Apple Silicon (newer, with a few features still to come: see [Firmware](#firmware)). Each has run on one Helix Floor with HX Unbound Floor firmware. Not tested: stock Floor firmware, the NAM Pedal firmware, other Helix units. [What has run on a Floor](docs/FLOOR-WORKFLOW.md#status-november-26).
 
 ## Get started
+
+### Windows
 
 You need: Windows 10 or 11 (64-bit), the official **HX Edit 3.82** installed in its usual folder, **Python 3.10 or newer** (64-bit) and **Git**. A Helix Floor with [HX Unbound Floor](https://github.com/Suddl3/hx-unbound-floor) firmware for the NAM features.
 
@@ -24,7 +26,20 @@ If Windows says scripts are disabled, run them this way instead: `powershell -Ex
 
 If the editor stops at its first start with "...NamLibrary.cs returned a non zero exit status 1", your antivirus (Bitdefender, for one) has most likely quarantined `src\NamLibrary.exe`, the NAM library sidebar. It comes with the clone, and the editor compiles it again from `src\NamLibrary.cs` at a start where the two do not match (after an update that changes the source, or when the file is missing). Restore the file from the antivirus's quarantine, add an exception for the clone's `src` folder (or for `NamLibrary.exe`), and start the editor again.
 
-More: [Setup in detail](docs/FLOOR-SETUP.md), including updating an existing clone and the TONE3000 key.
+### macOS
+
+You need: a Mac with Apple Silicon, the official **HX Edit 3.82** for Mac in `/Applications/Line6`, the Xcode Command Line Tools (`xcode-select --install`, which includes Git), **Python 3.10 or newer** and [uv](https://docs.astral.sh/uv/) (`brew install uv`).
+
+```bash
+git clone https://github.com/Suddl3/hx-edit-unbound.git
+cd hx-edit-unbound
+./setup.sh
+./start.sh
+```
+
+`setup.sh` checks what you have, builds the app from your own HX Edit (a few minutes the first time) and asks for your TONE3000 key. Run it again after an update. From then on, `./start.sh` starts HX Edit Unbound. Quit any other HX Edit first.
+
+More: [Setup in detail](docs/FLOOR-SETUP.md), including updating an existing clone, the TONE3000 key, and what to do if macOS will not open the app.
 
 ## Four layouts
 
@@ -99,11 +114,11 @@ The **DSP meter** shows how full each DSP is, as the Floor reports it, and a NAM
 
 ## Firmware
 
-| Needs HX Unbound Floor firmware | Should work on stock firmware (not tested) |
-|---|---|
-| Anything with a NAM block: the NAM library and its slots, TONE3000 previews and loads, NAM captures in the picker, the capture pictures on the Floor | The four layouts, editing stock blocks, Focus Mode, Level presets, the DSP meter |
+| Needs HX Unbound Floor firmware | Should work on stock firmware (not tested) | Not on macOS yet |
+|---|---|---|
+| Anything with a NAM block: the NAM library and its slots, TONE3000 previews and loads, NAM captures in the picker, the capture pictures on the Floor | The four layouts, editing stock blocks, Focus Mode, Level presets, the DSP meter | Nothing in this table: it all runs on macOS too |
 
-On a stock Floor, do not add a NAM block: the stock firmware has none. Your captures, recordings and settings stay on this PC in `%LOCALAPPDATA%\HX Edit NAM`. Nothing here changes the Floor's firmware; for that, see [HX Unbound Floor](https://github.com/Suddl3/hx-unbound-floor).
+On a stock Floor, do not add a NAM block: the stock firmware has none. Your captures, recordings and settings stay on your computer: in `%LOCALAPPDATA%\HX Edit NAM` on Windows, in `~/Library/Application Support/HX Edit Unbound` on a Mac. Nothing here changes the Floor's firmware; for that, see [HX Unbound Floor](https://github.com/Suddl3/hx-unbound-floor).
 
 **The capture store.** Putting captures in the Floor's own capture store, and moving NAM Lite captures into it, needs a build of HX Unbound Floor with **the NAM store**: tick **NAM store (preview)** in its builder, or NAM Full, which includes it. Each capture plays from the store in the blocks the build has: NAM A2 Lite in every build, NAM Pedal, NAM Lite 16 and NAM Lite 14 in the builds with those blocks, NAM Full in the builds with NAM Full. The editor reads what the Floor says about itself when it starts and keeps using User IR slots where there is no store, so there is nothing to set. On a build with the store, captures go on the Floor through HX Edit Unbound: a NAM block there plays from the store, which stock HX Edit's IR import does not write, so a capture imported as an IR with stock HX Edit is not playable in a NAM block. How Put on Floor and Remove from Floor choose, how the move works and when to clear the old IR slots: [the Floor's capture store](docs/FLOOR-WORKFLOW.md#the-floors-capture-store-nam-full-and-nam-lite).
 

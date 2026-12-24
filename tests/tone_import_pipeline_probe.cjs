@@ -7,7 +7,8 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const { spawnSync } = require('node:child_process');
 const input = JSON.parse(fs.readFileSync(0, 'utf8'));
-const source = fs.readFileSync(input.source, 'utf8');
+// The Windows build's script as the launcher composes it: native_win.js, nam_import.js, then the install.
+const source = fs.readFileSync(input.native, 'utf8') + '\n' + fs.readFileSync(input.source, 'utf8') + '\n' + input.install + '\n';
 
 function replay(scenario, program = source) {
   const memory = new Map(), hooks = new Map(), traces = [], imports = [], validations = [];

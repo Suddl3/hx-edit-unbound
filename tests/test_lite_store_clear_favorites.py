@@ -53,6 +53,10 @@ const deleteFavorites = (owner, list) => {
   for (let i = 0; i < mem.get(list.v + 0xc); i++) deleted.push(mem.get(data + 4 * i));
 };
 const rememberFavorite = (name, slot) => remembered.push([name, slot]);
+// (the Mac branch: nam_view.js reaches HX Edit through native.layout and native operations, docs/MAC-PLAN.md; these
+// are native_win.js's, with deleteFavorites as HX Edit's delete given the ids)
+const L = {favoriteOwner: controller => controller.add(0xc).readPointer()};
+const native = {removeFavorites: (owner, ids) => { for (const id of ids) deleted.push(id); }};
 const send = message => sent.push(message);
 '''
 
@@ -97,9 +101,11 @@ class ClearKeepsStoreFavoritesTests(unittest.TestCase):
     def test_both_clears_go_through_the_one_guarded_removal(self):
         # The Workbench's Clear (clearSlotsChecked) and HX Edit's own Clear both submit through submitClear.
         view = (ROOT / 'nam_view.js').read_text(encoding='utf-8')
-        submit = piece(view, '  function submitClear(librarian, vector, selected) {', '  Interceptor.replace(address(0x3da2b0)')
+        # (the Mac branch: HX Edit's Clear is replaced through native.replace('clearIrSlots'), and favourites are
+        # deleted through native.removeFavorites, native_win.js / native_mac.js)
+        submit = piece(view, '  function submitClear(librarian, vector, selected) {', "  clearIrSlotsOriginal = native.replace('clearIrSlots'")
         self.assertIn('removeFavoritesOnSlots(selected || []);', submit)
-        self.assertEqual(view.count('deleteFavorites('), 1)
+        self.assertEqual(view.count('native.removeFavorites('), 1)
         self.assertIn('submitClear(librarian, vector, sorted);', piece(view, '    clearSlotsChecked(slots) {', '    previewSlotEmpty('))
 
 

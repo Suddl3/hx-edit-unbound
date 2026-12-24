@@ -12,10 +12,35 @@ ROOT = Path(__file__).resolve().parents[1] / 'src'
 
 def app_files(build):
     tree = ast.parse((ROOT / build).read_text(encoding='utf-8'))
+    lists = {}
     for node in tree.body:
-        if isinstance(node, ast.Assign) and any(getattr(t, 'id', '') == 'APP_FILES' for t in node.targets):
-            return set(ast.literal_eval(node.value))
-    raise AssertionError(f'no APP_FILES in {build}')
+        if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+            try:
+                lists[node.targets[0].id] = ast.literal_eval(node.value)
+            except ValueError:
+                pass
+    if 'APP_FILES' in lists:
+        return set(lists['APP_FILES'])
+    if 'ENTRY_MODULES' in lists:
+        # (the Mac branch: build-macos.py lists no modules but finds them, local_imports from its ENTRY_MODULES, and
+        # lists its data files in DATA_FILES; the same walk, read, not run, as tests/test_package_files.py's bundled)
+        local = {path.stem for path in ROOT.glob('*.py')}
+        found, pending = set(), [Path(name).stem for name in lists['ENTRY_MODULES']]
+        while pending:
+            name = pending.pop()
+            if name in found:
+                continue
+            found.add(name)
+            for node in ast.walk(ast.parse((ROOT / f'{name}.py').read_text(encoding='utf-8'))):
+                if isinstance(node, ast.Import):
+                    modules = [alias.name for alias in node.names]
+                elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+                    modules = [node.module]
+                else:
+                    continue
+                pending += [module.split('.')[0] for module in modules if module.split('.')[0] in local]
+        return {f'{name}.py' for name in found} | set(lists.get('DATA_FILES', ()))
+    raise AssertionError(f'no APP_FILES or ENTRY_MODULES in {build}')
 
 
 def library_files():
@@ -79,14 +104,17 @@ DEVELOPER_ONLY = {'dev_sim_store.py'}
 
 class LauncherFilesTests(unittest.TestCase):
     def test_the_windows_build_ships_what_its_launcher_needs(self):
-        needed = launcher_files('start-hx-edit-nam.pyw') - DEVELOPER_ONLY
+        # (audio_macos.py: macOS only, nam_ab.default_output imports it when sys.platform is darwin; the Mac branch's
+        # tests/test_package_files.py WINDOWS_NOT_LISTED)
+        needed = launcher_files('start-hx-edit-nam.pyw') - {'audio_macos.py'} - DEVELOPER_ONLY
         for name in ('floor_lite_migration.py', 'lite_migration_ui.py', 'floor_send.py', 'nam_tools.py', 'workbench.html'):
             self.assertIn(name, needed)
         self.assertEqual(sorted(needed - app_files('build-windows.py')), [])
 
     def test_the_macos_build_ships_what_its_launcher_needs(self):
         needed = launcher_files('start-hx-edit-nam-macos.py')
-        self.assertIn('nam_macos.js', needed | app_files('build-macos.py'))
+        # (the Mac branch: nam_import.js with native_mac.js's import api in place of nam_macos.js, docs/MAC-PLAN.md slice 5e)
+        self.assertIn('nam_import.js', needed | app_files('build-macos.py'))
         self.assertEqual(sorted(needed - app_files('build-macos.py')), [])
 
 

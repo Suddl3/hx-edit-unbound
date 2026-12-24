@@ -535,6 +535,19 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(len(self.library.floor_queue()), 1)
         self.assertNotIn('BEGIN', floor.ops())
 
+    def test_a_missing_converter_keeps_the_send_and_names_this_computers_setup_script(self):
+        self.library.queue_floor_action(self.a, 'send')
+
+        def convert(path):
+            raise fcs.floor_raw_converter.ConverterMissing('no checkout')
+        report = self.run_session(RecordingFloor(), convert=convert)
+        self.assertEqual(report.results, [(self.a, 'send', 'no-converter')])
+        self.assertEqual(len(self.library.floor_queue()), 1)
+        script = './setup.sh' if sys.platform == 'darwin' else 'setup.ps1'
+        words = f'Needs the hx-unbound-floor tools beside the editor ({script} gets them); will retry next start'
+        self.assertEqual(fcs.CONVERTER_MISSING_MESSAGE, words)
+        self.assertEqual(self.store(self.a)['message'], words)
+
     def test_remove_and_play(self):
         floor = RecordingFloor()
         self.library.queue_floor_action(self.a, 'send')

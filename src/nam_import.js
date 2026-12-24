@@ -1,14 +1,45 @@
 'use strict';
 
-function writeToneImportFile(buffer, capacity, file) {
-  if (buffer.isNull() || typeof file !== 'string' || file.includes('\0') || file.length + 2 > capacity) {
-    throw new Error('The TONE3000 file path does not fit the import dialog.');
+// Imports into HX Edit's User IR list, on both platforms: the gate every import batch passes before HX Edit starts a
+// transfer (the NAM tab's Import, the TONE3000 import, IR imports and drops that carry captures), the file dialog's
+// captures, and drops of captures. What is the same everywhere is here; how each build reaches it is its import api:
+// createNamImportApiWin() (native_win.js) or createNamImportApiMac() (native_mac.js), handed to installNamImport.
+//
+// The api, shared by both platforms:
+//   irRow(list, index), irList(controller), rowUsed(row)    the IR list's rows (the view reads them through getIrRow)
+//   onImportBatch(gate)      gate(controller, batch, first, run) runs instead of HX Edit's import entry;
+//                            run(first, files) starts HX Edit's own import (files: as given, or converted in place)
+//   batchFiles(batch)        the batch's file paths ([] when empty); throws when it cannot be read
+//   convertsInBatch          whether run() can hand HX Edit other files than the batch's (macOS: its L6Strings are
+//                            rewritten; Windows: captures are converted before the batch, in the dialog or the drop)
+//   onImportDone(done)       done(controller) as HX Edit's import ends; it returns what to run after
+//   onFileDialog(dialog)     HX Edit's import dialog: dialog.plan(), dialog.chosen(...) and dialog.cancelled(...)
+//                            below (cancelled: where the platform learns a cancel apart from chosen, macOS)
+//   onDrop(drop)             drags into the IR list: drop.convert(files) gives the converted files, or null
+//   alert(text, title)       an error notice
+
+// The NAM tab's import in progress (the IR controller it runs on), and the TONE3000 import (nam_view importPreview).
+let namImportController = NULL;
+let toneImport = null;
+// TONE3000 auditions always use the last User IR; NAM imports and saves stay in 1–127.
+const AUDITION_SLOT = 128;
+// HX Edit's IR list rows by index, and whether a row holds an IR; set by installNamImport (nam_view and tone_view
+// read rows through getIrRow too).
+let getIrRow = () => NULL;
+let irRowUsed = () => true;
+
+const isCapture = file => /\.nam$/i.test(file);
+
+// The first of count consecutive free slots in 1–127 (zero-based), or -1.
+function firstFreeSlot(list, count) {
+  if (list.isNull()) return -1;
+  let available = 0;
+  for (let slot = 0; slot < AUDITION_SLOT - 1; slot++) {
+    const row = getIrRow(list, slot);
+    available = !row.isNull() && !irRowUsed(row) ? available + 1 : 0;
+    if (available === count) return slot - count + 1;
   }
-  // HX Edit scans a double-NUL-terminated list even for one selected file.
-  // Frida stops writeUtf16String at the first embedded NUL; appending '\0'
-  // leaves the second word dirty and can turn old buffer data into a filename.
-  buffer.writeUtf16String(file);
-  buffer.add((file.length + 1) * 2).writeU16(0);
+  return -1;
 }
 
 function checkToneImport(files, transfer) {
@@ -23,29 +54,6 @@ function checkToneImport(files, transfer) {
   if (reason !== 'accepted') throw new Error('HX Edit returned a different file for the TONE3000 import.');
 }
 
-// OPENFILENAMEW is the 32-bit Windows layout used by HX Edit 3.82.
-const fields = { owner: 4, filter: 12, file: 28, capacity: 32, title: 36,
-  titleCapacity: 40, fileOffset: 56, extensionOffset: 58 };
-const openFile = Process.getModuleByName('comdlg32.dll').getExportByName('GetOpenFileNameW');
-const openFileDialog = new NativeFunction(openFile, 'int', ['pointer'], 'stdcall');
-const user32 = Process.getModuleByName('user32.dll');
-const getActiveWindow = new NativeFunction(user32.getExportByName('GetActiveWindow'), 'pointer', [], 'stdcall');
-const messageBox = new NativeFunction(
-  user32.getExportByName('MessageBoxW'),
-  'int', ['pointer', 'pointer', 'pointer', 'uint'], 'stdcall');
-
-function readStrings(buffer, capacity) {
-  const strings = [];
-  for (let index = 0; index < capacity;) {
-    const end = index;
-    while (index < capacity && buffer.add(index * 2).readU16() !== 0) index++;
-    if (index === capacity || end === index) break;
-    strings.push(buffer.add(end * 2).readUtf16String(index - end));
-    index++;
-  }
-  return strings;
-}
-
 function requestImport(payload) {
   let reply;
   send(payload);
@@ -54,280 +62,116 @@ function requestImport(payload) {
   return reply;
 }
 
-if (Process.arch !== 'ia32') throw new Error('Expected the 32-bit HX Edit executable.');
+function installNamImport(api = createNamImportApiWin()) {
+  getIrRow = api.irRow;
+  irRowUsed = api.rowUsed;
 
-// Import button and file drop converge here with the complete batch and its
-// actual zero-based destination. Reject before HX Edit starts any transfers.
-const base = Process.mainModule.base;
-const importAddress = base.add(0x2123c0);
-const importTypes = ['pointer', 'pointer', 'int'];
-const importFiles = new NativeFunction(importAddress, 'void', importTypes, 'thiscall');
-const getIrRow = new NativeFunction(base.add(0x380610), 'pointer', ['pointer', 'int'], 'thiscall');
-let namImportController = NULL;
-let toneImport = null;
-// TONE3000 auditions always use the last User IR; NAM imports and saves stay in 1–127.
-const AUDITION_SLOT = 128;
-
-function firstFreeSlot(list, count) {
-  if (list.isNull()) return -1;
-  let available = 0;
-  for (let slot = 0; slot < AUDITION_SLOT - 1; slot++) {
-    const row = getIrRow(list, slot);
-    available = !row.isNull() && !row.add(0x10c).readU32() ? available + 1 : 0;
-    if (available === count) return slot - count + 1;
-  }
-  return -1;
-}
-
-Interceptor.attach(base.add(0x20e020), {
-  onEnter() {
-    this.controller = this.context.ecx;
-    this.nam = this.controller.equals(namImportController);
-  },
-  onLeave() {
-    if (this.nam) {
+  api.onImportDone(controller => {
+    const nam = controller.equals(namImportController);
+    return () => {
+      if (!nam) return;
       namImportController = NULL;
-      namView.refreshProfiles(this.controller);
-    }
-  },
-});
+      namView.refreshProfiles(controller);
+    };
+  });
 
-Interceptor.replace(importAddress, new NativeCallback(function (controller, batch, first) {
-  try {
-    const array = batch.add(8).readPointer();
-    const begin = batch.add(0x10).readU32();
-    const end = batch.add(0x14).readU32();
-    if (end === begin) return;
-    const list = controller.add(0x3c).readPointer();
-    if (array.isNull() || list.isNull()) throw new Error('Could not read the import batch.');
-    const namOnly = controller.equals(namImportController);
-    if (namOnly) {
-      first = toneImport ? toneImport.slot - 1 : firstFreeSlot(list, end - begin);
-      if (first < 0) throw new Error('There are not enough consecutive free User IR slots for this batch.');
-    }
-    if (first < 0 || end < begin || end - begin > 128 || first + end - begin > 128) {
-      throw new Error('Select enough consecutive slots within User IR 1–128.');
-    }
-    const files = [], occupied = [];
-    for (let i = begin; i < end; i++) {
-      const file = array.add(i * 8 + 4).readPointer();
-      const slot = first + i - begin;
-      const row = getIrRow(list, slot);
-      if (file.isNull() || row.isNull()) throw new Error('Could not read the file or destination slot.');
-      files.push(file.add(0x10).readPointer().readUtf8String());
-      if (row.add(0x10c).readU32()) occupied.push(slot + 1);
-    }
-    const captures = files.filter(file => /\.nam$/i.test(file)).length;
-    send({ type: 'toneTrace', reason: 'import-batch', namOnly, tone: !!toneImport, files: files.length, captures });
-    if (captures && !(namOnly && toneImport)) {
-      throw new Error('HX Edit received the original .nam files instead of the converted ones. ' +
-        'Import fewer files at once or use the NAM tab Import.');
-    }
-    if (namOnly && toneImport) checkToneImport(files, toneImport);
-    const { profiles } = requestImport({ type: 'validateImport', files, firstSlot: first + 1, occupied, namOnly });
-    if (namOnly && toneImport) {
-      toneImport.name = profiles[first + 1];
-    } else {
-      namView.trackImport(first + 1, files.length, profiles);
-    }
-  } catch (error) {
-    if (controller.equals(namImportController) && toneImport) {
-      toneImport.error = String(error.message);
+  // Import button and file drop converge here with the complete batch and its actual zero-based destination. Reject
+  // before HX Edit starts any transfers.
+  api.onImportBatch((controller, batch, first, run) => {
+    let files;
+    try {
+      files = api.batchFiles(batch);
+      if (!files.length) return;
+      const list = api.irList(controller);
+      if (list.isNull()) throw new Error('Could not read the import batch.');
+      const namOnly = controller.equals(namImportController);
+      if (namOnly) {
+        first = toneImport ? toneImport.slot - 1 : firstFreeSlot(list, files.length);
+        if (first < 0) throw new Error('There are not enough consecutive free User IR slots for this batch.');
+      }
+      if (first < 0 || files.length > 128 || first + files.length > 128) {
+        throw new Error('Select enough consecutive slots within User IR 1–128.');
+      }
+      const occupied = [];
+      for (let i = 0; i < files.length; i++) {
+        const row = getIrRow(list, first + i);
+        if (row.isNull()) throw new Error('Could not read the file or destination slot.');
+        if (irRowUsed(row)) occupied.push(first + i + 1);
+      }
+      const captures = files.filter(isCapture).length;
+      send({ type: 'toneTrace', reason: 'import-batch', namOnly, tone: !!toneImport, files: files.length, captures });
+      if (captures && !(namOnly && toneImport)) {
+        if (!api.convertsInBatch) {
+          throw new Error('HX Edit received the original .nam files instead of the converted ones. ' +
+            'Import fewer files at once or use the NAM tab Import.');
+        }
+        const converted = requestImport({ type: 'convert', files }).files;
+        if (!Array.isArray(converted) || converted.length !== files.length) {
+          throw new Error('The converted captures do not match the files HX Edit was given.');
+        }
+        files = converted;
+      }
+      if (namOnly && toneImport) checkToneImport(files, toneImport);
+      const { profiles } = requestImport({ type: 'validateImport', files, firstSlot: first + 1, occupied, namOnly });
+      if (namOnly && toneImport) {
+        toneImport.name = profiles[first + 1];
+      } else {
+        namView.trackImport(first + 1, files.length, profiles);
+      }
+    } catch (error) {
+      if (controller.equals(namImportController) && toneImport) {
+        toneImport.error = String(error.message);
+        return;
+      }
+      // HX Edit never starts this import, so its completion hook will not reset the NAM tab.
+      if (controller.equals(namImportController)) namImportController = NULL;
+      namView.refreshProfiles(controller);
+      api.alert(String(error.message), 'HX Edit Unbound Import');
       return;
     }
-    // HX Edit never starts this import, so its completion hook will not reset the NAM tab.
-    if (controller.equals(namImportController)) namImportController = NULL;
+    run(first, files);
     namView.refreshProfiles(controller);
-    messageBox(getActiveWindow(), Memory.allocUtf16String(String(error.message)),
-      Memory.allocUtf16String('HX Edit Unbound Import'), 0x10);
-    return;
-  }
-  importFiles(controller, batch, first);
-  namView.refreshProfiles(controller);
-}, 'void', importTypes, 'thiscall'));
+  });
 
-// HX Edit's IDropTarget refuses .nam files (DragEnter 0x368cf0, DragLeave 0x368d70,
-// Drop 0x368ec0). When a drag carries captures, convert them on DragEnter and
-// give HX Edit a shell data object with the WAVs instead, so its own drop
-// handling imports them into the row under the cursor through the hook above.
-const ole32 = Process.getModuleByName('ole32.dll');
-const shell32 = Module.load('shell32.dll');
-const shell = (name, type, args) => new NativeFunction(shell32.getExportByName(name), type, args, 'stdcall');
-const releaseMedium = new NativeFunction(ole32.getExportByName('ReleaseStgMedium'), 'void', ['pointer'], 'stdcall');
-const dragQueryFile = shell('DragQueryFileW', 'uint', ['pointer', 'uint', 'pointer', 'uint']);
-const parseName = shell('SHParseDisplayName', 'int32', ['pointer', 'pointer', 'pointer', 'uint', 'pointer']);
-const lastId = shell('ILFindLastID', 'pointer', ['pointer']);
-const freeId = shell('ILFree', 'void', ['pointer']);
-const createDataObject = shell('SHCreateDataObject', 'int32', ['pointer', 'uint', 'pointer', 'pointer', 'pointer', 'pointer']);
-const dataObjectId = Memory.alloc(16); // IID_IDataObject {0000010e-0000-0000-C000-000000000046}
-dataObjectId.writeByteArray([0x0e, 0x01, 0, 0, 0, 0, 0, 0, 0xc0, 0, 0, 0, 0, 0, 0, 0x46]);
-const convertedDrags = new Map(); // dragged paths -> converted paths, for this session
-let dragData = NULL;
-let dragError = null;
+  api.onFileDialog({
+    // Which dialog this is: the NAM tab's (nam), and the TONE3000 import to supply in place of showing it, if any.
+    plan() {
+      const nam = !namImportController.isNull();
+      return { nam, tone: nam && toneImport && !toneImport.supplied ? toneImport : null };
+    },
+    // What the user chose: the files to give HX Edit in its place (captures converted; the Python side may show the
+    // mode chooser first, centred on owner), or null when the user cancelled there.
+    chosen(selected, { nam, multiple, owner }) {
+      send({ type: 'toneTrace', reason: 'import-dialog', nam, multiple, files: selected.length,
+        captures: selected.filter(isCapture).length });
+      if (!selected.some(isCapture)) return selected;
+      const reply = requestImport({ type: 'convert', files: selected, ask: true, owner });
+      return reply.cancelled ? null : reply.files;
+    },
+    // The dialog was closed with no file picked (macOS: HX Edit's dialog ends later, apart from the import; Windows
+    // learns it from the dialog's own answer and never calls this). Frees the NAM tab, or ends the TONE3000 import
+    // through its error (tone_macos releases it).
+    cancelled(controller) {
+      const nam = !namImportController.isNull() && controller.equals(namImportController);
+      send({ type: 'toneTrace', reason: 'import-dialog-cancelled', nam, tone: nam && !!toneImport });
+      if (!nam) return;
+      if (toneImport) {
+        toneImport.error = 'No file was picked for the TONE3000 import.';
+        return;
+      }
+      namImportController = NULL;
+      namView.refreshProfiles(controller);
+    },
+  });
 
-function comCall(object, slot, type, args, ...values) {
-  return new NativeFunction(object.readPointer().add(slot * 4).readPointer(), type, ['pointer', ...args], 'stdcall')(object, ...values);
-}
-
-function draggedFiles(data) {
-  const format = Memory.alloc(20); // FORMATETC: CF_HDROP, DVASPECT_CONTENT, TYMED_HGLOBAL
-  format.writeU32(15);
-  format.add(4).writePointer(NULL);
-  format.add(8).writeU32(1);
-  format.add(12).writeS32(-1);
-  format.add(16).writeU32(1);
-  const medium = Memory.alloc(12);
-  if (comCall(data, 3, 'int32', ['pointer', 'pointer'], format, medium) !== 0) return [];
-  try {
-    const files = [];
-    const path = Memory.alloc(2 * 1024);
-    const drop = medium.add(4).readPointer();
-    for (let index = 0, count = dragQueryFile(drop, 0xffffffff, NULL, 0); index < count; index++) {
-      if (dragQueryFile(drop, index, path, 1024)) files.push(path.readUtf16String());
-    }
-    return files;
-  } finally {
-    releaseMedium(medium);
-  }
-}
-
-function itemId(path) {
-  const id = Memory.alloc(Process.pointerSize);
-  if (parseName(Memory.allocUtf16String(path), NULL, id, 0, NULL) !== 0) throw new Error(`Could not open ${path}.`);
-  return id.readPointer();
-}
-
-function filesDataObject(files) {
-  // convert_batch writes every file of a batch into one folder.
-  const ids = [itemId(files[0].slice(0, files[0].lastIndexOf('\\')))];
-  try {
-    const children = Memory.alloc(Process.pointerSize * files.length);
-    files.forEach((file, index) => {
-      ids.push(itemId(file));
-      children.add(index * Process.pointerSize).writePointer(lastId(ids[ids.length - 1]));
-    });
-    const object = Memory.alloc(Process.pointerSize);
-    if (createDataObject(ids[0], files.length, children, NULL, dataObjectId, object) !== 0) {
-      throw new Error('Could not hand the converted captures to HX Edit.');
-    }
-    return object.readPointer();
-  } finally {
-    ids.forEach(id => freeId(id));
-  }
-}
-
-function releaseDragData() {
-  if (!dragData.isNull()) comCall(dragData, 2, 'uint', []);
-  dragData = NULL;
-}
-
-Interceptor.attach(base.add(0x368cf0), {
-  onEnter(args) {
-    releaseDragData();
-    try {
-      const files = draggedFiles(args[1]);
-      if (!files.some(file => /\.nam$/i.test(file))) return;
+  const convertedDrags = new Map(); // dragged paths -> converted paths, for this session
+  api.onDrop({
+    convert(files) {
+      if (!files.some(isCapture)) return null;
       const key = files.join('\n');
       if (!convertedDrags.has(key)) convertedDrags.set(key, requestImport({ type: 'convert', files }).files);
-      dragData = filesDataObject(convertedDrags.get(key));
-      args[1] = dragData;
-    } catch (error) {
-      dragError = String(error.message); // shown once the drag has ended
-    }
-  },
-});
-Interceptor.attach(base.add(0x368ec0), {
-  onEnter(args) {
-    if (!dragData.isNull()) args[1] = dragData;
-  },
-  onLeave() { releaseDragData(); },
-});
-Interceptor.attach(base.add(0x368d70), {
-  onLeave() {
-    releaseDragData();
-    if (!dragError) return;
-    const text = dragError;
-    dragError = null;
-    messageBox(getActiveWindow(), Memory.allocUtf16String(text), Memory.allocUtf16String('HX Edit Unbound Import'), 0x10);
-  },
-});
-
-Interceptor.replace(openFile, new NativeCallback(function (dialog) {
-  if (dialog.isNull() || dialog.readU32() < 76) return openFileDialog(dialog);
-  const filterField = dialog.add(fields.filter);
-  const filters = filterField.readPointer();
-  if (filters.isNull()) return openFileDialog(dialog);
-  const entries = readStrings(filters, 2048);
-  const wav = entries.findIndex((entry, index) => index % 2 && entry.toLowerCase().split(';').includes('*.wav'));
-  if (wav < 0) return openFileDialog(dialog);
-
-  const nam = !namImportController.isNull();
-  const buffer = dialog.add(fields.file).readPointer();
-  const capacity = dialog.add(fields.capacity).readU32();
-  const title = dialog.add(fields.title).readPointer();
-  const titleCapacity = dialog.add(fields.titleCapacity).readU32();
-  if (nam && toneImport && !toneImport.supplied) {
-    const file = toneImport.file;
-    try {
-      writeToneImportFile(buffer, capacity, file);
-    } catch (error) {
-      toneImport.error = String(error.message);
-      return 0;
-    }
-    const offset = file.lastIndexOf('\\') + 1;
-    dialog.add(fields.fileOffset).writeU16(offset);
-    dialog.add(fields.extensionOffset).writeU16(file.length - 3);
-    if (!title.isNull() && file.length - offset < titleCapacity) title.writeUtf16String(file.slice(offset));
-    toneImport.supplied = true;
-    return 1;
-  }
-
-  if (nam) {
-    entries.splice(0, entries.length, 'NAM A2 Lite profiles (*.nam;*.wav)', '*.nam;*.wav', 'All files (*.*)', '*.*');
-  } else {
-    entries[wav] += ';*.nam';
-    entries[wav - 1] = 'Cabinet IRs and NAM profiles (' + entries[wav] + ')';
-  }
-  const replacement = Memory.allocUtf16String(entries.join('\0') + '\0');
-  filterField.writePointer(replacement);
-  let result;
-  try {
-    result = openFileDialog(dialog);
-  } finally {
-    filterField.writePointer(filters);
-  }
-  if (!result) return 0;
-
-  const first = buffer.readUtf16String();
-  const multiple = dialog.add(fields.fileOffset).readU16() > first.length;
-  const selected = multiple
-    ? readStrings(buffer, capacity).slice(1).map(name => first + '\\' + name)
-    : [first];
-  send({ type: 'toneTrace', reason: 'import-dialog', nam, multiple, files: selected.length,
-    captures: selected.filter(file => /\.nam$/i.test(file)).length });
-  if (!selected.some(file => /\.nam$/i.test(file))) return result;
-
-  try {
-    // ask: the Python side may show the mode chooser (and train) before it converts; owner centres it
-    const reply = requestImport({ type: 'convert', files: selected, ask: true,
-      owner: dialog.add(fields.owner).readPointer().toUInt32() });
-    if (reply.cancelled) return 0;
-    const { files } = reply;
-    const slash = files[0].lastIndexOf('\\');
-    const folder = files[0].slice(0, slash);
-    const names = files.map(file => file.slice(slash + 1));
-    const value = multiple ? [folder, ...names].join('\0') : files[0];
-    if (value.length + 2 > capacity || (!multiple && !title.isNull() && names[0].length + 1 > titleCapacity)) {
-      throw new Error('The converted file names are too long for the HX Edit import dialog.');
-    }
-    buffer.writeUtf16String(value + '\0');
-    dialog.add(fields.fileOffset).writeU16(slash + 1);
-    dialog.add(fields.extensionOffset).writeU16(multiple ? 0 : value.length - 3);
-    if (!multiple && !title.isNull()) title.writeUtf16String(names[0]);
-  } catch (error) {
-    messageBox(dialog.add(fields.owner).readPointer(),
-      Memory.allocUtf16String(String(error.message)), Memory.allocUtf16String('NAM A2 Lite import'), 0x10);
-    return 0;
-  }
-  return result;
-}, 'int', ['pointer'], 'stdcall'));
+      return convertedDrags.get(key);
+    },
+  });
+  return api;
+}

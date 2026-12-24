@@ -23,6 +23,11 @@ def pe(machine=0x014C, characteristics=0x2102):
     return bytes(data)
 
 
+# (link_proxy accepts a launch only beside the user's own Local AppData, the Windows shell's known folder: elsewhere
+# it has none and refuses every launch as "for test launches only", so what these check is Windows')
+WINDOWS = pytest.mark.skipif(sys.platform != 'win32', reason="needs Windows' own Local AppData (link_proxy)")
+
+
 @pytest.fixture
 def dll(tmp_path):
     path = tmp_path / 'built' / 'WinUSB.dll'
@@ -43,6 +48,7 @@ def test_nothing_without_the_setting():
     assert link_proxy.requested({link_proxy.COPY_SETTING: 'x', link_proxy.HASH_SETTING: '0' * 64}) is None
 
 
+@WINDOWS
 def test_a_test_launch_gets_the_proxy(dll, tmp_path):
     path, digest = link_proxy.requested(env(dll, tmp_path))
     assert path == dll.resolve() and digest == hashlib.sha256(pe()).hexdigest()
@@ -55,17 +61,17 @@ def test_a_test_launch_gets_the_proxy(dll, tmp_path):
 @pytest.mark.parametrize('changes, why', [
     ({link_proxy.COPY_SETTING: None}, 'test launches only'),
     ({link_proxy.COPY_SETTING: '  '}, 'test launches only'),
-    ({link_proxy.HASH_SETTING: None}, 'SHA-256'),
-    ({link_proxy.HASH_SETTING: 'abc'}, 'SHA-256'),
-    ({link_proxy.HASH_SETTING: '0' * 64}, 'not the expected'),
+    pytest.param({link_proxy.HASH_SETTING: None}, 'SHA-256', marks=WINDOWS),
+    pytest.param({link_proxy.HASH_SETTING: 'abc'}, 'SHA-256', marks=WINDOWS),
+    pytest.param({link_proxy.HASH_SETTING: '0' * 64}, 'not the expected', marks=WINDOWS),
 ])
 def test_refused(dll, tmp_path, changes, why):
     with pytest.raises(link_proxy.ProxyRefused, match=why):
         link_proxy.requested(env(dll, tmp_path, **changes))
 
 
-@pytest.mark.parametrize('variant', [lambda own: own, lambda own: own.upper(), lambda own: own + '\\',
-                                     lambda own: own.replace('\\', '/')])
+@pytest.mark.parametrize('variant', [lambda own: own, pytest.param(lambda own: own.upper(), marks=WINDOWS),
+                                     lambda own: own + '\\', lambda own: own.replace('\\', '/')])
 def test_refused_with_the_users_own_appdata(dll, tmp_path, variant):
     own = str(tmp_path / 'Users' / 'nick' / 'AppData' / 'Local')
     with pytest.raises(link_proxy.ProxyRefused, match='LOCALAPPDATA'):
@@ -81,11 +87,13 @@ def test_the_users_own_appdata_is_found():
     assert own and Path(own).is_dir() and own.lower().endswith('local')
 
 
+@WINDOWS
 def test_refused_without_the_file(dll, tmp_path):
     with pytest.raises(link_proxy.ProxyRefused, match='no file'):
         link_proxy.requested(env(dll, tmp_path, **{link_proxy.SETTING: str(tmp_path / 'missing.dll')}))
 
 
+@WINDOWS
 @pytest.mark.parametrize('data', [pe(machine=0x8664), pe(characteristics=0x0102), b'not a dll' * 20])
 def test_refused_unless_a_32_bit_dll(tmp_path, data):
     path = tmp_path / 'WinUSB.dll'
@@ -94,6 +102,7 @@ def test_refused_unless_a_32_bit_dll(tmp_path, data):
         link_proxy.requested(env(path, tmp_path))
 
 
+@WINDOWS
 def test_a_file_changed_after_the_check_is_not_left_in_the_copy(dll, tmp_path):
     proxy = link_proxy.requested(env(dll, tmp_path))
     dll.write_bytes(pe() + b'x')
