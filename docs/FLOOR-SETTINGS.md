@@ -1,8 +1,8 @@
 # Floor settings in HX Edit (built)
 
-A page in HX Edit Unbound that shows the Floor's Global Settings. By default it only shows them: it has no controls and
-sends nothing that changes the Floor. Changing a setting is built behind a switch in settings.json
-(`"floorSettingsChange": true`), tried on a Floor: see [Changing a setting](#changing-a-setting-built-2026-12-16-off-by-default).
+A page in HX Edit Unbound that shows the Floor's Global Settings and changes them. Nothing is sent until the player picks
+a value: see [Changing a setting](#changing-a-setting-built-2026-12-16-on-by-default-since-2026-12-23).
+`"floorSettingsChange": false` in settings.json makes the page read-only.
 
 **State:** built and covered by offline tests (a stand-in for the Floor's link; made-up answers from the list's stock
 defaults), and run once inside HX Edit with a Floor on our build (2026-12-16). What has not been tried is under
@@ -51,6 +51,11 @@ chain about 110 px taller: the rows tighten to 31 px at 975 high, 30 px at 954);
 125 % with a plain chain, scrolls the columns. 1366 x 768 and 1280 x 720 at 100 %, and 1920 x 954 at 125 % with a
 split, get the list by group.
 
+The [Unbound settings](#unbound-settings) are in the third column, under Preferences, and can make it the tallest.
+Measured in a headless browser (not in the Workbench): against the three rows of an older build, a build with the meter
+and the filter needs about the same height, the older-firmware line about 20 px more, and a Look A build about 70 px
+more, so with a split on path 1 at 1920 x 954 or 975 its columns scroll a little.
+
 A row: its name, then its value. A row that can be changed here (changing on, below) has a control: two short choices
 are a switch (a radio group: the arrow keys move and pick, Tab goes in and out), more a drop-down (the system's own,
 as wide as the value shown). A row that cannot is its value in plain grey words. A value away from the default has the
@@ -65,11 +70,7 @@ It reads in the order and words of the Floor's own menu:
 
 - **Ins/Outs, Preferences, MIDI/Tempo, Footswitches, EXP Pedals, Displays**, each split into the Floor's pages, with the
   settings in knob order. A setting is one line: its name, its value in the Floor's words.
-- **Unbound**: our own settings, only those the firmware on the Floor has: a row is shown only when the build's marker
-  (ID 57: its magic number and the ID's bit) and its 0x4f answer's feature word (`irfilter` for 61, `meter` for 74 and
-  122) both say so. Model List View and Name Entry (118, 119) belong in Preferences page 2, knobs 5 and 6, but they are
-  Look A's, outside the marker's framework, and the 0x4f answer has no word for Look A: nothing tells the editor a build
-  has them, so they are not shown yet. (The marker's bit for 118 is the IR filter of older builds, which used that ID.)
+- **Unbound**: our own settings, those the firmware on the Floor has: see [Unbound settings](#unbound-settings).
 - A value that differs from the default is marked, and **Changed only** hides the rest.
 
 What it leaves out: settings the Floor's menu doesn't have (Variax, the tuner, settings for other Helix models), the
@@ -115,6 +116,65 @@ The request has to be independent of 0x4f: stock firmware does not answer 0x4f, 
 **Not while a backup or a restore runs.** The Floor builds the answer in a buffer that the restore uses too. At launch
 HX Edit is not open yet, so that cannot happen; the later Refresh button has to check for it.
 
+## Unbound settings
+
+The settings our own firmware features add (hx-unbound-floor `helix-floor/docs/SETTINGS.md`, which also gives the
+table's format). The editor keeps no list of them: the Floor's 0x4f answer ends with `set`, the settings table of the
+build on it, with each setting's name, choices or range, default, place in a pack word (a Global Setting:
+one of twelve IDs, 58 and 59 first) and the Unbound pages with their titles.
+
+| The answer's `set` | What the page shows |
+|---|---|
+| the table | the settings, below |
+| no such key, and the build's marker and feature words have rows the list knows (61, 74, 122: an older build) | those rows, and "Older firmware: update it to see them all." |
+| no such key otherwise (a build without settings, or an older one) | "This firmware lists no Unbound settings." |
+| a later format | "Update HX Edit Unbound to see this Floor's Unbound settings." |
+| nil (the build did not find its table), or anything that does not hold together | "The Floor's list of Unbound settings could not be read." (never a failed launch) |
+
+- **Where:** the **Unbound** group of the page, in the Floor's page order with its page titles (in the columns the word
+  "Unbound:" is left off each title). Look A's two switches are on Preferences page 2, as on the Floor, tagged
+  "Unbound". The old rows for 61, 74, 122, 118 and 119 are not shown for a build that sends the key, read or not.
+- **Values:** the pack words come with the other settings (command 85). A word is valid only with its mark in bits
+  30..27; a bad word, or a value above a setting's range, reads as the default, as on the Floor.
+- **Changing** is off with `"floorSettingsChange": false`, as for the other rows. A choice is a switch or a drop-down, a number
+  a box with its range. One change: read the word (24) right then, check the setting still has the value the page
+  showed, put only its field into that word, write the word once (25), read it again and show what it says (every
+  setting of the word, so one turned on the Floor meanwhile shows too). An invalid word is written from all defaults.
+  A vid is never written. A knob turned on the Floor between that read and the write, on another setting of the same
+  word, would be put back: the read is right before the write to keep that window small, and a write refused because
+  HX Edit was busy starts again from the read.
+
+**Back up and restore** (the two buttons at the top of the page, only with a table; Restore only with changing on).
+The file is chosen in Windows' own dialog.
+
+- The file is JSON: `{"kind": "hx-unbound-floor-settings", "format": 1, "settings": {"0xCD": {"value": 2, "name":
+  "DSP Meter Paths", "page": "Unbound: DSP Meter", "legacy": 122}, ...}}`. A setting is named by its **vid**, which is
+  the same in every build that has it and is never reused; name, page and `legacy` (the plain ID older builds used) are
+  only for a person reading it. With changing on the words are read again first; otherwise the file holds the values
+  read when HX Edit opened, and the page says so.
+- Restore changes only the settings the build on the Floor shows. The page first asks,
+  with how many it would put back; nothing is written before the answer. A setting whose value in the file is not a
+  whole number inside its range is left as it is and listed, and so are settings the build lacks. Settings the file does
+  not name are left as they are. Each word is read, written once with all its new values and read again; nothing is
+  written where the Floor already has the values. A write not known stops the restore.
+- The same file moves settings between builds. A firmware install keeps the pack words itself.
+
+### To try on a Floor
+
+On a build with settings, a test copy of HX Edit, the switch on.
+
+1. The Unbound group shows the pages and titles of the Floor's Global Settings > Unbound, with the same values; an older
+   build shows the older-firmware line.
+2. Change a choice: it shows on the Floor (its page repaints), and one field only of its word changed. A pack word is
+   the first 32-bit value HX Edit is asked to send by this route: the trace line ends `changed`.
+3. Turn another setting of the same word on the Floor between two changes from the page: it stays as turned.
+4. Back up, change some settings on the Floor, restore: they come back. Restore the same file on a build with fewer
+   features: the missing ones are listed, the others set.
+5. Restore Global Settings on the Floor, then reopen: every Unbound setting at its default.
+6. HX Edit's own backup and restore with a pack word set: the word comes back as it was (HX Edit names 58 and 59 as
+   pedal ranges, so it may clamp them).
+7. Look A's two switches on a Look A build.
+
 ## Parts
 
 | Part | What it does |
@@ -123,6 +183,8 @@ HX Edit is not open yet, so that cannot happen; the later Refresh button has to 
 | `src/floor_settings_list.json` | made from the firmware repo's `settings_list.json`: the menu rows and ours (not the marker), with the firmware version it was checked against. `python src/floor_settings.py list <hx-unbound-floor>/helix-floor/docs/settings_list.json` writes it again |
 | `src/floor_firmware.py` | `ask_floor(then=...)` runs the settings request on its open channel, so the link is opened once; `detect(then=...)` passes it on |
 | `src/start-hx-edit-nam.pyw` | keeps the page's view in memory (`FLOOR_SETTINGS`) and hands it to the Workbench with the menu options (`floorSettings`), like the firmware notice |
+| `src/floor_unbound.py` | the settings table of the 0x4f answer, the values in the pack words, the Unbound rows of the page, the settings file |
+| `src/floor_unbound_files.py` | Back up and Restore: the chosen file written or put back, and what the page says |
 | `src/floor_settings.js` | the page, its two arrangements, the put-back question and all their words, in the Workbench's colours |
 | `src/workbench.html` | the **Settings** rail button below **Library** (Classic+: its tools' box), the page under the chain (`#tool.settings`, no card) or as the stage's full view, the button's dot while the put-back question is open |
 | `src/workbench_layout.js` | the tool's sizes: under the chain; the stage's full view |
@@ -154,7 +216,7 @@ All of this only reads.
    Floor job at the start (the capture store, the Floor read for Art packs) still gets its link afterwards.
 6. Our rows on a build with the IR/NAM filter. (The DSP meter's two rows showed on the test Floor, the marker set.)
 
-## Changing a setting (built 2026-12-16, off by default)
+## Changing a setting (built 2026-12-16, on by default since 2026-12-23)
 
 **State:** built as designed below and tried on the test Floor (2026-12-16, below), with offline tests (`tests/test_floor_settings_change.py`, the script
 against a fake HX Edit in `tests/floor_settings_live_probe.cjs`). What still has to be
@@ -175,14 +237,15 @@ tried on one is under [To try on a Floor](#to-try-on-a-floor-before-the-switch-g
   has a word, `from` equal to that value, `to` one of the words; sent as `true` / `false` for a bool row and as a whole
   number for an int row. Anything else never reaches the script.
 - **The sender** (`floor_settings_live.js`): makes the params itself from (command, ID, value); any command but 24 and 25
-  is refused before anything is sent. The same byte guards, in-flight count, hold and fault rule as the capture store's
+  is refused before anything is sent. A value is true / false or a whole number up to 0xffff; the settings that may hold a pack word also take a pack
+  word of the Unbound settings. The same byte guards, in-flight count, hold and fault rule as the capture store's
   sender, the transport walked to before every request, and nothing for 60 s after an 85 or 86 of HX Edit's own (counted
   from the start and the end of it).
 - **With the capture store's sender**: both hook the same function and share one gate (`floorLinkGate`): whoever holds
   it sends, the other refuses as busy, so they never send at once and neither ever holds the other's request. The
   store's sender without a gate behaves as before. The launcher's `FLOOR_JOB` serialises them as well.
-- **The launcher**: the script, its hook and its two exports go into HX Edit only when `"floorSettingsChange"` is exactly
-  `true` and the page was read from this Floor at the start; otherwise nothing of it is loaded.
+- **The launcher**: the script, its hook and its two exports go into HX Edit unless `"floorSettingsChange"` is exactly
+  `false`, and only when the page was read from this Floor at the start; otherwise nothing of it is loaded.
 
 Choices the design left open: after the write, HX Edit's own codes -19, -25, -28 and -2000 count as "not known" (the write
 may have gone), -1000 (an error answer without a code) as refused. A refusal of the script for busy sent nothing, so it
@@ -250,8 +313,8 @@ Reads first, then one harmless write. On a test copy of HX Edit, with the Floor'
 
 ### The design, as it was written
 
-Off unless settings.json has `"floorSettingsChange": true`. With it off the page is what it is today: no controls, and
-nothing that could send a change is installed. There is no switch in the app until this has been tried on a Floor.
+On unless settings.json has `"floorSettingsChange": false` (until 2026-12-23 it was off unless `true`). With it off the page
+has no controls, and nothing that could send a change is installed. There is no switch for it in the app.
 
 **Which settings.** Only rows marked `ok` in the firmware repo's list, that have a word for every value, and that the
 page shows (our own ones only when the build has them). Everything marked `ask`, `later` or `no` stays read-only, and so
@@ -307,7 +370,7 @@ Run on a Floor 2026-12-16 with a made-up copy, and one real install noticed (ste
   build's). A copy written before `own` was added (main from PR 80 until this fix; no release had the kept copy) has
   none: it is read as "none of ours known", so none of our rows is listed for it until the next copy is kept.
 - **Only with changing on:** the launcher (`floor_settings_kept`) reads and writes the file only when
-  `floor_settings_changing()` is true (`"floorSettingsChange": true` and the page read at this start). With the switch off
+  `floor_settings_changing()` is true (not `"floorSettingsChange": false`, and the page read at this start). With the switch off
   no file is read or written.
 - **At each start** (`Keep.at_start`), one of: `first` (no copy yet: the reading is kept), `kept` (no reset: the reading
   replaces the copy), `reset` (the question opens: written into the file as `question: {since}`, the values left as they

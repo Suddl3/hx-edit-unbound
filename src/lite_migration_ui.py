@@ -429,9 +429,11 @@ class LiteMigration:
             slots[slot] = (str(names.get(slot) or f'IR {slot}'), data)
         return slots, unread
 
-    def _plan(self, slots, unread, listed):
+    def _plan(self, slots, unread, listed, amps_at=None):
+        if amps_at is None:                         # (a version Floor: the amps' numbers as last read through HX Edit)
+            amps_at = set(getattr(self.live, 'summary', None) or ()) if getattr(self.firmware.store, 'amps', False) else ()
         return mig.plan(slots, listed, store=self.firmware.store, firmware=self.firmware, library=self.library,
-                        unreadable=[u['slot'] for u in unread], move_fulls=False)
+                        unreadable=[u['slot'] for u in unread], move_fulls=False, amps_at=amps_at)
 
     def _review(self):
         note = None
@@ -493,7 +495,14 @@ class LiteMigration:
             listed = client.list()
             if not listed.ok:
                 raise _Stop(f'Nothing was sent: the store\'s list could not be read ({listed.message or listed.status}).')
-            result = self._plan(slots, unread, listed.data)
+            amps_at = ()
+            if getattr(client.store, 'amps', False):     # (one amp, one number: never onto a number holding an amp)
+                summary = client.summary()
+                if not summary.ok or not isinstance(summary.data, dict):
+                    raise _Stop('Nothing was sent: which numbers hold an amp could not be read '
+                                f'({summary.message or summary.status}).')
+                amps_at = set(summary.data)
+            result = self._plan(slots, unread, listed.data, amps_at)
             if result.moves:                        # (never: move_fulls=False)
                 raise _Stop('Nothing was sent: the plan would move a Full.')
             with self.lock:

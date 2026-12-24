@@ -25,6 +25,7 @@ WINDOWS_NOT_LISTED = {
                        'the app uses that build and needs no source',
     'build': 'the work folder each launch makes (the TONE3000 window\'s build is copied into it)',
     'audio_macos.py': 'macOS only: nam_ab.default_output imports it when sys.platform is darwin',
+    'dev_sim_store.py': 'developer only, never shipped: a test copy\'s simulated Floor store (the launcher runs without it)',
 }
 
 

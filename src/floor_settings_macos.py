@@ -105,10 +105,14 @@ class FloorSettingsMac:
 
     def changing(self):
         """Whether changing a setting is offered this launch: the switch is exactly true and the page was read from
-        this Floor (the .pyw's floor_settings_changing). Never raises."""
+        this Floor (the .pyw's floor_settings_changing). Never raises. (Windows' switch is on unless false since #81;
+        the Mac's stays off until the player sets it: the Unbound settings' words, which that page now writes too, have
+        not gone through the Mac's link on a Floor yet. docs/MAC-PLAN.md, the merge of 2026-12-24)"""
         try:
             import floor_settings_change
-            return (floor_settings_change.switch_on(self.load_settings()) and isinstance(self.view, dict)
+            settings = self.load_settings()
+            return (isinstance(settings, dict) and settings.get(floor_settings_change.SWITCH) is True
+                    and floor_settings_change.switch_on(settings) and isinstance(self.view, dict)
                     and self.view.get('state') == 'read' and self.reading is not None)
         except Exception:
             return False

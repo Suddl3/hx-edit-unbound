@@ -51,6 +51,8 @@ DATA_FILES = ('real_names.csv', 'native_mac.js', 'target_binding.js', 'target_bi
               'nam_import.js', 'tone_card.html', 'level_view.js', 'tone_macos.js',
               'library_slot_state.js', 'automatic_slot_discovery.js', 'native_export_observer.js',
               'library_card.html', 'floor_packs.js',
+              # (the amp list and the amp per snapshot: the Workbench's and Focus Mode's page scripts)
+              'amp_send.js', 'snapshot_amps.js', 'amp_rule.js',
               # (the Workbench's Floor settings page: workbench.html calls FloorSettings as it loads; without it the
               # page's script stops there and the Workbench stays on "Waiting for HX Edit")
               'floor_settings.js',

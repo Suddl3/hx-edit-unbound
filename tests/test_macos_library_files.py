@@ -98,11 +98,15 @@ def launcher_files(launcher):
     return seen
 
 
+# Developer-only modules the launcher imports only where they exist (never shipped: test_dev_sim_store)
+DEVELOPER_ONLY = {'dev_sim_store.py'}
+
+
 class LauncherFilesTests(unittest.TestCase):
     def test_the_windows_build_ships_what_its_launcher_needs(self):
         # (audio_macos.py: macOS only, nam_ab.default_output imports it when sys.platform is darwin; the Mac branch's
         # tests/test_package_files.py WINDOWS_NOT_LISTED)
-        needed = launcher_files('start-hx-edit-nam.pyw') - {'audio_macos.py'}
+        needed = launcher_files('start-hx-edit-nam.pyw') - {'audio_macos.py'} - DEVELOPER_ONLY
         for name in ('floor_lite_migration.py', 'lite_migration_ui.py', 'floor_send.py', 'nam_tools.py', 'workbench.html'):
             self.assertIn(name, needed)
         self.assertEqual(sorted(needed - app_files('build-windows.py')), [])

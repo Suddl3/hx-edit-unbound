@@ -1295,7 +1295,7 @@ class SnapshotWriteTests(unittest.TestCase):
         self.assertIn('targetBinding.recallSnapshot(editor, job.from)', step)
         # (refresh takes nothing else from the pane while one is under way)
         refresh = script[script.index('  function refresh(window) {'):]
-        self.assertLess(refresh.index('if (gridJob) {'), refresh.index('while (writes.length && !gridJob) {'))
+        self.assertLess(refresh.index('if (gridJob) {'), refresh.index('while (writes.length && !gridJob && !snapJob) {'))   # (nor while an amp-per-snapshot job is)
         self.assertIn("'snapValue': view.checked_snap_value", (ROOT / 'start-hx-edit-nam.pyw').read_text(encoding='utf-8'))
         page = (ROOT / 'workbench.html').read_text(encoding='utf-8')
         self.assertIn("ask('snapValue', {dsp: block.dsp, id: block.id, snapshot: s, key, value});", page)
@@ -1573,8 +1573,8 @@ class ScriptTests(unittest.TestCase):
         self.assertIn("value.pane === 'workbench' ? 'workbench' : 'focus'", script)   # Focus Mode's own messages carry no pane
         self.assertIn("targetBinding.peekGlobal(editor, 'global', '@tempo')", script)
         # Still only values, a model, a capture, a snapshot and a click on the chain are ever written.
-        self.assertEqual(script.count('targetBinding.setValue('), 7)   # (and a value in another snapshot: on, or once recalled, R5)
-        self.assertEqual((script.count('targetBinding.setModel('), script.count('targetBinding.setIndex(')), (3, 3))   # (a swap, the split's type, Cab B of a dual cab (#86); a capture added, an IR)
+        self.assertEqual(script.count('targetBinding.setValue('), 8)   # (and a value in another snapshot: on, or once recalled, R5; an amp-per-snapshot job's step, focusSnapJobStep)
+        self.assertEqual((script.count('targetBinding.setModel('), script.count('targetBinding.setIndex(')), (3, 4))   # (a swap, the split's type, Cab B of a dual cab (#86); a capture added, an IR, an amp-per-snapshot job's Model)
 
 
 class WiringTests(unittest.TestCase):
@@ -1716,7 +1716,9 @@ class ReviewFindingTests(unittest.TestCase):
         page = (ROOT / 'workbench.html').read_text(encoding='utf-8')
         self.assertIn("slide.onchange = () => change(s, p.id, ownValueAt(p, Number(slide.value)));", page)
         self.assertIn("slide.oninput = () => { label.textContent = shown(p, ownValueAt(p, Number(slide.value))); };", page)
-        self.assertIn("const at = (p, n) => shown(p, ownValueAt(p, n));", page)    # a controller's range end, the same
+        # a controller's range end, the same; a capture's or an IR's number (Index) is kept as that number
+        self.assertIn("const at = (p, n) => shown(p, numbered(p) ? Math.max(p.min, Math.min(p.max, Math.round(n))) : ownValueAt(p, n));", page)
+        self.assertIn("slide.min = numbered(p) ? p.min : 0; slide.max = numbered(p) ? p.max : 1; slide.step = numbered(p) ? 1 : 0.01;", page)
 
     def test_an_ir_block_that_shows_late_still_gets_the_ir_that_was_dragged(self):
         made = lambda blocks, follow: run_js(['focus_view.js'], 'focusAddMade(%s, %s, ["HD2_AmpNAM", "HD2_AmpNAMPedal"])' % (json.dumps(blocks), json.dumps(follow)))

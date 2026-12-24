@@ -422,6 +422,14 @@ def card_floor_store(floor, live_store=None, listed=None, library=None):
         taken = {entry.idx for entry in listed}
         kept = floor_capture_store._migration_numbers(library, floor, listed) if library is not None else {}
         view.update(listRead=True, nextFree=floor_capture_store.fresh_number(store, taken, kept))
+        if floor_firmware.version_store(floor):
+            # (one amp, one number: a number holding an amp's versions is taken too; not read yet: no number offered)
+            summary = getattr(live_store, 'summary', None)
+            if not isinstance(summary, dict):
+                view.update(nextFree=None, amps='unread')
+                return view
+            taken |= set(summary)
+            view['nextFree'] = floor_capture_store.fresh_number(store, taken, kept)
         if view['nextFree'] is None and set(kept) - taken:
             view['keptFree'] = True
         if kept and library is not None:
