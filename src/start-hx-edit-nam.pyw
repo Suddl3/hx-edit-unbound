@@ -413,6 +413,7 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
     live_store = None           # Send / Remove capture to Floor while HX Edit is open (floor_store_live.LiveStore)
     settings_change = None      # changing a Floor setting while HX Edit is open (floor_settings_change.Changes), when on
     change_settings = False     # (floor_settings_changing: its script goes into HX Edit's)
+    unbound_files = None        # Back up and Restore of the build's Unbound settings (floor_unbound_files.Files)
     lite_migration = None       # NAM Lite captures still in IR slots, into the store on the player's Review / Move
     sidebar = None
     meter = None
@@ -819,6 +820,8 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                 try:
                     import floor_settings
                     view = floor_settings.page_view(FLOOR_SETTINGS_READ, change=settings_change) or FLOOR_SETTINGS
+                    if unbound_files is not None and isinstance(view, dict) and view.get('state') == 'read':
+                        view = dict(view, files={'restore': unbound_files.restoring, 'notice': unbound_files.notice})
                     back = FLOOR_SETTINGS_KEEP.view() if FLOOR_SETTINGS_KEEP is not None else None
                     if back is not None and isinstance(view, dict) and view.get('state') == 'read':
                         view = dict(view, putBack=back)     # (floor_settings_keep.Keep.view)
@@ -830,7 +833,7 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                 return {'level': bool(preview.level), 'menuRow': frame.menu_ok, 'menuBar': menu_bar_kept(), 'layout': layout_kept(),
                         'firmwareNotice': firmware_note, 'realNames': names_real(), 'namesFromFloor': names_from_floor(),
                         # (floorSettings: the Floor settings page, read at this start: floor_settings.page_view; None: no page)
-                        'floorSettings': FLOOR_SETTINGS if settings_change is None else settings_page(), 'drawerWidth': drawer_width_kept(), 'scenePin': scene_pin_kept()}
+                        'floorSettings': FLOOR_SETTINGS if settings_change is None and unbound_files is None else settings_page(), 'drawerWidth': drawer_width_kept(), 'scenePin': scene_pin_kept()}
             def frame_show():
                 try:
                     frame.apply(focus_on[0] or workbench_on[0], menu_bar_kept())
@@ -1214,6 +1217,9 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                         settings_change.ask(value)
                     return
                 if name == 'floorSettingsBack':
+                    # (first the answer to a settings file's "Restore these?": {do: 'restore' | 'cancel', seq})
+                    if unbound_files is not None and unbound_files.answer(value):
+                        return
                     # Put back / Leave them after a firmware install: {do, ids?, at}, checked by floor_settings_keep; nothing
                     # without the switch and a kept copy (no Keep then), nothing sent without the changes' sender
                     if settings_change is not None and FLOOR_SETTINGS_KEEP is not None:
@@ -1371,6 +1377,13 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                 if name == 'chosen':
                     # The pane's own Windows dialog (focus_view.cs Choose; the page cannot send this): .nam files or a
                     # folder to import, a picture (made 256 px PNG by the pane), a folder to export a capture to.
+                    # (also the Floor settings page's Back up and Restore: the settings file to write or to put back)
+                    found = checked_settings_chosen(value)
+                    if found is not None and unbound_files is not None:
+                        kind, path = found
+                        Thread(target=lambda: (unbound_files.save if kind == 'settingsSave' else unbound_files.load)(path),
+                               daemon=True).start()
+                        return
                     if library is None:
                         return
                     chosen = checked_chosen(value, library.entries(), tempfile.gettempdir())
@@ -1525,13 +1538,22 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     pane_request(workbench, workbench_on[0] and not focus_on[0], name, value)
             if focus is not None:
                 focus.on_action = focus_action
+            if (workbench is not None and FLOOR_SETTINGS_READ is not None and FLOOR_SETTINGS_READ.table is not None
+                    and isinstance(FLOOR_SETTINGS, dict) and FLOOR_SETTINGS.get('state') == 'read'):
+                try:
+                    import floor_unbound_files
+                    unbound_files = floor_unbound_files.Files(
+                        FLOOR_SETTINGS_READ, settings_change, trace=trace,
+                        on_change=lambda: workbench.show_options(menu_options()))
+                except Exception as error:
+                    trace({'type': 'floorUnbound', 'event': 'unavailable', 'error': f'{type(error).__name__}'[:80]})
             if workbench is not None:
                 workbench.on_action = workbench_action
                 workbench.show_options(menu_options())
                 if settings_change is not None:
                     # (a change's steps and its end drawn on the page as they come)
                     settings_change.on_change = lambda: workbench.show_options(menu_options())
-                from workbench import (LAYOUT, SCENE_PIN, DRAWER_WIDTH, checked_drawer_width, checked_scene_pin, LEVEL_COMMANDS, PINS, PREFS, UNSAVED, checked_unsaved, SESSION_PAGES, checked_chosen, checked_floor, checked_layout, checked_library, checked_store_remove, import_files,
+                from workbench import (LAYOUT, SCENE_PIN, DRAWER_WIDTH, checked_drawer_width, checked_scene_pin, LEVEL_COMMANDS, PINS, PREFS, UNSAVED, checked_unsaved, SESSION_PAGES, checked_chosen, checked_floor, checked_settings_chosen, checked_layout, checked_library, checked_store_remove, import_files,
                                        library_view, pinned, pins_after, prefs, prefs_after, previews_view, usage_view)
                 workbench.show_pins(pinned(nam_catalog.load_settings()))
                 workbench.show_prefs(prefs(nam_catalog.load_settings()))

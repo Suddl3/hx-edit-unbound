@@ -240,7 +240,7 @@ class Keep:
         self.rows = {row['id']: row for row in self.listing['settings']}
         self.reading = reading
         self.read_values = listed(getattr(reading, 'values', None), self.listing)
-        self.shown = frozenset(floor_settings.own_ids(getattr(reading, 'values', None) or {}, getattr(reading, 'feat', ())))
+        self.shown = frozenset(floor_settings.own_of(reading))
         at = getattr(reading, 'at', None)
         self.read_at = (at if isinstance(at, datetime) else now()).isoformat(timespec='seconds')
         self._trace, self.now = trace, now
