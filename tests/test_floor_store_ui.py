@@ -252,7 +252,7 @@ class LauncherTests(unittest.TestCase):
             self.assertEqual(launcher.library_store()[0], 'unknown')
         source = (ROOT / 'start-hx-edit-nam.pyw').read_text(encoding='utf-8')
         # (the view, a library change, and the Floor view's store read through HX Edit)
-        self.assertEqual(source.count('library_view(library, library_trouble(), library_store(live_store), shown=store_shown(), migration=migration_view())'), 3)
+        self.assertEqual(source.count('library_view(library, library_trouble(), library_store(live_store), shown=store_shown(), migration=migration_view(), amps=amps_view())'), 3)
         self.assertIn('options.update(storeShown=store_shown())', source)
         with patch.object(launcher, 'FLOOR_SEEN', READY):
             self.assertTrue(launcher.store_shown())

@@ -121,3 +121,72 @@ IDENTIFY_FMT = 1               # the reply's own top-level `fmt`: the identify f
 STORE_FMT = 2                  # the `store` table's `fmt` = the store's file format (1: the first store format, user numbers 8..71)
 SLOT_LO, SLOT_HI = 1, 128      # the user numbers of the store: Model N plays the capture stored at number N
 SLOT_N = SLOT_HI - SLOT_LO + 1
+
+# --- One amp, one number: the version region ----------------------------------------------------------------------------
+# Settled: as the Floor builds it (hx-unbound-floor main db94457, pull request 89: nam_store.py, m4/nam_store_cmd.s,
+# m4/nam_store_emmc.s). Nothing here is sent unless the Floor's 0x4f `store` table carries STORE_VERSIONS = VERSIONS_FMT
+# (floor_firmware.version_store); without it the editor is exactly the v0.10.0 one. A number that changes on the Floor
+# side changes here and nowhere else.
+#
+# An amp is one library row; its versions (A2 Lite, Lite 16, Lite 14, Pedal, Full) each have a slot of their own under the
+# amp's number n, in a region apart from the store's files (file n, kept for v0.10.0 captures). Every version file carries
+# the amp id; the Floor refuses a version of another amp at a number at BEGIN (AMP_OTHER).
+STORE_VERSIONS = 'versions'     # the 0x4f `store` table's key: the version region's format (nam_store.STORE_VERSIONS). The
+                                # Floor's Full-only builds say it too (no kinds marker); this editor uses the region only
+                                # beside the kinds marker (floor_firmware._store_from)
+VERSIONS_FMT = 1                # the one format this editor writes; any other value: no version region
+OP_SUMMARY = 0x0A               # SUMMARY: per used number, which places are filled and the amp id there (no keys needed)
+OP['SUMMARY'] = OP_SUMMARY      # (a store operation, not a debug one: the live sender lets it through on a version Floor only)
+# The Floor parses request keys 0..23 (PR_KEYS 24); its v0.10.0 firmware ignored 16 and up, where a DELETE with a place
+# would delete file n. So keys 15, 16 and 17 never leave the editor unless the Floor's 0x4f says versions 1 (StoreClient
+# refuses them, LiveTransport too: tests/test_amp_request_keys.py).
+P.update(amp=15,                # BEGIN: the amp id (32 bits, never 0; 0 is -3). With it the file goes to the version region
+                                # at number idx (key 11, 1..128; -1 is -3), the slot chosen by the Floor from the kind word
+                                # (VERSION_PLACES); without it the file goes to file n as on v0.10.0
+         places=16,             # LIST: 1 = the version region too (each entry with its place and amp id), and with idx
+                                # (key 11, 1..128 else -46) only the files at that number; 0 or absent = file n only
+                                # (any other value -3)
+         place=17)              # DELETE: the place of the file (1..5, else -3), a version slot; absent = file n
+R.update(place=42,              # LIST entry (places 1): 0 file n, 1..5 a version slot (VERSION_PLACES)
+         amp=43,                # LIST version entry / SUMMARY entry: the amp id (absent in file n's LIST entry; SUMMARY 0: none)
+         mask=38,               # SUMMARY entry: bit 0 file n, bit k version slot k is filled (any state)
+         vmounted=39,           # INFO: the version region's mount (VREGION_*)
+         vfree=40,              # INFO: free version slots (VERSION_SLOTS when blank; 0 while a split COMMIT runs)
+         bad=41)                # SUMMARY entry: bit k version slot k is damaged or not ours (always a subset of mask)
+# INFO key 39: 0 neither mounted nor blank (a region that is not ours, or a card error: every version write is -60);
+# 1 mounted; 2 blank (its descriptor file is empty: the first armed version operation formats it; VERSION_SLOTS free).
+VREGION_NONE, VREGION_MOUNTED, VREGION_BLANK = 0, 1, 2
+AMP_OTHER = -69                 # BEGIN with an amp id: a readable version of another amp (state ok or needs-resend) is at
+                                # this number. The Floor checks at BEGIN only; COMMIT does not check again
+ERROR_TEXT[AMP_OTHER] = 'another amp is at this number'
+PLACE_FILE_N = 0
+# The slot of each version under a number (nam_store.VPLACE_KIND: the Floor picks it from the kind word; LIST names it)
+VERSION_PLACES = {'original': 1, 'light16': 2, 'light14': 3, 'pedal': 4, 'full': 5}
+VERSION_ORDER = ('original', 'light16', 'light14', 'pedal', 'full')     # the order a send goes in (A2 Lite first)
+VERSION_REGION = (0x3C8100, 0x3F0200)   # sectors of the region (nam_store.VBASE_SEC..VEND_SEC; v0.10.0 does not see it)
+VERSION_SLOT_SECTORS = 0x100            # one slot: two safety copies of 65,524 bytes (nam_store.SPF)
+VERSION_FILES = 641                     # file 0 the region's descriptor ("NAMV"), then the slots (nam_store.VNF)
+VERSION_SLOTS = 640                     # the usable slots, for room counts: 128 numbers x 5 places
+# A version slot that is damaged (G/G) or not ours (FOREIGN):
+# - LIST (places 1): {idx, place, state} only, never a header (no amp id, store id, name or kind). Such an entry, and only
+#   such an entry, is read without them (its kind is its place's). A needs-fix or needs-resend slot lists whole.
+# - SUMMARY: `bad` marks it; amp = the id of the first other filled slot (0 when none). An entry may lack the amp id only
+#   when every filled version slot is in `bad`; an entry that cannot be read still fails the reply.
+# - DELETE by idx + place: with a store id (key 9) a slot whose header holds that id (a damaged one is -3, another id or
+#   an empty slot -46); without one only a damaged slot. A slot not ours cannot be deleted (-3): only a BEGIN with
+#   REPLACE at its place writes over it.
+# - BEGIN: a damaged, not-ours or needs-fix slot is not another amp. The place itself: empty, or anything with REPLACE;
+#   without REPLACE needs-fix is -62 and anything else -67.
+BARE_STATES = (1, 2)                    # STATES damaged, foreign: the version entries LIST gives without a header
+# SUMMARY and LIST never answer NOT_MOUNTED for the region: they list what is mounted (file n without the store, the slots
+# without the region). The editor asks INFO before it takes a number without versions as empty. A version BEGIN with the
+# region not mounted starts its session; its COMMIT answers NOT_MOUNTED.
+AMP_ID_HEADER = (0x1C, 0x20)            # the amp id's bytes in a version file's header (inside its CRC; nam_store.H['AMP'])
+SUMMARY_MAX = SLOT_N                    # entries in one SUMMARY reply (one per used number)
+LIST_START_MAX = SLOT_N                 # the Floor clamps LIST's start to this (op_list: `cmp r8, #NCAP`), the expanded list
+                                        # (places 1, every number: up to 768 entries) included: past it, every page is the
+                                        # one at 128 again. The editor lists one number at a time; StoreClient._paged stops
+                                        # at a page with nothing new and says what is missing
+REGION_REQUEST_KEYS = (P['amp'], P['places'], P['place'])     # sent only to a Floor with versions 1
+# Not played yet by the Floor (db94457): a Full in place 5 is stored and listed, but AFB reads file n only
+# (store_read_version refuses place 5). A Full sent as a version plays once the Floor's AFB learns place 5.
