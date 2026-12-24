@@ -5999,6 +5999,61 @@ Helix is connected, stop if not. Workbench on, a saved preset, nothing to undo.
 5. Undo every edit, save nothing, Workbench on, quit with HX Edit's own Quit. Note the log's build (the third-party NAM Lite
    build from 3.80.0, not stock 3.80).
 
+### Main merged again, and the snapshot amps on the Mac: scope (2026-12-24; the owner: "yes" to merging main into both branches here, not pushed, and to planning this)
+
+**The merge.** Main at 64882457 (#81, #88, #92, #93, #94) is in `mac-support` (748fbc9d) and `mac-groundwork` (8d20ba80).
+Conflicts in eight files on the first and five on the second; both sides kept, and every shared `src/` file is the same on
+both branches. Shared files the conflicts touched: `focus_view.js`, `start-hx-edit-nam.pyw`, `workbench.html`. Suites on
+this Mac: 4,126 passed and 151 skipped; 3,106 passed and 151 skipped. *Not run*: HX Edit, a Floor, Windows.
+What the Mac does with what came in, until the slices below:
+- The Version row, amp per snapshot and the amps by number are not offered: the page draws them only from the library
+  message's `amps`, which the Mac does not send. `test_workbench_macos` names `version` and `snapJob` as the two asks
+  Windows checks and the Mac does not.
+- The Floor settings page shows the build's Unbound settings (the reading is shared). Changing stays off until settings.json
+  has `"floorSettingsChange": true` (`floor_settings_macos.changing`); Windows' is on by default since #81. Back up and
+  Restore are not drawn (they need the page's `files`).
+
+*Windows code read*: `amp_send.js`, `snapshot_amps.js`, `amp_rule.js` / `amp_version_rule.py`, `focus_view.js` (`snapJob`,
+`versionLinks`, `focusVersionKnobs`, `keep`), `focus_view.py` (`checked_version`, `checked_snap_job`, `set_version_captures`,
+`set_snapshot_edits`), `target_binding.js` (`setModelCapture`'s `keep`, `slotKind` / `writeKind`), `floor_amps.py`,
+`floor_store_live.py` (`AmpSender`, `amp_queued`), `floor_unbound_files.py`, the .pyw (`amps_view`, `amp_action`,
+`unbound_files`), docs/AMP-SEND.md, docs/FLOOR-SETTINGS.md.
+
+*What the Mac already has*: the pages and shared rules ship in the app; `focus_view.js` runs `snapJob` through binding calls
+the Mac has (`recallSnapshot`, `setIndex`, `setValue`, `writeTree`, `peekTree`); the link through HX Edit takes any store
+request, so SUMMARY needs nothing new in `floor_link_macos.js`. No new HX Edit offset is expected.
+
+**Slices, in this order.** Each: tests first, Mac-only files, its own commit.
+- **9-1 A NAM block's number after a snapshot change.** Windows found on a Floor (2026-12-23) that HX Edit may keep Index
+  as a 64-bit whole number (types 6 and 7) once a snapshot change brought it, and then refused to write it. The Mac's
+  `target_binding_macos.js` has the same gap: `setIndex`, `peekSlot`, `peekModel` and `macStoredType` take 4, 5 and 8 only.
+  Scope: `slotKind` / `writeKind` as Windows has them (a 64-bit one written as 4). This can affect captures today, on any
+  Floor. *Hypothesis*: that HX Edit for Mac stores it so too; not seen yet.
+- **9-2 The Lite store's options.** Left open in 8-4: the launcher does not pass `liteStore`, `pedalStore` and `storeBlocks`
+  (view, `focusLiteStore`, binding), so a Lite block's Model is still read as an IR slot there. The .pyw's conditions, from
+  `floor_firmware`. Everything after this needs it.
+- **9-3 The Version row's switch.** `setModelCapture(..., keep)` on the Mac: the kept knobs written back inside the same undo
+  step, then the refresh; the NAM A2 Full accepted only with `keep`; the keys written back returned. `version` in
+  `workbench_macos.CHECKS`.
+- **9-4 The amps in the library.** `amps_view`, `amp_action` and the migration of v0.10.0 records, as the .pyw's, in
+  `floor_store_macos.py` / `workbench_macos.py`; `set_version_captures` from the live SUMMARY, else the start's; Send, Take
+  off, Change number, Cancel and who plays a number, through `AmpSender` and `amp_queued`. Only on a Floor whose 0x4f says
+  `versions: 1`. The Version row shows from here on.
+- **9-5 Amp per snapshot.** `snapJob` in `CHECKS`; `set_snapshot_edits` from the settings page at the start and after each
+  change, so the rule knows Recall from Discard (not read: judged as Discard).
+- **9-6 The Unbound settings' files.** `floor_unbound_files.Files` in `floor_settings_macos.py`, `files` on the page, and
+  `settingsSave` / `settingsOpen` in `pane_host_macos.m` (`hx_choose`: a save panel, and an open panel for .json) and
+  `workbench_macos` (`checked_settings_chosen`). It does not depend on 9-2 to 9-5. *The owner's decision with it*: whether
+  changing a setting is on by default on the Mac too. Recommended: only after a pack word was changed on a Floor from a Mac.
+
+**What a Floor must show.** 9-1: any Floor. 9-2 to 9-5: a build with a Lite store, and `versions: 1` for the last two; the
+owner's Floor reported no store (s93), so tmuka's, or the owner's on such a build. 9-6: a build whose 0x4f has `set`.
+Known on Windows and to expect here: Undo after a version switch is not reliable, a job over several snapshots is not one
+Undo, and with Snapshot Edits on Discard the page refuses such a job. Floor runs follow docs/AMP-SEND.md's lists with this
+project's rules (connected first, undo every edit, save nothing, Workbench on, HX Edit's own Quit, the build noted).
+
+**Shared files.** None planned. If one needs a change it is asked first.
+
 **Total:** roughly 4–6 weeks of calendar time, mostly set by Floor sessions. Phase 0 tells us whether that holds: if
 Frida or the re-signed HX Edit misbehaves on macOS 27, everything after it moves.
 

@@ -107,7 +107,7 @@ class FloorSettingsMac:
         """Whether changing a setting is offered this launch: the switch is exactly true and the page was read from
         this Floor (the .pyw's floor_settings_changing). Never raises. (Windows' switch is on unless false since #81;
         the Mac's stays off until the player sets it: the Unbound settings' words, which that page now writes too, have
-        not gone through the Mac's link on a Floor yet. docs/MAC-PLAN.md, the merge of 2026-12-24)"""
+        not gone through the Mac's link on a Floor yet. docs/MAC-PLAN.md, "Main merged again")"""
         try:
             import floor_settings_change
             settings = self.load_settings()

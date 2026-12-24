@@ -96,6 +96,10 @@ and what waits for the owner. Re-read both after every context compaction.
   s77: passed (from Classic and over the library pane; nothing changed).
 
 ## Next
+- **Main merged into both branches (2026-12-24; the owner: "yes"; local, not pushed)**: 748fbc9d on `mac-support`, 8d20ba80
+  on `mac-groundwork`, main at 64882457. Not run in HX Edit, on a Floor or on Windows. The Mac side of the snapshot amps is
+  scoped as slices 9-1 to 9-6 (MAC-PLAN.md "Main merged again, and the snapshot amps on the Mac"); no code yet. 9-1 first: it
+  may affect captures on any Floor.
 - **Snapshot colours in the Workbench (2026-12-21): done in code, Floor check waiting** (MAC-PLAN.md "Snapshot colours in
   the Workbench"). Written through the edit buffer as a snapshot's name is; HX Edit's own Set Snapshot Color was not needed.
 - **mac-groundwork brought up to date (2026-12-21, the owner's OK; local, not pushed): a23df19b.** main (2804dcf, #65 to

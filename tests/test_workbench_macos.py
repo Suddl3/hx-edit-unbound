@@ -269,7 +269,7 @@ class TheLayouts(unittest.TestCase):
         start = source.index("elif name in ('set', 'snapshot', 'preset',")
         names = re.findall(r"'(\w+)'", source[start:source.index('):', start)])
         self.assertIn('snapColor', names)
-        # (Amp per snapshot and the Version row are not on the Mac yet: docs/MAC-PLAN.md "The snapshot amps". Its page
+        # (Amp per snapshot and the Version row are not on the Mac yet: docs/MAC-PLAN.md "Main merged again". Its page
         # offers neither: both need the library's amps, and the Mac's _library_view gives none)
         self.assertEqual(set(names) - set(workbench_macos.CHECKS), {'version', 'snapJob'})
         self.assertNotIn('amps=', inspect.getsource(workbench_macos.MacLayouts._library_view))
