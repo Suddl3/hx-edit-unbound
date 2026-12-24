@@ -353,11 +353,12 @@ knob (its Model knob today). Planned for the same release as "one amp, one numbe
 | The number | Kept: written in the same step (Index; the Full's Model is its Index too) | Kept |
 | Knob values | **Lost**: HX Edit gives a new model its defaults (live 2026-11-30, Input 10 to 5, Bass 0.4 to 5; `tone_view` `keepKnobs` writes them back as a step of its own, the Workbench's capture swap did not) | **Fixed**: Drive, Bass, Mid, Treble, Presence, Ch Vol, Polarity written back inside the same undo step, only those that differ and fit (`setModelCapture` keep) |
 | Bypass (on / off, bypass level) | Not known whether a type change resets them | Written back with the knobs when they differ |
-| Snapshot values and on / off in snapshots, footswitch, controller assignments | Not touched by our code; what HX Edit does with them on a type change is not known | The page compares the block's assignments read before and after (`state.assign`) and says what HX Edit did not keep, with "Undo puts the block back as it was" |
+| Controllers (EXP pedal, footswitch, Variax, MIDI CC) and the block's footswitch | **Lost**: HX Edit takes the controllers off with the type change (a Floor, 2026-12-23) | **Fixed**: read before the change, and what is missing or on another range right after it written back as the "Bypass and controllers" tab writes it (`focus_view.js` `versionLinksBack`). Not part of the undo step. Tried on tests only so far |
+| Snapshot values and on / off in snapshots | **Lost** for a knob snapshots move. A block with an amp per snapshot puts them back (below); a block with one amp does not | The page compares the block's assignments read before and after (`state.assign`) and says what HX Edit did not keep, with "Undo puts the block back as it was" |
 | The block's own look | Kept between A2 Lite, Lite 16, Lite 14 and Pedal: a NAM block's look is keyed by its number (`slot:N`, `lookBlockKey`) | **Open**: the Full's is keyed by its model (it has no `slot`), so a switch to or from the Full does not carry it. Changing the key touches saved looks and the Floor's block table: not done here |
 
 Only a real HX Edit (and Floor) can show: that the knobs written inside the step come back with one Undo and are not
-a second step; what HX Edit does to snapshots, the footswitch and controllers on a type change; whether the knobs kept
+a second step; what one Undo leaves of the controllers after a switch that put them back; whether the knobs kept
 are written into the current snapshot only; whether the Floor puts the Full's engine on path 2 when a block becomes a
 Full by a type change (not an add), and takes it away when it stops being one ("Remove the unused engine" covers one
 left over); the sound during a switch.

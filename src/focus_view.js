@@ -410,6 +410,18 @@ function focusFailedTarget(command) {
 //   snapshot0..7 "blocks.dsp0.block1" (on or off) and "controllers.dsp0.block1.Gain.@value".
 // Only what is there is kept. tree(group, key) -> a value or undefined. Pure: tests run it.
 function focusAssign(tree, block, keys) {
+  const at = `dsp${block.dsp}.${block.id}`, kept = value => value !== undefined && value !== null, links = focusLinks(tree, block, keys);
+  const snapshots = [];
+  for (let s = 0; s < 8; s++) {
+    const values = {};
+    for (const key of keys) { const value = tree('snapshot' + s, `controllers.${at}.${key}.@value`); if (kept(value)) values[key] = value; }
+    const on = tree('snapshot' + s, `blocks.${at}`);
+    snapshots.push({...(kept(on) ? {on} : {}), values});
+  }
+  return {dsp: block.dsp, id: block.id, controls: links.controls, footswitch: links.footswitch, snapshots};
+}
+// The controllers and the footswitch alone ({controls, footswitch}: focusAssign, a Version switch)
+function focusLinks(tree, block, keys) {
   const at = `dsp${block.dsp}.${block.id}`, kept = value => value !== undefined && value !== null;
   const controls = {};
   for (const key of keys) {
@@ -426,14 +438,33 @@ function focusAssign(tree, block, keys) {
     const value = tree('footswitch', `${at}.${field}`);
     if (kept(value)) footswitch[name] = value;
   }
-  const snapshots = [];
-  for (let s = 0; s < 8; s++) {
-    const values = {};
-    for (const key of keys) { const value = tree('snapshot' + s, `controllers.${at}.${key}.@value`); if (kept(value)) values[key] = value; }
-    const on = tree('snapshot' + s, `blocks.${at}`);
-    snapshots.push({...(kept(on) ? {on} : {}), values});
+  return {controls, footswitch};
+}
+// What a Version switch writes back of a block's links (focusLinks before and after the type change): HX Edit takes the
+// controllers off a block whose type changes (a Floor, 2026-12-23). Every control a pedal, a footswitch, a Variax knob or
+// a MIDI CC moved, with its range, and the block's footswitch, only where they differ now. Never Snapshots (19): those
+// need each snapshot's values too (snapshot_amps.js). keys: the new model's. The order counts: a controller just set
+// starts on the whole range. [{group, key, value, kind}] for target_binding writeTree. Pure: tests run it.
+function focusLinksBack(before, after, block, keys) {
+  const at = `dsp${block.dsp}.${block.id}`, out = [], was = before || {}, now = after || {};
+  const put = (group, key, value, kind) => out.push({group, key: `${at}.${key}`, value, kind});
+  for (const [key, b] of Object.entries(was.controls || {})) {
+    if (!keys.includes(key) || !Number.isInteger(b.controller) || b.controller < 1 || b.controller === 19) continue;
+    const a = (now.controls || {})[key] || {}, again = a.controller !== b.controller;
+    if (again) put('controller', `${key}.@controller`, b.controller, 'enum');
+    for (const end of ['min', 'max']) if (Number.isFinite(b[end]) && (again || !focusSameValue(a[end], b[end]))) put('controller', `${key}.@${end}`, b[end], 'float');
+    if (Number.isInteger(b.cc) && b.controller === 18 && (again || a.cc !== b.cc)) put('controller', `${key}.@cc`, b.cc, 'enum');
+    if (b.snapshotOff === true && (again || a.snapshotOff !== true)) put('controller', `${key}.@snapshot_disable`, true, 'bool');
   }
-  return {dsp: block.dsp, id: block.id, controls, footswitch, snapshots};
+  const b = was.footswitch || {}, a = now.footswitch || {}, again = Number.isInteger(b.index) && b.index > 0 && a.index !== b.index;
+  if (again) put('footswitch', '@fs_index', b.index, 'enum');
+  if (Number.isInteger(b.index) && b.index > 0) {
+    if (typeof b.label === 'string' && b.label.length <= 32 && a.label !== b.label) put('footswitch', '@fs_customlabel', b.label, 'text');
+    if (Number.isInteger(b.color) && a.color !== b.color) put('footswitch', '@fs_customcolor', b.color, 'enum');
+    if (typeof b.momentary === 'boolean' && a.momentary !== b.momentary) put('footswitch', '@fs_momentary', b.momentary, 'bool');
+  }
+  if (Number.isInteger(b.cc) && b.cc > 0 && a.cc !== b.cc) put('footswitch', '@cc', b.cc, 'enum');
+  return out;
 }
 
 // The models' costs measured on the Floor's own meter (the Workbench's dsp_costs.py), each in place of HX Edit's
@@ -993,6 +1024,21 @@ function installFocusView(options, parts) {
     }
     return values;
   }
+  // The links of a block for a Version switch: read before the type changes, what HX Edit took off written back after it
+  // (focusLinksBack). Not in the switch's undo step: HX Edit keeps no undo of a controller. Never stops the switch; what
+  // is still missing the page reads itself and says (amp_send.js ampSwitchLost).
+  function versionLinks(target, block, model) {
+    try { return focusLinks((group, key) => targetBinding.peekTree(target, group, key), block, parameters[model] || []); } catch (_) { return null; }
+  }
+  function versionLinksBack(target, block, model, links) {
+    if (!links) return;
+    const back = focusLinksBack(links, versionLinks(target, block, model), block, parameters[model] || []), failed = [];
+    for (const w of back) {
+      try { targetBinding.writeTree(target, w.group, w.key, w.value, w.kind); }
+      catch (error) { failed.push(w.key + ': ' + String(error && error.message).slice(0, 80)); }
+    }
+    if (back.length) send({type: 'toneTrace', reason: 'focus-view', stage: 'version-links', back: back.map(w => ({key: w.key, value: w.value})), failed});
+  }
   function swap(command) {
     // Another model, or a capture, for a block of the chain: refused with a word by the DSP meter when the DSP
     // has no room (HX Edit itself would answer with an error box).
@@ -1027,6 +1073,7 @@ function installFocusView(options, parts) {
                              command.action === 'capture' ? focusCostKey(next, command.slot, onFloor) : next, block.dsp);
       if (full) { send({type: 'dspNotice', text: full}); send({type: 'toneTrace', reason: 'focus-view', stage: 'swap-no-room'}); return; }
     }
+    let links = null;
     try {
       if (next !== model || !sameKind) {
         // A capture on a block of another engine: the engine and its slot as ONE undo step (target_binding
@@ -1034,6 +1081,7 @@ function installFocusView(options, parts) {
         // A Version switch (command.keep) keeps the block's knobs, bypass and Polarity in that same step: HX Edit gives a
         // new model its defaults (target_binding setModelCapture's keep).
         if (command.action === 'capture' && command.keep === true) {
+          links = versionLinks(editor, block, model);
           const kept = targetBinding.setModelCapture(editor, block.dsp, block.id, next, command.slot, focusVersionKnobs(editor, block));
           send({type: 'toneTrace', reason: 'focus-view', stage: 'version-knobs', kept: Array.isArray(kept) ? kept : []});
         } else if (command.action === 'capture') targetBinding.setModelCapture(editor, block.dsp, block.id, next, command.slot);
@@ -1044,6 +1092,8 @@ function installFocusView(options, parts) {
       }
       // A NAM block's capture at once: left on slot 1 (a plain IR) it would silence the Floor (tone_view drop-replace).
       if (command.action === 'capture') finish(editor, block.dsp, block.id, 'Index', command.slot);
+      // (last: a value written to a control a pedal or a switch moves could change that control's range)
+      versionLinksBack(editor, block, next, links);
     } catch (error) {
       // (what was asked, for the trace of the failure: refresh's catch)
       if (error && typeof error === 'object') {
@@ -2082,5 +2132,5 @@ function installFocusView(options, parts) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { focusSnapJobStep, focusSnapJobNext, focusSnapJobOrder, focusSnapJobValid, focusGridStep, focusSameValue, focusStepsGone, focusPreviewSteps, focusPreviewChain, focusViewGuards, focusSnapshot, focusValues, focusChainPoint, focusFirstBlock, focusPaneBounds, focusPresetNames, focusLookStep, focusLookCrossed, focusLookSilent, focusRedoKey, focusQueue, focusRoom, focusMeasured, focusCostKey, focusAssign, focusCursor, focusCaptures, focusAddMade, focusRefusal, focusStripDue, focusStripTrace, FOCUS_STRIP_CHECK_MS, installFocusView, focusStaleEngine, focusEngineStep, FOCUS_ENGINE_GAP_MS, focusFailedTarget };
+  module.exports = { focusSnapJobStep, focusSnapJobNext, focusSnapJobOrder, focusSnapJobValid, focusGridStep, focusSameValue, focusStepsGone, focusPreviewSteps, focusPreviewChain, focusViewGuards, focusSnapshot, focusValues, focusChainPoint, focusFirstBlock, focusPaneBounds, focusPresetNames, focusLookStep, focusLookCrossed, focusLookSilent, focusRedoKey, focusQueue, focusRoom, focusMeasured, focusCostKey, focusAssign, focusLinks, focusLinksBack, focusCursor, focusCaptures, focusAddMade, focusRefusal, focusStripDue, focusStripTrace, FOCUS_STRIP_CHECK_MS, installFocusView, focusStaleEngine, focusEngineStep, FOCUS_ENGINE_GAP_MS, focusFailedTarget };
 }

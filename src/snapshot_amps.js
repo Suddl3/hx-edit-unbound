@@ -584,8 +584,16 @@ function snapVerify(block) {
   const before = job.before, left = snapLeft(before.assign, assign, snapCount(), before.plain, (typeof state !== 'undefined' && state && state.values) || {});
   if (block.model !== job.to) { say(job.put ? 'problem' : 'refused', 'HX Edit did not switch the block.' + (job.put ? ' ' + job.put.words : ' It is as it was.'), job.put ? job.put.back : null); return; }
   const back = job.kind === 'version' && !job.relink ? before : null;
-  if (left.length) say('problem', 'Could not put back ' + snapLeftWords(left, snapLabel(block), names) + '.' + (back ? ' Put back returns to ' + SNAP_V[SNAP_ENGINES[before.model]] + ' as it was.' : ''), back);
+  // (a pedal, a footswitch or a MIDI CC on this block, put back with the type: focus_view.js versionLinksBack)
+  const links = typeof ampSwitchLost === 'function' ? ampSwitchLost(snapLinksOf(before.assign), snapLinksOf(assign)) : [];
+  if (left.length || links.length) say('problem', 'Could not put back ' + [left.length ? snapLeftWords(left, snapLabel(block), names) : '', ...links].filter(Boolean).join('; ') + '.' + (back ? ' Put back returns to ' + SNAP_V[SNAP_ENGINES[before.model]] + ' as it was.' : ''), back);
   else say('done', job.kind === 'version' ? 'Done. Every snapshot kept its amp.' : 'Put back.', back);
+}
+// A block's assignments without what snapshots move (that is judged by snapLeft)
+function snapLinksOf(assign) {
+  const controls = {};
+  for (const [key, c] of Object.entries((assign && assign.controls) || {})) if (c && c.controller && c.controller !== SNAP_BY) controls[key] = c;
+  return {controls, footswitch: (assign && assign.footswitch) || {}, snapshots: []};
 }
 // Each reading of the chain (workbench.html receive): jobs seen, a version change landed, a link dropped by the Floor
 function snapAmpsReading(now) {

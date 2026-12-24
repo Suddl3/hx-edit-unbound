@@ -384,6 +384,14 @@ class VersionTests(unittest.TestCase):
         self.assertEqual(got['said']['text'], 'Done. Every snapshot kept its amp.')
         self.assertEqual(got['said']['back']['model'], L16)
 
+    def test_a_pedal_on_another_knob_that_did_not_come_back_is_said(self):
+        # (put back with the type, focus_view.js versionLinksBack; when it is not there after all, never "Done.")
+        lost = assign()
+        lost['controls'].pop('Drive', None)
+        body = "state.assign.controls.Drive = {controller: 1, min: 0, max: 1};\n" + self.landed(lost)
+        got = page(body, 'snapSaid')
+        self.assertEqual((got['kind'], got['text'][:44]), ('problem', 'Could not put back the controller on Drive. '))
+
     def test_a_failed_put_back_is_said_and_put_back_returns(self):
         after = assign(numbers=[12] * 8, index=False)
         still = assign(numbers=[5, 12, 12, 23, 12, 5, 12, 5])              # (Solo did not take its amp)

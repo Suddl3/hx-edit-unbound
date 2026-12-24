@@ -192,6 +192,11 @@ class PickTests(unittest.TestCase):
         self.assertEqual(js(DOM + BADGE + AMP, f'ampSwitchLost({json.dumps(model)}, {{}})'),
                          ['the controller on Model', 'its snapshot values of Model'])
         self.assertEqual(js(DOM + BADGE + AMP, f'ampSwitchLost({json.dumps(before)}, null)'), [])     # (not read: nothing said)
+        # (a pedal still there, on another range)
+        pedal = lambda low, high: {'controls': {'Index': {'controller': 1, 'min': low, 'max': high}}}
+        said = lambda a, b: js(DOM + BADGE + AMP, f'ampSwitchLost({json.dumps(a)}, {json.dumps(b)})')
+        self.assertEqual(said(pedal(5, 12), pedal(1, 128)), ['the range on Model'])
+        self.assertEqual(said(pedal(5, 12), pedal(5.0, 12.0)), [])
 
 
 @unittest.skipUnless(NODE, 'node is not installed')
@@ -560,6 +565,76 @@ class CheckedTests(unittest.TestCase):
         self.assertIn("'version': view.checked_version,", launcher)
         self.assertIn("'capture', 'version', 'add',", launcher)
         self.assertIn("const EDIT_ASKS = new Set(['set', 'model', 'capture', 'version',", PAGE)
+
+
+# A fake HX Edit for focus_view.js's own swap: a type change takes the block's controllers off, as HX Edit does (a Floor,
+# 2026-12-23), and a controller just written starts on the whole range (1..128 for the Model, 0..1 for a knob)
+LINKS_FAKE = r"""
+const sent = [], writes = [], editor = {isNull: () => false, add: () => ({readS32: () => 0})}, chainBlock = /^block\d{1,2}$/;
+const known = [{dsp: 0, id: 'block1', model: FROM, slot: 5, cab: false}], namEngines = ['HD2_AmpNAMLite', 'HD2_AmpNAMLite16', 'HD2_AmpNAMLite14'];
+const keysOf = ['Index', 'Drive', 'Bass'], parameters = {HD2_AmpNAMLite: keysOf, HD2_AmpNAMLite16: keysOf, HD2_AmpNAMLite14: keysOf, HD2_AmpNAMA2Full: keysOf};
+let changed = false, onFloor = [], model = FROM;
+const endDrag = () => {}, costsNow = () => null, send = m => sent.push(m), finish = () => { writes.push(['finish']); };
+const targetBinding = {
+  peekModel: () => ({model, index: 5}), peekValue: () => undefined, peekTree: (e, group, key) => tree[group + '|' + key],
+  setModelCapture: (e, dsp, id, next) => { if (REFUSED) throw new Error('refused'); model = next;
+    for (const k of Object.keys(tree)) if (k.startsWith('controller|') || (FOOT && k.startsWith('footswitch|'))) delete tree[k]; writes.push(['type', next]); return []; },
+  writeTree: (e, group, key, value, kind) => { if (BAD && key.endsWith(BAD)) throw new Error('HX Edit refused'); writes.push([key, value, kind]); tree[group + '|' + key] = value;
+    if (key.endsWith('.@controller')) { const at = key.slice(0, -'@controller'.length), whole = key.includes('.Index.'); tree['controller|' + at + '@min'] = whole ? 1 : 0; tree['controller|' + at + '@max'] = whole ? 128 : 1; } return true; }};
+"""
+
+
+@unittest.skipUnless(NODE, 'node is not installed')
+class LinksTests(unittest.TestCase):
+    """A Version switch keeps what a pedal, a footswitch or a MIDI CC moves on the block (focus_view.js versionLinks)."""
+
+    FOCUS = (ROOT / 'focus_view.js').read_text(encoding='utf-8')
+
+    def swap(self, controls=None, foot=None, keep=True, to=L16, refused=False, bad=None, foot_lost=False):
+        tree = {f'controller|dsp0.block1.{k}.@{f}': v for k, c in (controls or {}).items() for f, v in c.items()}
+        tree.update({f'footswitch|dsp0.block1.@{f}': v for f, v in (foot or {}).items()})
+        pure = self.FOCUS.replace("'use strict';", '')
+        own = pure[pure.index('  const FOCUS_VERSION_KNOBS = '):pure.index('  // The Workbench changes the chain itself')]
+        source = (pure[:pure.index('function installFocusView(')] + f'\nconst FROM = {json.dumps(LITE)}, REFUSED = {json.dumps(refused)}, BAD = {json.dumps(bad)}, FOOT = {json.dumps(foot_lost)}, tree = {json.dumps(tree)};\n'
+                  + LINKS_FAKE + own + f"let error = null; try {{ swap({{action: 'capture', dsp: 0, id: 'block1', slot: 5, engine: {json.dumps(to)}, keep: {json.dumps(keep)}}}); }} catch (e) {{ error = e.message; }}\n")
+        return js(source, '{writes, tree, error, trace: sent.filter(m => m.stage === "version-links")}')
+
+    def test_a_pedal_on_the_model_comes_back_with_its_two_amps(self):
+        got = self.swap({'Index': {'controller': 1, 'min': 5, 'max': 12}})
+        # (after the type and the number: a value written to a control a pedal moves could change its range)
+        self.assertEqual(got['writes'], [['type', L16], ['finish'], ['dsp0.block1.Index.@controller', 1, 'enum'],
+                                         ['dsp0.block1.Index.@min', 5, 'float'], ['dsp0.block1.Index.@max', 12, 'float']])
+        self.assertEqual({k: v for k, v in got['tree'].items()}, {'controller|dsp0.block1.Index.@controller': 1, 'controller|dsp0.block1.Index.@min': 5,
+                                                                  'controller|dsp0.block1.Index.@max': 12})
+        self.assertEqual((got['error'], got['trace'][0]['failed']), (None, []))
+
+    def test_every_other_link_and_never_snapshots(self):
+        got = self.swap({'Index': {'controller': 7, 'min': 12, 'max': 5}, 'Drive': {'controller': 18, 'cc': 64, 'min': 0.25, 'max': 0.75, 'snapshot_disable': True},
+                         'Bass': {'controller': 19, 'min': 0, 'max': 1}})
+        kept = got['tree']
+        self.assertEqual([kept[f'controller|dsp0.block1.{k}'] for k in ('Index.@controller', 'Index.@min', 'Index.@max', 'Drive.@controller', 'Drive.@cc', 'Drive.@min', 'Drive.@max', 'Drive.@snapshot_disable')],
+                         [7, 12, 5, 18, 64, 0.25, 0.75, True])
+        self.assertFalse([w for w in got['writes'] if '.Bass.' in w[0]])       # (snapshot_amps.js: with each snapshot's values)
+
+    def test_the_blocks_footswitch_only_when_hx_edit_took_it_off(self):
+        foot = {'fs_index': 3, 'fs_customlabel': 'Lead', 'fs_customcolor': 4, 'fs_momentary': True, 'cc': 20}
+        self.assertEqual(self.swap(foot=foot)['writes'], [['type', L16], ['finish']])
+        self.assertEqual(self.swap(foot=foot, foot_lost=True)['writes'][2:], [
+            ['dsp0.block1.@fs_index', 3, 'enum'], ['dsp0.block1.@fs_customlabel', 'Lead', 'text'], ['dsp0.block1.@fs_customcolor', 4, 'enum'],
+            ['dsp0.block1.@fs_momentary', True, 'bool'], ['dsp0.block1.@cc', 20, 'enum']])
+
+    def test_nothing_without_a_link_a_switch_or_a_type_change(self):
+        pedal = {'Index': {'controller': 1, 'min': 5, 'max': 12}}
+        self.assertEqual(self.swap()['writes'], [['type', L16], ['finish']])
+        self.assertEqual(self.swap(pedal, keep=False)['writes'], [['type', L16], ['finish']])      # (another capture, not a Version switch)
+        got = self.swap(pedal, refused=True)
+        self.assertEqual((got['writes'], got['error']), ([], 'refused'))
+
+    def test_a_link_hx_edit_refuses_never_stops_the_switch(self):
+        got = self.swap({'Index': {'controller': 1, 'min': 5, 'max': 12}}, bad='Index.@min')
+        self.assertIsNone(got['error'])
+        self.assertEqual(got['trace'][0]['failed'], ['dsp0.block1.Index.@min: HX Edit refused'])
+        self.assertEqual(got['tree']['controller|dsp0.block1.Index.@max'], 12)
 
 
 class OneUndoStepTests(unittest.TestCase):
