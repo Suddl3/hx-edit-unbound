@@ -329,6 +329,42 @@ result.rejected = attempt(() => b.setIndex(editor, 0, 'block4', 3));
         for sentence in ('unsupported block or slot', 'not a NAM or IR block', 'write was rejected ('):
             self.assertIn(sentence, WIN)
 
+    def test_a_number_a_snapshot_change_brought_is_read_and_written(self):
+        # HX Edit keeps a NAM block's Index as a 64-bit whole number (6 or 7) once a snapshot change brought it (seen on
+        # Windows with a Floor, 2026-12-23): read as any other, written back as the plain whole number (4) its own slider
+        # writes, as target_binding.js slotKind / writeKind have it. A 64-bit value that is no whole number stays refused.
+        out = self.run_js(r'''
+const wide = (type, n) => ({'0|block4|@model': [10, 'HD2_AmpNAMLite'], '0|block4|Index': [type, n]});
+const b = mac.installTargetBindingMac({supportedEngines: ['HD2_AmpNAMLite', 'HD2_AmpNAMPedal']}, symbols);
+result.wide = [6, 7].map(type => {
+  buffer = wide(type, 3);
+  const out = {slot: b.peekSlot(editor, 0, 'block4'), model: b.peekModel(editor, 0, 'block4')};
+  out.set = attempt(() => b.setIndex(editor, 0, 'block4', 10));
+  out.after = b.peekSlot(editor, 0, 'block4');
+  buffer = wide(type, 3);
+  out.value = attempt(() => b.setValue(editor, 0, 'block4', 'Index', 11, 'single'));
+  buffer = wide(type, 3);
+  out.part = attempt(() => b.setValue(editor, 0, 'block4', 'Index', 2.5, 'single'));
+  out.swap = attempt(() => b.setModelCapture(editor, 0, 'block4', 'HD2_AmpNAMPedal', 12));
+  return out;
+});
+result.kinds = [mac.macStoredType(6, 5, 3), mac.macStoredType(7, 5, 3), mac.macStoredType(7, 5, 3.5), mac.macStoredType(7, true, 3),
+  mac.macStoredType(7, 5.5, 3), mac.macStoredType(5, 5, 3), mac.macStoredType(8, 5.5, 3), mac.macStoredType(10, 5, 'x')];
+buffer = wide(7, 0x400C000000000000n);     // (3.5 as a double: HX Edit's 64-bit kinds hold either)
+result.odd = [b.peekSlot(editor, 0, 'block4'), b.peekModel(editor, 0, 'block4').index, attempt(() => b.setIndex(editor, 0, 'block4', 10))];
+''')
+        r, w = out['result'], out['writes']
+        for got in r['wide']:
+            self.assertEqual((got['slot'], got['model']), (3, {'model': 'HD2_AmpNAMLite', 'index': 3}))
+            self.assertEqual((got['set'], got['after'], got['value'], got['swap']), ({'value': True}, 10, {'value': True}, {'value': True}))
+            self.assertEqual(got['part'], {'error': 'NAM target binding: value does not fit the stored type'})
+        self.assertEqual([(x['key'], x['tag'], x['value']) for x in w],
+                         [('Index', 4, 10), ('Index', 4, 11), ('@model', 10, 'HD2_AmpNAMPedal'), ('Index', 4, 12)] * 2)
+        self.assertEqual(r['kinds'], [4, 4, None, None, None, 5, 8, None])
+        self.assertEqual(r['odd'][:2], [None, None])
+        self.assertIn('unexpected slot value', r['odd'][2]['error'])
+        self.assertIn('const writeKind = type => type === 6 || type === 7 ? 4 : type;', WIN)
+
     def test_capture_read_and_restore_as_windows_does_them(self):
         out = self.run_js(r'''
 buffer = {'0|block4|@model': [10, 'HD2_AmpNAMLite'], '0|block4|Index': [5, 3]};

@@ -75,11 +75,25 @@ function macTreeType(kind, stored) {
   return {float: T.float, bool: T.bool, text: T.string}[kind];
 }
 
-// The stored value's own kind when the value fits it (a switch for a switch, a number for a number), else null.
-function macStoredType(stored, value) {
+// A number as HX Edit keeps one in a block (target_binding.js slotKind / writeKind): 4 or 5, a float (8), and 6 or 7 (64
+// bits) once a snapshot change brought it, when it is a whole number (seen on Windows with a Floor, 2026-12-23: a NAM
+// block's Index). The kind to write one back with: the stored one, for a 64-bit one the plain whole number (4) HX Edit's
+// own slider writes.
+function macSlotKind(read) {
   const T = MAC_BINDING_TAGS;
+  return [T.int, T.uint, T.float].includes(read.type) || ([T.int64, T.uint64].includes(read.type) && Number.isInteger(read.value));
+}
+function macWriteKind(type) {
+  const T = MAC_BINDING_TAGS;
+  return type === T.int64 || type === T.uint64 ? T.int : type;
+}
+
+// The kind to write a value with when it fits what is stored (a switch for a switch, a number for a number, a whole one
+// for a 64-bit one), else null. now: the stored value.
+function macStoredType(stored, value, now) {
+  const T = MAC_BINDING_TAGS, kind = macWriteKind(stored);
   if (stored === T.bool) return typeof value === 'boolean' ? stored : null;
-  return [T.int, T.uint, T.float].includes(stored) && Number.isFinite(value) ? stored : null;
+  return macSlotKind({type: stored, value: now}) && Number.isFinite(value) && (kind === stored || Number.isInteger(value)) ? kind : null;
 }
 
 // A Variant's tag and value (target_binding.js decode): {type, value}; throws on a tag it does not read.
@@ -299,7 +313,7 @@ function installTargetBindingMac(options = {}, symbols = macSymbols) {
       const model = parameter(state, '@model');
       if (model.type !== T.string || !engines.has(model.value)) return null;
       const value = parameter(state, 'Index');
-      return [T.int, T.uint, T.float].includes(value.type) && Number.isInteger(value.value) && value.value >= 1 &&
+      return macSlotKind(value) && Number.isInteger(value.value) && value.value >= 1 &&
         value.value <= 128 ? value.value : null;
     } catch (_) { return null; }
   }
@@ -313,7 +327,7 @@ function installTargetBindingMac(options = {}, symbols = macSymbols) {
       let index = null;
       try {
         const value = parameter(state, 'Index');
-        if ([T.int, T.uint, T.float].includes(value.type) && Number.isInteger(value.value)) index = value.value;
+        if (macSlotKind(value) && Number.isInteger(value.value)) index = value.value;
       } catch (_) { index = null; }
       return {model: model.value, index};
     } catch (_) { return null; }
@@ -364,13 +378,13 @@ function installTargetBindingMac(options = {}, symbols = macSymbols) {
     if (slot > lastSlot(model.value)) fail('unsupported block or slot');
     const slotValue = () => { try { return parameter(state, 'Index'); } catch (error) { if (!fresh) throw error; return {error}; } };
     const said = read => read.error ? String(read.error.message).replace(/^NAM target binding: /, '') : read.type;
-    const readable = read => [T.int, T.uint, T.float].includes(read.type);
+    const plain = read => [T.int, T.uint, T.float].includes(read.type), readable = read => !read.error && macSlotKind(read);
     let current = slotValue(), first = null;
     if (fresh) indexReread = null;
-    if (fresh && !readable(current)) { first = current; settle(50); current = slotValue(); }
+    if (fresh && !plain(current)) { first = current; settle(50); current = slotValue(); }
     if (!readable(current)) fail(`unexpected slot value${fresh ? ` (type ${first ? said(first) + ', then ' : ''}${said(current)})` : ''}`);
     if (first) indexReread = {block: blockName, first: said(first), then: current.type};
-    const result = write(editor, dsp, blockName, 'Index', macBindingEncode(current.type, slot),
+    const result = write(editor, dsp, blockName, 'Index', macBindingEncode(macWriteKind(current.type), slot),
       flags === 0 ? 0 : MAC_WRITE_FLAGS.single);
     if (result < 0) fail(`write was rejected (${result})`);
     return true;
@@ -437,7 +451,7 @@ function installTargetBindingMac(options = {}, symbols = macSymbols) {
   }
   const fixedKeys = new Set(['@model', '@position', '@path', '@type', '@stereo']);
   function storedType(editor, dsp, blockName, key, value) {
-    const type = macStoredType(parameter({editor, dsp, blockName}, key).type, value);
+    const current = parameter({editor, dsp, blockName}, key), type = macStoredType(current.type, value, current.value);
     if (type === null) fail('value does not fit the stored type');
     return type;
   }
@@ -955,5 +969,5 @@ function installTargetBindingMac(options = {}, symbols = macSymbols) {
 
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {MAC_BINDING_SYMBOLS, MAC_BINDING_LAYOUT, MAC_BINDING_TAGS, MAC_WRITE_FLAGS, macBindingDecode,
-    macBindingEncode, macTreeType, macStoredType, macLevelValue, macLevelRead, installTargetBindingMac};
+    macBindingEncode, macTreeType, macSlotKind, macWriteKind, macStoredType, macLevelValue, macLevelRead, installTargetBindingMac};
 }

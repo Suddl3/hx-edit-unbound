@@ -6004,7 +6004,8 @@ Helix is connected, stop if not. Workbench on, a saved preset, nothing to undo.
 **The merge.** Main at 64882457 (#81, #88, #92, #93, #94) is in `mac-support` (748fbc9d) and `mac-groundwork` (8d20ba80).
 Conflicts in eight files on the first and five on the second; both sides kept, and every shared `src/` file is the same on
 both branches. Shared files the conflicts touched: `focus_view.js`, `start-hx-edit-nam.pyw`, `workbench.html`. Suites on
-this Mac: 4,126 passed and 151 skipped; 3,106 passed and 151 skipped. *Not run*: HX Edit, a Floor, Windows.
+this Mac: 4,126 passed and 151 skipped; 3,106 passed and 151 skipped. The rebuilt app opens without a Floor and
+quits cleanly. *Not run*: a Floor, Windows.
 What the Mac does with what came in, until the slices below:
 - The Version row, amp per snapshot and the amps by number are not offered: the page draws them only from the library
   message's `amps`, which the Mac does not send. `test_workbench_macos` names `version` and `snapJob` as the two asks
@@ -6026,7 +6027,7 @@ request, so SUMMARY needs nothing new in `floor_link_macos.js`. No new HX Edit o
 **Slices, in this order.** Each: tests first, Mac-only files, its own commit.
 - **9-1 A NAM block's number after a snapshot change.** Windows found on a Floor (2026-12-23) that HX Edit may keep Index
   as a 64-bit whole number (types 6 and 7) once a snapshot change brought it, and then refused to write it. The Mac's
-  `target_binding_macos.js` has the same gap: `setIndex`, `peekSlot`, `peekModel` and `macStoredType` take 4, 5 and 8 only.
+  `target_binding_macos.js` had the same gap: `setIndex`, `peekSlot`, `peekModel` and `macStoredType` took 4, 5 and 8 only.
   Scope: `slotKind` / `writeKind` as Windows has them (a 64-bit one written as 4). This can affect captures today, on any
   Floor. *Hypothesis*: that HX Edit for Mac stores it so too; not seen yet.
 - **9-2 The Lite store's options.** Left open in 8-4: the launcher does not pass `liteStore`, `pedalStore` and `storeBlocks`
@@ -6045,6 +6046,17 @@ request, so SUMMARY needs nothing new in `floor_link_macos.js`. No new HX Edit o
   `settingsSave` / `settingsOpen` in `pane_host_macos.m` (`hx_choose`: a save panel, and an open panel for .json) and
   `workbench_macos` (`checked_settings_chosen`). It does not depend on 9-2 to 9-5. *The owner's decision with it*: whether
   changing a setting is on by default on the Mac too. Recommended: only after a pack word was changed on a Floor from a Mac.
+
+**Slice 9-1 record (2026-12-24; the owner: "Yes").** `macSlotKind` and `macWriteKind` in `target_binding_macos.js`, used by
+`peekSlot`, `peekModel`, `setIndex` (so `setModelCapture` and `addCapture` too) and `macStoredType` (`setValue`,
+`setValues`), as Windows uses its own. A 64-bit whole number is read, and written as 4; one that is no whole number is
+refused as before. A fresh block's Index of that kind is still read a second time first, as on Windows. TONE3000's preview
+binding (`observed`) takes 4, 5 and 8 only, on both. Test first (`test_mac_target_binding`, seen failing: the slot read as
+none). No shared file changed. *Not tried on a Floor*, and not seen to happen on a Mac.
+*Floor run (prepared, not run)*: check the Helix is connected, stop if not; note the log's build. A saved preset with a NAM
+block: go to another snapshot and back, then pick another capture for the block. It plays, and nothing says "unexpected slot
+value". The same after picking an IR for an IR block, and with a knob of the block. Undo every edit, save nothing, Workbench
+on, quit with HX Edit's own Quit.
 
 **What a Floor must show.** 9-1: any Floor. 9-2 to 9-5: a build with a Lite store, and `versions: 1` for the last two; the
 owner's Floor reported no store (s93), so tmuka's, or the owner's on such a build. 9-6: a build whose 0x4f has `set`.
