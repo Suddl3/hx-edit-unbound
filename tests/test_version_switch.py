@@ -188,6 +188,9 @@ class PickTests(unittest.TestCase):
         after = {'controls': {}, 'footswitch': {}, 'snapshots': [{'on': True, 'values': {'Drive': 5}}, {'on': True, 'values': {'Drive': 5}}]}
         self.assertEqual(js(DOM + BADGE + AMP, f'ampSwitchLost({json.dumps(before)}, {json.dumps(after)})'),
                          ['its footswitch', 'the controller on Drive', 'its snapshot values of Drive', 'its on / off in snapshots'])
+        model = {'controls': {'Index': {'controller': 1}}, 'snapshots': [{'values': {'Index': 5}}]}
+        self.assertEqual(js(DOM + BADGE + AMP, f'ampSwitchLost({json.dumps(model)}, {{}})'),
+                         ['the controller on Model', 'its snapshot values of Model'])
         self.assertEqual(js(DOM + BADGE + AMP, f'ampSwitchLost({json.dumps(before)}, null)'), [])     # (not read: nothing said)
 
 

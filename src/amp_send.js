@@ -281,14 +281,15 @@ function ampSwitchSettle(pending, block, now) {
 function ampSwitchLost(before, after) {
   if (!before || !after || typeof before !== 'object' || typeof after !== 'object') return [];
   const lost = [], b = before.controls || {}, a = after.controls || {};
+  const named = keys => keys.map(k => k === 'Index' ? 'Model' : k).join(', ');      // (the knob's name on the Floor)
   if (before.footswitch && Number.isInteger(before.footswitch.index) && before.footswitch.index > 0 &&
       (!after.footswitch || after.footswitch.index !== before.footswitch.index)) lost.push('its footswitch');
   const moved = Object.keys(b).filter(k => b[k] && b[k].controller && (!a[k] || a[k].controller !== b[k].controller));
-  if (moved.length) lost.push('the controller on ' + moved.join(', '));
+  if (moved.length) lost.push('the controller on ' + named(moved));
   const snaps = s => Array.isArray(s) ? s : [];
   const keys = new Set(snaps(before.snapshots).flatMap(s => Object.keys(s.values || {})));
   const changed = [...keys].filter(k => snaps(before.snapshots).some((s, i) => (s.values || {})[k] !== ((snaps(after.snapshots)[i] || {}).values || {})[k]));
-  if (changed.length) lost.push('its snapshot values of ' + changed.join(', '));
+  if (changed.length) lost.push('its snapshot values of ' + named(changed));
   if (snaps(before.snapshots).some((s, i) => 'on' in s && s.on !== (snaps(after.snapshots)[i] || {}).on)) lost.push('its on / off in snapshots');
   return lost;
 }
