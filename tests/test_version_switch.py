@@ -636,6 +636,38 @@ class LinksTests(unittest.TestCase):
         self.assertEqual(got['trace'][0]['failed'], ['dsp0.block1.Index.@min: HX Edit refused'])
         self.assertEqual(got['tree']['controller|dsp0.block1.Index.@max'], 12)
 
+    def undo(self, controls, after, foot=None):
+        """The page's Undo: HX Edit puts the preset back without a NAM block's controllers. after: the type then."""
+        tree = {f'controller|dsp0.block1.{k}.@{f}': v for k, c in controls.items() for f, v in c.items()}
+        tree.update({f'footswitch|dsp0.block1.@{f}': v for f, v in (foot or {}).items()})
+        pure = self.FOCUS.replace("'use strict';", '')
+        own = pure[pure.index('  const FOCUS_VERSION_KNOBS = '):pure.index('  // The Workbench changes the chain itself')]
+        source = (pure[:pure.index('function installFocusView(')] + f'\nconst FROM = {json.dumps(L16)}, REFUSED = false, BAD = null, FOOT = true, tree = {json.dumps(tree)};\n'
+                  + LINKS_FAKE + own + 'const found = undoLinks(editor); for (const k of Object.keys(tree)) delete tree[k];\n'
+                  + f'model = {json.dumps(after)}; undoLinksBack(editor, found);\n')
+        return js(source, '{writes, tree, found: found.length}')
+
+    def test_undo_and_redo_keep_the_links_of_a_nam_block(self):
+        links = {'Index': {'controller': 7, 'min': 5, 'max': 12}, 'Drive': {'controller': 18, 'cc': 64, 'min': 0.25, 'max': 0.75},
+                 'Bass': {'controller': 19, 'min': 0, 'max': 1}}
+        got = self.undo(links, LITE, {'fs_index': 3})
+        kept = got['tree']
+        self.assertEqual([kept[f'controller|dsp0.block1.{k}'] for k in ('Index.@controller', 'Index.@min', 'Index.@max', 'Drive.@controller', 'Drive.@cc', 'Drive.@min', 'Drive.@max')],
+                         [7, 5, 12, 18, 64, 0.25, 0.75])
+        self.assertEqual(kept['footswitch|dsp0.block1.@fs_index'], 3)
+        self.assertFalse([w for w in got['writes'] if '.Bass.' in w[0]])       # (never Snapshots)
+
+    def test_undo_writes_nothing_on_a_block_that_is_no_longer_nam_or_had_no_link(self):
+        pedal = {'Index': {'controller': 1, 'min': 5, 'max': 12}}
+        self.assertEqual(self.undo(pedal, 'HD2_AmpBrit2204')['writes'], [])
+        self.assertEqual(self.undo(pedal, None)['writes'], [])                  # (the block is gone)
+        self.assertEqual(self.undo({}, LITE), {'writes': [], 'tree': {}, 'found': 0})
+
+    def test_the_pages_undo_reads_the_links_before_the_step_and_not_for_a_look(self):
+        page = self.FOCUS[self.FOCUS.index("    } else if (command.action === 'redo' || command.action === 'undo') {"):self.FOCUS.index("    } else if (command.action === 'splitType') {")]
+        self.assertLess(page.index('const links = silent ? [] : undoLinks(editor);'), page.index('for (let i = 0; i < over.count; i++) step();'))
+        self.assertLess(page.index('} else step();'), page.index('undoLinksBack(editor, links);'))
+
 
 class OneUndoStepTests(unittest.TestCase):
     """2. HX Edit's side: the type, the number and the knobs as ONE undo step (target_binding setModelCapture's keep)."""

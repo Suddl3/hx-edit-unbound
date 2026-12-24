@@ -87,6 +87,37 @@ function installTargetBinding(options = {}) {
     if (type === 11) return { type, value: value.add(8).readU8() !== 0 };   // a switch (@enabled, Polarity, …)
     fail(`unsupported native parameter type ${type}`);
   }
+  // A step of ours (+0xd4 .. +0xd8) stays the one record of its change. The Floor answers a new block type with "its
+  // number is now N"; HX Edit's thread for the Floor's messages takes that as a change made on the Floor and files a
+  // whole-preset record of its own (0x514aa0: kind 11), which replaces the open one. When that came between our type
+  // write and our number write (a race of about a millisecond, seen on a Floor 2026-12-24), Undo sent back the preset
+  // with the type already changed: A2 Lite to Lite 14 stayed Lite 14, A2 Lite to Lite 16 came back as Lite 16 on the
+  // type's first number. So HX Edit files no such record while a step of ours is open; the change itself is taken in
+  // as ever, and a change made on the Floor at any other time is recorded as before. Without the hook (other bytes, or
+  // refused) the steps work as they did.
+  let stepsOpen = 0, recordsHeld = 0, recordHook = null;
+  function holdFloorRecords() {
+    const place = base.add(0x514aa0), bytes = Array.from(new Uint8Array(place.readByteArray(8)), b => b.toString(16).padStart(2, '0')).join('');
+    if (bytes !== '558bec6aff68e52a') fail('unexpected floor-change record entry');
+    const record = new NativeFunction(place, 'void', ['pointer'], 'thiscall');
+    recordHook = new NativeCallback(editor => {
+      if (stepsOpen > 0) { recordsHeld++; return; }
+      record(editor);
+    }, 'void', ['pointer'], 'thiscall');
+    Interceptor.replace(place, recordHook);
+  }
+  try { holdFloorRecords(); } catch (error) {
+    recordHook = null;
+    if (typeof send === 'function') send({type: 'toneTrace', reason: 'target-binding', stage: 'floor-records-not-held', error: String(error.message)});
+  }
+  const floorRecordsHeld = () => recordsHeld;      // (how many were held back so far: the swap's trace line)
+  const stepOpens = open => (...args) => {
+    stepsOpen++;
+    try { return open(...args); } catch (error) { stepsOpen--; throw error; }
+  };
+  const stepCloses = close => (...args) => {
+    try { return close(...args); } finally { stepsOpen--; }
+  };
   // A whole number as HX Edit keeps one in a block: 4 or 5, a float (8), and 6 or 7 (64 bits) once a snapshot change
   // brought it (a NAM block's Index: seen on a Floor 2026-12-23, "unexpected slot value (type 7)" in the middle of a
   // version switch, which left the new type without its amps). The kind to write one back with: the stored one, for a
@@ -414,8 +445,8 @@ function installTargetBinding(options = {}) {
     if (keys.length > 32 || keys.some(key => !keyPattern.test(key) || fixedKeys.has(key) || key === 'Index')) fail('unsupported values write');
     if (!keys.length) return [];
     const types = Object.fromEntries(keys.map(key => [key, storedType(editor, dsp, blockName, key, values[key])]));
-    const open = new NativeFunction(editorEntry(editor, 0xd4, 0x4ffa80, 'undo-open'), 'int', ['pointer', 'uint'], 'thiscall');
-    const close = new NativeFunction(editorEntry(editor, 0xd8, 0x5044b0, 'undo-close'), 'int', ['pointer', 'int'], 'thiscall');
+    const open = stepOpens(new NativeFunction(editorEntry(editor, 0xd4, 0x4ffa80, 'undo-open'), 'int', ['pointer', 'uint'], 'thiscall'));
+    const close = stepCloses(new NativeFunction(editorEntry(editor, 0xd8, 0x5044b0, 'undo-close'), 'int', ['pointer', 'int'], 'thiscall'));
     let result = 0;
     open(editor, 0x80000000);
     try {
@@ -477,8 +508,8 @@ function installTargetBinding(options = {}) {
     // to the Floor (clearUndo). Returns the undo position before and after.
     if (!editorReady(editor)) fail('no editor');
     const at = () => { try { return editor.add(0x294).readS32(); } catch (_) { return null; } };
-    const open = new NativeFunction(editorEntry(editor, 0xd4, 0x4ffa80, 'undo-open'), 'int', ['pointer', 'uint'], 'thiscall');
-    const close = new NativeFunction(editorEntry(editor, 0xd8, 0x5044b0, 'undo-close'), 'int', ['pointer', 'int'], 'thiscall');
+    const open = stepOpens(new NativeFunction(editorEntry(editor, 0xd4, 0x4ffa80, 'undo-open'), 'int', ['pointer', 'uint'], 'thiscall'));
+    const close = stepCloses(new NativeFunction(editorEntry(editor, 0xd8, 0x5044b0, 'undo-close'), 'int', ['pointer', 'int'], 'thiscall'));
     const before = at();
     open(editor, 0x80000000);
     close(editor, 0);
@@ -612,8 +643,8 @@ function installTargetBinding(options = {}) {
     if (!editorReady(editor) || ![0, 1].includes(dsp) || ![0, 1].includes(row) || !Number.isInteger(col) || col < 0 || col > 15 ||
         (!(engines.has(symbol) || IR_MODEL.test(symbol)) && symbol !== FULL_MODEL) || !Number.isInteger(slot) || slot < 1 || slot > lastSlot(symbol)) fail('unsupported cell, engine or slot');
     const add = new NativeFunction(editorEntry(editor, 0xa8, 0x4ff300, 'add-block'), 'int', ['pointer', 'int', 'pointer', 'pointer', 'uint'], 'thiscall');
-    const open = new NativeFunction(editorEntry(editor, 0xd4, 0x4ffa80, 'undo-open'), 'int', ['pointer', 'uint'], 'thiscall');
-    const close = new NativeFunction(editorEntry(editor, 0xd8, 0x5044b0, 'undo-close'), 'int', ['pointer', 'int'], 'thiscall');
+    const open = stepOpens(new NativeFunction(editorEntry(editor, 0xd4, 0x4ffa80, 'undo-open'), 'int', ['pointer', 'uint'], 'thiscall'));
+    const close = stepCloses(new NativeFunction(editorEntry(editor, 0xd8, 0x5044b0, 'undo-close'), 'int', ['pointer', 'int'], 'thiscall'));
     // (the slot refused after the add: the step is still closed with the add's own result, so it is one undo step and one
     // Undo removes the block; the error says the block was added)
     let value = null, made = null, result = -1, unset = null;
@@ -683,8 +714,8 @@ function installTargetBinding(options = {}) {
     if (!editorReady(editor) || ![0, 1].includes(dsp) || !/^block\d{1,2}$/.test(blockName) || !(engines.has(symbol) || (keep && symbol === FULL_MODEL)) ||
         !Number.isInteger(slot) || slot < 1 || slot > lastSlot(symbol)) fail('unsupported block, engine or slot');
     const kept = keep && typeof keep === 'object' ? Object.keys(keep).filter(k => keyPattern.test(k) && !fixedKeys.has(k) && k !== 'Index').slice(0, 32) : [];
-    const open = new NativeFunction(editorEntry(editor, 0xd4, 0x4ffa80, 'undo-open'), 'int', ['pointer', 'uint'], 'thiscall');
-    const close = new NativeFunction(editorEntry(editor, 0xd8, 0x5044b0, 'undo-close'), 'int', ['pointer', 'int'], 'thiscall');
+    const open = stepOpens(new NativeFunction(editorEntry(editor, 0xd4, 0x4ffa80, 'undo-open'), 'int', ['pointer', 'uint'], 'thiscall'));
+    const close = stepCloses(new NativeFunction(editorEntry(editor, 0xd8, 0x5044b0, 'undo-close'), 'int', ['pointer', 'int'], 'thiscall'));
     let block = null, key = null, value = null, result = -1;
     const back = {};
     try {
@@ -761,8 +792,8 @@ function installTargetBinding(options = {}) {
     if (taken(row, col)) return null;
     const move = new NativeFunction(editorEntry(editor, 0xa0, 0x5123c0, 'move-block'), 'int', ['pointer', 'int', 'pointer', 'pointer', 'uint'], 'thiscall');
     const add = new NativeFunction(editorEntry(editor, 0xa8, 0x4ff300, 'add-block'), 'int', ['pointer', 'int', 'pointer', 'pointer', 'uint'], 'thiscall');
-    const open = new NativeFunction(editorEntry(editor, 0xd4, 0x4ffa80, 'undo-open'), 'int', ['pointer', 'uint'], 'thiscall');
-    const close = new NativeFunction(editorEntry(editor, 0xd8, 0x5044b0, 'undo-close'), 'int', ['pointer', 'int'], 'thiscall');
+    const open = stepOpens(new NativeFunction(editorEntry(editor, 0xd4, 0x4ffa80, 'undo-open'), 'int', ['pointer', 'uint'], 'thiscall'));
+    const close = stepCloses(new NativeFunction(editorEntry(editor, 0xd8, 0x5044b0, 'undo-close'), 'int', ['pointer', 'int'], 'thiscall'));
     const before = [...at.keys()];
     let made = null, result = 0;
     open(editor, 0x80000000);
@@ -960,8 +991,8 @@ function installTargetBinding(options = {}) {
     const canPaste = new NativeFunction(editorEntry(editor, 0xc8, 0x500320, 'can-paste'), 'int', ['pointer', 'int', 'int', 'pointer', 'uint'], 'thiscall');
     const paste = new NativeFunction(editorEntry(editor, 0xc4, 0x513620, 'paste'), 'int', ['pointer', 'int', 'int', 'pointer', 'uint'], 'thiscall');
     const remove = new NativeFunction(editorEntry(editor, 0xb0, 0x514bc0, 'remove-block'), 'int', ['pointer', 'int', 'pointer', 'uint'], 'thiscall');
-    const open = new NativeFunction(editorEntry(editor, 0xd4, 0x4ffa80, 'undo-open'), 'int', ['pointer', 'uint'], 'thiscall');
-    const close = new NativeFunction(editorEntry(editor, 0xd8, 0x5044b0, 'undo-close'), 'int', ['pointer', 'int'], 'thiscall');
+    const open = stepOpens(new NativeFunction(editorEntry(editor, 0xd4, 0x4ffa80, 'undo-open'), 'int', ['pointer', 'uint'], 'thiscall'));
+    const close = stepCloses(new NativeFunction(editorEntry(editor, 0xd8, 0x5044b0, 'undo-close'), 'int', ['pointer', 'int'], 'thiscall'));
     let name = null;
     const cell = emptyVariant();
     try {
@@ -1009,7 +1040,7 @@ function installTargetBinding(options = {}) {
     return true;
   }
   return { capture, read, restore, release, peekSlot, peekModel, peekValue, peekGlobal, peekTree, writeTree, recallSnapshot, renameSnapshot, setSnapshotColor, markChanged, clearUndo, setValue, setValues, setIndex, setModel, setModelCapture, addModel, addCapture, lastReread, insertBlock, undo, redo, canRedo, canUndo,
-           removeBlock, dropEngine, moveBlock, moveAcross, moveSplit, selectNode, removeNode, restoreNode, fullRefusal, fullBlock };
+           removeBlock, dropEngine, moveBlock, moveAcross, moveSplit, selectNode, removeNode, restoreNode, fullRefusal, fullBlock, floorRecordsHeld };
 }
 
 if (typeof module !== 'undefined' && module.exports) {

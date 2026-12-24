@@ -357,14 +357,22 @@ knob (its Model knob today). Planned for the same release as "one amp, one numbe
 | Snapshot values and on / off in snapshots | **Lost** for a knob snapshots move. A block with an amp per snapshot puts them back (below); a block with one amp does not | The page compares the block's assignments read before and after (`state.assign`) and says what HX Edit did not keep, with "Check the block before you save" |
 | The block's own look | Kept between A2 Lite, Lite 16, Lite 14 and Pedal: a NAM block's look is keyed by its number (`slot:N`, `lookBlockKey`) | **Open**: the Full's is keyed by its model (it has no `slot`), so a switch to or from the Full does not carry it. Changing the key touches saved looks and the Floor's block table: not done here |
 
-**Undo after a version switch is not reliable (a Floor, 2026-12-24, with and without controllers).** HX Edit's Undo sends the whole
-preset back. On a NAM block added on the Floor before HX Edit started, one Undo of A2 Lite to Lite 14 left Lite 14, and of
-A2 Lite (or Lite 14) to Lite 16 left Lite 16 on another number (29), on the Floor too. The same Undo was right 13 times in
-a row after the block's amp had been turned per snapshot and back. Undo between a NAM block and a stock amp was right.
-The cause is not known. An Undo that is right still drops the block's controllers.
+**Undo after a version switch (a Floor, 2026-12-24).** One Undo puts the old version back, and Redo the new one, with the
+pedal, footswitch and MIDI links. Two faults were behind the wrong ones seen before:
+
+- *The wrong version.* The Floor answers a new block type with "its number is now N". When HX Edit's thread for the Floor's
+  messages took that in before our number was written (about a millisecond), HX Edit filed a whole-preset record of its
+  own (`0x514aa0`) in place of our open step, with the type already changed, and Undo sent that preset back. Such a
+  record is now held back while a step of ours is open (`target_binding.js` holdFloorRecords); a change made on the
+  Floor at any other time is recorded as before. The swap's trace line says how many were held (`held`). It came up
+  on 9 of 9 switches counted, and every Undo was right.
+- *The links gone.* HX Edit's Undo and Redo of such a step send the whole preset, and HX Edit writes it without the
+  controllers of its NAM blocks (a stock amp's are in it). The page's Undo and Redo write them back (`focus_view.js`
+  undoLinks). HX Edit's own Undo, outside the Workbench and Focus Mode, still drops them, and a knob that snapshots
+  move stays lost.
 
 Only a real HX Edit (and Floor) can show: that the knobs written inside the step come back with one Undo and are not
-a second step; what one Undo leaves of the controllers after a switch that put them back; whether the knobs kept
+a second step; whether the knobs kept
 are written into the current snapshot only; whether the Floor puts the Full's engine on path 2 when a block becomes a
 Full by a type change (not an add), and takes it away when it stops being one ("Remove the unused engine" covers one
 left over); the sound during a switch.
