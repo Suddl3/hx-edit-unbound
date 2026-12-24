@@ -481,6 +481,16 @@ def _text(value):
     return value
 
 
+def _identity(reply):
+    """The 0x4f reply with its text as text, but "set" (the Floor's settings table) as the bytes it came as."""
+    said = _text(reply)
+    if isinstance(reply, dict):
+        for key in (b'set', 'set'):
+            if key in reply:
+                said['set'] = reply[key]
+    return said
+
+
 def ask_floor(firmware_tools, *, find=None, opener=None, timeout=1.5, then=None):
     """Ask the connected Floor which firmware it runs (editor command 0x4f), before HX Edit takes the USB editor
     interface: one request on the editor service through the same WinUSB link the LT profile scan uses. The profile
@@ -510,7 +520,7 @@ def ask_floor(firmware_tools, *, find=None, opener=None, timeout=1.5, then=None)
                 found = from_identity(_text(reply))
                 if found is not None and then is not None:
                     try:
-                        then(channel, path, _text(reply))
+                        then(channel, path, _identity(reply))
                     except Exception as error:      # (the settings reading is its own: never the firmware's answer)
                         print(f'Could not read the Floor settings: {error}')
             except HxError:
