@@ -37,7 +37,7 @@ APP_FILES = ('start-hx-edit-nam-macos.py', 'prepare_editor_macos.py', 'nam_catal
              'floor_capture.py', 'floor_inventory.py',
              # (what the launcher imports, followed through, and the pages they read: tests/test_macos_library_files.py)
              'floor_capture_store.py', 'floor_firmware.py', 'floor_lite_migration.py', 'floor_memory.py',
-             'floor_raw_converter.py', 'floor_send.py', 'floor_presets.py', 'floor_store.py', 'floor_store_live.py', 'floor_live.py',
+             'floor_raw_converter.py', 'floor_send.py', 'floor_presets.py', 'floor_store.py', 'floor_store_live.py', 'floor_store_preview.py', 'floor_live.py',
              'gear_follow.py', 'link_proxy.py',
              'focus_view.py', 'focus_view.html', 'lite_migration_ui.py', 'nam_ab.py', 'nam_level.py', 'nam_level_flow.py',
              'nam_light.py',       # tone_preview imports it as it loads (since 2026-11-20)

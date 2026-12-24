@@ -5018,13 +5018,27 @@ function libFloorActions(row) {
   // has its actions only)
   const liteFloor = !!(lib && lib.floorStore && lib.floorStore.lite);
   // (a store Floor with nothing to say here: no heading either, the version rows below have the actions)
-  if (liteFloor && !fs.text && !(!fs.navigation && levelSession !== 'open')) return box;
-  box.append(el('h5', '', 'On the Floor'));
+  // (a preview there borrows a free store number through HX Edit's link while it is in place: floor_store_preview)
+  const storePreview = liteFloor && !!lib.floorStore.live;
+  if (liteFloor && !storePreview && !fs.text && !(!fs.navigation && levelSession !== 'open')) return box;
+  // (its Preview alone needs no heading: one only with words to go under it)
+  if (!liteFloor || fs.text || (!fs.navigation && levelSession !== 'open')) box.append(el('h5', '', 'On the Floor'));
   if (!liteFloor && storeShown()) box.append(el('span', 'note2 where', row.floorWhere || 'Not on the Floor'));
   if (!fs.navigation && levelSession !== 'open') { box.append(el('span', 'note2', levelSession ? 'Connecting to HX Edit…' : 'Not connected to HX Edit: the Floor actions are not available. Open the library again to retry.')); return box; }
   // (a Floor whose store holds its captures: no IR-slot Put and no preview through User IR 128, which a NAM block there
   // does not play; the store's own Put on Floor follows: libStoreActions)
-  if (liteFloor) { if (fs.text) box.append(el('span', 'note2', fs.text)); return box; }
+  if (liteFloor) {
+    if (fs.text) box.append(el('span', 'note2', fs.text));
+    if (storePreview) {
+      const hear = el('button', 'btn', trial ? 'End preview' : 'Preview'), line = el('div', 'btnrow');
+      hear.disabled = busy || (!trial && !fs.can_audition);
+      hear.title = trial ? 'Put the selected block back as it was' : fs.can_audition ? 'Try it on the selected NAM block from a free number of the Floor’s capture store. Nothing is kept until you put it on the Floor.' : 'Select a NAM block in the chain first.';
+      hear.onclick = () => ask('levels', trial ? {do: 'end'} : {do: 'pick', arg: row.id});
+      line.append(hear);
+      box.append(line);
+    }
+    return box;
+  }
   const verified = ['verified', 'partial'].includes(row.slotState) && (row.irSlots || []).length, pending = (row.pendingSlots || []).length > 0;
   const line = el('div', 'btnrow'), put = el('button', 'btn pri', storeShown() ? 'Put on Floor as Lite (IR slot)' : verified ? 'Use on the selected block' : 'Put on the Floor');
   put.disabled = busy || !fs.can_install || pending;
@@ -6202,7 +6216,7 @@ function drawTray() {
     const card = el('div', 'np'), row = el('div', 'row'), words = el('div'), acts = el('div', 'acts'), line = el('small'), eq = el('span', 'eq');
     for (const height of [5, 10, 7]) { const bar = el('i'); bar.style.height = height + 'px'; eq.append(bar); }
     // (a Lite-store Floor: no preview there yet, so the tone is kept in the NAM library at Select and nothing plays)
-    if (playing.noPreview) line.append('In your NAM library on this PC. Preview on this Floor comes later: choose a version and Put on Floor.');
+    if (playing.noPreview) line.append('In your NAM library on this PC. Preview on this Floor needs HX Edit’s link to its capture store, which is not ready now: choose a version and Put on Floor.');
     else line.append(eq, 'Playing on ', el('em', '', where), '. Nothing is saved.' + (playing.kept ? ' It is in your library.' : ''));
     words.append(el('b', '', playing.name), line);
     row.append(image(captureUrls({icon: playing.icon}), '', true, true), words);

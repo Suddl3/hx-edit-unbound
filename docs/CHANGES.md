@@ -1,5 +1,12 @@
 # What's new
 
+## Unreleased
+
+- **Previews on a Floor whose store holds your captures**: on a Floor where a NAM block plays from the capture store (NAM A2 Lite, Lite 16, Lite 14 or Pedal), a TONE3000 or library preview borrows a free store number while it plays: 128 when it is free, else the highest free one that no capture waiting to go to the Floor, and no preset the editor knows, uses. It never replaces or removes a capture of yours. When the same capture is in the store already, the block plays it from there and nothing is sent. End preview puts the block back on its own capture first, then empties the number. **Put on Floor** of the same version keeps the capture where it is, with no second send; saving the preset while it plays keeps it too. The borrowed number never shows as on the Floor in the library, the pictures or the Lite migration's plan. When no number is free, or HX Edit's link to the store is not ready, the preview says why and changes nothing. A preview cut off by a crash is cleaned up at the next start, only while the store still holds exactly that file and no preset plays it. A preview takes a few seconds longer than one through User IR 128, because the capture goes into the store through HX Edit first. A Floor without a store, or with one for the Full only, previews through User IR 128 as before.
+- **Known**:
+  - Not yet run on a Floor: the offline tests use a simulated Floor.
+  - If the editor crashes while a preview plays and that preset is then saved on the Floor, the block keeps the borrowed number and the editor leaves it in the store.
+
 ## December 15: v0.10.0, the Floor's capture store
 
 The capture store is headnoodle's work (#65), and Helix LT support is LoyK's (#69). Thank you both.
@@ -21,7 +28,7 @@ The capture store is headnoodle's work (#65), and Helix LT support is LoyK's (#6
 - **Known**:
   - The store has run on one Floor, its author's. The parts for a Floor without a store, a blank store and a store that can't be read are covered by the offline tests with a simulated Floor.
   - A look on a preset that was moved, or renamed in HX Edit's own Presets list, while the editor is open waits for the editor's next reading of the Floor's presets.
-  - Previews through User IR slot 128 are not available for a Lite on a Lite-store Floor: put it on the Floor to hear it.
+  - Previews through User IR slot 128 are not available for a Lite on a Lite-store Floor: put it on the Floor to hear it. (Fixed in the next release: a preview there borrows a free store number.)
   - A Full that is in the way of a Lite is moved only by the command-line tool.
 
 ## December 14: v0.9.0

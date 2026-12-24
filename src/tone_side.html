@@ -145,7 +145,7 @@ function toneStoreButtons(offer, versions, libRow) {
       words.append(el('b', '', playing.name));
       const line = el('small');
       // (a Lite-store Floor: no preview there yet, so the tone is kept in the NAM library at Select and nothing plays)
-      if (playing.noPreview) line.append('In your NAM library on this PC. Preview on this Floor comes later: choose a version and Put on Floor.');
+      if (playing.noPreview) line.append('In your NAM library on this PC. Preview on this Floor needs HX Edit’s link to its capture store, which is not ready now: choose a version and Put on Floor.');
       else line.append('▶ Playing on ', el('em', '', aim ? (aim.name || 'the NAM block') + ', ' + where(aim) : 'the NAM block'), '. Nothing is saved.');
       words.append(line);
       row.append(pic(playing.pic), words);

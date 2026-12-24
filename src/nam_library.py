@@ -1175,6 +1175,11 @@ class Library:
             cid, idx = getattr(entry, 'cid', None), getattr(entry, 'idx', None)
             if not isinstance(cid, (bytes, bytearray)) or len(cid) != 16 or not isinstance(idx, int):
                 return 0
+        # (a number a preview borrowed, floor_store_preview, as floor-memory.json beside the catalog has it: never one of
+        # this library's captures "on the Floor")
+        import floor_memory
+        import floor_store_preview
+        listed = list(floor_store_preview.hide(listed, floor_memory.store_previews(self.folder)))
         # the Full is matched by its .nam's id among the Full files only (a Full and a Lite are different files: the
         # Floor's own rule compares the id and the kind)
         found = {bytes(entry.cid): entry for entry in listed if getattr(entry, 'kind', 1) in (None, 1)}
