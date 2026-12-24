@@ -350,13 +350,38 @@ function snapRule(block, v) {
                           return ampRuleControllers(model, p.min, p.max); })()});
   return {check, plan: ampRulePutPlan(v, check, table, amp), amp};
 }
+// Global Settings > Snapshot Edits = Discard: the Floor forgets a snapshot's changes as soon as another snapshot is
+// recalled, unless the preset was saved. A job over several snapshots then leaves none of its values, and a version
+// change (HX Edit gives every snapshot the playing amp, then the job puts the others back) would wipe the other
+// snapshots' amps: seen on a Floor 2026-12-23. So neither is started; not read: as before, the reading after it tells.
+const snapForgets = () => typeof ampRuleSnapshotEdits === 'function' && ampRuleSnapshotEdits(typeof options !== 'undefined' && options ? options.floorSettings : null) === 'Discard';
+const SNAP_FORGETS = 'This Floor forgets a snapshot\u2019s changes when you leave it (Snapshot Edits is on Discard)';
+function snapForgetsSay(block, steps) {
+  const now = snapNow();
+  if (!snapForgets() || !(steps || []).some(x => x.snapshot !== now)) return false;
+  snapPop = null;
+  snapSaid = {dsp: block.dsp, id: block.id, kind: 'refused', text: SNAP_FORGETS + ', so this cannot be done over several snapshots. Nothing was changed. Set Snapshot Edits to Recall in Settings first.'};
+  snapRedraw();
+  return true;
+}
+// Would a version change lose what another snapshot has? Any value snapshots move that is not the playing one's.
+// live: the playing snapshot's values now ({key: value}), else as saved.
+function snapSwitchLoses(assign, now, live) {
+  const at = s => ((((assign || {}).snapshots || [])[s] || {}).values) || {};
+  return snapMovedKeys(assign).some(key => {
+    const here = live && live[key] !== undefined && live[key] !== null ? live[key] : at(now)[key];
+    return ((assign || {}).snapshots || []).some((_, s) => s !== now && at(s)[key] !== undefined && at(s)[key] !== null && !snapSame(at(s)[key], here));
+  });
+}
+const snapLiveValues = block => ({...((typeof state !== 'undefined' && state && state.values) || {}), [SNAP_MODEL]: block.slot});
+const snapSwitchForgets = block => snapForgets() && snapSwitchLoses(snapAssign(block), snapNow(), snapLiveValues(block));
 // The one action with a refusal: the amp of the snapshot being edited put on every blocking snapshot (warned first, as
 // any job over several snapshots), after which the version change goes through. The switch is the job's own (job.then:
 // this block, its model, the preset, the version confirmed): it goes only when that job ends whole on that block in that
 // preset (snapVerify); a preset change, another block, a time-out or a failed step ends the job and the switch with it.
 async function snapPutCurrent(block, v, plan) {
   const st = snapState(block), now = snapNow();
-  if (!st || !plan || !plan.length || snapBusy(block) || now === null) return false;
+  if (!st || !plan || !plan.length || snapBusy(block) || now === null || snapForgetsSay(block, plan)) return false;
   if (typeof confirmBox === 'function' && !(await confirmBox(snapStepWords(plan, now, snapNames()) + ' Then the block switches to ' + SNAP_V[v] + '.', 'Put it there and switch'))) return false;
   snapAsk(block, 'bulk', {steps: plan, back: true}, {before: {numbers: st.read.numbers.slice()}, touched: plan.map(x => x.snapshot), num: plan[0].values[SNAP_MODEL],
                                                      then: {to: v, model: block.model}});
@@ -441,6 +466,7 @@ async function snapBulk(block, num, targets) {
   const steps = snapCopySteps(st.read, num, targets);
   snapPop = null;
   if (!steps.length) { snapSaid = {dsp: block.dsp, id: block.id, kind: 'done', text: 'Those snapshots play that amp already.'}; snapRedraw(); return false; }
+  if (snapForgetsSay(block, steps)) return false;
   if (typeof confirmBox === 'function' && !(await confirmBox(snapStepWords(steps, now, snapNames()), steps.length === 1 ? 'Set it' : 'Set them'))) { snapRedraw(); return false; }
   snapAsk(block, 'bulk', {steps, back: true}, {before: {numbers: st.read.numbers.slice()}, touched: steps.map(x => x.snapshot), num});
   return true;
@@ -451,7 +477,7 @@ async function snapPutBack(block, back) {
   const now = snapNow();
   if (back.kind === 'numbers') {
     const steps = snapBackSteps(back.numbers, back.touched);
-    if (!steps.length) return false;
+    if (!steps.length || snapForgetsSay(block, steps)) return false;
     if (typeof confirmBox === 'function' && !(await confirmBox(snapStepWords(steps, now, snapNames()), 'Put back'))) return false;
     snapAsk(block, 'putback', {steps, back: true}, {before: {numbers: back.numbers.slice()}, touched: back.touched});
     return true;
@@ -468,6 +494,12 @@ async function snapPutBack(block, back) {
 function snapSwitch(block, engine, before, put) {
   const assign = snapAssign(block);
   if (!assign || snapBusy(block)) return false;
+  if (before ? snapForgets() && snapSwitchLoses(before.assign, snapNow()) : snapSwitchForgets(block)) {
+    snapCheck = null;
+    snapSaid = {dsp: block.dsp, id: block.id, kind: 'refused', text: SNAP_FORGETS + ', so the other snapshots would lose their amps. Nothing was switched. Set Snapshot Edits to Recall in Settings first.'};
+    snapRedraw();
+    return false;
+  }
   const keep = before || {kind: 'block', model: block.model, slot: block.slot, assign: JSON.parse(JSON.stringify(assign)), plain: snapPlain(block, assign)};
   snapCheck = null; snapSaid = null;
   snapJobNow = {token: null, kind: before ? 'putback' : 'version', dsp: block.dsp, id: block.id, phase: 'switching', at: Date.now(), preset: snapPreset(), to: engine, before: keep,
@@ -751,6 +783,7 @@ function snapAmpsView(block) {
   const wrap = el('div'); wrap.style.cssText = 'display:grid;gap:8px;min-width:0';
   wrap.append(box);
   if (st.read.on) wrap.append(el('p', 'sa-note', checking ? 'Each amp needs a ' + SNAP_V[checking.to] + ' on the Floor before the block can switch. Nothing changes until you press Switch.'
+                                                          : snapForgets() ? SNAP_FORGETS + '. After a Change, save the preset before you go to another snapshot, or set Snapshot Edits to Recall in Settings.'
                                                           : 'Change switches to that snapshot so you hear the amp. Every amp plays as ' + SNAP_V[st.variant] + ', this block’s version.'));
   return wrap;
 }
@@ -784,7 +817,7 @@ function snapSaidLine(block) {
     const b = el('button', 'btn sm', 'Put the amps back');
     b.onclick = async () => {
       const now = snapAssign(block), plan = now ? snapRestorePlan(back.assign, now, snapCount()) : null;
-      if (!plan || (!plan.steps.length && !Object.keys(plan.controllers).length)) return;
+      if (!plan || (!plan.steps.length && !Object.keys(plan.controllers).length) || snapForgetsSay(block, plan.steps)) return;
       if (typeof confirmBox === 'function' && !(await confirmBox(snapStepWords(plan.steps, snapNow(), snapNames()), 'Put back'))) return;
       snapAsk(block, 'version', {controllers: plan.controllers, steps: plan.steps, back: true}, {to: block.model, relink: true, before: {kind: 'block', model: block.model, assign: back.assign, plain: {}}});
     };
@@ -912,12 +945,12 @@ function snapCheckBox(block, st) {
     box.append(line);
   }
   // (the Floor's rule: every snapshot, the one playing as Snapshot Edits has it, and the Model's EXP / footswitch amps)
-  const rule = snapRule(block, c.to), refused = rule && !rule.check.ok;
+  const rule = snapRule(block, c.to), refused = rule && !rule.check.ok, forgets = snapSwitchForgets(block);
   if (refused) {
     const said = el('p', 'warn sa-rule', rule.check.text + (rule.check.unread ? '' : '.'));
     said.setAttribute('role', 'status');
     box.append(said);
-    if (rule.plan) {
+    if (rule.plan && !snapForgets()) {
       const at = snapAt(st.amps, st.rows, rule.amp, c.to, st.slots), who = at.name || 'No. ' + rule.amp;
       const put = el('button', 'btn sm pri', 'Put ' + who + ' on ' + ampRuleSnapshotsText(rule.check.blocking, c.to).replace(/ ha(s|ve) no .*$/, '') + ' and switch');
       put.title = 'The amp of ' + (snapNames()[snapNow()] || 'this snapshot') + ' (No. ' + rule.amp + ') goes on every snapshot without ' + SNAP_V[c.to] + ', then the block switches. Nothing else changes.';
@@ -926,15 +959,20 @@ function snapCheckBox(block, st) {
       box.append(put);
     }
   }
-  box.append(el('p', '', 'After the switch the Floor steps through the snapshots for a few seconds to check each amp. Turn down first.'));
+  if (forgets) {
+    const said = el('p', 'warn sa-rule', SNAP_FORGETS + ', so the other snapshots would lose their amps. Set Snapshot Edits to Recall in Settings first.');
+    said.setAttribute('role', 'status');
+    box.append(said);
+  }
+  else box.append(el('p', '', 'After the switch the Floor steps through the snapshots for a few seconds to check each amp. Turn down first.'));
   const row = el('div', 'btnrow'), cancel = el('button', 'btn sm', 'Cancel'), go = el('button', 'btn sm', 'Switch');
   cancel.onclick = () => { snapCheck = null; snapRedraw(); };
-  go.disabled = !check.ready || refused || snapBusy(block);
+  go.disabled = !check.ready || refused || forgets || snapBusy(block);
   go.onclick = () => snapSwitch(block, SNAP_VERSION_BLOCK[c.to]);
   row.append(cancel, go);
   if (!check.ready && check.doable) {
     const all = el('button', 'btn sm pri', c.auto ? 'Working…' : 'Make and send, then switch');
-    all.disabled = c.auto;
+    all.disabled = c.auto || forgets;
     all.onclick = () => { c.auto = true; snapCheckTick(); snapRedraw(); };
     row.append(all);
   }

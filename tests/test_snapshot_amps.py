@@ -779,6 +779,49 @@ class PickerCloseTests(unittest.TestCase):
         self.assertEqual(got, {'open': True, 'removed': 0})                 # (a plain reading leaves it open)
 
 
+class SnapshotEditsDiscardTests(unittest.TestCase):
+    """Global Settings > Snapshot Edits = Discard: the Floor forgets a snapshot's changes when it is left, so a job over
+    several snapshots leaves nothing and a version change would wipe the other snapshots' amps (a Floor, 2026-12-23)."""
+    DISCARD = "options = {floorSettings: {categories: [{pages: [{rows: [{id: 73, value: 'Discard'}]}]}]}};\n"
+    RECALL = DISCARD.replace('Discard', 'Recall')
+    SAY = '{asked: asked.map(a => a[0]), said: snapSaid && snapSaid.text, kind: snapSaid && snapSaid.kind}'
+
+    def test_a_version_change_that_would_lose_amps_is_never_asked(self):
+        got = page(self.DISCARD + "snapSwitch(b(), 'HD2_AmpNAMLite');", self.SAY)
+        self.assertEqual((got['asked'], got['kind']), ([], 'refused'))
+        self.assertIn('Nothing was switched. Set Snapshot Edits to Recall in Settings first.', got['said'])
+
+    def test_with_recall_or_not_read_it_goes(self):
+        for options in (self.RECALL, ''):
+            self.assertEqual(page(options + "snapSwitch(b(), 'HD2_AmpNAMLite');", self.SAY)['asked'], ['version'])
+
+    def test_the_same_values_in_every_snapshot_lose_nothing(self):
+        same = dict(numbers=[5] * 8, bass=[4] * 8)
+        self.assertEqual(page(self.DISCARD + "snapSwitch(b(), 'HD2_AmpNAMLite');", self.SAY, **same)['asked'], ['version'])
+        # (a knob other than the amp that differs is lost the same way)
+        self.assertEqual(page(self.DISCARD + "snapSwitch(b(), 'HD2_AmpNAMLite');", self.SAY, numbers=[5] * 8)['asked'], [])
+        # (and the playing snapshot's unsaved amp, not in HX Edit's record yet, counts)
+        self.assertEqual(page(self.DISCARD + "snapSwitch(b(), 'HD2_AmpNAMLite');", self.SAY, slot=12, **same)['asked'], [])
+
+    def test_the_check_says_it_and_switch_is_off(self):
+        got = page(self.DISCARD + "snapCheck = {dsp: 0, id: 'block1', to: 'original', auto: false, making: {}, sent: {}};\n"
+                   'const box = snapCheckBox(b(), snapState(b()));', "{words: text(box), off: buttons(box, 'Switch')[0].disabled}")
+        self.assertTrue(got['off'])
+        self.assertIn('the other snapshots would lose their amps', got['words'])
+        self.assertNotIn('steps through', got['words'])
+
+    def test_a_job_over_several_snapshots_is_refused_before_its_warning(self):
+        got = page(self.DISCARD + 'await snapBulk(b(), 5, [0, 1, 2, 3, 4, 5, 6, 7]);', self.SAY[:-1] + ', confirmed}')
+        self.assertEqual((got['asked'], got['confirmed'], got['kind']), ([], [], 'refused'))
+        self.assertEqual(page(self.RECALL + 'await snapBulk(b(), 5, [0, 1, 2, 3, 4, 5, 6, 7]);', self.SAY)['asked'], ['snapJob'])
+
+    def test_one_snapshots_change_still_goes_and_the_page_says_to_save(self):
+        got = page(self.DISCARD + 'const view = text(snapAmpsView(b())); snapChange(b(), 3, 5);', '{asked: asked.map(a => a[0]), view}')
+        self.assertEqual(got['asked'], ['snapJob'])
+        self.assertIn('save the preset before you go to another snapshot', got['view'])
+        self.assertNotIn('save the preset before', page(self.RECALL, 'text(snapAmpsView(b()))'))
+
+
 class TileKindTests(unittest.TestCase):
     """The block tile's kind: from the capture's gear, which only the library knows; plain "NAM" when it is not known,
     never "NAM Other" for an amp only the Floor's list knows."""

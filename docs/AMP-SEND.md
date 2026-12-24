@@ -418,10 +418,15 @@ DESIGN.md` (Option A), with the owner's changes below. Pictures of the built pan
 Not met: a job over several snapshots is not one Undo. Each recall is HX Edit's own and each write is its own step;
 Put back is offered instead. Only a real Floor can show (the page reads back and says what it finds, it does not
 assume): what HX Edit keeps of the snapshot values and controllers on a type change; whether turning the controller
-on keeps each snapshot's amp or copies the one playing; whether a write in a snapshot that is not on survives
-Global Settings > Snapshot Edits = Discard; how many Undo steps a recall leaves; the time and the sound of each hop;
+on keeps each snapshot's amp or copies the one playing; how many Undo steps a recall leaves; the time and the sound of each hop;
 how late HX Edit's record of a snapshot that is not on catches up; the library reload after a version switch; the
 Version knob dropping the link.
+
+Seen on a Floor (2026-12-23): turning the controller on copies the playing amp into every snapshot, and so does a type
+change, after which the job puts the others back. With Global Settings > Snapshot Edits = Discard the Floor forgets a
+snapshot's changes when another is recalled, so that job leaves nothing and the other snapshots' amps are gone from the
+edited preset. On Discard the page therefore refuses a version change that would lose a value, and any job over several
+snapshots, and says to save the preset after each Change (`snapForgets` in snapshot_amps.js).
 
 ### What to try on a Floor
 
