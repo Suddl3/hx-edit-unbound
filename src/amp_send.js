@@ -914,7 +914,7 @@ function ampSwitchReading(now) {
     // (what HX Edit did not keep, once its reading of the block's assignments came with the new type)
     const after = now.assign && now.assign.dsp === was.dsp && now.assign.id === was.id ? now.assign : null;
     const lost = ampSwitchLost(was.assign, after);
-    if (lost.length) ampSwitchSaid = {dsp: was.dsp, id: was.id, kind: 'lost', text: 'HX Edit did not keep ' + lost.join(', ') + '. Undo puts the block back as it was.'};
+    if (lost.length) ampSwitchSaid = {dsp: was.dsp, id: was.id, kind: 'lost', text: 'HX Edit did not keep ' + lost.join(', ') + '. Check the block before you save.'};
   }
   if (was !== ampSwitch && typeof shownPanel !== 'undefined') shownPanel = '';
 }

@@ -353,9 +353,15 @@ knob (its Model knob today). Planned for the same release as "one amp, one numbe
 | The number | Kept: written in the same step (Index; the Full's Model is its Index too) | Kept |
 | Knob values | **Lost**: HX Edit gives a new model its defaults (live 2026-11-30, Input 10 to 5, Bass 0.4 to 5; `tone_view` `keepKnobs` writes them back as a step of its own, the Workbench's capture swap did not) | **Fixed**: Drive, Bass, Mid, Treble, Presence, Ch Vol, Polarity written back inside the same undo step, only those that differ and fit (`setModelCapture` keep) |
 | Bypass (on / off, bypass level) | Not known whether a type change resets them | Written back with the knobs when they differ |
-| Controllers (EXP pedal, footswitch, Variax, MIDI CC) and the block's footswitch | **Lost**: HX Edit takes the controllers off with the type change (a Floor, 2026-12-23) | **Fixed**: read before the change, and what is missing or on another range right after it written back as the "Bypass and controllers" tab writes it (`focus_view.js` `versionLinksBack`). Not part of the undo step. Tried on tests only so far |
-| Snapshot values and on / off in snapshots | **Lost** for a knob snapshots move. A block with an amp per snapshot puts them back (below); a block with one amp does not | The page compares the block's assignments read before and after (`state.assign`) and says what HX Edit did not keep, with "Undo puts the block back as it was" |
+| Controllers (EXP pedal, footswitch, Variax, MIDI CC) and the block's footswitch | **Lost**: HX Edit takes the controllers off with the type change (a Floor, 2026-12-23) | **Fixed**: read before the change, and what is missing or on another range right after it written back as the "Bypass and controllers" tab writes it (`focus_view.js` `versionLinksBack`). Seen on a Floor 2026-12-24: the amp's and Bass's EXP pedal, a footswitch on the amp and a MIDI CC all stay, with their ranges; the block's own on / off footswitch HX Edit keeps itself. Not part of the undo step: see below |
+| Snapshot values and on / off in snapshots | **Lost** for a knob snapshots move. A block with an amp per snapshot puts them back (below); a block with one amp does not | The page compares the block's assignments read before and after (`state.assign`) and says what HX Edit did not keep, with "Check the block before you save" |
 | The block's own look | Kept between A2 Lite, Lite 16, Lite 14 and Pedal: a NAM block's look is keyed by its number (`slot:N`, `lookBlockKey`) | **Open**: the Full's is keyed by its model (it has no `slot`), so a switch to or from the Full does not carry it. Changing the key touches saved looks and the Floor's block table: not done here |
+
+**Undo after a version switch is not reliable (a Floor, 2026-12-24, with and without controllers).** HX Edit's Undo sends the whole
+preset back. On a NAM block added on the Floor before HX Edit started, one Undo of A2 Lite to Lite 14 left Lite 14, and of
+A2 Lite (or Lite 14) to Lite 16 left Lite 16 on another number (29), on the Floor too. The same Undo was right 13 times in
+a row after the block's amp had been turned per snapshot and back. Undo between a NAM block and a stock amp was right.
+The cause is not known. An Undo that is right still drops the block's controllers.
 
 Only a real HX Edit (and Floor) can show: that the knobs written inside the step come back with one Undo and are not
 a second step; what one Undo leaves of the controllers after a switch that put them back; whether the knobs kept
