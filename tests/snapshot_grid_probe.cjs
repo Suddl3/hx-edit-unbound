@@ -33,7 +33,7 @@ function run({asks, lag = 1, ticks = 40, during = () => {}, current = 0, values}
     const editor = {isNull: () => false, equals(other) { return other === this; }};
     let known = [{dsp: 0, id: 'block0'}], changed = false, current = ${current}, values = ${JSON.stringify(values)};
     let recalls = [], pending = [], setValues = [], notices = [], traces = [], header = {setlist: 1, preset: 30};
-    let gridJob = null, writes = [];
+    let gridJob = null, snapJob = null, writes = [];   // (snapJob: an amp-per-snapshot job, none here)
     const GRID_LANDED_MS = 1000, GRID_LATEST_MS = 5000, lag = ${lag};
     const send = message => { if (message.type === 'dspNotice') notices.push(message.text); else traces.push(message.stage); };
     const endDrag = () => {}, finish = () => {};

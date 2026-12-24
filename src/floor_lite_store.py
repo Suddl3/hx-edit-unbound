@@ -108,6 +108,32 @@ def variant_of(payload):
     return {0.0: 'original', 23 / 32: 'original', 16 / 32: 'light16', 14 / 32: 'light14'}.get(_layers(payload))
 
 
+# Where each of the A2 Lite's 23 layers sits in a payload (IR word order; hx-unbound-floor tools/sharc/nam_lite.py
+# stream and ir_samples): 8 header words, the rechannel (3), the head (bias + 48), its scale, then the layers, each
+# 18 + 9 * kernel words (nam_pack.KERNEL), 1,871 weights in all; then the silence state.
+KERNEL = (6,) * 14 + (15, 15) + (6,) * 7
+LAYERS_AT = 8 + 3 + 49 + 1
+
+
+def _layer_start(layer):
+    return LAYERS_AT + sum(18 + 9 * k for k in KERNEL[:layer])
+
+
+def trained_for(payload, variant):
+    """Whether a Lite 16 / Lite 14 payload is a trained copy: every weight of its layers past 16 (or 14) is zero, as
+    nam_refine --layers leaves them (floor_capture.mark_layers). An A2 Lite merely marked as Lite 16 keeps all 23 layers
+    and plays on a Lite 16 block as another sound (the volume steps heard on the owner's Floor, 2026-12-21). True for
+    every other variant."""
+    layers = {'light16': 16, 'light14': 14}.get(variant)
+    if layers is None:
+        return True
+    start, end = _layer_start(layers), _layer_start(len(KERNEL))
+    return all(value == 0.0 for (value,) in struct.iter_unpack('<f', bytes(payload)[4 * start:4 * end]))
+
+
+UNTRAINED = 'Not a trained {name}: its layers {first} to 23 are not empty (an A2 Lite marked as {name}?). Make the {name} again.'
+
+
 def check_payload(payload, variant):
     """Raise LiteStoreError unless payload is a store file of this variant: the firmware's COMMIT check, made before
     anything is sent (signature, word 4 of its kind, its layer mark, the scale, every word finite and within
@@ -129,6 +155,8 @@ def check_payload(payload, variant):
                              else 'This NAM format needs firmware outside the Floor A2 Lite profile')
     elif variant_of(payload) != variant:
         raise LiteStoreError(f'Marked for another layer count than {VARIANT_NAMES[variant]}')
+    elif not trained_for(payload, variant):
+        raise LiteStoreError(UNTRAINED.format(name=VARIANT_NAMES[variant], first={'light16': 17, 'light14': 15}[variant]))
     for (value,) in struct.iter_unpack('<f', payload):
         if not math.isfinite(value) or abs(value) > FLOAT_BOUND:
             raise LiteStoreError('Not a NAM Lite capture: a value out of range')
@@ -136,11 +164,14 @@ def check_payload(payload, variant):
 
 def marked(payload, variant):
     """The payload with a Light / Lighter variant's layer mark (word 7 = layers/32) when the converter left word 7 at 0,
-    as floor_capture.mark_layers does to a file; any other variant and a payload already marked come back unchanged."""
+    as floor_capture.mark_layers does to a file; any other variant and a payload already marked come back unchanged.
+    An untrained payload (its layers past the mark not empty: trained_for) is never marked: LiteStoreError."""
     payload = bytes(payload)
     layers = VARIANTS[variant][1] if variant in ('light16', 'light14') else None
     if layers is None or struct.unpack_from('<I', payload, 28)[0] != 0:
         return payload
+    if not trained_for(payload, variant):
+        raise LiteStoreError(UNTRAINED.format(name=VARIANT_NAMES[variant], first=layers + 1))
     return payload[:28] + struct.pack('<f', layers / 32) + payload[32:]
 
 

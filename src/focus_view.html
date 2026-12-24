@@ -616,7 +616,11 @@ function pickStoreCapture(block, c) {
     if (drop && drop.action === 'set') ask('set', drop.value); else toast(workbenchFullCaptureWords(c));
     return;
   }
-  const engine = workbenchStoreEngine(store.variants, c.variant, block.model);
+  // (a NAM Lite block keeps its version whatever version the capture names: a capture never switches it, that is the
+  // Version row's, which keeps every snapshot's amp; the launcher checks the number has this block's version)
+  const lite = ['HD2_AmpNAMLite', 'HD2_AmpNAMLite16', 'HD2_AmpNAMLite14'];
+  const keep = lite.includes(block.model) && ['original', 'light16', 'light14'].includes(c.variant);
+  const engine = keep ? block.model : workbenchStoreEngine(store.variants, c.variant, block.model);
   if (!engine) { toast('This Floor offers no block for ' + (c.kindName || workbenchStoreEngineName(c.variant) || c.variant) + ' captures.'); return; }
   ask('capture', {dsp: block.dsp, id: block.id, slot: c.slot, engine});
 }

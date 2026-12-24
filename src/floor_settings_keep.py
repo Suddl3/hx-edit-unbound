@@ -1,5 +1,5 @@
 """Putting the Floor's settings back after a firmware install (docs/FLOOR-SETTINGS.md, "Putting settings back after a
-firmware install"). Only while changing is turned on (settings.json "floorSettingsChange": true) and the page was read
+firmware install"). Only while changing is on (not settings.json "floorSettingsChange": false) and the page was read
 from the Floor at this start; otherwise nothing here reads or writes a file.
 
 The kept copy: floor-settings.json beside settings.json, the last reading that was the player's own ({version, at,
@@ -240,7 +240,7 @@ class Keep:
         self.rows = {row['id']: row for row in self.listing['settings']}
         self.reading = reading
         self.read_values = listed(getattr(reading, 'values', None), self.listing)
-        self.shown = frozenset(floor_settings.own_ids(getattr(reading, 'values', None) or {}, getattr(reading, 'feat', ())))
+        self.shown = frozenset(floor_settings.own_of(reading))
         at = getattr(reading, 'at', None)
         self.read_at = (at if isinstance(at, datetime) else now()).isoformat(timespec='seconds')
         self._trace, self.now = trace, now

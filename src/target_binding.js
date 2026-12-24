@@ -87,6 +87,12 @@ function installTargetBinding(options = {}) {
     if (type === 11) return { type, value: value.add(8).readU8() !== 0 };   // a switch (@enabled, Polarity, …)
     fail(`unsupported native parameter type ${type}`);
   }
+  // A whole number as HX Edit keeps one in a block: 4 or 5, a float (8), and 6 or 7 (64 bits) once a snapshot change
+  // brought it (a NAM block's Index: seen on a Floor 2026-12-23, "unexpected slot value (type 7)" in the middle of a
+  // version switch, which left the new type without its amps). The kind to write one back with: the stored one, for a
+  // 64-bit one the plain whole number HX Edit's own slider writes (4).
+  const slotKind = read => [4, 5, 8].includes(read.type) || ([6, 7].includes(read.type) && Number.isInteger(read.value));
+  const writeKind = type => type === 6 || type === 7 ? 4 : type;
   function editorReady(editor) {
     if (editor.isNull() || !editor.readPointer().equals(base.add(0x963dfc))) return false;
     const table = editor.readPointer();
@@ -206,7 +212,7 @@ function installTargetBinding(options = {}) {
       const model = parameter(state, '@model');
       if (model.type !== 10 || !engines.has(model.value)) return null;
       const value = parameter(state, 'Index');
-      return [4, 5, 8].includes(value.type) && Number.isInteger(value.value) && value.value >= 1 && value.value <= 128 ?
+      return slotKind(value) && Number.isInteger(value.value) && value.value >= 1 && value.value <= 128 ?
         value.value : null;
     } catch (_) { return null; }
   }
@@ -221,7 +227,7 @@ function installTargetBinding(options = {}) {
       let index = null;
       try {                                    // a block with no Index (most models) still has a model
         const value = parameter(state, 'Index');
-        if ([4, 5, 8].includes(value.type) && Number.isInteger(value.value)) index = value.value;
+        if (slotKind(value) && Number.isInteger(value.value)) index = value.value;
       } catch (_) { index = null; }
       return {model: model.value, index};
     } catch (_) { return null; }
@@ -365,10 +371,10 @@ function installTargetBinding(options = {}) {
   function storedType(editor, dsp, blockName, key, value) {
     // The stored value's own type, when the value fits it (a switch for a switch, a number for a number).
     const current = parameter({editor, dsp, blockName}, key);
-    if (current.type === 11 ? typeof value !== 'boolean' : !([4, 5, 8].includes(current.type) && Number.isFinite(value))) {
+    if (current.type === 11 ? typeof value !== 'boolean' : !(slotKind(current) && Number.isFinite(value) && (writeKind(current.type) === current.type || Number.isInteger(value)))) {
       fail('value does not fit the stored type');
     }
-    return current.type;
+    return writeKind(current.type);
   }
   function writeTyped(editor, dsp, blockName, key, type, value, flags) {
     let block = null, name = null;
@@ -549,14 +555,14 @@ function installTargetBinding(options = {}) {
     const said = read => read.error ? String(read.error.message).replace(/^NAM target binding: /, '') : read.type;
     let current = slotValue(), first = null;
     if (fresh) indexReread = null;
-    if (fresh && ![4, 5, 8].includes(current.type)) { first = current; settle(50); current = slotValue(); }
-    if (![4, 5, 8].includes(current.type)) fail(`unexpected slot value (type ${first ? said(first) + ', then ' : ''}${said(current)})`);
+    if (fresh && (current.error || ![4, 5, 8].includes(current.type))) { first = current; settle(50); current = slotValue(); }
+    if (current.error || !slotKind(current)) fail(`unexpected slot value (type ${first ? said(first) + ', then ' : ''}${said(current)})`);
     if (first) indexReread = {block: blockName, first: said(first), then: current.type};
     let block = null, key = null;
     const value = emptyVariant();
     try {
       block = string(blockName); key = string('Index');
-      value.writeU32(current.type);
+      value.writeU32(writeKind(current.type));
       if (current.type === 8) value.add(8).writeFloat(slot); else value.add(8).writeU32(slot);
       const result = writeValue(editor, dsp, block, key, value, flags === 0 ? 0 : 0x80000000);
       if (result < 0) fail(`write was rejected (${result})`);
@@ -671,16 +677,23 @@ function installTargetBinding(options = {}) {
     }
     return true;
   }
-  function setModelCapture(editor, dsp, blockName, symbol, slot) {
+  function setModelCapture(editor, dsp, blockName, symbol, slot, keep = null) {
     // A block of the chain to another NAM engine with its capture as ONE undo step: the model (@model) and then the
     // slot (Index) inside an undo step of their own (+0xd4 opens it, +0xd8 closes it with the outcome, the writes
     // inside with flags 0: as addCapture). Two steps apart (setModel, then setIndex), the first Undo left the block on
     // the new engine and IR slot 1 (seen 2026-12-06). The slot after the model: a new model gets HX Edit's defaults.
-    if (!editorReady(editor) || ![0, 1].includes(dsp) || !/^block\d{1,2}$/.test(blockName) || !engines.has(symbol) ||
+    // keep (the Workbench's Version row, docs/AMP-SEND.md): the block's own values before the switch ({key: number |
+    // boolean}, its knobs, bypass and Polarity, never a model, a place or the slot); each one the new model has too, of
+    // the same kind, whose default differs, is written back inside the same undo step (flags 0, as setValues writes
+    // its own step), then once more with the refresh flag alone for HX Edit's own views. Returns the keys written back
+    // (true without keep). The NAM A2 Full too (its number is its Index as well, setIndex): a Version switch only.
+    if (!editorReady(editor) || ![0, 1].includes(dsp) || !/^block\d{1,2}$/.test(blockName) || !(engines.has(symbol) || (keep && symbol === FULL_MODEL)) ||
         !Number.isInteger(slot) || slot < 1 || slot > lastSlot(symbol)) fail('unsupported block, engine or slot');
+    const kept = keep && typeof keep === 'object' ? Object.keys(keep).filter(k => keyPattern.test(k) && !fixedKeys.has(k) && k !== 'Index').slice(0, 32) : [];
     const open = new NativeFunction(editorEntry(editor, 0xd4, 0x4ffa80, 'undo-open'), 'int', ['pointer', 'uint'], 'thiscall');
     const close = new NativeFunction(editorEntry(editor, 0xd8, 0x5044b0, 'undo-close'), 'int', ['pointer', 'int'], 'thiscall');
     let block = null, key = null, value = null, result = -1;
+    const back = {};
     try {
       block = string(blockName); key = string('@model'); value = string(symbol);
       open(editor, 0x80000000);
@@ -689,6 +702,16 @@ function installTargetBinding(options = {}) {
         // (a slot refused after the model: the step is closed with the model's outcome, so one Undo still puts the
         // old block back)
         if (result >= 0) setIndex(editor, dsp, blockName, slot, 0);
+        // (the knobs after the slot, in the same step: what HX Edit gave the new model is read, and only what differs
+        // and fits goes back; a knob that does not is left on the new model's default, never failing the switch)
+        for (const name of result >= 0 ? kept : []) {
+          const was = keep[name];
+          let now;
+          try { now = parameter({editor, dsp, blockName}, name); } catch (_) { continue; }
+          const fits = typeof was === 'boolean' ? now.type === 11 : Number.isFinite(was) && slotKind(now) && (writeKind(now.type) === now.type || Number.isInteger(was));
+          if (!fits || now.value === was) continue;
+          if (writeTyped(editor, dsp, blockName, name, writeKind(now.type), was, 0) >= 0) back[name] = writeKind(now.type);
+        }
       } finally {
         close(editor, result);
       }
@@ -698,7 +721,8 @@ function installTargetBinding(options = {}) {
       if (key) destroyVariant(key);
       if (block) destroyVariant(block);
     }
-    return true;
+    for (const name of Object.keys(back)) { try { writeTyped(editor, dsp, blockName, name, back[name], keep[name], WRITE_FLAGS.refresh); } catch (_) { /* its views only */ } }
+    return keep ? Object.keys(back) : true;
   }
   function addModel(editor, dsp, row, col, symbol, withCab = false, picked = 0) {
     if (!editorReady(editor) || ![0, 1].includes(dsp) || ![0, 1].includes(row) || !Number.isInteger(col) ||

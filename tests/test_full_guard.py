@@ -153,11 +153,14 @@ class FullGuardTests(unittest.TestCase):
                  ('checked_move', {'dsp': 0, 'id': 'block1', 'lane': 1, 'place': 5}),
                  ('checked_move', {'dsp': 0, 'id': 'block0', 'lane': 0, 'place': 6}),           # the Full on path 1
                  ('checked_add', {'dsp': 0, 'lane': 0, 'place': 4, 'symbol': DELAY}),
-                 ('checked_add', {'dsp': 0, 'lane': 1, 'place': 4, 'slot': 3, 'engine': LITE}),
                  ('checked_remove', {'dsp': 0, 'id': 'block1'}),
                  ('checked_remove', {'dsp': 0, 'id': 'block0'}))                                # the Full itself
         for method, value in cases:
             self.allowed(self.view(blocks), method, value)
+        # (a Lite added beside the Full: the one Lite there, not a second: focus_view._full_beside, test_version_switch)
+        add = {'dsp': 0, 'lane': 1, 'place': 4, 'slot': 3, 'engine': LITE}
+        self.allowed(self.view([b for b in blocks if b['model'] != LITE]), 'checked_add', add)
+        self.refused(self.view(blocks), 'checked_add', add, focus_view.BESIDE_FULL_SAYS['second'])
 
     # ---- builds without the Full ---------------------------------------------------------------------------------
     def test_builds_without_the_full_are_unchanged(self):
