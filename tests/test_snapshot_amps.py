@@ -785,4 +785,4 @@ class TileKindTests(unittest.TestCase):
 
     def test_unknown_gear_reads_nam(self):
         self.assertIn("if (taken) return 'gear' in taken ? (taken.gear ? namKind(taken) : 'NAM') : model(block).name;", PAGE)
-        self.assertIn("gear: '', row: null,\n            amp: ampFloorOnlyRow(only, variant), state: 'floor', missing: false, floorOnly: true};", AMP)
+        self.assertIn("gear: '', row: null,\n            amp: ampFloorOnlyRow(only, variant, held), state: 'floor', missing: false, floorOnly: true};", AMP)

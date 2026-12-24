@@ -655,10 +655,11 @@ def version_state(entry, record, variant, number, offered, live=None):
     return 'pc', 'To send' if number is not None else 'On this PC'
 
 
-def amps_view(library, firmware, summary=None, listed=None, *, problem=None, kept=(), entries=None):
+def amps_view(library, firmware, summary=None, listed=None, *, problem=None, kept=(), entries=None, names=None):
     """What the library page draws for "one amp, one number" (only on a Floor with the version region). summary: the
     last whole SUMMARY ({number: (mask, amp id)}) or None (not read: the numbers come from the catalog only); listed: the
-    last whole LIST of file n ([StoreEntry]) or None; kept: numbers the Lite migration still needs."""
+    last whole LIST of file n ([StoreEntry]) or None; kept: numbers the Lite migration still needs; names: the Floor's own
+    names of the amps this library does not know ({amp id: name}, floor_capture_store.amp_names)."""
     entries = entries if entries is not None else library.entries()
     offered = blocks_here(firmware)
     by_amp = owners(library, entries)
@@ -675,14 +676,15 @@ def amps_view(library, firmware, summary=None, listed=None, *, problem=None, kep
                                               'what': 'amp' if owner else 'unknown'})
         if owner is None and spot.get('id'):
             spot['two'] = True                      # (file n holds a capture this library does not know, beside an amp)
+    floor_name = lambda owner, amp: ((entries.get(owner) or {}).get('name') if owner else (names or {}).get(amp)) or ''
     for number, (mask, amp) in (summary or {}).items():
         owner = by_amp.get(amp) if amp else file_owner.get(number)
         spot = numbers.get(number)
         if spot is None:
-            numbers[number] = {'id': owner, 'name': (entries.get(owner) or {}).get('name') or '',
+            numbers[number] = {'id': owner, 'name': floor_name(owner, amp),
                                'what': 'amp' if owner else 'damaged' if not amp and not mask & 1 else 'unknown'}
         elif amp and owner != spot.get('id'):
-            spot.update(id=owner, name=(entries.get(owner) or {}).get('name') or '', what='amp' if owner else 'unknown')
+            spot.update(id=owner, name=floor_name(owner, amp), what='amp' if owner else 'unknown')
         if amp and mask & 1 and file_owner.get(number) not in (None, owner):
             numbers[number]['two'] = True           # (file n holds another amp's v0.10.0 capture: two amps at one number)
     rows = {}

@@ -307,7 +307,7 @@ class OnlyOnAVersionFloorTests(unittest.TestCase):
         self.assertIn("const versions = taken && typeof ampVersionLine === 'function' ? ampVersionLine(block) : null;", PAGE)
         self.assertIn('const versions = ampVersionRow(block, on); if (versions) box.append(versions);', AMP)
         self.assertLess(AMP.index('const on = ampCapture(block);\n  if (!on) return null;'), AMP.index('ampVersionRow(block, on); if (versions)'))
-        self.assertIn('const ampCapture = block => ampsOn() ? ampOnBlock(lib.amps, lib.rows, block, lib.storeSlots) : null;', AMP)
+        self.assertIn('const ampCapture = block => ampsOn() ? ampOnBlock(lib.amps, lib.rows, block, ampFloorList(lib.storeSlots, lib.amps)) : null;', AMP)
 
     def test_the_launcher_accepts_no_switch_on_another_floor(self):
         self.addCleanup(focus_view.set_version_captures, None)

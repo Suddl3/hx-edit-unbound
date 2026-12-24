@@ -435,7 +435,8 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
             focus_view.set_version_captures(summary, version_floor=True)   # (the Version row's numbers; unread: refused)
             listed = (live_store.listing(FLOOR_STORE_SESSION)[0] if live_store is not None
                       else getattr(FLOOR_STORE_SESSION, 'listed', None))
-            return floor_amps.amps_view(library, FLOOR_SEEN, summary, listed)
+            names = {**(getattr(FLOOR_STORE_SESSION, 'amp_names', None) or {}), **(getattr(live_store, 'amp_names', None) or {})}
+            return floor_amps.amps_view(library, FLOOR_SEEN, summary, listed, names=names)
         except Exception as error:
             trace({'type': 'amps', 'event': 'view-failed', 'error': f'{type(error).__name__}: {error}'[:200]})
             return None

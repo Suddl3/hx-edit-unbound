@@ -392,7 +392,8 @@ function snapState(block) {
   const kind = snapBlockKind(block);
   if (!kind || !kind.kind) return null;
   const assign = snapAssign(block), read = snapAmpRead(assign, block, snapCount(), snapNow());
-  return {kind: kind.kind, on: kind.on, variant: SNAP_ENGINES[block.model], assign, read, amps: lib.amps, rows: lib.rows || [], slots: lib.storeSlots || null};
+  return {kind: kind.kind, on: kind.on, variant: SNAP_ENGINES[block.model], assign, read, amps: lib.amps, rows: lib.rows || [],
+          slots: (typeof ampFloorList === 'function' ? ampFloorList(lib.storeSlots, lib.amps) : lib.storeSlots) || null};
 }
 // Whether the block plays an amp per snapshot (amp_send.js asks: its Version row, its panel)
 function snapAmpsOn(block) { const s = snapState(block); return !!(s && s.kind === 'lite' && s.read.on); }

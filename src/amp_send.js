@@ -127,11 +127,28 @@ function ampFloorOnly(slots, num, model) {
   const slot = list.find(x => x && x.idx === num && (x.state || 'ok') === 'ok' && plays.includes(x.variant));
   return slot ? {num, name: String(slot.name || ''), variant: slot.variant, kindName: slot.kindName || ''} : null;
 }
-// That amp as a row of the amps list: the listed version on the Floor (and the block's own, which plays it); every other
-// version absent (only an amp of the library can be made in another version)
-function ampFloorOnlyRow(only, current) {
-  const versions = {};
-  for (const v of AMP_VERSIONS) versions[v] = {state: v === only.variant || v === current ? 'floor' : v === 'pedal' && current !== 'pedal' ? 'no' : 'absent', words: ''};
+// The Floor's own list with the amps it holds as versions only (no file n, so in no LIST of file n: seen on a Floor
+// 2026-12-23): amps.held says which versions a number has, amps.numbers its name. An amp of the library is left out (its
+// record says more), and so is a number with damaged files only. For the amp panel, the picker and amp per snapshot; the
+// store's own pages keep lib.storeSlots as it is.
+function ampFloorList(slots, amps) {
+  const list = slots && slots.state === 'read' && Array.isArray(slots.slots) ? slots.slots : [];
+  if (!amps || !amps.held) return slots;
+  const more = [];
+  for (const [n, versions] of Object.entries(amps.held)) {
+    const num = Number(n), spot = (amps.numbers || {})[n];
+    if (!spot || spot.id || spot.what === 'damaged' || !Array.isArray(versions)) continue;
+    for (const variant of versions) {
+      if (!list.some(x => x && x.idx === num && x.variant === variant)) more.push({idx: num, name: spot.name || '', variant, kindName: '', state: 'ok'});
+    }
+  }
+  return more.length ? {...(slots || {}), state: 'read', slots: [...list, ...more]} : slots;
+}
+// That amp as a row of the amps list: the versions its number holds on the Floor (and the block's own, which plays it);
+// every other version absent (only an amp of the library can be made in another version)
+function ampFloorOnlyRow(only, current, held) {
+  const versions = {}, there = Array.isArray(held) ? held : [];
+  for (const v of AMP_VERSIONS) versions[v] = {state: v === only.variant || (v === current && !only.lacks) || there.includes(v) ? 'floor' : v === 'pedal' && current !== 'pedal' ? 'no' : 'absent', words: ''};
   return {num: only.num, versions, todo: {}, message: '', live: '', floorOnly: true};
 }
 function ampOnBlock(amps, rows, block, slots) {
@@ -144,9 +161,15 @@ function ampOnBlock(amps, rows, block, slots) {
   const libRow = id ? (rows || []).find(r => r && r.id === id) : null, row = id ? ampRow(amps, id) : null;
   // (an amp known only from the Floor's own list: at this number, played as this block's version)
   const only = !libRow && spot && spot.what !== 'damaged' ? ampFloorOnly(slots, num, block.model) : null;
+  const held = (amps.held || {})[String(num)];
   if (only) {
     return {num, variant, id: null, name: only.name || (spot && spot.name) || 'Number ' + num, icon: '', gear: '', row: null,
-            amp: ampFloorOnlyRow(only, variant), state: 'floor', missing: false, floorOnly: true};
+            amp: ampFloorOnlyRow(only, variant, held), state: 'floor', missing: false, floorOnly: true};
+  }
+  // (there, but in no version this block plays: said so, never "Nothing at number")
+  if (!libRow && !id && spot && spot.what !== 'damaged' && Array.isArray(held) && held.length) {
+    return {num, variant, id: null, name: spot.name || 'Number ' + num, icon: '', gear: '', row: null,
+            amp: ampFloorOnlyRow({num, variant: held[0], lacks: true}, variant, held), state: 'absent', missing: true, floorOnly: true};
   }
   const state = row ? ampState(row, variant) : 'empty';
   return {num, variant, id: id || null, name: (libRow && libRow.name) || (spot && spot.name) || 'Number ' + num, icon: libRow ? libRow.icon || '' : '',
@@ -730,7 +753,7 @@ function ampDrawGoing(d) {
 }
 
 // ---- a NAM block (pictures 5 and 6): its panel, its picker and its tile -----------------------------------------------
-const ampCapture = block => ampsOn() ? ampOnBlock(lib.amps, lib.rows, block, lib.storeSlots) : null;
+const ampCapture = block => ampsOn() ? ampOnBlock(lib.amps, lib.rows, block, ampFloorList(lib.storeSlots, lib.amps)) : null;
 function ampPanel(block) {
   const on = ampCapture(block);
   if (!on) return null;
@@ -761,6 +784,7 @@ function ampPanel(block) {
     const sil = el('div', 'silent'), why = {pc: 'It is on this PC, but not sent to number ' + on.num + ' yet.', bad: 'It is on this PC, but its send to number ' + on.num + ' did not arrive.',
       damaged: 'Its file at number ' + on.num + ' is damaged. Send it again from this PC to replace it.', damagedx: 'Its file at number ' + on.num + ' is damaged, and this PC has no copy to send. Take the amp off, or replace it.',
       going: 'It is on its way to number ' + on.num + '.', make: 'It is not made yet: make it on this PC first.', noblock: 'This Floor has no ' + blockName + ' block.',
+      absent: 'The Floor has no ' + name + ' of it, and it is not in your library.',
       no: 'This amp has no ' + name + ' version' + (on.variant === 'pedal' ? ': it is not a pedal.' : '.')}[on.state] || '';
     sil.setAttribute('role', 'status');
     sil.append(el('b', '', ampSilentWords(on.state, name)), 'This ' + blockName + ' block plays the amp’s ' + name + ' version. ' + why);
@@ -911,6 +935,14 @@ function ampPickerCards(block, cards, query, seg) {
   const want = AMP_ENGINES[block.model], on = ampCapture(block), amps = lib.amps, q = String(query || '').trim().toLowerCase();
   const all = Object.entries(amps.numbers || {}).map(([n, spot]) => ({n: Number(n), spot})).filter(x => x.spot.id && x.spot.what === 'amp')
     .map(x => ({...x, row: ampLibRow(x.spot.id), amp: ampRow(amps, x.spot.id)})).filter(x => x.row);
+  // (and the amps only the Floor knows, by the Floor's name: a new PC, or another library)
+  for (const [n, spot] of Object.entries(amps.numbers || {})) {
+    const held = (amps.held || {})[n];
+    if (spot.id || spot.what === 'damaged' || !Array.isArray(held) || !held.length) continue;
+    all.push({n: Number(n), spot, row: {name: spot.name || 'Number ' + n, icon: '', gear: ''},
+              amp: ampFloorOnlyRow({num: Number(n), variant: held[0], lacks: true}, want, held)});
+  }
+  all.sort((a, b) => a.n - b.n);
   if (seg && typeof pickedTab !== 'undefined' && pickedTab === 'all' && typeof namKinds === 'function' && typeof namKind === 'function') {
     const counts = ampChipCounts(all.map(x => x.row), ['', ...namKinds().map(k => k.name)], namKind);
     [...seg.children].forEach((button, i) => { const b = button.querySelector('b.num'); if (b && i < counts.length) b.textContent = String(counts[i]); });
@@ -957,5 +989,5 @@ function ampTileMark(block, strip) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = {ampSilentWords, ampVerdict, ampNothingWords, ampChipCounts, ampCap, ampSentence, AMP_VERSIONS, AMP_NAMES, ampsShown, ampRow, ampWaiting, ampButton, ampCell, ampMeterLines, ampAt, ampSum, ampUsersWords, ampOutcome, ampOnBlock};
+  module.exports = {ampSilentWords, ampVerdict, ampNothingWords, ampChipCounts, ampCap, ampSentence, AMP_VERSIONS, AMP_NAMES, ampsShown, ampRow, ampWaiting, ampButton, ampCell, ampMeterLines, ampAt, ampSum, ampUsersWords, ampOutcome, ampOnBlock, ampFloorList, ampFloorOnlyRow, ampVersionChoices};
 }

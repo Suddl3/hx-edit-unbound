@@ -1218,6 +1218,22 @@ class SessionReport:
     unconfirmed: list = field(default_factory=list)     # ids stored by their COMMIT's word whose LIST was incomplete
     codes: dict = field(default_factory=dict)           # id -> the Floor's error code behind a failed action, when it gave one
     summary: dict = None                # a version Floor: the session's SUMMARY ({number: (mask, amp id)}), None when not read
+    amp_names: dict = None              # ... and its names of the amps the library does not know ({amp id: name}, amp_names)
+
+
+def amp_names(client, summary, known, names=None):
+    """The Floor's own names of the amps this library does not know: {amp id: name}. SUMMARY says which versions a number
+    holds but no name, and an amp sent as versions only is in no LIST of file n, so without this it had no name here (seen
+    on a Floor 2026-12-23: "Nothing at number 100"). Asked (list_region, a few pages) only when such an amp is there and
+    its name is not known yet; names: those of an earlier reading. A LIST that failed changes nothing."""
+    found = dict(names or {})
+    if not any(amp and amp not in known and amp not in found for _mask, amp in (summary or {}).values()):
+        return found
+    listed = client.list_region()
+    for entry in (listed.data if listed.ok or listed.status == 'list-incomplete' else None) or ():
+        if entry.place and entry.amp and entry.name:
+            found.setdefault(entry.amp, entry.name)
+    return found
 
 
 def _default_convert(path, timeout):
@@ -1400,6 +1416,15 @@ def run_store_session(floor, library, *, firmware_tools, transport=None, convert
                         library.reconcile_floor_list(listed.data, requeue=requeue)
                     except Exception:
                         pass
+            # (last, and not for a click: the names of amps only the Floor knows; the session is whole without them)
+            if client is not None and not cancelled.is_set() and only is None and report.summary:
+                try:
+                    import floor_amps
+                    names = amp_names(client, report.summary, floor_amps.owners(library))
+                    if not cancelled.is_set():
+                        report.amp_names = names
+                except Exception:
+                    pass
         finally:
             if client is not None:
                 report.requests, report.arms, report.lock_unconfirmed = client.requests, client.arms, client.lock_unconfirmed

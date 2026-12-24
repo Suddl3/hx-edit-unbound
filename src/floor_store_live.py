@@ -334,6 +334,7 @@ class LiveStore:
         self.list_stale = False                 # a click changed the store and no LIST was read after it (listing: none)
         self.stuck = None                       # a call into HX Edit never came back: nothing more is sent this launch
         self.summary = None                     # a version Floor: the last whole SUMMARY read through HX Edit ({n: (mask, amp)})
+        self.amp_names = None                   # ... and its names of the amps the library does not know ({amp id: name})
         self.transport_factory = transport_factory or (
             lambda progress, versions=False: LiveTransport(self._request, on_progress=progress, on_hung=self._hung,
                                                            versions=versions))
@@ -464,6 +465,7 @@ class LiveStore:
                         client = floor_capture_store.StoreClient(transport, store, time_cap=self.watchdog)
                         listed = client.list()
                         summary = client.summary() if getattr(store, 'amps', False) else None
+                        self._read_amp_names(client, library, summary)
                     finally:
                         if self.job_lock is not None:
                             self.job_lock.release()
@@ -888,6 +890,16 @@ class LiveStore:
                     'watchdog': getattr(report, 'watchdog', None), 'list': getattr(report, 'list_status', None),
                     'unconfirmed': len(getattr(report, 'unconfirmed', None) or ()), 'counts': self.counts})
         return report, transport
+
+    def _read_amp_names(self, client, library, summary):
+        """The Floor's names of the amps this library does not know (floor_capture_store.amp_names). Never raises."""
+        if not getattr(summary, 'ok', False):
+            return
+        try:
+            import floor_amps
+            self.amp_names = floor_capture_store.amp_names(client, summary.data, floor_amps.owners(library), self.amp_names)
+        except Exception as error:
+            self.trace({'type': 'floorStoreLive', 'event': 'names-failed', 'error': f'{type(error).__name__}'})
 
     def _keep_summary(self, library, summary):
         """A version Floor's SUMMARY read through HX Edit: kept for the amp page, and the amp records brought in line."""
