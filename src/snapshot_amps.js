@@ -605,7 +605,12 @@ function snapVerify(block) {
     return;
   }
   // a version change, or its Put back: everything as `before` had it
-  const before = job.before, left = snapLeft(before.assign, snapPlaying(block, assign, snapMovedKeys(before.assign)), snapCount(), before.plain, (typeof state !== 'undefined' && state && state.values) || {});
+  // (the snapshot that is on is right when HX Edit's record or what plays has the value. The record is behind for a value
+  // written there last; what plays is still the last snapshot's for a moment after the job returned: 0.4 s, a Floor,
+  // 2026-12-24)
+  const before = job.before, leftOf = now => snapLeft(before.assign, now, snapCount(), before.plain, (typeof state !== 'undefined' && state && state.values) || {});
+  const heard = leftOf(snapPlaying(block, assign, snapMovedKeys(before.assign)));
+  const left = leftOf(assign).filter(l => heard.some(h => h.key === l.key && h.snapshot === l.snapshot));
   if (block.model !== job.to) { say(job.put ? 'problem' : 'refused', 'HX Edit did not switch the block.' + (job.put ? ' ' + job.put.words : ' It is as it was.'), job.put ? job.put.back : null); return; }
   const back = job.kind === 'version' && !job.relink ? before : null;
   // (a pedal, a footswitch or a MIDI CC on this block, put back with the type: focus_view.js versionLinksBack)

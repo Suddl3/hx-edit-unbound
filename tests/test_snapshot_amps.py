@@ -485,6 +485,16 @@ class KnobVersionTests(unittest.TestCase):
         kept = assign(numbers=[12] * 8, bass=[4, 5, 5, 6, 7, 4, 2, 4], index=False)
         self.assertEqual(page(body + self.landed(self.ended(kept)), 'snapSaid.text', **self.ONE), 'Done. Every snapshot kept its values.')
 
+    def test_the_last_snapshots_value_still_playing_is_not_a_loss(self):
+        # (a Floor, 2026-12-24: back on the first snapshot, the block's live Bass and on / off were still snapshot 8's
+        # for 0.4 s, and the row said "Could not put back Bass" of values that were all there)
+        kept, late = assign(numbers=[12] * 8, index=False), "state.values.Bass = 9; state.blocks[0].enabled = false;\n"
+        self.assertEqual(page(self.landed(late + self.ended(kept)), 'snapSaid.text', **self.ONE), 'Done. Every snapshot kept its values.')
+        # (wrong in the record and in what plays: said)
+        lost = assign(numbers=[12] * 8, bass=[BASS[0], 9] + BASS[2:], index=False)
+        self.assertEqual(page(self.landed(late + self.ended(lost)), 'text(line)', **self.ONE),
+                         'Could not put back Bass in Crunch. Put back returns to Lite 16 as it was. Put back')
+
     def test_a_block_no_snapshot_moves_switches_as_before(self):
         body = "state.assign.controls = {Bass: {controller: 1, min: 0, max: 1}};\n" + self.PICK
         got = page(body, '{early, confirmed, job: snapJobNow, own: ampSwitch && ampSwitch.to}', **self.ONE)
