@@ -997,6 +997,7 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                             view.show_floor(shown)
                     actions = floor_send.FloorActions(library, say=say, post=post)
                     actions.said = said
+                    actions.changed = lambda: floor_refresh()       # (the send window finished, stopped or closed)
                     # The live look (docs/LIVE_LOOK.md, settings.json "linkBridge"): once HX Edit holds the Floor with
                     # the link bridge, a look change goes to the Floor at once and is saved on it just after
                     import floor_live
@@ -1157,6 +1158,8 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     actions.art_stop()
                 elif do == 'restarted':
                     actions.restarted()
+                elif do == 'show':
+                    actions.show_window()
                 floor_refresh()
             def pane_request(view, shown, name, value):
                 # What either pane asks of HX Edit, each request checked by the pane's driver (focus_view.FocusView)
@@ -1427,6 +1430,8 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                             library.remove_picture(choice)
                         elif do == 'remove':
                             library.remove(identity)
+                        elif do == 'removeMany':
+                            library.remove_many(choice)
                         elif do == 'openSource':
                             os.startfile(choice)               # (a TONE3000 page, checked: in the player's browser)
                     except (OSError, ValueError, KeyError) as error:
@@ -1717,7 +1722,13 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                                              f"{line.get('live')} of {line.get('total')}, at the start {line.get('start')}")
                     live_store.self_check(library, FLOOR_SEEN, getattr(FLOOR_STORE_SESSION, 'listed', None), checked)
             if memory:
+                forgets = payload.get('type') == 'slotMemory' and payload.get('forget') is True
+                before = remembered_captures(memory) if forgets else 0
                 memory.receive(payload)
+                # (the last remembered capture forgotten, as a slot check finds its slot empty: an emptied library is
+                # no longer taken for a missing one (workbench.library_problem), so its views are drawn again)
+                if forgets and before and not remembered_captures(memory) and library is not None:
+                    library.changed()
                 # (the Workbench's Floor slots: which presets use each slot, and our own previews in 128, as they change)
                 if workbench is not None and payload.get('type') == 'presetUsage':
                     workbench.show_usage(usage_view(memory.presets()))
@@ -1903,9 +1914,9 @@ FLOOR_JOB = Lock()
 FLOOR_JOB_WAIT = 5.0
 # The close's Floor work is waited for this long at most (the launcher never hangs on it): the wait for the lock, HX Edit's
 # release of the link (1.5 s), the store session with its lock-out wait (floor_capture_store.CLOSE_WATCHDOG + LOCK_JOIN),
-# the look change (60 s) and the reading (20 s), with a little over. A job still running after it is left behind with the
-# process; whatever it had not recorded stays queued.
-CLOSE_BOUND = 170.0                 # (the 140 s of the work itself, plus CLICK_WAIT for a click's converter check or session)
+# the look change (60 s), its paint (floor_send.PAINT_WAIT, 20 s) and the reading (20 s), with a little over. A job still
+# running after it is left behind with the process; whatever it had not recorded stays queued.
+CLOSE_BOUND = 190.0                 # (the 160 s of the work itself, plus CLICK_WAIT for a click's converter check or session)
 CLICK_WAIT = 34.0                   # a click's converter check (25 s at the latest) or its session through HX Edit
                                     # (floor_store_live.LIVE_WATCHDOG: one HX Edit timeout and a second attempt fit in it)
 CLICK_THREAD = 'floor-store-queue'  # floor_capture_store.queue_in_background's thread
@@ -1975,7 +1986,7 @@ def run_floor_jobs(closing=False):
     the tools after it for the next start, which runs them all again."""
     try:
         import floor_send
-        if closing and (floor_send.HANDED_OVER or floor_send.window_running()):
+        if closing and (floor_send.HANDED_OVER or floor_send.window_work()):
             return
         if closing:
             time.sleep(1.5)                         # (HX Edit's process lets the USB interface go as it ends)
@@ -1990,10 +2001,12 @@ def run_floor_jobs(closing=False):
         library = Library()
         if not closing:
             read_floor(floor_send, library, FLOOR_READ_CAP)
-        event = floor_send.apply_look(library, FloorMemory(library.folder), timeout=60)
+        # (at the close a look that went to RAM is painted too: nothing else redraws Focus View, so a draft the live
+        # look showed stayed on the Floor's screen after the saved look went back, E#71)
+        event = floor_send.apply_look(library, FloorMemory(library.folder), timeout=60, paint=closing)
         if event is not None:
             trace({'type': 'floorLook', 'event': event.get('event'), 'ram': event.get('ram'),
-                   'message': event.get('message')})
+                   'painted': event.get('painted'), 'message': event.get('message')})
         if closing:
             read_floor(floor_send, library, 20)
     except Exception as error:                  # a convenience: the launch goes on without it

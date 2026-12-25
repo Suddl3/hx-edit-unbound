@@ -1540,23 +1540,31 @@ class Library:
         return True
 
     def remove(self, identity):
+        self.remove_many([identity])
+
+    def remove_many(self, identities):
+        """Remove these captures from the library on this PC (the Workbench's multi-select Delete): one catalog write,
+        then their files, and one change for the pages. Ids not in the library are skipped. Returns how many went."""
         with self.lock:
             entries = self._read(for_write=True)
-            entry = entries.pop(identity, None)
-            if entry is not None:
-                source, _ = self._source(identity, entry)
-                original = self.original_path(identity, entry) if entry.get('format', '.nam') == '.wav' else None
+            gone = [(identity, entries.pop(identity)) for identity in dict.fromkeys(identities) if identity in entries]
+            if gone:
+                files = []
+                for identity, entry in gone:
+                    files.append(self._source(identity, entry)[0])
+                    if entry.get('format', '.nam') == '.wav':
+                        files.append(self.original_path(identity, entry))
+                    for key in (entry.get('versions') or {}) if isinstance(entry.get('versions'), dict) else ():
+                        if key in VERSIONS:
+                            files.append(self.version_path(identity, key))
                 # Catalog first: a failed write must not leave a record whose file is already gone.
                 self._write(entries)
-                source.unlink(missing_ok=True)
-                if original is not None:
-                    original.unlink(missing_ok=True)
-                for key in (entry.get('versions') or {}) if isinstance(entry.get('versions'), dict) else ():
-                    if key in VERSIONS:
-                        self.version_path(identity, key).unlink(missing_ok=True)
-            if self._view['selected'] == identity:
+                for path in files:
+                    path.unlink(missing_ok=True)
+            if self._view['selected'] in {identity for identity, _ in gone}:
                 self._view.update(selected=None, revision=self._view['revision'] + 1)
         self._changed()
+        return len(gone)
 
     def export_pedal(self, identity, directory):
         return self.export_version(identity, 'pedal', directory)

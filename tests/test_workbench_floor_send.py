@@ -7,6 +7,7 @@ network and no send window here."""
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -40,6 +41,9 @@ def run_js_source(source, expression):
 
 class FloorActionsTests(unittest.TestCase):
     def setUp(self):
+        # (hand_over leaves these behind: the next test starts with no send window)
+        for name in ('HANDED_OVER', 'SHARED_WINDOW', 'SHARED_KIND', 'SHARED_STATE'):
+            self.addCleanup(setattr, floor_send, name, getattr(floor_send, name))
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
@@ -79,6 +83,130 @@ class FloorActionsTests(unittest.TestCase):
         self.assertEqual(start.call_args.args[3], ['launcher'])
         self.assertIn('HX Edit closes now', self.said[0][0])
         self.assertIn('Reading your Floor', self.said[2][0])
+
+    def test_while_a_send_runs_send_resume_apply_and_check_bring_its_window_forward(self):
+        """E#72: a send through HX Edit's link ran behind HX Edit, and each Resume opened another Send to Floor window
+        (five at once, only the first sending). While one runs, no other starts: the running one comes forward."""
+        actions = self.actions()
+        running = mock.Mock(pid=4321)
+        running.poll.return_value = None
+        live = actions.live = mock.Mock()
+        with mock.patch.object(floor_send, 'SHARED_WINDOW', running), \
+                mock.patch.object(floor_send, 'start_window') as start, \
+                mock.patch.object(floor_send, 'bring_forward') as forward:
+            for kind in ('send', 'apply', 'check'):
+                self.assertFalse(actions.hand_over(kind))
+        start.assert_not_called()
+        live.release.assert_not_called()                 # (the live look is left as it is)
+        self.assertEqual([c.args[0] for c in forward.call_args_list], [running] * 3)
+        self.assertEqual(self.said[0][0], 'A send to the Floor is running in its own window. It is in front now.')
+        running.poll.return_value = 0                    # (it finished: the next send starts as before)
+        with mock.patch.object(floor_send, 'SHARED_WINDOW', running), mock.patch.object(floor_send, 'start_window') as start:
+            self.assertTrue(actions.hand_over('send'))
+        start.assert_called_once()
+
+    def shared(self, state=None, kind='send'):
+        """A send window started through HX Edit's link and still open, which last said `state`."""
+        window = mock.Mock(pid=4321)
+        window.poll.return_value = None
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        told = floor_send.state_path(Path(folder.name, 'floor-sent.json'))
+        if state is not None:
+            told.write_text(json.dumps({'state': state}), encoding='utf-8')
+        for name, value in (('SHARED_WINDOW', window), ('SHARED_KIND', kind), ('SHARED_STATE', told)):
+            patch = mock.patch.object(floor_send, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        return window
+
+    def test_an_open_window_counts_as_a_send_only_while_it_works(self):
+        window = self.shared()
+        told = floor_send.SHARED_STATE
+        self.assertEqual((floor_send.window_state(), floor_send.window_work()), ('working', 'send'))    # (before its first word)
+        for state, work in (('working', 'send'), ('stopped', None), ('done', None), ('odd', 'send')):
+            told.write_text(json.dumps({'state': state}), encoding='utf-8')
+            self.assertEqual(floor_send.window_work(), work, state)
+        window.poll.return_value = 0
+        self.assertEqual((floor_send.window_state(), floor_send.window_work()), (None, None))
+
+    def test_a_finished_or_stopped_window_left_open_gives_way_to_the_next(self):
+        for state in ('done', 'stopped'):
+            window = self.shared(state)
+            with mock.patch.object(floor_send, 'start_window') as start, mock.patch.object(floor_send, 'bring_forward') as forward, \
+                    mock.patch.object(floor_send, 'close_window') as close, mock.patch.object(floor_send, 'HANDED_OVER', False):
+                self.assertTrue(self.actions().hand_over('check'), state)
+            start.assert_called_once()
+            forward.assert_not_called()
+            close.assert_called_once_with(window)       # (its Resume must not start a second send beside the new one)
+
+    @unittest.skipUnless(os.name == 'nt', 'a real window of Windows')
+    def test_bring_forward_raises_a_real_window_and_says_no_for_one_that_is_gone(self):
+        """On a Floor (2026-12-25) Windows refused the raise (1400: HWND_TOPMOST went as 32 bits), the window stayed
+        behind HX Edit, and the words said "It is in front now." True only when Windows took it."""
+        import ctypes
+        from ctypes import wintypes
+        user32 = ctypes.WinDLL('user32')
+        user32.CreateWindowExW.restype = wintypes.HWND
+        user32.CreateWindowExW.argtypes = (wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD, ctypes.c_int,
+                                           ctypes.c_int, ctypes.c_int, ctypes.c_int, wintypes.HWND, wintypes.HMENU,
+                                           wintypes.HINSTANCE, wintypes.LPVOID)
+        user32.DestroyWindow.argtypes = (wintypes.HWND,)
+        # (a popup of one pixel off the screen, that takes no focus: WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, WS_POPUP)
+        window = user32.CreateWindowExW(0x80 | 0x08000000, 'STATIC', '', 0x80000000, -32000, -32000, 1, 1, None, None, None, None)
+        self.assertTrue(window)
+        with mock.patch.object(floor_send, '_own_windows', return_value=[window]):
+            try:
+                self.assertIs(floor_send.bring_forward(None), True)
+            finally:
+                user32.DestroyWindow(window)
+            self.assertIs(floor_send.bring_forward(None), False)
+        with mock.patch.object(floor_send, '_own_windows', return_value=[]):
+            self.assertIs(floor_send.bring_forward(None), False)
+
+    def test_the_words_say_what_runs_and_where_only_when_it_was_found(self):
+        for kind, words in (('send', 'A send to the Floor is running'), ('apply', 'The look is going to the Floor'),
+                            ('check', 'HX Edit is reading your Floor')):
+            self.shared('working', kind)
+            for found, where in ((True, 'It is in front now.'), (False, 'Look for it on the taskbar.')):
+                self.said.clear()
+                with mock.patch.object(floor_send, 'bring_forward', return_value=found):
+                    self.assertEqual(self.actions().show_window(), found)
+                self.assertEqual(self.said[0][0], f'{words} in its own window. {where}')
+        with mock.patch.object(floor_send, 'SHARED_WINDOW', None), mock.patch.object(floor_send, 'start_window') as start:
+            self.said.clear()
+            self.assertFalse(self.actions().show_window())      # (the button outlived the window: never a new send)
+        start.assert_not_called()
+        self.assertEqual(self.said[0][0], 'The Send to Floor window has closed.')
+        from focus_view import checked_floor_ask
+        self.assertEqual(checked_floor_ask({'do': 'show'}), ('show', None))
+
+    def test_the_pages_are_drawn_again_when_the_window_finishes_and_closes(self):
+        window, actions, seen = self.shared('working'), self.actions(), []
+        actions.changed = lambda: seen.append(floor_send.window_state())
+        told = floor_send.SHARED_STATE
+        steps = iter([lambda: None, lambda: told.write_text('{"state": "done"}', encoding='utf-8'), lambda: None,
+                      lambda: setattr(window.poll, 'return_value', 0)])
+        with mock.patch.object(floor_send.time, 'sleep', lambda _: next(steps)()):
+            actions.watch_window(window)
+        self.assertEqual(seen, ['done', None])
+
+    @unittest.skipUnless(os.name == 'nt', "a venv's launcher on Windows")
+    def test_a_window_of_the_launchers_child_is_found(self):
+        """A venv's pythonw.exe only starts the real one: the window belongs to its child."""
+        import subprocess
+        child = 'import sys; print("up", flush=True); sys.stdin.read()'
+        parent = subprocess.Popen([sys.executable, '-c', 'import subprocess, sys, os; p = subprocess.Popen([sys.executable, "-c", '
+                                   + repr(child) + ']); print(p.pid, flush=True); p.wait()'],
+                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        try:
+            pid = int(parent.stdout.readline())
+            self.assertLessEqual({parent.pid, pid}, floor_send._process_ids(parent))
+            self.assertNotIn(os.getpid(), floor_send._process_ids(parent))
+        finally:
+            parent.stdin.close()
+            parent.wait(10)
+            parent.stdout.close()
 
     def test_show_gear_as_keeps_one_of_the_four_choices(self):
         actions = self.actions()
@@ -618,6 +746,20 @@ class PacksStateTests(unittest.TestCase):
         self.assertEqual((state['headline']['key'], state['chip']['key']), ('partial', 'stopped'))
         self.assertEqual(self.row(state, 'real-named')['floor']['state'], 'partial')
 
+    def test_a_send_running_in_its_own_window_is_not_a_stopped_send(self):
+        """E#72: the send window keeps a .partial while it works, so a send running through HX Edit's link was "stopped
+        part way" with Resume. While the window runs it is "sending"."""
+        sent_path = self.sent(self.named)
+        self.floor_has(self.named)
+        floor_send.mark_applied(self.store, self.folder)
+        Path(str(sent_path) + '.partial').write_text('{}')
+        with mock.patch.object(floor_send, 'window_running', return_value=True):
+            state = self.state(self.named)
+        self.assertEqual((state['headline']['key'], state['chip']['key'], state['sending']), ('sending', 'sending', True))
+        self.assertEqual(self.row(state, 'real-named')['floor'], {'state': 'partial', 'stale': False, 'sending': True})
+        state = self.state(self.named)                   # (the window was closed part way: Resume, as before)
+        self.assertEqual((state['headline']['key'], state['chip']['key'], state['sending']), ('partial', 'stopped', False))
+
     def test_a_record_rebuilt_from_the_floor_is_said_so(self):
         """floor-sent.json rebuilt from the Floor's manifest: the first look is asked for (chip "first"), and when it
         stands in for a reading it is "last read from the Floor", never "sent from this PC"."""
@@ -822,7 +964,7 @@ class SeenTests(unittest.TestCase):
         apply = launcher[launcher.index('def apply_floor_look('):launcher.index('def read_floor(')]
         self.assertIn('read_floor(floor_send, library, FLOOR_READ_CAP)', apply)
         self.assertIn('read_floor(floor_send, library, 20)', apply)
-        self.assertIn('if closing and (floor_send.HANDED_OVER or floor_send.window_running()):\n            return', apply)
+        self.assertIn('if closing and (floor_send.HANDED_OVER or floor_send.window_work()):\n            return', apply)
         window = (ROOT / 'floor_send_window.pyw').read_text(encoding='utf-8')
         for piece in ("'--check'", 'floor_send.status_command(', 'floor_send.keep_reading(', 'floor_send.note_send(',
                       'floor_send.missing_slots(last)', 'floor_send.note_missing(store', "kind == 'missing'", 'Needs Update your Floor'):
@@ -1409,6 +1551,20 @@ const chip = P.FloorChip((d, more) => asked.push(more ? [d, more] : [d]), {openP
                                  'On your Floor when HX Edit closes. It stays there even if you don’t save the preset.',
                                  'On your Floor at once.', 'On your Floor when HX Edit closes.', ''])
 
+    def test_a_running_send_says_so_and_its_button_brings_the_window_forward(self):
+        """E#72: while the send window works, Art packs says it is sending (not "stopped part way" with Resume), its
+        button asks "show" (FloorActions.show_window brings the running window forward), and the cells say "sending now"."""
+        rows = [dict(r, floor={'state': 'partial', 'stale': False, 'sending': True}) for r in self.ROWS]
+        state = self.state('sending', {'key': 'sending', 'tone': 'wait'}, rows=rows, sending=True, partial=True)
+        drawn = self.draw(state, "find(packs.el, 'Show the send window').onclick();")
+        self.assertIn('Your Floor is being updated in its own window.', drawn['text'])
+        self.assertNotIn('stopped', drawn['text'] + drawn['chip'])
+        self.assertNotIn('Resume', drawn['buttons'] + drawn['chipButtons'])
+        self.assertIn('Part way · sending now', drawn['text'])
+        self.assertEqual(drawn['asked'], [['show']])            # (never "send": the card may outlive the window)
+        self.assertEqual(drawn['chip'], 'Sending to your Floor · in its own window')
+        self.assertFalse(drawn['dot'])
+
     def test_each_sentence_has_at_most_one_primary_button(self):
         cases = {
             'in-step': ({'key': 'in-step', 'tone': 'ok', 'source': 'read'}, 'HX Edit and your Floor show the same pictures.', []),
@@ -1420,6 +1576,7 @@ const chip = P.FloorChip((d, more) => asked.push(more ? [d, more] : [d]), {openP
             'unknown': (dict(self.BEHIND, why='unknown'), 'Your Floor has pictures HX Edit didn’t send.', ['Send to your Floor']),
             'no-store': (dict(self.BEHIND, why='no-store'), 'Your Floor has no pictures yet.', ['Send to your Floor']),
             'partial': ({'key': 'stopped', 'tone': 'wait'}, 'A send to your Floor stopped part way.', ['Resume']),
+            'sending': ({'key': 'sending', 'tone': 'wait'}, 'Your Floor is being updated in its own window.', ['Show the send window']),
             'names': ({'key': 'in-step', 'tone': 'ok'}, 'Your Floor shows Helix names.', []),
             'unsupported': ({'key': 'unsupported', 'tone': 'off'}, 'Your Floor’s firmware doesn’t support Art packs.', []),
             'not-connected': ({'key': 'not-connected', 'tone': 'off'}, 'Your Floor wasn’t connected when HX Edit Unbound started.', []),

@@ -584,7 +584,7 @@ def tidy_looks(looks, assign, scenes, models):
     return looks
 
 
-FLOOR_ASKS = ('refresh', 'send', 'apply', 'check', 'use', 'artGet', 'artStop', 'restarted')
+FLOOR_ASKS = ('refresh', 'send', 'apply', 'check', 'use', 'artGet', 'artStop', 'restarted', 'show')
 ART_VARIANTS = ('named', 'plain', 'captures')   # floor_send.ART_FILES (the real-gear pack with brand names, or plain), or the full-size capture pictures
 GEAR_CHOICES = ('helix-3d', 'real-3d', 'real-named', 'real-plain')     # nam_catalog.GEAR_CHOICES: Show gear as
 
@@ -593,7 +593,8 @@ def checked_floor_ask(value):
     """Floor look's Art packs tab or its chip asking (floor_packs.js, in either pane: {do, variant?, choice?}), as (do,
     argument) or None: "refresh" (its state again), "send" (Update your Floor, asked on the page first: HX Edit closes),
     "apply" (Apply now), "check" (Check the Floor again: HX Edit closes for a moment), "use" with a Show gear as choice,
-    "artGet" with the variant ("named", "plain" or "captures"), "artStop", "restarted" (Done on "Restart your Floor")."""
+    "artGet" with the variant ("named", "plain" or "captures"), "artStop", "restarted" (Done on "Restart your Floor"),
+    "show" (the running send window in front; never starts one)."""
     if not isinstance(value, dict) or value.get('do') not in FLOOR_ASKS:
         return None
     if value['do'] == 'artGet':

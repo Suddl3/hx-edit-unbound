@@ -380,7 +380,8 @@ function workbenchView(view, action, name, layout) {
     if (v.full) v.full = ''; else v.half = '';
   } else if (action === 'select') {
     if (v.half === 'level' || v.half === 'settings') v.half = '';
-  } else if (action === 'goto') {
+  } else if (action === 'goto' || action === 'editor') {
+    // (goto: a small tile of a full view's header; editor: the Tools box's Editor, the chain and its Edit area again)
     v.full = ''; v.half = '';
   }
   return v;
@@ -390,6 +391,7 @@ function workbenchRailOn(view, name, layout) {
   // Whether a rail button is lit: what the full view shows, else what is open beside or under the chain. (Classic+'s
   // sidebar tabs: the tab shown, whatever else is open.)
   if (!view) return false;
+  if (name === 'editor') return !view.full && !view.half;          // (the Tools box's Editor: nothing over the chain)
   if (layout === 'classicplus' && (WORKBENCH_SIZES[name] || [])[0] === 'drawer') return view.drawer === name;
   return view.full ? view.full === name : view.drawer === name || view.half === name;
 }
@@ -649,6 +651,15 @@ function workbenchSlotCount(captures, irs, others) {
   const rows = workbenchSlotRows(captures, irs, others), caps = rows.filter(row => row.kind === 'capture').length;
   return {captures: caps, irs: rows.length - caps, used: rows.length};
 }
+// The Floor slots list's heading box (select all): the slots it ticks, every shown row the loaded preset does not use,
+// and its state, 'none', 'some' or 'all' of them ticked. A click ticks them all, or unticks them all once all are.
+function workbenchSlotsPickAll(shown, checked) {
+  const slots = (shown || []).filter(r => r && !r.here).map(r => r.slot);
+  const on = slots.filter(slot => checked.has(slot)).length;
+  return {slots, state: !on ? 'none' : on === slots.length ? 'all' : 'some'};
+}
+if (typeof module !== 'undefined' && module.exports) module.exports.workbenchSlotsPickAll = workbenchSlotsPickAll;
+
 // The free slots of 1..last between the used ones, folded into ranges: [[from, to], ...].
 function workbenchFreeRanges(used, last = 127) {
   const taken = new Set(used), ranges = [];

@@ -308,7 +308,8 @@ class StoreListViewTests(unittest.TestCase):
         self.assertEqual(found[3], {'store': False, 'number': 'Slot', 'use': 'Used by', 'preview': True, 'selected': 3})
         self.assertEqual(found[4], {'store': False, 'number': 'Slot', 'use': 'Used by', 'preview': True, 'selected': 7})
         text = between(page(), 'function drawFloorSlots() {', '\n}\n')
-        self.assertIn("for (const w of ['', listView.number, '', 'Name', 'Kind', listView.use, '']) header.append(el('span', '', w));", text)
+        # (the heading's first cell is the select-all box, test_floor_slots_select_all)
+        self.assertIn("header.append(listView.store ? el('span', '', '') : all);\n  for (const w of [listView.number, '', 'Name', 'Kind', listView.use, '']) header.append(el('span', '', w));", text)
         self.assertIn("replaceWith(listView.preview ? preview128() : el('div', 'pv128'))", text)
         self.assertIn("replaceWith(storeSelected !== null ? storeSide(storeSelected) : storeEmptySide(ss))", text)
 
@@ -389,7 +390,7 @@ class LibraryCardLayoutTests(unittest.TestCase):
         piece = text[text.index("list = el('div', 'cg5');"):text.index("\n  } else {\n    list = el('div', 'lrows');")]
         prelude = (FAKE_DOM + (ROOT / 'engine_badge.js').read_text(encoding='utf-8').replace("'use strict';", '') +
                    '\nconst image = () => el("img"), libPicture = () => "", storeModelsWords = () => "Model 8, 9", libFromWords = () => "file", '
-                   'libCardPill = () => "", drawLibrary = () => {}, libSelected = null, rows = [' + json.dumps(row) + '];\n'
+                   'libCardPill = () => "", drawLibrary = () => {}, libSelected = null, libPicked = new Set(), libPick = () => {}, rows = [' + json.dumps(row) + '];\n'
                    f'const liteSlotPage = () => {json.dumps(store)}, libFloorFull = () => false;\n' + between(text, 'function libCardBadges(row)', '\n') +
                    '\n' + between(text, 'function badged(tag, cls, name, badges)', '\n') + '\nfunction build() { let list;\n' + piece + '\nreturn list; }\n')
         return js('(() => { const card = build().children[0]; '
