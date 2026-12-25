@@ -206,9 +206,11 @@
                 quiet: s.connection && s.connection.can_read === false ? {do: 'sheet', label: 'Floor connection…'} : {do: 'check', label: 'Check the Floor now', disabled: !canRead}}; break;
       case 'sending':
         // (a send through HX Edit's link is at work in its own window, maybe behind HX Edit: never a second one, E#72)
-        card = {calm: true, title: 'Your Floor is being updated in its own window.',
-                line: 'The Send to Floor window shows how far it is. Leave it open until it finishes: closing it stops the send.',
-                primary: {do: 'send', label: 'Show the send window'}}; break;
+        card = h.work === 'check' ? {calm: true, title: 'HX Edit is reading your Floor in its own window.', line: 'It takes a moment.'}
+             : h.work === 'apply' ? {calm: true, title: 'The look is going to your Floor in its own window.', line: 'It takes a moment.'}
+             : {calm: true, title: 'Your Floor is being updated in its own window.',
+                line: 'The Send to Floor window shows how far it is. Leave it open until it finishes: closing it stops the send.'};
+        card.primary = {do: 'show', label: h.work === 'send' || !h.work ? 'Show the send window' : 'Show the window'}; break;
       case 'partial':
         card = {title: 'A send to your Floor stopped part way.', line: 'It picks up where it left off. Until it finishes, your Floor shows no gear pictures.',
                 primary: {do: 'confirm', label: 'Resume', sub: capReady ? (s.bridge ? 'HX Edit stays open' : 'HX Edit closes meanwhile') : 'Download Gear art for captures first', disabled: !canSend || !capReady}}; break;
@@ -510,7 +512,7 @@
           return {tone: 'wait', lead: 'Show gear as waits', rest: ' · needs a picture update', actions: [{do: 'packs', label: 'Art packs'}]};
         return {tone: 'wait', lead: 'Floor is behind', rest: ' · ' + what(), actions: [{do: 'packs', label: 'Art packs'}]};
       case 'stopped': return {tone: 'wait', lead: 'Send stopped', rest: '', actions: [{do: 'packs', label: 'Resume'}]};
-      case 'sending': return {tone: 'wait', lead: 'Sending to your Floor', rest: ' · in its own window'};
+      case 'sending': return {tone: 'wait', lead: c.work === 'check' ? 'Reading your Floor' : c.work === 'apply' ? 'Putting the look on your Floor' : 'Sending to your Floor', rest: ' · in its own window'};
       // (the live look, docs/LIVE_LOOK.md: a change goes to the Floor by itself, then is saved on it; no Apply now)
       case 'live': return c.reading
         ? {tone: 'wait', lead: 'Reading your Floor’s look', rest: ' · your change goes there in a moment'}

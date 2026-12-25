@@ -287,7 +287,7 @@ class LiveLook:
         while not stop.wait(every):
             try:
                 now = clock()
-                if floor_send.window_running() or floor_send.HANDED_OVER:
+                if floor_send.window_state() in ('working', 'stopped') or floor_send.HANDED_OVER:    # (stopped: its Resume needs the bridge)
                     seen = None
                     if not self.gave_up:            # (a send window may have fixed what failed: start afresh after)
                         self.failures, self.hold_until = 0, None

@@ -63,32 +63,94 @@ class SendError(Exception):
 PAINT_WAIT = 20.0       # s paint_floor waits for its one paint (the close's look asks it: E#71)
 HANDED_OVER = False     # Send to Floor / Apply now started the send window this run: it has the Floor's link now
 SHARED_WINDOW = None    # the send window started through HX Edit's link (bridge_ready): HX Edit stayed open
+SHARED_KIND = 'send'    # what that window was started for ("send", "apply", "check")
+SHARED_STATE = None     # the file that window writes its state to (window_state)
 
 
 def window_running():
-    """A send window started through HX Edit's link is still at work: if HX Edit closes now, that window finishes the
-    work the usual way, so the launcher's close leaves the link to it (as HANDED_OVER does for today's window)."""
+    """A send window started through HX Edit's link is open, at work or not (window_work says which)."""
     return SHARED_WINDOW is not None and SHARED_WINDOW.poll() is None
 
 
-def bring_forward(process):
-    """Put a running send window's own windows in front (restored if minimised). Raising it to the top and back puts it
-    above HX Edit even when Windows refuses this process the focus. True when a window of it was found."""
+def window_state():
+    """What the send window started through HX Edit's link is at: None (no window open), "working", "stopped" (cancelled,
+    failed or asking: it may go on, by its Resume) or "done". The window writes it beside the record of what was sent
+    (floor_send_window.tell); before its first word it counts as working."""
+    if not window_running():
+        return None
+    told = _read(SHARED_STATE) if SHARED_STATE is not None else None
+    state = told.get('state') if isinstance(told, dict) else None
+    return state if state in ('stopped', 'done') else 'working'
+
+
+def window_work():
+    """What that window is doing now, "send", "apply" or "check", or None: a finished or stopped window that was left
+    open does nothing more, so it holds back neither the next send nor the close's own look (E#72)."""
+    return SHARED_KIND if window_state() == 'working' else None
+
+
+def _process_ids(process):
+    """The process and what it started: a venv's pythonw.exe only launches the real one, which has the window."""
+    import ctypes
+    from ctypes import wintypes
+
+    class Entry(ctypes.Structure):
+        _fields_ = [('size', wintypes.DWORD), ('usage', wintypes.DWORD), ('pid', wintypes.DWORD),
+                    ('heap', ctypes.c_size_t), ('module', wintypes.DWORD), ('threads', wintypes.DWORD),
+                    ('parent', wintypes.DWORD), ('priority', wintypes.LONG), ('flags', wintypes.DWORD),
+                    ('exe', wintypes.WCHAR * 260)]
+    kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
+    kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    kernel32.CreateToolhelp32Snapshot.argtypes = (wintypes.DWORD, wintypes.DWORD)
+    kernel32.Process32FirstW.argtypes = kernel32.Process32NextW.argtypes = (wintypes.HANDLE, ctypes.POINTER(Entry))
+    kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+    ids, parents = {process.pid}, []
+    snapshot = kernel32.CreateToolhelp32Snapshot(2, 0)                              # TH32CS_SNAPPROCESS
+    if snapshot in (None, wintypes.HANDLE(-1).value):
+        return ids
+    try:
+        entry = Entry(size=ctypes.sizeof(Entry))
+        more = kernel32.Process32FirstW(snapshot, ctypes.byref(entry))
+        while more:
+            parents.append((entry.pid, entry.parent))
+            more = kernel32.Process32NextW(snapshot, ctypes.byref(entry))
+    finally:
+        kernel32.CloseHandle(snapshot)
+    grown = True
+    while grown:
+        new = {pid for pid, parent in parents if parent in ids} - ids
+        ids |= new
+        grown = bool(new)
+    return ids
+
+
+def _own_windows(process):
+    """The visible top-level windows of a process and of what it started."""
     if os.name != 'nt' or process is None:
-        return False
+        return []
     import ctypes
     from ctypes import wintypes
     user32 = ctypes.windll.user32
-    found = []
+    ids, found = _process_ids(process), []
 
     @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
     def visit(hwnd, _):
         owner = wintypes.DWORD()
         user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
-        if owner.value == process.pid and user32.IsWindowVisible(hwnd) and not user32.GetWindow(hwnd, 4):  # GW_OWNER
+        if owner.value in ids and user32.IsWindowVisible(hwnd) and not user32.GetWindow(hwnd, 4):  # GW_OWNER
             found.append(hwnd)
         return True
     user32.EnumWindows(visit, 0)
+    return found
+
+
+def bring_forward(process):
+    """Put a send window's own windows in front (restored if minimised). Raising it to the top and back puts it above
+    HX Edit even when Windows refuses this process the focus. True when a window of it was found."""
+    found = _own_windows(process)
+    if found:
+        import ctypes
+        user32 = ctypes.windll.user32
     for hwnd in found:
         if user32.IsIconic(hwnd):
             user32.ShowWindow(hwnd, 9)                                              # SW_RESTORE
@@ -96,6 +158,14 @@ def bring_forward(process):
             user32.SetWindowPos(hwnd, where, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0040)  # SWP_NOSIZE | SWP_NOMOVE | SWP_SHOWWINDOW
         user32.SetForegroundWindow(hwnd)
     return bool(found)
+
+
+def close_window(process):
+    """Close a send window that is not working (as its own Close does), so its Resume can't start a second send beside
+    the next window's."""
+    for hwnd in _own_windows(process):
+        import ctypes
+        ctypes.windll.user32.PostMessageW(hwnd, 0x0010, 0, 0)                       # WM_CLOSE
 
 
 def _settings():
@@ -1631,7 +1701,8 @@ def packs_state(library, memory, settings=None, art=None, launched_at=None, live
     tools = tools_current(settings) and hx_edit_res() is not None and not any('USB packages' in m for m in missing)
     partial = Path(str(sent_path) + '.partial').is_file()
     # (a send window through HX Edit's link is at work: its .partial is a send running, not one that stopped, E#72)
-    sending = window_running()
+    work = window_work()
+    sending = work == 'send'
     pending, said = False, None
     if sent:
         current = look_hash(store, sent)
@@ -1702,8 +1773,8 @@ def packs_state(library, memory, settings=None, art=None, launched_at=None, live
     behind = {'slots': slots, 'scenes': len(new) if isinstance(new, list) else new, 'set': (diff or {}).get('set')}
     if not tools:
         headline = {'key': 'no-tools'}
-    elif sending:
-        headline = {'key': 'sending'}
+    elif work:
+        headline = {'key': 'sending', 'work': work}
     elif side['why'] == 'unsupported':
         headline = {'key': 'unsupported'}
     elif side['why'] == 'not-connected':
@@ -1747,7 +1818,7 @@ def packs_state(library, memory, settings=None, art=None, launched_at=None, live
     elif key in ('unsupported', 'not-connected', 'never-read'):
         chip = {'key': key, 'tone': 'off'}
     elif key == 'sending':
-        chip = {'key': 'sending', 'tone': 'wait'}
+        chip = {'key': 'sending', 'tone': 'wait', 'work': work}
     elif key == 'partial':
         chip = {'key': 'stopped', 'tone': 'wait'}
     elif key == 'needs-send':
@@ -1812,6 +1883,11 @@ def packs_state(library, memory, settings=None, art=None, launched_at=None, live
 
 # ---- Send to Floor / Apply now: hand over to the window ------------------------------------------------------------------
 
+def state_path(record):
+    """Where a send window writes what it is at (window_state): beside the record of what was sent."""
+    return Path(str(record) + '.window')
+
+
 def start_window(kind, library, memory, relaunch, settings=None, bridge=False):
     """kind "send": write the file (with the models folder) and start the send window; "apply": the look only; "check":
     read the Floor again (Art packs' Check the Floor again). The window waits for HX Edit to close, does the work, and
@@ -1831,6 +1907,7 @@ def start_window(kind, library, memory, relaunch, settings=None, bridge=False):
             any(True for _, _, content in (memory.slots() if memory else []) if content):
         raise SendError(NO_CAPTURE_ART)
     store_path, _ = write_store(library, memory, settings, with_models=kind == 'send')
+    state_path(sent_path).unlink(missing_ok=True)       # (an earlier window's last word)
     window = HERE / 'floor_send_window.pyw'
     exe = Path(sys.executable)
     windowed = exe.with_name('pythonw.exe') if exe.with_name('pythonw.exe').is_file() else exe
@@ -1889,6 +1966,7 @@ class FloorActions:
         self.art = None                   # {variant, done, total, phase, running, stop, count?, error?}
         self.base = None                  # the last floor_state (state() refreshes it; art_event reuses it)
         self.live = None                  # the live look (floor_live.LiveLook), set by the launcher while it may run
+        self.changed = None               # called when the send window's state changed (the launcher draws Art packs again)
 
     def state(self, fresh=True):
         """Art packs' state (packs_state, with the download's progress), or the last one with only the download new."""
@@ -1924,15 +2002,16 @@ class FloorActions:
     def hand_over(self, kind):
         """Send to Floor ("send") or Apply now ("apply"): the send window starts and HX Edit closes a moment later (it
         asks about unsaved changes itself). True when the window started."""
-        global HANDED_OVER, SHARED_WINDOW
+        global HANDED_OVER, SHARED_WINDOW, SHARED_KIND, SHARED_STATE
         if kind not in ('send', 'apply', 'check'):
             return False
-        if window_running():
+        if window_work():
             # (E#72: a send through HX Edit's link still runs, maybe behind HX Edit. Another window would only sit idle,
             # and closing the wrong one would stop the real send: the running one comes forward instead)
-            bring_forward(SHARED_WINDOW)
-            self.say('A send to the Floor is running in its own window. It is in front now.')
+            self.show_window()
             return False
+        if window_running():
+            close_window(SHARED_WINDOW)             # (finished or stopped, and left open: this one takes over)
         bridge = bridge_ready(self.settings)
         if self.live is not None:
             # (the bridge takes one client: the live look saves what waits and lets it go; after a send or a check it
@@ -1947,7 +2026,9 @@ class FloorActions:
         if bridge:
             # (HX Edit stays open: the launcher's close leaves the link alone only while this window works, so a look
             # changed after it is done still goes to the Floor when HX Edit closes)
-            SHARED_WINDOW = window
+            SHARED_WINDOW, SHARED_KIND = window, kind
+            SHARED_STATE = state_path(paths(getattr(self.library, 'folder', None))[1])
+            threading.Thread(target=self.watch_window, args=(window,), daemon=True).start()
             self.say({'send': 'Sending to the Floor in its own window, through HX Edit’s link. HX Edit stays open.',
                       'apply': 'Putting the look on the Floor through HX Edit’s link. HX Edit stays open.',
                       'check': 'Reading your Floor through HX Edit’s link.'}[kind])
@@ -1959,6 +2040,34 @@ class FloorActions:
         if self.close_after is not None:
             threading.Timer(self.close_after, close_hx_edit).start()
         return True
+
+    def show_window(self):
+        """The running send window in front, and said so. True when it was found."""
+        what = {'send': 'A send to the Floor is running', 'apply': 'The look is going to the Floor',
+                'check': 'HX Edit is reading your Floor'}.get(window_work())
+        if what is None and not window_running():
+            self.say('The Send to Floor window has closed.')
+            return False
+        front = bring_forward(SHARED_WINDOW)
+        self.say((what + ' in its own window. ' if what else 'The Send to Floor window is still open. ') +
+                 ('It is in front now.' if front else 'Look for it on the taskbar.'))
+        return front
+
+    def watch_window(self, window, every=0.5):
+        """A thread of its own while a window started through HX Edit's link is open: the pages are drawn again when it
+        starts, stops or finishes its work, and when it closes, so Art packs never says "sending" after it."""
+        before = 'working'
+        while True:
+            open_, state = window.poll() is None, window_state() if window is SHARED_WINDOW else None
+            if window is not SHARED_WINDOW:
+                return                              # (another window took over: its own watch says the rest)
+            if state != before:
+                before = state
+                if self.changed is not None:
+                    self.changed()
+            if not open_:
+                return
+            time.sleep(every)
 
     def restarted(self):
         """Art packs' "Done" on its "Restart your Floor" note: the player turned the Floor off and on."""

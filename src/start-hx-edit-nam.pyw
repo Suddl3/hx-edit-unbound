@@ -997,6 +997,7 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                             view.show_floor(shown)
                     actions = floor_send.FloorActions(library, say=say, post=post)
                     actions.said = said
+                    actions.changed = lambda: floor_refresh()       # (the send window finished, stopped or closed)
                     # The live look (docs/LIVE_LOOK.md, settings.json "linkBridge"): once HX Edit holds the Floor with
                     # the link bridge, a look change goes to the Floor at once and is saved on it just after
                     import floor_live
@@ -1157,6 +1158,8 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     actions.art_stop()
                 elif do == 'restarted':
                     actions.restarted()
+                elif do == 'show':
+                    actions.show_window()
                 floor_refresh()
             def pane_request(view, shown, name, value):
                 # What either pane asks of HX Edit, each request checked by the pane's driver (focus_view.FocusView)
@@ -1975,7 +1978,7 @@ def run_floor_jobs(closing=False):
     the tools after it for the next start, which runs them all again."""
     try:
         import floor_send
-        if closing and (floor_send.HANDED_OVER or floor_send.window_running()):
+        if closing and (floor_send.HANDED_OVER or floor_send.window_work()):
             return
         if closing:
             time.sleep(1.5)                         # (HX Edit's process lets the USB interface go as it ends)
