@@ -299,10 +299,10 @@
       }
       case 'names':
         card = follows('names')
-          ? {calm: true, title: 'Your Floor was built with ' + (h.floor === 'real' ? 'real' : 'Helix') + ' names, so HX Edit shows them too.',
-             line: 'Show gear as wants ' + (h.floor === 'real' ? 'Helix' : 'real') + ' names. Those come with the firmware: the Floor can’t switch its names yet. The pictures are the same on both.'}
-          : {calm: true, title: 'Your Floor was built with ' + (h.floor === 'real' ? 'real' : 'Helix') + ' names.',
-             line: 'HX Edit shows ' + (h.floor === 'real' ? 'Helix' : 'real') + ' names. The Floor can’t switch its names yet: they come with the firmware build. The pictures are the same on both.'}; break;
+          ? {calm: true, title: 'Your Floor shows ' + (h.floor === 'real' ? 'real' : 'Helix') + ' names, so HX Edit shows them too.',
+             line: 'Show gear as wants ' + (h.floor === 'real' ? 'Helix' : 'real') + ' names. ' + namesHow(h.floor) + ' The pictures are the same on both.'}
+          : {calm: true, title: 'Your Floor shows ' + (h.floor === 'real' ? 'real' : 'Helix') + ' names.',
+             line: 'HX Edit shows ' + (h.floor === 'real' ? 'Helix' : 'real') + ' names. ' + namesHow(h.floor) + ' The pictures are the same on both.'}; break;
       default: {
         // (a Floor with the whole capture picture set holds all of them; one from before the set, just this PC's captures')
         const set = row('capture-set').floor || {};
@@ -317,8 +317,8 @@
     if (s.restart) card.restart = {text: 'Restart your Floor to see the new pictures: turn it off and on once.', link: {do: 'restarted', label: 'Done'}};
     const notes = [];
     if ((s.notes || []).includes('names')) notes.push(follows('names')
-      ? 'Your Floor was built with ' + (f.names === 'real' ? 'real' : 'Helix') + ' names, so HX Edit shows them too. ' + (f.names === 'real' ? 'Helix' : 'Real') + ' names come with the firmware.'
-      : 'Your Floor was built with ' + (f.names === 'real' ? 'real' : 'Helix') + ' names. It can’t switch them yet.');
+      ? 'Your Floor shows ' + (f.names === 'real' ? 'real' : 'Helix') + ' names, so HX Edit shows them too. ' + namesHow(f.names)
+      : 'Your Floor shows ' + (f.names === 'real' ? 'real' : 'Helix') + ' names. ' + namesHow(f.names));
     // (what HX Edit's own lists can show only from a new start: the Workbench and Focus Mode already match the Floor)
     if (fo && (fo.next_start || []).length) notes.push('HX Edit will match your Floor at its next start.');
     if (notes.length) card.note = notes.join(' ');
@@ -447,6 +447,13 @@
     }
   }
 
+  // How to change the names on the Floor (hx-unbound-floor names_switch.py: a setting, read at its start). A reading does
+  // not say whether this firmware has the page, so both are said.
+  function namesHow(shown) {
+    return 'To change them, choose ' + (shown === 'real' ? 'Helix' : 'Real Gear') + ' on the Floor at Global Settings > Unbound: Model Names, ' +
+           'then restart it. Firmware without that page can’t switch its names.';
+  }
+
   const VIA = {identify: ' its identify query', emmc: ' through its memory'};
   function firmwareWords(fw) {
     // what the last reading said of the firmware (artPacks null: the Floor tools here are too old to say)
@@ -454,7 +461,7 @@
     if (fw.artPacks === false) return 'Without Art packs. Build a new HX Unbound firmware with the firmware builder and flash it as before.';
     if (fw.artPacks !== true) return 'Can’t tell: the Floor tools here are older than Art packs. Run setup.ps1 again.';
     return 'HX Unbound' + (fw.version ? ' release ' + fw.version : '') + ', with Art packs' +
-           (fw.names ? ' · built with ' + (fw.names === 'real' ? 'real' : 'Helix') + ' names' : '') + '.';
+           (fw.names ? ' · shows ' + (fw.names === 'real' ? 'real' : 'Helix') + ' names' : '') + '.';
   }
 
   function sheetView(s) {

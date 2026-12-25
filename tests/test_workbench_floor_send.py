@@ -1377,8 +1377,9 @@ const chip = P.FloorChip((d, more) => asked.push(more ? [d, more] : [d]), {openP
         self.assertNotIn('next start', drawn['text'])
         # the names: the firmware's, said so
         drawn = self.draw(self.state('names', {'key': 'in-step', 'tone': 'ok'}, headline={'floor': 'helix'}, follow=dict(follow, names='helix')))
-        self.assertIn('Your Floor was built with Helix names, so HX Edit shows them too.', drawn['text'])
-        self.assertIn('Show gear as wants real names. Those come with the firmware', drawn['text'])
+        self.assertIn('Your Floor shows Helix names, so HX Edit shows them too. Show gear as wants real names. '
+                      'To change them, choose Real Gear on the Floor at Global Settings > Unbound: Model Names, then restart it.', drawn['text'])
+        self.assertIn('Firmware without that page can’t switch its names.', drawn['text'])
         # a chosen pack not here while the Floor already has it
         drawn = self.draw(self.state('need-download', dict(self.BEHIND, why='need-download'), headline={'variant': 'named'},
                                      follow=dict(follow, pictures='3d', missing='named')))
@@ -1419,7 +1420,7 @@ const chip = P.FloorChip((d, more) => asked.push(more ? [d, more] : [d]), {openP
             'unknown': (dict(self.BEHIND, why='unknown'), 'Your Floor has pictures HX Edit didn’t send.', ['Send to your Floor']),
             'no-store': (dict(self.BEHIND, why='no-store'), 'Your Floor has no pictures yet.', ['Send to your Floor']),
             'partial': ({'key': 'stopped', 'tone': 'wait'}, 'A send to your Floor stopped part way.', ['Resume']),
-            'names': ({'key': 'in-step', 'tone': 'ok'}, 'Your Floor was built with Helix names.', []),
+            'names': ({'key': 'in-step', 'tone': 'ok'}, 'Your Floor shows Helix names.', []),
             'unsupported': ({'key': 'unsupported', 'tone': 'off'}, 'Your Floor’s firmware doesn’t support Art packs.', []),
             'not-connected': ({'key': 'not-connected', 'tone': 'off'}, 'Your Floor wasn’t connected when HX Edit Unbound started.', []),
             'never-read': ({'key': 'never-read', 'tone': 'off'}, 'HX Edit hasn’t read your Floor yet.', []),
@@ -1703,7 +1704,7 @@ const chip = P.FloorChip((d, more) => asked.push(more ? [d, more] : [d]), {openP
                                            'last': {'at': 1.7e9, 'why': None, 'via': via}, 'firmware': firmware})
             return self.draw(state, sheet)['text']
         text = words({'artPacks': True, 'names': 'real', 'version': 1})
-        self.assertIn('Floor firmware HX Unbound release 1, with Art packs · built with real names.', text)
+        self.assertIn('Floor firmware HX Unbound release 1, with Art packs · shows real names.', text)
         self.assertIn('the Floor answered its identify query.', text)
         self.assertIn('Floor firmware Without Art packs.', words({'artPacks': False, 'names': None, 'version': None}, via=None))
         # (Floor tools from before Art packs: no word on the firmware) never "Not checked"

@@ -275,7 +275,7 @@ class CopyNamesTests(unittest.TestCase):
         self.assertIn("'realNames': names_real(), 'namesFromFloor': names_from_floor(),", launcher)
         self.assertNotIn('nam_catalog.real_names_on())', launcher.replace('nam_catalog.real_names_on() if', ''))
         page = (ROOT / 'workbench.html').read_text(encoding='utf-8')
-        self.assertIn("options.namesFromFloor ? 'As your Floor has them: they come with its firmware.'", page)
+        self.assertIn("options.namesFromFloor ? 'As your Floor has them. Change them there: Global Settings > Unbound: Model Names.'", page)
 
 
 class PaneFollowTests(unittest.TestCase):

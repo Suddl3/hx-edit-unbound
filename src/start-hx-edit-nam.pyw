@@ -24,7 +24,7 @@ SIM_STORE = None    # DEVELOPER ONLY: the simulated store of a test copy that as
 SHOWN = None        # what this launch's copy shows of the gear: gear_follow.follow's answer (name_gear), or None
 # (look sync's two lines, gear_follow: the panes show them for a moment; Art packs keeps the first while it is true)
 NEXT_START = 'HX Edit will match your Floor at its next start.'
-NAMES_FROM_FLOOR = 'Names follow your Floor. They come with its firmware.'
+NAMES_FROM_FLOOR = 'Names follow your Floor. Change them there: Global Settings > Unbound: Model Names.'
 CONVERTER = next((base / 'helix-lt-nam' / 'tools' / 'nam2ir.py' for base in (ROOT.parent, ROOT.parent.parent)
                   if (base / 'helix-lt-nam' / 'tools' / 'nam2ir.py').is_file()),
                  ROOT.parent.parent / 'helix-lt-nam' / 'tools' / 'nam2ir.py')

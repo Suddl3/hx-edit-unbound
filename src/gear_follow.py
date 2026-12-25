@@ -2,9 +2,9 @@
 
 The library's "Show gear as" (settings.json "showGearAs", nam_catalog.gear_choice) is what the player wants. What HX
 Edit shows follows the Floor wherever the Floor's side is known and can be trusted: its names from its firmware (the
-identify reply's "real" feature), its pictures from a manifest checked against its picture store. Names and pictures
+identify reply's "real" feature: the names it shows since its last start), its pictures from a manifest checked against its picture store. Names and pictures
 follow separately (a Floor can have real names with 3D pictures). The library's choice is never overwritten: where it
-differs from the Floor it waits, for a picture update (pictures) or a firmware build (names).
+differs from the Floor it waits, for a picture update (pictures), or the names changed on the Floor (its Model Names setting; older firmware: another build).
 
 One pure function, follow(); floor_send.floor_gear reads the Floor's side, the launcher and the panes act on the answer."""
 

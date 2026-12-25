@@ -335,11 +335,11 @@ Read from the firmware source on December 9, after Nick saw no change at all in 
 Nick's decision (December 10, `firmware-tests/LOOK-SYNC-DESIGN.md`): when HX Edit and the Floor differ, **HX Edit follows the Floor**. Stage 1 is editor only.
 
 **The rule** (`gear_follow.follow`, one pure function):
-- HX Edit shows the **Floor's names** when its firmware says them (the identify reply's `real` feature, kept in `floor-seen.json` as `firmware.names`).
+- HX Edit shows the **Floor's names** when its firmware says them (the identify reply's `real` feature: the names the Floor shows since its last start, kept in `floor-seen.json` as `firmware.names`).
 - HX Edit shows the **Floor's gear pictures** when a reading can be trusted: the Floor's own manifest (checksummed; with `status --full` also checked against the store header), or a send from this PC that just finished. Never a stale manifest, a send stopped part way, or a Floor without a picture store.
 - Names and pictures follow separately: a Floor can have real names with 3D pictures.
 - Where the Floor's side isn't known, HX Edit shows the library's own **Show gear as** (`showGearAs`), as before.
-- The library's choice is never overwritten. Where it differs from the Floor, Art packs shows it as waiting: pictures need a picture update ("about N min"), names come with the firmware.
+- The library's choice is never overwritten. Where it differs from the Floor, Art packs shows it as waiting: pictures need a picture update ("about N min"), names are changed on the Floor (Global Settings > Unbound: Model Names, then a restart; on firmware without that page they come with the build).
 - If the Floor has a real-gear pack this PC hasn't downloaded, HX Edit keeps the 3D renders and Art packs offers the download "to match".
 
 **Where the Floor's last state is kept:** `floor-seen.json` in the library folder, the reading Art packs already keeps. It now has a `gear` entry (`{pictures, at}`). A reading that didn't reach the Floor (not connected, busy, an error) keeps the last one, the same way it already keeps the firmware facts. So the next start matches the Floor it last saw, even before the Floor is read again.
@@ -353,7 +353,7 @@ Nick's decision (December 10, `firmware-tests/LOOK-SYNC-DESIGN.md`): when HX Edi
 - **Live:** the Workbench and Focus Mode get their catalog again (`FocusView.show_gear`): the Floor's pictures, and the Floor's names over the copy's (`nam_catalog.names_overlay`; the player's own `custom-names.csv` names always stay).
 - **At the next start:** HX Edit's own block list, chain pictures and model names are its own files. The panes say once, for a moment, "HX Edit will match your Floor at its next start.", and Art packs keeps that line while it is true.
 
-**The "Real gear names" switch** (the HX Unbound menu and the Workbench's menu): while the Floor's firmware says its names, the switch shows those names and changes nothing. The panes then say "Names follow your Floor. They come with its firmware." With no Floor names known, it works as before: it changes `realNames`, from the next start. Show gear as in Art packs still sets the library's own choice.
+**The "Real gear names" switch** (the HX Unbound menu and the Workbench's menu): while the Floor's firmware says its names, the switch shows those names and changes nothing. The panes then say "Names follow your Floor. Change them there: Global Settings > Unbound: Model Names." With no Floor names known, it works as before: it changes `realNames`, from the next start. Show gear as in Art packs still sets the library's own choice.
 
 **What each Change look tab says** (`floor_packs.js` `tabNote`, under each tab in Focus Mode and the Workbench):
 
