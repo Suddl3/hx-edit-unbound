@@ -668,6 +668,52 @@ class LinksTests(unittest.TestCase):
         self.assertLess(page.index('const links = silent ? [] : undoLinks(editor);'), page.index('for (let i = 0; i < over.count; i++) step();'))
         self.assertLess(page.index('} else step();'), page.index('undoLinksBack(editor, links);'))
 
+    def menu(self, blocks, tree, after=None, entry='5181c170020000e8', step='undo'):
+        """HX Edit's own Undo or Redo (its Edit menu, Ctrl+Z), with no pane on: nothing of the chain is known, the blocks
+        are read from the editor the step runs on. HX Edit's step puts the preset back without a NAM block's controllers.
+        blocks, after: {"dsp0.block1": model} before and after the step."""
+        pure = self.FOCUS.replace("'use strict';", '')
+        own = pure[pure.index('  const FOCUS_VERSION_KNOBS = '):pure.index('  // The Workbench changes the chain itself')]
+        fake = LINKS_FAKE.replace("const known = [{dsp: 0, id: 'block1', model: FROM, slot: 5, cab: false}],", 'const known = null,')
+        self.assertNotEqual(fake, LINKS_FAKE)
+        source = (pure[:pure.index('function installFocusView(')] + f'\nconst FROM = {json.dumps(LITE)}, REFUSED = false, BAD = null, FOOT = false, tree = {json.dumps(tree)};\n'
+                  + fake + f"""
+let chain = {json.dumps(blocks)}; const hooks = {{}}, seen = [];
+targetBinding.peekModel = (e, dsp, id) => {{ seen.push(e); const m = chain['dsp' + dsp + '.' + id]; return m ? {{model: m, index: 5}} : null; }};
+const base = {{add: rva => ({{rva, readByteArray: () => Uint8Array.from(Buffer.from({json.dumps(entry)}, 'hex')).buffer}})}};
+const Interceptor = {{attach: (at, listener) => {{ hooks[at.rva] = listener; return {{detach() {{}}}}; }}}};
+""" + own + f"""
+const its = {{name: 'the editor of the step'}}, call = {{context: {{ecx: its}}}}, hook = hooks[{'0x51aaf0' if step == 'undo' else '0x514bb0'}];
+if (hook) hook.onEnter.call(call);
+for (const k of Object.keys(tree)) if (/^(controller)/.test(k) && chain[k.split('|')[1].split('.').slice(0, 2).join('.')] !== 'HD2_AmpBrit2204') delete tree[k];
+chain = {json.dumps(after if after is not None else blocks)};
+if (hook) hook.onLeave.call(call);
+""")
+        return js(source, '{writes, tree, hooks: Object.keys(hooks).map(Number), own: seen.every(e => e === its), trace: sent.map(m => m.stage)}')
+
+    def test_hx_edits_own_undo_and_redo_keep_the_links_with_no_pane_on(self):
+        tree = {'controller|dsp0.block1.Index.@controller': 1, 'controller|dsp0.block1.Index.@min': 5, 'controller|dsp0.block1.Index.@max': 12,
+                'controller|dsp1.block3.Drive.@controller': 18, 'controller|dsp1.block3.Drive.@min': 0, 'controller|dsp1.block3.Drive.@max': 1,
+                'controller|dsp1.block3.Drive.@cc': 64, 'footswitch|dsp0.block1.@fs_index': 3}
+        for step in ('undo', 'redo'):
+            got = self.menu({'dsp0.block1': L14, 'dsp1.block3': LITE}, dict(tree), {'dsp0.block1': LITE, 'dsp1.block3': LITE}, step=step)
+            self.assertEqual(got['tree'], tree)
+            self.assertEqual(sorted(got['hooks']), [0x514bb0, 0x51aaf0])
+            self.assertTrue(got['own'])                                         # (the editor the step ran on)
+            self.assertEqual(got['trace'], ['version-links', 'version-links'])
+
+    def test_hx_edits_own_undo_writes_nothing_where_nothing_was_lost(self):
+        stock = {'controller|dsp0.block1.Drive.@controller': 1, 'controller|dsp0.block1.Drive.@min': 0, 'controller|dsp0.block1.Drive.@max': 1}
+        self.assertEqual(self.menu({'dsp0.block1': 'HD2_AmpBrit2204'}, dict(stock))['writes'], [])
+        self.assertEqual(self.menu({'dsp0.block1': LITE}, {})['writes'], [])
+        self.assertEqual(self.menu({'dsp0.block1': LITE}, dict(stock), {})['writes'], [])       # (the block is gone)
+        snapshots = {'controller|dsp0.block1.Drive.@controller': 19}
+        self.assertEqual(self.menu({'dsp0.block1': LITE}, snapshots)['writes'], [])              # (never Snapshots)
+
+    def test_another_hx_edits_undo_is_left_alone_and_said(self):
+        got = self.menu({'dsp0.block1': LITE}, {'controller|dsp0.block1.Drive.@controller': 1}, entry='9090909090909090')
+        self.assertEqual((got['hooks'], got['writes'], got['trace']), ([], [], ['undo-links-unavailable']))
+
 
 class OneUndoStepTests(unittest.TestCase):
     """2. HX Edit's side: the type, the number and the knobs as ONE undo step (target_binding setModelCapture's keep)."""

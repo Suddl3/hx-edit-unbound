@@ -368,8 +368,10 @@ pedal, footswitch and MIDI links. Two faults were behind the wrong ones seen bef
   on 9 of 9 switches counted, and every Undo was right.
 - *The links gone.* HX Edit's Undo and Redo of such a step send the whole preset, and HX Edit writes it without the
   controllers of its NAM blocks (a stock amp's are in it). The page's Undo and Redo write them back (`focus_view.js`
-  undoLinks). HX Edit's own Undo, outside the Workbench and Focus Mode, still drops them, and a knob that snapshots
-  move stays lost.
+  undoLinks), and so do HX Edit's own, its Edit menu and its keys, with or without the Workbench or Focus Mode on
+  (keepUndoLinks: both are hooked, and the blocks are read from the editor the step runs on). Two things still do not
+  come back: the links of a block the step itself brings back (it was removed, so there is nothing to read them from),
+  and the Snapshots link of a knob.
 
 Only a real HX Edit (and Floor) can show: that the knobs written inside the step come back with one Undo and are not
 a second step; whether the knobs kept

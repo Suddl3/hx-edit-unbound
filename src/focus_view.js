@@ -1039,13 +1039,13 @@ function installFocusView(options, parts) {
     if (back.length) send({type: 'toneTrace', reason: 'focus-view', stage: 'version-links', back: back.map(w => ({key: w.key, value: w.value})), failed});
   }
   // Undo and Redo of a group put the whole preset back, and HX Edit writes that preset without the controllers of its NAM
-  // blocks (a stock amp's are in it: read off the wire, a Floor, 2026-12-24). So the page's Undo and Redo note the
-  // links of every NAM block before the step and write back, as a Version switch does, what is missing after it on the
-  // blocks that are still NAM blocks. A controller is never part of an undo step of HX Edit, so none is brought back that
-  // the step meant to take. Not Snapshots (19), and not HX Edit's own Undo outside the Workbench and Focus Mode.
-  function undoLinks(target) {
+  // blocks (a stock amp's are in it: read off the wire, a Floor, 2026-12-24). So the page's Undo and Redo, and HX Edit's
+  // own (keepUndoLinks), note the links of every NAM block before the step and write back, as a Version switch does, what
+  // is missing after it on the blocks that are still NAM blocks. A controller is never part of an undo step of HX Edit
+  // (its "Clear All Assignments" says so itself), so none is brought back that the step meant to take. Not Snapshots (19).
+  function undoLinks(target, blocks = known || []) {
     const found = [];
-    for (const block of known || []) {
+    for (const block of blocks) {
       if (!chainBlock.test(block.id)) continue;
       const model = namModelNow(target, block), links = model && versionLinks(target, block, model);
       if (links && (Object.keys(links.controls).length || Object.keys(links.footswitch).length)) found.push({block, links});
@@ -1057,6 +1057,34 @@ function installFocusView(options, parts) {
       const model = namModelNow(target, block);
       if (model) versionLinksBack(target, block, model, links);
     }
+  }
+  // HX Edit's own Undo (0x51aaf0) and Redo (0x514bb0): its Edit menu, Ctrl+Z and Ctrl+Shift+Z, with a pane on or not. The
+  // page's own Undo never comes through here (the script's own calls are not hooked: followUndo). The blocks are read from
+  // the editor the step runs on: with no pane on, nothing else is known of the chain.
+  const undoHooks = [];
+  function keepUndoLinks() {
+    const places = [0, 1].flatMap(dsp => Array.from({length: FOCUS_BLOCKS}, (_, index) => ({dsp, id: 'block' + index})));
+    const entries = [0x51aaf0, 0x514bb0].map(rva => base.add(rva));
+    for (const entry of entries) {
+      const bytes = Array.from(new Uint8Array(entry.readByteArray(8)), b => b.toString(16).padStart(2, '0')).join('');
+      if (bytes !== '5181c170020000e8') throw new Error('unexpected undo entry');
+    }
+    for (const entry of entries) {
+      undoHooks.push(Interceptor.attach(entry, {
+        onEnter() {
+          this.links = [];
+          try { this.target = this.context.ecx; this.links = undoLinks(this.target, places); } catch (_) { this.links = []; }
+        },
+        onLeave() {
+          if (!this.links.length) return;
+          try { undoLinksBack(this.target, this.links); }
+          catch (error) { send({type: 'toneTrace', reason: 'focus-view', stage: 'undo-links-failed', error: String(error && error.message)}); }
+        },
+      }));
+    }
+  }
+  try { keepUndoLinks(); } catch (error) {
+    send({type: 'toneTrace', reason: 'focus-view', stage: 'undo-links-unavailable', error: String(error && error.message)});
   }
   function namModelNow(target, block) {
     let model = null;
@@ -2154,7 +2182,7 @@ function installFocusView(options, parts) {
     send({type: 'toneTrace', reason: 'focus-view', stage: 'redo-key-unavailable', error: String(error.message)});
   }
   listen(); commands();
-  return { set, dispose() { set(false); if (stripWatch) clearInterval(stripWatch); hook.detach(); for (const one of redoKeyHooks) one.detach(); } };
+  return { set, dispose() { set(false); if (stripWatch) clearInterval(stripWatch); hook.detach(); for (const one of redoKeyHooks) one.detach(); for (const one of undoHooks) one.detach(); } };
 }
 
 if (typeof module !== 'undefined' && module.exports) {
