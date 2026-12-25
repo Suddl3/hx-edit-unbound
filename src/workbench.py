@@ -221,6 +221,9 @@ def store_slots_view(store, listed, source, entries, problem=None, contents=None
             # (no library row on this PC: its store id, which the page's Remove from Floor sends back, so only the
             # capture it showed at that number comes off: checked_store_remove, floor_store_live.remove_number)
             slot['cid'] = bytes(entry.cid).hex()
+            # (and its picture and kind picked from the LIST's name, as an IR-slot capture's: floor_store.store_slots)
+            import capture_icons
+            slot.update(icon=capture_icons.pick(slot['name']), gear=capture_icons.gear_of(slot['name']) or '')
         if lite:
             layers = getattr(entry, 'layers', None)
             slot.update(kind=kind, variant=floor_lite_store.variant_of_entry(kind, layers),
@@ -255,7 +258,7 @@ def old_lites_in_store(slot_contents, content_ids, listed):
     return sorted(found)
 
 
-def library_view(library, problem=None, store=None, migration=None, shown=False):
+def library_view(library, problem=None, store=None, migration=None, shown=False, amps=None):
     """What the Workbench's NAM library draws: each capture (nam_library.library_row), the pictures uploaded by the
     player (as data: URIs: the pane cannot reach the library's folder), the picture picker's groups and the choices.
     problem: library_problem's, said in place of "No captures yet" (None: the library can be used). store: the Floor's
@@ -264,7 +267,9 @@ def library_view(library, problem=None, store=None, migration=None, shown=False)
     value, live, says they go at once through HX Edit's own link (floor_store_live) rather than at the close. migration:
     the Lite migration's view (lite_migration_ui.LiteMigration.view), given only on a Floor whose store holds Lite
     captures: the page's "N Lite captures are still in IR slots" and its Review. shown: whether the page shows the store's
-    parts at all (floor_firmware.store_shown): False on a Floor without a store, which sees the library as before it."""
+    parts at all (floor_firmware.store_shown): False on a Floor without a store, which sees the library as before it.
+    amps: "one amp, one number" (floor_amps.amps_view), given only on a Floor whose 0x4f says its store has the version
+    region: the page then shows each amp with its number and versions. Without it the view is exactly as before."""
     import capture_icons
     import nam_library
     pictures = getattr(library, 'pictures', None)
@@ -305,6 +310,12 @@ def library_view(library, problem=None, store=None, migration=None, shown=False)
                 and lite[content_ids[content][1]][0] != 'ready')
         except Exception:
             slots_view['oldInStore'], slots_view['oldNotOffered'] = [], []
+    if isinstance(amps, dict):
+        amps = amps_with_store(amps, slots_view, kept, entries)
+        # (one amp, one number: where an amp is, said as its number on every row's "On the Floor")
+        for row in rows:
+            number = ((amps.get('rows') or {}).get(row.get('id')) or {}).get('num')
+            row['floorWhere'] = f'Number {number}' if number else 'Not on the Floor yet'
     uploaded = nam_library.uploaded_pictures(pictures) if pictures else []
     return {'rows': rows, 'problem': problem if isinstance(problem, dict) else None,
             'pictures': {ident: nam_library.uploaded_data_uri(Path(pictures) / f'{ident}.png') for ident in uploaded},
@@ -320,7 +331,8 @@ def library_view(library, problem=None, store=None, migration=None, shown=False)
                            if isinstance(store, tuple) and len(store) in (2, 3, 4)
                            else {'state': 'unknown', 'words': '', 'shown': bool(shown)}),
             # (a fourth value: the store and its last LIST, (FloorStore, [StoreEntry] or None, source), for the Floor view)
-            'storeSlots': slots_view, **({'liteMigration': migration} if isinstance(migration, dict) else {})}
+            'storeSlots': slots_view, **({'liteMigration': migration} if isinstance(migration, dict) else {}),
+            **({'amps': amps} if isinstance(amps, dict) else {})}
 
 
 # What the Workbench says when the library on this PC cannot be used (2026-11-27: Nick saw "0 captures" and "Not in the
@@ -406,6 +418,67 @@ def checked_library(value, entries):
     return do, identity, None
 
 
+def amps_with_store(amps, slots_view, kept, entries):
+    """One amp, one number: the amps view and the Floor slots tab agree on what is taken. The next free number skips the
+    numbers the Lite migration still needs (kept, as the v0.10.0 view's nextFree does); a number that holds an amp's
+    versions only (no file n) is listed in the Floor slots tab as taken (versions: True), and the tab's used / free /
+    nextFree count it."""
+    amps = dict(amps)
+    numbers = {int(n) for n in (amps.get('numbers') or {})}
+    keep = set(kept or ())
+    amps['nextFree'] = next((n for n in range(amps.get('lo') or 1, (amps.get('hi') or 128) + 1)
+                             if n not in numbers and n not in keep), None)
+    if isinstance(slots_view, dict) and slots_view.get('state') == 'read' and slots_view.get('lite'):
+        there = {slot['idx'] for slot in slots_view['slots']}
+        for n in sorted(numbers - there):
+            spot = amps['numbers'][str(n)]
+            slots_view['slots'].append({'idx': n, 'name': str((entries.get(spot.get('id')) or {}).get('name') or spot.get('name')
+                                                            or ('Damaged versions' if spot.get('what') == 'damaged'
+                                                                else 'An amp this library does not know')),
+                                        'state': 'damaged' if spot.get('what') == 'damaged' else 'ok',
+                                        'id': spot.get('id') if spot.get('id') in entries else None,
+                                        'kind': 0, 'variant': None, 'kindName': 'Amp versions', 'versions': True})
+        slots_view['slots'].sort(key=lambda slot: slot['idx'])
+        taken = there | numbers
+        span = (slots_view.get('hi') or 128) - (slots_view.get('lo') or 1) + 1
+        slots_view.update(used=len(taken), free=span - len(taken), nextFree=amps['nextFree'])
+        slots_view.pop('keptFree', None)
+    return amps
+
+
+AMP_EDITS = ('ampSend', 'ampOff', 'ampMove', 'ampUsers', 'ampCancel')
+
+
+def checked_amp(value, entries):
+    """The amp page's own message ({do: ampSend | ampOff | ampMove | ampCancel, id, value} or {do: ampUsers, value:
+    {num}}), checked: (do, identity or None, request), or None. ampSend: {num 1..128, variants: a list of versions, each
+    once, replace: bool}; ampMove: {num, replace}; ampUsers: {num} (who plays that number, for the send dialog)."""
+    import floor_store_contract
+    if not isinstance(value, dict) or value.get('do') not in AMP_EDITS:
+        return None
+    do, identity, request = value['do'], value.get('id'), value.get('value')
+    request = request if isinstance(request, dict) else {}
+    number = request.get('num')
+    good_number = isinstance(number, int) and not isinstance(number, bool) and 1 <= number <= 128
+    if do == 'ampUsers':
+        return (do, None, {'num': number}) if good_number else None
+    if not isinstance(identity, str) or identity not in entries:
+        return None
+    if do in ('ampOff', 'ampCancel'):
+        return do, identity, {}
+    replace = request.get('replace', False)
+    if not good_number or not isinstance(replace, bool):
+        return None
+    if do == 'ampMove':
+        return do, identity, {'num': number, 'replace': replace}
+    variants = request.get('variants')
+    if (not isinstance(variants, list) or not 1 <= len(variants) <= 5 or len(set(variants)) != len(variants)
+            or not all(v in floor_store_contract.VERSION_ORDER for v in variants)):
+        if not (replace and variants == []):
+            return None
+    return do, identity, {'num': number, 'variants': list(variants), 'replace': replace}
+
+
 def checked_store_remove(value):
     """The Floor view's Remove from Floor for a store number with no library row on this PC ({do: storeRemoveNumber,
     value: {idx, cid}}: the number and the store id the page showed there), checked: (number, store id as 16 bytes), or
@@ -419,6 +492,25 @@ def checked_store_remove(value):
     if not isinstance(cid, str) or not re.fullmatch('[0-9a-f]{32}', cid):
         return None
     return idx, bytes.fromhex(cid)
+
+
+SETTINGS_CHOICES = ('settingsSave', 'settingsOpen')       # the Floor settings page's Back up and Restore
+
+
+def checked_settings_chosen(value):
+    """The settings file the pane's own dialog chose ({kind, paths}), checked: (kind, Path), or None. settingsSave: a
+    .json path in a folder that is there; settingsOpen: a .json file."""
+    if not isinstance(value, dict) or value.get('kind') not in SETTINGS_CHOICES:
+        return None
+    paths = value.get('paths')
+    if not isinstance(paths, list) or len(paths) != 1 or not isinstance(paths[0], str):
+        return None
+    path = Path(paths[0])
+    if path.suffix.lower() != '.json' or not path.is_absolute():
+        return None
+    if not (path.parent.is_dir() if value['kind'] == 'settingsSave' else path.is_file()):
+        return None
+    return value['kind'], path
 
 
 def checked_chosen(value, entries, temp_folder):

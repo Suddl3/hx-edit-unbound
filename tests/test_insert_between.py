@@ -109,7 +109,7 @@ COMP = {'name': 'block2', 'path': 0, 'position': 2, 'model': 'HD2_CompressorRedS
 @unittest.skipUnless(NODE, 'Node.js is not installed')
 class InsertBetweenTests(unittest.TestCase):
     def drop(self, case):
-        insert = BINDING[BINDING.index('  function insertBlock('):BINDING.index('  // The Workbench: a block removed')]
+        insert = "const stepOpens = open => open, stepCloses = close => close;\n" + BINDING[BINDING.index('  function insertBlock('):BINDING.index('  // The Workbench: a block removed')]
         start = TONE.index('    function insertBetween(D, info, symbol, slot) {')
         hook = TONE[start:TONE.index('    Interceptor.attach(base.add(0x513620), {', start)]
         source = HARNESS % {'insert': insert, 'hook': hook}

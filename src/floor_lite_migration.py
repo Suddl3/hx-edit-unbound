@@ -104,14 +104,21 @@ def _library_names(library):
         return {}
 
 
-def plan(slots, listing, *, store=None, firmware=None, library=None, unreadable=None, presets=None, move_fulls=True):
+AMP_IN_THE_WAY = ('number {n} holds an amp (one amp, one number): change that amp\'s number in the NAM library, '
+                  'or set presets that use Model {n} to another number')
+
+
+def plan(slots, listing, *, store=None, firmware=None, library=None, unreadable=None, presets=None, move_fulls=True,
+         amps_at=()):
     """The plan for {slot: (name, payload)} against the store's LIST ([StoreEntry]). store: floor_firmware.FloorStore
     (its numbers); firmware: this Floor's profile (a variant whose block it lacks is blocked); library: names.
     unreadable: the IR slots that could not be read (default: slots.unreadable, nam_inventory.Payloads): said in the plan,
     and no Full is moved onto their numbers (one may hold a Lite that needs its number). presets: floor-memory.json's
     record ([[setlist, preset, name, slots]], FloorMemory.presets): a moved Full names those known to use its number.
     move_fulls False (HX Edit Unbound's migration, lite_migration_ui): no Full is ever moved; a row whose number holds a
-    Full is blocked with the Full's name and this tool named (FULL_IN_THE_WAY), and the plan has no moves."""
+    Full is blocked with the Full's name and this tool named (FULL_IN_THE_WAY), and the plan has no moves.
+    amps_at: on a Floor whose store has the version region, the numbers SUMMARY says hold an amp's versions: a row whose
+    number is one of them is blocked (AMP_IN_THE_WAY), and no Full moves onto one."""
     lo, hi = (store.lo, store.hi) if store is not None else (1, 128)
     by_idx = {e.idx: e for e in listing}
     by_cid = {(e.cid, e.kind): e for e in listing}
@@ -163,6 +170,8 @@ def plan(slots, listing, *, store=None, firmware=None, library=None, unreadable=
         elif same is not None:
             row.action, row.why = 'blocked', (f'already in the store at Model {same.idx}: set presets that use Model '
                                               f'{slot} to Model {same.idx}')
+        elif slot in set(amps_at or ()):
+            row.action, row.why = 'blocked', AMP_IN_THE_WAY.format(n=slot)
         elif there is None:
             row.action = 'send'
         elif there.kind == KIND_FULL and there.state == 'ok':
@@ -178,7 +187,7 @@ def plan(slots, listing, *, store=None, firmware=None, library=None, unreadable=
             row.action, row.why = 'blocked', FULL_IN_THE_WAY.format(n=move.idx, name=move.name)
         result.moves = []
     # the Full moves: to the lowest number that is free and that no IR slot's capture needs
-    taken = set(by_idx) | wanted | set(result.unreadable)
+    taken = set(by_idx) | wanted | set(result.unreadable) | set(amps_at or ())
     for move in result.moves:
         free = next((n for n in range(lo, hi + 1) if n not in taken), None)
         row = next(r for r in result.rows if r.slot == move.idx)

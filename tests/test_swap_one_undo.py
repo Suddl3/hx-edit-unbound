@@ -99,5 +99,15 @@ def test_set_model_capture_is_one_undo_step_under_hx_edits_own_rule():
     assert 'swap capture probe passed' in done.stdout
 
 
+def test_a_change_the_floor_reports_never_replaces_an_open_step():
+    """target_binding holdFloorRecords: HX Edit's own record of a change on the Floor waits for no step of ours."""
+    import pytest
+    if not NODE:
+        pytest.skip('node not installed')
+    done = subprocess.run([NODE, str(ROOT / 'tests' / 'undo_floor_record_probe.cjs')], capture_output=True, text=True, timeout=30, cwd=ROOT / 'src')
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert 'undo floor record probe passed' in done.stdout
+
+
 if __name__ == '__main__':
     unittest.main()

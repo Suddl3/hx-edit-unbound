@@ -59,7 +59,10 @@ from floor_store_contract import (  # noqa: F401  (the wire's names, re-exported
     COMMAND, OP, DEBUG_OPS, ARM_MAGIC, GATE_OPEN, GATE_LOCKED, P, R, FLAG_REPLACE, FLAG_DAMAGED, KIND_FULL, PAGE, STATES,
     BAD_PARAMS, BUSY, BAD_INDEX, NOT_MOUNTED, STORE_FULL, OUT_OF_STEP, CRC_MISMATCH, REFUSED, WRITE_FAILED, READBACK,
     OCCUPIED, LOCKED, ERROR_TEXT, IDLE_PENDING, IDLE_BLANK, IDLE_STATE_MASK, KIND_LITE, KIND_PEDAL, KINDS, LITE_PLEN, LITE_LAYOUT, LITE_VMAP, VARIANTS, kind_word,
-    split_kind)
+    split_kind,
+    # one amp, one number: floor_store_contract's last section
+    AMP_OTHER, REGION_REQUEST_KEYS, PLACE_FILE_N, VERSION_PLACES, VERSION_ORDER, VERSION_SLOTS, SUMMARY_MAX, BARE_STATES,
+    VREGION_NONE, VREGION_MOUNTED, VREGION_BLANK, SLOT_N, LIST_START_MAX)
 
 # The wire is one table, floor_store_contract: the firmware side (hx-unbound-floor's 0x13) is built to the same one.
 
@@ -100,6 +103,10 @@ NO_STORE_MESSAGE = 'This Floor firmware has no capture store'
 NO_LITE_KIND_MESSAGE = 'This Floor firmware keeps NAM Lite captures in User IR slots, not in its store'
 TOO_BIG_MESSAGE = 'Too big for a file of the Floor store'
 NOT_THERE_MESSAGE = 'The Floor put it at another number than the one asked for'
+OTHER_AMP_MESSAGE = 'Another amp is at that number on the Floor: nothing was sent'
+NO_VERSIONS_MESSAGE = 'This Floor firmware keeps one version per number'
+NOT_OURS_SLOT_MESSAGE = ('The Floor cannot read a version file at that number and will not take it off: '
+                         'replace it by sending a version to that place')
 UPDATE_MESSAGES = {'floor': 'Update your Floor firmware: its capture store is an older version; will retry next start',
                    'editor': 'Update HX Edit Unbound: this Floor has a newer capture store; will retry next start'}
 
@@ -140,6 +147,16 @@ class StoreEntry:
     layout: int = None
     state: str = 'ok'                   # ok, damaged, foreign, needs-resend, needs-fix
     layers: int = None                  # a Lite / Pedal file's layer byte (0 / 16 / 14; key 5's second byte); None: a Full
+    place: int = 0                      # 0 file n; 1..5 a version slot (VERSION_PLACES): a version Floor's LIST
+    amp: int = 0                        # the amp id of a version file (0: file n, or a slot LIST gives without its header)
+
+    @property
+    def variant(self):
+        """The version this file is ('full', 'original', 'light16', 'light14', 'pedal'), or None."""
+        for name, (kind, layers) in VARIANTS.items():
+            if kind == self.kind and (layers or 0) == (self.layers or 0):
+                return name
+        return None
 
 
 class TransportError(Exception):
@@ -315,9 +332,11 @@ def _flag(value):
 
 
 class Listing(list):
-    """A whole LIST ([StoreEntry]); total: the count the Floor gave for it (None when it gave none). Only a LIST that
-    came back whole is one (StoreClient._list_all): nam_library.reconcile_floor_list checks the count again."""
+    """A LIST ([StoreEntry]); total: the count the Floor gave for it (None when it gave none); missing: how many of that
+    count did not come (StoreClient._paged). Only a LIST that came back whole (missing 0) is used to change anything
+    (StoreClient._list_all): nam_library.reconcile_floor_list checks the count again."""
     total = None
+    missing = 0
 
 
 def mount_state(info):
@@ -351,6 +370,62 @@ def _entry(item):
                       layers=layers)
 
 
+DAMAGED_ONLY = 'Only a damaged file can be taken off without its id: read the Floor again.'
+
+
+def _bare_slot(item):
+    """A version slot the Floor lists without its header: damaged or not ours (BARE_STATES), idx, place and state only
+    (its kind is its place's; no store id, amp id 0). Any other entry without its fields: None."""
+    if not isinstance(item, dict):
+        return None
+    idx, place, state = _int(_get(item, 'idx')), _int(_get(item, 'place')), _get(item, 'state')
+    variant = next((v for v, k in VERSION_PLACES.items() if k == place), None)
+    if idx is None or variant is None or state not in BARE_STATES or isinstance(state, bool):
+        return None
+    if any(_get(item, name) is not None for name in ('cid', 'amp', 'kind', 'name')):
+        return None                                     # (a header partly read: read whole, or not at all)
+    kind, layers = VARIANTS[variant]
+    return StoreEntry(idx=idx, cid=None, name='', kind=kind, state=STATES[state], layers=layers, place=place, amp=0)
+
+
+def _version_entry(item):
+    """A LIST entry of a version Floor (places=1): _entry with its place (0 file n, 1..5) and amp id, or None. A version
+    slot that is damaged or not ours, and only that, comes without them (_bare_slot)."""
+    entry = _entry(item)
+    if entry is None:
+        return _bare_slot(item)
+    place, amp = _int(_get(item, 'place')), _int(_get(item, 'amp'))
+    place, amp = (0 if place is None else place), (0 if amp is None else amp)
+    if place not in (PLACE_FILE_N, *VERSION_PLACES.values()) or not 0 <= amp < 1 << 32 or bool(place) != bool(amp):
+        return None
+    if place and VERSION_PLACES.get(StoreEntry(0, b'', kind=entry.kind, layers=entry.layers).variant) != place:
+        return None                                     # (a slot holding a kind that is not its version's)
+    return replace(entry, place=place, amp=amp)
+
+
+class Summary(dict):
+    """SUMMARY's data: {number: (mask, amp id)}, and bad: {number: mask of its damaged or not-ours version slots}."""
+
+    def __init__(self, *args, **kw):
+        super().__init__(*args, **kw)
+        self.bad = {}
+
+
+def _short_words(entries):
+    """What a short Listing lacks, in words."""
+    words = f'{len(entries)} of the {entries.total} entries the Floor reported came, {entries.missing} missing'
+    if entries.total > LIST_START_MAX:
+        words += f' (the Floor\'s LIST does not page past position {LIST_START_MAX})'
+    return words
+
+
+def _whole(entries):
+    """A Listing that must be whole: _Fail('incomplete') naming what is missing when it is short."""
+    if entries.missing:
+        raise _Fail('incomplete', text=f'LIST: {_short_words(entries)}')
+    return entries
+
+
 def _cid_bytes(value):
     if isinstance(value, (bytes, bytearray)) and len(value) == 16:
         return bytes(value)
@@ -375,6 +450,8 @@ def _row_for(fail, after_commit, attempts):
         return StoreResult(False, 'busy', BUSY_MESSAGE, code=fail.code, attempts=attempts)
     if fail.kind == 'error' and fail.code == STORE_FULL:
         return StoreResult(False, 'full', FULL_MESSAGE, code=STORE_FULL, attempts=attempts)
+    if fail.kind == 'error' and fail.code == AMP_OTHER:
+        return StoreResult(False, 'other-amp', OTHER_AMP_MESSAGE, code=AMP_OTHER, attempts=attempts)
     if fail.kind == 'incomplete':
         return StoreResult(False, 'list-incomplete', LIST_INCOMPLETE_MESSAGE, attempts=attempts)
     if fail.kind == 'unmounted':
@@ -395,6 +472,9 @@ class _Capture:
     vmap: int
     kind: int = KIND_FULL
     layers: int = None                  # the Lite kind's layer byte (VARIANTS); None for the Full
+    amp: int = None                     # a version of an amp: its amp id (the file goes to the version region)
+    place: int = None                   # ... and the slot the Floor puts it in (VERSION_PLACES)
+    at: int = None                      # ... at this number
 
 
 _UNREADABLE = object()                  # (StoreClient._look_for: the LIST came back incomplete)
@@ -428,6 +508,11 @@ class StoreClient:
     def _expired(self, grace=0.0):
         return self.time_cap is not None and self._clock() - self._started >= self.time_cap + grace
 
+    def _region_keys_ok(self, params):
+        """Keys 15 / 16 / 17 go only to a Floor whose 0x4f says versions 1: the v0.10.0 firmware ignores request keys 16
+        and up, so a DELETE with a place would delete file n there."""
+        return getattr(self.store, 'amps', False) or not any(key in params for key in REGION_REQUEST_KEYS)
+
     def _send(self, op, params=None, *, committing=False, final=False):
         """One request; returns the result. _Fail on a refusal, no answer or an empty result. final: the session's last
         word (the write gate's lock): not stopped by the time cap, sent although the transport was cancelled (when it has
@@ -435,6 +520,8 @@ class StoreClient:
         if not final and self._expired(self.hard_grace):
             raise _Fail('time', committing=committing)
         body = {P['op']: OP[op], **(params or {})}
+        if not self._region_keys_ok(body):
+            raise _Fail('bad', text=NO_VERSIONS_MESSAGE, committing=committing)
         self.requests += 1
         try:
             if final:
@@ -534,6 +621,9 @@ class StoreClient:
             data[name] = _flag(data[name])
         data['idle_st'] = _int(_get(result, 'idle_st'))
         data['store'] = mount_state(data)
+        if getattr(self.store, 'amps', False):          # the version region's own mount (VREGION_*) and room
+            data['vmounted'], data['vfree'] = _int(_get(result, 'vmounted')), _int(_get(result, 'vfree'))
+            data['region'] = {VREGION_MOUNTED: 'mounted', VREGION_BLANK: 'blank'}.get(data['vmounted'], 'unmounted')
         return StoreResult(True, 'ok', data=data)
 
     def list(self):
@@ -559,24 +649,34 @@ class StoreClient:
     def _list_raw(self):
         """The whole LIST (a Listing), or _Fail('incomplete') when an entry has no id or name or fewer entries came
         than the Floor's total: a short list is never read as "these are all"."""
+        return _whole(self._paged({}, _entry, self.store.n // PAGE + 2))
+
+    def _paged(self, params, read, pages):
+        """A LIST from position 0, PAGE entries a request (params: its other keys), read(item) -> StoreEntry or None.
+        Ends at a page shorter than PAGE, at the Floor's total, or at a page that brings no entry not already held: the
+        Floor clamps LIST's start to LIST_START_MAX (128), so past it every page is the one at 128 again, never anything
+        new. Returns a Listing whose `missing` says how many of the Floor's total did not come (0: whole); an entry read()
+        refuses is _Fail('incomplete'), more than `pages` requests _Fail('bad')."""
         entries, start, said = Listing(), 0, None
-        for _ in range(self.store.n // PAGE + 2):
-            result = self._send('LIST', {P['start']: start, P['count']: PAGE})
+        for _ in range(pages):
+            result = self._send('LIST', {P['start']: start, P['count']: PAGE, **params})
             items = result if isinstance(result, list) else _get(result, 'entries')
             if not isinstance(items, list):
                 raise _Fail('bad', text='LIST: no entries')
-            page = list(map(_entry, items))
+            page = [read(item) for item in items]
             if any(e is None for e in page):
                 raise _Fail('incomplete', text=f'LIST: {sum(e is None for e in page)} of {len(page)} entries without id or name')
-            entries += page
             total = _int(_get(result, 'total'))
             if total is not None:
                 said = total
+            new = [e for e in page if e not in entries]
+            entries += new
             start += len(items)
-            if len(items) < PAGE or (total is not None and start >= total):
-                if said is not None and len(entries) != said:
-                    raise _Fail('incomplete', text=f'LIST: {len(entries)} entries of {said}')
+            if len(items) < PAGE or not new or (said is not None and start >= said):
                 entries.total = said
+                entries.missing = max(0, said - len(entries)) if said is not None else 0
+                if said is not None and len(entries) > said:
+                    raise _Fail('incomplete', text=f'LIST: {len(entries)} entries, more than the {said} the Floor reported')
                 return entries
         raise _Fail('bad', text='LIST: does not end')
 
@@ -638,8 +738,13 @@ class StoreClient:
         capture = self._capture(raw, meta)
         if isinstance(capture, StoreResult):
             return capture
+        return self._upload_prepared(capture, replace_idx, at, stage_only)
+
+    def _upload_prepared(self, capture, replace_idx, at, stage_only=False):
         if replace_idx is not None and not self.dev and not self._check_index(replace_idx):
             return StoreResult(False, 'failed', 'Not a number the Floor store has')
+        if capture.amp is not None and (at is None or not self._check_index(at) or not getattr(self.store, 'amps', False)):
+            return StoreResult(False, 'failed', 'Not a number the Floor store has')     # (a version goes to its number only)
         if at is not None and not self.dev and (not getattr(self.store, 'lite', False) or not self._check_index(at)):
             # a number asked for at BEGIN: the developer tool's, and (release) a store with the Lite kinds (the migration
             # keeps each capture's number: IR slot N -> store number N)
@@ -656,6 +761,8 @@ class StoreClient:
             return _failure_result(_Fail('error', BUSY), after_commit=False, attempts=0)
         if info.data['store'] not in ('mounted', 'blank'):
             return _failure_result(_Fail('unmounted'), after_commit=False, attempts=0)
+        if capture.amp is not None and info.data.get('vmounted') == 0:
+            return _failure_result(_Fail('unmounted'), after_commit=False, attempts=0)
         if info.data['phase'] == PHASE_RUNNING:                  # a split COMMIT of an earlier session is still writing
             self._settle(info.data.get('commit_idx'))
         with self._writing():                                    # the gate: open now, locked again when this is over
@@ -667,6 +774,10 @@ class StoreClient:
         """Is what the Floor holds at this number the capture (or a damaged file it may replace)? The catalog's number comes
         from an earlier LIST and goes stale when anything else changed the store; the firmware replaces whatever is there, so
         this is read here, after the gate's rescan, before anything is sent."""
+        if capture.amp is not None:                     # a version: its own slot at that number, of this amp
+            at = next((e for e in self._list_at(idx) if e.place == capture.place), None)
+            # (or a slot listed without its header, damaged or not ours: REPLACE writes over it)
+            return at is not None and (at.amp == capture.amp or (at.state in ('damaged', 'foreign') and not at.amp))
         at = next((e for e in self._list_all() if e.idx == idx), None)
         return at is not None and ((at.cid == capture.cid and at.kind == capture.kind)
                                    or at.state in ('damaged', 'needs-fix'))
@@ -689,6 +800,9 @@ class StoreClient:
             except _Fail as fail:
                 last, committed = fail, committed or fail.committing
                 if self.dev:                      # one attempt; the staging stays for SELECT_STAGED / a look
+                    break
+                if fail.kind == 'error' and fail.code == AMP_OTHER:
+                    self._abort(token)                # (another amp at the number: a refusal, never tried again)
                     break
                 if fail.kind == 'error' and fail.code == LOCKED:
                     if rearm:                         # the firmware locked the gate in the middle (a timeout): once more
@@ -728,10 +842,12 @@ class StoreClient:
         it is there and good; its number when it is there but needs re-sending (the next attempt replaces it); _UNREADABLE
         when the LIST came back incomplete (no second attempt then); else None."""
         try:
-            entries = self._list_all()
+            entries = self._list_at(capture.at) if capture.amp is not None else self._list_all()
         except _Fail as fail:
             return _UNREADABLE if fail.kind in ('incomplete', 'unmounted') else None
         for entry in entries:
+            if capture.amp is not None and (entry.place != capture.place or entry.amp != capture.amp):
+                continue
             if entry.cid == capture.cid and entry.kind == capture.kind:
                 layout_ok = capture.kind != KIND_FULL or entry.layout in (None, capture.layout)
                 if entry.state == 'ok' and entry.crc in (None, capture.crc) and layout_ok:
@@ -747,6 +863,8 @@ class StoreClient:
         if capture.kind != KIND_FULL:                   # (the Full's BEGIN is exactly as it always was)
             begin = {k: v for k, v in begin.items() if v is not None}
             begin[P['kind']] = kind_word(capture.kind, capture.layers)      # (the layer byte in key 5's second byte)
+        if capture.amp is not None:                     # a version of an amp: the version region at `at`
+            begin[P['amp']] = capture.amp
         if replace_idx is not None:
             begin[P['flag']] = FLAG_REPLACE
         result = self._send('BEGIN', begin)
@@ -775,7 +893,7 @@ class StoreClient:
         if (stored_idx is not None and stored_idx != idx) or (stored_crc is not None and stored_crc != capture.crc):
             raise _Fail('bad', text='COMMIT: not the capture sent', committing=True)
         try:
-            entries = self._list_all()
+            entries = self._list_at(idx) if capture.amp is not None else self._list_all()
         except _Fail as fail:
             if fail.kind == 'incomplete' and (stored_idx == idx or stored_crc == capture.crc):
                 # the COMMIT's own reply says it is stored there: so it is, though the LIST could not show it
@@ -783,6 +901,8 @@ class StoreClient:
                                    detail=f'{STORED_LIST_UNREADABLE}: {fail}')
             raise _Fail(fail.kind, fail.code, str(fail), committing=True) from None
         for entry in entries:
+            if capture.amp is not None and (entry.place != capture.place or entry.amp != capture.amp):
+                continue
             if (entry.idx == idx and entry.cid == capture.cid and entry.kind == capture.kind and entry.state == 'ok'
                     and entry.crc in (None, capture.crc)):
                 return StoreResult(True, 'ok', f'Model {idx}', idx=idx, attempts=attempt)
@@ -804,6 +924,154 @@ class StoreClient:
                 return {R['idx']: done if done else idx}
         raise _Fail('time', text='COMMIT: still running after the poll limit', committing=True)
 
+    # -- one amp, one number: the version region (only on a Floor whose 0x4f says it has one: store.amps)
+
+    def _amps_guard(self, work, *args, writes=False):
+        if self.store is not None and not getattr(self.store, 'amps', False):
+            return StoreResult(False, 'no-versions', NO_VERSIONS_MESSAGE)      # (nothing of the region is ever sent)
+        return self._guard(self._region, work, *args, writes=writes)
+
+    def _region(self, work, *args):
+        """A region operation: the region's NOT_MOUNTED (a version COMMIT or DELETE) is the store's not-mounted."""
+        try:
+            return work(*args)
+        except _Fail as fail:
+            if fail.kind == 'error' and fail.code == NOT_MOUNTED:
+                raise _Fail('unmounted', text=f'the version region is not mounted: {fail}',
+                            committing=fail.committing) from None
+            raise
+
+    def summary(self):
+        """Which places are filled at each used number, and the amp id there, in one reply (SUMMARY): data = {number:
+        (mask, amp id)}; mask bit 0 = file n, bit k = version slot k (VERSION_PLACES); amp 0 = no version file there."""
+        return self._amps_guard(self._summary)
+
+    def _mounted_or_fail(self, what):
+        """SUMMARY and LIST list what is mounted and never say when the store or the region is not: before a reply with
+        no version file is taken as such, INFO must show both mounted or blank. Else _Fail as _list_all's."""
+        data = self._info().data
+        if data['store'] == 'pending':
+            raise _Fail('error', BUSY, f'{what}: the store is not read yet (mounted 0, pending)')
+        if data['store'] not in ('mounted', 'blank'):
+            raise _Fail('unmounted', text=f'{what}: INFO says the store is not mounted')
+        if data.get('region') not in ('mounted', 'blank'):
+            raise _Fail('unmounted', text=f'{what}: INFO says the version region is not mounted '
+                                          f'(vmounted {data.get("vmounted")})')
+
+    def _summary(self):
+        result = self._send('SUMMARY')
+        items = _get(result, 'entries') if isinstance(result, dict) else result
+        if not isinstance(items, list) or len(items) > SUMMARY_MAX:
+            raise _Fail('bad', text='SUMMARY: no entries')
+        found = Summary()
+        for item in items:
+            idx, mask, amp, bad = (_int(_get(item, name)) for name in ('idx', 'mask', 'amp', 'bad'))
+            bad = bad or 0
+            versions = (mask or 0) & ~1
+            # (an amp id with every filled version slot; none only when every one of them is damaged: bad)
+            if (idx is None or not self._check_index(idx) or mask is None or not 0 < mask < 1 << 6 or idx in found
+                    or (amp or 0) < 0 or (amp or 0) >= 1 << 32 or bad < 0 or bad & ~versions
+                    or (bool(amp) and not versions) or (versions and not amp and versions & ~bad)):
+                raise _Fail('incomplete', text='SUMMARY: an entry that cannot be read')
+            found[idx] = (mask, amp or 0)
+            if bad:
+                found.bad[idx] = bad
+        total = _int(_get(result, 'total')) if isinstance(result, dict) else None
+        if total is not None and total != len(found):
+            raise _Fail('incomplete', text=f'SUMMARY: {len(found)} entries of {total}')
+        if not any(mask & ~1 for mask, _ in found.values()):     # (no version anywhere: or no region mounted?)
+            self._mounted_or_fail('SUMMARY')
+        return StoreResult(True, 'ok', data=found)
+
+    def list_number(self, idx):
+        """The files at one number: file n (place 0) and its version slots, data = [StoreEntry] with place and amp."""
+        if self.store is not None and getattr(self.store, 'amps', False) and not self._check_index(idx):
+            return StoreResult(False, 'failed', 'Not a number the Floor store has')
+        return self._amps_guard(lambda: StoreResult(True, 'ok', idx=idx, data=self._list_at(idx)))
+
+    def _list_at(self, idx):
+        def read(item):                                  # (an entry of another number: as one that cannot be read)
+            entry = _version_entry(item)
+            return entry if entry is not None and entry.idx == idx else None
+        entries = _whole(self._paged({P['places']: 1, P['idx']: idx}, read, 4))     # (at most 6 files: one page)
+        places = [e.place for e in entries]
+        if len(set(places)) != len(places) or len({e.amp for e in entries if e.place and e.amp}) > 1:
+            raise _Fail('incomplete', text='LIST: the number lists a place twice, or two amps')
+        if not any(e.place for e in entries):            # (no version at the number: or no region mounted?)
+            self._mounted_or_fail(f'LIST of number {idx}')
+        return entries
+
+    def list_region(self):
+        """Every file of the store and of the version region, all numbers (LIST places 1 without idx), paged. The
+        launcher reads SUMMARY and one number's LIST instead; this is for the developer tool and the tests. data: a
+        Listing. When the Floor reported more entries than came (its LIST cannot page past position LIST_START_MAX):
+        status list-incomplete, data = the entries that came, and the message and detail say how many are missing."""
+        def work():
+            entries = self._paged({P['places']: 1}, _version_entry, (SLOT_N * 6) // PAGE + 2)
+            if entries.missing:
+                words = _short_words(entries)
+                return StoreResult(False, 'list-incomplete', f'{LIST_INCOMPLETE_MESSAGE} ({words})', detail=words,
+                                   data=entries)
+            return StoreResult(True, 'ok', data=entries)
+        return self._amps_guard(work)
+
+    def upload_version(self, raw, meta, idx, amp, *, replace=False):
+        """Store one version of an amp at number idx: BEGIN with the amp id (the Floor picks its slot from the kind word),
+        PUTs, COMMIT (REPLACE when that version of this amp is there already), then the number's LIST to confirm it.
+        meta as upload's (a Lite / Pedal store file's, or the Full's). status other-amp: another amp's versions are at idx
+        (refused, never retried); no-versions: this Floor has no version region (nothing sent)."""
+        return self._amps_guard(self._upload_version, raw, meta, idx, amp, replace, writes=True)
+
+    def _upload_version(self, raw, meta, idx, amp, replace):
+        if not isinstance(amp, int) or isinstance(amp, bool) or not 0 < amp < 1 << 32 or not self._check_index(idx):
+            return StoreResult(False, 'failed', 'Not a capture this editor can send')
+        capture = self._capture(raw, meta)
+        if isinstance(capture, StoreResult):
+            return capture
+        variant = next((v for v, (kind, layers) in VARIANTS.items()
+                        if kind == capture.kind and (layers or 0) == (capture.layers or 0)), None)
+        if variant is None:
+            return StoreResult(False, 'failed', 'Not a capture this editor can send')
+        capture.amp, capture.place, capture.at = amp, VERSION_PLACES[variant], idx
+        return self._upload_prepared(capture, idx if replace else None, idx)
+
+    def delete_version(self, entry):
+        """Take one file at a number off the Floor: a version slot (entry.place 1..5: by its number, place and id) or
+        file n (place 0: delete as before). entry: a StoreEntry of list_number."""
+        if isinstance(entry, StoreEntry) and not entry.place:
+            if self.store is not None and not getattr(self.store, 'amps', False):
+                return StoreResult(False, 'no-versions', NO_VERSIONS_MESSAGE)
+            return self.delete(entry, kind=entry.kind)
+        return self._amps_guard(self._delete_version, entry, writes=True)
+
+    def _delete_version(self, entry):
+        if not isinstance(entry, StoreEntry) or entry.place not in VERSION_PLACES.values() or not self._check_index(entry.idx):
+            return StoreResult(False, 'failed', 'Not a version file')
+        if self._expired(self.hard_grace - DELETE_WORST):
+            return StoreResult(False, 'time-cap', TIME_CAP_MESSAGE)
+        there = next((e for e in self._list_at(entry.idx) if e.place == entry.place), None)
+        if there is None:
+            return StoreResult(True, 'absent', idx=entry.idx)
+        if entry.cid is None:
+            # by number and place: without a store id only a slot the LIST calls damaged, and still has no id. One not
+            # ours the Floor never deletes (-3): only a version sent to its place with REPLACE writes over it
+            if there.state == 'foreign' and there.cid is None:
+                return StoreResult(False, 'refused', NOT_OURS_SLOT_MESSAGE)
+            if there.state != 'damaged' or there.cid is not None:
+                return StoreResult(False, 'refused', DAMAGED_ONLY)
+        elif there.cid != entry.cid:
+            return StoreResult(True, 'absent', idx=entry.idx)
+        params = {P['idx']: entry.idx, P['place']: entry.place, **({P['cid']: entry.cid} if entry.cid is not None else {})}
+        with self._writing():
+            try:
+                self._send('DELETE', params)
+            except _Fail as fail:
+                if fail.kind != 'error' or fail.code != LOCKED:
+                    raise
+                self._arm()                       # the firmware locked the gate first (a timeout): open it once more
+                self._send('DELETE', params)
+        return StoreResult(True, 'ok', idx=entry.idx)
+
     # -- the developer tool's raw ops (test firmware; the launcher never calls these)
 
     def debug(self, op, params=None):
@@ -812,6 +1080,8 @@ class StoreClient:
         number = OP.get(op, op) if isinstance(op, str) else op
         if self.store is None:
             return StoreResult(False, 'no-store', NO_STORE_MESSAGE)
+        if not self._region_keys_ok(params or {}):
+            return StoreResult(False, 'no-versions', NO_VERSIONS_MESSAGE)
         try:
             self.requests += 1
             result = self.transport.request(COMMAND, {P['op']: number, **(params or {})})
@@ -947,6 +1217,23 @@ class SessionReport:
     list_status: str = None             # the session's LIST: ok, list-incomplete (nothing reconciled from it), ...
     unconfirmed: list = field(default_factory=list)     # ids stored by their COMMIT's word whose LIST was incomplete
     codes: dict = field(default_factory=dict)           # id -> the Floor's error code behind a failed action, when it gave one
+    summary: dict = None                # a version Floor: the session's SUMMARY ({number: (mask, amp id)}), None when not read
+    amp_names: dict = None              # ... and its names of the amps the library does not know ({amp id: name}, amp_names)
+
+
+def amp_names(client, summary, known, names=None):
+    """The Floor's own names of the amps this library does not know: {amp id: name}. SUMMARY says which versions a number
+    holds but no name, and an amp sent as versions only is in no LIST of file n, so without this it had no name here (seen
+    on a Floor 2026-12-23: "Nothing at number 100"). Asked (list_region, a few pages) only when such an amp is there and
+    its name is not known yet; names: those of an earlier reading. A LIST that failed changes nothing."""
+    found = dict(names or {})
+    if not any(amp and amp not in known and amp not in found for _mask, amp in (summary or {}).values()):
+        return found
+    listed = client.list_region()
+    for entry in (listed.data if listed.ok or listed.status == 'list-incomplete' else None) or ():
+        if entry.place and entry.amp and entry.name:
+            found.setdefault(entry.amp, entry.name)
+    return found
 
 
 def _default_convert(path, timeout):
@@ -966,8 +1253,14 @@ def _variant(item):
     return item.get('variant') or 'full'
 
 
+def _amp_step(item):
+    """An amp's step (floor_amps.amp_queue: 'amp:<identity>:<step>')."""
+    return str(item.get('id', '')).startswith('amp:')
+
+
 def run_store_session(floor, library, *, firmware_tools, transport=None, convert=None, watchdog=SESSION_WATCHDOG,
-                      clock=time.monotonic, only=None, read_anyway=False, requeue=True, convert_lite=None):
+                      clock=time.monotonic, only=None, read_anyway=False, requeue=True, convert_lite=None,
+                      convert_amp=None):
     """The launch's store session: what the catalog has queued (send / remove / play) goes to the Floor's store, then one
     LIST (kept in the report, and the catalog is brought in line with it). Returns None without touching anything when
     the Floor has no store or nothing is queued; a Floor whose store is another version (floor.store_update) opens no link
@@ -986,13 +1279,20 @@ def run_store_session(floor, library, *, firmware_tools, transport=None, convert
     through HX Edit, which leaves nothing queued.
     A Lite variant's queued item (item['variant']: floor_store_contract.LITE_VARIANTS) is converted by convert_lite(item)
     -> (raw, meta) (default: floor_lite_store.from_library) and sent as its kind; a store without that kind gives it up
-    with the words that say so (the Lite then goes to a User IR slot as before)."""
+    with the words that say so (the Lite then goes to a User IR slot as before).
+    One amp, one number: on a Floor whose 0x4f says its store has the version region (store.amps, and only there) the
+    amps' steps (floor_amps.amp_queue: clear, off, one per version) follow the queue, each converted first as a send is
+    (convert_amp(identity, variant) -> (raw, meta), default floor_amps.default_convert), then one SUMMARY brings the amp
+    records in line (report.summary)."""
     store = getattr(floor, 'store', None)
     update = getattr(floor, 'store_update', None)
     if floor is None or (store is None and update not in UPDATE_MESSAGES):
         return None
     try:
         queue = library.floor_queue()
+        if getattr(store, 'amps', False):                   # (never on any other Floor: nothing of the region is read)
+            import floor_amps
+            queue += floor_amps.amp_queue(library)
     except Exception:
         return None
     if only is not None:
@@ -1034,6 +1334,9 @@ def run_store_session(floor, library, *, firmware_tools, transport=None, convert
             if clock() - started >= CONVERT_BUDGET:
                 held.append(item)
                 continue
+            if _amp_step(item):
+                _convert_amp(item)
+                continue
             if _variant(item) != 'full':
                 _convert_lite(item)
                 continue
@@ -1065,7 +1368,7 @@ def run_store_session(floor, library, *, firmware_tools, transport=None, convert
             for item in queue:
                 if cancelled.is_set():
                     return
-                if item['id'] not in converted and item['action'] == 'send':
+                if item['id'] not in converted and item['action'] == 'send' and not _amp_step(item):
                     if item in held:
                         record(item, 'keep', message=TIME_CAP_MESSAGE)
                         report.results.append((item['id'], 'send', 'time-cap'))
@@ -1074,8 +1377,20 @@ def run_store_session(floor, library, *, firmware_tools, transport=None, convert
                     record(item, 'keep', message=stop or TIME_CAP_MESSAGE)
                     report.results.append((item['id'], item['action'], 'time-cap' if client is None else 'stopped'))
                     continue
-                result = _run_item(client, item, converted.get(item['id']), record,
-                                   kept=lambda listed: _migration_numbers(library, floor, listed))
+                if _amp_step(item):
+                    if item in held:                                   # (out of the conversions' time: next session)
+                        report.results.append((item['id'], item['action'], 'time-cap'))
+                        continue
+                    import floor_amps
+                    prepared = converted.get(item['id'])
+                    result = floor_amps.run_step(
+                        client, library, item, prepared=prepared if isinstance(prepared, tuple) else None,
+                        convert=(lambda i, v, e=prepared: (_ for _ in ()).throw(e)) if isinstance(prepared, Exception)
+                        else (convert_amp or (lambda i, v: floor_amps.default_convert(library, i, v, budget_left()))),
+                        requeue=requeue, alive=lambda: not cancelled.is_set())
+                else:
+                    result = _run_item(client, item, converted.get(item['id']), record,
+                                       kept=lambda listed: _migration_numbers(library, floor, listed))
                 report.results.append((item['id'], item['action'], result.status))
                 if result.unconfirmed:
                     report.unconfirmed.append(item['id'])
@@ -1083,6 +1398,15 @@ def run_store_session(floor, library, *, firmware_tools, transport=None, convert
                     report.codes[item['id']] = result.code
                 if result.status in ('locked', 'busy', 'time-cap', 'not-mounted'):
                     stop = result.message
+            if client is not None and not cancelled.is_set() and getattr(store, 'amps', False):
+                summary = client.summary()                              # (one reply: the amps at every number)
+                if summary.ok and not cancelled.is_set():
+                    report.summary = summary.data
+                    try:
+                        import floor_amps
+                        floor_amps.reconcile(library, summary.data)
+                    except Exception:
+                        pass
             if client is not None and not cancelled.is_set():
                 listed = client.list()
                 report.list_status = listed.status
@@ -1092,6 +1416,15 @@ def run_store_session(floor, library, *, firmware_tools, transport=None, convert
                         library.reconcile_floor_list(listed.data, requeue=requeue)
                     except Exception:
                         pass
+            # (last, and not for a click: the names of amps only the Floor knows; the session is whole without them)
+            if client is not None and not cancelled.is_set() and only is None and report.summary:
+                try:
+                    import floor_amps
+                    names = amp_names(client, report.summary, floor_amps.owners(library))
+                    if not cancelled.is_set():
+                        report.amp_names = names
+                except Exception:
+                    pass
         finally:
             if client is not None:
                 report.requests, report.arms, report.lock_unconfirmed = client.requests, client.arms, client.lock_unconfirmed
@@ -1121,6 +1454,16 @@ def run_store_session(floor, library, *, firmware_tools, transport=None, convert
         except Exception:
             record(item, 'keep', message=FAILED_MESSAGE)
             report.results.append((item['id'], 'send', 'convert-failed'))
+
+    def _convert_amp(item):
+        if item['action'] != 'send':
+            return
+        import floor_amps
+        try:
+            converted[item['id']] = (convert_amp or (lambda i, v: floor_amps.default_convert(library, i, v, budget_left())))(
+                item['identity'], item['variant'])
+        except Exception as error:                                     # (run_step says it on the version's row)
+            converted[item['id']] = error
 
     converted = {}
     holder = []
@@ -1261,6 +1604,32 @@ def models_words(numbers):
     return 'Models ' + ', '.join(str(n) for n in numbers[:-1]) + f' and {numbers[-1]}'
 
 
+AMPS_UNREAD = 'Which numbers hold an amp could not be read: nothing was sent. It goes at the next try.'
+AMPS_FULL = 'Every number holds an amp or a capture: nothing was sent.'
+
+
+def amps_taken(client):
+    """The numbers in use on a Floor whose store has the version region: file n (LIST) and every number SUMMARY has
+    (an amp's versions). None when either cannot be read."""
+    listed = client.list()
+    if not listed.ok or not isinstance(listed.data, list):
+        return None, listed
+    summary = client.summary()
+    if not summary.ok or not isinstance(summary.data, dict):
+        return None, listed
+    return {entry.idx for entry in listed.data} | set(summary.data), listed
+
+
+def amps_fresh_number(client, kept=None, cid=None):
+    """(number, None) a fresh capture goes to on a version Floor, or (None, why)."""
+    taken, listed = amps_taken(client)
+    if taken is None:
+        return None, AMPS_UNREAD
+    keep = kept(listed.data) if callable(kept) else {}
+    at = fresh_number(client.store, taken, keep, cid)
+    return (at, None) if at is not None else (None, AMPS_FULL)
+
+
 def fresh_number(store, taken, kept, cid=None):
     """The number a fresh capture goes to. kept: the numbers the Lite migration still needs (lite_migration_ui.
     migration_numbers: {number: store id of the IR-slot capture that goes there, or None}; a list: none known). The
@@ -1348,7 +1717,7 @@ def _run_item(client, item, prepared, record, kept=None):
                 record(item, 'drop', message=words, keep_at=False)
                 return StoreResult(False, 'refused', words)
         if (at is None and replace is None and getattr(client.store, 'lite', False) and kept is not None
-                and kept(None)):
+                and not getattr(client.store, 'amps', False) and kept(None)):
             # (Lites still in IR slots: their numbers stay free for the migration; one LIST says which are still needed)
             listed = client.list()
             if not listed.ok or not isinstance(listed.data, list):
@@ -1359,6 +1728,13 @@ def _run_item(client, item, prepared, record, kept=None):
             if at is None and set(keep) - taken:
                 words = MIGRATION_KEEPS.format(numbers=models_words(set(keep) - taken))
                 record(item, 'drop', message=words)
+                return StoreResult(False, 'refused', words)
+        if at is None and replace is None and getattr(client.store, 'amps', False):
+            # (one amp, one number: a number holding only an amp's versions is not free; the Floor's own choice looks
+            # at file n only, so the number is chosen here from LIST and SUMMARY, or the send waits)
+            at, words = amps_fresh_number(client, kept, meta.get('cid') if lite else None)
+            if at is None:
+                record(item, 'keep', message=words)
                 return StoreResult(False, 'refused', words)
         result = client.upload(raw, meta, replace, at=at)
         if result.ok:

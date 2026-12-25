@@ -255,10 +255,10 @@ class StartupLineTests(unittest.TestCase):
         launcher = (ROOT / 'start-hx-edit-nam.pyw').read_text(encoding='utf-8')
         main = launcher[launcher.index('def main():'):]
         self.assertIn('global FLOOR_SEEN', main)
-        self.assertIn('FLOOR_SEEN = floor = floor_firmware.detect(CONVERTER.parent)', main)
+        self.assertIn('FLOOR_SEEN = floor = floor_firmware.detect(CONVERTER.parent, then=', main)
         # the Workbench is told both: the library's trouble with the library, the firmware notice with its options
         self.assertIn("'firmwareNotice': firmware_note", launcher)
-        self.assertIn('show_library(library_view(library, library_trouble(), library_store(live_store), shown=store_shown(), migration=migration_view()))', launcher)
+        self.assertIn('show_library(library_view(library, library_trouble(), library_store(live_store), shown=store_shown(), migration=migration_view(), amps=amps_view()))', launcher)
 
 
 class WorkbenchPageTests(unittest.TestCase):

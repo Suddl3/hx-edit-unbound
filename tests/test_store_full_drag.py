@@ -301,7 +301,7 @@ class BindingTests(unittest.TestCase):
         binding = source('target_binding.js')
         start = binding.index('  const liteStore = options.liteStore === true')
         rule = binding[start:binding.index('\n', binding.index('const anyLast', start)) + 1]
-        add = binding[binding.index('  function addCapture('):binding.index('  // What the block picker itself does')]
+        add = "const stepOpens = open => open, stepCloses = close => close;\n" + binding[binding.index('  function addCapture('):binding.index('  // What the block picker itself does')]
         script = ('const options = {liteStore: true};\n' + BINDING_FAKE + rule + add +
                   f"\nconst made = addCapture({{}}, 0, 0, 2, {json.dumps(FULL)}, 128);\n"
                   "let refused = ''; try { addCapture({}, 0, 0, 3, 'HD2_DelayTest', 5); } catch (e) { refused = e.message; }\n"

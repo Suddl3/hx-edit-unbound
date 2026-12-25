@@ -410,6 +410,24 @@ class SizeTests(unittest.TestCase):
         self.assertEqual(self.run_view([['rail', 'look'], ['expand', 'look'], ['goto', None]], {'drawer': 'irs'})[-1], ['', '', ''])
         # the tool's window closed by itself: its frame closes, wherever it was
         self.assertEqual(self.run_view([['rail', 'look'], ['expand', 'look'], ['close', 'look']])[-1], ['', '', ''])
+        # Floor settings gives way to the block's panel, as Levels does
+        self.assertEqual(self.run_view([['rail', 'settings'], ['select', None]])[-1], ['', '', ''])
+
+    def test_floor_settings_opens_under_the_chain_and_on_the_stage_in_full(self):
+        # its own rail button: under the chain (one size: no expand), closed by its button, Close and Esc; a side list
+        # and it are never open together
+        self.assertEqual(self.run_view([['rail', 'settings'], ['expand', 'settings'], ['rail', 'settings']]),
+                         [['', 'settings', ''], ['', 'settings', ''], ['', '', '']])
+        self.assertEqual(self.run_view([['rail', 'settings'], ['close', 'settings']])[-1], ['', '', ''])
+        self.assertEqual(self.run_view([['rail', 'settings'], ['escape', None]])[-1], ['', '', ''])
+        self.assertEqual(self.run_view([['rail', 'captures'], ['rail', 'settings'], ['rail', 'irs']]),
+                         [['captures', '', ''], ['', 'settings', ''], ['irs', '', '']])
+        self.assertEqual(self.run_view([['rail', 'look'], ['rail', 'settings']])[-1], ['', 'settings', ''])
+        # the stage has no lower half: its full view there; a switch of layout takes it along
+        stage = run_js(['workbench_layout.js'], "[workbenchView({}, 'rail', 'settings', 'stage'), workbenchSwitch({half: 'settings'}, 'stage'),"
+                                               " workbenchSwitch({full: 'settings'}, 'workbench'), workbenchView({drawer: 'presets'}, 'rail', 'settings', 'classicplus')]")
+        self.assertEqual([[v['drawer'], v['half'], v['full']] for v in stage],
+                         [['', '', 'settings'], ['', '', 'settings'], ['', '', ''], ['presets', 'settings', '']])
 
     def test_the_rail_lights_what_shows(self):
         on = lambda view, name: run_js(['workbench_layout.js'], f'workbenchRailOn({json.dumps(view)}, {json.dumps(name)})')
@@ -424,7 +442,7 @@ class SizeTests(unittest.TestCase):
         self.assertIn("if (!name) { if (toolShown && !toolPopped) { if (toolShown === 'tone') toneGone(); toolShown = ''; ask('toolClose'); } return; }", page)
         self.assertIn("else if (message.type === 'toolClosed') { toolClosed(); return; }", page)
         self.assertIn("else if (view.full || view.half) setView('escape');", page)
-        self.assertIn("if (view.half === 'level' && !view.full) setView('select');", page)
+        self.assertIn("if ((view.half === 'level' || view.half === 'settings') && !view.full) setView('select');", page)
         launcher = (ROOT / 'start-hx-edit-nam.pyw').read_text(encoding='utf-8')
         self.assertIn("preview.close_window('workbench')", launcher)
         self.assertIn('workbench.tool_closed()', launcher)
@@ -1250,7 +1268,7 @@ class SnapshotWriteTests(unittest.TestCase):
         self.assertIn('targetBinding.recallSnapshot(editor, job.from)', step)
         # (refresh takes nothing else from the pane while one is under way)
         refresh = script[script.index('  function refresh(window) {'):]
-        self.assertLess(refresh.index('if (gridJob) {'), refresh.index('while (writes.length && !gridJob) {'))
+        self.assertLess(refresh.index('if (gridJob) {'), refresh.index('while (writes.length && !gridJob && !snapJob) {'))   # (nor while an amp-per-snapshot job is)
         self.assertIn("'snapValue': view.checked_snap_value", (ROOT / 'start-hx-edit-nam.pyw').read_text(encoding='utf-8'))
         page = (ROOT / 'workbench.html').read_text(encoding='utf-8')
         self.assertIn("ask('snapValue', {dsp: block.dsp, id: block.id, snapshot: s, key, value});", page)
@@ -1528,8 +1546,8 @@ class ScriptTests(unittest.TestCase):
         self.assertIn("value.pane === 'workbench' ? 'workbench' : 'focus'", script)   # Focus Mode's own messages carry no pane
         self.assertIn("targetBinding.peekGlobal(editor, 'global', '@tempo')", script)
         # Still only values, a model, a capture, a snapshot and a click on the chain are ever written.
-        self.assertEqual(script.count('targetBinding.setValue('), 7)   # (and a value in another snapshot: on, or once recalled, R5)
-        self.assertEqual((script.count('targetBinding.setModel('), script.count('targetBinding.setIndex(')), (2, 3))   # (a swap, the split's type; a capture added, an IR)
+        self.assertEqual(script.count('targetBinding.setValue('), 8)   # (and a value in another snapshot: on, or once recalled, R5; an amp-per-snapshot job's step, focusSnapJobStep)
+        self.assertEqual((script.count('targetBinding.setModel('), script.count('targetBinding.setIndex(')), (2, 4))   # (a swap, the split's type; a capture added, an IR, an amp-per-snapshot job's Model)
 
 
 class WiringTests(unittest.TestCase):
@@ -1592,7 +1610,7 @@ class WiringTests(unittest.TestCase):
             self.assertIn(script, page)
         import re
         asked = set(re.findall(r"(?:ask|chainAsk|askUndo)\('([a-zA-Z]+)'", page + (ROOT / 'pane_controls.js').read_text(encoding='utf-8')))
-        self.assertEqual(asked, {'select', 'set', 'model', 'capture', 'snapshot', 'preset', 'undo', 'redo', 'save', 'menu', 'add', 'remove', 'move', 'moveSplit', 'route', 'assign', 'snapValue', 'splitType', 'ir', 'tool', 'toolPlace', 'toolClose', 'toolDock', 'toolFront', 'pin', 'export', 'look', 'levels', 'prefs', 'unsavedNote', 'library', 'choose', 'tray', 'menuBar', 'rename', 'snapColor', 'setlist', 'clear', 'layout', 'scenePin', 'drawerWidth', 'endpoint', 'floor'})
+        self.assertEqual(asked, {'select', 'set', 'model', 'capture', 'snapshot', 'preset', 'undo', 'redo', 'save', 'menu', 'add', 'remove', 'move', 'moveSplit', 'route', 'assign', 'snapValue', 'splitType', 'ir', 'tool', 'toolPlace', 'toolClose', 'toolDock', 'toolFront', 'pin', 'export', 'look', 'levels', 'prefs', 'unsavedNote', 'library', 'choose', 'tray', 'menuBar', 'rename', 'snapColor', 'setlist', 'clear', 'layout', 'scenePin', 'drawerWidth', 'endpoint', 'floor', 'floorSetting', 'floorSettingsBack'})
 
     def test_the_menu_is_the_logo_and_holds_the_layout_and_hx_edits_menu_bar(self):
         # Batch 1 (Nick, 2026-11-23): the app icon top left opens the menu, the "Unbound" button is gone, and the menu
@@ -1671,7 +1689,9 @@ class ReviewFindingTests(unittest.TestCase):
         page = (ROOT / 'workbench.html').read_text(encoding='utf-8')
         self.assertIn("slide.onchange = () => change(s, p.id, ownValueAt(p, Number(slide.value)));", page)
         self.assertIn("slide.oninput = () => { label.textContent = shown(p, ownValueAt(p, Number(slide.value))); };", page)
-        self.assertIn("const at = (p, n) => shown(p, ownValueAt(p, n));", page)    # a controller's range end, the same
+        # a controller's range end, the same; a capture's or an IR's number (Index) is kept as that number
+        self.assertIn("const at = (p, n) => shown(p, numbered(p) ? Math.max(p.min, Math.min(p.max, Math.round(n))) : ownValueAt(p, n));", page)
+        self.assertIn("slide.min = numbered(p) ? p.min : 0; slide.max = numbered(p) ? p.max : 1; slide.step = numbered(p) ? 1 : 0.01;", page)
 
     def test_an_ir_block_that_shows_late_still_gets_the_ir_that_was_dragged(self):
         made = lambda blocks, follow: run_js(['focus_view.js'], 'focusAddMade(%s, %s, ["HD2_AmpNAM", "HD2_AmpNAMPedal"])' % (json.dumps(blocks), json.dumps(follow)))

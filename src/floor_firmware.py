@@ -21,7 +21,7 @@ import os
 from pathlib import Path
 
 from floor_store_contract import (BLOCK_VARIANTS, IDENTIFY_FMT, KIND_FULL, KIND_LITE, KIND_PEDAL, KINDS,
-                                  PUT_MAX_LIMIT, STORE_FMT, STORE_KINDS, VARIANTS)
+                                  PUT_MAX_LIMIT, STORE_FMT, STORE_KINDS, STORE_VERSIONS, VARIANTS, VERSIONS_FMT)
 
 RECORD = 'floor-firmware.json'
 NAM_COSTS = (2000, 5000)       # sane bounds for a declared NAM block cost (the Floor's budget is 9000 a DSP)
@@ -55,10 +55,19 @@ class FloorStore:
     # The kind codes the store takes (the table's STORE_KINDS marker; a store for the Full only has none). A store that takes
     # KIND_LITE holds NAM Lite captures too, in the same 1..128 numbers, and its Lite blocks play from it.
     kinds: tuple = (KIND_FULL,)
+    # The version region ("one amp, one number", floor_store_contract STORE_VERSIONS): its format, 0 without one. Only
+    # a store that takes the Lite kinds can have it here (the Floor's Full-only builds say versions 1 too: not used); any
+    # other value than VERSIONS_FMT is read as none.
+    versions: int = 0
 
     @property
     def lite(self):
         return KIND_LITE in self.kinds
+
+    @property
+    def amps(self):
+        """The store keeps every version of an amp under one number (the version region this editor writes)."""
+        return self.lite and self.versions == VERSIONS_FMT
 
 
 @dataclass(frozen=True)
@@ -305,7 +314,24 @@ def _store_from(table):
     if not (1 <= fields['lo'] <= fields['hi'] and fields['n'] == fields['hi'] - fields['lo'] + 1
             and 1 <= fields['put_max'] <= PUT_MAX_LIMIT):
         return None
-    return FloorStore(**{**{k: fields[k] for k in whole}, 'layout': layout, 'vmap': vmap, 'kinds': kinds})
+    return FloorStore(**{**{k: fields[k] for k in whole}, 'layout': layout, 'vmap': vmap, 'kinds': kinds,
+                         'versions': store_versions(table, kinds)})
+
+
+def store_versions(table, kinds):
+    """The version region's format a 0x4f `store` table says (floor_store_contract.STORE_VERSIONS): VERSIONS_FMT,
+    else 0 (no key, another format, a store without the Lite kinds): the editor then behaves exactly as with v0.10.0."""
+    value = table.get(STORE_VERSIONS) if isinstance(table, dict) else None
+    if isinstance(value, bool) or value != VERSIONS_FMT or KIND_LITE not in kinds:
+        return 0
+    return VERSIONS_FMT
+
+
+def version_store(firmware):
+    """Whether this launch's Floor said (its own 0x4f answer) that its store keeps every version of an amp under one
+    number: only then is anything of "one amp, one number" sent or shown."""
+    store = getattr(firmware, 'store', None)
+    return bool(store is not None and getattr(store, 'amps', False))
 
 
 def store_kinds(table):
@@ -455,11 +481,25 @@ def _text(value):
     return value
 
 
-def ask_floor(firmware_tools, *, find=None, opener=None, timeout=1.5):
+def _identity(reply):
+    """The 0x4f reply with its text as text, but "set" (the Floor's settings table) as the bytes it came as."""
+    said = _text(reply)
+    if isinstance(reply, dict):
+        for key in (b'set', 'set'):
+            if key in reply:
+                said['set'] = reply[key]
+    return said
+
+
+def ask_floor(firmware_tools, *, find=None, opener=None, timeout=1.5, then=None):
     """Ask the connected Floor which firmware it runs (editor command 0x4f), before HX Edit takes the USB editor
     interface: one request on the editor service through the same WinUSB link the LT profile scan uses. The profile
     from its reply, or None (no Floor, stock firmware or a build without the command, no answer in time: right after
-    a power-on the Floor does not answer USB for about a minute). Never raises: the caller keeps the configured profile."""
+    a power-on the Floor does not answer USB for about a minute). Never raises: the caller keeps the configured profile.
+
+    then(channel, path, reply): run on the same open channel right after a 0x4f answer this editor understands, before
+    the channel closes (floor_settings.Reading.take: the read-only settings request, with its own time limit). Its
+    errors are caught here on their own, and the profile is the same with or without it."""
     try:
         import nam_inventory
         find = find or nam_inventory.device_path
@@ -477,11 +517,17 @@ def ask_floor(firmware_tools, *, find=None, opener=None, timeout=1.5):
             channel = Channel(link, timeout=timeout, **EDITOR)
             try:
                 reply = channel.request(INFO_COMMAND)
+                found = from_identity(_text(reply))
+                if found is not None and then is not None:
+                    try:
+                        then(channel, path, _identity(reply))
+                    except Exception as error:      # (the settings reading is its own: never the firmware's answer)
+                        print(f'Could not read the Floor settings: {error}')
             except HxError:
                 return None
             finally:
                 channel.close()
-        return from_identity(_text(reply))
+        return found
     except Exception as error:                  # a probe: any failure means "not known", never a failed launch
         print(f'Could not ask the Floor which firmware it runs: {error}')
         return None
@@ -554,18 +600,18 @@ def origin(firmware):
     return ORIGINS.get(getattr(firmware, 'source', None)) if firmware is not None else None
 
 
-def detect(firmware_tools, *, ask=None, settings=None):
+def detect(firmware_tools, *, ask=None, settings=None, then=None):
     """The firmware the Floor runs, for this launch: its own answer (kept for next time); without one (no Floor, the
     first minute after power-on, a build without command 0x4f), a profile set by hand (HX_EDIT_FLOOR_FIRMWARE or
     settings "floorFirmware"), else its last answer, else the basic NAM firmware (no NAM Pedal block, no layer
     skipping): what the Floor cannot be shown to play is never offered. settings "floorFirmwareAsk": false skips
-    asking. Never raises."""
+    asking. Never raises. then: ask_floor's (the settings reading on the same channel), only when asking."""
     if settings is None:
         from nam_catalog import load_settings
         settings = load_settings()
     asked = None
     if asking(settings):
-        asked = (ask or ask_floor)(firmware_tools)
+        asked = ask(firmware_tools) if ask is not None else ask_floor(firmware_tools, then=then)
     if asked is not None:
         try:
             remember(asked)

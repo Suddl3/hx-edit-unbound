@@ -559,7 +559,7 @@ def drop_harness():
     harness = harness.replace("engines = new Set(['HD2_AmpNAMLite'])",
                               "engines = new Set(['HD2_AmpNAMLite', 'HD2_AmpNAMPedal', 'HD2_AmpNAMLite16'])")
     assert 'liteStoreDrop' in harness and 'setModelCapture' in harness and 'HD2_AmpNAMPedal' in harness
-    insert = tib.BINDING[tib.BINDING.index('  function insertBlock('):tib.BINDING.index('  // The Workbench: a block removed')]
+    insert = "const stepOpens = open => open, stepCloses = close => close;\n" + tib.BINDING[tib.BINDING.index('  function insertBlock('):tib.BINDING.index('  // The Workbench: a block removed')]
     start = tib.TONE.index('    function insertBetween(D, info, symbol, slot) {')
     hook = tib.TONE[start:tib.TONE.index('    Interceptor.attach(base.add(0x513620), {', start)]
     return ('let LITE = () => null;\n' + harness % {'insert': insert, 'hook': hook}

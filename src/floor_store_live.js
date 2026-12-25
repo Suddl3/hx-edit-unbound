@@ -80,7 +80,9 @@ function floorStoreLiveToHex(bytes) {
 // options.busy(): true while Unbound's own IR / NAM work is under way (nothing is sent then).
 // options.pause(on, seconds): Unbound's own slot discovery and version rounds are not started while a click's store
 // session runs (namView.setFloorStorePause: its own flag, not the workflow's, which busy() reads). options.now / sleep:
-// the clock (ms) and the hold's sleep (s), for the probe; Date.now and Thread.sleep otherwise.
+// the clock (ms) and the hold's sleep (s), for the probe; Date.now and Thread.sleep otherwise. options.gate: {owner}
+// shared with the Floor settings sender (floor_settings_live.js), when that is installed: whoever holds it sends, the
+// other refuses (busy), so the two never send at once and never hold each other's requests. Without it, as before.
 function installFloorStoreLive(options = {}) {
   if (Process.arch !== 'ia32' || Process.pointerSize !== 4) throw new Error('Floor store live: needs HX Edit x86');
   const editors = typeof options.editors === 'function' ? options.editors : () => [];
@@ -88,6 +90,7 @@ function installFloorStoreLive(options = {}) {
   const pauseUnbound = typeof options.pause === 'function' ? options.pause : null;
   const now = typeof options.now === 'function' ? options.now : () => Date.now();
   const sleep = typeof options.sleep === 'function' ? options.sleep : seconds => Thread.sleep(seconds);
+  const gate = options.gate && typeof options.gate === 'object' ? options.gate : null;
   const base = Process.mainModule.base, at = rva => base.add(rva);
   for (const [rva, [hash, mask]] of Object.entries(floorStoreLiveGuards)) {
     const bytes = new Uint8Array(at(parseInt(rva, 16)).readByteArray(FLOOR_STORE_GUARD_BYTES));
@@ -178,6 +181,7 @@ function installFloorStoreLive(options = {}) {
     const said = {sending, sent, ...counts};
     if (broken) return {ready: false, why: broken, ...said};
     if (sending) return {ready: false, why: 'sending', ...said};     // a request of ours is still inside HX Edit
+    if (gate && gate.owner) return {ready: false, why: 'link', ...said};   // the Floor settings sender's request is out
     try {
       if (unboundBusy()) return {ready: false, why: 'busy', ...said};    // an IR / NAM transfer of ours: the click waits
       const found = transport();
@@ -202,6 +206,7 @@ function installFloorStoreLive(options = {}) {
     if (sending) return {refused: 'in-flight'};
     const params = floorStoreLiveFromHex(hex);
     if (!params || !params.length || params.length > FLOOR_STORE_MAX_PARAMS) return {refused: 'bad', why: 'params'};
+    if (gate && gate.owner) return {refused: 'busy', why: 'link'};
     let found;
     try {
       if (unboundBusy()) return {refused: 'busy', why: 'unbound'};
@@ -214,6 +219,7 @@ function installFloorStoreLive(options = {}) {
     sending = true;                           // (with the JS lock held: HX Edit's requests on `key` are held from now on)
     sendingOn = key;
     ownThread = Process.getCurrentThreadId();
+    if (gate) gate.owner = 'store';
     const input = nilVariant(), output = nilVariant();
     try {
       // decoded first (a native call: the JS lock is let go during it), so nothing native comes between the check for
@@ -244,6 +250,7 @@ function installFloorStoreLive(options = {}) {
       sending = false;
       sendingOn = '';
       ownThread = 0;
+      if (gate && gate.owner === 'store') gate.owner = '';
     }
   }
 
