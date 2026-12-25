@@ -192,3 +192,71 @@ class FloorStoreTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class FloorStoreWriteTests(unittest.TestCase):
+    """E#70: live look writes the same file from several threads at once."""
+
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.root = Path(self.folder.name)
+        self.addCleanup(self.folder.cleanup)
+
+    def test_threads_writing_one_file_at_once_all_succeed_and_leave_no_temporary_file(self):
+        import threading
+        path = self.root / 'floor-live-1.json'
+        errors, start = [], threading.Barrier(8)
+
+        def writer(n):
+            start.wait()
+            for i in range(25):
+                try:
+                    floor_store.write(path, {'writer': n, 'i': i})
+                except Exception as error:   # noqa: BLE001 (any failure is the bug)
+                    errors.append(error)
+
+        threads = [threading.Thread(target=writer, args=(n,)) for n in range(8)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        self.assertEqual(errors, [])
+        self.assertEqual(set(json.loads(path.read_text(encoding='utf-8'))), {'writer', 'i'})
+        self.assertEqual(list(self.root.glob('*.tmp')), [])
+
+    def test_each_write_has_its_own_temporary_file(self):
+        from unittest import mock
+        seen = []
+        real = floor_store.os.replace
+
+        def replace(source, target):
+            seen.append(Path(source).name)
+            real(source, target)
+
+        with mock.patch.object(floor_store.os, 'replace', replace):
+            floor_store.write(self.root / 'floor-send.json', {})
+            floor_store.write(self.root / 'floor-send.json', {})
+        self.assertEqual(len(set(seen)), 2)
+
+    def test_a_replace_windows_refuses_for_a_moment_is_tried_again(self):
+        from unittest import mock
+        real, calls = floor_store.os.replace, []
+
+        def replace(source, target):
+            calls.append(1)
+            if len(calls) < 3:
+                raise PermissionError(5, 'Access is denied')
+            real(source, target)
+
+        with mock.patch.object(floor_store.os, 'replace', replace), mock.patch.object(floor_store, 'REPLACE_PAUSE', 0):
+            floor_store.write(self.root / 'a.json', {'ok': 1})
+        self.assertEqual(json.loads((self.root / 'a.json').read_text(encoding='utf-8')), {'ok': 1})
+        self.assertEqual(len(calls), 3)
+
+    def test_a_replace_refused_every_time_raises_that_error_and_cleans_up(self):
+        from unittest import mock
+        with mock.patch.object(floor_store.os, 'replace', side_effect=PermissionError(5, 'Access is denied')), \
+                mock.patch.object(floor_store, 'REPLACE_PAUSE', 0):
+            with self.assertRaises(PermissionError):
+                floor_store.write(self.root / 'a.json', {})
+        self.assertEqual(list(self.root.iterdir()), [])

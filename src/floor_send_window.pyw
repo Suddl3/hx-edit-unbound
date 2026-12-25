@@ -143,8 +143,16 @@ class Window:
 
     # ---- the work, in a thread; the window reads its events ------------------------------------------------------------
 
+    def tell(self, state):
+        """What this window is at ("working", "stopped", "done"), for HX Edit beside it (floor_send.window_state)."""
+        try:
+            floor_send.state_path(self.args.record).write_text(json.dumps({'state': state}), encoding='utf-8')
+        except OSError:
+            pass
+
     def start(self):
         self.running = True
+        self.tell('working')
         if self.bridge:
             self.line.config(text='Reading your Floor through HX Edit’s link ...' if self.check else
                              'Going through HX Edit’s link ...')
@@ -252,6 +260,7 @@ class Window:
         self.set_buttons(('Cancel', self.cancel))
 
     def ask_usual(self, why):
+        self.tell('stopped')
         keep_awake(False)
         self.bar.stop()
         self.title.config(text='HX Edit has to close for this')
@@ -325,6 +334,7 @@ class Window:
             self.finish(event['last'])
 
     def ask_live(self):
+        self.tell('stopped')
         self.line.config(text='Choose the .live.json file that came with your firmware')
         self.detail.config(text='It is the small ".live.json" file the firmware builder gave you with your firmware '
                                 '(its "Developer file (.live.json)"), often in Downloads. It tells these tools where '
@@ -345,6 +355,7 @@ class Window:
         self.bar.stop()
         self.bar.config(mode='determinate')
         kind = last.get('event')
+        self.tell('done' if kind in ('look', 'missing', 'done') else 'stopped')
         if kind == 'look':
             self.bar['value'] = 1000
             self.title.config(text='Restart your Floor to see the new look' if last.get('ram') == 'restart' else 'Done')

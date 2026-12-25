@@ -326,6 +326,9 @@ class WiringTests(unittest.TestCase):
         main = self.launcher[self.launcher.index('def main():'):]
         self.assertLess(main.index("drop_look_draft('start')"), main.index('floor_work = floor_start_work()'))
         self.assertLess(main.index("drop_look_draft('close')"), main.index('close_floor_jobs()'))
+        # (E#71: the close paints after its look, so the Floor's screen leaves the draft at once)
+        close = self.launcher[self.launcher.index('def run_floor_jobs('):self.launcher.index('def read_floor(')]
+        self.assertIn('floor_send.apply_look(library, FloorMemory(library.folder), timeout=60, paint=closing)', close)
 
 
 def look_round_js(steps):

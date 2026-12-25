@@ -968,8 +968,11 @@ class LauncherStoreTests(unittest.TestCase):
             self.assertFalse(launcher.close_floor_jobs(bound=0.3))      # not finished in its time: the launcher goes on
             self.assertLess(time.monotonic() - began, 3.0)
         self.assertEqual(self.traces[-1]['event'], 'close-timeout')
-        # the bound never cuts the store session short: it covers the waits, the session and its lock, the look and the reading
-        self.assertGreaterEqual(launcher.CLOSE_BOUND, launcher.CLICK_WAIT + launcher.FLOOR_JOB_WAIT + 1.5 + fcs.CLOSE_WATCHDOG + fcs.LOCK_JOIN + 60 + 20)
+        # the bound never cuts the store session short: it covers the waits, the session and its lock, the look, its paint
+        # (E#71) and the reading
+        import floor_send
+        self.assertGreaterEqual(launcher.CLOSE_BOUND, launcher.CLICK_WAIT + launcher.FLOOR_JOB_WAIT + 1.5 + fcs.CLOSE_WATCHDOG + fcs.LOCK_JOIN + 60
+                                + floor_send.PAINT_WAIT + 20)
 
     def test_main_starts_the_floor_work_thread_after_the_ask_and_does_not_run_the_session_itself(self):
         class Stop(Exception):
