@@ -69,7 +69,7 @@ class RenameTests(unittest.TestCase):
 
     def test_the_launcher_sends_the_checked_rename_to_the_script_and_the_script_writes_the_edit_buffer(self):
         source = launcher()
-        self.assertIn("'snapValue', 'splitType', 'ir', 'rename'", source)
+        self.assertIn("'snapValue', 'snapJob', 'splitType', 'ir', 'rename'", source)
         self.assertIn("'rename': view.checked_rename,", source)
         script = (ROOT / 'focus_view.js').read_text(encoding='utf-8')
         self.assertIn("value.action === 'rename' && value.what === 'snapshot' && Number.isInteger(value.index)", script)

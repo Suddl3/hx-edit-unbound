@@ -171,6 +171,15 @@ class StoreNamesTests(unittest.TestCase):
         self.assertEqual(len(result['toasts']), 1)
         self.assertIn('Model 11', result['toasts'][0])                     # (a damaged entry: said why, nothing asked)
 
+    def test_a_nam_lite_block_keeps_its_version_whatever_the_capture_names(self):
+        """Re-check item 1: Focus Mode's picker never switches a NAM Lite block's version (that is the Version row's,
+        which keeps every snapshot's amp): a Lite 16 block given an A2 Lite capture asks for it as a Lite 16."""
+        result = run_page(CATALOG + IR_STATE + STORE + """
+            block = {dsp: 0, id: 'block2', model: 'HD2_AmpNAMLite16', slot: 7};
+            openPicker('capture'); click('Blue Amp');
+            return asked;""")
+        self.assertEqual(result, [['capture', {'dsp': 0, 'id': 'block2', 'slot': 5, 'engine': 'HD2_AmpNAMLite16'}]])
+
     def test_another_block_takes_a_store_capture_on_the_block_that_plays_it(self):
         result = run_page(CATALOG + IR_STATE + STORE + """
             block = {dsp: 0, id: 'block3', model: 'HD2_DelayTest'};

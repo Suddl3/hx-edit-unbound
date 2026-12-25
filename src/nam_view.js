@@ -768,17 +768,18 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
     const device = manager.add(0x44).readU32();
     if (device !== 0x210001 && device !== 0x210004) return gate('device-' + device.toString(16));
     gate('');
-    const occupied = [], names = [];
+    const occupied = [], names = [], empty = [];
     let excluded = 0;
     for (let i = 0; i < 127; i++) {
       const row = getIrRow(list, i);
       if (row.isNull()) return null;
-      if (!row.add(0x10c).readU32()) { slotNames.delete(i + 1); continue; }
+      if (!row.add(0x10c).readU32()) { slotNames.delete(i + 1); empty.push(i + 1); continue; }
       if (row.add(0x114).readU32() & 0x10) { excluded++; continue; }
       occupied.push(i + 1); names.push([i + 1, row.readCString(256)]);
       try { slotNames.set(i + 1, row.readUtf8String()); } catch (_) { slotNames.delete(i + 1); }
     }
-    return { device, revision, identity: irController + ':' + manager, slots: occupied,
+    // (empty: the rows read empty, for forgetEmptiedSlots once a pass completes; an excluded row is in neither list)
+    return { device, revision, identity: irController + ':' + manager, slots: occupied, empty,
       excluded, signature: JSON.stringify(names), slotSignatures: names, busy: false };
   }
 
@@ -2676,6 +2677,13 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
       if (!slotLedger.recall(slotLedger.epoch(), slot, memory.contentId)) return false;
       inventoryDirty = true;
       return true;
+    },
+    forgetEmptiedSlots(slots) {
+      // A completed slot check's empty rows: whatever this PC remembered there is gone. A slot emptied during a session
+      // is forgotten as its row changes; this also covers one emptied while the editor was closed, which the first
+      // snapshot of a launch has nothing to compare with (floor-memory.json then kept captures the Floor no longer had).
+      if (!Array.isArray(slots)) return;
+      for (const slot of slots) if (Number.isInteger(slot) && slot >= 1 && slot <= 127) forgetRememberedSlot(slot);
     },
     rememberSlot(slot, status, _signature, contentId) {
       // What a read-back found. No native access: this can run on Frida's message thread, so

@@ -50,6 +50,30 @@ def rules():
 @lru_cache(maxsize=8192)   # the rules never change while running; pages and lists ask again on every refresh
 def pick(name, gear=None):
     """Icon id for a capture name; gear is the library's gear name when known."""
+    best = _best(name, gear)
+    if best:
+        return best[0]
+    _, generic = rules()
+    group = GEAR_GROUPS.get(gear or '')
+    name = str(name or '')
+    pool = generic[group or 'other']
+    return pool[int(hashlib.sha1(name.encode('utf-8')).hexdigest(), 16) % len(pool)]
+
+
+# A picture's group as a library gear name (the NAM category a capture is filed under: focus_view.NAM_KINDS)
+GROUP_GEAR = {'amp': 'amp', 'rig': 'amp-cab', 'cab': 'cab', 'pedal': 'pedal'}
+
+
+@lru_cache(maxsize=8192)
+def gear_of(name):
+    """The gear a capture known by its name only is (a store number no library capture holds), read from the same
+    pick as its picture: None when no word of the name matched (NAM Other)."""
+    best = _best(name, None)
+    return GROUP_GEAR.get(best[2]) if best else None
+
+
+def _best(name, gear=None):
+    """(icon id, score, group) of the best keyword match for a name, or None."""
     compiled, generic = rules()
     name = str(name or '')
     group = GEAR_GROUPS.get(gear or '')
@@ -65,11 +89,8 @@ def pick(name, gear=None):
             # "... V30 CAB" is the amp.
             score += 10 if cab and group in (None, 'other') else -3
         if best is None or score > best[1]:
-            best = (ident, score)
-    if best:
-        return best[0]
-    pool = generic[group or 'other']
-    return pool[int(hashlib.sha1(name.encode('utf-8')).hexdigest(), 16) % len(pool)]
+            best = (ident, score, kind)
+    return best
 
 
 @lru_cache(maxsize=1)

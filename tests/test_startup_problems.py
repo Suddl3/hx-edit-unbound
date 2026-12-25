@@ -258,7 +258,7 @@ class StartupLineTests(unittest.TestCase):
         self.assertIn('FLOOR_SEEN = floor = floor_firmware.detect(CONVERTER.parent, then=', main)
         # the Workbench is told both: the library's trouble with the library, the firmware notice with its options
         self.assertIn("'firmwareNotice': firmware_note", launcher)
-        self.assertIn('show_library(library_view(library, library_trouble(), library_store(live_store), shown=store_shown(), migration=migration_view()))', launcher)
+        self.assertIn('show_library(library_view(library, library_trouble(), library_store(live_store), shown=store_shown(), migration=migration_view(), amps=amps_view()))', launcher)
 
 
 class WorkbenchPageTests(unittest.TestCase):

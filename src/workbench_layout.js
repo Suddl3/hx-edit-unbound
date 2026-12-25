@@ -321,7 +321,9 @@ function workbenchRedo(track, at, preset, redoing) {
 //   area, the chain shrunk to small tiles in the view's header. A drawer and a lower-half tool are never open together.
 const WORKBENCH_SIZES = Object.freeze({
   presets: ['drawer', 'full'], captures: ['drawer'], irs: ['drawer'],
-  look: ['half', 'full'], level: ['half', 'full'], library: ['full'], tone: ['full']});
+  look: ['half', 'full'], level: ['half', 'full'], library: ['full'], tone: ['full'],
+  // (Floor settings: under the chain at full width; the stage has no lower half: its full view there)
+  settings: ['half']});
 
 // ---- the layouts (Batch 4): other arrangements of this same page --------------------------------------------------
 // Every layout has the same tools, lists, dialogs and asks; a layout only decides where things sit and how the chain
@@ -340,15 +342,15 @@ function workbenchLayoutOf(name) {
 }
 function workbenchSizes(layout) {
   // The sizes each thing has in a layout, its first the one the rail opens (WORKBENCH_SIZES in the Workbench).
-  return layout === 'stage' ? {...WORKBENCH_SIZES, look: ['full'], level: ['full']} : WORKBENCH_SIZES;
+  return layout === 'stage' ? {...WORKBENCH_SIZES, look: ['full'], level: ['full'], settings: ['full']} : WORKBENCH_SIZES;
 }
 
 function workbenchView(view, action, name, layout) {
   // The next {drawer, half, full} after an action: "rail" (a rail button: opens the thing in its first size, or closes
   // it when it is open there), "open" (the same without closing), "expand" (to its full view), "shrink" (back to its
   // other size), "back" (Back to the chain), "close" (that thing, wherever it is), "escape" (the full view, else the
-  // lower half), "select" (a block picked in the chain: Levels gives way to the block's panel; Floor look stays and
-  // follows it), "goto" (a small tile of a full view's header: everything over the chain closes).
+  // lower half), "select" (a block picked in the chain: Levels and Floor settings give way to the block's panel; Floor
+  // look stays and follows it), "goto" (a small tile of a full view's header: everything over the chain closes).
   // layout: the Workbench's rules by default. In Classic+ the side list is the sidebar's tab, always there: its tab
   // never closes by a second click, and it stays beside a tool in the lower half (it is not beside the chain there).
   const v = {drawer: '', half: '', full: '', ...(view || {})};
@@ -377,7 +379,7 @@ function workbenchView(view, action, name, layout) {
   } else if (action === 'escape') {
     if (v.full) v.full = ''; else v.half = '';
   } else if (action === 'select') {
-    if (v.half === 'level') v.half = '';
+    if (v.half === 'level' || v.half === 'settings') v.half = '';
   } else if (action === 'goto') {
     v.full = ''; v.half = '';
   }
@@ -935,6 +937,7 @@ function workbenchFullDrop(item, target, blocks, models) {
   }
   const chain = (Array.isArray(blocks) ? blocks : []).filter(b => b && /^block\d{1,2}$/.test(String(b.id)));
   if (target.dsp !== 0 || chain.some(b => b.model === WORKBENCH_FULL) || chain.some(b => b.dsp === 1 && b.model !== WORKBENCH_FULL_ENGINE)) return null;
+  if (workbenchFullBeside(WORKBENCH_FULL, target, blocks, models)) return null;     // (a NAM Pedal, or two Lites, on path 1)
   return {action: 'add', value: {dsp: 0, lane: target.lane, place: target.place, symbol: WORKBENCH_FULL, slot: item.slot}};
 }
 // Why a Full row cannot go on target, in a few words ('' when it can, or when the row is no Full): workbenchFullDrop's rule
@@ -949,8 +952,42 @@ function workbenchFullWhy(item, target, blocks, models) {
   if (target.dsp !== 0) return 'A Full goes on path 1: the Floor puts its engine on path 2';
   const chain = (Array.isArray(blocks) ? blocks : []).filter(b => b && /^block\d{1,2}$/.test(String(b.id)));
   if (chain.some(b => b.model === WORKBENCH_FULL)) return 'This preset has a NAM A2 Full already (one per preset)';
+  const beside = workbenchFullBeside(WORKBENCH_FULL, target, blocks, models);
+  if (beside) return beside;
   return 'Path 2 must be empty: the Full\u2019s engine there takes all of DSP 2';
 }
+// The Lite kind beside a NAM A2 Full on path 1 (the Floor's own rules, helix-floor/floor/fullnam_cost.py PRE_DOC_FN6A, FN6b
+// with PRE_LAYERS_BESIDE_FULL; the Floor page's NAM Full text): ONE NAM A2 Lite, Lite 16 or Lite 14 may sit beside the Full
+// there; a NAM Pedal may not (rule X); and a block becomes a Full there only while path 1 holds no NAM Pedal (that block
+// itself included: "delete it first") and at most one other Lite-kind block. symbol: the model the target becomes (a new
+// block on a place {dsp, lane, place}, or a block {dsp, id, model} changed to it). The words why it may not, '' when it may,
+// when the model does not change, or on a Floor without the NAM Full (nothing changes there). focus_view.py's
+// FocusView._full_beside says the same words.
+const WORKBENCH_LITE_KIND = Object.freeze(['HD2_AmpNAMLite', 'HD2_AmpNAMLite16', 'HD2_AmpNAMLite14', 'HD2_AmpNAMPedal']);
+const WORKBENCH_NAM_PEDAL = 'HD2_AmpNAMPedal';
+const WORKBENCH_BESIDE_FULL_WORDS = Object.freeze({
+  pedal: 'A NAM Pedal does not go beside a NAM A2 Full on path 1: use an A2 Lite, Lite 16 or Lite 14 block there',
+  second: 'One Lite block goes beside a NAM A2 Full on path 1, and this preset has one there already',
+  fullPedal: 'Not while path 1 holds a NAM Pedal block: delete it first, then add the Full',
+  fullOwnPedal: 'A NAM Pedal block does not become a NAM A2 Full: delete it, then add the Full',
+  fullLites: 'Path 1 holds two Lite blocks: a NAM A2 Full takes only one beside it, so delete one first',
+});
+function workbenchFullBeside(symbol, target, blocks, models) {
+  if (!models || typeof models !== 'object' || !models[WORKBENCH_FULL] || !target || typeof target !== 'object' || target.dsp !== 0) return '';
+  const own = typeof target.id === 'string' ? target : null;
+  if (own && own.model === symbol) return '';
+  const others = (Array.isArray(blocks) ? blocks : []).filter(b => b && b.dsp === 0 && /^block\d{1,2}$/.test(String(b.id)) && !(own && b.id === own.id));
+  const lites = others.filter(b => WORKBENCH_LITE_KIND.includes(b.model));
+  if (symbol === WORKBENCH_FULL) {
+    if (own && own.model === WORKBENCH_NAM_PEDAL) return WORKBENCH_BESIDE_FULL_WORDS.fullOwnPedal;
+    if (lites.some(b => b.model === WORKBENCH_NAM_PEDAL)) return WORKBENCH_BESIDE_FULL_WORDS.fullPedal;
+    return lites.length > 1 ? WORKBENCH_BESIDE_FULL_WORDS.fullLites : '';
+  }
+  if (!WORKBENCH_LITE_KIND.includes(symbol) || !others.some(b => b.model === WORKBENCH_FULL)) return '';
+  if (symbol === WORKBENCH_NAM_PEDAL) return WORKBENCH_BESIDE_FULL_WORDS.pedal;
+  return lites.length ? WORKBENCH_BESIDE_FULL_WORDS.second : '';
+}
+if (typeof module !== 'undefined' && module.exports) Object.assign(module.exports, {workbenchFullBeside, WORKBENCH_BESIDE_FULL_WORDS});
 // A NAM block's DSP load (the firmware's cost / 100; a DSP is 75) where the catalog has none: the Floor's declared
 // figures (A2 Lite 3,600, Lite 16 2,800, Lite 14 2,575, Pedal 750; the Full 100 on path 1 and its engine 7,500 on path 2).
 const WORKBENCH_NAM_LOADS = {HD2_AmpNAMLite: 36, HD2_AmpNAMLite16: 28, HD2_AmpNAMLite14: 25.75, HD2_AmpNAMPedal: 7.5,
@@ -1101,7 +1138,9 @@ function workbenchStoreCaptures(storeSlots, rows) {
   const byId = new Map((Array.isArray(rows) ? rows : []).filter(r => r && typeof r.id === 'string').map(r => [r.id, r]));
   const items = (Array.isArray(storeSlots.slots) ? storeSlots.slots : []).filter(s => s && Number.isInteger(s.idx)).map(s => {
     const row = typeof s.id === 'string' ? byId.get(s.id) : null;
-    return {slot: s.idx, name: String((row && row.name) || s.name || ''), icon: (row && row.icon) || '', gear: (row && row.gear) || '',
+    // (a number no library capture holds: the picture and kind picked from its name, workbench.store_slots_view)
+    const own = row ? null : s;
+    return {slot: s.idx, name: String((row && row.name) || s.name || ''), icon: (row ? row.icon : own.icon) || '', gear: (row ? row.gear : own.gear) || '',
             id: typeof s.id === 'string' ? s.id : null, variant: s.variant || null, kindName: s.kindName || '', state: s.state || 'ok'};
   });
   return {read: true, items: items.sort((a, b) => a.slot - b.slot)};

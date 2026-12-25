@@ -96,6 +96,7 @@ class AnswerTests(unittest.TestCase):
         self.assertEqual((rows[27]['value'], rows[103]['value']), ('000-127', 'Toggle Prev'))
         self.assertEqual((rows[150]['value'], rows[150]['default'], rows[150]['unknown']), ('80', 'Off', False))
         self.assertEqual((rows[15]['value'], rows[15]['default']), ('96 BPM', '120 BPM'))
+        self.assertEqual(rows[127]['default'], 'First Enabled')     # (its reset value; the Floor's store starts it at 0)
         self.assertEqual((rows[153]['value'], rows[164]['value']), ('-3.5', '0'))
         self.assertEqual((rows[0]['value'], rows[1]['value'], rows[0]['changed']), ('Line', 'Line', False))   # (true = 1)
         self.assertNotIn(57, rows)
@@ -224,6 +225,20 @@ class OnTheChannelTests(unittest.TestCase):
                                        then=reading.take if then else None)
         self.sent += [s[0] for s in hx.SENT]
         return got, reading, list(hx.SENT), list(hx.CLOSED)
+
+    def test_the_builds_settings_table_comes_through_as_bytes(self):
+        tables = json.loads((Path(__file__).parent / 'fixtures' / 'floor_unbound_tables.json').read_text(encoding='utf-8'))
+        inner = inner_bytes(stock_values(i57=OWN_MARKER, i58=0x50000000, i59=0))
+        _, reading, _, _ = self.ask(dict(IDENTITY, set=bytes.fromhex(tables['SMNIV'])), inner)
+        self.assertEqual((reading.state, reading.table_state, len(reading.table.pages)), ('read', 'table', 2))
+        view = floor_settings.page_view(reading, listing=LISTING)
+        self.assertEqual((view['unbound'], view['categories'][-1]['name']), ('table', 'Unbound'))
+        self.assertEqual(reading.trace_line()['unbound'], 'table')
+        _, reading, _, _ = self.ask(dict(IDENTITY, set=None), inner)
+        self.assertEqual((reading.table, reading.table_state), (None, 'bad'))
+        _, reading, _, _ = self.ask(IDENTITY, inner)
+        self.assertEqual(reading.table_state, 'none')
+        self.assertNotIn('unbound', reading.trace_line())
 
     def test_the_request_follows_the_0x4f_answer_on_the_same_channel(self):
         inner = inner_bytes(stock_values(i57=OWN_MARKER, i31=1))
@@ -401,7 +416,71 @@ class ListFileTests(unittest.TestCase):
                          [(31, 'Ins/Outs', '1'), (153, 'Ins/Outs', '1'), (10, 'MIDI/Tempo', '1'), (15, 'MIDI/Tempo', '1'),
                           (74, 'Unbound', 'DSP Meter')])
         self.assertEqual(made['settings'][3], {'id': 15, 'group': 2, 'name': 'Setting 15', 'category': 'MIDI/Tempo', 'page': '1',
-                                               'knob': 6, 'default': 120.0, 'number': True, 'unit': 'BPM'})
+                                               'knob': 6, 'default': 120.0, 'number': True, 'unit': 'BPM',
+                                               'pc': 'ok', 'type': 'float', 'change': False})
+        # pc and type from the firmware list (ours: the fields under `ours` first); change only for a whole number or
+        # on / off marked ok with a word for every value
+        self.assertEqual({r['id']: (r['pc'], r.get('type'), r['change']) for r in made['settings']},
+                         {31: ('ok', 'int', True), 153: ('no', None, False), 10: ('ok', 'int', True), 15: ('ok', 'float', False),
+                          74: ('no', None, False)})
+
+    def test_which_rows_may_be_changed(self):
+        def made_up(i, **more):
+            return dict({'id': i, 'label': f'Setting {i}', 'type': 'int', 'min': 0, 'max': 1, 'default': 0,
+                         'words': ['Off', 'On'], 'pc': 'ok', 'page': 'Preferences 1', 'knob': i % 6 + 1}, **more)
+        source = {'settings': [
+            made_up(1), made_up(2, pc='ask'), made_up(3, pc='later'), made_up(4, pc='no'),
+            made_up(5, type='bool'), made_up(6, type='bool', max=2, words=['a', 'b', 'c']),
+            made_up(7, max=2),                                                  # (a value without a word)
+            made_up(8, type='float', min=0.0, max=1.0), made_up(9, type=None),
+            made_up(10, min=1, max=3, words=['a', 'b', 'c']),
+            {'id': 119, 'label': '', 'type': 'bool', 'max': 1, 'pc': 'ok', 'ours': {'label': 'Own', 'words': ['W', 'Q'], 'default': 1}},
+            {'id': 61, 'label': '', 'type': 'int', 'max': 1023, 'pc': 'ok', 'ours': {'label': 'Filter', 'min': 0, 'max': 1, 'words': ['Off', 'On'], 'default': 1}},
+            {'id': 74, 'label': '', 'type': 'int', 'max': 1023, 'pc': 'ok', 'ours': {'label': 'Meter', 'words': ['On', 'Off'], 'default': 1}},
+            {'id': 159, 'group': 'dsp', 'label': 'Dest', 'page': 'Ins/Outs 1', 'knob': 5, 'default': 1, 'pc': 'ok', 'type': 'int'}]}
+        made = {r['id']: r for r in floor_settings.build_list(source)['settings']}
+        self.assertEqual({i for i, r in made.items() if r['change']}, {1, 5, 10, 119, 61})
+        self.assertEqual((made[119]['type'], made[61]['type'], made[10]['words'][0]), ('bool', 'int', [1, 'a']))
+
+    def test_the_list_file_offers_only_ok_rows(self):
+        import floor_settings_change
+        rows = {r['id']: r for r in LISTING['settings']}
+        offered = {i for i, r in rows.items() if floor_settings_change.changeable(r)}
+        self.assertEqual(offered, {i for i, r in rows.items() if r['change']})
+        self.assertTrue(offered and all(rows[i]['pc'] == 'ok' and rows[i]['type'] in ('int', 'bool') for i in offered))
+        self.assertFalse(offered & {8, 31, 32, 0, 1, 150, 153, 159, 15})          # (phantom power, levels, floats, ask)
+        self.assertEqual({i for i in offered if rows[i].get('ours')}, {61, 74, 118, 119, 122})
+
+    def test_ask_rows_carry_what_a_put_back_needs(self):
+        """A put-back after a firmware install (floor_settings_keep): an `ask` row that is a whole number or on / off has
+        its range and the firmware list's reason; `change` keeps its meaning (ok rows only)."""
+        def made_up(i, **more):
+            return dict({'id': i, 'label': f'Setting {i}', 'type': 'int', 'min': 0, 'max': 3, 'default': 0,
+                         'words': ['a', 'b', 'c', 'd'], 'pc': 'ask', 'why': 'a reason', 'page': 'Preferences 1', 'knob': i % 6 + 1}, **more)
+        source = {'settings': [
+            made_up(1), made_up(2, type='bool', max=1, words=['Off', 'On']), made_up(3, pc='ok', why=None),
+            made_up(4, pc='later'), made_up(5, pc='no'), made_up(6, type='float', min=20.0, max=240.0, words=None),
+            made_up(7, type='bool', max=2, words=['a', 'b', 'c']), made_up(8, why=None),
+            {'id': 159, 'group': 'dsp', 'label': 'Dest', 'page': 'Ins/Outs 1', 'knob': 5, 'default': 1, 'pc': 'ask', 'why': 'range'}]}
+        made = {r['id']: r for r in floor_settings.build_list(source)['settings']}
+        self.assertEqual({i: r.get('range') for i, r in made.items()},
+                         {1: [0, 3], 2: [0, 1], 3: None, 4: None, 5: None, 6: None, 7: None, 8: [0, 3], 159: None})
+        self.assertEqual({i: r.get('why') for i, r in made.items()},
+                         {1: 'a reason', 2: 'a reason', 3: None, 4: 'a reason', 5: 'a reason', 6: 'a reason', 7: 'a reason',
+                          8: None, 159: 'range'})
+        self.assertEqual({i for i, r in made.items() if r['change']}, {3})
+        # the file: every ask row of a whole number or on / off has its range and reason; nothing else has a range
+        for r in LISTING['settings']:
+            with self.subTest(id=r['id']):
+                if r['pc'] == 'ask' and r.get('type') in ('int', 'bool'):
+                    self.assertTrue(r['range'] and r['why'])
+                    self.assertEqual(len(r['words']), r['range'][1] - r['range'][0] + 1)
+                else:
+                    self.assertNotIn('range', r)
+                if r['pc'] == 'ok':
+                    self.assertNotIn('why', r)
+        self.assertEqual({r['id'] for r in LISTING['settings'] if 'range' in r},
+                         {0, 1, 2, 3, 4, 5, 6, 9, 10, 11, 12, 13, 14, 31, 32, 68, 69, 70, 76, 77, 79, 128, 135})
 
     @unittest.skipUnless(os.environ.get('HX_FLOOR_SETTINGS_LIST'), 'set HX_FLOOR_SETTINGS_LIST to the firmware repo\'s settings_list.json')
     def test_the_file_is_what_the_firmware_list_makes(self):
@@ -447,7 +526,7 @@ const S = window.FloorSettings;
         data = floor_settings.page_view(read(values, feat=['meter', 'irfilter']), listing=LISTING)
         got = self.run_js('[S.settingsView(D, false), S.settingsView(D, true), S.lead(D)]', f'const D = {json.dumps(data)};')
         full, only, lead = got
-        self.assertEqual(lead, 'Read from your Floor when HX Edit opened, 19:42. Changes made on the Floor since then are not shown.')
+        self.assertEqual(lead, 'Read from your Floor at 19:42')
         self.assertEqual([s['name'] for s in full['sections']],
                          ['Ins/Outs', 'Preferences', 'MIDI/Tempo', 'Footswitches', 'EXP Pedals', 'Displays', 'Unbound'])
         ins = full['sections'][0]
@@ -472,23 +551,363 @@ const S = window.FloorSettings;
                           " p.set({state: 'no-answer'}); return [all, only, pressed, text(p.el), buttons(p.el)]; })()",
                           f'const D = {json.dumps(data)};')
         everything, only, pressed, silent, left = got
-        self.assertIn('Ins/Outs Page 1 Guitar In Pad Off', everything)
+        self.assertIn('Floor settings Read from your Floor at 19:42 Changed only Ins/Outs page 1 and 2 Guitar In Pad Off', everything)
         self.assertIn('Global BPM 120 BPM', everything)
-        self.assertEqual((only, pressed), ('Changed only Every setting is at its default.', 'true'))
-        self.assertEqual(silent, 'Your Floor did not answer when HX Edit opened. Check that it is on, connected and running '
+        self.assertTrue(everything.endswith('These can only be changed on the Floor. not the Floor’s default'))
+        self.assertEqual((only, pressed), ('Floor settings Read from your Floor at 19:42 Changed only Every setting is at its default. '
+                                           'These can only be changed on the Floor. not the Floor’s default', 'true'))
+        self.assertEqual(silent, 'Floor settings Your Floor did not answer when HX Edit opened. Check that it is on, connected and running '
                                  'HX Unbound firmware. Then close HX Edit and open it again.')
-        self.assertEqual(left, [])
+        self.assertEqual(left, [''])                                              # (only Close: its words are its label)
 
-    def test_the_workbench_has_the_button_beside_art_packs(self):
+    def test_the_workbench_has_its_own_rail_button_and_nothing_of_the_old_one(self):
         page = (ROOT / 'workbench.html').read_text(encoding='utf-8')
         self.assertIn('<script src="floor_settings.js"></script>', page)
-        panel = page[page.index('function lookPanel() {'):page.index('function drawLook() {')]
-        self.assertLess(panel.index('FloorSettings.WORDS.title'), panel.index('side.append(packs)'))
-        self.assertIn("lookScope === 'settings'", panel)
+        rail = page[page.index('function drawRail() {'):page.index('function drawDrawer() {')]
+        # below Library, in the rail and in Classic+'s tools, only with a page from the launcher
+        self.assertIn("button('library', 'Library', 'library', 'un', 'The NAM library: every capture you have (the whole work area)'), ...settings('un'));", rail)
+        self.assertIn("button('library', 'Library', 'library', '', 'The NAM library: every capture you have'), ...settings('')];", rail)
+        self.assertIn("if (!settingsBox.data) return [];", rail)
+        self.assertIn('FloorSettings.asking(settingsBox.data)', rail)
+        self.assertIn('!!settingsBox.data, FloorSettings.asking(settingsBox.data)]', rail)       # (drawn again when they change)
+        self.assertIn("settingsBox.onClose = () => setView('close', 'settings');", page)
+        self.assertIn("if (half === 'settings') { settingsBox.frame('half');", page)
+        self.assertIn("if (full === 'settings') { settingsBox.frame('full');", page)
         self.assertIn('settingsBox.set(options.floorSettings)', page)
+        # (an options message about something else gives the page nothing: an open drop-down stays open)
+        self.assertIn('if (settingsNow !== JSON.stringify(settingsBox.data || null)) {', page)
+        self.assertIn("if (!settingsBox.data && [view.half, view.full].includes('settings')) setView('close', 'settings');", page)
+        # nothing of the old button and page in Floor look
+        panel = page[page.index('function lookPanel() {'):page.index('function drawLook() {')]
+        self.assertNotIn('settings', panel.lower())
+        draw = page[page.index('function drawLook() {'):page.index('// ---- a question before something is done')]
+        self.assertNotIn('settings', draw.lower())
+        self.assertNotIn('flsettings', page)
+        self.assertNotIn("lookScope === 'settings'", page)
+        self.assertEqual(page.count('FloorSettings.Page('), 1)
         launcher = (ROOT / 'start-hx-edit-nam.pyw').read_text(encoding='utf-8')
         self.assertIn("'floorSettings': FLOOR_SETTINGS", launcher)
         self.assertNotIn('floorSettings', (ROOT / 'nam_catalog.py').read_text(encoding='utf-8'))     # (never in settings.json)
+
+class PageLookTests(unittest.TestCase):
+    """The page's look (docs/FLOOR-SETTINGS.md "What the player sees"): its two arrangements, its controls and what they
+    send, the put-back question, the focus kept across a redraw. floor_settings.js in a stand-in document that knows
+    focus; the data from page_view with the change tests' stand-in Floor (stock defaults and made-up changes)."""
+
+    DOC = """
+const node = tag => ({tag, className: '', textContent: '', children: [], style: {setProperty() {}}, attrs: {}, disabled: false, hidden: false,
+  title: '', value: '', append(...k) { this.children.push(...k); }, appendChild(k) { this.children.push(k); },
+  replaceChildren(...k) { const a = window.document.activeElement; if (a && this.contains(a)) window.document.activeElement = null; this.children = k; },
+  setAttribute(k, v) { this.attrs[k] = v; }, focus() { window.document.activeElement = this; }, contains(n) { return n === this || this.children.some(c => c.contains && c.contains(n)); }});
+globalThis.window = {document: {head: node('head'), getElementById: () => null, createElement: node, activeElement: null}};
+"""
+    HELP = """
+const S = window.FloorSettings;
+const all = (n, f) => [...(f(n) ? [n] : []), ...(n.children || []).flatMap(c => all(c, f))];
+const text = n => n.hidden ? '' : [n.textContent, ...n.children.map(text)].join(' ').replace(/\\s+/g, ' ').trim();
+const rows = el => all(el, n => n._id !== undefined).map(n => n._id);
+const key = (el, k) => all(el, n => n._key === k)[0];
+const button = (el, words) => all(el, n => n.tag === 'button' && n.textContent === words)[0];
+const tabs = el => all(el, n => n.attrs.role === 'tab');
+const ticks = el => all(el, n => n.tag === 'input').map(t => [Number(t.id.slice(8)), t.checked, t.disabled]);
+const sent = [], back = [];
+const page = () => S.Page(c => sent.push(c), m => back.push(m));
+"""
+
+    def run_js(self, expression, before='', extra=''):
+        import test_workbench_floor_send as packs_tests
+        from test_workbench_floor_send import run_js_source
+        if not packs_tests.NODE:
+            self.skipTest('node is not installed')
+        return run_js_source(self.DOC + (ROOT / 'floor_settings.js').read_text(encoding='utf-8') + self.HELP + extra + before, expression)
+
+    def data(self, values=None, changing=True, said=None, locked=()):
+        from test_floor_settings_change import FakeFloor, changes, reading as change_reading, stock_values as stock
+        values = values if values is not None else stock(i57=OWN_MARKER)
+        found = change_reading(values, ('meter', 'irfilter'))
+        made = changes(FakeFloor(values), values, feat=('meter', 'irfilter')) if changing else None
+        if made is not None:
+            made.said, made.locked = dict(said or {}), set(locked)
+        return floor_settings.page_view(found, change=made, listing=LISTING)
+
+    def made_up(self):
+        from test_floor_settings_change import stock_values as stock
+        return stock(i57=OWN_MARKER, i73=1, i18=3, i25=False)       # (Snapshot Edits, Preset Mode Switches, LED Ring Brightness)
+
+    def test_both_arrangements_hold_the_same_rows_and_the_columns_are_the_drawings(self):
+        data = self.data(self.made_up())
+        got = self.run_js("(() => { const p = page(); p.set(D); p.arrange('columns'); const cols = rows(p.el);"
+                          " const shape = S.columnsView(S.settingsView(D, false)).map(c => c.map(g => g.name + (g.note ? ' ' + g.note : '')));"
+                          " p.arrange('groups'); const names = tabs(p.el).map(t => text(t)); const each = [];"
+                          " for (const k of names.keys()) { tabs(p.el)[k].onclick(); each.push(...rows(p.el)); }"
+                          " return {cols, each, shape, names}; })()", f'const D = {json.dumps(data)};')
+        self.assertEqual(got['shape'], [['Ins/Outs page 1 and 2'], ['Ins/Outs page 3 and 4', 'Displays'], ['Preferences', 'Unbound'],
+                                        ['MIDI/Tempo'], ['Footswitches', 'EXP Pedals']])
+        self.assertEqual(got['names'], ['Ins/Outs', 'Preferences 1 changed', 'MIDI/Tempo', 'Footswitches 1 changed', 'EXP Pedals',
+                                        'Displays 1 changed', 'Unbound'])
+        shown = [r['id'] for c in data['categories'] for pg in c['pages'] for r in pg['rows']]
+        self.assertEqual(sorted(got['cols']), sorted(shown))
+        self.assertEqual(got['each'], shown)                                    # (the list by group: the Floor's own order)
+        self.assertEqual(len(shown), len(set(shown)))
+
+    def test_changed_only_drops_the_empty_groups_and_keeps_the_columns_order(self):
+        data = self.data(self.made_up())
+        got = self.run_js("(() => { const p = page(); p.set(D); p.arrange('columns'); button(p.el, 'Changed only').onclick();"
+                          " const shape = S.columnsView(S.settingsView(D, true)).map(c => c.map(g => g.name));"
+                          " const cols = rows(p.el); p.arrange('groups'); const names = tabs(p.el).map(t => text(t));"
+                          " return {shape, cols, names, pressed: button(p.el, 'Changed only').attrs['aria-pressed'], focused: window.document.activeElement._key}; })()",
+                          f'const D = {json.dumps(data)};')
+        self.assertEqual(got['shape'], [['Displays'], ['Preferences'], ['Footswitches']])
+        self.assertEqual(sorted(got['cols']), [18, 25, 73])
+        self.assertEqual(got['names'], ['Preferences 1 changed', 'Footswitches 1 changed', 'Displays 1 changed'])
+        self.assertEqual((got['pressed'], got['focused']), ('true', 'only'))
+
+    def test_what_each_state_shows(self):
+        made_up = self.made_up()
+        on, off = self.data(made_up), self.data(made_up, changing=False)
+        said = self.data({**made_up, 65: True}, said={65: {'state': 'changed', 'was': 0}, 18: {'state': 'sending'}})
+        got = self.run_js("(() => { const out = {}; const p = page();"
+                          " for (const [name, d] of Object.entries({noAnswer: {state: 'no-answer'}, off: {state: 'off'}, unreadable: {state: 'unreadable'}})) {"
+                          "   p.set(d); out[name] = [text(p.el), !!button(p.el, 'Changed only'), all(p.el, n => n.className === 'fs-foot')[0].children.length]; }"
+                          " p.set(ON); out.on = [text(all(p.el, n => n.className === 'fs-foot')[0]), all(p.el, n => n.tag === 'select').length,"
+                          "   all(p.el, n => n.attrs.role === 'radiogroup').length, all(p.el, n => n.className === 'fs-v').map(n => n.textContent).length];"
+                          " p.set(OFF); out.off2 = [text(all(p.el, n => n.className === 'fs-foot')[0]), all(p.el, n => n.tag === 'select').length,"
+                          "   all(p.el, n => n.attrs.role === 'radiogroup').length, all(p.el, n => n.className === 'fs-v').length];"
+                          " p.set(SAID); p.arrange('columns'); const row = id => all(p.el, n => n._id === id)[0];"
+                          " out.columns = [text(row(65)), text(row(18)), row(18).attrs['aria-busy'], text(row(73))];"
+                          " p.arrange('groups'); tabs(p.el)[1].onclick(); out.groups = [text(row(65)), text(row(73))];"
+                          " out.dot = all(row(73), n => n.className === 'fs-dot').map(d => d.attrs['aria-label']);"
+                          " return out; })()",
+                          f'const ON = {json.dumps(on)}; const OFF = {json.dumps(off)}; const SAID = {json.dumps(said)};')
+        self.assertEqual(got['noAnswer'], ['Floor settings Your Floor did not answer when HX Edit opened. Check that it is on, connected and '
+                                           'running HX Unbound firmware. Then close HX Edit and open it again.', False, 0])
+        self.assertEqual(got['off'], ['Floor settings Asking the Floor is turned off in settings.json (floorFirmwareAsk).', False, 0])
+        self.assertEqual(got['unreadable'], ['Floor settings The Floor’s answer could not be read.', False, 0])
+        # changing on: the ok rows are controls, the rest plain grey words; off: every row plain, and the legend says so
+        self.assertEqual(got['on'][0], 'Grey values can only be changed on the Floor. not the Floor’s default')
+        self.assertEqual(got['on'][1] + got['on'][2], 23)                         # (the 20 stock ok rows and our three)
+        shown = sum(len(pg['rows']) for c in off['categories'] for pg in c['pages'])
+        self.assertEqual(got['off2'], ['These can only be changed on the Floor. not the Floor’s default', 0, 0, shown])
+        # a row's message: a line under it (columns: without its default; the list by group: its default too)
+        self.assertEqual(got['columns'][0], 'Tap Tempo Pitch Authentic Transparent Changed. It was Authentic. Put back')
+        self.assertEqual(got['columns'][1], 'Preset Mode Switches 8 Presets Preset/Stomp Stomp/Preset Preset/Snap Snap/Preset Snap/Stomp '
+                                            'Stomp/Snap 8 Snapshots Changing it on the Floor…')
+        self.assertEqual(got['columns'][2], 'true')
+        self.assertEqual(got['columns'][3], 'Snapshot Edits Recall Discard')
+        self.assertEqual(got['groups'], ['Tap Tempo Pitch Authentic Transparent default: Authentic Changed. It was Authentic. Put back',
+                                         'Snapshot Edits Recall Discard default: Recall'])
+        self.assertEqual(got['dot'], ['Not the Floor’s default, default: Recall'])
+
+    def test_what_a_switch_a_drop_down_and_put_back_send(self):
+        data = self.data({**self.made_up(), 65: True}, said={65: {'state': 'changed', 'was': 0}})
+        busy = dict(data, changing=True)
+        got = self.run_js("(() => { const p = page(); p.set(D); p.arrange('columns');"
+                          " const sw = id => all(p.el, n => n._key && n._key.startsWith('pick:' + id + ':'));"
+                          " sw(73)[0].onclick(); sw(73)[1].onclick();"                    # (Recall; Discard is shown: nothing)
+                          " let e = {key: 'ArrowRight', preventDefault() {}}; sw(136)[0].onkeydown(e);"
+                          " const moved = window.document.activeElement._key;"
+                          " const sel = key(p.el, 'pick:20'); sel.value = '1'; sel.onchange();"
+                          " button(p.el, 'Put back').onclick();"
+                          " const before = sent.length; p.set(B);"
+                          " sw(73)[0].onclick(); sw(136)[1].onkeydown(e);"
+                          " return {sent, moved, after: sent.length - before, disabled: [key(p.el, 'pick:20').disabled, sw(73)[0].attrs['aria-disabled'],"
+                          "   button(p.el, 'Put back').disabled]}; })()",
+                          f'const D = {json.dumps(data)}; const B = {json.dumps(busy)};')
+        self.assertEqual(got['sent'], [{'id': 73, 'to': 0, 'from': 1}, {'id': 136, 'to': 1, 'from': 0},
+                                       {'id': 20, 'to': 1, 'from': 0}, {'id': 65, 'to': 0, 'from': 1}])
+        self.assertEqual(got['moved'], 'pick:136:1')                              # (the arrow moved the focus along and picked)
+        self.assertEqual(got['after'], 0)                                          # (while a change runs nothing is sent)
+        self.assertEqual(got['disabled'], [True, 'true', True])
+
+    def test_the_focus_survives_a_redraw(self):
+        data = self.data(self.made_up())
+        after = self.data({**self.made_up(), 136: 1}, said={136: {'state': 'changed', 'was': 0}})
+        other = self.data({**self.made_up(), 136: 1, 26: False})
+        got = self.run_js("(() => { const p = page(); p.set(D); p.arrange('columns');"
+                          " const radio = key(p.el, 'pick:136:1'); radio.onclick(); window.document.activeElement = null;"
+                          " p.set(A); const one = window.document.activeElement, fresh = one === key(p.el, 'pick:136:1') && one !== radio;"
+                          " const sel = key(p.el, 'pick:20'); sel.focus(); p.set(O); const two = window.document.activeElement;"
+                          " return [one && one._key, fresh, two && two._key, two === key(p.el, 'pick:20') && two !== sel]; })()",
+                          f'const D = {json.dumps(data)}; const A = {json.dumps(after)}; const O = {json.dumps(other)};')
+        self.assertEqual(got, ['pick:136:1', True, 'pick:20', True])
+
+    # what the columns need at each row height (33 px down to 28): made-up, of the size the Workbench's page measures
+    NEED = {'w': 1390, 'hs': [490, 479, 466, 455, 442, 431]}
+
+    def test_the_room_decides_the_arrangement_and_the_rows(self):
+        """Columns whenever the width has room: tighter rows first, then the columns scroll; the list by group only for a
+        width without room, or a height under two thirds of the tightest columns."""
+        rooms = {'tall': [1600, 600], 'exact': [1390, 490], 'short20': [1600, 470], 'tightest': [1600, 431],
+                 'scroll': [1600, 400], 'twoThirds': [1600, 288], 'tooLow': [1600, 287], 'narrow': [1389, 900],
+                 'noBar': [1395, 400], 'unmeasured': [0, 0]}
+        got = self.run_js(f"Object.fromEntries(Object.entries({json.dumps(rooms)}).map(([k, [w, h]]) => [k, S.choose({{w, h}}, N)]))"
+                          " ", f'const N = {json.dumps(self.NEED)};')
+        columns = lambda d, scroll=False: {'arrangement': 'columns', 'density': d, 'scroll': scroll}
+        groups = {'arrangement': 'groups', 'density': 0, 'scroll': False}
+        self.assertEqual(got['tall'], columns(0))
+        self.assertEqual(got['exact'], columns(0))
+        self.assertEqual(got['short20'], columns(2))                             # (466 fits 470: the least tightening)
+        self.assertEqual(got['tightest'], columns(5))
+        self.assertEqual(got['scroll'], columns(5, True))                        # (still short: the columns scroll)
+        self.assertEqual(got['twoThirds'], columns(5, True))
+        self.assertEqual(got['tooLow'], groups)
+        self.assertEqual(got['narrow'], groups)
+        self.assertEqual(got['noBar'], groups)                                   # (scrolling needs a scrollbar's width more)
+        self.assertIsNone(got['unmeasured'])
+        # one way only as the height grows: never back and forth at an edge
+        walk = self.run_js(f"Array.from({{length: 400}}, (_, k) => S.choose({{w: 1600, h: 200 + k}}, N)).map(c => c.arrangement + c.density + c.scroll)",
+                           f'const N = {json.dumps(self.NEED)};')
+        changes = [b for a, b in zip(walk, walk[1:]) if a != b]
+        self.assertEqual(changes, ['columns5true', 'columns5false', 'columns4false', 'columns3false', 'columns2false',
+                                   'columns1false', 'columns0false'])
+
+    SIZED = """
+const H = [490, 479, 466, 455, 442, 431], made = window.document.createElement;
+// (the stand-in document's sizes: the columns' copy as wide and tall as NEED says for its row height)
+window.document.createElement = t => Object.defineProperties(made(t), {
+  offsetWidth: {get() { return /fs-cols/.test(this.className) ? 1390 : 0; }},
+  offsetHeight: {get() { const d = /fs-d(\\d)/.exec(this.className); return /fs-cols/.test(this.className) ? H[d ? Number(d[1]) : 0] : 0; }}});
+const sized = (w, h) => { const p = page(); p.el.isConnected = true; const body = p.el.children[2]; body.clientWidth = w; body.clientHeight = h; return p; };
+const grid = p => key(p.el, 'scroll:cols');
+"""
+
+    def test_the_page_measures_each_row_height_and_tightens_in_place(self):
+        data = self.data(self.made_up())
+        got = self.run_js("(() => { const p = sized(1600, 470); p.set(D); const out = {need: p.need(), first: [p.fit(), grid(p).className]};"
+                          " const g = grid(p), sel = key(p.el, 'pick:20'); sel.focus();"
+                          " p.el.children[2].clientHeight = 600; p.arrange(null);"
+                          " out.taller = [p.fit(), grid(p).className, grid(p) === g, window.document.activeElement === sel];"
+                          " p.el.children[2].clientHeight = 400; p.arrange(null); out.scroll = [p.fit(), grid(p).className, grid(p) === g];"
+                          " p.el.children[2].clientHeight = 250; p.arrange(null); out.low = [p.fit(), tabs(p.el).length];"
+                          " p.el.children[2].clientHeight = 470; p.el.children[2].clientWidth = 1300; p.arrange(null); out.narrow = p.fit().arrangement;"
+                          " return out; })()", f'const D = {json.dumps(data)};', self.SIZED)
+        self.assertEqual(got['need'], {'w': 1390, 'h': 490, 'hs': [490, 479, 466, 455, 442, 431]})
+        self.assertEqual(got['first'], [{'arrangement': 'columns', 'density': 2, 'scroll': False}, 'fs-cols fs-d2'])
+        # (a new height: the same columns, their rows changed in place; the focus stays)
+        self.assertEqual(got['taller'], [{'arrangement': 'columns', 'density': 0, 'scroll': False}, 'fs-cols fs-d0', True, True])
+        self.assertEqual(got['scroll'], [{'arrangement': 'columns', 'density': 5, 'scroll': True}, 'fs-cols fs-d5', True])
+        self.assertEqual(got['low'], [{'arrangement': 'groups', 'density': 0, 'scroll': False}, 7])
+        self.assertEqual(got['narrow'], 'groups')
+
+    def test_the_scrolled_place_and_the_focus_survive_a_redraw_in_the_scrolling_columns(self):
+        data = self.data(self.made_up())
+        other = self.data({**self.made_up(), 136: 1, 26: False})
+        got = self.run_js("(() => { const p = sized(1600, 400); p.set(D); grid(p).scrollTop = 180; const sel = key(p.el, 'pick:20'); sel.focus();"
+                          " const g = grid(p); p.set(O); const now = window.document.activeElement;"
+                          " return [p.fit().scroll, grid(p) !== g, grid(p).scrollTop, now && now._key, now !== sel]; })()",
+                          f'const D = {json.dumps(data)}; const O = {json.dumps(other)};', self.SIZED)
+        self.assertEqual(got, [True, True, 180, 'pick:20', True])
+
+    def test_nothing_is_drawn_again_when_nothing_changed(self):
+        data = self.data(self.made_up())
+        got = self.run_js("(() => { const p = page(); p.set(D); p.arrange('columns'); const body = p.el.children[2], first = body.children[0];"
+                          " p.set(JSON.parse(JSON.stringify(D))); const same = body.children[0] === first;"
+                          " const sel = key(p.el, 'pick:20'); p.arrange(null); const still = key(p.el, 'pick:20') === sel;"
+                          " p.set(Object.assign({}, D, {readAt: '10:00'})); return [same, still, body.children[0] === first]; })()",
+                          f'const D = {json.dumps(data)};')
+        self.assertEqual(got, [True, True, False])
+
+    def test_the_groups_list_moves_with_the_arrow_keys(self):
+        data = self.data(self.made_up())
+        got = self.run_js("(() => { const p = page(); p.set(D); p.arrange('groups'); const e = {key: 'ArrowDown', preventDefault() {}};"
+                          " tabs(p.el)[0].onkeydown(e); const one = tabs(p.el).map(t => t.attrs['aria-selected']);"
+                          " tabs(p.el)[1].onkeydown({key: 'ArrowUp', preventDefault() {}}); tabs(p.el)[0].onkeydown({key: 'ArrowUp', preventDefault() {}});"
+                          " return [one, tabs(p.el).map(t => t.attrs.tabindex), window.document.activeElement._key,"
+                          " all(p.el, n => n.attrs.role === 'tabpanel')[0].attrs['aria-labelledby']]; })()",
+                          f'const D = {json.dumps(data)};')
+        self.assertEqual(got[0], ['false', 'true', 'false', 'false', 'false', 'false', 'false'])
+        self.assertEqual(got[1], ['-1', '-1', '-1', '-1', '-1', '-1', '0'])          # (up from the first: the last)
+        self.assertEqual(got[2:], ['group:Unbound', 'fs-tab-Unbound'])
+
+    BACK = {'state': 'asking', 'open': True, 'copyAt': '2026-12-14T19:42:05',
+            'groups': {'ticked': [{'id': 73, 'name': 'Snapshot Edits', 'now': 'Recall', 'was': 'Discard', 'ours': False},
+                                  {'id': 18, 'name': 'Preset Mode Switches', 'now': '8 Presets', 'was': 'Preset/Snap', 'ours': False}],
+                       'asked': [{'id': 0, 'name': '1/4" Outputs', 'now': 'Line', 'was': 'Instrument', 'ours': False}],
+                       'floor': [{'id': 7, 'name': 'Sample Rate', 'now': '48 kHz', 'was': '96 kHz', 'ours': False, 'because': 'later'}]}}
+
+    def test_the_put_back_question(self):
+        data = dict(self.data(), putBack=self.BACK)
+        got = self.run_js("(() => { const p = page(); p.set(D); const out = {asking: S.asking(D), text: text(p.el), ticks: ticks(p.el)};"
+                          " out.button = button(p.el, 'Put back 2 settings').disabled;"
+                          " all(p.el, n => n.id === 'fs-tick-0')[0].checked = true; all(p.el, n => n.id === 'fs-tick-0')[0].onchange();"
+                          " button(p.el, 'Put back 3 settings').onclick();"
+                          " for (const id of [73, 18, 0]) { const t = all(p.el, n => n.id === 'fs-tick-' + id)[0]; t.checked = false; t.onchange(); }"
+                          " out.none = button(p.el, 'Put back 0 settings').disabled;"
+                          " button(p.el, 'Leave them as they are').onclick();"
+                          " button(p.el, 'Show all settings').onclick(); out.all = [text(p.el.children[1]), rows(p.el).length > 50];"
+                          " button(p.el, 'Put your settings back').onclick(); out.again = text(p.el.children[0]);"
+                          " out.back = back; return out; })()", f'const D = {json.dumps(data)};')
+        self.assertTrue(got['asking'])
+        self.assertTrue(got['text'].startswith('Put your settings back? Your Floor’s settings are back at their defaults, as after a '
+                                               'firmware install. Show all settings What you had on December 14 '
+                                               'Snapshot Edits Recall → Discard Preset Mode Switches 8 Presets → Preset/Snap '
+                                               '1/4" Outputs Changes how loud the outputs are. Tick it to put it back. Line → Instrument '
+                                               'Put back 2 settings Leave them as they are Set these on the Floor HX Edit doesn’t change these. '
+                                               'Sample Rate 96 kHz'), got['text'])
+        self.assertEqual(got['ticks'], [[73, True, False], [18, True, False], [0, False, False]])
+        self.assertEqual((got['button'], got['none']), (False, True))
+        self.assertEqual(got['back'], [{'do': 'putBack', 'ids': [73, 18, 0], 'at': '2026-12-14T19:42:05'},
+                                       {'do': 'leave', 'at': '2026-12-14T19:42:05'}])
+        self.assertEqual(got['all'], ['Your Floor’s settings are back at their defaults, as after a firmware install. Put your settings back', True])
+        self.assertTrue(got['again'].startswith('Put your settings back?'))
+
+    def test_all_of_them_went(self):
+        """The rows stay listed as they were, the button keeps the run's count, and the focus goes to Done."""
+        base, none = self.data(), {'ticked': [], 'asked': [], 'floor': []}
+        ask = dict(self.BACK, groups=dict(none, ticked=self.BACK['groups']['ticked']))
+        first = {'id': 73, 'name': 'Snapshot Edits', 'state': 'changed'}
+        run = dict(ask, state='running', progress={'done': 1, 'of': 2, 'id': 18}, results=[first],
+                   counts={'ticked': 1, 'went': 1, 'same': 0, 'notWent': 0}, groups=dict(none, ticked=ask['groups']['ticked'][1:]))
+        done = dict(ask, state='done', open=False, groups=none, results=[first, {'id': 18, 'name': 'Preset Mode Switches', 'state': 'changed'}],
+                    counts={'ticked': 2, 'went': 2, 'same': 0, 'notWent': 0})
+        got = self.run_js("(() => { const p = page(); p.set(A); button(p.el, 'Put back 2 settings').focus();"
+                          " button(p.el, 'Put back 2 settings').onclick(); p.set(R);"
+                          " const running = !!button(p.el, 'Put back 2 settings'); window.document.activeElement = window.document.body; p.set(D);"
+                          " return {running, text: text(p.el), focused: window.document.activeElement._key}; })()",
+                          ' '.join(f'const {n} = {json.dumps(dict(base, putBack=b))};' for n, b in (('A', ask), ('R', run), ('D', done))))
+        self.assertTrue(got['running'])
+        self.assertTrue(got['text'].startswith('Your settings are back Show all settings What you had on December 14 '
+                                               'Snapshot Edits Put back. Recall → Discard '), got['text'])
+        self.assertEqual(got['focused'], 'act:done')
+        # one left unticked: the heading says only what went
+        left = dict(done, open=True, groups=dict(none, asked=[{'id': 0, 'name': '1/4" Outputs', 'now': 'Line', 'was': 'Instrument', 'ours': False}]))
+        self.assertEqual(self.run_js('S.backView(L).title', f'const L = {json.dumps(dict(base, putBack=left))};'), 'The settings you ticked are back')
+
+    def test_while_it_runs_and_after(self):
+        base = self.data(locked=(20,))
+        running = dict(self.BACK, state='running', progress={'done': 1, 'of': 2, 'id': 18},
+                       results=[{'id': 73, 'name': 'Snapshot Edits', 'state': 'changed'}], counts={'ticked': 1, 'went': 1, 'same': 0, 'notWent': 0})
+        done = dict(self.BACK, state='done', results=[{'id': 73, 'name': 'Snapshot Edits', 'state': 'changed'},
+                                                      {'id': 18, 'name': 'Preset Mode Switches', 'state': 'refused'}],
+                    counts={'ticked': 2, 'went': 1, 'same': 0, 'notWent': 1},
+                    groups=dict(self.BACK['groups'], ticked=[self.BACK['groups']['ticked'][1],
+                                                             {'id': 20, 'name': 'Up/Down Switches', 'now': 'Banks', 'was': 'Snapshots', 'ours': False}]))
+        closed = dict(done, open=False, groups={'ticked': [], 'asked': [], 'floor': []})
+        got = self.run_js("(() => { const out = {}; const p = page(); p.set(A); p.set(R);"
+                          " out.running = [text(p.el.children[2]), ticks(p.el), button(p.el, 'Put back 2 settings').disabled, button(p.el, 'Leave them as they are').disabled];"
+                          " p.set(F); out.done = [text(p.el.children[2]), ticks(p.el), all(p.el, n => n.tag === 'button').map(b => b.textContent)];"
+                          " const t = all(p.el, n => n.id === 'fs-tick-18')[0]; t.checked = true; t.onchange();"
+                          " out.again = !!button(p.el, 'Put back 1 setting'); button(p.el, 'Done').onclick(); out.after = [back.slice(), text(p.el.children[0])];"
+                          " const q = page(); q.set(A); q.set(C); button(q.el, 'Done').onclick(); out.closed = [back.length, text(q.el.children[0])];"
+                          " return out; })()",
+                          f'const A = {json.dumps(dict(base, putBack=self.BACK))}; const R = {json.dumps(dict(base, changing=True, putBack=running))};'
+                          f' const F = {json.dumps(dict(base, putBack=done))}; const C = {json.dumps(dict(base, putBack=closed))};')
+        text, ticks_, put, leave = got['running']
+        self.assertIn('Snapshot Edits Put back. Recall → Discard Preset Mode Switches Putting it back… 8 Presets → Preset/Snap', text)
+        self.assertIn('Putting back 2 of 2…', text)
+        self.assertEqual(ticks_, [[73, True, True], [18, True, True], [0, False, True]])      # (greyed; the run's rows ticked)
+        self.assertEqual((put, leave), (True, True))
+        text, ticks_, buttons = got['done']
+        self.assertIn('Preset Mode Switches The Floor refused the change 8 Presets → Preset/Snap', text)
+        self.assertIn('Done 1 of 2 put back.', text)
+        # after the results nothing is ticked; a row that did not go may be ticked again, a locked one never
+        self.assertEqual(ticks_, [[73, False, True], [18, False, False], [20, False, True], [0, False, False]])
+        self.assertEqual([b for b in buttons if b], ['Show all settings', 'Done'])
+        self.assertTrue(got['again'])
+        self.assertEqual(got['after'][0], [{'do': 'leave', 'at': '2026-12-14T19:42:05'}])        # (Done answers as Leave them)
+        self.assertTrue(got['after'][1].startswith('Floor settings Read from your Floor at'))
+        self.assertEqual(got['closed'][0], 1)                                     # (a question already closed: nothing to answer)
+        self.assertTrue(got['closed'][1].startswith('Floor settings'))
 
 
 if __name__ == '__main__':

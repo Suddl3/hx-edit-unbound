@@ -88,8 +88,9 @@ function settle(ms) { waits.push(ms); }
 def binding_pieces():
     binding = source('target_binding.js')
     set_index = binding[binding.index('  function setIndex('):binding.index("  // HX Edit's own Redo")]
-    add = binding[binding.index('  function addCapture('):binding.index('  // What the block picker itself does')]
-    return set_index + add
+    add = "const stepOpens = open => open, stepCloses = close => close;\n" + binding[binding.index('  function addCapture('):binding.index('  // What the block picker itself does')]
+    kinds = binding[binding.index('  const slotKind = '):binding.index('  function editorReady(')]
+    return kinds + set_index + add
 
 
 @unittest.skipUnless(NODE, 'node is not installed')
@@ -118,18 +119,27 @@ class CaptureAddTests(unittest.TestCase):
             self.assertEqual(found['reread'], {'block': 'block0', 'first': 7 if first == 7 else 'unsupported native parameter type 0', 'then': 4})
 
     def test_two_odd_reads_leave_the_block_as_one_undo_step_and_say_so(self):
-        found = self.add([7, 7])
+        found = self.add([11, 11])
         self.assertEqual((found['made'], found['undo'], len(found['blocks'])), (None, 1, 1))
         self.assertEqual(found['calls'], [f'add {LITE}'])
         self.assertIn('the block was added but its capture could not be set', found['error'])
-        self.assertIn('unexpected slot value (type 7, then 7)', found['error'])
+        self.assertIn('unexpected slot value (type 11, then 11)', found['error'])
         self.assertIsNone(found['reread'])
-        found = self.add([7, 0])
+        found = self.add([11, 0])
         self.assertIn('unsupported native parameter type 0', found['error'])
         self.assertIn('the block was added but its capture could not be set', found['error'])
-        found = self.add([6, 6], symbol=IR, slot=3)
+        found = self.add([1, 1], symbol=IR, slot=3)
         self.assertIn('the block was added but its IR could not be set', found['error'])
         self.assertEqual(found['undo'], 1)
+
+    def test_a_64_bit_whole_number_is_a_slot_too(self):
+        # (as HX Edit keeps a block's Index after a snapshot change: a Floor, 2026-12-23; written back as a plain one)
+        for kind in (6, 7):
+            found = self.add([kind, kind])
+            self.assertEqual((found['made'], found['error'], found['calls'][-1]), ('block0', None, 'slot 5'))
+            script = (BINDING_FAKE + binding_pieces() + f'\nblocks.push({{name: "block1", path: 0, position: 0, model: {json.dumps(LITE)}, index: 1}});\n'
+                      f'reads = [{kind}];\nsetIndex({{}}, 0, "block1", 3);\nprocess.stdout.write(JSON.stringify({{calls, waits, kinds: [4, 5, 6, 7, 8].map(writeKind)}}));')
+            self.assertEqual(run_node(script), {'calls': ['slot 3'], 'waits': [], 'kinds': [4, 5, 4, 4, 8]})
 
     def test_a_refused_add_is_unchanged(self):
         script = (BINDING_FAKE + binding_pieces() + '\nnative[0x4ff300] = () => -2;\n'
@@ -141,10 +151,10 @@ class CaptureAddTests(unittest.TestCase):
     def test_set_index_alone_says_the_type_and_does_not_wait(self):
         # (the IRs drawer's own Index change: not a new block, no pause)
         script = (BINDING_FAKE + binding_pieces() + f'\nblocks.push({{name: "block1", path: 0, position: 0, model: {json.dumps(IR)}, index: 1}});\n'
-                  'reads = [7];\nlet error = null;\ntry { setIndex({}, 0, "block1", 3); } catch (e) { error = e.message; }\n'
+                  'reads = [11];\nlet error = null;\ntry { setIndex({}, 0, "block1", 3); } catch (e) { error = e.message; }\n'
                   'process.stdout.write(JSON.stringify({error, waits}));')
         found = run_node(script)
-        self.assertEqual(found, {'error': 'NAM target binding: unexpected slot value (type 7)', 'waits': []})
+        self.assertEqual(found, {'error': 'NAM target binding: unexpected slot value (type 11)', 'waits': []})
 
     def test_the_pause_is_frida_s_own_sleep(self):
         binding = source('target_binding.js')

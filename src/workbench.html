@@ -174,6 +174,10 @@
   /* ---- Floor look: the scene behind each kind of block (Focus Mode's looks), lower half and full view ------------- */
   .lkrow { display: flex; align-items: center; gap: 12px; min-width: 0; }
   .tool.look { grid-template-columns: 372px minmax(0, 1fr); }
+  .tool.settings { grid-template-columns: minmax(0, 1fr); }      /* (Floor settings: the whole width under the chain) */
+  .tool.settings > .card { display: none; }
+  .rail button .railbox { position: relative; display: grid; }
+  .rail button .ap-tabdot { position: absolute; top: -2px; right: -7px; margin: 0; }
   .tool.look .card { padding: 14px 16px; grid-template-rows: auto auto 1fr auto; gap: 10px; background: none; }
   .flhead { margin: 0; font-size: 11.5px; font-weight: 500; color: var(--dim); display: flex; justify-content: space-between; gap: 8px; }
   .flstage { position: relative; aspect-ratio: 5 / 3; border-radius: 10px; overflow: hidden; background: #000 center / cover no-repeat; box-shadow: 0 0 0 1px var(--line), 0 14px 34px rgb(0 0 0 / .55); }
@@ -187,14 +191,13 @@
   .flpanel > * { flex: none; }
   .flpanel > .flscope { align-self: flex-start; }
   .flpanel > .flgrid, .flpanel > .flpics { flex: 0 1 auto; }
-  .flpanel > .flpacks, .flpanel > .flsettings { flex: 1 1 0; }
+  .flpanel > .flpacks { flex: 1 1 0; }
   .flpanel > .flfoot { margin-top: auto; }
   /* the header: the block, kind and preset; the Floor's one status line and the one Art packs button */
   .flhd { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; }
   .flwho { display: grid; min-width: 0; flex: 1 1 220px; line-height: 1.3; }
   .flwho b { font-size: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .flwho small { color: var(--dim); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .flpanel.settings .flwho small { white-space: normal; }       /* (the Floor settings page: when its values were read, whole) */
   .flside { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; flex: 0 1 auto; min-width: 0; max-width: 100%; margin-left: auto; }
   .flside .fchip { min-width: 0; }
   .flside .btn { flex: none; white-space: nowrap; }
@@ -220,7 +223,7 @@
   .flfacts p, .card .flfacts p { margin: 0; display: grid; grid-auto-flow: row; justify-items: start; gap: 0; line-height: 1.35; color: inherit; }
   .flfacts p span { color: var(--dim); } .flfacts p b { color: var(--ink); font-weight: 600; }
   .flfacts small { color: var(--dim); font-size: 11.5px; }
-  .flpacks, .flsettings { overflow-y: auto; min-height: 0; padding: 2px 2px 14px; scrollbar-width: thin; scrollbar-color: #444 transparent; }
+  .flpacks { overflow-y: auto; min-height: 0; padding: 2px 2px 14px; scrollbar-width: thin; scrollbar-color: #444 transparent; }
   .fltop { display: flex; align-items: center; gap: 10px; min-width: 0; }
   .fltop .sp { flex: 1; }
   .flscope { display: flex; background: #0e1014; border: 1px solid var(--line); padding: 3px; border-radius: 9px; flex: none; }
@@ -1022,6 +1025,7 @@
   .params .capline b { color: var(--ink); font-weight: 600; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .params .capline button { color: var(--dim); text-decoration: underline; text-underline-offset: 3px; }
   .params .capline .sp { flex: 1; }
+  .params .capvers { margin: 0 18px 8px; display: grid; gap: 8px; } .params .capvers > .capline { margin: 0; }
   .sliders { overflow-y: auto; min-height: 0; padding: 0 18px 10px; scrollbar-width: thin; scrollbar-color: #444 transparent; }
   .srow { display: grid; grid-template-columns: minmax(80px, 120px) minmax(0, 1fr) 76px; align-items: center; gap: 14px; min-height: 31px; }
   .srow > label { color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; gap: 6px; }
@@ -1194,6 +1198,9 @@
 <script src="pane_controls.js"></script>
 <script src="workbench_layout.js"></script>
 <script src="engine_badge.js"></script>
+<script src="amp_send.js"></script>
+<script src="snapshot_amps.js"></script>
+<script src="amp_rule.js"></script>
 <script src="generic_pictures.js"></script>
 <script src="floor_packs.js"></script>
 <script src="floor_settings.js"></script>
@@ -1231,7 +1238,7 @@ const costKey = block => {
 };
 // (the page's own changes to the loaded preset, for the unsaved mark: what HX Edit does by itself right after a load
 // is not one of them; see receive)
-const EDIT_ASKS = new Set(['set', 'model', 'capture', 'add', 'remove', 'move', 'moveSplit', 'route', 'endpoint', 'assign', 'snapValue', 'splitType', 'ir', 'rename', 'undo', 'redo', 'snapshot']);
+const EDIT_ASKS = new Set(['set', 'model', 'capture', 'version', 'add', 'remove', 'move', 'moveSplit', 'route', 'endpoint', 'assign', 'snapValue', 'snapJob', 'splitType', 'ir', 'rename', 'undo', 'redo', 'snapshot']);
 let editAskedAt = 0;
 const ask = (name, value) => {
   if (EDIT_ASKS.has(name)) editAskedAt = Date.now();
@@ -1246,10 +1253,17 @@ const el = (tag, cls, words) => { const node = document.createElement(tag); if (
 const floorAsk = (doing, more) => ask('floor', {do: doing, ...(more || {})});
 const packsBox = FloorPacks.ArtPacks(floorAsk), floorChip = FloorPacks.FloorChip(floorAsk, {ownPacks: true});   // (the page's one Art packs button)
 const packsDot = el('span', 'ap-tabdot'); packsDot.hidden = true;
-// Floor look's Floor settings (floor_settings.js): the Floor's Global Settings as the launcher read them at this start
-// (options.floorSettings, floor_settings.page_view), shown only; its button beside Art packs only when the launcher made a
-// page (a Floor launch, a Helix Floor). Nothing on it changes a setting.
-const settingsBox = FloorSettings.Page();
+// Floor settings (floor_settings.js): the Floor's Global Settings as the launcher read them at this start
+// (options.floorSettings, floor_settings.page_view); its own rail button, below Library (in Classic+ the tools' box), only
+// when the launcher made a page (a Floor launch, a Helix Floor). It opens under the chain at full width (a full view on
+// the stage). A row's value is a control only when the launcher sent its choices (changing is on in settings.json): a
+// pick goes back as "floorSetting" {id, to, from}, checked there (floor_settings_change).
+// (Put back / Leave them / Done after a firmware install go back as "floorSettingsBack", checked by floor_settings_keep;
+// while that question is open the rail button has a dot, and nothing opens by itself)
+const settingsBox = FloorSettings.Page(change => ask('floorSetting', change), answer => ask('floorSettingsBack', answer));
+settingsBox.onFile = kind => ask('choose', {kind});           // (the pane's own dialog: a settings file to write or read)
+settingsBox.onClose = () => setView('close', 'settings');
+const settingsDot = () => { const dot = el('span', 'ap-tabdot'); dot.title = FloorSettings.WORDS.back.title; return dot; };
 let floorNow = null;                                           // (the last Art packs state: whether the live look runs)
 function floorState(floor) {
   const notes = f => ['live', 'drafts', 'draft'].map(k => !!(f && f[k])).join();
@@ -1295,6 +1309,7 @@ function storeFull(block) {
   return block.model === WORKBENCH_FULL && !!workbenchStoreCaptures(lib && lib.storeSlots, lib && lib.rows);
 }
 function capture(block) {
+  const amp = typeof ampCapture === 'function' && ampCapture(block); if (amp) return amp;      // (a version Floor: the amp at the block's number, amp_send.js)
   // (a Floor whose store holds its captures: a NAM block's Model is a store number, workbenchStoreCaptures; the Full's
   // too, fullCapture: workbenchStoreBlockCapture, as Focus Mode names them)
   const store = workbenchStoreCaptures(lib && lib.storeSlots, lib && lib.rows);
@@ -1343,7 +1358,8 @@ function slotLabel(v) {
 function kindOf(block) {
   if (irOn(block)) return model(block).name;
   const taken = capture(block);
-  if (taken) return 'gear' in taken ? namKind(taken) : model(block).name;
+  // (a capture whose gear is not known: an amp only the Floor's list knows has no gear, and its kind is not "NAM Other")
+  if (taken) return 'gear' in taken ? (taken.gear ? namKind(taken) : 'NAM') : model(block).name;
   if (block.id === 'split') return 'Split';
   if (block.id === 'join') return 'Mixer';
   if (isEnd(block)) return block.id.startsWith('input') ? 'Input' : 'Output';
@@ -1511,6 +1527,7 @@ function drawPath(p, g, now) {
     if (block.model === WORKBENCH_FULL) button.classList.add('full-drop');      // (a Full row of the Captures drawer)
     const led = el('span', 'led' + (block.enabled ? '' : ' off'));
     const strip = el('div', 'strip', title(block)); strip.append(el('small', '', kindOf(block)));
+    if (typeof ampTileMark === 'function') ampTileMark(block, strip);                              // (a version not at the block's number: said, amp_send.js)
     // (the stage: the gear as Floor look and Focus Mode show it, sized for what is shown; elsewhere the small picture)
     button.append(led, layout === 'stage' ? image(stagePictures(block), 'pic', false, true) : image(smallPictures(block), 'pic'), strip);
     if (pv) button.append(el('span', 'pvtag', 'PREVIEW'));
@@ -2018,6 +2035,7 @@ function routeChoice(block) {
   return choices[block.id] || null;
 }
 function capturePanel(block) {
+  const ampBox = typeof ampPanel === 'function' && ampPanel(block); if (ampBox) return ampBox;     // (a version Floor: "Amp on this block", amp_send.js)
   const taken = capture(block), box = el('aside', 'capt');
   // (its number and kind: a store number and its block on a Floor whose store holds its Lite captures, workbenchCaptureOnBlock)
   const on = workbenchCaptureOnBlock(taken.slot, taken, namKind(taken), !!workbenchStoreCaptures(lib && lib.storeSlots, lib && lib.rows));
@@ -2060,7 +2078,9 @@ function captureLineWords(block, taken) {
   const on = workbenchCaptureOnBlock(taken.slot, taken, namKind(taken), !!workbenchStoreCaptures(lib && lib.storeSlots, lib && lib.rows));
   const cost = costOf(costKey(block)), view = dsp && dsp[block.dsp], budget = view && view.budget ? view.budget : 75;
   const fullDsp = block.model === WORKBENCH_FULL ? workbenchFullBlockDsp(workbenchNamLoad(catalog.loads, WORKBENCH_FULL), workbenchNamLoad(catalog.loads, WORKBENCH_FULL_ENGINE)) : '';
-  return on.sub + ' · ' + on.num + (fullDsp ? ' · this block ' + fullDsp
+  // (a version Floor: the amp's number, as its panel says it, amp_send.js ampOnBlock; it has no slot)
+  const num = typeof ampsOn === 'function' && ampsOn() && Number.isInteger(taken.num) && taken.slot === undefined ? 'Number ' + taken.num : on.num;
+  return on.sub + ' · ' + num + (fullDsp ? ' · this block ' + fullDsp
     : Number.isFinite(cost) && cost > 0 ? ' · this block ' + Math.round(100 * cost / budget) + '% of DSP ' + (block.dsp + 1) : '');
 }
 function removeBlock(block) {
@@ -2188,7 +2208,9 @@ function bypassView(block, list) {
   for (const h of ['Control', 'Now', 'Moved by', 'From', 'To', 'MIDI CC']) head.append(el('th', '', h));
   table.append(head);
   // (a range end is stored as a fraction 0..1 of the control's travel: shown as the value it stands for)
-  const at = (p, n) => shown(p, ownValueAt(p, n));
+  // (but a capture's or an IR's number, Index: HX Edit keeps its ends as that number itself, a Floor 2026-12-23)
+  const numbered = p => p.id === 'Index' && typeof p.min === 'number' && typeof p.max === 'number';
+  const at = (p, n) => shown(p, numbered(p) ? Math.max(p.min, Math.min(p.max, Math.round(n))) : ownValueAt(p, n));
   // (on MIDI CC, which CC: a control's @cc, as HX Edit's tab writes it)
   const ccCell = (c, p) => {
     const cell = el('td', 'num');
@@ -2207,7 +2229,7 @@ function bypassView(block, list) {
     const range = (field, now) => {
       const cell = el('td', 'num');
       if (typeof now !== 'number' || c.controller === 19 || !assigned(c)) { cell.textContent = typeof now === 'number' && assigned(c) ? at(p, now) : ''; return cell; }
-      const slide = el('input', 'range'); slide.type = 'range'; slide.min = 0; slide.max = 1; slide.step = 0.01; slide.value = now;
+      const slide = el('input', 'range'); slide.type = 'range'; slide.min = numbered(p) ? p.min : 0; slide.max = numbered(p) ? p.max : 1; slide.step = numbered(p) ? 1 : 0.01; slide.value = now;
       const shownAt = el('span', '', at(p, now));
       slide.oninput = () => { shownAt.textContent = at(p, Number(slide.value)); };
       slide.onchange = () => assign(field, Number(slide.value), p.id);
@@ -2224,6 +2246,9 @@ function bypassView(block, list) {
 function snapshotView(block, list) {
   const box = el('div', 'tabview'), a = state.assign;
   if (!a) { box.append(el('div', 'empty', 'Reading what HX Edit keeps for this block…')); return box; }
+  // (a NAM block on a version Floor: its amp in each snapshot first, snapshot_amps.js)
+  const amps = typeof snapAmpsView === 'function' ? snapAmpsView(block) : null;
+  if (amps) box.append(amps);
   const names = (state.snapshots || []).slice(0, 8), count = Math.max(1, names.length), grid = el('div', 'sgrid');
   grid.style.gridTemplateColumns = `130px repeat(${count}, minmax(0, 1fr))`;
   grid.append(el('div', 'hd', 'This block'));
@@ -2471,11 +2496,18 @@ function storeCaptureVersion(c, model = null) {
     // an entry no block plays, a damaged one say: said why, nothing asked)
     const refused = workbenchStoreRowRefusal(c);
     if (refused) { toast(refused); return {slot: null, engine: null}; }
+    // (one amp, one number: a NAM block keeps its type and takes only a number holding its version, amp_rule.js)
+    const kept = typeof ampRuleKeep === 'function' && typeof ampsOn === 'function' && ampsOn() ? ampRuleKeep(lib.amps, c.slot, model) : null;
+    if (kept) { if (kept.slot === null) toast(kept.why); return kept.slot === null ? {slot: null, engine: null} : kept; }
     const engine = c.variant === 'full' ? null : workbenchStoreEngine(lib && lib.floorStore ? lib.floorStore.variants : null, c.variant, model);
     if (!engine) { toast(c.variant === 'full' ? workbenchFullCaptureWords(c) : 'This Floor offers no block for ' + (c.kindName || c.variant) + ' captures.'); return {slot: null, engine: null}; }
     return {slot: c.slot, engine};
   }
   const row = ((lib && lib.rows) || []).find(r => r.id === c.id) || c, want = row.defaultVersion || 'original';
+  // (one amp, one number: the Floor's rule, amp_rule.js ampRulePick: the block's own version, or A2 Lite by name)
+  if (typeof ampRulePick === 'function' && typeof ampsOn === 'function' && ampsOn() && lib.amps && lib.amps.rows && lib.amps.rows[row.id]) {
+    const pick = ampRulePick(lib.amps, row.id, model, c.name); if (pick.slot === null) toast(pick.why); return pick;
+  }
   const variants = lib && lib.floorStore ? lib.floorStore.variants : null, name = key => ({original: 'A2 Lite', light16: 'Lite 16', light14: 'Lite 14', pedal: 'Pedal'})[key] || key;   // (a store Floor: named by its block)
   for (const key of [want, 'original', 'light16', 'light14', 'pedal']) {
     const held = storeHeld(row, key), engine = workbenchStoreEngine(variants, key, model);
@@ -2565,9 +2597,11 @@ function choiceFacts(block, space, item) {
   if (item.symbol) {
     const m = catalog.models[item.symbol], cost = costOf(item.symbol), need = admitOf(item.symbol);
     inUse = item.symbol === block.model && !!item.cab === !!block.cab; full = !inUse && !!space && Number.isFinite(need) && need > space.left + 1e-6;
+    because = inUse ? '' : besideFull(item.symbol, block);         // (a NAM Pedal, a second Lite or a Full on path 1: workbenchFullBeside)
+    if (because) full = true;
     pics = m.pictures; tintOf = m.tint; name = m.name; share = costText(cost); mark = inUse ? 'in use' : share;
-    if (full) why = needs(need);
-    words = m.name + (full ? ': not enough room (' + why + ')' : '');
+    if (full) why = because || needs(need);
+    words = m.name + (full ? (because ? ': ' + because : ': not enough room (' + why + ')') : '');
   } else {
     // (each card at the cost of the block it goes on, cardEngine: on a NAM block that already is that block a capture is
     // its Index, nothing more to fit; elsewhere that block, new or in place of this one. A Full: its own rule first,
@@ -2575,7 +2609,8 @@ function choiceFacts(block, space, item) {
     const c = item.capture, engine = cardEngine(block, c), fullRow = c.variant === 'full', loads = catalog.loads;
     const kept = fullRow ? block.model === WORKBENCH_FULL : isNam(block) && block.model === engine;
     const cost = kept ? 0 : workbenchNamLoad(loads, engine), need = cost;
-    because = fullRow ? workbenchFullWhy(c, block.isPlace ? {dsp: block.dsp, lane: block.lane, place: block.place} : block, state.blocks, catalog.models) : '';
+    because = fullRow ? workbenchFullWhy(c, block.isPlace ? {dsp: block.dsp, lane: block.lane, place: block.place} : block, state.blocks, catalog.models)
+      : kept ? '' : besideFull(engine, block);
     inUse = fullRow ? kept && (Number.isInteger(block.fullModel) ? block.fullModel === c.slot
                                 : !!state.selected && same(state.selected, block) && !!state.values && state.values.Index === c.slot) : isNam(block) && block.slot === c.slot;
     full = !inUse && (!!because || (!!space && Number.isFinite(need) && need > space.left + 1e-6));
@@ -2588,6 +2623,10 @@ function choiceFacts(block, space, item) {
   }
   return {pics, tintOf, name, mark, inUse, full, words, share, why, because};
 }
+// Why a block on path 1 may not become symbol beside a NAM A2 Full ('' when it may): workbenchFullBeside, for a block or a
+// "+" (block.isPlace). Only on a Floor with the NAM Full.
+const besideFull = (symbol, block) => !catalog || !state || !block ? '' :
+  workbenchFullBeside(symbol, block.isPlace ? {dsp: block.dsp, lane: block.lane, place: block.place} : block, state.blocks, catalog.models);
 // The NAM block a picker card's capture goes on, nothing said (captureVersion says it once it is picked): a store row,
 // the block that plays its version (workbenchStoreEngine; a Full, its own block); else its default version's block.
 function cardEngine(block, c) {
@@ -2769,6 +2808,7 @@ function drawPicker(block) {
   reusable = gather(panel);
   try {
     cards.append(...pickItems(block, s).map(item => item.h ? el('h6', '', item.h) : item.p ? el('p', '', item.p) : pickChoice(block, s, item, 'card')));
+    if (typeof ampPickerCards === 'function' && (pickedTab === 'captures' || pickedTab === 'all')) ampPickerCards(block, cards, pickQuery, top.seg);   // (a version Floor: amps by number)
     const grid = el('div', 'pgrid'); grid.append(head, cards);
     panel.replaceChildren(card(block, true), cats, grid);
   } finally { reusable = null; }
@@ -2919,6 +2959,9 @@ function editParams(block, list) {
     open.onclick = () => setView('open', 'library');
     line.append(open);
   }
+  // (a version Floor: the block's Version row under it, amp_send.js; nothing on any other Floor)
+  const versions = taken && typeof ampVersionLine === 'function' ? ampVersionLine(block) : null;
+  if (versions) { const wrap = el('div', 'capvers'); wrap.append(line, versions); line = wrap; }
   const rows = el('div', 'sliders');
   rows.append(...list.map(p => {
     const item = sliderRow(p);
@@ -3690,6 +3733,7 @@ const RAIL_ICON = {
   level: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M5 16V9M10 16V4M15 16v-5"/></svg>',
   library: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M3 4.5h4v11H3zM8 4.5h4v11H8z"/><path d="M13 5.2l3.7-1 2.6 10.6-3.7 1z"/></svg>',
   presets: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3.5 5h13M3.5 10h13M3.5 15h8"/></svg>',
+  settings: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3.5 6h7.5M16 6h.5M3.5 14h1M9.5 14h7"/><circle cx="13.5" cy="6" r="2.2"/><circle cx="7" cy="14" r="2.2"/></svg>',
 };
 Object.assign(ICON, {
   expand: svg('<path d="M9.5 2.5h4v4M13.5 2.5 9 7M6.5 13.5h-4v-4M2.5 13.5 7 9"/>'),
@@ -3751,6 +3795,7 @@ const THINGS = {
           hint: 'The amp stays silent while it measures (the Floor plays to USB only). Nothing changes until you Apply.', shrink: 'Show under the chain'},
   library: {title: 'NAM library', sub: 'Every capture you have, on the Floor or only on this PC', icon: 'library'},
   tone: {title: 'TONE3000', sub: 'Find captures and send them to the Floor', icon: 'cloud'},
+  settings: {title: 'Floor settings', sub: "The Floor's Global Settings", icon: 'settings'},
 };
 // The tools still shown by their old page (library_card.html in the TONE3000 window), which the launcher places over
 // the frame's body (TonePreview.place_over) until each has its own view here.
@@ -3813,7 +3858,7 @@ function pickBlock(block, added) {
   }
   ask('select', {dsp: block.dsp, id: block.id});
   settleAdding();
-  if (view.half === 'level' && !view.full) setView('select');
+  if ((view.half === 'level' || view.half === 'settings') && !view.full) setView('select');
   else if (catalog && state && !view.full) { if (layout === 'stage') { drawPanel(); drawChain(); } else { drawChain(); drawPanel(); } }
   else if (catalog && state && view.full) drawMini();
   markComing();
@@ -3829,6 +3874,7 @@ function drawFrames() {
   app.classList.toggle('with-drawer', !!places.drawer);           // (the stage makes room for a glass drawer)
   $('vw').hidden = !full; $('tool').hidden = !half;
   $('tool').classList.toggle('look', half === 'look');   // (Floor look's own card: the picked block on its scene)
+  $('tool').classList.toggle('settings', half === 'settings');   // (Floor settings: no card, the page at full width)
   const key = JSON.stringify([full, half]);
   if (key === shownFrame) return;
   shownFrame = key;
@@ -3845,8 +3891,10 @@ function drawFrames() {
     if (full === 'look') { shownLook = ''; drawLook(); }
     if (full === 'level') { shownLevels = ''; drawLevels(); }
     if (full === 'library') { shownLib = ''; drawLibrary(); }
+    if (full === 'settings') { settingsBox.frame('full'); $('vbody').replaceChildren(settingsBox.el); }
     if (full === 'tone') { const t3 = el('div', 't3v'), web = el('div', 't3web'); web.append(el('div', 'waiting', 'Opening TONE3000\u2026')); t3.append(web, el('aside', 'tray')); $('vbody').replaceChildren(t3); shownTray = ''; drawTray(); }
   } else if (half) {
+    if (half === 'settings') { settingsBox.frame('half'); $('toolCard').replaceChildren(); $('toolBody').replaceChildren(settingsBox.el); return; }
     const thing = THINGS[half], box = $('toolCard'), icon = el('div', 'bigicon'), words = el('div'), row = el('div', 'btnrow');
     icon.innerHTML = RAIL_ICON[thing.icon];
     words.append(el('h4', '', thing.title), el('p', '', thing.half));
@@ -3981,7 +4029,7 @@ function toolClosed() {
   if (was) setView('close', was);
 }
 function drawRail() {
-  const key = JSON.stringify([view, !!options.level, layout, toolPopped]);
+  const key = JSON.stringify([view, !!options.level, layout, toolPopped, !!settingsBox.data, FloorSettings.asking(settingsBox.data)]);
   if (key === shownRail) return;
   shownRail = key;
   const button = (name, words, icon, cls, title) => {
@@ -3990,6 +4038,17 @@ function drawRail() {
     b.onclick = () => setView('rail', name);
     if (name === 'tone' && toolPopped) { b.classList.add('out'); b.title = 'TONE3000 is in its own window. Click to bring it back here, with what you heard.'; }
     return b;
+  };
+  // (Floor settings: only with a page from the launcher; a dot while the put-back question is open)
+  const settings = cls => {
+    if (!settingsBox.data) return [];
+    const b = button('settings', FloorSettings.WORDS.rail, 'settings', cls, FloorSettings.WORDS.railTitle);
+    if (FloorSettings.asking(settingsBox.data)) {
+      const icon = el('span', 'railbox'); icon.innerHTML = RAIL_ICON.settings; icon.append(settingsDot());
+      b.firstChild.replaceWith(icon);
+      b.setAttribute('aria-description', FloorSettings.WORDS.back.title);
+    }
+    return [b];
   };
   $('toolbox').hidden = layout !== 'classicplus';
   if (layout === 'classicplus') {
@@ -4000,7 +4059,7 @@ function drawRail() {
     const tools = [button('tone', 'TONE3000', 'cloud', 'plain', 'Find captures on TONE3000'),
       button('look', 'Floor look', 'floor', '', 'Floor look: in place of the Edit area'),
       ...(options.level ? [button('level', 'Levels', 'level', '', 'Levels: in place of the Edit area')] : []),
-      button('library', 'Library', 'library', '', 'The NAM library: every capture you have')];
+      button('library', 'Library', 'library', '', 'The NAM library: every capture you have'), ...settings('')];
     $('toolbox').replaceChildren(el('h3', '', 'Tools'), ...tools);
     return;
   }
@@ -4011,7 +4070,7 @@ function drawRail() {
     button('tone', 'TONE3000', 'cloud', '', 'Find captures on TONE3000 (the whole work area)'), el('div', 'sep'),
     button('look', 'Floor look', 'floor', 'un', 'Floor look: under the chain'),
     ...(options.level ? [button('level', 'Levels', 'level', 'un', 'Levels: under the chain')] : []),
-    button('library', 'Library', 'library', 'un', 'The NAM library: every capture you have (the whole work area)'));
+    button('library', 'Library', 'library', 'un', 'The NAM library: every capture you have (the whole work area)'), ...settings('un'));
 }
 function drawDrawer() {
   const box = $('drawer'), drawer = workbenchPlaces(layout, view).drawer, kind = DRAWERS[drawer];
@@ -4452,22 +4511,12 @@ function lookPanel() {
   const packs = el('button', 'btn' + (lookScope === 'packs' ? ' on' : ''), lookScope === 'packs' ? 'Back to the look' : 'Art packs');
   packs.onclick = () => { lookScope = lookScope === 'packs' ? 'block' : 'packs'; shownLook = ''; drawLook(); };
   if (lookScope !== 'packs') packs.append(packsDot);
-  side.append(floorChip.el);
-  if (settingsBox.data) {
-    const settings = el('button', 'btn' + (lookScope === 'settings' ? ' on' : ''), lookScope === 'settings' ? 'Back to the look' : FloorSettings.WORDS.title);
-    settings.onclick = () => { lookScope = lookScope === 'settings' ? 'block' : 'settings'; shownLook = ''; drawLook(); };
-    side.append(settings);
-  } else if (lookScope === 'settings') lookScope = 'block';
-  side.append(packs);
+  side.append(floorChip.el, packs);
   const presetWords = () => number3(state.preset.number) + ' ' + (state.preset.name || '');
   head.append(who, side);
   if (lookScope === 'packs') {
     who.append(el('b', '', 'Art packs'), el('small', '', 'Pictures for every model'));
     const box = el('div', 'flpacks'); box.append(packsBox.el); return [head, box];
-  }
-  if (lookScope === 'settings') {
-    who.append(el('b', '', FloorSettings.WORDS.title), el('small', '', FloorSettings.lead(settingsBox.data)));
-    const box = el('div', 'flsettings'); box.append(settingsBox.el); return [head, box];
   }
   if (!presetKey() || !block) {
     who.append(el('b', '', 'Floor look'), el('small', '', !presetKey() ? 'HX Edit has not said which preset this is yet.' : 'Click a block in the chain to change its look.'));
@@ -4563,7 +4612,7 @@ function drawLook() {
   shownLook = key;
   const typing = document.activeElement && document.activeElement.id === 'lookSearch';
   const list = body.querySelector('.flgrid, .flpics .cells'), scrolled = list ? list.scrollTop : 0;
-  const panel = el('div', 'flpanel' + (lookScope === 'packs' ? ' packs' : lookScope === 'settings' ? ' settings' : ''));
+  const panel = el('div', 'flpanel' + (lookScope === 'packs' ? ' packs' : ''));
   if (half) {
     // beside the choices: the picked block on its scene, with the frame's own buttons under it
     const card = $('toolCard'), row = el('div', 'btnrow'), head = el('h5', 'flhead');
@@ -5108,6 +5157,7 @@ function storeVariantFacts(row, store) {
   });
 }
 function libStoreActions(row) {
+  if (typeof ampsOn === 'function' && ampsOn()) return ampSideBox(row);          // (a version Floor: the amp's number, versions and one button, amp_send.js)
   // (a Floor whose store holds its captures: each version row has its own Put on Floor / Put on block, libStoreRowActs)
   // (a Floor without a store: none of the store's parts, as before it: floor_firmware.store_shown)
   if (!storeShown() || (lib && lib.floorStore && lib.floorStore.lite)) return el('div');
@@ -5338,7 +5388,7 @@ function askStoreRow(doing, row, key) {
   libAsk(doing, row, key === 'full' ? null : key);
 }
 function libStoreRowActs(row, f, {connected, busy, canInstall, reason, use, playing = false}, acts) {
-  if (!f) return [];
+  if (!f || (typeof ampsOn === 'function' && ampsOn())) return [];                 // (a version Floor: the amp's own box sends, ampSideBox)
   const held = f.held, waiting = held && held.queued ? held.queued : '', now = !!(held && held.live);
   const resend = !!held && ['needs-resend', 'damaged'].includes(held.state) && !waiting, whys = [];
   const heldText = f.key === 'full' ? row.floorStoreText || '' : (held && held.text) || '';
@@ -5885,7 +5935,9 @@ function storeSide(idx) {
   inner.append(h, facts, el('div', 'saywhat', ss.lite ? 'The NAM block of its kind plays Model ' + idx + ' with its Model knob; a block of another kind skips it. Captures go to the first free number.'
     : 'The NAM Full block plays Model ' + idx + ' with its Model knob. Captures go to the first free number.'));
   const foot = el('div', 'foot');
-  if (libRow && ss.lite && slot && slot.variant && slot.variant !== 'full') {
+  if (slot && slot.versions) {      // (one amp, one number: an amp's versions; it is changed from its row: amp_send.js)
+    inner.append(el('p', 'note2', 'This number holds an amp’s versions. Send, take off or change its number from the amp’s row in the NAM library.'));
+  } else if (libRow && ss.lite && slot && slot.variant && slot.variant !== 'full') {
     const remove = el('button', 'btn danger', 'Remove from Floor'), store = lib.floorStore || {}, held = storeHeld(libRow, slot.variant);
     const ready = ['ready', 'no-block'].includes(((store.variants || {})[slot.variant] || {}).state);   // (no-block: a copy this build does not offer)
     remove.disabled = !ready || !!(held && (held.queued === 'remove' || held.live));
@@ -6155,6 +6207,7 @@ function drawLibrary() {
     meter.append(el('b', '', (caps + irs) + ' of 128 slots used'), bar, keys, el('span', '', 'Captures and IRs share the Floor’s 128 IR slots.'));
   }
   filters.append(el('span', 'grow'), meter);
+  if (typeof ampMeter === 'function') ampMeter(meter);                               // (a version Floor: numbers holding an amp, amp_send.js)
   body.querySelector('.lf').replaceWith(filters);
   // the captures: pictures or a list
   let list;
@@ -6191,6 +6244,7 @@ function drawLibrary() {
   const said = workbenchLibraryWords(lib, all.length, rows.length, LIBRARY_WORDS);
   if (said.trouble) list.prepend(troubleNote(said.trouble, lib.problem.folder));
   if (said.empty) list.append(el('p', 'note2', said.empty));
+  if (typeof ampFrame === 'function') list = ampFrame(list, rows);                   // (a version Floor's List: amps by number, amp_send.js)
   const old = body.querySelector('.cg5, .lrows'), scroll = old ? old.scrollTop : 0;
   reusable = gather(body);
   try {
@@ -6484,6 +6538,8 @@ function render() {
   settleLook(false);
 }
 function receive(message) {
+  // (Amp per snapshot follows each library message, once it is taken in: snapshot_amps.js)
+  if (message && message.type === 'library' && typeof snapAmpsLibrary === 'function') queueMicrotask(snapAmpsLibrary);
   if (!message || typeof message !== 'object') return;
   if (message.type === 'catalog') { catalog = message.catalog; shownChain = ''; shownPanel = ''; }
   else if (message.type === 'state') {
@@ -6562,14 +6618,21 @@ function receive(message) {
       if (next.done) addFollow = null;
       if (next.select) pickBlock(next.select, true);
     }
+    if (typeof ampSwitchReading === 'function') ampSwitchReading(state);     // (a version switch seen, or the Floor's own: amp_send.js)
+    if (typeof snapAmpsReading === 'function') snapAmpsReading(state);       // (Amp per snapshot: its jobs and checks, snapshot_amps.js)
   }
   else if (message.type === 'dsp') { dsp = message.dsp; shownChain = ''; }
   else if (message.type === 'dspCosts') { costs = message.costs && typeof message.costs === 'object' ? message.costs : {}; shownPanel = ''; }
   else if (message.type === 'options') {
     options = message.options || {};
-    // (the Floor settings page: the same reading all launch; drawn again only when it changes)
+    // (the Floor settings page: given its data only when it changes, so an options message about something else never
+    // draws it again (an open drop-down stays open) and a change made on it keeps the page's place and the control's
+    // focus; without a page its rail button goes, and the page closes)
     const settingsNow = JSON.stringify(options.floorSettings || null);
-    if (settingsNow !== JSON.stringify(settingsBox.data)) { settingsBox.set(options.floorSettings); shownLook = ''; drawLook(); }
+    if (settingsNow !== JSON.stringify(settingsBox.data || null)) {
+      settingsBox.set(options.floorSettings);
+      if (!settingsBox.data && [view.half, view.full].includes('settings')) setView('close', 'settings');
+    }
     setDrawerWidth(options.drawerWidth);
     // (the kept layout; an answer to an earlier pick that crosses a newer one is not followed)
     if (!(layoutAsked && Date.now() - layoutAsked.at < 2000 && options.layout !== layoutAsked.name)) setLayout(options.layout, false);
@@ -6579,6 +6642,8 @@ function receive(message) {
     // (the answer to a version row's Remove from Floor: on that row too, while it is still on the Floor)
     if (storeRowAsked && Date.now() - storeRowAsked.at < 30000) { storeRowSaid[storeRowAsked.id + ':' + storeRowAsked.key] = String(message.text || ''); storeRowAsked = null; shownLib = ''; drawLibrary(); }
     addFollow = null; swapAsked = null; replaced = null; toast(message.text);
+    if (typeof ampSwitchRefused === 'function') ampSwitchRefused(message.text);   // (a version switch refused: said on its row, amp_send.js)
+    if (typeof snapAmpsRefused === 'function') snapAmpsRefused(message.text);     // (Amp per snapshot: said on its list, snapshot_amps.js)
     snapHeld.clear(); shownPanel = ''; render(); return;
   }
   else if (message.type === 'shown') {
@@ -6594,6 +6659,8 @@ function receive(message) {
   else if (message.type === 'session' && message.kind === 'toolOpen') { toolArrived(); return; }
   else if (message.type === 'session' && message.kind === 'toolFailed') { send2page('tone-failed', String(message.data && message.data.text || '') || 'Its window could not start.'); return; }
   else if (message.type === 'session' && message.kind === 'presentation') { toolPresentation(message.data && message.data.mode); return; }
+  else if (message.type === 'session' && message.kind === 'ampUsers') { if (typeof ampUsersArrived === 'function') ampUsersArrived(message.data); return; }
+  else if (message.type === 'session' && message.kind === 'ampDone') { if (typeof ampDoneArrived === 'function') ampDoneArrived(message.data); if (typeof snapAmpsDone === 'function') snapAmpsDone(message.data); return; }
   else if (message.type === 'session' && message.kind === 'notice') { stickyNote(message.data && message.data.text); return; }
   else if (message.type === 'session') { levelSessionMessage(message.kind, message.data || {}); return; }
 

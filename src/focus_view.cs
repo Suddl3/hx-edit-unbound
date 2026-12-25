@@ -62,7 +62,8 @@ sealed class FocusView : Form
     // The Workbench's NAM library: its files and folders are chosen here, in Windows' own dialogs over HX Edit, and only
     // the paths go to the launcher ({"type":"action","name":"chosen","value":{kind, id, paths}}): the page itself cannot
     // read files, and its messages are kept small. A picture is made a PNG of at most 256 px here (the library keeps
-    // only those). kind: nam (.nam files), namFolder (a folder of them), picture (an image), export (a folder).
+    // only those). kind: nam (.nam files), namFolder (a folder of them), picture (an image), export (a folder),
+    // settingsSave and settingsOpen (the Floor settings page's Back up and Restore: a .json file to write, or to read).
     sealed class DialogOwner : IWin32Window { public IntPtr Handle { get; set; } }
     void Choose(Dictionary<string, object> value)
     {
@@ -82,6 +83,16 @@ sealed class FocusView : Form
             {
                 using (var dialog = new FolderBrowserDialog { Description = kind == "export" ? "Export the capture to this folder" : "Import every .nam file in this folder and its subfolders" })
                     if (dialog.ShowDialog(owner) == DialogResult.OK) paths.Add(dialog.SelectedPath);
+            }
+            else if (kind == "settingsSave")
+            {
+                using (var dialog = new SaveFileDialog { Filter = "Settings files (*.json)|*.json", FileName = "HX Unbound settings.json", DefaultExt = "json", Title = "Back up the Unbound settings" })
+                    if (dialog.ShowDialog(owner) == DialogResult.OK) paths.Add(dialog.FileName);
+            }
+            else if (kind == "settingsOpen")
+            {
+                using (var dialog = new OpenFileDialog { Filter = "Settings files (*.json)|*.json", Title = "Restore Unbound settings from a file" })
+                    if (dialog.ShowDialog(owner) == DialogResult.OK) paths.Add(dialog.FileName);
             }
             else if (kind == "picture")
             {

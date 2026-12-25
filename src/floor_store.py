@@ -163,12 +163,36 @@ def slot_pictures(slots, payloads, pictures=None, art_dirs=()):
     return out
 
 
-def store_slots(entries, pictures=None):
+# The store's last whole LIST of this launch (the launcher hands over how to ask: live_store.listing), or None when it
+# has not been read. It is not kept between launches: the catalog keeps only the library captures' own records.
+_STORE_LIST = {'ask': None}
+
+
+def set_store_list(ask):
+    """ask(): the store's last whole LIST ([StoreEntry]) or None (not read yet); None: none is known."""
+    _STORE_LIST['ask'] = ask if callable(ask) else None
+
+
+def store_list():
+    """The store's last whole LIST as the launcher has it, or None (not read yet, or it could not be asked)."""
+    try:
+        listed = _STORE_LIST['ask']() if _STORE_LIST['ask'] is not None else None
+    except Exception:
+        return None
+    return list(listed) if isinstance(listed, (list, tuple)) else None
+
+
+UNKNOWN_KEY = 'store:{n}'      # (the payload key of a number no library capture holds: its LIST name picks the picture)
+
+
+def store_slots(entries, pictures=None, listed=None):
     """On a Floor with a capture store, where every NAM block plays from the store: (slots, payloads) for slot_pictures,
     keyed by store Model number. slots: {number: {'name', 'contentId': the store key}} of every copy the store holds of a
     library capture, every kind (nam_library.floor_models: the records as the store's last LIST left them); payloads:
     {store key: {'icon', 'id', 'name', 'version'}}, the library's picture for that capture, its library id and name, and
-    the version a Lite copy is (none for the Full). A number held by no library capture is not here."""
+    the version a Lite copy is (none for the Full). listed: the store's last whole LIST: a number it shows in a good state
+    that no library capture holds is here too, by the LIST's name (its picture picked from the name, as an IR-slot
+    capture's: id None)."""
     from nam_library import floor_models, store_key
     slots, payloads = {}, {}
     for identity, entry in sorted((entries or {}).items()):
@@ -181,6 +205,17 @@ def store_slots(entries, pictures=None):
             slots[number] = {'name': str(entry.get('name') or ''), 'contentId': key}
             payloads[key] = dict({'icon': capture_icons.icon_for(entry, pictures), 'id': identity,
                                   'name': str(entry.get('name') or '')}, **({} if variant == 'full' else {'version': variant}))
+    for found in listed or ():
+        number, name = getattr(found, 'idx', None), str(getattr(found, 'name', '') or '')
+        if (type(number) is not int or not 1 <= number <= 128 or number in slots
+                or getattr(found, 'state', 'ok') != 'ok'):
+            continue                                    # (a library capture wins its number; a damaged one shows none)
+        import floor_lite_store
+        variant = floor_lite_store.variant_of_entry(getattr(found, 'kind', 1), getattr(found, 'layers', None))
+        key = UNKNOWN_KEY.format(n=number)
+        slots[number] = {'name': name, 'contentId': key}
+        payloads[key] = dict({'icon': capture_icons.pick(name), 'id': None, 'name': name},
+                             **({} if variant in (None, 'full') else {'version': variant}))
     return slots, payloads
 
 
@@ -191,12 +226,13 @@ def has_store(settings):
     return floor_firmware.store_shown(None, settings if isinstance(settings, dict) else {})
 
 
-def capture_slots(library, memory, store=False):
+def capture_slots(library, memory, store=False, listed=None):
     """(slots, payloads) for slot_pictures: by store number on a Floor with a store (store_slots, from the library's store
-    records), else the User IR slots the Floor memory remembers with the library's payload index."""
+    records and the store's last LIST, store_list), else the User IR slots the Floor memory remembers with the library's
+    payload index."""
     if store:
         entries = library.entries() if hasattr(library, 'entries') else {}
-        return store_slots(entries, getattr(library, 'pictures', None))
+        return store_slots(entries, getattr(library, 'pictures', None), store_list() if listed is None else listed)
     slots = {slot: {'name': name, 'contentId': content} for slot, name, content in memory.slots()} if memory else {}
     return slots, library.payload_metadata() if library else {}
 
