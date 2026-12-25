@@ -236,7 +236,7 @@ class HandOverTests(unittest.TestCase):
         with mock.patch.object(floor_send, 'SHARED_WINDOW', None):
             self.assertFalse(floor_send.window_running())
         text = (ROOT / 'start-hx-edit-nam.pyw').read_text(encoding='utf-8')
-        self.assertIn('if closing and (floor_send.HANDED_OVER or floor_send.window_running()):', text)
+        self.assertIn('if closing and (floor_send.HANDED_OVER or floor_send.window_work()):', text)
 
     def test_without_the_bridge_today_s_way_is_unchanged(self):
         with mock.patch.object(floor_send, 'bridge_ready', return_value=False), \

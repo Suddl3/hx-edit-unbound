@@ -342,7 +342,7 @@ class LiveTests(unittest.TestCase):
         order = []
         actions.live = mock.Mock()
         actions.live.release.side_effect = lambda: order.append('release')
-        with mock.patch.object(floor_send, 'start_window', side_effect=lambda *a, **k: order.append('window')):
+        with mock.patch.object(floor_send, 'start_window', side_effect=lambda *a, **k: order.append('window') or mock.Mock()):
             actions.hand_over('send')
         self.assertEqual(order, ['release', 'window'])
 
