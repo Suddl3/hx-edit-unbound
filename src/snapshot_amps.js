@@ -7,6 +7,8 @@
 // - The block's version is one for every snapshot. A version change checks every amp the snapshots use (Make / Send
 //   offered, only on a click), changes the block, then puts each snapshot's amp and every snapshot-controlled knob back
 //   as they were, reads the block back and says what it found, with Put back (the state before).
+// - A block with the same amp in every snapshot, but with a knob that snapshots move, goes the same way from the Version
+//   row, after one warning (snapKnobsVersionPick): HX Edit takes the knob's Snapshots link and its values off with the type.
 // - Jobs that touch several snapshots step through them (the launcher's "snapJob": focus_view.checked_snap_job, then
 //   focus_view.js focusSnapJobStep) after a warning, come back to the snapshot the player was on, and end with Put back.
 // - Nothing here writes a value the player did not ask to change: a knob that is the same in every snapshot is never
@@ -290,7 +292,7 @@ const SNAP_CSS = `
 .sa-off { padding: 10px 14px; color: var(--dim); font-size: 12.5px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; } .sa-off b { color: var(--ink); font-weight: 600; }
 .sa-note { color: var(--faint); font-size: 12px; margin: 0; padding: 2px 2px 0; }
 .sa-say { margin: 0; padding: 8px 14px; border-top: 1px solid var(--line); font-size: 12.5px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; line-height: 1.4; }
-.sa-say.problem { color: #f0c94a; } .sa-say.refused { color: #ff8a80; } .sa-say.busy { color: #c99cf0; } .sa-say .btn.sm { height: 24px; padding: 0 10px; font-size: 12px; }
+.vsw-box .sa-say { padding: 0; border-top: 0; font-size: 12px; } .sa-say.problem { color: #f0c94a; } .sa-say.refused { color: #ff8a80; } .sa-say.busy { color: #c99cf0; } .sa-say .btn.sm { height: 24px; padding: 0 10px; font-size: 12px; }
 .sa-keep { padding: 10px 14px; border-top: 1px solid var(--line); display: grid; gap: 8px; font-size: 12.5px; }
 .sa-keep .opts { display: flex; gap: 6px; flex-wrap: wrap; } .sa-keep small { color: var(--faint); }
 .sa-pop { position: fixed; z-index: 40; width: 354px; max-height: min(440px, 70vh); overflow-y: auto; background: #15171c; border-radius: 10px; box-shadow: 0 0 0 1px #3a3f4b, 0 18px 40px rgb(0 0 0 / .6); padding: 6px; scrollbar-width: thin; display: grid; gap: 2px; }
@@ -326,6 +328,8 @@ let snapPop = null;         // the amp list open on a row: {dsp, id, s, ask: ite
 let snapSendUse = null;     // an amp sent to be used in a snapshot once it is there: {dsp, id, s, rowId, num, variant, at}
 let snapKeep = null;        // turning it off: {dsp, id, keep: number}
 let snapSeen = {};          // per block "dsp:id": the last reading {preset, model, on, assign}, for snapLinkDropped
+let snapRow = null;         // a one-amp block's version change by the Version row, "dsp:id": its progress and outcome show there
+let snapPresetSeen = '';    // the preset of the last reading: what was said (and its Put back) is not for another preset
 let snapTokens = 0;
 const snapToken = () => 'sa' + Date.now().toString(36) + '-' + (++snapTokens);
 const snapKey = block => block.dsp + ':' + block.id;
@@ -374,6 +378,20 @@ function snapSwitchLoses(assign, now, live) {
   });
 }
 const snapLiveValues = block => ({...((typeof state !== 'undefined' && state && state.values) || {}), [SNAP_MODEL]: block.slot});
+// A block's assignments as the player has them now. HX Edit's record of the snapshot that is on may still have the
+// values of when it was recalled, so what plays now goes over it (the grid shows it so too); set (the state before a
+// switch): also what was set in the grid in another snapshot and is not in the record yet (workbench.html snapHeld).
+function snapPlaying(block, assign, keys, set) {
+  const out = JSON.parse(JSON.stringify(assign)), now = snapNow(), live = snapLiveValues(block);
+  (Array.isArray(out.snapshots) ? out.snapshots : []).forEach((snap, s) => {
+    if (!snap) return;
+    const mine = key => (s === now ? key === '@enabled' ? block.enabled : live[key]
+                                   : set && typeof snapHeld !== 'undefined' ? snapHeld.get(snapKey(block) + ':' + s + ':' + key) : undefined);
+    for (const key of keys) { const v = mine(key); if (typeof v === 'number' || typeof v === 'boolean') snap.values = {...(snap.values || {}), [key]: v}; }
+    if (typeof snap.on === 'boolean' && typeof mine('@enabled') === 'boolean') snap.on = mine('@enabled');
+  });
+  return out;
+}
 const snapSwitchForgets = block => snapForgets() && snapSwitchLoses(snapAssign(block), snapNow(), snapLiveValues(block));
 // The one action with a refusal: the amp of the snapshot being edited put on every blocking snapshot (warned first, as
 // any job over several snapshots), after which the version change goes through. The switch is the job's own (job.then:
@@ -426,6 +444,7 @@ const snapBusy = block => !!(snapJobNow && snapOf(snapJobNow, block));
 
 // ---- asking jobs ----------------------------------------------------------------------------------------------------------
 function snapAsk(block, kind, job, extra) {
+  snapRow = null;
   const token = snapToken();
   snapJobNow = {token, kind, dsp: block.dsp, id: block.id, phase: 'job', at: Date.now(), preset: snapPreset(), ...extra};
   snapSaid = null;
@@ -496,11 +515,12 @@ function snapSwitch(block, engine, before, put) {
   if (!assign || snapBusy(block)) return false;
   if (before ? snapForgets() && snapSwitchLoses(before.assign, snapNow()) : snapSwitchForgets(block)) {
     snapCheck = null;
-    snapSaid = {dsp: block.dsp, id: block.id, kind: 'refused', text: SNAP_FORGETS + ', so the other snapshots would lose their amps. Nothing was switched. Set Snapshot Edits to Recall in Settings first.'};
+    const what = snapPerSnapshot((before || {assign}).assign) ? 'amps' : 'values';
+    snapSaid = {dsp: block.dsp, id: block.id, kind: 'refused', text: SNAP_FORGETS + ', so the other snapshots would lose their ' + what + '. Nothing was switched. Set Snapshot Edits to Recall in Settings first.'};
     snapRedraw();
     return false;
   }
-  const keep = before || {kind: 'block', model: block.model, slot: block.slot, assign: JSON.parse(JSON.stringify(assign)), plain: snapPlain(block, assign)};
+  const keep = before || {kind: 'block', model: block.model, slot: block.slot, assign: snapPlaying(block, assign, snapMovedKeys(assign), true), plain: snapPlain(block, assign)};
   snapCheck = null; snapSaid = null;
   snapJobNow = {token: null, kind: before ? 'putback' : 'version', dsp: block.dsp, id: block.id, phase: 'switching', at: Date.now(), preset: snapPreset(), to: engine, before: keep,
                 put: put || null};
@@ -521,7 +541,11 @@ function snapPlain(block, assign) {
 function snapAfterSwitch(block) {
   const job = snapJobNow, assign = snapAssign(block);
   if (!job || !assign) return;
-  const plan = snapRestorePlan(job.before.assign, assign, snapCount());
+  const plan = snapRestorePlan(job.before.assign, snapPlaying(block, assign, snapMovedKeys(job.before.assign)), snapCount());
+  // (a knob the new type does not have is left out, so the rest goes through; snapVerify says it did not come back)
+  const has = new Set(snapKeys(block)), drop = values => { for (const key of Object.keys(values)) if (key !== '@enabled' && !has.has(key)) delete values[key]; };
+  drop(plan.controllers); plan.steps.forEach(step => drop(step.values));
+  plan.steps = plan.steps.filter(step => Object.keys(step.values).length);
   if (!plan.steps.length && !Object.keys(plan.controllers).length) { job.phase = 'verify'; snapVerify(block); return; }
   const token = snapToken();
   Object.assign(job, {token, phase: 'job', at: Date.now()});
@@ -581,14 +605,20 @@ function snapVerify(block) {
     return;
   }
   // a version change, or its Put back: everything as `before` had it
-  const before = job.before, left = snapLeft(before.assign, assign, snapCount(), before.plain, (typeof state !== 'undefined' && state && state.values) || {});
+  // (the snapshot that is on is right when HX Edit's record or what plays has the value. The record is behind for a value
+  // written there last; what plays is still the last snapshot's for a moment after the job returned: 0.4 s, a Floor,
+  // 2026-12-24)
+  const before = job.before, leftOf = now => snapLeft(before.assign, now, snapCount(), before.plain, (typeof state !== 'undefined' && state && state.values) || {});
+  const heard = leftOf(snapPlaying(block, assign, snapMovedKeys(before.assign)));
+  const left = leftOf(assign).filter(l => heard.some(h => h.key === l.key && h.snapshot === l.snapshot));
   if (block.model !== job.to) { say(job.put ? 'problem' : 'refused', 'HX Edit did not switch the block.' + (job.put ? ' ' + job.put.words : ' It is as it was.'), job.put ? job.put.back : null); return; }
   const back = job.kind === 'version' && !job.relink ? before : null;
   // (a pedal, a footswitch or a MIDI CC on this block, put back with the type: focus_view.js versionLinksBack)
   const links = typeof ampSwitchLost === 'function' ? ampSwitchLost(snapLinksOf(before.assign), snapLinksOf(assign)) : [];
   if (left.length || links.length) say('problem', 'Could not put back ' + [left.length ? snapLeftWords(left, snapLabel(block), names) : '', ...links].filter(Boolean).join('; ') + '.' + (back ? ' Put back returns to ' + SNAP_V[SNAP_ENGINES[before.model]] + ' as it was.' : ''), back);
-  else say('done', job.kind === 'version' ? 'Done. Every snapshot kept its amp.' : 'Put back.', back);
+  else say('done', job.kind === 'version' ? 'Done. Every snapshot kept its ' + (snapPerSnapshot(before.assign) ? 'amp.' : 'values.') : 'Put back.', back);
 }
+const snapPerSnapshot = assign => snapMovedKeys(assign).includes(SNAP_MODEL);       // (its amp is one of the things snapshots move)
 // A block's assignments without what snapshots move (that is judged by snapLeft)
 function snapLinksOf(assign) {
   const controls = {};
@@ -598,6 +628,8 @@ function snapLinksOf(assign) {
 // Each reading of the chain (workbench.html receive): jobs seen, a version change landed, a link dropped by the Floor
 function snapAmpsReading(now) {
   if (!now || !Array.isArray(now.blocks)) return;
+  const loaded = now.preset ? now.preset.setlist + ':' + now.preset.number : '';
+  if (loaded && loaded !== snapPresetSeen) { if (snapPresetSeen) { snapSaid = null; snapRow = null; } snapPresetSeen = loaded; }
   const job = snapJobNow;
   if (job) {
     const block = now.blocks.find(b => b && b.dsp === job.dsp && b.id === job.id);
@@ -720,7 +752,7 @@ function snapCheckTick() {
 // The Version row on a block whose amp changes per snapshot (amp_send.js ampVersionPick asks first): a pick opens the
 // check for every amp; nothing changes until Switch. true when it was ours.
 function snapAmpsVersionPick(block, on, seg) {
-  if (!snapAmpsOn(block)) return false;
+  if (!snapAmpsOn(block)) return snapKnobsVersionPick(block, seg);
   if (seg.current || snapBusy(block)) return true;
   if (seg.v === 'full') { snapSaid = {dsp: block.dsp, id: block.id, kind: 'refused', text: 'A Full holds one amp at a time. Turn Amp per snapshot off first.'}; snapRedraw(); return true; }
   if (!seg.can && !seg.offer) return true;          // (no block for it, no room, the Full's rules: greyed with its reason)
@@ -729,6 +761,34 @@ function snapAmpsVersionPick(block, on, seg) {
   snapRedraw();
   return true;
 }
+
+// The same for a block with one amp whose knobs snapshots move: HX Edit takes their Snapshots link off with the type, and
+// every snapshot is left with the value that was playing (a Floor, 2026-12-23). So the switch is snapSwitch too, after one
+// warning. false: nothing here is moved by snapshots (or not read): the plain switch, as before.
+function snapKnobsVersionPick(block, seg) {
+  if (snapBusy(block)) return true;
+  if (seg.current || !seg.can) return false;
+  snapRow = null;
+  const assign = snapAssign(block);
+  if (!assign || !snapMovedKeys(assign).length) return false;
+  snapKnobsSwitch(block, SNAP_VERSION_BLOCK[seg.v]);
+  return true;
+}
+async function snapKnobsSwitch(block, engine) {
+  const assign = snapAssign(block), names = snapMovedKeys(assign).map(snapLabel(block)), {model, slot} = block, preset = snapPreset(), to = SNAP_V[SNAP_ENGINES[engine]];
+  if (!snapSwitchForgets(block) && typeof confirmBox === 'function') {
+    const steps = snapRestorePlan(assign, null, snapCount()).steps, list = names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1] : names[0];
+    if (!(await confirmBox('Switches this block to ' + to + ', then puts ' + list + ' back in every snapshot. ' + snapStepWords(steps, snapNow(), snapNames()) + ' Turn down first.', 'Switch'))) return false;
+  }
+  // (the block as it is after the answer: another one, another preset or a change made on the Floor meanwhile is not switched)
+  const now = state && (state.blocks || []).find(b => b && snapOf(b, block));
+  if (!now || now.model !== model || now.slot !== slot || snapPreset() !== preset || !snapAssign(now) || snapBusy(now)) return false;
+  snapRow = snapKey(now);
+  return snapSwitch(now, engine);
+}
+// What the Version row of a one-amp block shows of it (amp_send.js ampVersionRow): the switch in flight, and its line
+const snapRowPending = block => (snapRow === snapKey(block) && snapBusy(block) ? {to: snapJobNow.to} : null);
+const snapRowSaid = block => (snapRow === snapKey(block) ? snapSaidLine(block) : null);
 
 // ---- drawing ------------------------------------------------------------------------------------------------------------
 function snapLed(s) {

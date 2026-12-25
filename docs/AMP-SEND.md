@@ -354,7 +354,7 @@ knob (its Model knob today). Planned for the same release as "one amp, one numbe
 | Knob values | **Lost**: HX Edit gives a new model its defaults (live 2026-11-30, Input 10 to 5, Bass 0.4 to 5; `tone_view` `keepKnobs` writes them back as a step of its own, the Workbench's capture swap did not) | **Fixed**: Drive, Bass, Mid, Treble, Presence, Ch Vol, Polarity written back inside the same undo step, only those that differ and fit (`setModelCapture` keep) |
 | Bypass (on / off, bypass level) | Not known whether a type change resets them | Written back with the knobs when they differ |
 | Controllers (EXP pedal, footswitch, Variax, MIDI CC) and the block's footswitch | **Lost**: HX Edit takes the controllers off with the type change (a Floor, 2026-12-23) | **Fixed**: read before the change, and what is missing or on another range right after it written back as the "Bypass and controllers" tab writes it (`focus_view.js` `versionLinksBack`). Seen on a Floor 2026-12-24: the amp's and Bass's EXP pedal, a footswitch on the amp and a MIDI CC all stay, with their ranges; the block's own on / off footswitch HX Edit keeps itself. Not part of the undo step: see below |
-| Snapshot values and on / off in snapshots | **Lost** for a knob snapshots move. A block with an amp per snapshot puts them back (below); a block with one amp does not | The page compares the block's assignments read before and after (`state.assign`) and says what HX Edit did not keep, with "Check the block before you save" |
+| Snapshot values and on / off in snapshots | **Lost** for a knob snapshots move: HX Edit takes its Snapshots link off with the type, and every snapshot is left with the value that was playing | **Fixed** (2026-12-24): the page puts the link and every snapshot's value back after the switch, for a block with an amp per snapshot (below) and for a block with one amp (`snapshot_amps.js` `snapKnobsVersionPick`), after one warning, because the Floor steps through the snapshots for it. It then reads the block back and says so, with Put back. With Snapshot Edits on Discard such a switch is refused. A block where only the on / off differs per snapshot switches as before; the page says if HX Edit did not keep it |
 | The block's own look | Kept between A2 Lite, Lite 16, Lite 14 and Pedal: a NAM block's look is keyed by its number (`slot:N`, `lookBlockKey`) | **Open**: the Full's is keyed by its model (it has no `slot`), so a switch to or from the Full does not carry it. Changing the key touches saved looks and the Floor's block table: not done here |
 
 **Undo after a version switch (a Floor, 2026-12-24).** One Undo puts the old version back, and Redo the new one, with the
@@ -383,6 +383,9 @@ To try on a Floor before release: switch A2 Lite to Lite 16 and back while playi
 save, change preset and come back; turn the Floor's Version knob with HX Edit open and the other way round; a version
 that does not fit; Full; a block with a footswitch, a controller and snapshot values on its knobs (does the row say
 something was not kept?); two Lite blocks of one amp on one DSP.
+
+**A block with a knob that snapshots move** is not switched in one undo step: each value put back is a step of its own, as
+in every job over several snapshots. Put back on the Version row returns to the version before with every snapshot's value.
 
 ## Amp per snapshot (built 2026-12-20 on branch `feat/snapshot-amps`)
 
