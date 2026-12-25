@@ -735,6 +735,7 @@
   .fs .chk { width: 16px; height: 16px; border-radius: 4px; border: 1px solid #4a5060; display: grid; place-items: center; cursor: pointer; }
   .fs .chk.on { background: #b070e0; border-color: #b070e0; }
   .fs .chk.off { opacity: .3; cursor: default; }
+  .fs .chk.part { background: #b070e0; border-color: #b070e0; }
   .fs .chk svg { width: 10px; height: 10px; color: #14161b; }
   .fs .free { height: 34px; margin: 4px 0; border-radius: 8px; border: 1px dashed #262a33; color: var(--faint); font-size: 12.5px; display: flex; align-items: center; padding: 0 12px; gap: 8px; }
   .fs .free span:last-child { margin-left: auto; }
@@ -3726,6 +3727,7 @@ function drawLiteMigration() {
 // with the slot; one undo step). Onto a NAM block, its capture (checked_capture); onto an IR block, its IR
 // (checked_ir). A click puts it on the selected block of that kind only.
 const RAIL_ICON = {
+  editor: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="2" y="7" width="4.5" height="6" rx="1"/><rect x="7.75" y="7" width="4.5" height="6" rx="1"/><rect x="13.5" y="7" width="4.5" height="6" rx="1"/></svg>',
   capture: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="3" y="4" width="14" height="12" rx="2"/><circle cx="10" cy="10" r="3"/></svg>',
   cloud: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M6 15.5a3.5 3.5 0 0 1-.4-7A4.5 4.5 0 0 1 14.3 8a3.7 3.7 0 0 1-.3 7.5z"/></svg>',
   ir: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 10h3l1.5-5 3 11 2.5-8 1.5 4H18"/></svg>',
@@ -4056,7 +4058,10 @@ function drawRail() {
     $('rail').setAttribute('aria-label', 'Lists');
     $('rail').replaceChildren(button('presets', 'Presets', 'presets', '', 'The setlist’s presets'),
       button('captures', 'Captures', 'capture', '', DRAWERS.captures.hint), button('irs', 'IRs', 'ir', '', DRAWERS.irs.hint));
-    const tools = [button('tone', 'TONE3000', 'cloud', 'plain', 'Find captures on TONE3000'),
+    // (Editor: the chain and its Edit area back from any tool, lit while nothing is over them)
+    const editor = button('editor', 'Editor', 'editor', '', 'The preset’s chain and its Edit area (Esc)');
+    editor.onclick = () => setView('editor');
+    const tools = [editor, button('tone', 'TONE3000', 'cloud', 'plain', 'Find captures on TONE3000'),
       button('look', 'Floor look', 'floor', '', 'Floor look: in place of the Edit area'),
       ...(options.level ? [button('level', 'Levels', 'level', '', 'Levels: in place of the Edit area')] : []),
       button('library', 'Library', 'library', '', 'The NAM library: every capture you have'), ...settings('')];
@@ -5542,6 +5547,7 @@ let storeRemoving = null;   // the store number whose Remove from Floor (no libr
 let usage = [], previews = [];
 const slotChecked = new Set();
 const TICK = '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 6.5l2.6 2.6L10 3.4"/></svg>';
+const DASH = '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M3 6h6"/></svg>';
 function libTabs() {
   const tabs = el('div', 'libtabs');
   for (const [key, words] of [['captures', 'Captures'], ['slots', 'Floor slots']]) {
@@ -5956,9 +5962,22 @@ function drawFloorSlots() {
   body.querySelector('.fs .pv128').replaceWith(listView.preview ? preview128() : el('div', 'pv128'));
   // the rows: every used slot, the free ones folded into a line between them
   const list = el('div', 'rows'), q = slotQuery, header = el('div', 'r h');
-  for (const w of ['', listView.number, '', 'Name', 'Kind', listView.use, '']) header.append(el('span', '', w));
-  list.append(header);
   const match = r => (!q || r.name.toLowerCase().includes(q) || String(r.slot) === q) && shows[slotFilter === 'free' ? 'all' : slotFilter](r);
+  // the heading's box: select every shown slot the loaded preset does not use, or none once all are (workbenchSlotsPickAll)
+  // (none in a store Floor's store list: its rows are store numbers, with no boxes of their own)
+  const pickAll = workbenchSlotsPickAll(slotFilter === 'free' || listView.store ? [] : rows.filter(r => r.slot <= 127 && match(r)), slotChecked);
+  const all = el('span', 'chk' + (pickAll.state === 'all' ? ' on' : pickAll.state === 'some' ? ' part' : '') + (pickAll.slots.length ? '' : ' off'));
+  all.innerHTML = pickAll.state === 'all' ? TICK : pickAll.state === 'some' ? DASH : '';
+  all.title = !pickAll.slots.length ? 'No slot here to select' : pickAll.state === 'all' ? 'Select none' : 'Select all ' + pickAll.slots.length + ' shown';
+  all.onclick = e => {
+    e.stopPropagation();
+    if (!pickAll.slots.length) return;
+    for (const slot of pickAll.slots) { if (pickAll.state === 'all') slotChecked.delete(slot); else slotChecked.add(slot); }
+    drawLibrary();
+  };
+  header.append(listView.store ? el('span', '', '') : all);
+  for (const w of [listView.number, '', 'Name', 'Kind', listView.use, '']) header.append(el('span', '', w));
+  list.append(header);
   const gap = (from, to) => {
     if (q || !['all', 'free'].includes(slotFilter)) return;
     const line = el('div', 'free');
