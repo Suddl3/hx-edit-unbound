@@ -432,6 +432,89 @@ class VersionTests(unittest.TestCase):
 
 
 @unittest.skipUnless(NODE, 'node is not installed')
+class KnobVersionTests(unittest.TestCase):
+    """A block with the same amp in every snapshot and a knob that snapshots move (Bass): HX Edit takes the link and the
+    values off with the type, so the Version row's switch puts them back, after one warning."""
+    ONE = dict(on=False)
+    PICK = ("const row = () => ampVersionRow(b(), ampCapture(b()));\n"
+            "all(row(), x => x.attrs.role === 'option')[2].click(); const early = asked.slice(); await new Promise(r => setTimeout(r, 0));\n"
+            "const first = asked.slice(); asked.length = 0;\n")
+
+    def landed(self, extra='', after=None):
+        # HX Edit after the type change: Bass is no longer moved by snapshots, and every snapshot has the one playing
+        after = after or assign(numbers=[12] * 8, bass=[5] * 8, index=False, bass_by=False)
+        return (self.PICK + f"const busy = row();\nstate.blocks[0].model = '{L14}'; state.assign = {json.dumps(after)}; snapAmpsReading(state);\n"
+                "const restore = asked.slice(); const token = snapJobNow && snapJobNow.token;\n" + extra)
+
+    def ended(self, still, failed=()):
+        return (f"state.assign = {json.dumps(still)}; state.snapJob = {{token, done: true, failed: {json.dumps(list(failed))}, written: []}}; snapAmpsReading(state);\n"
+                "const line = all(row(), x => String(x.className).startsWith('sa-say'))[0];\n")
+
+    def test_one_warning_then_the_switch(self):
+        got = page(self.PICK, '{early, first, confirmed, check: snapCheck}', **self.ONE)
+        self.assertEqual(got['early'], [])                                 # (nothing before the answer)
+        self.assertEqual(got['first'], [['version', {'dsp': 0, 'id': 'block1', 'slot': 12, 'engine': L14}]])
+        self.assertEqual(got['confirmed'], [['Switches this block to Lite 14, then puts Bass back in every snapshot. Sets 8 snapshots. The Floor steps '
+                                             'through them for about 21 seconds and comes back to Crunch. Turn down first.', 'Switch']])
+        self.assertIsNone(got['check'])                                    # (one amp: no check of every amp)
+        self.assertEqual(page('globalThis.answer = false;\n' + self.PICK, '{first, job: snapJobNow, own: ampSwitch}', **self.ONE), {'first': [], 'job': None, 'own': None})
+
+    def test_every_snapshots_value_is_put_back(self):
+        got = page(self.landed(), "{restore, busy: text(busy), aria: all(busy, x => x.attrs['aria-busy'] === 'true').length}", **self.ONE)
+        (name, value), = got['restore']
+        self.assertEqual((name, value['controllers'], value['back']), ('snapJob', {'Bass': 19}, True))
+        self.assertEqual({x['snapshot']: x['values'] for x in value['steps']}, {n: {'Bass': v} for n, v in enumerate(BASS)})     # (never the amp)
+        self.assertIn('Switching…', got['busy'])
+        self.assertEqual(got['aria'], 1)
+
+    def test_the_row_says_what_came_back(self):
+        kept = assign(numbers=[12] * 8, index=False)
+        got = page(self.landed(self.ended(kept)), '{said: snapSaid, line: text(line), back: buttons(line, "Put back").length}', **self.ONE)
+        self.assertEqual((got['said']['kind'], got['said']['text']), ('done', 'Done. Every snapshot kept its values.'))
+        self.assertEqual((got['line'], got['back']), ('Done. Every snapshot kept its values. Put back', 1))
+        solo = assign(numbers=[12] * 8, bass=BASS[:4] + [5] + BASS[5:], index=False)
+        got = page(self.landed(self.ended(solo, [{'snapshot': 4, 'why': 'not-confirmed'}])), 'text(line)', **self.ONE)
+        self.assertEqual(got, 'Could not put back Bass in Solo. Put back returns to Lite 16 as it was. Put back')
+
+    def test_what_plays_now_wins_over_the_record(self):
+        # (Bass turned to 9 since Crunch came on, and 2 set in Edge in the grid: HX Edit's record has neither yet)
+        body = "state.values.Bass = 9; globalThis.snapHeld = new Map([['0:block1:6:Bass', 2]]);\n"
+        got = page(body + self.landed(), 'restore[0][1].steps', **self.ONE)
+        self.assertEqual([x['values']['Bass'] for x in got], [4, 9, 5, 6, 7, 4, 2, 4])
+        # (and once back on Crunch the block plays 9 whatever the record says: kept)
+        kept = assign(numbers=[12] * 8, bass=[4, 5, 5, 6, 7, 4, 2, 4], index=False)
+        self.assertEqual(page(body + self.landed(self.ended(kept)), 'snapSaid.text', **self.ONE), 'Done. Every snapshot kept its values.')
+
+    def test_a_block_no_snapshot_moves_switches_as_before(self):
+        body = "state.assign.controls = {Bass: {controller: 1, min: 0, max: 1}};\n" + self.PICK
+        got = page(body, '{early, confirmed, job: snapJobNow, own: ampSwitch && ampSwitch.to}', **self.ONE)
+        self.assertEqual(got, {'early': [['version', {'dsp': 0, 'id': 'block1', 'slot': 12, 'engine': L14}]], 'confirmed': [], 'job': None, 'own': L14})
+
+    def test_refused_where_the_floor_would_forget_it(self):
+        body = SnapshotEditsDiscardTests.DISCARD + self.PICK
+        got = page(body, "{first, confirmed, line: text(row())}", **self.ONE)
+        self.assertEqual((got['first'], got['confirmed']), ([], []))
+        self.assertIn('so the other snapshots would lose their values. Nothing was switched.', got['line'])
+
+    def test_a_change_during_the_warning_ends_it(self):
+        for change in ("state.blocks[0].model = 'HD2_AmpNAMLite'", 'state.blocks[0].slot = 5', "state.preset.number = 5", 'state.blocks = []'):
+            body = self.PICK.replace('const early = asked.slice();', change + '; const early = 0;')
+            self.assertEqual(page(body, '{first, job: snapJobNow}', **self.ONE), {'first': [], 'job': None}, change)
+
+    def test_a_knob_the_new_type_has_not_leaves_the_rest(self):
+        body = (f"catalog.models['{L14}'] = {{...catalog.models['{L14}'], params: catalog.models['{L14}'].params.filter(p => p.id !== 'Mid')}};\n"
+                "state.assign.controls.Mid = {controller: 19}; state.assign.snapshots.forEach(s => { s.values.Mid = 3; });\n")
+        got = page(body + self.landed(), 'restore[0][1]', **self.ONE)
+        self.assertEqual(got['controllers'], {'Bass': 19})
+        self.assertEqual({k for x in got['steps'] for k in x['values']}, {'Bass'})
+
+    def test_put_back_is_not_offered_in_another_preset(self):
+        kept = assign(numbers=[12] * 8, index=False)
+        got = page('snapAmpsReading(state);\n' + self.landed(self.ended(kept)) + "state.preset.number = 9; snapAmpsReading(state);", '{said: snapSaid, row: snapRow}', **self.ONE)
+        self.assertEqual(got, {'said': None, 'row': None})
+
+
+@unittest.skipUnless(NODE, 'node is not installed')
 class NothingElseTests(unittest.TestCase):
     """Decision 4: nothing this feature does resets or rewrites a value the player did not ask to change."""
 
@@ -524,6 +607,14 @@ class LauncherTests(unittest.TestCase):
         got = view.checked_snap_job({'dsp': 0, 'id': 'block1', 'token': 'sa1-1', 'steps': [{'snapshot': 4, 'values': {'Index': 5}}], 'back': False})
         self.assertEqual(got, {'action': 'snapJob', 'dsp': 0, 'id': 'block1', 'token': 'sa1-1', 'controllers': {},
                                'steps': [{'snapshot': 4, 'values': {'Index': 5}}], 'back': False})
+
+    def test_a_knobs_values_on_a_block_with_one_amp(self):
+        # (after its version change: Bass is moved by nothing any more; the job sets Snapshots on it and every value)
+        view = self.view(controls={}, numbers=[12] * 8)
+        steps = [{'snapshot': n, 'values': {'Bass': v}} for n, v in enumerate(BASS)]
+        got = view.checked_snap_job({'dsp': 0, 'id': 'block1', 'token': 'sa1-1', 'controllers': {'Bass': 19}, 'steps': steps, 'back': True})
+        self.assertEqual((got['controllers'], got['steps'], got['back']), ({'Bass': 19}, steps, True))
+        self.assertIsNone(view.checked_snap_job({'dsp': 0, 'id': 'block1', 'token': 'sa1-1', 'steps': steps, 'back': True}))     # (not without the link)
 
     def test_an_amp_without_the_blocks_version_is_refused_and_said(self):
         view = self.view()

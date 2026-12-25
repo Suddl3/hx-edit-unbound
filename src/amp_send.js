@@ -277,7 +277,8 @@ function ampSwitchSettle(pending, block, now) {
   return {pending, said: ''};
 }
 // What HX Edit did not keep across a switch, as the Workbench reads a selected block's assignments (state.assign,
-// focus_view.js focusAssign): before and after, each {controls, footswitch, snapshots} or null (not read: nothing said)
+// focus_view.js focusAssign): before and after, each {controls, footswitch, snapshots} or null (not read: nothing said).
+// A knob that snapshots move is put back before this is asked (snapshot_amps.js snapKnobsVersionPick)
 function ampSwitchLost(before, after) {
   if (!before || !after || typeof before !== 'object' || typeof after !== 'object') return [];
   const lost = [], b = before.controls || {}, a = after.controls || {};
@@ -831,10 +832,15 @@ function ampSpillover() {
   }
   return null;
 }
+// The switch in flight on a block: this row's own, or one that puts the snapshots back after it (snapshot_amps.js)
+function ampVersionPending(block) {
+  if (ampSwitch && ampSwitch.dsp === block.dsp && ampSwitch.id === block.id) return ampSwitch;
+  return typeof snapRowPending === 'function' ? snapRowPending(block) : null;
+}
 function ampVersionFacts(block, on) {
   const space = typeof room === 'function' ? room(block) : null;
   const need = engine => typeof workbenchNamLoad === 'function' ? workbenchNamLoad(catalog && catalog.loads, engine) : NaN;
-  const pending = ampSwitch && ampSwitch.dsp === block.dsp && ampSwitch.id === block.id ? ampSwitch : null;
+  const pending = ampVersionPending(block);
   const beside = engine => typeof workbenchFullBeside === 'function' ? workbenchFullBeside(engine, block, state && state.blocks, catalog && catalog.models) : '';
   const every = typeof snapAmpsOn === 'function' && snapAmpsOn(block);     // (Amp per snapshot: snapshot_amps.js)
   // (the Floor's version rule for a block whose amp is the same in every snapshot: the EXP / footswitch amps of its Model;
@@ -846,13 +852,14 @@ function ampVersionFacts(block, on) {
 function ampVersionRow(block, on) {
   const facts = ampVersionFacts(block, on);
   if (!facts) return null;
+  const pending = ampVersionPending(block);
   const box = el('div', 'vsw-box'), seg = el('div', 'vsw'), label = el('span', 'vsw-l', 'Version'), options_ = [];
   label.id = 'vswLabel-' + block.dsp + '-' + block.id;
   seg.setAttribute('role', 'listbox'); seg.setAttribute('aria-labelledby', label.id); seg.setAttribute('aria-orientation', 'horizontal');
   seg.style.setProperty('--n', String(facts.segments.length));
   if (facts.busy) seg.setAttribute('aria-busy', 'true');
   for (const s of facts.segments) {
-    const o = el('button', 'vs-' + s.v + (s.current ? ' on' : '') + (s.can || s.current ? '' : ' no') + (facts.busy && ampSwitch.to === AMP_VERSION_BLOCK[s.v] ? ' going' : ''));
+    const o = el('button', 'vs-' + s.v + (s.current ? ' on' : '') + (s.can || s.current ? '' : ' no') + (facts.busy && pending.to === AMP_VERSION_BLOCK[s.v] ? ' going' : ''));
     o.setAttribute('role', 'option'); o.setAttribute('aria-selected', String(s.current));
     if (!s.can && !s.current) o.setAttribute('aria-disabled', 'true');
     o.tabIndex = s.current ? 0 : -1; o.dataset.v = s.v;
@@ -886,14 +893,18 @@ function ampVersionRow(block, on) {
   if (facts.note) { const n = el('p', 'vsw-note', facts.note); n.setAttribute('role', 'note'); box.append(n); }
   const said = ampSwitchSaid && ampSwitchSaid.dsp === block.dsp && ampSwitchSaid.id === block.id ? ampSwitchSaid : null;
   if (said) { const s = el('p', 'vsw-said ' + said.kind, said.text); s.setAttribute('role', said.kind === 'refused' ? 'alert' : 'status'); box.append(s); }
+  // (a block with a knob that snapshots move: its switch and what came back, with Put back: snapshot_amps.js)
+  const snaps = !said && typeof snapRowSaid === 'function' ? snapRowSaid(block) : null;
+  if (snaps) box.append(snaps);
   return box;
 }
 // A segment picked: nothing while a switch is in flight, nothing for the version on the block or one that cannot be
 // picked (its line says why); else the launcher's "version" ask, the block's type changed with its number kept
 function ampVersionPick(block, on, s) {
   if (ampSwitch && Date.now() - ampSwitch.at <= AMP_SWITCH_MS) return false;
-  // (Amp per snapshot: the check of every amp first, snapshot_amps.js; nothing changes until its Switch)
-  if (typeof snapAmpsVersionPick === 'function' && snapAmpsVersionPick(block, on, s)) return false;
+  // (Amp per snapshot: the check of every amp first, snapshot_amps.js; nothing changes until its Switch. A knob that
+  // snapshots move: a warning first, then every snapshot's value put back)
+  if (typeof snapAmpsVersionPick === 'function' && snapAmpsVersionPick(block, on, s)) { ampSwitchSaid = null; return false; }
   if (s.current || !s.can) return false;
   const assign = state && state.assign && state.assign.dsp === block.dsp && state.assign.id === block.id ? state.assign : null;
   ampSwitch = {dsp: block.dsp, id: block.id, from: block.model, to: AMP_VERSION_BLOCK[s.v], num: on.num, at: Date.now(), assign};
