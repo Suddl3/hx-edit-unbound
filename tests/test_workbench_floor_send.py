@@ -1519,9 +1519,20 @@ const chip = P.FloorChip((d, more) => asked.push(more ? [d, more] : [d]), {openP
         self.assertNotIn('next start', drawn['text'])
         # the names: the firmware's, said so
         drawn = self.draw(self.state('names', {'key': 'in-step', 'tone': 'ok'}, headline={'floor': 'helix'}, follow=dict(follow, names='helix')))
-        self.assertIn('Your Floor shows Helix names, so HX Edit shows them too. Show gear as wants real names. '
-                      'To change them, choose Real Gear on the Floor at Global Settings > Unbound: Model Names, then restart it.', drawn['text'])
-        self.assertIn('Firmware without that page can’t switch its names.', drawn['text'])
+        said = 'Your Floor shows Helix names, so HX Edit shows them too. Show gear as wants real names. '
+        change = 'To change them, set Global Settings > Unbound > Model Names to Real'
+        # (nothing said whether its firmware has the page: both)
+        self.assertIn(said + change + ' on the Floor. Firmware without that page can’t switch its names.', drawn['text'])
+        names = lambda floor, can: self.draw(self.state('names', {'key': 'in-step', 'tone': 'ok'}, headline={'floor': floor},
+                                                        follow=dict(follow, names=floor), namesSwitch=can))['text']
+        self.assertIn(said + change + ', on the Floor or on HX Edit’s Floor settings page. The Floor changes at once. '
+                      'HX Edit sees a change made on the Floor at its next start.', names('helix', True))
+        self.assertIn('Show gear as wants Helix names. To change them, set Global Settings > Unbound > Model Names to Default, ',
+                      names('real', True))
+        self.assertIn(said + 'This firmware can’t switch its names: they come with the firmware build.', names('helix', False))
+        for text in (names('helix', True), names('real', True), names('helix', False)):
+            self.assertNotIn('restart', text.lower().replace('restart your floor', ''))
+            self.assertNotIn('Firmware without that page', text)
         # a chosen pack not here while the Floor already has it
         drawn = self.draw(self.state('need-download', dict(self.BEHIND, why='need-download'), headline={'variant': 'named'},
                                      follow=dict(follow, pictures='3d', missing='named')))
@@ -1533,9 +1544,9 @@ const chip = P.FloorChip((d, more) => asked.push(more ? [d, more] : [d]), {openP
                   'waiting': [], 'next_start': []}
         same = 'HX Edit shows gear the way your Floor has it.'
         for waiting, words in (([], same),
-                               ([{'what': 'names'}], same + ' Your choice here waits for a firmware with those names.'),
+                               ([{'what': 'names'}], same + ' Your choice here waits for those names on the Floor.'),
                                ([{'what': 'pictures'}, {'what': 'names'}],
-                                same + ' Your choice here waits for a picture update and a firmware with those names.')):
+                                same + ' Your choice here waits for a picture update and those names on the Floor.')):
             with self.subTest(waiting=waiting):
                 drawn = self.draw(self.state('in-step', {'key': 'in-step', 'tone': 'ok'}, choice='real-named',
                                              follow=dict(follow, waiting=waiting)))

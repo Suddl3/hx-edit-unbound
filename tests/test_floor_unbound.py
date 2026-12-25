@@ -1,10 +1,11 @@
 """The Floor's Unbound settings (src/floor_unbound.py): the table the firmware sends, the values in its pack words and the
-settings file. tests/fixtures/floor_unbound_tables.json holds the tables of four firmware builds."""
+settings file. tests/fixtures/floor_unbound_tables.json holds the tables of six firmware builds."""
 import json
 import struct
 import sys
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'src'))
 
@@ -14,6 +15,8 @@ TABLES = {name: bytes.fromhex(value) for name, value in
           json.loads((Path(__file__).parent / 'fixtures' / 'floor_unbound_tables.json').read_text(encoding='utf-8')).items()
           if name != 'about'}
 BLOCKS, PATHS, FILTER, MODEL_LIST, NAME_ENTRY = 0xCC, 0xCD, 0xCE, 0xCF, 0xD0
+INTERFACE, ASKED, PICTURES, FOCUS, NAMES = 0xE4, 0xE5, 0xE6, 0xE7, 0xE8       # (word 62, bits 8 to 13)
+VERSION_LOCK = 0xE1                                                          # (word 62, bit 0, in older builds too)
 
 
 def table(name='SMNLIV'):
@@ -191,6 +194,32 @@ class FileTests(unittest.TestCase):
         self.assertEqual(targets, {NAME_ENTRY: 0})
         self.assertEqual((skipped, bad), (['f'], ['a', 'b', 'c', 'd', 'g']))
 
+    def test_a_file_from_an_older_build_leaves_the_interface_and_its_question_alone(self):
+        # (word 62: an older build's one setting there is put back in its bit; bits 8 to 13 stay as the Floor has them, so
+        # the first start's question is neither answered nor asked again)
+        old, new = table('NO-PAGE'), table('SWITCHES')
+        self.assertIn(VERSION_LOCK, old.settings)
+        data = json.dumps(unbound.export(old, {58: 0x57FFFFFF, 59: unbound.EMPTY_WORD, 62: unbound.EMPTY_WORD | 3})).encode()
+        targets, _, _ = unbound.plan(new, unbound.read_file(data))
+        self.assertIn(VERSION_LOCK, targets)
+        self.assertFalse(targets.keys() & {INTERFACE, ASKED, PICTURES, FOCUS, NAMES})
+        ours = 0x3F << 8
+        for start in (unbound.EMPTY_WORD, unbound.EMPTY_WORD | ours, unbound.EMPTY_WORD | 0x1500, 0x57FFFFFF):
+            word = unbound.insert(new.settings[VERSION_LOCK], start, targets[VERSION_LOCK])
+            self.assertEqual(word & ours, start & ours, hex(start))
+
+    def test_the_record_that_the_question_was_answered_is_never_in_a_file_or_put_back(self):
+        new = table('SWITCHES')
+        asked = new.settings[ASKED]
+        self.assertFalse(asked.shown)
+        answered = unbound.insert(asked, unbound.EMPTY_WORD, 1)
+        found = unbound.export(new, {58: unbound.EMPTY_WORD, 59: unbound.EMPTY_WORD, 62: answered})
+        self.assertNotIn(unbound.key(ASKED), found['settings'])
+        self.assertIn(unbound.key(INTERFACE), found['settings'])
+        self.assertEqual(unbound.plan(new, [(unbound.key(ASKED), 1, 'Interface Asked')]), ({}, ['Interface Asked'], []))
+        # (a word the Floor never marked starts at the defaults: not answered)
+        self.assertEqual(unbound.value(asked, unbound.insert(new.settings[PICTURES], 0, 0)), 0)
+
     def test_a_file_that_is_not_one(self):
         good = {'kind': unbound.FILE_KIND, 'format': 1, 'settings': {}}
         self.assertEqual(unbound.read_file(json.dumps(good).encode()), [])
@@ -220,9 +249,55 @@ class PageTests(unittest.TestCase):
                          ('Numbers', 'Meters', True, False))
         self.assertEqual(len(self.CATEGORIES[0]['pages'][1]['rows']), 1)       # (the list's rows are not written into)
 
+    def places(self, out):
+        """{row ID: [(category, page), ...]} of the page's rows."""
+        found = {}
+        for category in out:
+            for page in category['pages']:
+                for row in page['rows']:
+                    found.setdefault(row['id'], []).append((category['name'], page['name']))
+        return found
+
+    def test_look_a_is_shown_once_on_the_page_the_floor_has_it(self):
+        words = {58: unbound.EMPTY_WORD, 59: unbound.EMPTY_WORD, 62: unbound.EMPTY_WORD}
+        for name, place in (('SWITCHES', ('Unbound', 'Unbound: Look A')), ('NO-PAGE', ('Preferences', '2')),
+                            ('SMNLIV', ('Preferences', '2'))):
+            with self.subTest(name):
+                out = unbound.merge(self.CATEGORIES, table(name), words)
+                found = self.places(out)
+                self.assertEqual([found[0x10000 + v] for v in (MODEL_LIST, NAME_ENTRY)], [[place], [place]])
+                self.assertEqual({k for k, v in found.items() if len(v) > 1}, set())
+                self.assertEqual(sorted(k - 0x10000 for k in found if k > 0x10000), sorted(s.vid for s in table(name).shown()))
+        self.assertEqual([p['name'] for p in unbound.merge(self.CATEGORIES, table('SWITCHES'), words)[2]['pages']][-4:],
+                         ['Unbound: Interface (restart to apply)', 'Unbound: Look A', 'Unbound: Pictures', 'Unbound: Model Names'])
+
     def test_without_the_word_a_row_is_missing(self):
         row = unbound.merge([], table('SPMNV'), {})[0]['pages'][0]['rows'][0]
         self.assertEqual((row['value'], row['missing'], row['changed']), (None, True, False))
+
+
+class ModelNamesTests(unittest.TestCase):
+    def test_the_names_the_setting_says(self):
+        new = table('SWITCHES')
+        setting = new.settings[NAMES]
+        self.assertEqual((setting.name, setting.choices), ('Model Names', ('Default', 'Real')))
+        self.assertEqual(unbound.model_names(new, {62: unbound.EMPTY_WORD}), 'helix')
+        self.assertEqual(unbound.model_names(new, {62: unbound.insert(setting, unbound.EMPTY_WORD, 1)}), 'real')
+        self.assertEqual(unbound.model_names(new, {62: 0}), 'helix')                # (never set: the default)
+        self.assertIsNone(unbound.model_names(new, {}))
+        self.assertIsNone(unbound.model_names(table('SMNLIV'), {62: unbound.EMPTY_WORD}))
+        self.assertIsNone(unbound.model_names(None, {62: unbound.EMPTY_WORD}))
+
+    def test_whether_the_firmware_can_switch_its_names(self):
+        def said(table_state, found=None, state='read'):
+            return unbound.names_switch(SimpleNamespace(state=state, table_state=table_state, table=found))
+        self.assertIs(said('table', table('SWITCHES')), True)
+        self.assertIs(said('table', table('SMNLIV')), False)
+        self.assertIs(said('none'), False)                      # (it answered, and lists no settings: an older build)
+        self.assertIs(said('none', state='no-answer'), False)   # (the settings request failed after that answer)
+        for unknown in (said('none', state='not-asked'), said('none', state='not-floor'), said('newer'), said('bad'),
+                        unbound.names_switch(None)):
+            self.assertIsNone(unknown)
 
 
 if __name__ == '__main__':

@@ -564,7 +564,7 @@ class WiringTests(unittest.TestCase):
         self.assertLess(source.index('rpc.exports = floorStoreLiveExports('), source.index('Object.assign(rpc.exports, floorSettingsLiveExports('))
         self.assertIn('job_lock=FLOOR_JOB, trace=trace)', source)
         self.assertIn('settings_change.note(payload)', source)
-        self.assertIn('settings_change.on_change = lambda: workbench.show_options(menu_options())', source)
+        self.assertIn('settings_change.on_change = settings_changed', source)
         build = (ROOT / 'build-windows.py').read_text(encoding='utf-8')
         self.assertIn("'floor_settings_change.py', 'floor_settings_live.js'", build)
         page = (ROOT / 'workbench.html').read_text(encoding='utf-8')

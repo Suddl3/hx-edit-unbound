@@ -307,9 +307,9 @@
       case 'names':
         card = follows('names')
           ? {calm: true, title: 'Your Floor shows ' + (h.floor === 'real' ? 'real' : 'Helix') + ' names, so HX Edit shows them too.',
-             line: 'Show gear as wants ' + (h.floor === 'real' ? 'Helix' : 'real') + ' names. ' + namesHow(h.floor) + ' The pictures are the same on both.'}
+             line: 'Show gear as wants ' + (h.floor === 'real' ? 'Helix' : 'real') + ' names. ' + namesHow(h.floor, s.namesSwitch) + ' The pictures are the same on both.'}
           : {calm: true, title: 'Your Floor shows ' + (h.floor === 'real' ? 'real' : 'Helix') + ' names.',
-             line: 'HX Edit shows ' + (h.floor === 'real' ? 'Helix' : 'real') + ' names. ' + namesHow(h.floor) + ' The pictures are the same on both.'}; break;
+             line: 'HX Edit shows ' + (h.floor === 'real' ? 'Helix' : 'real') + ' names. ' + namesHow(h.floor, s.namesSwitch) + ' The pictures are the same on both.'}; break;
       default: {
         // (a Floor with the whole capture picture set holds all of them; one from before the set, just this PC's captures')
         const set = row('capture-set').floor || {};
@@ -324,8 +324,8 @@
     if (s.restart) card.restart = {text: 'Restart your Floor to see the new pictures: turn it off and on once.', link: {do: 'restarted', label: 'Done'}};
     const notes = [];
     if ((s.notes || []).includes('names')) notes.push(follows('names')
-      ? 'Your Floor shows ' + (f.names === 'real' ? 'real' : 'Helix') + ' names, so HX Edit shows them too. ' + namesHow(f.names)
-      : 'Your Floor shows ' + (f.names === 'real' ? 'real' : 'Helix') + ' names. ' + namesHow(f.names));
+      ? 'Your Floor shows ' + (f.names === 'real' ? 'real' : 'Helix') + ' names, so HX Edit shows them too. ' + namesHow(f.names, s.namesSwitch)
+      : 'Your Floor shows ' + (f.names === 'real' ? 'real' : 'Helix') + ' names. ' + namesHow(f.names, s.namesSwitch));
     // (what HX Edit's own lists can show only from a new start: the Workbench and Focus Mode already match the Floor)
     if (fo && (fo.next_start || []).length) notes.push('HX Edit will match your Floor at its next start.');
     if (notes.length) card.note = notes.join(' ');
@@ -357,11 +357,11 @@
     // Show gear as: four choices, one setting (the names and the pictures together)
     const picked = local.choice || choice;          // (a click shows at once; the launcher's state follows)
     // (following the Floor: the choice waits only where it differs, gear_follow's waiting: pictures for a send, names
-    // for a firmware)
+    // for a change on the Floor)
     const waits = new Set(((fo && fo.waiting) || []).map(w => w.what));
-    const waitsFor = waits.has('pictures') && waits.has('names') ? ' Your choice here waits for a picture update and a firmware with those names.'
+    const waitsFor = waits.has('pictures') && waits.has('names') ? ' Your choice here waits for a picture update and those names on the Floor.'
                    : waits.has('pictures') ? ' Your choice here waits for a picture update.'
-                   : waits.has('names') ? ' Your choice here waits for a firmware with those names.' : '';
+                   : waits.has('names') ? ' Your choice here waits for those names on the Floor.' : '';
     const choiceView = {options: CHOICES.map(([id, label]) => ({id, label, on: id === picked})),
                         hint: follows('names') || follows('pictures') ? 'HX Edit shows gear the way your Floor has it.' + waitsFor
                             : local.changed ? 'HX Edit shows the new names and pictures the next time it starts.' : 'One choice for names and pictures, in HX Edit and on the Floor.'};
@@ -454,11 +454,13 @@
     }
   }
 
-  // How to change the names on the Floor (hx-unbound-floor names_switch.py: a setting, read at its start). A reading does
-  // not say whether this firmware has the page, so both are said.
-  function namesHow(shown) {
-    return 'To change them, choose ' + (shown === 'real' ? 'Helix' : 'Real Gear') + ' on the Floor at Global Settings > Unbound: Model Names, ' +
-           'then restart it. Firmware without that page can’t switch its names.';
+  // How to change the names on the Floor (hx-unbound-floor names_settings.py: Default or Real, at once). can: whether its
+  // firmware has that setting (the state's namesSwitch, floor_unbound.names_switch); when that isn't known, both are said.
+  function namesHow(shown, can) {
+    if (can === false) return 'This firmware can’t switch its names: they come with the firmware build.';
+    const set = 'To change them, set Global Settings > Unbound > Model Names to ' + (shown === 'real' ? 'Default' : 'Real');
+    return can ? set + ', on the Floor or on HX Edit’s Floor settings page. The Floor changes at once. HX Edit sees a change made on the Floor at its next start.'
+               : set + ' on the Floor. Firmware without that page can’t switch its names.';
   }
 
   const VIA = {identify: ' its identify query', emmc: ' through its memory'};
