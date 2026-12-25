@@ -875,8 +875,8 @@ class LibraryTests(unittest.TestCase):
         page = (ROOT / 'workbench.html').read_text(encoding='utf-8')
         body = page[page.index('function drawFloorSlots() {'):page.index("// the Full store's numbers, under the IR slots")]
         # only slots listed and clearable: never one the loaded preset uses, never one a filter or search hides
-        self.assertIn("rows.filter(r => r.slot <= 127 && !r.here && match(r))", body)
-        self.assertIn('header.firstChild.replaceWith(all);', body)
+        self.assertIn("rows.filter(r => r.slot <= 127 && match(r)), slotChecked);", body)     # (workbenchSlotsPickAll: not r.here)
+        self.assertIn("const tickable = rows.filter(r => pickAll.slots.includes(r.slot));", body)
         self.assertIn('e.shiftKey && tickable.some(r => r.slot === slotAnchor)', body)
         self.assertIn("e.stopPropagation(); if (row.here) return;", body)
         self.assertIn('if (e.shiftKey || e.ctrlKey || e.metaKey) { chk.onclick(e); return; }', body)   # a row: its box

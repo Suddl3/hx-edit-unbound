@@ -6038,8 +6038,8 @@ function drawFloorSlots() {
   const match = r => (!q || r.name.toLowerCase().includes(q) || String(r.slot) === q) && shows[slotFilter === 'free' ? 'all' : slotFilter](r);
   // the heading's box: select every shown slot the loaded preset does not use, or none once all are (workbenchSlotsPickAll)
   // (none in a store Floor's store list: its rows are store numbers, with no boxes of their own)
-  const listed = slotFilter === 'free' || listView.store ? [] : rows.filter(r => r.slot <= 127 && match(r));
-  const pickAll = workbenchSlotsPickAll(listed, slotChecked), tickable = listed.filter(r => !r.here);   // (tickable: what a Shift-click's range may take)
+  const pickAll = workbenchSlotsPickAll(slotFilter === 'free' || listView.store ? [] : rows.filter(r => r.slot <= 127 && match(r)), slotChecked);
+  const tickable = rows.filter(r => pickAll.slots.includes(r.slot));       // (what a Shift-click's range may take)
   const all = el('span', 'chk' + (pickAll.state === 'all' ? ' on' : pickAll.state === 'some' ? ' part' : '') + (pickAll.slots.length ? '' : ' off'));
   all.innerHTML = pickAll.state === 'all' ? TICK : pickAll.state === 'some' ? DASH : '';
   all.title = !pickAll.slots.length ? 'No slot here to select' : pickAll.state === 'all' ? 'Select none' : 'Select all ' + pickAll.slots.length + ' shown';
