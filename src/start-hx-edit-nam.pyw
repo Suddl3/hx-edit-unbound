@@ -1717,7 +1717,13 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                                              f"{line.get('live')} of {line.get('total')}, at the start {line.get('start')}")
                     live_store.self_check(library, FLOOR_SEEN, getattr(FLOOR_STORE_SESSION, 'listed', None), checked)
             if memory:
+                forgets = payload.get('type') == 'slotMemory' and payload.get('forget') is True
+                before = remembered_captures(memory) if forgets else 0
                 memory.receive(payload)
+                # (the last remembered capture forgotten, as a slot check finds its slot empty: an emptied library is
+                # no longer taken for a missing one (workbench.library_problem), so its views are drawn again)
+                if forgets and before and not remembered_captures(memory) and library is not None:
+                    library.changed()
                 # (the Workbench's Floor slots: which presets use each slot, and our own previews in 128, as they change)
                 if workbench is not None and payload.get('type') == 'presetUsage':
                     workbench.show_usage(usage_view(memory.presets()))
