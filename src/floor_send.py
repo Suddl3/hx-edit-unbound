@@ -146,18 +146,23 @@ def _own_windows(process):
 
 def bring_forward(process):
     """Put a send window's own windows in front (restored if minimised). Raising it to the top and back puts it above
-    HX Edit even when Windows refuses this process the focus. True when a window of it was found."""
-    found = _own_windows(process)
+    HX Edit even when Windows refuses this process the focus. True when a window of it was found and Windows raised it."""
+    found, raised = _own_windows(process), False
     if found:
         import ctypes
-        user32 = ctypes.windll.user32
+        from ctypes import wintypes
+        user32 = ctypes.WinDLL('user32')            # (its own: the types below are set for nobody else)
+        # HWND_TOPMOST (-1) and HWND_NOTOPMOST (-2) are pointers: without the types they go as 32 bits, and 64-bit
+        # Windows refuses the call (1400, invalid window handle), so a window behind HX Edit stayed behind it.
+        user32.SetWindowPos.argtypes = (wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                                        ctypes.c_int, wintypes.UINT)
     for hwnd in found:
         if user32.IsIconic(hwnd):
             user32.ShowWindow(hwnd, 9)                                              # SW_RESTORE
         for where in (-1, -2):                                                      # HWND_TOPMOST, then HWND_NOTOPMOST
-            user32.SetWindowPos(hwnd, where, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0040)  # SWP_NOSIZE | SWP_NOMOVE | SWP_SHOWWINDOW
+            raised = bool(user32.SetWindowPos(hwnd, where, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0040)) or raised  # SWP_NOSIZE | SWP_NOMOVE | SWP_SHOWWINDOW
         user32.SetForegroundWindow(hwnd)
-    return bool(found)
+    return raised
 
 
 def close_window(process):

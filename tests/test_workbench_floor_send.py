@@ -140,6 +140,30 @@ class FloorActionsTests(unittest.TestCase):
             forward.assert_not_called()
             close.assert_called_once_with(window)       # (its Resume must not start a second send beside the new one)
 
+    @unittest.skipUnless(os.name == 'nt', 'a real window of Windows')
+    def test_bring_forward_raises_a_real_window_and_says_no_for_one_that_is_gone(self):
+        """On a Floor (2026-12-25) Windows refused the raise (1400: HWND_TOPMOST went as 32 bits), the window stayed
+        behind HX Edit, and the words said "It is in front now." True only when Windows took it."""
+        import ctypes
+        from ctypes import wintypes
+        user32 = ctypes.WinDLL('user32')
+        user32.CreateWindowExW.restype = wintypes.HWND
+        user32.CreateWindowExW.argtypes = (wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD, ctypes.c_int,
+                                           ctypes.c_int, ctypes.c_int, ctypes.c_int, wintypes.HWND, wintypes.HMENU,
+                                           wintypes.HINSTANCE, wintypes.LPVOID)
+        user32.DestroyWindow.argtypes = (wintypes.HWND,)
+        # (a popup of one pixel off the screen, that takes no focus: WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, WS_POPUP)
+        window = user32.CreateWindowExW(0x80 | 0x08000000, 'STATIC', '', 0x80000000, -32000, -32000, 1, 1, None, None, None, None)
+        self.assertTrue(window)
+        with mock.patch.object(floor_send, '_own_windows', return_value=[window]):
+            try:
+                self.assertIs(floor_send.bring_forward(None), True)
+            finally:
+                user32.DestroyWindow(window)
+            self.assertIs(floor_send.bring_forward(None), False)
+        with mock.patch.object(floor_send, '_own_windows', return_value=[]):
+            self.assertIs(floor_send.bring_forward(None), False)
+
     def test_the_words_say_what_runs_and_where_only_when_it_was_found(self):
         for kind, words in (('send', 'A send to the Floor is running'), ('apply', 'The look is going to the Floor'),
                             ('check', 'HX Edit is reading your Floor')):
