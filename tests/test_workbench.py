@@ -720,7 +720,7 @@ class LevelsTests(unittest.TestCase):
         self.assertEqual(asked, {'open', 'close', 'levelScan', 'levelApply', 'levelUndo', 'levelGuitar', 'levelGuitarRemove', 'levelCancel', 'replace',
                                  'listenStop', 'optimizeCancel', 'lightCancel', 'optimize', 'light',
                                  'toolsDownload', 'toolsDismiss', 'toolsCancel', 'toolsRemove',
-                                 'end'})    # (a Save while the library's preview plays ends it first: Batch 3, 13:09)
+                                 'end', 'floorPut'})    # (a Save while the library's preview plays ends it first: Batch 3, 13:09)
 
         # the NAM library's Floor actions go through the same session (stage 5 part 2)
         floor = set(__import__('re').findall(r"do: (?:verified \? 'use' : 'load'|trial \? \{do: 'end'\} : \{do: '([a-z]+)')", page))
@@ -787,6 +787,17 @@ class LibraryTests(unittest.TestCase):
         self.assertIsNone(check({'do': 'openSource', 'id': 'def'}, entries))            # only a TONE3000 page opens
         self.assertIsNone(check({'do': 'iconDelete', 'value': 'graphic_eq_head'}, entries))   # only an uploaded one
         self.assertIsNone(check({'do': 'install', 'id': 'abc'}, entries))              # nothing for the Floor here
+        # the multi-select Delete: two or more captures, each in the library, each once
+        self.assertEqual(check({'do': 'removeMany', 'id': None, 'value': ['abc', 'def']}, entries), ('removeMany', None, ('abc', 'def')))
+        self.assertEqual(check({'do': 'removeMany', 'value': ['abc']}, entries), ('removeMany', None, ('abc',)))
+        self.assertIsNone(check({'do': 'removeMany', 'value': []}, entries))
+        many = {f'{n:064x}': {} for n in range(workbench.REMOVE_MANY_MAX + 1)}
+        self.assertIsNone(check({'do': 'removeMany', 'value': list(many)}, many))         # one message too many
+        self.assertLessEqual(len(json.dumps({'name': 'library', 'value': {'do': 'removeMany', 'id': None, 'value': list(many)[:-1]}})), 4096)
+        self.assertIsNone(check({'do': 'removeMany', 'value': ['abc', 'nope']}, entries))
+        self.assertIsNone(check({'do': 'removeMany', 'value': ['abc', 'abc']}, entries))
+        self.assertIsNone(check({'do': 'removeMany', 'value': 'abc,def'}, entries))
+        self.assertIsNone(check({'do': 'removeMany', 'value': ['abc', 7]}, entries))
 
     def test_only_what_the_panes_dialog_chose_and_only_files_of_that_kind(self):
         library, folder = self.library()
@@ -849,6 +860,27 @@ class LibraryTests(unittest.TestCase):
             stats = workbench.import_files(library, [big])
         self.assertEqual(stats['bad'], ['big.nam'])
 
+    def test_the_library_deletes_several_captures_at_once(self):
+        launcher = (ROOT / 'start-hx-edit-nam.pyw').read_text(encoding='utf-8')
+        self.assertIn("elif do == 'removeMany':\n                            library.remove_many(choice)", launcher)
+        page = (ROOT / 'workbench.html').read_text(encoding='utf-8')
+        self.assertEqual(page.count('onclick = e => libPick(e, row, rows);'), 2)       # the pictures and the list
+        self.assertIn("ask('library', {do: 'removeMany', id: null, value: ids.slice(at, at + REMOVE_MANY)});", page)
+        self.assertIn(f'const REMOVE_MANY = {workbench.REMOVE_MANY_MAX};', page)        # the page's batches fit the check
+        many = page[page.index('function libManySide('):page.index("// ---- the Floor's slots (Batch 3)")]
+        self.assertIn('await confirmBox(', many)                                       # it always asks first
+        self.assertIn('libPicked = new Set(rows.filter(r => libPicked.has(r.id))', page)   # only listed ones stay picked
+
+    def test_floor_slots_tick_a_range_or_every_slot_listed(self):
+        page = (ROOT / 'workbench.html').read_text(encoding='utf-8')
+        body = page[page.index('function drawFloorSlots() {'):page.index("// the Full store's numbers, under the IR slots")]
+        # only slots listed and clearable: never one the loaded preset uses, never one a filter or search hides
+        self.assertIn("rows.filter(r => r.slot <= 127 && !r.here && match(r))", body)
+        self.assertIn('header.firstChild.replaceWith(all);', body)
+        self.assertIn('e.shiftKey && tickable.some(r => r.slot === slotAnchor)', body)
+        self.assertIn("e.stopPropagation(); if (row.here) return;", body)
+        self.assertIn('if (e.shiftKey || e.ctrlKey || e.metaKey) { chk.onclick(e); return; }', body)   # a row: its box
+
     def test_the_pane_chooses_files_and_the_page_cannot_say_what_was_chosen(self):
         pane = (ROOT / 'focus_view.cs').read_text(encoding='utf-8')
         self.assertIn('if ((string)name == "choose") { Choose(value as Dictionary<string, object>); return; }', pane)
@@ -881,6 +913,31 @@ class LibraryFloorTests(unittest.TestCase):
         for refused in ({'do': 'load', 'arg': 'b' * 64}, {'do': 'load', 'arg': 'x'}, {'do': 'replace', 'arg': 0},
                         {'do': 'replace', 'arg': True}, {'do': 'replace', 'arg': '12'}, {'do': 'save', 'arg': capture}, {'do': 'remove', 'arg': capture}):
             self.assertIsNone(check(refused, entries))
+
+    def test_the_selection_goes_on_the_floor_in_one_checked_message(self):
+        one, two = 'a' * 64, 'b' * 64
+        entries = {one: {}, two: {}}
+        check = workbench.checked_floor
+        self.assertEqual(check({'do': 'floorPut', 'ids': [one, two]}, entries), f'floorPut:{one},{two}')
+        self.assertEqual(check({'do': 'floorPut', 'ids': [one]}, entries), f'floorPut:{one}')
+        many = {f'{n:064x}': {} for n in range(workbench.REMOVE_MANY_MAX + 1)}
+        self.assertIsNone(check({'do': 'floorPut', 'ids': list(many)}, many))           # one message too many
+        self.assertLessEqual(len(json.dumps({'name': 'levels', 'value': {'do': 'floorPut', 'ids': list(many)[:-1]}})), 4096)
+        for refused in ({'do': 'floorPut', 'ids': []}, {'do': 'floorPut', 'ids': [one, one]},
+                        {'do': 'floorPut', 'ids': [one, 'c' * 64]}, {'do': 'floorPut', 'ids': f'{one},{two}'},
+                        {'do': 'floorPut', 'ids': [one, 7]}, {'do': 'floorPut', 'arg': one}):
+            self.assertIsNone(check(refused, entries))
+        page = (ROOT / 'workbench.html').read_text(encoding='utf-8')
+        many_side = page[page.index('function libManyFloor('):page.index("// ---- the Floor's slots (Batch 3)")]
+        self.assertIn("ask('levels', {do: 'floorPut', ids: ids.slice(at, at + REMOVE_MANY)});", many_side)
+        self.assertIn('if (storeShown()) return box;', many_side)       # a store Floor puts each version on its own
+        script = (ROOT / 'tone_view.js').read_text(encoding='utf-8')
+        self.assertIn("if (request.action === 'floorPut') return floorPut(request);", script)
+        # never a second copy: a slot still being checked counts, on the page, in the host and in HX Edit
+        self.assertIn('put.disabled = true;', many_side)
+        self.assertIn("const shown = namView.shownCaptureSlots?.(request.identity, undefined) || [];", script)
+        host = (ROOT / 'tone_preview.py').read_text(encoding='utf-8')
+        self.assertIn("and not entries[identity].get('irSlots') and not entries[identity].get('pendingSlots')]", host)
 
     def test_the_versions_are_the_library_pages_own_commands(self):
         capture = 'a' * 64

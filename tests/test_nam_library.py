@@ -97,6 +97,27 @@ class LibraryTests(unittest.TestCase):
             self.assertEqual(library.entries(), {})
             self.assertFalse(Path(folder, 'library', f'{first}.nam').exists())
 
+    def test_remove_many_writes_the_catalog_once_and_tells_the_pages_once(self):
+        with tempfile.TemporaryDirectory() as folder:
+            library = Library(Path(folder, 'library'))
+            ids = []
+            for n in range(4):
+                capture = Path(folder, f'c{n}.nam')
+                capture.write_text('{"weights": [%d]}' % n, encoding='utf-8')
+                ids.append(library.add(capture))
+            changes, writes = [], []
+            library.subscribe(lambda: changes.append(1))
+            write = library._write
+            with patch.object(library, '_write', side_effect=lambda entries: (writes.append(1), write(entries))):
+                self.assertEqual(library.remove_many([ids[0], ids[2], 'not-in-the-library', ids[0]]), 2)
+            self.assertEqual((len(writes), len(changes)), (1, 1))
+            self.assertEqual(sorted(library.entries()), sorted([ids[1], ids[3]]))
+            for gone in (ids[0], ids[2]):
+                self.assertFalse(Path(library.folder, gone + '.nam').exists())
+            self.assertTrue(Path(library.folder, ids[1] + '.nam').exists())
+            self.assertEqual(library.remove_many(['not-in-the-library']), 0)     # nothing to remove: no write
+            self.assertEqual(len(writes), 1)
+
     def test_a_kept_wav_with_its_original_attached_can_be_trained_and_keeps_its_identity(self):
         with tempfile.TemporaryDirectory() as folder:
             library = Library(Path(folder, 'library'))

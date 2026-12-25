@@ -5433,6 +5433,34 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
     return {cleared: result.cleared};
   }
 
+  function floorPut(request) {
+    // Put on the Floor for several library captures (the NAM library's selection): one capture a request, into the lowest
+    // empty User IR slot 1..127, registered as its capture. No block changes and no preset is touched. A capture already
+    // read back in a slot answers with that slot and is not put on the Floor twice.
+    if (active.transfer || active.pendingTransfer || active.orphanTransfer) throw new Error('End the current preview before putting captures on the Floor.');
+    if (typeof request.identity !== 'string' || !/^[a-f0-9]{64}$/.test(request.identity)) throw new Error('Invalid library capture identity.');
+    if (typeof request.file !== 'string' || !request.file) throw new Error('No capture file to put on the Floor.');
+    const existing = namView.verifiedCaptureSlot(request.identity, undefined, undefined, false);
+    if (existing) return reply(request, {usedSlot: existing});
+    // (shown in a slot that is not read back yet, e.g. one just put there: never a second copy)
+    const shown = namView.shownCaptureSlots?.(request.identity, undefined) || [];
+    if (shown.length) return reply(request, {usedSlot: shown[0]});
+    const slot = namView.freeSlots(AUDITION_SLOT).find(value => value >= 1 && value <= 127);
+    if (!slot) throw new Error('No empty User IR slot 1–127 is left. Slot 128 is kept for previews.');
+    const transfer = namView.importPreview(request.file, slot, false);
+    poll(request, expired => {
+      if (transfer.error) { finishTransfer(transfer); throw new Error(transfer.error); }
+      if (!namView.previewName(transfer)) {
+        if (!expired) return null;
+        finishTransfer(transfer);
+        throw new Error(`HX Edit did not confirm the import. Check User IR ${slot} before retrying.`);
+      }
+      finishTransfer(transfer);
+      if (!namView.registerProfile(transfer)) throw new Error(`The capture is in User IR ${slot}; HX Edit did not confirm it.`);
+      return {loadedSlot: slot};
+    }, 12000, true);
+  }
+
   function placePermanent(request, slot, transfer) {
     // The capture's slot is known (read back, or just uploaded and confirmed): only now does the block change its model
     // (switchModel) when the version plays in another NAM block, and then the slot goes on it (applyPermanent).
@@ -5599,6 +5627,7 @@ function installToneView(tiles = [{ label: 'TONE3000', block: 'NAM A2 Lite', mod
       }
     }
     if (active.navigation) {
+      if (request.action === 'floorPut') return floorPut(request);   // (no block involved, as floorRemove)
       if (request.action === 'bind') return bindSelected(request);
       if (request.action === 'target') return chooseTarget(request);
       if (request.action === 'end' || request.action === 'close' || request.action === 'autoEnd') {
