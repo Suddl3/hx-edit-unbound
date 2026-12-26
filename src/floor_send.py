@@ -333,6 +333,18 @@ def tool_env(settings=None, link='usb'):
     res = hx_edit_res()
     if res:
         env['HX_EDIT_RES'] = str(res)
+    pid = (_settings() if settings is None else settings).get('floorPid')
+    text = str(pid).strip() if pid is not None else ''
+    if text:
+        try:
+            value = int(text, 0)
+        except ValueError:
+            try:
+                value = int(text, 16)
+            except ValueError:
+                value = None
+        if value is not None and 0 <= value <= 0xffff:
+            env['HX_PID'] = f'0x{value:04x}'    # the tools open this unit (an LT is 0x424a, a Floor 0x4248)
     env['PYTHONIOENCODING'] = 'utf-8'
     return env
 
