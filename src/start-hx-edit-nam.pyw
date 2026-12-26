@@ -22,9 +22,8 @@ FLOOR_SETTINGS_KEEP = None   # the kept copy and its question after a firmware i
 FLOOR_STORE_SESSION = None   # this launch's capture-store session (floor_capture_store.SessionReport), when one ran
 SIM_STORE = None    # DEVELOPER ONLY: the simulated store of a test copy that asks for it (dev_sim_store; never packaged)
 SHOWN = None        # what this launch's copy shows of the gear: gear_follow.follow's answer (name_gear), or None
-# (look sync's two lines, gear_follow: the panes show them for a moment; Art packs keeps the first while it is true)
+# (look sync's line, gear_follow: the panes show it for a moment; Art packs keeps it while it is true)
 NEXT_START = 'HX Edit will match your Floor at its next start.'
-NAMES_FROM_FLOOR = 'Names follow your Floor. They come with its firmware.'
 CONVERTER = next((base / 'helix-lt-nam' / 'tools' / 'nam2ir.py' for base in (ROOT.parent, ROOT.parent.parent)
                   if (base / 'helix-lt-nam' / 'tools' / 'nam2ir.py').is_file()),
                  ROOT.parent.parent / 'helix-lt-nam' / 'tools' / 'nam2ir.py')
@@ -249,6 +248,40 @@ def snapshot_edits_follow(view):
         focus_view.set_snapshot_edits(view)
     except Exception as error:
         trace({'type': 'floorSettings', 'event': 'snapshot-edits-failed', 'error': f'{type(error).__name__}'})
+
+
+def floor_names_switch():
+    """Whether the Floor's firmware can switch its model names (floor_unbound.names_switch); None when not known."""
+    try:
+        import floor_unbound
+        return floor_unbound.names_switch(FLOOR_SETTINGS_READ)
+    except Exception:
+        return None
+
+
+def floor_names_now(values=None):
+    """The model names the Floor's Model Names setting says it shows ("helix" or "real"), from this start's reading or the
+    values a change left (floor_settings_change.Changes.values); None without the setting."""
+    try:
+        import floor_unbound
+        reading = FLOOR_SETTINGS_READ
+        return floor_unbound.model_names(getattr(reading, 'table', None),
+                                         getattr(reading, 'values', None) if values is None else values)
+    except Exception:
+        return None
+
+
+def note_floor_names(names, folder=None):
+    """Those names into the kept reading, which HX Edit's names follow (floor_send.note_names). Whether it changed."""
+    try:
+        import floor_send
+        changed = floor_send.note_names(names, folder)
+        if changed:
+            trace({'type': 'gear', 'event': 'floor-names', 'names': names})
+        return changed
+    except Exception as error:                  # (the names only: never the launch)
+        trace({'type': 'gear', 'event': 'floor-names-failed', 'error': f'{type(error).__name__}'[:80]})
+        return False
 
 
 def floor_settings_changing():
@@ -482,6 +515,11 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
 
     def names_from_floor():
         return bool(gear_now[0] and (gear_now[0].get('follows') or {}).get('names'))
+
+    def names_note():
+        # (what the switch says while the names follow the Floor)
+        import gear_follow
+        return gear_follow.names_note(floor_names_switch())
     if navigation:
         # Classic's "Chain pictures" (Reveal B12): HX Edit's own model pictures unless "3D gear" was chosen, put in place
         # before HX Edit reads them (both sets are kept in the copy: nam_catalog.patch_model_art); the trial build's
@@ -768,7 +806,7 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     meter.set_real_names(names_real())
                     for view in (workbench, focus):
                         if view is not None:
-                            view.notice(NAMES_FROM_FLOOR)
+                            view.notice(names_note())
                     if workbench is not None:
                         workbench.show_options(menu_options())
                 elif name == 'realNames':
@@ -884,7 +922,7 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
             def menu_options():
                 # (firmwareNotice: the Floor did not say which firmware it runs this launch; one line on the page until OK)
                 return {'level': bool(preview.level), 'menuRow': frame.menu_ok, 'menuBar': menu_bar_kept(), 'layout': layout_kept(),
-                        'firmwareNotice': firmware_note, 'realNames': names_real(), 'namesFromFloor': names_from_floor(),
+                        'firmwareNotice': firmware_note, 'realNames': names_real(), 'namesFromFloor': names_from_floor(), 'namesNote': names_note(),
                         # (floorSettings: the Floor settings page, read at this start: floor_settings.page_view; None: no page)
                         'floorSettings': FLOOR_SETTINGS if settings_change is None and unbound_files is None else settings_page(), 'drawerWidth': drawer_width_kept(), 'scenePin': scene_pin_kept()}
             def frame_show():
@@ -1094,6 +1132,8 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                 # Look sync (gear_follow, docs/LIVE_LOOK.md): a reading may say the Floor's gear differs from what HX Edit
                 # shows. The Workbench and Focus Mode follow at once (their catalog again, the Floor's names over the
                 # copy's); HX Edit's own block list, names and pictures only at its next start, said once, quietly.
+                if isinstance(state, dict):
+                    state['namesSwitch'] = floor_names_switch()      # (how Art packs says the names are changed)
                 follow = state.get('follow') if isinstance(state, dict) else None
                 if not isinstance(follow, dict) or SHOWN is None:
                     return
@@ -1634,13 +1674,23 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     pane_request(workbench, workbench_on[0] and not focus_on[0], name, value)
             if focus is not None:
                 focus.on_action = focus_action
+            names_noted = [floor_names_now()]
+            def settings_changed():
+                # The Floor settings page again; Model Names changed there, or by a settings file put back, works on the
+                # Floor at once, so HX Edit's names follow at once too
+                names = floor_names_now(settings_change.values if settings_change is not None else None)
+                if names is not None and names != names_noted[0]:
+                    names_noted[0] = names
+                    if note_floor_names(names, None if library is None else library.folder):
+                        floor_refresh()
+                workbench.show_options(menu_options())
             if (workbench is not None and FLOOR_SETTINGS_READ is not None and FLOOR_SETTINGS_READ.table is not None
                     and isinstance(FLOOR_SETTINGS, dict) and FLOOR_SETTINGS.get('state') == 'read'):
                 try:
                     import floor_unbound_files
                     unbound_files = floor_unbound_files.Files(
                         FLOOR_SETTINGS_READ, settings_change, trace=trace,
-                        on_change=lambda: workbench.show_options(menu_options()))
+                        on_change=settings_changed)
                 except Exception as error:
                     trace({'type': 'floorUnbound', 'event': 'unavailable', 'error': f'{type(error).__name__}'[:80]})
             if workbench is not None:
@@ -1648,7 +1698,7 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                 workbench.show_options(menu_options())
                 if settings_change is not None:
                     # (a change's steps and its end drawn on the page as they come)
-                    settings_change.on_change = lambda: workbench.show_options(menu_options())
+                    settings_change.on_change = settings_changed
                 from workbench import (LAYOUT, SCENE_PIN, DRAWER_WIDTH, checked_drawer_width, checked_scene_pin, LEVEL_COMMANDS, PINS, PREFS, UNSAVED, checked_unsaved, SESSION_PAGES, checked_chosen, checked_floor, checked_settings_chosen, checked_layout, checked_library, checked_store_remove, import_files,
                                        library_view, pinned, pins_after, prefs, prefs_after, previews_view, usage_view)
                 workbench.show_pins(pinned(nam_catalog.load_settings()))
@@ -2196,6 +2246,8 @@ def main():
             FLOOR_SETTINGS = floor_settings_view(settings_read)
             FLOOR_SETTINGS_READ = settings_read
             snapshot_edits_follow(FLOOR_SETTINGS)
+            # (the names it shows now, should the reading for Art packs below not reach it: they can change without a flash)
+            note_floor_names(floor_names_now())
             # (the kept copy after a firmware install: read and kept only with changing on and a page read; floor_settings_keep)
             FLOOR_SETTINGS_KEEP = floor_settings_kept()
             print(f'Floor firmware: {floor.describe()} ({floor.source})')

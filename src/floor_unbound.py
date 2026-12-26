@@ -28,9 +28,10 @@ EMPTY_SLOT = 0x17E
 NO_STRINGS = 0xFFFF                 # a table entry for a setting this build does not have
 NUMBER, SHOWN = 0x01, 0x80          # an entry's flags: a number (not choices); on a page in this build
 MAX_CHOICES = 64
-LOOK_A = (0xCF, 0xD0)               # Look A's two switches: on Preferences page 2 (knobs 5 and 6), not on an Unbound page
+LOOK_A = (0xCF, 0xD0)               # Look A's two switches: a build that has them on no Unbound page has them on Preferences 2
 LOOK_A_CATEGORY, LOOK_A_PAGE = 'Preferences', '2'
 CATEGORY = 'Unbound'
+MODEL_NAMES = 0xE8                  # Global Settings > Unbound > Model Names: 0 Default (Line 6's), 1 Real; works at once
 ROW_BASE = 0x10000                  # a row's ID on the page: ROW_BASE + vid (never one of the Floor's setting IDs)
 
 FILE_KIND = 'hx-unbound-floor-settings'
@@ -197,6 +198,25 @@ def text(setting, number):
     return str(number)
 
 
+def model_names(table, values):
+    """The model names the Floor shows by its Model Names setting ("helix" or "real") in {setting ID: value} of its Global
+    Settings; None for a build without the setting (its names come with the build) or without its word."""
+    setting = table.settings.get(MODEL_NAMES) if table is not None else None
+    now = None if setting is None or not setting.shown else current(setting, values or {})
+    return None if now is None else 'real' if now == 1 else 'helix'
+
+
+def names_switch(reading):
+    """Whether the Floor's firmware can switch its model names (it has the Model Names setting), from this launch's
+    floor_settings.Reading: True or False when the Floor said which settings it has, else None."""
+    state = getattr(reading, 'table_state', None)
+    if state == 'table':
+        setting = reading.table.settings.get(MODEL_NAMES)
+        return setting is not None and setting.shown
+    # ('none' is also what a reading starts with: only one that came after the Floor's 0x4f answer says so)
+    return False if state == 'none' and getattr(reading, 'state', 'not-asked') not in ('not-asked', 'not-floor') else None
+
+
 def row_id(setting):
     return ROW_BASE + setting.vid
 
@@ -228,10 +248,12 @@ def _line(setting, values, change):
 
 def merge(categories, table, values, change=None):
     """The page's categories (floor_settings.rows_view, without the list's own rows) with the table's settings added:
-    Look A's on Preferences page 2, the rest as the last category, Unbound, in the Floor's pages and their titles."""
+    as the last category, Unbound, in the Floor's pages and their titles. Look A's two are on its Unbound page in builds
+    that have one; in older builds they are on no Unbound page, and go on Preferences page 2, where those have them."""
     out = [dict(c, pages=[dict(p, rows=list(p['rows'])) for p in c['pages']]) for c in categories]
     shown = table.shown()
-    look = [s for s in shown if s.vid in LOOK_A]
+    paged = {v for _, vids in table.pages for v in vids}
+    look = [s for s in shown if s.vid in LOOK_A and s.vid not in paged]
     if look:
         category = next((c for c in out if c['name'] == LOOK_A_CATEGORY), None)
         if category is None:
@@ -247,7 +269,6 @@ def merge(categories, table, values, change=None):
         rows = [_line(table.settings[v], values, change) for v in vids if table.settings[v].shown]
         if rows:
             pages.append({'name': title, 'rows': rows})
-    paged = {v for _, vids in table.pages for v in vids}
     rest = [_line(s, values, change) for s in shown if s.vid not in paged and s.vid not in LOOK_A]
     if rest:
         pages.append({'name': CATEGORY, 'rows': rest})

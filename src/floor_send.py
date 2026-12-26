@@ -1426,7 +1426,7 @@ def shown_folder(pictures, settings=None):
 
 def save_seen(seen, folder=None):
     """Keep a reading. One that says nothing of the firmware (a send's "done", a Floor not connected) keeps the last
-    reading's firmware facts: the firmware does not change while HX Edit runs."""
+    reading's firmware facts: the firmware does not change while HX Edit runs (its names can: note_names)."""
     if isinstance(seen, dict) and seen.get('firmware') is None:
         before = load_seen(folder)
         seen = dict(seen, firmware=before.get('firmware') if before else None)
@@ -1441,9 +1441,26 @@ def save_seen(seen, folder=None):
     elif isinstance(seen, dict) and seen.get('why') != 'unsupported' and 'gear' not in seen:
         before = load_seen(folder)
         seen = dict(seen, gear=before.get('gear') if before else None)
+    _write_seen(seen, folder)
+
+
+def _write_seen(seen, folder):
     path = (Path(folder) if folder else library_folder()) / SEEN_FILE
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(seen, indent=1) + '\n', encoding='utf-8')
+
+
+def note_names(names, folder=None):
+    """The names the Floor's Model Names setting says it shows now ("helix" or "real", floor_unbound.model_names), into
+    the kept reading, whose own came with an earlier answer: this setting works at once. Only into a reading that
+    says the Floor's names. Whether it changed anything."""
+    seen = load_seen(folder)
+    firmware = seen.get('firmware') if seen else None
+    if names not in ('helix', 'real') or not isinstance(firmware, dict) \
+            or firmware.get('names') not in ('helix', 'real') or firmware['names'] == names:
+        return False
+    _write_seen(dict(seen, firmware=dict(firmware, names=names)), folder)
+    return True
 
 
 def can_read(settings=None):

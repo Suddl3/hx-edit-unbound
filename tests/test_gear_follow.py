@@ -145,6 +145,24 @@ class FloorSideTests(unittest.TestCase):
         floor_send.save_seen({'at': 3100, 'ok': False, 'why': 'busy', 'message': 'in use'}, self.folder)
         self.assertEqual(floor_send.floor_gear(self.folder), {'names': 'real', 'pictures': 'named'})
 
+    def test_names_changed_by_the_floors_own_setting_are_followed_at_once(self):
+        # (Global Settings > Unbound > Model Names works without a restart: the kept reading's names are older than that)
+        floor_send.save_seen(self.manifest({'id': 'real-gear', 'variant': 'named'}, names='helix'), self.folder)
+        before = floor_send.load_seen(self.folder)
+        self.assertTrue(floor_send.note_names('real', self.folder))
+        self.assertEqual(floor_send.floor_gear(self.folder), {'names': 'real', 'pictures': 'named'})
+        self.assertEqual(floor_send.load_seen(self.folder), dict(before, firmware=dict(before['firmware'], names='real')))
+        self.assertFalse(floor_send.note_names('real', self.folder))
+        self.assertFalse(floor_send.note_names(None, self.folder))
+        self.assertEqual(floor_send.floor_gear(self.folder)['names'], 'real')
+
+    def test_names_are_not_made_up_for_a_floor_whose_reading_says_none(self):
+        self.assertFalse(floor_send.note_names('real', self.folder))                # (never read)
+        self.assertIsNone(floor_send.load_seen(self.folder))
+        floor_send.save_seen(self.manifest(None, names=None), self.folder)
+        self.assertFalse(floor_send.note_names('real', self.folder))
+        self.assertIsNone(floor_send.floor_gear(self.folder)['names'])
+
     def test_untrusted_readings_are_not_followed(self):
         trusted = self.manifest({'id': 'real-gear', 'variant': 'named'})
         for name, reading in (('stale manifest', dict(trusted, manifest=None, manifest_state='stale')),
@@ -270,12 +288,57 @@ class CopyNamesTests(unittest.TestCase):
         menu = launcher[launcher.index("                elif name == 'realNames' and names_from_floor():"):launcher.index("                elif name == 'irDots':")]
         held = menu[:menu.index("                elif name == 'realNames':\n")]
         self.assertNotIn('save_setting', held)                                          # (the Floor's names: nothing changes)
-        self.assertIn('view.notice(NAMES_FROM_FLOOR)', held)
+        self.assertIn('view.notice(names_note())', held)
         self.assertIn('nam_catalog.save_setting(nam_catalog.REAL_NAMES_KEY, on)', menu[len(held):])   # (no Floor names: as before)
         self.assertIn("'realNames': names_real(), 'namesFromFloor': names_from_floor(),", launcher)
         self.assertNotIn('nam_catalog.real_names_on())', launcher.replace('nam_catalog.real_names_on() if', ''))
         page = (ROOT / 'workbench.html').read_text(encoding='utf-8')
-        self.assertIn("options.namesFromFloor ? 'As your Floor has them: they come with its firmware.'", page)
+        self.assertIn('options.namesFromFloor ? options.namesNote :', page)
+        self.assertIn("'namesNote': names_note(),", launcher)
+
+    def test_what_the_switch_says_is_true_of_the_floors_firmware(self):
+        page = 'Names follow your Floor. Change them on the Floor: Global Settings > Unbound > Model Names'
+        self.assertEqual(gear_follow.names_note(True), page + '.')
+        self.assertEqual(gear_follow.names_note(None), page + ', if its firmware has that page.')
+        self.assertEqual(gear_follow.names_note(False), 'Names follow your Floor. They come with its firmware.')
+
+    def test_model_names_changed_on_the_settings_page_is_followed_at_once(self):
+        # the launcher's settings_changed, run as it is written, with this start's reading and a change's values
+        import textwrap
+        from types import SimpleNamespace
+        import floor_unbound
+        from test_floor_unbound import NAMES, TABLES
+        from test_startup_problems import launcher_module
+        launcher = launcher_module()
+        table = floor_unbound.read_table(TABLES['SWITCHES'])
+        word = lambda value: floor_unbound.insert(table.settings[NAMES], floor_unbound.EMPTY_WORD, value)
+        launcher.FLOOR_SETTINGS_READ = SimpleNamespace(state='read', table_state='table', table=table, values={62: word(0)})
+        self.assertEqual((launcher.floor_names_switch(), launcher.floor_names_now()), (True, 'helix'))
+        source = (ROOT / 'start-hx-edit-nam.pyw').read_text(encoding='utf-8').replace('\r\n', '\n')
+        start = source.index('            names_noted = [floor_names_now()]')
+        code = textwrap.dedent(source[start:source.index('            if (workbench is not None and FLOOR_SETTINGS_READ', start)])
+        with tempfile.TemporaryDirectory() as folder:
+            floor_send.save_seen({'at': 2000, 'ok': True, 'store': True, 'firmware': {'artPacks': True, 'names': 'helix'}}, folder)
+            drawn, refreshed = [], []
+            changes = SimpleNamespace(values={62: word(0)})
+            space = dict(vars(launcher), settings_change=changes, library=SimpleNamespace(folder=folder), menu_options=dict,
+                         workbench=SimpleNamespace(show_options=drawn.append), floor_refresh=lambda: refreshed.append(1))
+            exec(code, space)
+            space['settings_changed']()                                  # (another setting changed: the page only)
+            self.assertEqual((len(drawn), len(refreshed)), (1, 0))
+            changes.values = {62: word(1)}
+            space['settings_changed']()
+            space['settings_changed']()
+            self.assertEqual((len(drawn), len(refreshed)), (3, 1))       # (once, however many steps a change has)
+            self.assertEqual(floor_send.floor_gear(folder)['names'], 'real')
+        launcher.FLOOR_SETTINGS_READ = None                              # (no Floor read at this start)
+        self.assertEqual((launcher.floor_names_switch(), launcher.floor_names_now()), (None, None))
+
+    def test_the_start_notes_the_names_before_the_floor_is_read_for_art_packs(self):
+        source = (ROOT / 'start-hx-edit-nam.pyw').read_text(encoding='utf-8')
+        self.assertLess(source.index('note_floor_names(floor_names_now())'), source.index('floor_work = floor_start_work()'))
+        self.assertLess(source.index('FLOOR_SETTINGS_READ = settings_read'), source.index('note_floor_names(floor_names_now())'))
+        self.assertIn("state['namesSwitch'] = floor_names_switch()", source)
 
 
 class PaneFollowTests(unittest.TestCase):

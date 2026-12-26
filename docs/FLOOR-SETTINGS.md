@@ -132,8 +132,8 @@ one of twelve IDs, 58 and 59 first) and the Unbound pages with their titles.
 | nil (the build did not find its table), or anything that does not hold together | "The Floor's list of Unbound settings could not be read." (never a failed launch) |
 
 - **Where:** the **Unbound** group of the page, in the Floor's page order with its page titles (in the columns the word
-  "Unbound:" is left off each title). Look A's two switches are on Preferences page 2, as on the Floor, tagged
-  "Unbound". The old rows for 61, 74, 122, 118 and 119 are not shown for a build that sends the key, read or not.
+  "Unbound:" is left off each title). Look A's two switches are on their page there when the Floor has them on one
+  ("Unbound: Look A"); on older builds they are on Preferences page 2, as on the Floor, tagged "Unbound". The old rows for 61, 74, 122, 118 and 119 are not shown for a build that sends the key, read or not.
 - **Values:** the pack words come with the other settings (command 85). A word is valid only with its mark in bits
   30..27; a bad word, or a value above a setting's range, reads as the default, as on the Floor.
 - **Changing** is off with `"floorSettingsChange": false`, as for the other rows. A choice is a switch or a drop-down, a number
@@ -158,6 +158,9 @@ The file is chosen in Windows' own dialog.
   not name are left as they are. Each word is read, written once with all its new values and read again; nothing is
   written where the Floor already has the values. A write not known stops the restore.
 - The same file moves settings between builds. A firmware install keeps the pack words itself.
+- **The first start's question** (which screens, Default or Look A; pack word 62): that it was answered is a setting the
+  Floor shows on no page, so it is never in a file and never written. A file from older firmware has none of Interface,
+  Block Pictures, Focus View or Model Names, and writing another setting of that word leaves their bits as they are.
 
 ### To try on a Floor
 

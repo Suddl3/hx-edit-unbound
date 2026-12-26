@@ -2,9 +2,10 @@
 
 The library's "Show gear as" (settings.json "showGearAs", nam_catalog.gear_choice) is what the player wants. What HX
 Edit shows follows the Floor wherever the Floor's side is known and can be trusted: its names from its firmware (the
-identify reply's "real" feature), its pictures from a manifest checked against its picture store. Names and pictures
-follow separately (a Floor can have real names with 3D pictures). The library's choice is never overwritten: where it
-differs from the Floor it waits, for a picture update (pictures) or a firmware build (names).
+identify reply's "real" feature: the names it shows as it answers), its pictures from a manifest checked against its
+picture store. Names and pictures follow separately (a Floor can have real names with 3D pictures). The library's choice
+is never overwritten: where it differs from the Floor it waits, for a picture update (pictures), or for the names to be
+changed on the Floor (Global Settings > Unbound > Model Names, at once; older firmware: another build).
 
 One pure function, follow(); floor_send.floor_gear reads the Floor's side, the launcher and the panes act on the answer."""
 
@@ -12,6 +13,15 @@ CHOICES = ('helix-3d', 'real-3d', 'real-named', 'real-plain')
 NAMES = ('helix', 'real')
 PICTURES = ('3d', 'named', 'plain')
 VARIANTS = ('named', 'plain')       # (the real-gear packs: with logos, plain)
+
+
+def names_note(switch):
+    """What the "Real gear names" switch says while the names follow the Floor. switch: whether the Floor's firmware can
+    switch its names (floor_unbound.names_switch: True, False, or None when that is not known)."""
+    if switch is False:
+        return 'Names follow your Floor. They come with its firmware.'
+    return ('Names follow your Floor. Change them on the Floor: Global Settings > Unbound > Model Names'
+            + ('.' if switch else ', if its firmware has that page.'))
 
 
 def wanted(choice):
