@@ -1,5 +1,27 @@
 # What's new
 
+## Not released yet: v0.11.0, for the one firmware with everything in it
+
+This goes with the next HX Unbound Floor firmware: one build, with its options as settings on the Floor. The Floor side is work by headnoodle, savedadodo and Suddl3; in the editor, headnoodle made the Unbound settings page (#88) and the slot memory fix (#90), and tmuka the multi-select (#77) and the two Workbench additions (#89). Thank you all.
+
+- **The Floor's settings in HX Edit**: **Settings** in the Workbench's left bar shows the Floor's Global Settings in the Floor's own words, with a dot on what is not at its default (#76, #80). The safer ones can be changed there, one at a time, and each is read back from the Floor before the page says it is done (#79, #93). Output levels, MIDI, pedal polarity and phantom power can only be looked at. `"floorSettingsChange": false` in settings.json turns changing off.
+- **The Unbound settings too**: with the new firmware the page takes the Unbound settings from the Floor's own list, and can back them up to a file and restore them (#88, headnoodle).
+- **Your settings back after a firmware install**: an install resets the Floor's stock settings. HX Edit notices, lists what differs from what you had, and puts back the ones you leave ticked. Nothing is sent by itself (#80, #83).
+- **One capture, one number**: with the new firmware every Lite version of a capture (A2 Lite, Light 16, Lighter 14) sits on the Floor under the same number, and each NAM block plays the version it needs. You pick an amp and a number, not a version. Captures sent with v0.10.0 keep their numbers (#81, #92). NAM Full captures still have a number of their own.
+- **An amp per snapshot**: a NAM block can play another capture in each snapshot, and only offers captures that have the block's version. A version change that a snapshot, footswitch or pedal can't follow is refused with the reason, in the Floor's own words, and an offer to fix it (#92).
+- **Switching versions keeps the block as it was**: pedal, footswitch and MIDI links stay on the block (#94), and every snapshot keeps its knob values (#97). Undo and Redo put the right version and its links back, in the Workbench, in Focus Mode and with HX Edit's own Undo (#95, #96).
+- **Model names follow the Floor**: the new firmware switches between Line 6's names and the real gear's by itself (Global Settings > Unbound > Model Names). Change it on HX Edit's settings page and the Workbench and Focus Mode change at once, HX Edit's own lists at its next start (#98).
+- **Several captures at once**: Ctrl-click or Shift-click in the library to delete several captures from this PC, or, on a Floor that keeps captures in User IR slots, to put them on it (#77, tmuka).
+- **Workbench**: a box that ticks every shown slot in Floor slots, and an **Editor** button in Classic+'s Tools that brings the chain back (#89, tmuka).
+- **Fixed, live look and sending pictures** (all three found by headnoodle): quick changes no longer fail with WinError 32 (#70); closing HX Edit without saving brings the saved look back on the Floor's screen too (#71); Send, Resume or Check during a send brings the running window to the front instead of opening another (#72).
+- **Fixed, pictures of store captures**: a capture in the Floor's store that is not in this PC's library keeps a picture, chosen by its name (#82).
+- **Fixed, emptied slots**: a User IR slot emptied while the editor was closed is forgotten at the next start, so **Remove from Floor** no longer stays greyed out because of it (#90, headnoodle).
+- **Setup gets newer Floor tools**: run `setup.ps1` after updating. The older tools don't know the part of the Floor's memory where the new firmware keeps capture versions (#99).
+- **Needs**: the new HX Unbound Floor firmware for the Unbound settings, one number per capture and the Model Names setting. The stock settings page, several captures at once and the fixes work with older HX Unbound builds too.
+- **Known**:
+  - A setting or the model names changed on the Floor itself while HX Edit is open show in HX Edit after its next reading of the Floor or its next start.
+  - If the full-size gear art isn't in the editor's `art` folder, a picture send still goes ahead and puts small, soft gear pictures on the Floor.
+
 ## December 15: v0.10.0, the Floor's capture store
 
 The capture store is headnoodle's work (#65), and Helix LT support is LoyK's (#69). Thank you both.
