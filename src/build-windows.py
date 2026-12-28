@@ -74,14 +74,15 @@ FLOOR_LEFT_OUT = ('helix-floor/docs', 'tests', 'floor-web')
 
 
 def setup_pins(text=None):
-    """setup.ps1's own lines: {'packages', 'converter', 'floorTools', 'bridgeTag'}."""
+    """setup.ps1's own lines: {'packages', 'converter', 'floorTools', 'bridgeTag', and the two repositories' addresses}."""
     text = (REPO / 'setup.ps1').read_text(encoding='utf-8') if text is None else text
 
     def value(name):
         return re.search(rf"^\$?{re.escape(name)} = '([^']+)'", text, re.M).group(1)
     listed = re.search(r'^\$Packages = @\((.*?)\)', text, re.M | re.S).group(1)
     return {'packages': re.findall(r"'([^']+)'", listed), 'converter': value('$ConverterCommit'),
-            'floorTools': value('$FloorToolsCommit'), 'bridgeTag': value('$LinkBridgeTag')}
+            'floorTools': value('$FloorToolsCommit'), 'bridgeTag': value('$LinkBridgeTag'),
+            'converterRepo': value('$ConverterRepo'), 'floorToolsRepo': value('$FloorToolsRepo')}
 
 
 def pinned_packages(pins):
@@ -103,6 +104,19 @@ def fetch(url, digest):
             raise RuntimeError(f'{url} has SHA-256 {found}, not {digest}')
         kept.with_suffix('.part').replace(kept)
     return kept
+
+
+def pinned_checkout(given, name, url, *commits):
+    """The checkout named on the command line or beside this one; without either, these commits alone from GitHub, in
+    the package cache (as GitHub's own build of a release does)."""
+    if given or (REPO.parent / name / '.git').exists():
+        return Path(given or REPO.parent / name)
+    folder = CACHE / name
+    if not (folder / '.git').is_dir():
+        subprocess.run(['git', 'init', '--quiet', str(folder)], check=True)
+    for commit in commits:
+        subprocess.run(['git', '-C', str(folder), 'fetch', '--quiet', '--depth', '1', url, commit], check=True)
+    return folder
 
 
 def checkout_files(folder, commit, destination, leave_out=()):
@@ -183,8 +197,8 @@ def package_windows(version, converter=None, floor_tools=None):
     """src/build/installer/<version>/: 'HX Edit Unbound.exe' and versions/<version>/, as the setup file installs them."""
     from nam_tools import FIT_COMMIT
     pins = setup_pins()
-    converter = Path(converter or REPO.parent / 'helix-lt-nam')
-    floor_tools = Path(floor_tools or REPO.parent / 'hx-unbound-floor')
+    converter = pinned_checkout(converter, 'helix-lt-nam', pins['converterRepo'], pins['converter'], FIT_COMMIT)
+    floor_tools = pinned_checkout(floor_tools, 'hx-unbound-floor', pins['floorToolsRepo'], pins['floorTools'])
     stage = ROOT / 'build' / 'installer' / version
     shutil.rmtree(stage, ignore_errors=True)
     folder = stage / 'versions' / version
@@ -217,8 +231,8 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('version', help='such as 0.12.0, or 0.12.0-test.1 for a test version')
     parser.add_argument('--no-setup', action='store_true', help='the version folder only')
-    parser.add_argument('--converter', help='the helix-lt-nam checkout (default: beside this one)')
-    parser.add_argument('--floor-tools', help='the hx-unbound-floor checkout (default: beside this one)')
+    parser.add_argument('--converter', help='the helix-lt-nam checkout (default: beside this one, else GitHub)')
+    parser.add_argument('--floor-tools', help='the hx-unbound-floor checkout (default: beside this one, else GitHub)')
     args = parser.parse_args()
     if os.name != 'nt' or version_key(args.version) is None or args.version.startswith('v'):
         parser.error('Run on Windows and give a version such as 0.12.0.')
