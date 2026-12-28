@@ -29,11 +29,36 @@ OutputBaseFilename=HX-Edit-Unbound-Setup-{#Version}
 SetupIconFile=..\src\hx-edit-unbound.ico
 UninstallDisplayIcon={app}\{#Name}.exe
 UninstallDisplayName={#Name}
-WizardStyle=modern
+; the Workbench's look: one Install page, the progress, the end (InitializeWizard below lays them out)
+WizardStyle=modern dark hidebevels
+WizardBackColor=#0c0d10
+WizardBackImageFile=..\src\unbound-backdrop.png
+WizardImageFile=
+WizardSmallImageFile=
+DefaultDialogFontName=Bahnschrift
+DisableWelcomePage=no
+DisableReadyPage=yes
 Compression={#Compression}
 SolidCompression=yes
 CloseApplications=no
 RestartApplications=no
+
+[LangOptions]
+WelcomeFontName=Bahnschrift
+WelcomeFontSize=17
+
+[Messages]
+SetupAppTitle={#Name}
+SetupWindowTitle={#Name}
+UninstallAppTitle={#Name}
+UninstallAppFullTitle=Uninstall {#Name}
+WelcomeLabel1=Install {#Name}
+WelcomeLabel2=Version {#Version}%n%nNAM captures, TONE3000 and a new layout for HX Edit and your Helix Floor.%n%nIt needs Line 6 HX Edit 3.82, which stays as it is. Your presets and the Floor's firmware are not changed.
+FinishedHeadingLabel={#Name} is ready
+FinishedLabel=Open it from the Start menu whenever you like.%n%nWhen a newer version is out, the editor shows it and updates when you press Update.
+FinishedLabelNoIcons=Open it from the Start menu whenever you like.
+ClickNext=
+ClickFinish=
 
 [Tasks]
 Name: desktopicon; Description: "Put a shortcut on the desktop"
@@ -67,6 +92,9 @@ const
 
 var
   Done: Boolean;
+  Shortcut: TNewCheckBox;
+  Heading, Percent: TNewStaticText;
+  Track, Fill: TPanel;
 
 { An update starts this file as the editor's last act, so its lock is about to go: up to four minutes (the launcher's
   own work with the Floor at the close can take three). Started by hand, the player is asked to close the editor. }
@@ -100,6 +128,155 @@ end;
 function InitializeUninstall: Boolean;
 begin
   Result := EditorClosed(UninstallSilent);
+end;
+
+{ ---- the look: the backdrop's left side is the picture, everything else sits to the right of it ---- }
+
+function Mix(A, B, Part, Whole: Integer): Integer;
+begin
+  Result := A + (B - A) * Part div Whole;
+end;
+
+{ The logo's colours from left to right: violet, blue, teal }
+procedure Paint(Picture: TBitmapImage);
+var
+  X, Half: Integer;
+begin
+  Picture.Bitmap.Width := Picture.Width;
+  Picture.Bitmap.Height := Picture.Height;
+  Half := Picture.Width div 2;
+  for X := 0 to Picture.Width - 1 do
+  begin
+    if X < Half then
+      Picture.Bitmap.Canvas.Pen.Color := Mix($9b, $5f, X, Half) + Mix($84, $a8, X, Half) * $100 + Mix($f6, $f2, X, Half) * $10000
+    else
+      Picture.Bitmap.Canvas.Pen.Color := Mix($5f, $3f, X - Half, Half + 1) + Mix($a8, $d3, X - Half, Half + 1) * $100 + Mix($f2, $c8, X - Half, Half + 1) * $10000;
+    Picture.Bitmap.Canvas.MoveTo(X, 0);
+    Picture.Bitmap.Canvas.LineTo(X, Picture.Height);
+  end;
+end;
+
+function Bar(Parent: TWinControl; Left, Top, Width, Color: Integer): TPanel;
+begin
+  Result := TPanel.Create(WizardForm);
+  Result.Parent := Parent;
+  Result.StyleElements := [];
+  Result.ParentBackground := False;
+  Result.BevelOuter := bvNone;
+  Result.Color := Color;
+  Result.SetBounds(Left, Top, Width, ScaleY(6));
+end;
+
+procedure Dim(Words: TNewStaticText);
+begin
+  Words.StyleElements := [seClient, seBorder];
+  Words.Font.Color := $aea39d;
+end;
+
+{ Windows 11 takes a colour for the title bar and the window's edge (src/window_frame.py); Windows 10 says no, quietly }
+function DwmSetWindowAttribute(Window: HWND; Attribute: Cardinal; var Value: Integer; Size: Cardinal): Integer;
+external 'DwmSetWindowAttribute@dwmapi.dll stdcall delayload';
+
+procedure Frame(Window: HWND);
+var
+  Color: Integer;
+begin
+  try
+    Color := $1b1614;
+    DwmSetWindowAttribute(Window, 35, Color, 4);
+    Color := $382e2a;
+    DwmSetWindowAttribute(Window, 34, Color, 4);
+  except
+  end;
+end;
+
+procedure InitializeUninstallProgressForm;
+begin
+  Frame(UninstallProgressForm.Handle);
+end;
+
+procedure InitializeWizard;
+var
+  Left, Width, Top: Integer;
+  Colours: TBitmapImage;
+begin
+  Frame(WizardForm.Handle);
+  Left := ScaleX(202 + 30);
+  Width := WizardForm.ClientWidth - Left - ScaleX(26);
+  Top := ScaleY(82);
+
+  WizardForm.WelcomeLabel1.SetBounds(Left, Top, Width, ScaleY(30));
+  WizardForm.WelcomeLabel2.SetBounds(Left, Top + ScaleY(38), Width, ScaleY(150));
+  Shortcut := TNewCheckBox.Create(WizardForm);
+  Shortcut.Parent := WizardForm.WelcomePage;
+  Shortcut.Caption := 'Put a shortcut on the desktop';
+  Shortcut.SetBounds(Left, Top + ScaleY(196), Width, ScaleY(20));
+
+  WizardForm.MainPanel.Hide;
+  WizardForm.InnerNotebook.SetBounds(Left, Top, Width, ScaleY(220));
+  Heading := TNewStaticText.Create(WizardForm);
+  Heading.Parent := WizardForm.InstallingPage;
+  Heading.Font.Assign(WizardForm.WelcomeLabel1.Font);
+  if ExpandConstant('{param:RELAUNCH|0}') = '1' then Heading.Caption := 'Updating to {#Version}' else Heading.Caption := 'Installing';
+  WizardForm.StatusLabel.SetBounds(0, ScaleY(40), Width - ScaleX(50), ScaleY(18));
+  Percent := TNewStaticText.Create(WizardForm);
+  Percent.Parent := WizardForm.InstallingPage;
+  Percent.Top := ScaleY(40);
+  WizardForm.FilenameLabel.Hide;
+  WizardForm.ProgressGauge.Hide;
+  Track := Bar(WizardForm.InstallingPage, 0, ScaleY(66), Width, $26201c);
+  Fill := Bar(Track, 0, 0, 0, $26201c);
+  Colours := TBitmapImage.Create(WizardForm);
+  Colours.Parent := Fill;
+  Colours.SetBounds(0, 0, Width, ScaleY(6));
+  Paint(Colours);
+
+  WizardForm.FinishedHeadingLabel.SetBounds(Left, Top, Width, ScaleY(30));
+  WizardForm.FinishedLabel.SetBounds(Left, Top + ScaleY(42), Width, ScaleY(90));
+  Dim(WizardForm.WelcomeLabel2);
+  Dim(WizardForm.StatusLabel);
+  Dim(Percent);
+  Dim(WizardForm.FinishedLabel);
+end;
+
+procedure CurInstallProgressChanged(Cur, Max: Integer);
+begin
+  if Max <= 0 then exit;
+  { (whole numbers divide to a whole number here: 1.0 first) }
+  Fill.Width := Round(1.0 * Track.Width * Cur / Max);
+  Percent.Caption := IntToStr(Round(100.0 * Cur / Max)) + '%';
+  Percent.Left := Track.Width - Percent.Width;
+end;
+
+{ The desktop shortcut is asked on the first page, so the page for it is left out }
+function ShouldSkipPage(PageID: Integer): Boolean;
+begin
+  Result := PageID = wpSelectTasks;
+end;
+
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  if CurPageID = wpWelcome then
+  begin
+    WizardForm.NextButton.Caption := '&Install';
+    Shortcut.Checked := WizardIsTaskSelected('desktopicon');
+    if not WizardSilent then WizardForm.ActiveControl := WizardForm.NextButton;
+  end
+  else if CurPageID = wpFinished then
+  begin
+    { (the setup places these itself when the page comes up) }
+    WizardForm.FinishedLabel.Top := WizardForm.FinishedHeadingLabel.Top + ScaleY(38);
+    WizardForm.RunList.SetBounds(WizardForm.FinishedLabel.Left - ScaleX(4), WizardForm.FinishedHeadingLabel.Top + ScaleY(130), WizardForm.FinishedLabel.Width, ScaleY(30));
+    WizardForm.NextButton.Left := WizardForm.CancelButton.Left;
+    if not WizardSilent then WizardForm.ActiveControl := WizardForm.NextButton;
+  end;
+end;
+
+function NextButtonClick(CurPageID: Integer): Boolean;
+begin
+  Result := True;
+  if (CurPageID <> wpWelcome) or WizardSilent then exit;
+  if Shortcut.Checked then WizardSelectTasks('desktopicon') else WizardSelectTasks('!desktopicon');
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);

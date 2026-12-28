@@ -245,6 +245,16 @@ class FirstStartTests(unittest.TestCase):
             first_start.save_key(' t3k_pub_abc ', saved)
             self.assertEqual(tone_preview.publishable_key({}, saved), 't3k_pub_abc')
 
+    def test_the_window_and_the_setup_share_one_backdrop(self):
+        self.assertEqual(first_start.side(432).size, (first_start.SIDE_WIDTH, 432))
+        tall, short = first_start.side(520), first_start.side(432)
+        self.assertEqual(tall.crop((0, 418, 202, 520)).tobytes(), short.crop((0, 330, 202, 432)).tobytes())   # the chain stays at the bottom
+        self.assertEqual(first_start.mixed('#ffffff', '#000000', .5), '#808080')
+        script = (SRC.parent / 'installer' / 'hx-edit-unbound.iss').read_text(encoding='utf-8')
+        self.assertIn('WizardBackImageFile=..\\src\\unbound-backdrop.png', script)
+        # (Inno's script divides whole numbers to a whole number: without 1.0 the bar stood still until the end)
+        self.assertIn('Round(1.0 * Track.Width * Cur / Max)', script)
+
     def test_the_pictures_are_the_art_pack_and_only_what_is_missing(self):
         import floor_send
         self.assertEqual(first_start.PACKS[1][:3], floor_send.CAPTURE_FILE)
