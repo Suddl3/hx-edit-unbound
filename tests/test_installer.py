@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 from threading import Event, Thread
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -244,6 +245,16 @@ class FirstStartTests(unittest.TestCase):
             saved = Path(folder) / 'new' / 'key'
             first_start.save_key(' t3k_pub_abc ', saved)
             self.assertEqual(tone_preview.publishable_key({}, saved), 't3k_pub_abc')
+
+    def test_windows_checks_the_certificates_and_an_older_clone_still_starts(self):
+        asked = []
+        with patch.dict(sys.modules, {'truststore': SimpleNamespace(inject_into_ssl=lambda: asked.append(1))}):
+            self.assertTrue(app_install.trust_as_windows_does())
+        self.assertEqual(asked, [1])
+        with patch.dict(sys.modules, {'truststore': None}):
+            self.assertFalse(app_install.trust_as_windows_does())
+        launcher = (SRC / 'start-hx-edit-nam.pyw').read_text(encoding='utf-8')
+        self.assertLess(launcher.index('app_install.trust_as_windows_does()'), launcher.index('import first_start'))
 
     def test_the_window_and_the_setup_share_one_backdrop(self):
         self.assertEqual(first_start.side(432).size, (first_start.SIDE_WIDTH, 432))

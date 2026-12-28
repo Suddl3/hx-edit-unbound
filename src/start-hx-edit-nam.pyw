@@ -2183,6 +2183,7 @@ def main():
         return
     # An installed editor (app_install): its first start's window, and the versions two updates back are deleted.
     import app_install
+    app_install.trust_as_windows_does()         # (before anything downloads)
     INSTALLED = app_install.installed()
     if INSTALLED is not None:
         import first_start

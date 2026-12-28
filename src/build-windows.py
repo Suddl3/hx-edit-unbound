@@ -128,7 +128,7 @@ def add_runtime(destination, packages):
     clean = {key: value for key, value in os.environ.items() if not key.startswith(('PYTHON', 'PIP_'))}
     subprocess.run([python, '-m', 'pip', 'install', '--quiet', '--disable-pip-version-check', '--no-user',
                     '--only-binary=:all:', *packages], check=True, env=clean)
-    subprocess.run([python, '-c', 'import frida, msgpack, numpy, PIL, sounddevice, soundfile, usb, libusb_package, tkinter, '
+    subprocess.run([python, '-c', 'import frida, msgpack, numpy, PIL, sounddevice, soundfile, usb, libusb_package, truststore, tkinter, '
                     'venv, ensurepip'], check=True, env=clean)
     subprocess.run([python, '-m', 'compileall', '-q', '-j', '2', '--invalidation-mode', 'unchecked-hash',
                     str(destination / 'Lib')], env=clean, stdout=subprocess.DEVNULL)

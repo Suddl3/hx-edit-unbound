@@ -23,6 +23,20 @@ VERSION = re.compile(r'(\d{1,4})\.(\d{1,4})\.(\d{1,4})(?:-test\.(\d{1,4}))?')
 LAUNCHER = 'HX Edit Unbound.exe'
 
 
+def trust_as_windows_does():
+    """Windows checks the certificates of what this program downloads, as it does for a browser.
+
+    Python by itself knows only the root certificates already stored on the PC, and a new Windows stores most of them
+    when a program of its own first meets them: there GitHub and TONE3000 failed with CERTIFICATE_VERIFY_FAILED (seen in
+    Windows Sandbox, 2026-12-28). False where the package is not there: a clone whose setup.ps1 ran before it was added."""
+    try:
+        import truststore
+    except ImportError:
+        return False
+    truststore.inject_into_ssl()
+    return True
+
+
 def home():
     """%LOCALAPPDATA%\\HX Edit NAM (the editor's own per-user folder)."""
     return Path(os.environ.get('LOCALAPPDATA', Path.home())) / 'HX Edit NAM'
