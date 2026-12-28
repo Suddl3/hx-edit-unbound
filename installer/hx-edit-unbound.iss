@@ -60,9 +60,6 @@ FinishedLabelNoIcons=Open it from the Start menu whenever you like.
 ClickNext=
 ClickFinish=
 
-[Tasks]
-Name: desktopicon; Description: "Put a shortcut on the desktop"
-
 [InstallDelete]
 ; (this version again, over itself: a repair starts clean)
 Type: filesandordirs; Name: "{app}\versions\{#Version}"
@@ -74,7 +71,7 @@ Source: "{#Stage}\{#Name}.exe"; DestDir: "{app}"; Flags: ignoreversion
 [Icons]
 Name: "{autoprograms}\{#Name}\{#Name}"; Filename: "{app}\{#Name}.exe"
 Name: "{autoprograms}\{#Name}\Go back to the previous version"; Filename: "{app}\{#Name}.exe"; Parameters: "--go-back"
-Name: "{autodesktop}\{#Name}"; Filename: "{app}\{#Name}.exe"; Tasks: desktopicon
+Name: "{autodesktop}\{#Name}"; Filename: "{app}\{#Name}.exe"; Check: WantShortcut
 
 [Run]
 Filename: "{app}\{#Name}.exe"; Description: "Start {#Name}"; Flags: nowait postinstall skipifsilent
@@ -195,6 +192,20 @@ begin
   Frame(UninstallProgressForm.Handle);
 end;
 
+{ The desktop shortcut's box is on the first page, and not one of Inno's own tasks: those are not there yet on that page.
+  Without a window (an update): only where the shortcut was asked for and still is, so a deleted one does not come back.
+  /SHORTCUT=1 or 0 says it on the command line. }
+function ShortcutAtStart: Boolean;
+var
+  Said, Before: String;
+begin
+  Said := ExpandConstant('{param:SHORTCUT|}');
+  Before := GetPreviousData('Shortcut', '');
+  if Said <> '' then Result := Said = '1'
+  else if WizardSilent then Result := (Before = '1') and FileExists(ExpandConstant('{autodesktop}\{#Name}.lnk'))
+  else Result := Before <> '0';
+end;
+
 procedure InitializeWizard;
 var
   Left, Width, Top: Integer;
@@ -211,6 +222,7 @@ begin
   Shortcut.Parent := WizardForm.WelcomePage;
   Shortcut.Caption := 'Put a shortcut on the desktop';
   Shortcut.SetBounds(Left, Top + ScaleY(196), Width, ScaleY(20));
+  Shortcut.Checked := ShortcutAtStart;
 
   WizardForm.MainPanel.Hide;
   WizardForm.InnerNotebook.SetBounds(Left, Top, Width, ScaleY(220));
@@ -248,10 +260,14 @@ begin
   Percent.Left := Track.Width - Percent.Width;
 end;
 
-{ The desktop shortcut is asked on the first page, so the page for it is left out }
-function ShouldSkipPage(PageID: Integer): Boolean;
+function WantShortcut: Boolean;
 begin
-  Result := PageID = wpSelectTasks;
+  Result := Shortcut.Checked;
+end;
+
+procedure RegisterPreviousData(PreviousDataKey: Integer);
+begin
+  if Shortcut.Checked then SetPreviousData(PreviousDataKey, 'Shortcut', '1') else SetPreviousData(PreviousDataKey, 'Shortcut', '0');
 end;
 
 procedure CurPageChanged(CurPageID: Integer);
@@ -259,7 +275,6 @@ begin
   if CurPageID = wpWelcome then
   begin
     WizardForm.NextButton.Caption := '&Install';
-    Shortcut.Checked := WizardIsTaskSelected('desktopicon');
     if not WizardSilent then WizardForm.ActiveControl := WizardForm.NextButton;
   end
   else if CurPageID = wpFinished then
@@ -270,13 +285,6 @@ begin
     WizardForm.NextButton.Left := WizardForm.CancelButton.Left;
     if not WizardSilent then WizardForm.ActiveControl := WizardForm.NextButton;
   end;
-end;
-
-function NextButtonClick(CurPageID: Integer): Boolean;
-begin
-  Result := True;
-  if (CurPageID <> wpWelcome) or WizardSilent then exit;
-  if Shortcut.Checked then WizardSelectTasks('desktopicon') else WizardSelectTasks('!desktopicon');
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);

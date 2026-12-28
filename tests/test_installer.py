@@ -252,6 +252,9 @@ class FirstStartTests(unittest.TestCase):
         self.assertEqual(first_start.mixed('#ffffff', '#000000', .5), '#808080')
         script = (SRC.parent / 'installer' / 'hx-edit-unbound.iss').read_text(encoding='utf-8')
         self.assertIn('WizardBackImageFile=..\\src\\unbound-backdrop.png', script)
+        # (the box on the first page decides itself: Inno's own tasks do not exist yet there, and it changed nothing)
+        self.assertIn('Check: WantShortcut', script)
+        self.assertNotIn('[Tasks]', script)
         # (Inno's script divides whole numbers to a whole number: without 1.0 the bar stood still until the end)
         self.assertIn('Round(1.0 * Track.Width * Cur / Max)', script)
 
