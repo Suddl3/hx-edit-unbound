@@ -1194,7 +1194,7 @@
     <header class="vhead" id="vhead"></header>
     <div class="vbody" id="vbody"></div>
   </section>
-  <div class="fwnote" id="fwnote" role="status" hidden><span></span><button class="btn sm" id="fwnoteOk">OK</button></div>
+  <div class="fwnote" id="fwnote" role="status" hidden><span></span><button class="btn sm" id="fwnoteGet" hidden></button><button class="btn sm" id="fwnoteOk">OK</button></div>
   <div class="fwnote litemig" id="litemig" role="status" hidden><span></span></div>
   <div class="fwnote update" id="updnote" role="status" hidden><span></span></div>
 </div>
@@ -3456,6 +3456,7 @@ function openMenu() {
     el('hr'), item('Real gear names', options.namesFromFloor ? options.namesNote : 'Amps and effects by the gear they model. Applies the next time you start the editor.', '<i class="sw' + (options.realNames ? ' on' : '') + '"></i>', () => ask('menu', 'realNames')),
     // (R8: slots this PC remembers are shown at once but read back before Use on Floor; this reads every one now)
     el('hr'), item('Check Floor slots', 'Read every slot back from the Floor, ignoring what this PC remembers', '', () => ask('menu', 'checkSlots')),
+    ...(options.firmwareCheck ? [el('hr'), item('Floor firmware', options.firmwareCheck.menu, '', () => ask('firmware', 'builder'))] : []),
     ...(options.update ? [el('hr'), item('Check for updates', 'This is HX Edit Unbound ' + options.update.mine, '', () => ask('update', 'check'))] : []));
   menu.hidden = false; $('menuButton').setAttribute('aria-expanded', 'true');
   syncTool();
@@ -3620,8 +3621,10 @@ let seenClearNote = 0;
 // until its OK. Not a ".sticky": a docked tool's window need not step aside for it (topMenuOpen).
 let fwDismissed = '';
 function drawFirmwareNote() {
-  const text = workbenchFirmwareNote(options, fwDismissed), note = $('fwnote');
+  const asked = workbenchFirmwareNote(options, fwDismissed), check = asked ? null : workbenchFirmwareCheck(options), note = $('fwnote');
+  const text = asked || (check ? check.text : '');
   note.querySelector('span').textContent = text; note.hidden = !text;
+  $('fwnoteGet').textContent = check ? check.button : ''; $('fwnoteGet').hidden = !(check && check.button);
   drawUpdateNote();
 }
 // An installed editor's update (options.update, app_update.py): one line with its buttons, above the lines that show.
@@ -6721,7 +6724,11 @@ window.workbenchReceive = receive;                              // (tests and th
 document.body.insertAdjacentHTML('beforeend', '<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><radialGradient id="kg" cx="35%" cy="28%" r="80%"><stop offset="0" stop-color="#4a4f5b"/><stop offset=".55" stop-color="#23262e"/><stop offset="1" stop-color="#15171c"/></radialGradient></defs></svg>');
 
 $('undo').onclick = () => askUndo('undo');
-$('fwnoteOk').onclick = () => { fwDismissed = String(options.firmwareNotice || ''); drawFirmwareNote(); };
+$('fwnoteOk').onclick = () => {
+  if (workbenchFirmwareNote(options, fwDismissed)) { fwDismissed = String(options.firmwareNotice || ''); drawFirmwareNote(); }
+  else ask('firmware', 'ok');                      // (kept by the launcher: not said again until the Floor's firmware changes)
+};
+$('fwnoteGet').onclick = () => ask('firmware', 'builder');
 $('redo').onclick = () => askUndo('redo');
 $('save').onclick = savePreset;
 $('toFocus').onclick = () => ask('menu', 'focus');

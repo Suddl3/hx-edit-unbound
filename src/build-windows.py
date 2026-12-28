@@ -62,7 +62,7 @@ APP_FILES = (
     'floor_send.py', 'floor_send_window.pyw', 'floor_live.py', 'floor_presets.py', 'gear_follow.py', 'link_proxy.py',
     'nam_tools.py',
     # An installed editor's own: where it is, its first start, its updates (docs/INSTALLER.md)
-    'app_install.py', 'app_update.py', 'first_start.py', 'hx-edit-unbound.ico', 'unbound-backdrop.png',
+    'app_install.py', 'app_update.py', 'floor_version.py', 'first_start.py', 'hx-edit-unbound.ico', 'unbound-backdrop.png',
 )
 # Pictures the app's patches and the library read at run time (capture_icons, nam_catalog, nav_resources), and the
 # gear renders and Focus View scenes Focus View, the Workbench and the Floor look read (focus_view, floor_store, floor_send).

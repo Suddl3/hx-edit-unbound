@@ -491,7 +491,7 @@ def _identity(reply):
     return said
 
 
-def ask_floor(firmware_tools, *, find=None, opener=None, timeout=1.5, then=None):
+def ask_floor(firmware_tools, *, find=None, opener=None, timeout=1.5, then=None, said=None):
     """Ask the connected Floor which firmware it runs (editor command 0x4f), before HX Edit takes the USB editor
     interface: one request on the editor service through the same WinUSB link the LT profile scan uses. The profile
     from its reply, or None (no Floor, stock firmware or a build without the command, no answer in time: right after
@@ -499,7 +499,9 @@ def ask_floor(firmware_tools, *, find=None, opener=None, timeout=1.5, then=None)
 
     then(channel, path, reply): run on the same open channel right after a 0x4f answer this editor understands, before
     the channel closes (floor_settings.Reading.take: the read-only settings request, with its own time limit). Its
-    errors are caught here on their own, and the profile is the same with or without it."""
+    errors are caught here on their own, and the profile is the same with or without it.
+
+    said(answer): told what came back, for floor_version: the answer (_identity), or 'refused'. Not called without one."""
     try:
         import nam_inventory
         find = find or nam_inventory.device_path
@@ -517,13 +519,17 @@ def ask_floor(firmware_tools, *, find=None, opener=None, timeout=1.5, then=None)
             channel = Channel(link, timeout=timeout, **EDITOR)
             try:
                 reply = channel.request(INFO_COMMAND)
+                if said is not None:
+                    said(_identity(reply))
                 found = from_identity(_text(reply))
                 if found is not None and then is not None:
                     try:
                         then(channel, path, _identity(reply))
                     except Exception as error:      # (the settings reading is its own: never the firmware's answer)
                         print(f'Could not read the Floor settings: {error}')
-            except HxError:
+            except HxError as error:
+                if said is not None and 'refused' in str(error):
+                    said('refused')
                 return None
             finally:
                 channel.close()
@@ -600,18 +606,19 @@ def origin(firmware):
     return ORIGINS.get(getattr(firmware, 'source', None)) if firmware is not None else None
 
 
-def detect(firmware_tools, *, ask=None, settings=None, then=None):
+def detect(firmware_tools, *, ask=None, settings=None, then=None, said=None):
     """The firmware the Floor runs, for this launch: its own answer (kept for next time); without one (no Floor, the
     first minute after power-on, a build without command 0x4f), a profile set by hand (HX_EDIT_FLOOR_FIRMWARE or
     settings "floorFirmware"), else its last answer, else the basic NAM firmware (no NAM Pedal block, no layer
     skipping): what the Floor cannot be shown to play is never offered. settings "floorFirmwareAsk": false skips
-    asking. Never raises. then: ask_floor's (the settings reading on the same channel), only when asking."""
+    asking. Never raises. then: ask_floor's (the settings reading on the same channel), only when asking;
+    said: ask_floor's too."""
     if settings is None:
         from nam_catalog import load_settings
         settings = load_settings()
     asked = None
     if asking(settings):
-        asked = ask(firmware_tools) if ask is not None else ask_floor(firmware_tools, then=then)
+        asked = ask(firmware_tools) if ask is not None else ask_floor(firmware_tools, then=then, **({'said': said} if said is not None else {}))
     if asked is not None:
         try:
             remember(asked)

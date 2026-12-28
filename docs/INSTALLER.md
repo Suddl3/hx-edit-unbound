@@ -21,15 +21,23 @@ Captures and settings stay in `%LOCALAPPDATA%\HX Edit NAM`, also after an uninst
 
 The editor asks GitHub's API for the newest release at each start and sends nothing about the player. A setup file is offered only when it is on this repository's own release, for a newer version, and GitHub lists its size and SHA-256; the download must match both, and is checked again before it runs (`src/app_update.py`). Drafts and pre-releases are not offered.
 
+## The Floor's firmware
+
+The editor asks a connected Floor which firmware it runs at each start, and `src/floor_version.py` compares the answer with what this editor uses. The Workbench says so in one line, with a button that opens the [firmware builder](https://suddl3.github.io/hx-unbound-floor/floor-web/), when the Floor runs Line 6's firmware or an HX Unbound build older than this editor expects; **OK** puts the line away until that changes. **Floor firmware** in the Workbench's menu says it at any time.
+
+The firmware's answer lists what it has, not a release number, so two builds with the same parts cannot be told apart. The editor does not build or install firmware: the builder page does the first, from the player's own Line 6 file, and Line 6 Updater the second.
+
 ## Building it
 
-On Windows, with `requirements-dev.txt` installed and `helix-lt-nam` and `hx-unbound-floor` checked out beside the repository (or named with `--converter` and `--floor-tools`):
+**GitHub does it.** Publishing a release `v<version>` builds the setup file from that tag, installs and uninstalls it once, and attaches it to the release (`.github/workflows/installer.yml`); editors offer the update once the file is there. A PR that changes what goes into it is built and tried too, and its file is kept with the run for two weeks.
+
+By hand, on Windows with `requirements-dev.txt` installed (`helix-lt-nam` and `hx-unbound-floor` are taken from beside the repository, from `--converter` and `--floor-tools`, or else from GitHub):
 
 ```powershell
 python src/build-windows.py 0.12.0
 ```
 
-The file is written to `src\build\installer\`. Package versions, the converter, the Floor tools and the link bridge come from `setup.ps1`, so a release changes them there only. Python and Inno Setup are downloaded once and checked by SHA-256. Attach the file to the release under the name it has: the updater looks for that name.
+The file is written to `src\build\installer\`. Package versions, the converter, the Floor tools and the link bridge come from `setup.ps1`, so a release changes them there only. Python and Inno Setup are downloaded once and checked by SHA-256. The updater looks for the name the file has.
 
 The setup and the first-start window share the Workbench's colours, its font (Bahnschrift, part of Windows) and one backdrop, `src/unbound-backdrop.png`, drawn by `installer/backdrop.html`. After a change to that page, make the picture again from the repository's folder:
 
@@ -42,5 +50,4 @@ Nothing of Line 6's is in the setup file. The TONE3000 window has this project's
 ## Not done yet
 
 - The setup file is not signed, so Windows SmartScreen warns about it, and antivirus programs may too.
-- GitHub does not build it yet; it is built by hand.
 - It has been run on one PC with a Floor, and without a Floor on a clean Windows 11 (Windows Sandbox). Not on Windows 10.

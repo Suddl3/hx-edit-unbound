@@ -734,6 +734,14 @@ function workbenchUpdateNote(update) {
   return null;
 }
 
+// The Floor's firmware next to what this editor was made for (options.firmwareCheck, floor_version.py), where the line
+// above it has nothing to say: {text, button}, or null.
+function workbenchFirmwareCheck(options) {
+  const check = options && typeof options === 'object' ? options.firmwareCheck : null;
+  return check && typeof check === 'object' && typeof check.text === 'string' && check.text
+    ? {text: check.text, button: typeof check.button === 'string' ? check.button : ''} : null;
+}
+
 function workbenchFirmwareNote(options, dismissed) {
   const text = options && typeof options === 'object' && typeof options.firmwareNotice === 'string' ? options.firmwareNotice : '';
   return text && text !== dismissed ? text : '';

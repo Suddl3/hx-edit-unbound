@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parent
 # helix-lt-nam's converter: inside a built package (beside src), else beside the repository folder
 INSTALLED = None    # app_install.installed: this launch is an installed editor's (None: a clone), set by main
 UPDATES = None      # its app_update.Updates, once HX Edit is up
+FLOOR_VERSION = None   # whether that firmware is what this editor was made for (floor_version.Check), for the Workbench
 FLOOR_SEEN = None   # the Floor's firmware profile for this launch (floor_firmware.detect), set by the launcher
 FLOOR_SETTINGS = None   # the Floor settings page's view for this launch (floor_settings.page_view), in memory only;
                         # None: no page (not a Floor launch, not a Helix Floor)
@@ -932,7 +933,9 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                         # (floorSettings: the Floor settings page, read at this start: floor_settings.page_view; None: no page)
                         'floorSettings': FLOOR_SETTINGS if settings_change is None and unbound_files is None else settings_page(), 'drawerWidth': drawer_width_kept(), 'scenePin': scene_pin_kept(),
                         # (an installed editor's update line, app_update; None: a clone, updated with git)
-                        'update': updates.view() if updates is not None else None}
+                        'update': updates.view() if updates is not None else None,
+                        # (floor_version: stock, older or newer firmware on the Floor; None without a Floor profile)
+                        'firmwareCheck': FLOOR_VERSION.view() if FLOOR_VERSION is not None else None}
             def frame_show():
                 try:
                     frame.apply(focus_on[0] or workbench_on[0], menu_bar_kept())
@@ -1659,6 +1662,10 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     if updates is not None:
                         updates.act(value)
                     return
+                if name == 'firmware':                   # (the firmware line's buttons and the menu's Floor firmware)
+                    if FLOOR_VERSION is not None and FLOOR_VERSION.act(value):
+                        workbench.show_options(menu_options())
+                    return
                 if name == 'menu':
                     # The page's Editor | Focus switch and its Unbound menu. The tools are panels of HX Edit's own
                     # screen, which the pane would cover: the Workbench steps aside for them.
@@ -2176,7 +2183,7 @@ def prepared_workspace():
 
 
 def main():
-    global FLOOR_SEEN, FLOOR_SETTINGS, FLOOR_SETTINGS_READ, FLOOR_SETTINGS_KEEP, SHOWN, SIM_STORE, INSTALLED
+    global FLOOR_SEEN, FLOOR_VERSION, FLOOR_SETTINGS, FLOOR_SETTINGS_READ, FLOOR_SETTINGS_KEEP, SHOWN, SIM_STORE, INSTALLED
     if not claim_launch():
         # A second start while one is running or still starting: show that one instead of starting another.
         show_running_editor()
@@ -2275,7 +2282,11 @@ def main():
                 settings_read = floor_settings.Reading()
             except Exception as error:
                 trace({'type': 'floorSettings', 'event': 'unavailable', 'error': f'{type(error).__name__}: {error}'[:200]})
-            FLOOR_SEEN = floor = floor_firmware.detect(CONVERTER.parent, then=settings_read.take if settings_read else None)
+            import floor_version
+            FLOOR_VERSION = floor_version.Check()
+            FLOOR_SEEN = floor = floor_firmware.detect(CONVERTER.parent, then=settings_read.take if settings_read else None,
+                                                       said=FLOOR_VERSION.said)
+            trace({'type': 'startup', 'event': 'floor-firmware', 'state': FLOOR_VERSION.settle(floor)})
             SIM_STORE = dev_sim_store()
             if SIM_STORE is not None:          # (developer only: a Floor with the version region, simulated)
                 FLOOR_SEEN = floor = SIM_STORE.firmware(floor)
