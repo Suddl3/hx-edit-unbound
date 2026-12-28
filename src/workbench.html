@@ -690,6 +690,8 @@
             padding: 8px 10px 8px 14px; border-radius: 9px; border: 1px solid rgb(240 180 60 / .5); background: #1f1a10;
             box-shadow: 0 12px 30px rgb(0 0 0 / .6); color: var(--ink); font-size: 12.5px; line-height: 1.4; }
   .fwnote span { flex: 1; }
+  /* an installed editor's update (app_update): above whichever of the other lines show */
+  .fwnote.update { border-color: rgb(91 157 245 / .55); background: #121826; }
   /* the Lite migration (lite_migration_ui): its one line above the firmware's, and its Review */
   .fwnote.litemig { bottom: 62px; border-color: rgb(176 112 224 / .55); background: #1a1424; }
   /* (the Review: large, up to most of the window; the rows scroll; each row's status on one line, its reason below.
@@ -1194,6 +1196,7 @@
   </section>
   <div class="fwnote" id="fwnote" role="status" hidden><span></span><button class="btn sm" id="fwnoteOk">OK</button></div>
   <div class="fwnote litemig" id="litemig" role="status" hidden><span></span></div>
+  <div class="fwnote update" id="updnote" role="status" hidden><span></span></div>
 </div>
 
 <script src="pane_controls.js"></script>
@@ -3452,7 +3455,8 @@ function openMenu() {
     // (look sync: while the Floor's firmware says its names, HX Edit shows those and the switch says so instead of changing)
     el('hr'), item('Real gear names', options.namesFromFloor ? options.namesNote : 'Amps and effects by the gear they model. Applies the next time you start the editor.', '<i class="sw' + (options.realNames ? ' on' : '') + '"></i>', () => ask('menu', 'realNames')),
     // (R8: slots this PC remembers are shown at once but read back before Use on Floor; this reads every one now)
-    el('hr'), item('Check Floor slots', 'Read every slot back from the Floor, ignoring what this PC remembers', '', () => ask('menu', 'checkSlots')));
+    el('hr'), item('Check Floor slots', 'Read every slot back from the Floor, ignoring what this PC remembers', '', () => ask('menu', 'checkSlots')),
+    ...(options.update ? [el('hr'), item('Check for updates', 'This is HX Edit Unbound ' + options.update.mine, '', () => ask('update', 'check'))] : []));
   menu.hidden = false; $('menuButton').setAttribute('aria-expanded', 'true');
   syncTool();
 }
@@ -3618,6 +3622,26 @@ let fwDismissed = '';
 function drawFirmwareNote() {
   const text = workbenchFirmwareNote(options, fwDismissed), note = $('fwnote');
   note.querySelector('span').textContent = text; note.hidden = !text;
+  drawUpdateNote();
+}
+// An installed editor's update (options.update, app_update.py): one line with its buttons, above the lines that show.
+let updateShown = '';
+function drawUpdateNote() {
+  const note = $('updnote'), what = workbenchUpdateNote(options.update);
+  note.hidden = !what;
+  if (!what) { updateShown = ''; return; }
+  const below = ['fwnote', 'litemig'].map($).filter(line => !line.hidden).map(line => innerHeight - line.getBoundingClientRect().top);
+  note.style.bottom = Math.max(14, ...below.map(top => top + 8)) + 'px';
+  note.querySelector('span').textContent = what.text;
+  const buttons = JSON.stringify(what.buttons);
+  if (buttons === updateShown) return;             // (the same buttons stay, so a press is never lost to a redraw)
+  updateShown = buttons;
+  note.querySelectorAll('button').forEach(button => button.remove());
+  for (const [words, value, main] of what.buttons) {
+    const button = el('button', 'btn sm' + (main ? ' pri' : ''), words);
+    button.onclick = () => ask('update', value);
+    note.append(button);
+  }
 }
 function toast(words) {
   const line = $('toast');

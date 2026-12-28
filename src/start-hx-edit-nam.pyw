@@ -14,6 +14,8 @@ import time
 
 ROOT = Path(__file__).resolve().parent
 # helix-lt-nam's converter: inside a built package (beside src), else beside the repository folder
+INSTALLED = None    # app_install.installed: this launch is an installed editor's (None: a clone), set by main
+UPDATES = None      # its app_update.Updates, once HX Edit is up
 FLOOR_SEEN = None   # the Floor's firmware profile for this launch (floor_firmware.detect), set by the launcher
 FLOOR_SETTINGS = None   # the Floor settings page's view for this launch (floor_settings.page_view), in memory only;
                         # None: no page (not a Floor launch, not a Helix Floor)
@@ -919,12 +921,18 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     return view
                 except Exception:
                     return FLOOR_SETTINGS
+            def update_changed():
+                if workbench is not None and not detached.is_set():
+                    workbench.show_options(menu_options())
+            updates = start_updates(update_changed)
             def menu_options():
                 # (firmwareNotice: the Floor did not say which firmware it runs this launch; one line on the page until OK)
                 return {'level': bool(preview.level), 'menuRow': frame.menu_ok, 'menuBar': menu_bar_kept(), 'layout': layout_kept(),
                         'firmwareNotice': firmware_note, 'realNames': names_real(), 'namesFromFloor': names_from_floor(), 'namesNote': names_note(),
                         # (floorSettings: the Floor settings page, read at this start: floor_settings.page_view; None: no page)
-                        'floorSettings': FLOOR_SETTINGS if settings_change is None and unbound_files is None else settings_page(), 'drawerWidth': drawer_width_kept(), 'scenePin': scene_pin_kept()}
+                        'floorSettings': FLOOR_SETTINGS if settings_change is None and unbound_files is None else settings_page(), 'drawerWidth': drawer_width_kept(), 'scenePin': scene_pin_kept(),
+                        # (an installed editor's update line, app_update; None: a clone, updated with git)
+                        'update': updates.view() if updates is not None else None}
             def frame_show():
                 try:
                     frame.apply(focus_on[0] or workbench_on[0], menu_bar_kept())
@@ -1647,6 +1655,10 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                         nam_catalog.save_setting(DRAWER_WIDTH, choice)
                         workbench.show_options(menu_options())
                     return
+                if name == 'update':                     # (the update line's buttons and the menu's Check for updates)
+                    if updates is not None:
+                        updates.act(value)
+                    return
                 if name == 'menu':
                     # The page's Editor | Focus switch and its Unbound menu. The tools are panels of HX Edit's own
                     # screen, which the pane would cover: the Workbench steps aside for them.
@@ -1695,6 +1707,8 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     trace({'type': 'floorUnbound', 'event': 'unavailable', 'error': f'{type(error).__name__}'[:80]})
             if workbench is not None:
                 workbench.on_action = workbench_action
+                if updates is not None and nam_catalog.load_settings().get('updateCheck') is not False:
+                    updates.check()
                 workbench.show_options(menu_options())
                 if settings_change is not None:
                     # (a change's steps and its end drawn on the page as they come)
@@ -2129,6 +2143,18 @@ def floor_start_work():
     return work
 
 
+def start_updates(on_change):
+    """An installed editor's update line (app_update.Updates), kept in UPDATES for the close; None in a clone."""
+    global UPDATES
+    if INSTALLED is None:
+        return None
+    import app_update
+    import floor_send
+    app_update.drop_setups(INSTALLED['version'])
+    UPDATES = app_update.Updates(INSTALLED, on_change, floor_send.close_hx_edit, trace=trace)
+    return UPDATES
+
+
 def prepared_workspace():
     """Where this launch's HX Edit copy is prepared: a new temporary folder under build/, or with HX_EDIT_COPY_DIR set
     (test launches) that one fixed folder, emptied first. A fixed folder keeps HX Edit's path the same from launch to
@@ -2150,11 +2176,20 @@ def prepared_workspace():
 
 
 def main():
-    global FLOOR_SEEN, FLOOR_SETTINGS, FLOOR_SETTINGS_READ, FLOOR_SETTINGS_KEEP, SHOWN, SIM_STORE
+    global FLOOR_SEEN, FLOOR_SETTINGS, FLOOR_SETTINGS_READ, FLOOR_SETTINGS_KEEP, SHOWN, SIM_STORE, INSTALLED
     if not claim_launch():
         # A second start while one is running or still starting: show that one instead of starting another.
         show_running_editor()
         return
+    # An installed editor (app_install): its first start's window, and the versions two updates back are deleted.
+    import app_install
+    INSTALLED = app_install.installed()
+    if INSTALLED is not None:
+        import first_start
+        if first_start.needed(INSTALLED) and not first_start.run(INSTALLED):
+            return
+        dropped = app_install.drop_old_versions(INSTALLED)
+        trace({'type': 'startup', 'event': 'installed', 'version': INSTALLED['version'], 'dropped': dropped})
     drop_look_draft('start')                    # (left by a session that ended without its close: not saved)
     import frida
     from nam_catalog import prepare_copy
@@ -2309,6 +2344,8 @@ def main():
     drop_look_draft('close')
     if args.floor_reference:
         close_floor_jobs()
+    if UPDATES is not None:                     # (an update the player asked for: its setup file, now that all is done)
+        UPDATES.run_setup()
 
 
 if __name__ == '__main__':

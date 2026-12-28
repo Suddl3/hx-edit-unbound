@@ -21,6 +21,7 @@ LINK = re.compile(r'''(?:src|href)\s*=\s*["']([\w.\-]+)["']''')
 # In src, named by the app's code, and deliberately not in the Windows package's lists (with why).
 WINDOWS_NOT_LISTED = {
     'NamLibrary.exe': 'the sidebar: build-windows.py builds it with prepare_sidebar() and copies it with its .sha256',
+    'focus_view.cs': 'built into build/tone-browser-*/FocusView.exe when the package is made (prepare_focus), as tone_browser.cs',
     'tone_browser.cs': 'built into build/tone-browser-*/ToneBrowser.exe when the package is made (prepare_browser); '
                        'the app uses that build and needs no source',
     'build': 'the work folder each launch makes (the TONE3000 window\'s build is copied into it)',

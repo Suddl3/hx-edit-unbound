@@ -217,11 +217,14 @@ def _folder(value):
 # Larger pictures found without any setting, when they are there: the art pack (release gear-art-*, three zips unzipped
 # into the clone's art/ folder, which git ignores) and the checkout's own full-size folders. Named folders come first.
 PACK = ROOT.parent / 'art'
-LOCAL_ART = {'full': (ROOT / 'helix_model_icons' / 'full', PACK / 'helix-gear-art' / 'full'),
+# (an installed editor's pack: first_start.get_pictures, beside the capture pictures Art packs downloads)
+HOME_PACK = Path(os.environ.get('LOCALAPPDATA', Path.home())) / 'HX Edit NAM' / 'art'
+LOCAL_ART = {'full': (ROOT / 'helix_model_icons' / 'full', PACK / 'helix-gear-art' / 'full', HOME_PACK / 'helix-gear-art' / 'full'),
              # (and the capture pictures Art packs downloads: floor_send.CAPTURE_DIR)
              'capturesfull': (PACK / 'nam-gear-art' / 'full',
-                              Path(os.environ.get('LOCALAPPDATA', Path.home())) / 'HX Edit NAM' / 'art' / 'nam-gear-art' / 'full'),
-             'plates': (ROOT / 'focus_backgrounds' / 'plates', PACK / 'focus-backgrounds' / 'sources')}
+                              HOME_PACK / 'nam-gear-art' / 'full'),
+             'plates': (ROOT / 'focus_backgrounds' / 'plates', PACK / 'focus-backgrounds' / 'sources',
+                        HOME_PACK / 'focus-backgrounds' / 'sources')}
 
 
 def art_folders(resources, settings=None, shown=None):

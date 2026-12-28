@@ -997,9 +997,11 @@ class WiringTests(unittest.TestCase):
         spec = importlib.util.spec_from_file_location('build_windows', ROOT / 'build-windows.py')
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-        for name in ('focus_view.py', 'focus_view.js', 'focus_view.cs', 'focus_view.html'):
+        for name in ('focus_view.py', 'focus_view.js', 'focus_view.html'):
             self.assertIn(name, module.APP_FILES)
             self.assertTrue((ROOT / name).is_file())
+        # (the pane goes in built, FocusView.exe, so a player's PC compiles nothing)
+        self.assertIn('prepare_focus()', (ROOT / 'build-windows.py').read_text(encoding='utf-8'))
 
     def test_the_page_is_local_and_asks_only_for_what_the_launcher_checks(self):
         page = (ROOT / 'focus_view.html').read_text(encoding='utf-8')

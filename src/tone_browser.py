@@ -175,7 +175,9 @@ def stock_editor_exe():
     return None
 
 
-def prepare_browser():
+def prepare_browser(own_icon=None):
+    """ToneBrowser.exe, compiled once per source. own_icon: an .ico to use in place of HX Edit's own icon (a package,
+    which must not carry Line 6's: build-windows.py)."""
     source = ROOT / 'tone_browser.cs'
     build = ROOT / 'build' / f'tone-browser-{SDK_VERSION}'
     exe = build / 'ToneBrowser.exe'
@@ -186,8 +188,10 @@ def prepare_browser():
     references = ['System.Windows.Forms.dll', 'System.Drawing.dll', 'System.Web.Extensions.dll']
     references.extend(str(build / Path(name).name) for name in SDK_ASSETS[:2])
     icon = build / 'ToneBrowser.ico'
-    stock = stock_editor_exe()
-    if stock is not None:
+    stock = stock_editor_exe() if own_icon is None else None
+    if own_icon is not None:
+        icon.write_bytes(Path(own_icon).read_bytes())
+    elif stock is not None:
         write_browser_icon(stock, icon)
     if not icon.is_file():
         raise ToneError('HX Edit 3.82 was not found, so the TONE3000 window has no icon. Install Line 6 HX Edit 3.82 '
