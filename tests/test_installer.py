@@ -296,7 +296,8 @@ class PackageTests(unittest.TestCase):
         for name in ('converter', 'floorTools'):
             self.assertRegex(pins[name], r'^[0-9a-f]{40}$')
         packages = build.pinned_packages(pins)
-        self.assertEqual(len(packages), 8)
+        self.assertEqual(len(packages), 9)
+        self.assertIn('truststore==0.10.5', packages)
         self.assertTrue(all(re.fullmatch(r'[\w\-]+==[\w.]+', name) for name in packages), packages)
 
     def test_the_setup_file_and_the_launchers_agree(self):
