@@ -17,6 +17,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import subprocess
 
 EDITOR = Path(__file__).resolve().parents[1]
 VERSION = re.compile(r'(\d{1,4})\.(\d{1,4})\.(\d{1,4})(?:-test\.(\d{1,4}))?')
@@ -62,6 +63,57 @@ def installed(editor=EDITOR):
         return None
     root = folder.parent.parent
     return {'version': version, 'folder': folder, 'root': root} if (root / LAUNCHER).is_file() else None
+
+
+# The windows' own programs, under src\\ of an install: what each one shows, and whether the editor starts without it
+PARTS = (('NamLibrary.exe', 'the NAM library and the DSP meter', False),
+         ('build/tone-browser-*/FocusView.exe', 'the Workbench and Focus Mode', True),
+         ('build/tone-browser-*/ToneBrowser.exe', 'the TONE3000 window', True))
+
+
+class PartRemoved(OSError):
+    """One of the editor's own programs is gone, or was stopped as it was built: an antivirus, nearly always."""
+
+
+def removed_words(parts, folder, install):
+    """What to do about programs an antivirus took away (they are not signed: Bitdefender calls NamLibrary.exe
+    IL:Trojan.MSILZilla, 2026-12-28). parts: [(file name, what it shows)]."""
+    lines = '\n'.join(f'{name} (shows {what})' for name, what in parts)
+    several = len(parts) > 1
+    return (f'{"Parts" if several else "A part"} of HX Edit Unbound {"are" if several else "is"} missing:\n\n{lines}\n\n'
+            f'Your antivirus has most likely removed {"them" if several else "it"}. In your antivirus, restore '
+            f'{"the files" if several else "the file"} from quarantine and add this folder to its exceptions:\n\n{folder}\n\n'
+            'Then start HX Edit Unbound again.'
+            + (' If nothing is in quarantine, run the setup file again.' if install else ''))
+
+
+def part_removed(exe, what, editor=EDITOR):
+    here = installed(editor)
+    return PartRemoved(removed_words([(Path(exe).name, what)], here['root'] if here else Path(exe).parent, here is not None))
+
+
+def missing_parts(here):
+    """(the words, whether the editor can start without them) for an install that lacks programs of its own, or None."""
+    src = Path(here['folder']) / 'editor' / 'src'
+    gone = [part for part in PARTS if not any(src.glob(part[0]))]
+    if not gone:
+        return None
+    return (removed_words([(Path(name).name, what) for name, what, _ in gone], here['root'], True),
+            all(optional for _, _, optional in gone))
+
+
+def compile_part(command, exe, what, timeout, editor=EDITOR):
+    """Compile one of the windows' own programs. An install carries them all and never compiles one, so there a missing
+    program was removed. In a clone a mistake in the source is said as the compiler says it; no program without one
+    means it was stopped or taken away."""
+    if installed(editor):
+        raise part_removed(exe, what, editor)
+    result = subprocess.run(command, capture_output=True, text=True, errors='replace', timeout=timeout,
+                            creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+    if result.returncode and re.search(r'\(\d+,\d+\): error ', result.stdout):
+        raise OSError(f'Could not build {Path(exe).name}.\n\n{result.stdout.strip()}')
+    if result.returncode or not Path(exe).is_file():
+        raise part_removed(exe, what, editor)
 
 
 def named(root, which):

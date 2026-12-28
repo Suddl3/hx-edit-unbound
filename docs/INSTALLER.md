@@ -49,5 +49,5 @@ Nothing of Line 6's is in the setup file. The TONE3000 window has this project's
 
 ## Not done yet
 
-- The setup file is not signed, so Windows SmartScreen warns about it, and antivirus programs may too.
+- Nothing in it is signed, so Windows SmartScreen warns about the setup file, and an antivirus may take away one of the windows' own programs. Bitdefender calls `NamLibrary.exe` `IL:Trojan.MSILZilla` (a tester, 2026-12-28), a false alarm: it is `src/NamLibrary.cs`, compiled, and compiling that file again gives the same program except for the build's time and random id. At its start an install looks for all three (`app_install.PARTS`) and says which is missing and what to do.
 - It has been run on one PC with a Floor, and without a Floor on a clean Windows 11 (Windows Sandbox). Not on Windows 10.

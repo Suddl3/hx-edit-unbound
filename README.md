@@ -22,7 +22,7 @@ cd hx-edit-unbound
 
 If Windows says scripts are disabled, run them this way instead: `powershell -ExecutionPolicy Bypass -File .\setup.ps1` (and the same for `start.ps1`).
 
-If the editor stops at its first start with "...NamLibrary.cs returned a non zero exit status 1", your antivirus (Bitdefender, for one) has most likely quarantined `src\NamLibrary.exe`, the NAM library sidebar. It comes with the clone, and the editor compiles it again from `src\NamLibrary.cs` at a start where the two do not match (after an update that changes the source, or when the file is missing). Restore the file from the antivirus's quarantine, add an exception for the clone's `src` folder (or for `NamLibrary.exe`), and start the editor again.
+If the editor says at a start that `NamLibrary.exe` is missing (before v0.12.0: "...NamLibrary.cs returned a non zero exit status 1"), your antivirus (Bitdefender, for one) has most likely quarantined `src\NamLibrary.exe`, the NAM library sidebar. It comes with the clone, and the editor compiles it again from `src\NamLibrary.cs` at a start where the two do not match (after an update that changes the source, or when the file is missing). Restore the file from the antivirus's quarantine, add an exception for the clone's `src` folder (or for `NamLibrary.exe`), and start the editor again.
 
 More: [Setup in detail](docs/FLOOR-SETUP.md), including updating an existing clone and the TONE3000 key.
 

@@ -183,6 +183,9 @@ def prepare_browser(own_icon=None):
     exe = build / 'ToneBrowser.exe'
     if exe.is_file() and (not source.is_file() or exe.stat().st_mtime_ns >= source.stat().st_mtime_ns):
         return exe
+    from app_install import compile_part, installed, part_removed
+    if installed():                         # (an install carries it: gone means taken away)
+        raise ToneError(str(part_removed(exe, 'the TONE3000 window')))
     place_sdk(build)
     compiler = Path(os.environ['WINDIR']) / 'Microsoft.NET' / 'Framework' / 'v4.0.30319' / 'csc.exe'
     references = ['System.Windows.Forms.dll', 'System.Drawing.dll', 'System.Web.Extensions.dll']
@@ -197,14 +200,13 @@ def prepare_browser(own_icon=None):
         raise ToneError('HX Edit 3.82 was not found, so the TONE3000 window has no icon. Install Line 6 HX Edit 3.82 '
                         'in its default folder (or set HX_EDIT_SOURCE_DIRECTORY to where it is).')
     temporary = build / 'ToneBrowser-new.exe'
-    result = subprocess.run(
-        [str(compiler), '/nologo', '/target:winexe', '/platform:x86', '/codepage:65001', f'/out:{temporary}',
-         f'/win32icon:{icon}', f'/resource:{icon},ToneBrowser.ico',
-         *(f'/reference:{assembly}' for assembly in references), str(source)],
-        capture_output=True, text=True, errors='replace', timeout=30, creationflags=subprocess.CREATE_NO_WINDOW,
-    )
-    if result.returncode:
-        raise ToneError(f'Could not build the TONE3000 pane.\n\n{result.stdout.strip()}')
+    try:
+        compile_part([str(compiler), '/nologo', '/target:winexe', '/platform:x86', '/codepage:65001', f'/out:{temporary}',
+                      f'/win32icon:{icon}', f'/resource:{icon},ToneBrowser.ico',
+                      *(f'/reference:{assembly}' for assembly in references), str(source)],
+                     temporary, 'the TONE3000 window', 30)
+    except OSError as error:
+        raise ToneError(str(error)) from error
     temporary.replace(exe)
     return exe
 

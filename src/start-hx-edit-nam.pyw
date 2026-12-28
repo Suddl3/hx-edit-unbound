@@ -2198,6 +2198,13 @@ def main():
             return
         dropped = app_install.drop_old_versions(INSTALLED)
         trace({'type': 'startup', 'event': 'installed', 'version': INSTALLED['version'], 'dropped': dropped})
+        gone = app_install.missing_parts(INSTALLED)
+        if gone is not None:                    # (an antivirus took one of the windows' own programs)
+            words, starts = gone
+            trace({'type': 'startup', 'event': 'parts-missing', 'starts': starts, 'said': words})
+            message(words, 0x30 if starts else 0x10)     # MB_ICONWARNING, MB_ICONERROR
+            if not starts:
+                return
     drop_look_draft('start')                    # (left by a session that ended without its close: not saved)
     import frida
     from nam_catalog import prepare_copy

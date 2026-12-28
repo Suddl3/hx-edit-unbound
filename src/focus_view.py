@@ -26,6 +26,7 @@ from urllib.parse import quote
 
 import msgpack
 
+from app_install import compile_part
 import capture_icons
 import floor_lite_store
 import floor_store
@@ -923,12 +924,9 @@ def prepare_focus():
     references = ['System.Windows.Forms.dll', 'System.Drawing.dll', 'System.Web.Extensions.dll',
                   *(str(build / Path(name).name) for name in SDK_ASSETS[:2])]
     temporary = build / 'FocusView-new.exe'
-    result = subprocess.run(
-        [str(compiler), '/nologo', '/target:winexe', '/platform:x86', '/codepage:65001', f'/out:{temporary}',
-         *(f'/reference:{assembly}' for assembly in references), str(source)],
-        capture_output=True, text=True, errors='replace', timeout=45, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
-    if result.returncode:
-        raise OSError(f'Could not build the Focus Mode pane.\n\n{result.stdout.strip()}')
+    compile_part([str(compiler), '/nologo', '/target:winexe', '/platform:x86', '/codepage:65001', f'/out:{temporary}',
+                  *(f'/reference:{assembly}' for assembly in references), str(source)],
+                 temporary, 'the Workbench and Focus Mode', 45)
     temporary.replace(exe)
     return exe
 

@@ -79,6 +79,60 @@ class VersionTests(unittest.TestCase):
             self.assertTrue((Path(root) / 'versions' / '0.12.0' / 'installed.json').is_file())
 
 
+class PartsTests(unittest.TestCase):
+    """The windows' own programs are not signed, and an antivirus may take one away (Bitdefender, 2026-12-28)."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.here = install(self.root, '0.12.0', current='0.12.0')('0.12.0')
+        self.editor = self.root / 'versions' / '0.12.0' / 'editor'
+        self.parts = [self.editor / 'src' / name.replace('*', '1.0') for name, _, _ in app_install.PARTS]
+        for part in self.parts:
+            part.parent.mkdir(parents=True, exist_ok=True)
+            part.write_bytes(b'MZ')
+
+    def test_a_whole_install_says_nothing(self):
+        self.assertIsNone(app_install.missing_parts(self.here))
+
+    def test_the_editor_stops_without_the_library_and_starts_without_the_others(self):
+        self.parts[1].unlink()
+        self.parts[2].unlink()
+        words, starts = app_install.missing_parts(self.here)
+        self.assertTrue(starts)
+        for said in ('FocusView.exe', 'ToneBrowser.exe', 'antivirus', 'the files from quarantine', str(self.root)):
+            self.assertIn(said, words)
+        self.assertNotIn('NamLibrary.exe', words)
+        self.parts[0].unlink()
+        self.assertFalse(app_install.missing_parts(self.here)[1])
+
+    def test_an_install_never_compiles(self):
+        with patch('subprocess.run') as run, self.assertRaises(app_install.PartRemoved) as raised:
+            app_install.compile_part(['csc'], self.parts[0], 'the NAM library', 5, self.editor)
+        run.assert_not_called()
+        self.assertIn(str(self.root), str(raised.exception))
+
+    def test_a_clone_tells_a_mistake_in_the_source_from_a_stopped_build(self):
+        exe = self.root / 'made.exe'
+        def build(code, said):
+            with patch('subprocess.run', return_value=SimpleNamespace(returncode=code, stdout=said)):
+                app_install.compile_part(['csc'], exe, 'the NAM library', 5, self.root)
+        with self.assertRaisesRegex(OSError, 'CS1002') as raised:
+            build(1, "NamLibrary.cs(12,5): error CS1002: ; expected")
+        self.assertNotIsInstance(raised.exception, app_install.PartRemoved)
+        for code, said in ((1, "error CS0016: Could not write to output file 'made.exe'"), (0, '')):
+            with self.assertRaisesRegex(app_install.PartRemoved, 'antivirus'):
+                build(code, said)
+        exe.write_bytes(b'MZ')
+        build(0, '')
+
+    def test_the_package_has_every_part_the_start_looks_for(self):
+        made = (SRC / 'build-windows.py').read_text(encoding='utf-8')
+        for name in ('prepare_sidebar()', 'prepare_browser(', 'prepare_focus()'):
+            self.assertIn(name, made)
+
+
 class OfferTests(unittest.TestCase):
     def test_only_a_newer_release_with_its_whole_setup_file(self):
         offered = app_update.offered
