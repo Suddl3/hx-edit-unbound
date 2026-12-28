@@ -43,4 +43,4 @@ Nothing of Line 6's is in the setup file. The TONE3000 window has this project's
 
 - The setup file is not signed, so Windows SmartScreen warns about it, and antivirus programs may too.
 - GitHub does not build it yet; it is built by hand.
-- It has been run on one PC, with Git and Python hidden from it, not on a clean Windows.
+- It has been run on one PC with a Floor, and without a Floor on a clean Windows 11 (Windows Sandbox). Not on Windows 10.
