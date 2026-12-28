@@ -268,6 +268,7 @@ class Window:
         self.working = True
         self.cancel.clear()
         self.start.able(False)
+        self.root.focus_set()
         for part in (self.tick, self.entry):
             if part is not None:
                 part.configure(state='disabled')
@@ -335,7 +336,9 @@ class Window:
             frame.attribute(handle, attribute, value)
         self.root.deiconify()
         self.root.lift()
-        self.start.focus_set()
+        # (Enter starts from anywhere but another button; no button has Windows' dotted ring until someone presses Tab)
+        self.root.bind('<Return>', lambda event: self.start.on and not isinstance(event.widget, self.tk.Button) and self.begin())
+        self.root.focus_set()
         self.root.mainloop()
         return self.go
 
