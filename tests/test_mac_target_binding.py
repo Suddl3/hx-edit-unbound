@@ -424,7 +424,8 @@ result.otherModel = attempt(() => b.capture(c, m, {context: 7, slot: 3}));
                          'peekTree', 'setIndex'} <= mac)
         # (slice 4-4: Level's natives, which Windows keeps in tone_view.js as level_view.js's adapter, are the Mac's only
         # additions)
-        level = {'editorReady', 'editBufferRead', 'editBufferWrite', 'saveEditBufferTo'}
+        # (and selectBlock: the Mac's posted click can miss, focus_view.js focusClickMissed)
+        level = {'editorReady', 'editBufferRead', 'editBufferWrite', 'saveEditBufferTo', 'selectBlock'}
         self.assertTrue(level <= mac)
         self.assertTrue(mac - level <= {'capture', 'read', 'restore', 'release'} | {n.strip() for n in windows.split(',')})
 
@@ -870,6 +871,21 @@ result.oddCursor = attempt(() => b.selectNode(editor, 0, 'split'));
         for error in [x['error'] for x in r['refusals']] + [r['oddCursor']['error']]:
             self.assertIn(error.split(': ', 1)[1], WIN)
 
+    def test_a_block_is_selected_without_a_click(self):
+        out = self.run_js(self.SETUP + """
+result.select = attempt(() => b.selectBlock(editor, 0, 'block3'));
+result.refused = [attempt(() => b.selectBlock(editor, 0, 'join')), attempt(() => b.selectBlock(editor, 2, 'block3'))];
+buffer['-1|global|@cursor_dsp'] = [8, 0];
+result.oddCursor = attempt(() => b.selectBlock(editor, 0, 'block3'));
+""")
+        r = out['result']
+        self.assertEqual(r['select'], {'value': True})
+        self.assertEqual([(x['dsp'], x['group'], x['key'], x['tag'], x['value'], x['flags']) for x in out['writes']],
+                         [(-1, 'global', '@cursor_dsp', 4, 0, 0), (-1, 'global', '@cursor_group', 10, 'block3', 0)])
+        self.assertEqual([x['error'] for x in r['refused']], ['NAM target binding: unsupported block'] * 2)
+        self.assertEqual(r['oddCursor'], {'error': 'NAM target binding: unexpected cursor value'})
+        self.check_strings(out['counts'])
+
     def test_insert_moves_the_blocks_after_then_adds_in_one_step(self):
         out = self.run_js(self.SETUP + """
 const moves = [{name: 'block6', row: 0, col: 7}, {name: 'block5', row: 0, col: 6}];
@@ -1006,7 +1022,8 @@ result.other = attempt(() => b.removeBlock(otherEditor, 0, 'block3'));
         windows = {name.strip() for name in win.replace('\n', ' ').split(',') if name.strip()}
         mac = re.search(r'return \{(capture[^}]*)\};', MAC).group(1)
         # (4-4: plus Level's natives, which Windows keeps in tone_view.js as level_view.js's adapter)
-        level = {'editorReady', 'editBufferRead', 'editBufferWrite', 'saveEditBufferTo'}
+        # (and selectBlock: the Mac's posted click can miss, focus_view.js focusClickMissed)
+        level = {'editorReady', 'editBufferRead', 'editBufferWrite', 'saveEditBufferTo', 'selectBlock'}
         self.assertEqual({name.strip() for name in mac.replace('\n', ' ').split(',') if name.strip()}, windows | level)
         for name in ('moveEditBufferItem', 'addEditBufferItem', 'removeEditBufferItem', 'copyEditBufferItem',
                      'pasteEditBufferItem', 'canPasteEditBufferItem'):

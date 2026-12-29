@@ -772,6 +772,20 @@ class ScriptTests(unittest.TestCase):
         self.assertEqual(run_js(['focus_view.js'], f'focusFirstBlock({json.dumps(blocks)})'), {'dsp': 0, 'id': 'block7'})
         self.assertEqual(run_js(['focus_view.js'], f'focusFirstBlock({json.dumps(blocks[2:3])})'), {'dsp': 1, 'id': 'block0'})   # only path 2 has blocks
         self.assertIsNone(run_js(['focus_view.js'], f'focusFirstBlock({json.dumps(blocks[:2] + blocks[-1:])})'))                # an empty preset
+
+    def test_a_click_that_selected_nothing_is_missed_after_a_moment(self):
+        block = {'dsp': 0, 'id': 'block0', 'model': 'HD2_AmpNAM'}
+        click = {**block, 'at': 1000}
+        def said(state, now, asked=click):
+            return run_js(['focus_view.js'], f'focusClickMissed({json.dumps(asked)}, {json.dumps(state)}, {now})')
+        nothing = {'blocks': [block], 'selected': None}
+        self.assertEqual(said(nothing, 1699), 'wait')
+        self.assertEqual(said(nothing, 1700), 'missed')
+        self.assertEqual(said({**nothing, 'selected': {'dsp': 0, 'id': 'block0'}}, 1700), 'done')
+        self.assertEqual(said({**nothing, 'selected': {'dsp': 0, 'id': 'block1'}}, 1700), 'done')      # (another one picked since)
+        self.assertEqual(said({'blocks': [], 'selected': None}, 1700), 'done')                          # (the block is gone)
+        self.assertEqual(said({'blocks': [{**block, 'model': 'HD2_Other'}], 'selected': None}, 1700), 'done')
+        self.assertEqual(said(nothing, 1700, None), 'done')
         script = (ROOT / 'focus_view.js').read_text(encoding='utf-8')
         pick = script[script.index("const key = state.preset ? state.preset.setlist + ':' + state.preset.number : '';"):script.index('if (wanted) select(wanted);')]
         self.assertIn('if (state.selected) pickTries = PICK_TRIES;', pick)           # never again once something was selected in it

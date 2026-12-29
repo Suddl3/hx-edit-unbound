@@ -517,6 +517,13 @@ function focusCostKey(model, slot, captures) {
 // preset, the snapshot, undo and the DSP meters) down to the edit panel's bottom, across the whole window; HX
 // Edit's status bar stays. sf/ed/main: {x, y, w, h} of the signal flow view ('sfvc'), the editor view ('edvw')
 // and the window's root view ('main'), in client coordinates.
+// Whether a click on HX Edit's chain has missed: nothing at all is selected FOCUS_CLICK_MS after it and its block is still
+// there. 'wait' (too early), 'done' (something is selected, or the block is gone) or 'missed'. Pure.
+const FOCUS_CLICK_MS = 700;
+function focusClickMissed(click, state, now) {
+  if (!click || !state || state.selected || !(state.blocks || []).some(b => b.dsp === click.dsp && b.id === click.id && b.model === click.model)) return 'done';
+  return now - click.at < FOCUS_CLICK_MS ? 'wait' : 'missed';
+}
 function focusFirstBlock(blocks) {
   // The block shown when a preset comes up with nothing selected: the first block of the chain in signal order
   // (path 1 before path 2; at the same place the upper lane first). Never an input, an output, the split or the
@@ -713,6 +720,7 @@ function installFocusView(options, parts, native = createFocusViewNativeWin()) {
       }, FOCUS_STRIP_CHECK_MS);
     }
   }
+  let clickAsked = null;    // the last click on HX Edit's chain for a block, until something is selected (focusClickMissed)
   let selectAsked = null;   // the page's last pick, until a reading has it selected (trace "select-shown")
   // HX Edit's own panel tab while a pane covers HX Edit: traced on each change ("hx-tab"), and put back on EDIT when it is
   // on BYPASS/CONTROLLER ASSIGN ("hx-tab-edit"), at most once a second: the panes have their own Bypass and
@@ -1743,6 +1751,16 @@ function installFocusView(options, parts, native = createFocusViewNativeWin()) {
         send({type: 'toneTrace', reason: 'focus-view', stage: 'select-shown', block: selectAsked.id, ms: Date.now() - selectAsked.at, read: Date.now() - began, full});
         selectAsked = null;
       }
+      // (the click selected nothing: the block is selected through HX Edit's own cursor instead, once a click)
+      const missed = clickAsked && clickAsked.preset === pickKey ? focusClickMissed(clickAsked, state, Date.now()) : 'done';
+      if (missed !== 'wait') {
+        const click = clickAsked; clickAsked = null;
+        if (missed === 'missed') {
+          let error = '';
+          try { targetBinding.selectBlock(editor, click.dsp, click.id); changed = true; } catch (e) { error = String(e.message); }
+          send({type: 'toneTrace', reason: 'focus-view', stage: 'select-direct', dsp: click.dsp, block: click.id, ok: !error, ...(error ? {error} : {})});
+        }
+      }
       lastPicked = state.selected ? state.selected.id : '';
       publish(state);
       if (wanted) select(wanted);
@@ -1794,6 +1812,8 @@ function installFocusView(options, parts, native = createFocusViewNativeWin()) {
     const spot = block && focusChainPoint(namView.chainBox(block.dsp), block);
     const clicked = !!spot && namView.clickChainPoint(spot.x, spot.y);
     send({type: 'toneTrace', reason: 'focus-view', stage: clicked ? stage : stage + '-skipped', dsp: target.dsp, block: target.id});
+    clickAsked = stage === 'select' && block && /^block\d{1,2}$/.test(block.id) && targetBinding.selectBlock
+      ? {dsp: block.dsp, id: block.id, model: block.model, preset: pickKey, at: Date.now()} : null;
   }
   function publish(state) {
     const text = JSON.stringify(state);
@@ -2081,5 +2101,5 @@ function installFocusView(options, parts, native = createFocusViewNativeWin()) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { focusSnapJobStep, focusSnapJobNext, focusSnapJobOrder, focusSnapJobValid, focusGridStep, focusSameValue, focusStepsGone, focusPreviewSteps, focusPreviewChain, focusSnapshot, focusValues, focusChainPoint, focusFirstBlock, focusPaneBounds, focusPresetNames, focusLookStep, focusLookCrossed, focusLookSilent, focusRedoKey, focusQueue, focusRoom, focusMeasured, focusCostKey, focusAssign, focusLinks, focusLinksBack, focusCursor, focusCaptures, focusAddMade, focusRefusal, focusStripDue, focusStripTrace, FOCUS_STRIP_CHECK_MS, installFocusView, focusStaleEngine, focusEngineStep, FOCUS_ENGINE_GAP_MS, focusFailedTarget };
+  module.exports = { focusClickMissed, focusSnapJobStep, focusSnapJobNext, focusSnapJobOrder, focusSnapJobValid, focusGridStep, focusSameValue, focusStepsGone, focusPreviewSteps, focusPreviewChain, focusSnapshot, focusValues, focusChainPoint, focusFirstBlock, focusPaneBounds, focusPresetNames, focusLookStep, focusLookCrossed, focusLookSilent, focusRedoKey, focusQueue, focusRoom, focusMeasured, focusCostKey, focusAssign, focusLinks, focusLinksBack, focusCursor, focusCaptures, focusAddMade, focusRefusal, focusStripDue, focusStripTrace, FOCUS_STRIP_CHECK_MS, installFocusView, focusStaleEngine, focusEngineStep, FOCUS_ENGINE_GAP_MS, focusFailedTarget };
 }

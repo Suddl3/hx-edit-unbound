@@ -814,6 +814,20 @@ function installTargetBindingMac(options = {}, symbols = macSymbols) {
     if (result < 0) fail(`selecting the ${which === 'join' ? 'mixer' : 'split'} was rejected (${result})`);
     return true;
   }
+  function selectBlock(editor, dsp, which) {
+    // A block selected without a click on HX Edit's chain, as selectNode selects a split or a mixer: "@cursor_dsp" (its
+    // own kind) then "@cursor_group" of "global", flags 0 (no undo step). For a click that selected nothing: after a
+    // start on an empty preset HX Edit's chain does not take the posted click on the first block added (2026-12-29).
+    if (!editorReady(editor) || ![0, 1].includes(dsp) || !/^block\d{1,2}$/.test(which)) fail('unsupported block');
+    onMain();
+    const current = parameter({editor, dsp: -1, blockName: 'global'}, '@cursor_dsp');
+    if (![T.int, T.uint].includes(current.type)) fail('unexpected cursor value');
+    let result = writeOne(editor, -1, 'global', '@cursor_dsp', current.type, dsp, 0);
+    if (result < 0) fail(`selecting the path was rejected (${result})`);
+    result = writeOne(editor, -1, 'global', '@cursor_group', T.string, which, 0);
+    if (result < 0) fail(`selecting the block was rejected (${result})`);
+    return true;
+  }
   function moveSplit(editor, dsp, which, gap) {
     // The split or the mixer to another gap of lane A (0 = before place 1, 8 = after place 8): the move entry on
     // "split" / "join" (moveSplit / moveJoin read the cell's place), one undo step.
@@ -981,7 +995,7 @@ function installTargetBindingMac(options = {}, symbols = macSymbols) {
   }
   return {capture, read, restore, release, peekSlot, peekModel, peekValue, peekGlobal, peekTree, writeTree, recallSnapshot,
     renameSnapshot, setValue, setValues, setIndex, setModel, setModelCapture, addModel, addCapture, lastReread, insertBlock,
-    undo, redo, canRedo, canUndo, removeBlock, dropEngine, moveBlock, moveAcross, moveSplit, selectNode, removeNode,
+    undo, redo, canRedo, canUndo, removeBlock, dropEngine, moveBlock, moveAcross, moveSplit, selectNode, selectBlock, removeNode,
     restoreNode, fullRefusal, fullBlock, markChanged, clearUndo, setSnapshotColor, editorReady, editBufferRead,
     editBufferWrite, saveEditBufferTo};
 }
