@@ -149,7 +149,9 @@ def users_refusal(answer, number):
     presets = [str(label) for label in answer.get('presets') or () if label]
     if presets:
         more = f' and {len(presets) - 1} more' if len(presets) > 1 else ''
-        return f'Model {number} is used by {presets[0]}{more}. Nothing was removed.'
+        # (a preset pasted over in HX Edit's list is not noticed until it is opened: #107)
+        return (f'Model {number} is used by {presets[0]}{more}. Nothing was removed. If you replaced '
+                f'{"those presets" if more else "that preset"}, open {"each" if more else "it"} once, then try again.')
     return None
 
 

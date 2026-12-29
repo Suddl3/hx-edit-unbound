@@ -103,10 +103,12 @@ class FullRemoveTests(Harness):
         self.click(store)
         self.users = [{'state': 'known', 'presets': ['003 Clean', '012 Lead'], 'beside': 0}]
         self.click(store, 'remove')
-        self.kept('Model 1 is used by 003 Clean and 1 more. Nothing was removed.')
+        self.kept('Model 1 is used by 003 Clean and 1 more. Nothing was removed. If you replaced those presets, open each once, '
+                  'then try again.')
         self.users = [{'state': 'known', 'presets': ['030 New Preset (as saved)'], 'beside': 0}]
         self.click(store, 'remove')
-        self.kept('Model 1 is used by 030 New Preset (as saved). Nothing was removed.')
+        self.kept('Model 1 is used by 030 New Preset (as saved). Nothing was removed. If you replaced that preset, open it once, '
+                  'then try again.')
 
     def test_the_preset_being_edited_that_plays_it_unsaved_keeps_it_there(self):
         store = self.store()
@@ -149,7 +151,7 @@ class FullRemoveTests(Harness):
         store = self.store(ready=False)                                         # (the live sender is not in place)
         self.users = [{'state': 'known', 'presets': ['003 Clean'], 'beside': 0}]
         self.click(store, 'remove')
-        self.kept('Model 1 is used by 003 Clean. Nothing was removed.')
+        self.kept('Model 1 is used by 003 Clean. Nothing was removed. If you replaced that preset, open it once, then try again.')
         self.users = [dict(NOBODY)]
         held = self.click(store, 'remove')
         self.assertEqual(held['queued'], 'remove')                              # (no preset plays it: it waits for the close)
@@ -210,7 +212,8 @@ class LiteRemoveTests(Harness):
         self.users = [{'state': 'known', 'presets': ['005 Crunch'], 'beside': 0}]
         held = self.click_lite(store, 'remove')
         self.assertEqual(self.asked, [(1, 'light16')])
-        self.assertEqual(self.said[-1], 'Model 1 is used by 005 Crunch. Nothing was removed.')
+        self.assertEqual(self.said[-1], 'Model 1 is used by 005 Crunch. Nothing was removed. If you replaced that preset, '
+                         'open it once, then try again.')
         self.assertEqual((held['state'], held['idx']), ('on-floor', 1))
         self.assertEqual(sorted(self.floor.files), [1])
         self.users = [dict(NOBODY)]

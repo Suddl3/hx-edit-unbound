@@ -80,7 +80,8 @@ class RemoveNumberTests(unittest.TestCase):
     def test_a_preset_that_plays_it_keeps_it_there_and_is_named(self):
         store = self.store()
         for users, words in (({'state': 'known', 'presets': ['003 Clean', '012 Lead'], 'beside': 0},
-                              'Model 3 is used by 003 Clean and 1 more. Nothing was removed.'),
+                              'Model 3 is used by 003 Clean and 1 more. Nothing was removed. If you replaced those presets, open each once, '
+                              'then try again.'),
                              ({'state': 'known', 'presets': [], 'beside': 1}, 'The loaded preset uses Model 3. Nothing was removed.'),
                              ({'state': 'known', 'presets': [], 'beside': 0, 'editing': 1},
                               "The preset you're editing uses Model 3 (unsaved). Change or delete that block first."),
@@ -111,7 +112,8 @@ class RemoveNumberTests(unittest.TestCase):
         self.users = {'state': 'known', 'presets': ['004 Live'], 'beside': 0}
         self.remove(self.store(), idx=7, cid=bytes([0x77]) * 16)
         self.assertEqual(self.asked, [(7, 'full')])
-        self.assertEqual(self.said[-1], 'Model 7 is used by 004 Live. Nothing was removed.')
+        self.assertEqual(self.said[-1], 'Model 7 is used by 004 Live. Nothing was removed. If you replaced that preset, '
+                         'open it once, then try again.')
         self.assertIn(7, self.floor.files)
 
     def test_another_capture_at_that_number_now_is_left_alone(self):
