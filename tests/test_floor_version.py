@@ -122,7 +122,7 @@ class LineTests(unittest.TestCase):
         for state in floor_version.LINES:
             said = self.check(state).classic({})
             self.assertTrue(said)
-            self.assertLessEqual(len(said), 120)              # (dsp_meter.py cuts a notice there)
+            self.assertLessEqual(len(said), 50)               # (seen on a Floor: about 55 fit in the meter's place)
             self.assertEqual(self.check(state).classic({floor_version.SEEN: state}), '')
         self.assertEqual(self.check('current').classic({}), '')
         launcher = (ROOT / 'start-hx-edit-nam.pyw').read_text(encoding='utf-8')

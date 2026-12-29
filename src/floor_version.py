@@ -25,9 +25,9 @@ LINES = {
     'newer': ("The Floor's firmware is newer than this editor knows. Update HX Edit Unbound.", None),
 }
 CLASSIC = {
-    'stock': "The Floor runs Line 6's own firmware, or a very early Unbound one. More in the Workbench.",
-    'older': "The Floor's Unbound firmware is older than this editor expects. More in the Workbench.",
-    'newer': "The Floor's firmware is newer than this editor knows. Update HX Edit Unbound.",
+    'stock': 'Unbound firmware not found: see the Workbench',
+    'older': 'Floor firmware is out of date: see the Workbench',
+    'newer': 'Floor firmware is newer: update HX Edit Unbound',
 }
 MENU = {
     'stock': "Line 6's own, or a very early HX Unbound one. Opens the firmware builder",
@@ -80,7 +80,7 @@ class Check:
 
     def classic(self, settings=None):
         """The line's short form for HX Edit's own window (Classic has no page to show it on, only the DSP meter's
-        few-second notice of 120 characters), or '' where view() has none."""
+        few-second notice, which shows about 50 characters), or '' where view() has none."""
         return CLASSIC.get(self.state, '') if self.view(settings)['text'] else ''
 
     def act(self, value, browse=None, save=None):

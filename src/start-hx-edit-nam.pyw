@@ -955,7 +955,7 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     return
                 update = updates.view() if updates is not None else {}
                 for words in (FLOOR_VERSION.classic() if FLOOR_VERSION is not None else '',
-                              f"HX Edit Unbound {update['version']} is available. Update it from the Workbench."
+                              f"HX Edit Unbound {update['version']} is out: see the Workbench"
                               if update.get('state') == 'available' else ''):
                     if words and words not in classic_said:
                         classic_said.add(words)
