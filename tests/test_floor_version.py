@@ -118,6 +118,16 @@ class LineTests(unittest.TestCase):
         for options in ({'firmwareCheck': self.check('current').view({})}, {'firmwareCheck': None}, {}, None):
             self.assertIsNone(shown(options))
 
+    def test_classic_says_it_shortly_and_not_after_ok(self):
+        for state in floor_version.LINES:
+            said = self.check(state).classic({})
+            self.assertTrue(said)
+            self.assertLessEqual(len(said), 120)              # (dsp_meter.py cuts a notice there)
+            self.assertEqual(self.check(state).classic({floor_version.SEEN: state}), '')
+        self.assertEqual(self.check('current').classic({}), '')
+        launcher = (ROOT / 'start-hx-edit-nam.pyw').read_text(encoding='utf-8')
+        self.assertIn('FLOOR_VERSION.classic()', launcher)
+
     def test_the_launcher_and_the_page_are_joined(self):
         launcher = (ROOT / 'start-hx-edit-nam.pyw').read_text(encoding='utf-8')
         self.assertIn('said=FLOOR_VERSION.said)', launcher)

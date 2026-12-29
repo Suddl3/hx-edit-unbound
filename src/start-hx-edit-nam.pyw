@@ -508,6 +508,9 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
     focus = None
     workbench = None
     frame = None
+    on_store_live = []          # the library's page drawn again once the store's script is in HX Edit (its buttons wait for that)
+    on_classic = []             # what HX Edit's own window (Classic) says for a few seconds, having no page for it
+    meter_seen = [False]        # the DSP meter has had its place in HX Edit's window (those words show there)
     after_resume = []           # what runs once HX Edit is running (the Workbench, when it was left on)
     # Look sync (gear_follow, docs/LIVE_LOOK.md): what HX Edit shows of the gear now, gear_follow.follow's answer. The copy
     # holds SHOWN until its next start; the Workbench and Focus Mode follow a newer reading at once (follow_floor).
@@ -926,6 +929,8 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
             def update_changed():
                 if workbench is not None and not detached.is_set():
                     workbench.show_options(menu_options())
+                for step in on_classic:
+                    step()
             updates = start_updates(update_changed)
             def menu_options():
                 # (firmwareNotice: the Floor did not say which firmware it runs this launch; one line on the page until OK)
@@ -942,6 +947,22 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     frame.apply(focus_on[0] or workbench_on[0], menu_bar_kept())
                 except Exception as error:
                     trace({'type': 'windowFrame', 'event': 'failed', 'error': str(error)})
+            classic_said = set()
+            def classic_lines():
+                """The firmware line and the update line in Classic, once each per launch: in the DSP meter's place for a few
+                seconds (the Workbench and the other layouts keep theirs until they are answered)."""
+                if meter is None or not meter_seen[0] or workbench_on[0] or focus_on[0]:
+                    return
+                update = updates.view() if updates is not None else {}
+                for words in (FLOOR_VERSION.classic() if FLOOR_VERSION is not None else '',
+                              f"HX Edit Unbound {update['version']} is available. Update it from the Workbench."
+                              if update.get('state') == 'available' else ''):
+                    if words and words not in classic_said:
+                        classic_said.add(words)
+                        trace({'type': 'startup', 'event': 'classic-line', 'said': words})
+                        meter.receive({'type': 'dspNotice', 'text': words})
+                        return                           # (one at a time: the next when the meter is placed again)
+            on_classic.append(classic_lines)
             def workbench_show():
                 shown = workbench_on[0] and not focus_on[0]
                 if not shown and preview is not None and preview.bounds_override is not None:
@@ -969,6 +990,8 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                 metronome_pane()
                 if notice:
                     meter.receive({'type': 'dspNotice', 'text': notice})
+                else:
+                    classic_lines()
             def focus_mode(on, notice=None):
                 if on and (focus is None or focus_missing[0]):
                     on, notice = False, 'Focus Mode is not available in this copy.'
@@ -1769,6 +1792,7 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                         except (OSError, ValueError) as error:
                             trace({'type': 'workbench', 'event': 'library-view-failed', 'error': str(error)})
                     library.subscribe(library_changed)
+                    on_store_live.append(library_changed)
                     if lite_migration is not None:   # (its Review and Move redraw the page as they go)
                         lite_migration.changed_callback = library_changed
                     library_changed()
@@ -1814,6 +1838,11 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                 metronome.note(payload)
             if live_store is not None:
                 live_store.note(payload)
+                if payload.get('type') == 'floorStoreLive' and payload.get('event') in ('ready', 'unavailable'):
+                    # (the page was drawn before this, its "Read the Floor's store" grey; nothing else drew it again on a
+                    # PC whose library has few captures: a tester, 2026-12-29)
+                    for step in on_store_live:
+                        step()
                 if (payload.get('type') == 'floorStoreLive' and payload.get('event') == 'ready' and library is not None
                         and os.environ.get('HX_UNBOUND_LIVE_SELF_CHECK') == '1'):
                     # one read-only LIST through HX Edit, compared with this start's (trace.log: self-check)
@@ -1840,6 +1869,10 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                 sidebar.receive(payload)
             if meter:
                 meter.receive(payload)
+                if payload.get('type') == 'dspMeterLayout' and payload.get('visible') is True:
+                    meter_seen[0] = True
+                    for step in on_classic:
+                        step()
             if focus:
                 focus.receive(payload)
             if workbench:

@@ -9,7 +9,7 @@ One setup file, `HX-Edit-Unbound-Setup-<version>.exe`, is the first install and 
 3. When a newer release is out, the Workbench shows one line with **Update**, **What's new** and **Later**. Update downloads the setup file, checks it, asks HX Edit to close (it asks about an unsaved preset itself), installs and starts again. Nothing is downloaded or installed without that press. `"updateCheck": false` in settings.json turns the check off; **Check for updates** in the Workbench's menu still asks.
 4. **Go back to the previous version** in the Start menu switches between the last two versions.
 
-The update line is on the Workbench, so it shows once a Floor is connected and not in Classic.
+The update line is on the Workbench, so it shows once a Floor is connected. Classic has no page for it: HX Edit's own window says it once, in the DSP meter's place for a few seconds, and the button is in the Workbench. The firmware line below does the same.
 
 Captures and settings stay in `%LOCALAPPDATA%\HX Edit NAM`, also after an uninstall. The Floor's firmware is never touched.
 
@@ -50,4 +50,4 @@ Nothing of Line 6's is in the setup file. The TONE3000 window has this project's
 ## Not done yet
 
 - Nothing in it is signed, so Windows SmartScreen warns about the setup file, and an antivirus may take away one of the windows' own programs. Bitdefender calls `NamLibrary.exe` `IL:Trojan.MSILZilla` (a tester, 2026-12-28), a false alarm: it is `src/NamLibrary.cs`, compiled, and compiling that file again gives the same program except for the build's time and random id. At its start an install looks for all three (`app_install.PARTS`) and says which is missing and what to do.
-- It has been run on one PC with a Floor, and without a Floor on a clean Windows 11 (Windows Sandbox). Not on Windows 10.
+- With a Floor it has been run by us on one PC and by four testers (v0.12.0-test.4, 2026-12-28 and 29), one of them on Windows 10 at 200% scaling; without a Floor on a clean Windows 11 (Windows Sandbox). One tester's first two starts had no connection until the PC was restarted, cause not known.

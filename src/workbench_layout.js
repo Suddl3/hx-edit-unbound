@@ -1260,6 +1260,12 @@ function workbenchStoreMeterLines(storeSlots, oldLite, where) {
   return {...meter, lines: (meter.read ? [mine + ' in your library \u00b7 ' + (slots.length - mine) + ' only on the Floor'] : [])
     .concat(old ? [old + ' old Lite capture' + (old === 1 ? '' : 's') + ' in IR slots can be cleared under ' + where + '.'] : [])};
 }
+// How many captures the Floor's store holds that this library has not (sent from another PC): beside "On the Floor", which
+// counts this library's own. 0 while the store is not read.
+function workbenchStoreElsewhere(storeSlots) {
+  if (!storeSlots || typeof storeSlots !== 'object' || storeSlots.state !== 'read' || !Array.isArray(storeSlots.slots)) return 0;
+  return storeSlots.slots.filter(s => s && Number.isInteger(s.idx) && !(typeof s.id === 'string' && s.id)).length;
+}
 function workbenchStoreMeter(storeSlots) {
   if (!storeSlots || typeof storeSlots !== 'object' || storeSlots.lite !== true) return null;
   const total = Number.isInteger(storeSlots.lo) && Number.isInteger(storeSlots.hi) ? storeSlots.hi - storeSlots.lo + 1 : 128;

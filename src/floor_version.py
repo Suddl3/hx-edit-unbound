@@ -24,6 +24,11 @@ LINES = {
               'Get the new firmware'),
     'newer': ("The Floor's firmware is newer than this editor knows. Update HX Edit Unbound.", None),
 }
+CLASSIC = {
+    'stock': "The Floor runs Line 6's own firmware, or a very early Unbound one. More in the Workbench.",
+    'older': "The Floor's Unbound firmware is older than this editor expects. More in the Workbench.",
+    'newer': "The Floor's firmware is newer than this editor knows. Update HX Edit Unbound.",
+}
 MENU = {
     'stock': "Line 6's own, or a very early HX Unbound one. Opens the firmware builder",
     'older': 'Older than this editor expects. Opens the firmware builder',
@@ -72,6 +77,11 @@ class Check:
         if settings.get(SEEN) == self.state:
             text = ''
         return {'state': self.state, 'menu': MENU[self.state], 'text': text, 'button': button if text else None}
+
+    def classic(self, settings=None):
+        """The line's short form for HX Edit's own window (Classic has no page to show it on, only the DSP meter's
+        few-second notice of 120 characters), or '' where view() has none."""
+        return CLASSIC.get(self.state, '') if self.view(settings)['text'] else ''
 
     def act(self, value, browse=None, save=None):
         """The page's buttons: 'builder' opens the firmware builder, 'ok' puts the line away until the state changes."""

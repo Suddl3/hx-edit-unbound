@@ -6297,9 +6297,11 @@ function drawLibrary() {
   // filters, with counts
   const filters = el('aside', 'lf'), count = test => all.filter(test).length;
   const fr = (words, n, on, pick) => { const b = el('button', 'fr' + (on ? ' on' : '')); b.append(el('span', '', words), el('em', 'num', String(n))); b.onclick = pick; return b; };
+  const elsewhere = workbenchStoreElsewhere(lib.storeSlots);
   filters.append(el('h5', '', 'Library'),
     fr('All captures', all.length, libWhere === 'all', () => { libWhere = 'all'; drawLibrary(); }),
     fr('On the Floor', count(onFloor), libWhere === 'floor', () => { libWhere = 'floor'; drawLibrary(); }),
+    ...(elsewhere ? [fr('Only on the Floor', elsewhere, false, () => { libTab = 'slots'; shownLib = ''; shownSlots = ''; drawLibrary(); })] : []),
     fr('Only on this PC', count(r => !onFloor(r)), libWhere === 'pc', () => { libWhere = 'pc'; drawLibrary(); }),
     el('h5', '', 'Kind'));
   for (const [gear, label] of Object.entries(lib.gears || {})) { const n = count(r => r.gear === gear); if (n) filters.append(fr(label, n, libGear === gear, () => { libGear = libGear === gear ? null : gear; drawLibrary(); })); }
