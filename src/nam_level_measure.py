@@ -90,12 +90,25 @@ def db(value):
 
 
 def find_device(name, kind):
+    """The Floor's 8-channel device: by its usual name, else any of Line 6's Helix. Windows numbers a device it has met
+    on another USB port ("Digital Audio Interface (2- Line 6 Helix)") and says "Digital Audio Interface" in its own
+    language, so the usual name alone missed those."""
     import sounddevice as sd
+    helix = []
     for index, device in enumerate(sd.query_devices()):
-        if (sd.query_hostapis(device['hostapi'])['name'] == 'Windows WDM-KS' and name in device['name']
-                and device[f'max_{kind}_channels'] >= 8):
+        if 'Line 6 Helix' not in device['name']:
+            continue
+        api, channels = sd.query_hostapis(device['hostapi'])['name'], device[f'max_{kind}_channels']
+        helix.append((index, device['name'], api, channels))
+    fits = [(index, found) for index, found, api, channels in helix if api == 'Windows WDM-KS' and channels >= 8]
+    for index, found in fits:
+        if name in found:
             return index
-    raise RuntimeError('The Floor is not available as a USB audio device (WDM-KS, 8 channels).')
+    if fits:
+        return fits[0][0]
+    raise RuntimeError('The Floor is not available as a USB audio device (WDM-KS, 8 channels). ' + (
+        'Windows shows: ' + '; '.join(sorted({f'{found}, {api}, {channels}' for _, found, api, channels in helix})) + '.'
+        if helix else "Windows shows no Line 6 Helix audio: is the Floor connected, and Line 6's driver installed?"))
 
 
 def measure(di_path, start=20.0, seconds=2.0, peak=-6.0):

@@ -85,8 +85,9 @@ class LevelFlow:
     def __init__(self, command, changed, *, di, meter_factory=None, load_preset=None,
                  restore_file=nam_level.INTERRUPTED, records_file=nam_level.RECORDS,
                  guitar_file=nam_level.GUITAR_FILE, guitars_file=None, history_file=None, nam_input=None,
-                 sleep=time.sleep, clock=time.monotonic):
+                 sleep=time.sleep, clock=time.monotonic, trace=None):
         self.command, self.changed = command, changed
+        self.trace = trace or (lambda value: None)
         # di: where a build keeps NAM's input file (one more place to look); nam_input(): finds it.
         self.di = di
         folder = Path(guitar_file).parent
@@ -223,6 +224,7 @@ class LevelFlow:
             error = str(failure) or failure.__class__.__name__
             message = {'scan': 'Scan stopped: ', 'apply': 'Apply stopped: ', 'undo': 'Undo stopped: ',
                        'guitar': 'Measuring your guitar stopped: '}[name] + error
+            self.trace({'type': 'levels', 'event': 'stopped', 'job': name, 'error': error[:400]})
         self._update(running=None, progress='', fraction=None, message=message, error=error)
 
     def cancel(self):

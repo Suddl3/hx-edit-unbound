@@ -635,6 +635,14 @@ class TonePreview:
             self._library_unsubscribe()
             self._library_unsubscribe = None
 
+    def note(self, event):
+        """One line for trace.log from a page's own work (Levels)."""
+        if self._trace_queue is not None and not self._trace_stop.is_set():
+            try:
+                self._trace_queue.put_nowait(event)
+            except Full:
+                pass
+
     def _trace(self, phase, stage, session, *, request=None, action=None, started=None):
         if self._trace_queue is None or self._trace_stop.is_set():
             return
@@ -2016,7 +2024,7 @@ class TonePreview:
             from nam_level_flow import LevelFlow
             if leveling is None:
                 leveling = LevelFlow(level_command, lambda: browser.actions.put({'levelChanged': True}),
-                                     di=self.level_di, **self.level_files)
+                                     di=self.level_di, trace=self.note, **self.level_files)
                 self.level_flow = leveling      # closed by run() too, if browse() ends with an error
             leveling.open()
             status(leveling.view()['message'])
