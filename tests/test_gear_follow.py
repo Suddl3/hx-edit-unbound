@@ -321,7 +321,7 @@ class CopyNamesTests(unittest.TestCase):
             floor_send.save_seen({'at': 2000, 'ok': True, 'store': True, 'firmware': {'artPacks': True, 'names': 'helix'}}, folder)
             drawn, refreshed = [], []
             changes = SimpleNamespace(values={62: word(0)})
-            space = dict(vars(launcher), settings_change=changes, library=SimpleNamespace(folder=folder), menu_options=dict,
+            space = dict(vars(launcher), settings_change=changes, metronome=None, library=SimpleNamespace(folder=folder), menu_options=dict,
                          workbench=SimpleNamespace(show_options=drawn.append), floor_refresh=lambda: refreshed.append(1))
             exec(code, space)
             space['settings_changed']()                                  # (another setting changed: the page only)

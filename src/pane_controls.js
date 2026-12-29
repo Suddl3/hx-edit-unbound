@@ -19,6 +19,7 @@ function positions(p) {
 function shown(p, v) {
   const rules = catalog.controls[p.display] || {};
   if (v === undefined || v === null) return '';
+  if (p.format) return printf(p.format, v);                // (a control that is not HX Edit's: the metronome's, metronome.js)
   // (a slot of the IR store, named by the page where it knows the name: the Workbench's IRs, slotLabel)
   if (p.id === 'Index' && typeof slotLabel === 'function') { const label = slotLabel(v); if (label) return label; }
   const names = positions(p);
@@ -44,13 +45,16 @@ function turn(p, v) {                                                           
 // ---- turning things: what the hand sets shows at once, and goes to HX Edit ----------------------------
 // A drag is one "begin", its "move"s and one "end": HX Edit keeps that as a single step of its undo.
 const held = new Map();                                   // value name -> {value, until}: shown until HX Edit has caught up
+const ownValues = new Map();                              // value name -> value, of controls that are no block's (metronome.js)
 function valueOf(key) {
   const mine = held.get(key);
   if (mine && (mine.until === 0 || Date.now() < mine.until)) return mine.value;
+  if (ownValues.has(key)) return ownValues.get(key);
   return state.values[key];
 }
 function setValue(block, key, value, phase) {
   held.set(key, {value, until: phase === 'begin' || phase === 'move' ? 0 : Date.now() + 600});
+  if (block.own) { block.own(key, value, phase); return; }   // (no block of HX Edit's: it sends its own request)
   ask('set', {dsp: block.dsp, id: block.id, key, value, phase});
 }
 const clamp = x => Math.min(1, Math.max(0, x));

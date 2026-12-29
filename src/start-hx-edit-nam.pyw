@@ -499,6 +499,7 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
     preview = None
     live_store = None           # Send / Remove capture to Floor while HX Edit is open (floor_store_live.LiveStore)
     settings_change = None      # changing a Floor setting while HX Edit is open (floor_settings_change.Changes), when on
+    metronome = None            # the loaded preset's own metronome values (floor_metronome.Metronome), on a Floor that keeps them
     change_settings = False     # (floor_settings_changing: its script goes into HX Edit's)
     unbound_files = None        # Back up and Restore of the build's Unbound settings (floor_unbound_files.Files)
     lite_migration = None       # NAM Lite captures still in IR slots, into the store on the player's Review / Move
@@ -955,6 +956,9 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                 frame_show()
                 if not detached.is_set():
                     script.post({'type': 'focusMode', 'payload': {'pane': 'workbench', 'on': shown}})
+            def metronome_pane():
+                if metronome is not None:                # (its values are asked for only while a pane is shown)
+                    metronome.pane('focus' if focus_on[0] else 'workbench' if workbench_on[0] else '')
             def workbench_mode(on, notice=None, keep=True):
                 if on and (workbench is None or focus_missing[0]):
                     on, notice = False, 'The Workbench is not available in this copy.'
@@ -962,6 +966,7 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                 if keep:
                     nam_catalog.save_setting('workbench', on)
                 workbench_show()
+                metronome_pane()
                 if notice:
                     meter.receive({'type': 'dspNotice', 'text': notice})
             def focus_mode(on, notice=None):
@@ -985,6 +990,7 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                         except Exception as error:
                             trace({'type': 'focusView', 'event': 'store-view-failed', 'error': str(error)[:200]})
                     focus.set_on(on)
+                metronome_pane()
                 meter.set_chain_option('focusMode', on)
                 if notice:
                     meter.receive({'type': 'dspNotice', 'text': notice})
@@ -1005,6 +1011,8 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                 view = view or focus                     # the pane that asked (Focus Mode or the Workbench)
                 try:
                     import nam_level
+                    if metronome is not None:
+                        metronome.asked(number)          # (no metronome change until HX Edit is there too)
                     nam_level.load_preset(number)
                 except Exception as error:               # no MIDI port, or it is busy: said in the pane
                     trace({'type': 'focusView', 'event': 'preset-load-failed', 'number': number, 'error': str(error)})
@@ -1244,6 +1252,11 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     command = check(value) if shown else None
                     if command and not detached.is_set():
                         script.post({'type': 'focusCommand', 'payload': command})
+                elif name in ('metronome', 'metronomeView'):
+                    # The metronome tile (floor_metronome): a change of the preset's beats or accent, checked there; and
+                    # its controls opened or closed, the page focused, Per Preset turned on
+                    if metronome is not None and shown:
+                        (metronome.ask if name == 'metronome' else metronome.look)(value)
                 elif name in ('undo', 'redo'):
                     # HX Edit's own Undo / Redo (its Edit menu's entries, focus_view.js), as the pane's buttons ask them.
                     # (key: the pane's key that asked it, Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z, for the script's trace)
@@ -1703,6 +1716,22 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     if note_floor_names(names, None if library is None else library.folder):
                         floor_refresh()
                 workbench.show_options(menu_options())
+                if metronome is not None:
+                    metronome.show()                     # (the global beats and accent, Per Preset)
+            if settings_change is not None:
+                import floor_metronome
+                if floor_metronome.supported(FLOOR_SETTINGS_READ):
+                    # The metronome tile (metronome.js) in both panes. A change the Floor took marks the preset changed
+                    # in HX Edit, so that its Save lights (settings.json "metronomeMarksPreset", on unless false)
+                    def metronome_show(view):
+                        for pane in floor_panes():
+                            pane.show_metronome(view)
+                    def metronome_mark(key):
+                        if floor_metronome.marks_on(nam_catalog.load_settings()) and not detached.is_set():
+                            script.post({'type': 'focusCommand', 'payload': {'action': 'markMetronome', 'key': key}})
+                    metronome = floor_metronome.Metronome(settings_change, on_show=metronome_show, on_mark=metronome_mark,
+                                                          trace=trace).start()
+                    metronome_pane()
             if (workbench is not None and FLOOR_SETTINGS_READ is not None and FLOOR_SETTINGS_READ.table is not None
                     and isinstance(FLOOR_SETTINGS, dict) and FLOOR_SETTINGS.get('state') == 'read'):
                 try:
@@ -1781,6 +1810,8 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
             payload = event.get('payload', {})
             if settings_change is not None:
                 settings_change.note(payload)
+            if metronome is not None:
+                metronome.note(payload)
             if live_store is not None:
                 live_store.note(payload)
                 if (payload.get('type') == 'floorStoreLive' and payload.get('event') == 'ready' and library is not None

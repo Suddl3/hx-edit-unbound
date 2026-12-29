@@ -492,12 +492,23 @@ function workbenchLevelChanges(plan) {
 
 // ---- changes that are not saved ------------------------------------------------------------------------------------
 // The loaded preset has changes that were not saved when HX Edit's undo position is no longer where it stood when the
-// preset was loaded, or when a Save was last asked for here (mark: {key: "setlist:number", at}; the page keeps it).
+// preset was loaded, or when a save was last confirmed (mark: {key: "setlist:number", at}; the page keeps it).
 // HX Edit keeps its undo position through a preset load and through a Save (seen live 2026-11-23), so the position
 // alone says nothing. Without a mark for this preset, or a position that could be read, nothing counts as changed.
 function workbenchUnsaved(undoAt, preset, mark) {
   if (!preset || typeof undoAt !== 'number' || !mark || mark.key !== preset || typeof mark.at !== 'number') return false;
   return undoAt !== mark.at;
+}
+
+// A Save asked for here or made in HX Edit itself: the mark moves when the save is confirmed, not when it is asked for.
+// Confirmed: saved {key, at, n}, HX Edit's last save of the loaded preset (focus_view.js state.saved, at: its undo position
+// then), n not seen before; or, with a Save of ours waiting (asked: {key, was: state.changed when asked}), HX Edit's own
+// changed state gone since (changed false: state.changed). `done`: the Save that waited is over.
+function workbenchSavedMark(mark, key, undoAt, saved, seen, asked, changed) {
+  const waiting = !!asked && asked.key === key;
+  if (saved && saved.n !== seen && saved.key === key && Number.isInteger(saved.at)) return {mark: {key, at: saved.at}, done: true};
+  if (waiting && asked.was === true && changed === false && typeof undoAt === 'number') return {mark: {key, at: undoAt}, done: true};
+  return {mark, done: !!asked && !waiting};
 }
 
 // Right after a load HX Edit can add an undo step by itself (live check 2026-11-24 10:40: the block picker's side
@@ -920,7 +931,7 @@ function workbenchLiteSlots(rows, blocks, liteStore) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { workbenchPreviewBlock, workbenchChainWidth, workbenchChainPlaces, WORKBENCH_CHAIN_LEAST, WORKBENCH_STEP_LEAST, workbenchChainWord, workbenchCarriedMark, workbenchCarryDone, workbenchLookMarks, workbenchLookOnly, workbenchCaptureVersion, WORKBENCH_VERSION_ENGINES, workbenchStoreEngine, workbenchStoreNote, workbenchSceneSettled, WORKBENCH_SCENE_SETTLE_MS, workbenchSwitchSide, workbenchSecondClick, WORKBENCH_DOUBLE_MS, workbenchName, workbenchShape, workbenchPaths, workbenchPending, workbenchRedo, workbenchOwnSteps, workbenchUndoRedo, workbenchSwapRepeat, WORKBENCH_SWAP_REPEAT_MS, workbenchPicked, workbenchPick, WORKBENCH_PICK_HOLD_MS, workbenchSplitNote, workbenchMixNote, workbenchNodeGaps,
+  module.exports = { workbenchSavedMark, workbenchPreviewBlock, workbenchChainWidth, workbenchChainPlaces, WORKBENCH_CHAIN_LEAST, WORKBENCH_STEP_LEAST, workbenchChainWord, workbenchCarriedMark, workbenchCarryDone, workbenchLookMarks, workbenchLookOnly, workbenchCaptureVersion, WORKBENCH_VERSION_ENGINES, workbenchStoreEngine, workbenchStoreNote, workbenchSceneSettled, WORKBENCH_SCENE_SETTLE_MS, workbenchSwitchSide, workbenchSecondClick, WORKBENCH_DOUBLE_MS, workbenchName, workbenchShape, workbenchPaths, workbenchPending, workbenchRedo, workbenchOwnSteps, workbenchUndoRedo, workbenchSwapRepeat, WORKBENCH_SWAP_REPEAT_MS, workbenchPicked, workbenchPick, WORKBENCH_PICK_HOLD_MS, workbenchSplitNote, workbenchMixNote, workbenchNodeGaps,
                      WORKBENCH_NOTE_GAP, WORKBENCH_NOTE_LEAST, workbenchNoteRoom, WORKBENCH_SIZES,
                      workbenchAdded, WORKBENCH_ADD_SELECT_MS, workbenchPresetKey, workbenchAddFollow, workbenchAddSelect, workbenchView, workbenchRailOn, workbenchUnsaved,
                      WORKBENCH_LAYOUTS, workbenchLayoutOf, workbenchSizes, WORKBENCH_SIDE_FIRST, workbenchSwitch, workbenchPlaces, WORKBENCH_NAME_LIMITS, workbenchNameTyped, workbenchNameDone,

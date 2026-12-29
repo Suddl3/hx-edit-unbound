@@ -91,6 +91,21 @@
   .pill { height: 32px; padding: 0 13px; border-radius: 16px; font-size: 14px; color: var(--dim);
           box-shadow: inset 0 0 0 1px rgb(255 255 255 / .16); white-space: nowrap; transition: color .15s, box-shadow .15s; }
   .pill:hover { color: var(--ink); }
+  /* the metronome tile (metronome.js) and the lines beside its two controls in the deck */
+  .metro { display: inline-flex; align-items: center; gap: 6px; padding: 0 12px 0 10px; }
+  .metro[hidden] { display: none; }
+  .metro svg { width: 15px; height: 15px; } .metro b { font-weight: 400; color: var(--ink); font-variant-numeric: tabular-nums; }
+  .metro .acc { font-size: 12px; color: #f0c94a; } .metro .acc:empty { display: none; } .metro small { font-size: 12px; }
+  .metro.own small { color: #f0c94a; }
+  .app.metro-open .deck { --tint: 240 201 74; --lit: #f0c94a; } .app.metro-open.off .deck::before { opacity: 1; }
+  .app.metro-open.empty .deck > .controls { visibility: visible; }
+  .metronotes { align-self: center; max-width: 440px; margin-left: 30px; font-size: 14px; line-height: 1.4; }
+  .metronotes, .metronotes > div { display: grid; gap: 8px; justify-items: start; }
+  .metronotes::before { content: 'Metronome'; font-size: 18px; font-weight: 600; }
+  .metronotes p { margin: 0; color: var(--dim); } .metronotes p.warn { color: #f0c94a; } .metronotes p.small { font-size: 12.5px; opacity: .8; }
+  .metronotes .btn { height: 32px; padding: 0 13px; border-radius: 16px; box-shadow: inset 0 0 0 1px rgb(255 255 255 / .3); }
+  .metronotes .btn:hover:not(:disabled) { background: rgb(255 255 255 / .1); } .metronotes .btn:disabled { opacity: .45; }
+  .controls [inert] { opacity: .45; }
   .pill[aria-pressed=true] { color: var(--ink); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .5); }
   .drop { position: absolute; top: 50px; z-index: 8; width: 240px; max-height: 420px; overflow-y: auto; padding: 8px; border-radius: 12px;
           background: rgb(8 8 10 / .94); backdrop-filter: blur(22px); box-shadow: 0 0 0 1px rgb(255 255 255 / .12), 0 24px 60px rgb(0 0 0 / .8); }
@@ -456,6 +471,7 @@
           <button class="icon" id="undo" title="Undo (Ctrl+Z)" aria-label="Undo"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3 2 6l3 3"/><path d="M2 6h7a4 4 0 0 1 0 8H6"/></svg></button>
           <button class="icon" id="redo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 3l3 3-3 3"/><path d="M14 6H7a4 4 0 0 0 0 8h3"/></svg></button>
         </div>
+        <button class="pill metro" id="metro" aria-pressed="false" hidden></button>
         <div class="dsp" id="dsp" aria-label="DSP load"></div>
         <div class="views">
           <button class="pill" id="lookButton" aria-pressed="false" aria-expanded="false" title="Backgrounds and pictures, for this preset or for all" hidden>
@@ -520,6 +536,7 @@
 </div>
 
 <script src="pane_controls.js"></script>
+<script src="metronome.js"></script>
 <script src="workbench_layout.js"></script>
 <script src="generic_pictures.js"></script>
 <script src="floor_packs.js"></script>
@@ -721,7 +738,7 @@ function drawChain() {
     for (const b of group) {
       // (the split and the join have no cell of their own in HX Edit's chain to click)
       const m = model(b), taken = capture(b), item = document.createElement(b.id === 'split' || b.id === 'join' ? 'div' : 'button');
-      if (item.tagName === 'BUTTON') item.onclick = () => ask('select', {dsp: b.dsp, id: b.id});
+      if (item.tagName === 'BUTTON') item.onclick = () => { metro.toggle(false); ask('select', {dsp: b.dsp, id: b.id}); };
       item.className = 'blk' + (b === now ? ' sel' : '') + (b.enabled ? '' : ' off') + (b.path === 1 && /^block/.test(b.id) ? ' low' : '');
       item.style.setProperty('--c', m.tint.join(' '));
       item.title = m.name + (taken ? ', ' + taken.name : '') + (b.enabled ? '' : ' (bypassed)');
@@ -840,7 +857,32 @@ function fill(el, p) {
   }
   const sync = el.querySelector('.sync'); if (sync) sync.classList.toggle('on', synced(p));
 }
+// The metronome tile (metronome.js): its controls take the block's place in the deck until it is closed or another block
+// is picked
+const metro = Metronome.Controls(ask, () => {
+  metro.fillTile($('metro'));
+  // (only when the deck was the metronome's: a reading that comes while a block's knob is held must not make it again)
+  if (!metro.open && shownKey.startsWith('metro')) { shownKey = ''; $('controls').replaceChildren(); $('bypass').hidden = false; }
+  if (catalog && state) render();
+});
+let metroAt = '';
+const selectedWord = () => state && state.selected ? state.selected.dsp + ':' + state.selected.id : '';
+function drawMetro() {
+  app.classList.toggle('metro-open', metro.open);
+  if (!metro.open) return false;
+  const list = metro.params(), box = $('controls'), key = 'metro' + metro.key();
+  if (key !== shownKey) {
+    shownKey = key;
+    box.className = 'controls';
+    box.replaceChildren(...list.map(p => { const el = control(p); wireControl(el, p, metro.block, () => fill(el, p)); el.inert = metro.locked(); return el; }), metro.notes());
+  }
+  metro.notes();
+  list.forEach((p, i) => fill(box.children[i], p));
+  $('bypass').hidden = true;
+  return true;
+}
 function drawDeck(block) {
+  if (metro.open) return;
   const list = controlsOf(block), box = $('controls'), key = block.dsp + '|' + block.id + '|' + block.model;
   if (key !== shownKey) {                                      // another block: its own set of controls
     shownKey = key; held.clear();
@@ -1223,6 +1265,7 @@ function render() {
   $('hint').hidden = !!block;
   drawBar();
   drawChain();
+  drawMetro();
   $('lookButton').hidden = !look;
   if (!block) {
     closePicker();
@@ -1230,7 +1273,7 @@ function render() {
       : state.blocks.some(block => /^block/.test(block.id)) ? 'Select a block above, or on the Floor.'
       : 'This preset has no blocks yet. Pick its input or output above, or add a block in the editor.';
     app.classList.remove('off'); app.style.setProperty('--tint', '152 152 152');
-    showScene(null); shownKey = ''; shownPicture = '';
+    showScene(null); if (!metro.open) shownKey = ''; shownPicture = '';
     drawLook();
     return;
   }
@@ -1252,13 +1295,14 @@ function render() {
 function receive(message) {
   if (!message || typeof message !== 'object') return;
   if (message.type === 'catalog') { catalog = message.catalog; shownKey = ''; shownPicture = ''; shownChain = ''; }
-  else if (message.type === 'state') state = message.state;
+  else if (message.type === 'state') { state = message.state; if (metro.open && selectedWord() !== metroAt) metro.toggle(false); }
+  else if (message.type === 'metronome') { metro.set(message.metronome); return; }
   else if (message.type === 'dsp') { dsp = message.dsp; drawDsp(); return; }
   else if (message.type === 'store') takeStore(message.store);
   else if (message.type === 'floor') { floorState(message.floor); return; }
   else if (message.type === 'look') look = message.look;      // (the scene, the gear and the strip each know when they differ)
   else if (message.type === 'notice') { toast(message.text); return; }
-  else if (message.type === 'shown') { visible = message.shown === true; if (visible) place(); else { closePicker(); closeSnapshots(); closePresets(); closeLook(); $('toast').hidden = true; } return; }
+  else if (message.type === 'shown') { visible = message.shown === true; if (visible) place(); else { metro.toggle(false); closePicker(); closeSnapshots(); closePresets(); closeLook(); $('toast').hidden = true; } return; }
   else return;
   render();
 }
@@ -1269,6 +1313,8 @@ addEventListener('dragstart', event => event.preventDefault());
 window.focusReceive = receive;                                  // (tests feed the page through this)
 
 $('back').onclick = () => ask('exit');
+$('metro').onclick = () => { metroAt = selectedWord(); metro.toggle(!metro.open); };
+addEventListener('focus', () => { if (visible) metro.focused(); });
 $('undo').onclick = () => ask('undo');
 $('redo').onclick = () => ask('redo');
 $('snapButton').onclick = () => {
@@ -1344,7 +1390,7 @@ addEventListener('keydown', e => {
   if (e.key !== 'Escape' || !visible) return;
   if (!$('snapList').hidden) closeSnapshots();
   else if (!$('presetList').hidden) closePresets();
-  else if (picking) closePicker(); else if (lookOpen) closeLook(); else ask('exit');          // Escape closes a list first, then Focus Mode
+  else if (picking) closePicker(); else if (lookOpen) closeLook(); else if (metro.open) metro.toggle(false); else ask('exit');          // Escape closes a list first, then Focus Mode
 });
 addEventListener('resize', place);
 </script>

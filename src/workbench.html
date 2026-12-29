@@ -545,6 +545,22 @@
   .grow { flex: 1; }
   .tempo { height: 34px; padding: 0 10px; border-radius: 8px; background: var(--raise); border: 1px solid var(--line); display: grid; place-items: center; line-height: 1; font-size: 15px; }
   .tempo small { color: var(--dim); font-size: 10.5px; }
+  /* the metronome tile (metronome.js): beside the tempo, no block of the chain; its controls are in the block's panel */
+  .metro { height: 34px; padding: 0 10px 0 8px; border-radius: 8px; background: var(--raise); border: 1px solid var(--line); display: grid; grid-template-columns: 16px auto 1fr; align-items: center; column-gap: 6px; line-height: 1; flex: none; }
+  .metro[hidden] { display: none; }
+  .metro svg { width: 16px; height: 16px; color: var(--dim); grid-row: 1 / 3; }
+  .metro b { font-size: 15px; font-weight: 400; justify-self: start; } .metro .acc { font-size: 14px; color: rgb(var(--mc)); justify-self: start; }
+  .metro small { grid-column: 2 / 4; color: var(--dim); font-size: 10.5px; white-space: nowrap; min-width: 50px; text-align: left; }
+  .metro { --mc: 240 201 74; } .metro:hover { border-color: #4a5060; }
+  .metro.own small { color: rgb(var(--mc)); }
+  .metro.on { border-color: rgb(var(--mc)); }
+  .metronotes { align-self: center; max-width: 440px; min-width: 220px; margin-left: 26px; font-size: 13px; line-height: 1.4; }
+  .metronotes, .metronotes > div { display: grid; gap: 8px; justify-items: start; align-content: center; }
+  .metronotes p { margin: 0; color: var(--dim); } .metronotes p.warn { color: #f0c94a; } .metronotes p.small { color: var(--faint); font-size: 12px; }
+  .sliders > .metronotes { margin: 14px 0 4px; max-width: 520px; }
+  .lay-stage .metronotes { max-width: none; min-width: 0; grid-template-columns: minmax(0, auto) minmax(0, auto); gap: 8px 36px; } .lay-stage .metronotes > :last-child { max-width: 220px; }
+  .lay-stage .knobs:has(> .metronotes) { flex-wrap: nowrap; } .lay-stage .knobs:has(> .metronotes) > :not(.metronotes) { flex: none; }
+  .insp [inert] { opacity: .45; }
   /* an Undo or Redo on its way to HX Edit (S5) */
   .icon.busy { color: var(--ink); background: var(--raise2); animation: undobusy .9s ease-in-out infinite; }
   @keyframes undobusy { 50% { opacity: .55; } }
@@ -1060,7 +1076,7 @@
   @media (prefers-reduced-motion: reduce) { .app > .scene > .plate { transition: none; } }
   .app > .scene::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgb(0 0 0 / .3), transparent 22%, transparent 58%, rgb(0 0 0 / .62)); }
   .lay-stage > .top { background: linear-gradient(180deg, rgb(8 9 12 / .82), rgb(8 9 12 / .35)); border-bottom-color: rgb(255 255 255 / .08); }
-  .lay-stage > .top .icon, .lay-stage > .top .tempo, .lay-stage > .top .snaps, .lay-stage > .top .view { background: rgb(12 13 17 / .6); border-color: rgb(255 255 255 / .14); backdrop-filter: blur(10px); }
+  .lay-stage > .top .icon, .lay-stage > .top .tempo, .lay-stage > .top .metro, .lay-stage > .top .snaps, .lay-stage > .top .view { background: rgb(12 13 17 / .6); border-color: rgb(255 255 255 / .14); backdrop-filter: blur(10px); }
   .lay-stage .rail { grid-column: 1; grid-row: 2; align-self: start; justify-self: start; position: relative; z-index: 4; margin: 14px 0 0 14px; width: 86px; padding: 6px; gap: 2px;
                      border: 1px solid rgb(255 255 255 / .12); border-radius: 14px; background: rgb(10 11 14 / .66); backdrop-filter: blur(14px); }
   .lay-stage .rail button { height: 50px; padding: 0; align-content: center; gap: 3px; border-radius: 9px; color: #c4c8d2; font-size: 11px; }
@@ -1167,6 +1183,7 @@
     </div>
     <span class="grow"></span>
     <div class="tempo num" id="tempo" title="The preset's tempo" hidden><span id="tempoValue"></span><small>bpm</small></div>
+    <button class="metro" id="metro" aria-pressed="false" hidden></button>
     <div class="view" role="group" aria-label="View"><button class="on" aria-pressed="true">Editor</button><button id="toFocus" aria-pressed="false" title="Focus Mode: the selected block, large, in its scene">Focus</button></div>
     <div class="drop" id="presetList" hidden></div>
     <div class="drop menu" id="menu" hidden></div>
@@ -1200,6 +1217,7 @@
 </div>
 
 <script src="pane_controls.js"></script>
+<script src="metronome.js"></script>
 <script src="workbench_layout.js"></script>
 <script src="engine_badge.js"></script>
 <script src="amp_send.js"></script>
@@ -1242,7 +1260,7 @@ const costKey = block => {
 };
 // (the page's own changes to the loaded preset, for the unsaved mark: what HX Edit does by itself right after a load
 // is not one of them; see receive)
-const EDIT_ASKS = new Set(['set', 'model', 'capture', 'version', 'add', 'remove', 'move', 'moveSplit', 'route', 'endpoint', 'assign', 'snapValue', 'snapJob', 'splitType', 'ir', 'rename', 'undo', 'redo', 'snapshot']);
+const EDIT_ASKS = new Set(['set', 'model', 'capture', 'version', 'add', 'remove', 'move', 'moveSplit', 'route', 'endpoint', 'assign', 'snapValue', 'snapJob', 'splitType', 'ir', 'rename', 'undo', 'redo', 'snapshot', 'metronome']);
 let editAskedAt = 0;
 const ask = (name, value) => {
   if (EDIT_ASKS.has(name)) editAskedAt = Date.now();
@@ -2096,7 +2114,48 @@ function placeTarget() {
   // The empty place the picker fills, drawn as a block that is not there yet.
   return {dsp: picking.dsp, id: '', model: '', enabled: true, isPlace: true, lane: picking.lane, place: picking.place};
 }
+// ---- the metronome tile (metronome.js): the loaded preset's own beats and accent, its controls in the block's panel ----
+const metro = Metronome.Controls(ask, () => { metro.fillTile($('metro')); if (catalog && state) drawPanel(); });
+let metroAt = '';                                             // the block selected when the controls opened: another one closes them
+const selectedWord = () => { const b = state && state.selected; return b ? b.dsp + ':' + b.id : ''; };
+function openMetro(open) {
+  if (!open || !metro.view) { metro.toggle(false); return; }
+  if (view.full || view.half) setView('close', view.full || view.half);
+  if (view.full || view.half) return;                         // (Levels asks first: its own box is up)
+  if (picking) closePicker();
+  metroAt = selectedWord(); shownPanel = '';
+  metro.toggle(true);
+}
+function drawMetro() {
+  const panel = $('insp'), plus = layout === 'classicplus', list = metro.params(), key = 'metro:' + layout + metro.key();
+  editFor = '';
+  panel.style.setProperty('--c', '240 201 74'); panel.classList.remove('off');
+  if (key !== shownPanel) {
+    shownPanel = key;
+    panel.className = plus ? 'insp edit' : 'insp';
+    const box = el('div', 'card'), pic = el('div', 'pic io'), head = el('div'), row = el('div', 'btnrow'), close = el('button', 'btn', 'Close');
+    pic.innerHTML = Metronome.ICON;
+    head.append(el('h4', '', Metronome.WORDS.title), el('p'));
+    close.title = 'Back to the block (Esc)'; close.onclick = () => openMetro(false);
+    row.append(close); box.append(...(layout === 'stage' ? [] : [pic]), head, row);
+    const items = list.map(p => { const item = plus ? sliderRow(p) : control(p); wireControl(item, p, metro.block, () => fill(item, p)); item.inert = metro.locked(); return item; });
+    if (plus) {
+      const cols = el('div', 'ecols nodecols'), params = el('div', 'ebox params'), title = el('h3'), rows = el('div', 'sliders');
+      title.append(el('em', '', Metronome.WORDS.title)); rows.append(...items, metro.notes()); params.append(title, el('div'), rows);
+      cols.append(box, params); panel.replaceChildren(editTabs(false), cols);
+    } else {
+      const ctl = el('div', 'ctl'), tabs = el('div', 'tabs'), knobs = el('div', 'knobs');
+      tabs.append(el('button', 'on', 'Controls')); knobs.append(...items, metro.notes());
+      ctl.append(tabs, knobs); panel.replaceChildren(box, ctl);
+    }
+  }
+  metro.notes();
+  panel.querySelector('.card p').textContent = Metronome.tileView(metro.view).whose;
+  const holder = panel.querySelector('.knobs, .sliders');
+  if (holder) list.forEach((p, i) => fill(holder.children[i], p));
+}
 function drawPanel() {
+  if (metro.open) { drawMetro(); return; }
   const panel = $('insp'), block = current();
   if (picking && picking.empty && picking.adding) { editFor = ''; drawAdding(placeTarget()); return; }   // (every layout)
   if (picking && picking.endpoint) { if (block && isEnd(block)) { editFor = ''; drawEndpointPicker(block); return; } picking = false; }
@@ -2348,6 +2407,7 @@ function categoryOf(block) {
 }
 let lastCategory = '';
 function openPlacePicker(dsp, lane, place) {
+  metro.toggle(false);
   if (dsp === 1 && fullLocked()) { toast(FULL_LOCK_SAYS); return; }
   if (picking && picking.adding) addFollow = null;              // (another "+" meanwhile: the earlier add is not picked)
   picking = {empty: true, dsp, lane, place};   // (empty, not place: place 0 is a place too) pickQuery = '';
@@ -3284,12 +3344,15 @@ addEventListener('keydown', e => {
 }, true);
 // ---- leaving a preset with changes that are not saved ---------------------------------------------------------------
 // "Changed" is HX Edit's own undo position (state.undoAt) against where it stood when this preset was loaded, or
-// when a Save was last asked for here (savedMark). HX Edit keeps that position through a preset load and through a
+// when a save was last confirmed (savedMark, workbenchSavedMark). HX Edit keeps that position through a preset load and through a
 // Save (seen live 2026-11-23: 1 on 032, still 1 on 033; 2 before a Save and after it), so "above 0" says nothing.
 // After HX Edit restarts the position is 0 again: a preset left unsaved on the Floor then counts as unchanged.
 // Only the Workbench's own ways to another preset ask (the top bar's list and arrows, the drawer, the grid): a
 // footswitch on the Floor and HX Edit's own screen load as they always did.
 let savedMark = {key: '', at: null}, leaving = false;
+// (a Save asked for here, {key, was}, until HX Edit has saved: workbenchSavedMark; savedCount: the last of HX Edit's saves seen)
+let saveAsked = null, savedCount = null;
+const SAVE_CONFIRM_MS = 8000;
 // (after a restart of HX Edit: the preset the page last saw unsaved, from the prefs (undefined until they came); checked
 // once, at the first reading with a preset (workbenchCarriedMark); then kept up to date (noteUnsaved))
 let carriedNote, carryChecked = false, noteSent = null, carryFirst = 0;
@@ -3306,7 +3369,8 @@ function noteUnsaved() {
   if (text !== noteSent) { noteSent = text; ask('unsavedNote', note || {}); }
 }
 const presetWord = () => state && state.preset ? state.preset.setlist + ':' + state.preset.number : '';
-const unsaved = () => !!state && workbenchUnsaved(state.undoAt, presetWord(), savedMark);
+// (metronomeUnsaved: the preset's own metronome values, which HX Edit's undo history does not hold; focus_view.js)
+const unsaved = () => !!state && (state.metronomeUnsaved === true || workbenchUnsaved(state.undoAt, presetWord(), savedMark));
 const changedHere = () => unsaved() || !!pendingHere();          // (a pending name is an unsaved change too)
 // (a Save while a preview plays: the preview is ended first, the Save waits until it has (workbenchPreviewOn,
 // workbenchSaveHold); not ended in time: no Save, said so. `then`: what follows the Save ("Save, then load"), only
@@ -3350,7 +3414,18 @@ function holdSave() {
 }
 setInterval(holdSave, 250);
 function saveNow() {
-  if (state && state.preset && typeof state.undoAt === 'number') savedMark = {key: presetWord(), at: state.undoAt};
+  if (state && state.preset && typeof state.changed === 'boolean') {
+    // The dot stays until the save is confirmed (workbenchSavedMark). Not in time: HX Edit has nothing changed to save,
+    // and the dot goes; else that is said, and it stays.
+    const asked = saveAsked = {key: presetWord(), was: state.changed};
+    setTimeout(() => {
+      if (saveAsked !== asked) return;
+      saveAsked = null;
+      if (presetWord() !== asked.key) return;
+      if (state.changed === false) { savedMark = {key: presetWord(), at: state.undoAt}; noteUnsaved(); drawBar(); }
+      else stickyNote('HX Edit has not confirmed the Save. The preset still has unsaved changes. Try Save again.');
+    }, SAVE_CONFIRM_MS);
+  } else if (state && state.preset && typeof state.undoAt === 'number') savedMark = {key: presetWord(), at: state.undoAt};
   ask('save');
   // A pending name: HX Edit's Save first, then the stored copy renamed (asked before anything a "Save, then load" asks
   // next: its timer is set after this one), and only while that preset is still the loaded one.
@@ -3849,6 +3924,7 @@ function commitView(next, relaid) {
   const before = view;
   view = next;
   if (view.drawer !== before.drawer) { capKind = ''; capQuery = ''; presetQuery = ''; $('drawer').replaceChildren(); shownDrawer = ''; }   // (each drawer its own search)
+  if (view.half || view.full) metro.toggle(false);
   if (!relaid && ['drawer', 'half', 'full'].every(size => view[size] === before[size])) return;
   shownRail = '';
   drawFrames(); drawRail(); drawDrawer();
@@ -3869,6 +3945,7 @@ function commitView(next, relaid) {
 // model, its controls dimmed until HX Edit's reading brings their values; HX Edit's own selection follows.
 let localPick = null, hxSelected = null, hxShown = null, pickTimer = 0;
 function pickBlock(block, added) {
+  metro.toggle(false);
   // (added: the block just added, picked once HX Edit has it: its "Adding ..." card stays until it shows; settleAdding)
   if (picking && picking.empty && added && picking.adding) picking.adding.picked = {dsp: block.dsp, id: block.id, until: Date.now() + 2000};
   else if (picking && picking.empty) { picking = false; shownPanel = ''; if (catalog && state) drawChain(true); }
@@ -6631,6 +6708,11 @@ function receive(message) {
       if (lookSeen) savedMark = workbenchLookMarks(savedMark, after, state.undoAt, looks, lookSeen);
       lookSeen = n;
     }
+    // (HX Edit's saves, also its own Ctrl+S and File > Save Preset; the first reading only records the last one)
+    const count = state.saved ? state.saved.n : 0;
+    const confirmed = workbenchSavedMark(savedMark, after, state.undoAt, state.saved, savedCount === null ? count : savedCount, saveAsked, state.changed);
+    savedMark = confirmed.mark; savedCount = count;
+    if (confirmed.done) saveAsked = null;
     // (a preset left unsaved before HX Edit restarted: its dot back, and the question before it is left)
     // Checked until a reading shows the noted preset with the noted chain, or for CARRY_WAIT ms after the first reading
     // with a preset: the first one can be a passing preset or a chain still being read (review 2026-12-06), and the
@@ -6651,6 +6733,7 @@ function receive(message) {
     if (before !== after || (typeof undoBefore === 'number' && typeof state.undoAt === 'number' && state.undoAt < undoBefore)) snapHeld.clear();
     if (picking && picking.block && !(current() && isChain(current()))) picking = false;
     if (picking && picking.empty && !picking.adding && state.blocks.some(b => b.dsp === picking.dsp && /^block/.test(b.id) && b.position === picking.place && b.path === picking.lane)) picking = false;
+    if (metro.open && selectedWord() !== metroAt) metro.toggle(false);        // (another block picked, here or on the Floor)
     settleUndo(); settleStep();
     settleReplaced();
     if (addFollow && catalog) {                                    // (the block just added: picked once it is there)
@@ -6661,6 +6744,7 @@ function receive(message) {
     if (typeof ampSwitchReading === 'function') ampSwitchReading(state);     // (a version switch seen, or the Floor's own: amp_send.js)
     if (typeof snapAmpsReading === 'function') snapAmpsReading(state);       // (Amp per snapshot: its jobs and checks, snapshot_amps.js)
   }
+  else if (message.type === 'metronome') { metro.set(message.metronome); return; }
   else if (message.type === 'dsp') { dsp = message.dsp; shownChain = ''; }
   else if (message.type === 'dspCosts') { costs = message.costs && typeof message.costs === 'object' ? message.costs : {}; shownPanel = ''; }
   else if (message.type === 'options') {
@@ -6689,7 +6773,7 @@ function receive(message) {
   else if (message.type === 'shown') {
     // (hidden, a tool's window goes back over HX Edit's own panel: shown again, it is placed over its frame again)
     visible = message.shown === true; toolShown = '';
-    if (!visible) { closePresets(); closeMenu(); $('toast').hidden = true; } else { render(); syncTool(); syncLevels(); }
+    if (!visible) { closePresets(); closeMenu(); metro.toggle(false); $('toast').hidden = true; } else { render(); syncTool(); syncLevels(); }
     return;
   }
   else if (message.type === 'toolClosed') { toolClosed(); return; }
@@ -6731,6 +6815,8 @@ $('fwnoteOk').onclick = () => {
 $('fwnoteGet').onclick = () => ask('firmware', 'builder');
 $('redo').onclick = () => askUndo('redo');
 $('save').onclick = savePreset;
+$('metro').onclick = () => openMetro(!metro.open);
+addEventListener('focus', () => { if (visible) metro.focused(); });
 $('toFocus').onclick = () => ask('menu', 'focus');
 $('presetPrev').onclick = () => { closePresets(); loadPreset('previous'); };
 $('presetNext').onclick = () => { closePresets(); loadPreset('next'); };
@@ -6752,7 +6838,7 @@ function undoKey(e) {
 addEventListener('keydown', e => {
   if ((e.key === 'Delete' || e.key === 'Backspace') && visible && !e.target.closest('input')) {
     const block = current();
-    if (block && isChain(block)) { e.preventDefault(); removeBlock(block); }
+    if (block && isChain(block) && !metro.open) { e.preventDefault(); removeBlock(block); }
     return;
   }
   if (e.key === 'F2' && visible && !e.target.closest('input, textarea')) { e.preventDefault(); startRename('preset'); return; }
@@ -6767,7 +6853,7 @@ addEventListener('keydown', e => {
   const step = undoKey(e);
   if (step && visible && !e.target.closest('input, textarea')) { e.preventDefault(); if (!e.repeat && !$(step.action).disabled) askUndo(step.action, step.key); return; }
   if (e.key !== 'Escape' || !visible) return;
-  if (!$('presetList').hidden) closePresets(); else if (!$('menu').hidden) closeMenu(); else if (picking && !view.full) closePicker();
+  if (!$('presetList').hidden) closePresets(); else if (!$('menu').hidden) closeMenu(); else if (picking && !view.full) closePicker(); else if (metro.open) openMetro(false);
   else if (view.full || view.half) setView('escape');
 });
 drawRail(); drawDrawer();

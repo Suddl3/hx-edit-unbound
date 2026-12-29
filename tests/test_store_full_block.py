@@ -330,6 +330,7 @@ class FullPictureTests(unittest.TestCase):
 
 
 ENGINE_FAKES = r'''
+const metro = {open: false, toggle() {}};
 const document = {getElementById: () => panel}, $ = id => document.getElementById(id);
 const panel = {className: '', children: [], style: {removeProperty() {}, setProperty() {}}, classList: {toggle() {}},
                replaceChildren(...items) { this.children = items; }};

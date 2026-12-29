@@ -123,6 +123,6 @@ On a stock Floor, do not add a NAM block: the stock firmware has none. Your capt
 - [Neural Amp Modeler](https://github.com/sdatkinson/neural-amp-modeler) by Steven Atkinson. Level presets can use NAM's standard reamp file as a test signal when you already have it; it is not distributed here.
 - Thanks to the HX Unbound community on Discord for testing and reports, among them Pesketron.
 
-The gear pictures and scenes are **AI-generated**, made for this project.
+The gear pictures and scenes are **AI-generated**, made for this project. You can use the gear pictures in your own project: see [Using the gear pictures](docs/GEAR-PICTURES.md).
 
 The TONE3000 name and wordmark belong to TONE3000 and are used only to identify and open their service. HX Edit, Helix and Line 6 are trademarks of Yamaha Guitar Group; this project is not affiliated with them. Stock HX Edit, firmware, personal captures and credentials are not distributed here.

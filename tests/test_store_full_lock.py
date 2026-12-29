@@ -97,7 +97,7 @@ const isNam = b => catalog.nam.includes(b.model), isIr = () => false, capture = 
 const model = b => catalog.models[b.model] || {name: b.model, tint: NEUTRAL, pictures: []};
 const tint = b => isNam(b) ? NAM_TINT : model(b).tint || NEUTRAL, pictures = b => model(b).pictures || [];
 const smallPictures = b => (model(b).pictures || []).slice().reverse();
-const gearClass = () => [], stagePictures = () => [], drawChain = () => {}, drawPanel = () => {};
+const gearClass = () => [], stagePictures = () => [], drawChain = () => {}, drawPanel = () => {}, metro = {open: false, toggle() {}};
 let YA = 52, YB = 166, TILE_H = 104, TILE_TOP = 52, TAG = 88;
 const g = {width: 800, step: 90, tile: 80, px: k => 40 + 90 * k, gap: k => 40 + 90 * k};
 """

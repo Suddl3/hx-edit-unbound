@@ -975,6 +975,7 @@ class FocusView:
         self.dsp = None
         self.look = look_view(self.settings)             # the defaults and every preset's look (show_look after a change)
         self.floor = None                                # floor_view: Floor look's Art packs (show_floor)
+        self.metronome = None                            # floor_metronome.Metronome.view (show_metronome); None: no tile
         self.store = {}                                  # the capture store as the library sees it (show_store)
         self.worker = Thread(target=self._run, daemon=True)
         self.worker.start()
@@ -1017,6 +1018,11 @@ class FocusView:
     def show_floor(self, state):
         """Floor look's Art packs and its one line (floor_send.FloorActions.state) for the page (floor_packs.js)."""
         self.queue.put(('floor', floor_view(state)))
+
+    def show_metronome(self, view):
+        """The loaded preset's metronome values for the page's tile (floor_metronome.Metronome.view, metronome.js); None:
+        no tile."""
+        self.queue.put(('metronome', dict(view) if isinstance(view, dict) else None))
 
     def show_look(self, settings=None):
         """The looks as settings.json has them now, to the page (after a change here or on the Floor look page)."""
@@ -2031,6 +2037,10 @@ class FocusView:
             self.floor = value
             if self.page_ready:
                 self._write('P', {'type': 'floor', 'floor': value})
+        elif kind == 'metronome':
+            self.metronome = value
+            if self.page_ready:
+                self._write('P', {'type': 'metronome', 'metronome': value})
         elif kind == 'load':
             if self.on and isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 127:
                 self._act('load', value)
@@ -2054,6 +2064,8 @@ class FocusView:
                 self._show_store()
                 if getattr(self, 'floor', None) is not None:
                     self._write('P', {'type': 'floor', 'floor': self.floor})
+                if getattr(self, 'metronome', None) is not None:
+                    self._write('P', {'type': 'metronome', 'metronome': self.metronome})
                 self._place()
                 self._show_state()
                 self._show_dsp()

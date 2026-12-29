@@ -689,7 +689,7 @@ class SaveDuringPreviewTests(unittest.TestCase):
           const stickyNote = words => notes.push(words), toast = words => toasts.push(words), drawBar = () => {};
           const setInterval = () => 0, setTimeout = (f, ms) => timers.push(f);
           let state = {preset: {setlist: 3, number: 32, name: 'x'}, undoAt: 1, previewing: true, previewEnded: null};
-          let floorStatus = {trial: 4, text: ''}, toneTray = null, savedMark = {key: '', at: null}, renameAsked = null;
+          let floorStatus = {trial: 4, text: ''}, toneTray = null, savedMark = {key: '', at: null}, renameAsked = null, saveAsked = null; const SAVE_CONFIRM_MS = 8000;
           const presetWord = () => state.preset.setlist + ':' + state.preset.number, pendingHere = () => null;
           const SAVE_WAIT_MS = 2000; let followed = 0;
         '''
@@ -743,6 +743,36 @@ class SaveDuringPreviewTests(unittest.TestCase):
         self.assertEqual(result['asked'], [])
         self.assertEqual(result['followed'], 0)
         self.assertIn('Not saved. A preview is playing from slot 128', result['notes'][0])
+
+    def test_the_dot_goes_when_the_save_is_confirmed_not_when_it_is_asked_for(self):
+        start = '''
+          floorStatus = null; state.previewing = false; state.changed = true; savedMark = {key: '3:32', at: 0};
+          let noted = 0; const noteUnsaved = () => noted++;
+          savePreset();
+        '''
+        result = self.run_page(start)
+        self.assertEqual((result['asked'], result['savedMark']), ([['save', None]], {'key': '3:32', 'at': 0}))
+        late = self.run_page(start + 'timers[0]();')                  # never confirmed: said so, and the dot stays
+        self.assertEqual(late['savedMark'], {'key': '3:32', 'at': 0})
+        self.assertIn('has not confirmed the Save', late['notes'][0])
+        done = self.run_page(start + 'saveAsked = null; timers[0]();')
+        self.assertEqual(done['notes'], [])
+        nothing = self.run_page(start + 'state.changed = false; timers[0]();')      # HX Edit holds nothing changed
+        self.assertEqual((nothing['notes'], nothing['savedMark']), ([], {'key': '3:32', 'at': 1}))
+        other = self.run_page(start + "state.preset.number = 33; timers[0]();")
+        self.assertEqual((other['notes'], other['savedMark']), ([], {'key': '3:32', 'at': 0}))
+
+    def test_what_confirms_a_save(self):
+        call = lambda *a: run_js(['workbench_layout.js'], 'workbenchSavedMark(' + ', '.join(map(json.dumps, a)) + ')')
+        mark, asked = {'key': 'a', 'at': 0}, {'key': 'a', 'was': True}
+        saved = {'key': 'a', 'at': 3, 'n': 2}
+        self.assertEqual(call(mark, 'a', 3, saved, 1, None, False), {'mark': {'key': 'a', 'at': 3}, 'done': True})    # HX Edit's own
+        self.assertEqual(call(mark, 'a', 4, saved, 1, asked, True)['mark'], {'key': 'a', 'at': 3})     # an edit since: still a dot
+        self.assertEqual(call(mark, 'a', 3, saved, 2, asked, True), {'mark': mark, 'done': False})     # an older save
+        self.assertEqual(call(mark, 'a', 3, None, 0, asked, False), {'mark': {'key': 'a', 'at': 3}, 'done': True})
+        self.assertEqual(call(mark, 'a', 3, None, 0, {'key': 'a', 'was': False}, False), {'mark': mark, 'done': False})
+        self.assertEqual(call(mark, 'a', 3, None, 0, None, False), {'mark': mark, 'done': False})      # no Save asked for
+        self.assertEqual(call(mark, 'b', 3, saved, 1, asked, False), {'mark': mark, 'done': True})     # another preset
 
     def test_every_save_of_the_page_goes_through_the_gate(self):
         source = page()
