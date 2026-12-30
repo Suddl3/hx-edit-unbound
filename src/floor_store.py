@@ -197,7 +197,7 @@ def store_slots(entries, pictures=None, listed=None):
     the version a Lite copy is (none for the Full). listed: the store's last whole LIST: a number it shows in a good state
     that no library capture holds is here too, by the LIST's name (its picture picked from the name, as an IR-slot
     capture's: id None)."""
-    from nam_library import floor_models, store_key
+    from nam_library import LITE_VARIANTS, floor_models, store_key
     slots, payloads = {}, {}
     for identity, entry in sorted((entries or {}).items()):
         if not isinstance(entry, dict):
@@ -209,6 +209,17 @@ def store_slots(entries, pictures=None, listed=None):
             slots[number] = {'name': str(entry.get('name') or ''), 'contentId': key}
             payloads[key] = dict({'icon': capture_icons.icon_for(entry, pictures), 'id': identity,
                                   'name': str(entry.get('name') or '')}, **({} if variant == 'full' else {'version': variant}))
+    for identity, entry in sorted((entries or {}).items()):
+        # (an amp's versions in the version region: its number shows it too, floor_amps)
+        amp = entry.get('floorAmp') if isinstance(entry, dict) else None
+        number, versions = (amp.get('num'), amp.get('versions') or {}) if isinstance(amp, dict) else (None, {})
+        variant = next((v for v in LITE_VARIANTS if (versions.get(v) or {}).get('state') == 'on-floor'), None)
+        if variant is None or type(number) is not int or not 1 <= number <= 128 or number in slots:
+            continue
+        key = store_key(identity, variant)
+        slots[number] = {'name': str(entry.get('name') or ''), 'contentId': key}
+        payloads[key] = {'icon': capture_icons.icon_for(entry, pictures), 'id': identity,
+                         'name': str(entry.get('name') or ''), 'version': variant}
     for found in listed or ():
         number, name = getattr(found, 'idx', None), str(getattr(found, 'name', '') or '')
         if (type(number) is not int or not 1 <= number <= 128 or number in slots

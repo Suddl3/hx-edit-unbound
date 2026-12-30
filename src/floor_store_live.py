@@ -538,7 +538,8 @@ class LiveStore:
         or put there from another PC): nothing in the catalog names it, so it does not go through the queue (click); it
         comes off at once through HX Edit, under the same locks as a click (run_job). Only the capture the page showed
         there (cid: its store id) comes off, and only while no library row on this PC is that capture (that one goes
-        through its own row's Remove, which keeps its record right). notice(words) says how it came out, then done() (the
+        through its own row's Remove, which keeps its record right). A cid of 4 bytes is an amp id: that amp's versions
+        at the number come off (one amp, one number). notice(words) says how it came out, then done() (the
         page is drawn again). On a thread of its own, named as a click's (the close waits for it). Returns the thread."""
         def work():
             try:
@@ -577,8 +578,39 @@ class LiveStore:
             refused = self.number_refusal(idx, variant, firmware)
             if refused:
                 return 'users', refused
-            return 'delete', client.delete(entry, kind=entry.kind)
-        value, why = self.run_job(firmware, job)
+            result = client.delete(entry, kind=entry.kind)
+            if result.ok and getattr(client.store, 'amps', False):
+                summary = client.summary()          # (it names file n too: else the number still looks taken)
+                if summary.ok:
+                    self.summary = summary.data
+            return 'delete', result
+        def amp_job(client):
+            import floor_amps
+            amp, listed = int.from_bytes(cid, 'big'), client.list_number(idx)
+            if not listed.ok:
+                return 'list', listed
+            there = [e for e in listed.data if e.place]
+            if not there:
+                return 'empty', None
+            if {e.amp for e in there if e.amp} != {amp}:
+                return 'changed', None
+            if library.catalog_problem() is not None:
+                return 'unreadable', None
+            if amp in floor_amps.owners(library):
+                return 'library', None
+            for entry in there:
+                refused = self.number_refusal(idx, entry.variant, firmware) if entry.variant else None
+                if refused:
+                    return 'users', refused
+            for entry in there:
+                result = client.delete_version(entry)
+                if not result.ok:
+                    break
+            summary = client.summary()
+            if summary.ok:
+                self.summary = summary.data
+            return 'delete', result
+        value, why = self.run_job(firmware, amp_job if len(cid) == 4 else job)
         if value is None:
             return not_sent(why, stuck=bool(self.stuck))
         what, result = value

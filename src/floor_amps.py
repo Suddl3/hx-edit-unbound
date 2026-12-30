@@ -46,6 +46,8 @@ DAMAGED_AT = 'Number {n} holds damaged files: nothing was sent. Pick another num
 DAMAGED = 'Damaged'
 HELD = ('on-floor', 'damaged')          # (a version the record has in its slot: whole, or damaged there)
 OFF_FIRST = 'Number {n} still holds it: it has to come off there first. Nothing was sent.'
+FULL_BLOCKED = ('Number {n} holds the {name} of this amp where its Full has to go, from an earlier send. Take the amp off the Floor, '
+                'then send it again.')
 NOT_HERE = '{name} is on the Floor but not on this PC, so it could not go to number {n}. Nothing was moved.'
 
 
@@ -169,6 +171,14 @@ def old_copies(entry, number):
 
 
 # --- queueing -----------------------------------------------------------------------------------------------------------
+
+def full_elsewhere(entry, number):
+    """The number the NAM A2 Full block plays this amp's Full at when that is not the amp's own; else None."""
+    import nam_library
+    record = nam_library._record_of(entry, 'full') or {}
+    idx = record.get('idx')
+    return idx if isinstance(idx, int) and idx != number and record.get('state') == 'on-floor' and not record.get('stale') else None
+
 
 def _check_number(number):
     return isinstance(number, int) and not isinstance(number, bool) and 1 <= number <= 128
@@ -516,6 +526,15 @@ def _send(client, library, item, prepared, convert, requeue, alive):
     if at_file is not None and at_file.variant == variant and _file_owner(library, at_file) == identity:
         _write(library, identity, _todo_done('send', variant), alive)       # (its v0.10.0 copy plays it at file n)
         return StoreResult(True, 'ok', 'At file n from before', idx=number)
+    if variant == 'full':
+        if full_elsewhere(entry, number) is not None:       # (it plays there, and presets can name that number)
+            _write(library, identity, _todo_done('send', variant), alive)
+            return StoreResult(True, 'ok', idx=full_elsewhere(entry, number))
+        if at_file is not None and at_file.state == 'ok':
+            words = (FULL_BLOCKED.format(n=number, name=NAMES.get(at_file.variant, 'capture'))
+                     if _file_owner(library, at_file) == identity else OTHER_AMP.format(n=number))
+            _write(library, identity, _note_failed(identity, number, words, step='send', requeue=False, variant=variant), alive)
+            return StoreResult(False, 'other-amp', words, code=floor_capture_store.AMP_OTHER)
     try:
         raw, meta = prepared or (convert or (lambda i, v: default_convert(library, i, v)))(identity, variant)
     except Exception as error:
@@ -523,7 +542,10 @@ def _send(client, library, item, prepared, convert, requeue, alive):
         _write(library, identity, _note_failed(identity, number, words, step='send', requeue=False, variant=variant), alive)
         return StoreResult(False, 'refused', words)
     cid = floor_capture_store._cid_bytes(meta.get('cid'))
-    if at_slot is not None and at_slot.cid == cid and at_slot.state == 'ok':
+    if variant == 'full':
+        # (the NAM A2 Full block plays file n only, never the version region: docs/AMP-SEND.md)
+        result = client.upload(raw, meta, number if at_file is not None else None, at=number)
+    elif at_slot is not None and at_slot.cid == cid and at_slot.state == 'ok':
         result = StoreResult(True, 'ok', idx=number)                       # (it is there already)
     else:
         result = client.upload_version(raw, meta, number, mine, replace=at_slot is not None)
@@ -531,12 +553,20 @@ def _send(client, library, item, prepared, convert, requeue, alive):
         def arrived(record):
             record = record or _blank()
             record['num'] = number
-            record.setdefault('versions', {})[variant] = {'state': 'on-floor', 'cid': cid.hex() if cid else None,
-                                                          'crc': meta.get('crc32')}
+            if variant == 'full':
+                record.setdefault('versions', {}).pop(variant, None)        # (its record is floorStore's, as every file n's)
+            else:
+                record.setdefault('versions', {})[variant] = {'state': 'on-floor', 'cid': cid.hex() if cid else None,
+                                                              'crc': meta.get('crc32')}
             record.pop('message', None)
             todo = record.setdefault('todo', {})
             todo['send'] = [v for v in todo.get('send') or () if v != variant]
             return _clean(record)
+        if variant == 'full':
+            if alive():
+                library.record_floor_result(identity, 'done', state='on-floor', idx=number, crc=meta.get('crc32'))
+            if at_slot is not None:                         # (a copy no block plays, from an earlier send)
+                client.delete_version(at_slot)
         _write(library, identity, arrived, alive)
         return result
     keep = requeue and result.status in ('busy', 'time-cap', 'locked', 'not-mounted', 'list-incomplete', 'failed')
@@ -585,6 +615,10 @@ def reconcile(library, summary):
                 rec['num'] = number
             versions = rec.setdefault('versions', {})
             for variant, place in VERSION_PLACES.items():
+                if variant == 'full':                          # (no block plays a Full of the region: never On the Floor)
+                    if (versions.get(variant) or {}).get('state') in HELD:
+                        versions.pop(variant)
+                    continue
                 state = (versions.get(variant) or {}).get('state')
                 there = bool(mask & (1 << place)) and rec.get('num') == number
                 damaged = there and bool(broken & (1 << place))
@@ -634,10 +668,12 @@ def version_state(entry, record, variant, number, offered, live=None):
     if variant not in kinds_for(entry):
         return 'no', ''
     held = ((record or {}).get('versions') or {}).get(variant) or {}
-    if held.get('state') == 'on-floor' and number is not None and not held.get('stale'):
+    if variant == 'full' and full_elsewhere(entry, number) is not None:
+        return 'away', f'On the Floor at number {full_elsewhere(entry, number)}'
+    if held.get('state') == 'on-floor' and number is not None and not held.get('stale') and variant != 'full':
         return 'floor', 'On the Floor'
     if number is not None and variant in old_copies(entry, number):
-        return 'old', 'On the Floor'
+        return 'floor' if variant == 'full' else 'old', 'On the Floor'      # (file n is a Full's own place)
     if live:
         return 'going', live
     if variant in ((record or {}).get('todo') or {}).get('send', ()):
@@ -686,6 +722,8 @@ def amps_view(library, firmware, summary=None, listed=None, *, problem=None, kep
                                'what': 'amp' if owner else 'damaged' if not amp and not mask & 1 else 'unknown'}
         elif amp and owner != spot.get('id'):
             spot.update(id=owner, name=floor_name(owner, amp), what='amp' if owner else 'unknown')
+        if amp and owner is None:
+            numbers[number]['amp'] = f'{amp:08x}'   # (whose versions they are, for the Floor slots tab's Remove from Floor)
         if amp and mask & 1 and file_owner.get(number) not in (None, owner):
             numbers[number]['two'] = True           # (file n holds another amp's v0.10.0 capture: two amps at one number)
     # (an amp no library capture here holds: its picture and kind from its name, as the store's list gives them:
@@ -703,11 +741,13 @@ def amps_view(library, firmware, summary=None, listed=None, *, problem=None, kep
             state, words = version_state(entry, record, variant, number, offered, live if live and variant in
                                          ((record or {}).get('todo') or {}).get('send', ()) else None)
             versions[variant] = {'state': state, 'words': words}
+            if state == 'away':
+                versions[variant]['at'] = full_elsewhere(entry, number)
             if state == 'bad':
                 versions[variant]['why'] = ((record or {}).get('versions') or {}).get(variant, {}).get('message', '')
         todo = (record or {}).get('todo') or {}
         rows[identity] = {'num': number, 'id': f'{amp_id(identity, entry):08x}', 'versions': versions,
-                          'old': bool(number is not None and old_copies(entry, number)),
+                          'old': number is not None and any(v != 'full' for v in old_copies(entry, number)),
                           'todo': {k: todo[k] for k in ('clear', 'off', 'send') if todo.get(k)},
                           'message': (record or {}).get('message') or '', 'live': live or ''}
     used = set(numbers)

@@ -882,8 +882,8 @@ class RedoKeyTests(unittest.TestCase):
                   {'key': 'y'}, {'key': 'z'}, {'key': 'z', 'metaKey': True}, {'key': 'a', 'ctrlKey': True}]
         want = [{'action': 'undo', 'key': 'ctrl+z'}, {'action': 'redo', 'key': 'ctrl+y'}, {'action': 'redo', 'key': 'ctrl+shift+z'},
                 None, None, None, None, {'action': 'undo', 'key': 'ctrl+z'}, None]
-        for name, line in (('workbench.html', "if (step && visible && !e.target.closest('input, textarea')) { e.preventDefault(); if (!e.repeat && !$(step.action).disabled) askUndo(step.action, step.key); return; }"),
-                           ('focus_view.html', "if (step && visible && !e.target.closest('input, textarea')) { e.preventDefault(); if (!e.repeat) ask(step.action, {key: step.key}); return; }")):
+        for name, line in (('workbench.html', "if (step && visible && !ownsUndo(e.target)) { e.preventDefault(); if (!e.repeat && !$(step.action).disabled) askUndo(step.action, step.key); return; }"),
+                           ('focus_view.html', "if (step && visible && !ownsUndo(e.target)) { e.preventDefault(); if (!e.repeat) ask(step.action, {key: step.key}); return; }")):
             page = (ROOT / name).read_text(encoding='utf-8').replace('\r\n', '\n')
             fn = page[page.index('function undoKey(e) {'):page.index("addEventListener('keydown', e => {", page.index('function undoKey(e) {'))]
             self.assertEqual(run_js_source(fn, f'{json.dumps(events)}.map(undoKey)'), want, name)

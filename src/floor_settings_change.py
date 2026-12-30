@@ -512,7 +512,10 @@ class Changes:
 
     def read(self, sid, wait=None):
         """(the Floor's value, None) or (None, why)."""
-        answer = self.request(READ, sid, None, wait)
+        return self.value_of(self.request(READ, sid, None, wait), sid)
+
+    def value_of(self, answer, sid):
+        """(the value in a read's answer, None) or (None, why)."""
         if answer.get('lost'):
             return None, answer['why']
         if answer.get('refused') is not None:

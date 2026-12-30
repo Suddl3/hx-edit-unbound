@@ -57,6 +57,26 @@ class VersionOnBlockTests(unittest.TestCase):
         self.assertIn("(connected && v.key === onBlock ? ' playing' : '')", page)
         self.assertIn("'\\u25cf On the block'", page)
 
+    @unittest.skipUnless(shutil.which('node'), 'Node runs the page code')
+    def test_the_mark_on_a_floor_with_one_number_for_each_amp(self):
+        page, amps = text('workbench.html'), text('amp_send.js')
+        start = page.index('  const onBlock = (() => {')
+        snippet = page[start:page.index('  })();', start) + len('  })();')]
+        engines = next(line for line in amps.splitlines() if line.startswith('const AMP_ENGINES'))
+        cases = [['HD2_AmpNAMLite', 7, 'original'], ['HD2_AmpNAMA2Full', 7, 'full'], ['HD2_AmpNAMLite', 8, None],
+                 ['HD2_AmpNAMPedal', 7, None],       # (made on this PC, not on the Floor)
+                 ['HD2_AmpNAMLite', None, None]]
+        code = (f"{engines}\nconst ampsOn = () => true, storeFloor = true, row = {{id: 'a', floorModels: {{}}}};\n"
+                "const lib = {amps: {rows: {a: {num: 7, versions: {original: {state: 'floor'}, full: {state: 'old'}, pedal: {state: 'pc'}}}}}};\n"
+                "const ampRow = (amps, id) => amps.rows[id], ampState = (amp, v) => ((amp.versions || {})[v] || {}).state || 'no';\n"
+                f'for (const [model, slot, want] of {json.dumps(cases)}) {{\n'
+                '  const fs = {block_model: model, block_slot: slot};\n'
+                f'{snippet}\n'
+                '  if (onBlock !== want) { console.error(model, slot, onBlock, want); process.exit(1); }\n'
+                '}\n')
+        run = subprocess.run(['node'], input=code, capture_output=True, text=True, encoding='utf-8', timeout=15)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+
     def test_a_block_on_a_version_slot_is_named_after_its_capture(self):
         view, focus, page = text('nam_view.js'), text('focus_view.js'), text('workbench.html')
         self.assertIn('versionCaptures() {', view)

@@ -58,7 +58,7 @@ def versions_from_summary(summary):
         return None
     bad = getattr(summary, 'bad', None) or {}
     return {number: frozenset(v for v, place in VERSION_PLACES.items()
-                              if mask & (1 << place) and not bad.get(number, 0) & (1 << place))
+                              if v != 'full' and mask & (1 << place) and not bad.get(number, 0) & (1 << place))
             for number, (mask, _amp) in summary.items()}
 
 

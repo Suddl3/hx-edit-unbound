@@ -55,6 +55,16 @@ class FloorStoreTests(unittest.TestCase):
         got = floor_store.slot_pictures(slots, payloads)
         self.assertEqual({got[n]['ident'] for n in slots}, {self.ids[0]})
 
+    def test_an_amps_number_shows_it_though_only_versions_are_there(self):
+        on = {'state': 'on-floor'}
+        entries = {'a' * 64: {'name': 'Klon', 'icon': self.ids[0], 'floorAmp': {'num': 8, 'versions': {'original': on, 'pedal': on}}},
+                   'b' * 64: {'name': 'Plexi', 'icon': self.ids[1], 'floorAmp': {'num': 9, 'versions': {'original': {'state': 'failed'}}}},
+                   'c' * 64: {'name': 'Other', 'icon': self.ids[1], 'floorStore': {'idx': 7, 'state': 'on-floor'},
+                              'floorAmp': {'num': 7, 'versions': {'light16': on}}}}
+        slots, payloads = floor_store.store_slots(entries)
+        self.assertEqual({n: v['contentId'] for n, v in slots.items()}, {7: 'c' * 64, 8: f"{'a' * 64}:original"})
+        self.assertEqual(floor_store.slot_pictures(slots, payloads)[8]['ident'], self.ids[0])
+
     def test_the_look_page_lists_the_numbers_the_look_keys_its_pictures_by(self):
         """page_view: on a Floor with a capture store (floorStoreSeen, has_store) the page's capture rows are the store
         Model numbers the look uses (capture_slots, as floor_send.store_contents), each with its library capture; else

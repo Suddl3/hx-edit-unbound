@@ -151,10 +151,10 @@ class BlockPanelTests(unittest.TestCase):
 class OnTheFloorOnceTests(unittest.TestCase):
     WHERE = 'Full: Model 4 \u00b7 Lite: Model 3'
 
-    def floor_actions(self, store):
+    def floor_actions(self, store, **more):
         text = page()
         piece = text[text.index('function libFloorActions(row) {'):text.index('// A NAM Full capture on the Floor')]
-        status = {'navigation': True, 'can_install': True, 'can_audition': True, 'busy': False, 'trial': None}
+        status = {'navigation': True, 'can_install': True, 'can_audition': True, 'busy': False, 'trial': None, **more}
         prelude = (FAKE_DOM + 'let asked128 = "", levelSession = "open";\nconst ask = () => {}, ask128 = () => {}, confirmBox = async () => false;\n'
                    'function storeShown() { return !!(lib && lib.floorStore && lib.floorStore.shown === true); }\n'
                    f'let lib = {json.dumps({} if store is None else {"floorStore": store})};\nlet floorStatus = {json.dumps(status)};\n' + piece +
@@ -167,6 +167,14 @@ class OnTheFloorOnceTests(unittest.TestCase):
         self.assertIn(self.WHERE, self.floor_actions({'state': 'ready', 'words': '', 'shown': True}))
         self.assertNotIn(self.WHERE, self.floor_actions({'state': 'no-store', 'words': '', 'shown': False}))
         self.assertNotIn(self.WHERE, self.floor_actions(None))
+
+    def test_a_host_that_says_why_an_action_is_off_is_quoted(self):
+        off = {'can_install': False, 'can_audition': False}
+        self.assertTrue(any('work on the NAM block selected in the chain' in text for text in self.floor_actions(None, **off)))
+        said = self.floor_actions(None, **off, why={'install': 'No block.', 'audition': 'No preview here.'})
+        self.assertIn('No block. No preview here.', said)
+        self.assertFalse(any('selected in the chain' in text for text in said))
+        self.assertIn('No preview here.', self.floor_actions(None, can_audition=False, why={'install': '', 'audition': 'No preview here.'}))
 
     def test_put_on_floor_says_only_what_is_waiting(self):
         # (a store Floor: no section-wide Put on Floor; each version row says what is waiting: test_store_version_names)
@@ -233,7 +241,7 @@ class EngineBadgeTests(unittest.TestCase):
             self.assertIn(call, between(text, start, end), start)
         self.assertEqual(text.count("badged('b', '', row.name, libCardBadges(row))"), 1)          # the library's list (a card's badges have a line of their own)
         self.assertIn("...(versions.length ? [strip] : []), name,", text)                          # the library's cards: badges, then the name
-        self.assertIn('function storeBadges(row) { return liteSlotPage() ? engineBadgeKeys(row && row.floorModels).map(key => engineBadgeNode(key, el)) : []; }', text)
+        self.assertIn('function storeBadges(row) { return liteSlotPage() ? engineBadgeKeys(row && (row.floorNumbers || row.floorModels)).map(key => engineBadgeNode(key, el)) : []; }', text)
         card = (ROOT / 'library_card.html').read_text(encoding='utf-8')
         self.assertIn('\n$engineBadge\n', card)
         self.assertIn("tile.append(picture, ...(versions.length ? [badges] : []), label, meta);", card)   # tiles

@@ -583,7 +583,7 @@ class PageTests(UiBase):
 
     def test_the_page_draws_it_with_every_library_message(self):
         page = (SRC / 'workbench.html').read_text(encoding='utf-8')
-        self.assertIn('drawLibrary(); drawDrawer(); drawLiteMigration(); drawTray(); return; }', page)
+        self.assertIn('drawLibrary(); drawDrawer(); drawLiteMigration(); drawTray(); heldOver(); return; }', page)
         self.assertIn('<div class="fwnote litemig" id="litemig" role="status" hidden>', page)
 
 

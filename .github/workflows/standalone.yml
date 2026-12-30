@@ -1,0 +1,94 @@
+name: standalone editor
+
+# The standalone editor's tests and its package on Windows, Linux (x64) and macOS (Apple Silicon). Started by hand only.
+# HX Edit's files are not here: the tests that need them, or a player's presets, skip themselves, and the package check is the short one
+# (--no-hx-edit: the first page, and every module the program loads). No Floor is there: HXU_NO_USB is set for all of it.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  HXU_NO_USB: "1"
+  HXU_OFFSCREEN: "1"
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2022
+            made: HX-Unbound-*-win64.zip
+          - os: ubuntu-24.04
+            made: HX-Unbound-*-linux-x64.tar.gz
+            python: x86_64-unknown-linux-gnu
+            sha256: 482ab7e324d42b0701f9ae88a8a86e9591b84a9a89d69e91d760796474609aad
+          - os: macos-15
+            made: HX-Unbound-*-macos-arm64.zip
+            python: aarch64-apple-darwin
+            sha256: 608715a9847420a9928bdf8d2fb8138b85fdd688880a5f957c25513160597255
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+        working-directory: standalone
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-python@v5
+        if: runner.os == 'Windows'
+        with:
+          python-version: '3.12.7'      # (the one pack/notices.py has the licences of)
+      # The package holds the Python it is built with. One that works from any folder is python-build-standalone's.
+      - name: A Python that can be copied
+        if: runner.os != 'Windows'
+        env:
+          FILE: cpython-3.12.16+20261215-${{ matrix.python }}-install_only_stripped.tar.gz
+          SHA256: ${{ matrix.sha256 }}
+        run: |
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --show-error --location --output python.tar.gz "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/${FILE/+/%2B}"
+          echo "$SHA256  python.tar.gz" | shasum -a 256 --check
+          tar -xzf python.tar.gz
+          echo "$RUNNER_TEMP/python/bin" >> "$GITHUB_PATH"
+      - name: The packages, in a Python of their own
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv" || python -m venv "$RUNNER_TEMP/venv"
+          if [ "$RUNNER_OS" = Windows ]; then echo "$RUNNER_TEMP\\venv\\Scripts" >> "$GITHUB_PATH"; else echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"; fi
+      - run: python -m pip install --disable-pip-version-check -r pack/requirements.txt pytest pytest-xdist
+      - run: npm ci --no-audit --no-fund
+        working-directory: standalone/app
+      # (Ubuntu lets no program make a sandbox of its own; a player's PC gets allow-floor.sh for that)
+      - name: Let the window have its sandbox
+        if: runner.os == 'Linux'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: The converter and the Floor tools, for the tests, beside the repository
+        run: python pack/fetch_tools.py ../..
+      - name: Host tests
+        run: |
+          export HX_UNBOUND_FLOOR="$(cd ../.. && pwd)/hx-unbound-floor"
+          if [ "$RUNNER_OS" = Linux ]; then under="xvfb-run -a"; fi
+          # (what failed runs once more, alone: these machines stand still at times, and a real fault fails twice)
+          $under python -m pytest -q -rs -n 4 tests || { echo "::warning::tests failed and run once more, alone"; $under python -m pytest -q --lf --lfnf=none tests; }
+      - name: Window tests
+        working-directory: standalone/app
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a node --test --test-concurrency=2 tests/*.test.js; else node --test --test-concurrency=2 tests/*.test.js; fi
+      - name: The package
+        run: python pack/build_package.py --out "$RUNNER_TEMP/made"
+      - name: The package's check
+        run: |
+          export NODE_PATH="$PWD/app/node_modules"
+          made=$(ls "$RUNNER_TEMP"/made/${{ matrix.made }})
+          if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a node pack/check_package.js "$made" --no-hx-edit --work "$RUNNER_TEMP/check"
+          else node pack/check_package.js "$made" --no-hx-edit --work "$RUNNER_TEMP/check"; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-${{ runner.os }}
+          path: ${{ runner.temp }}/made/${{ matrix.made }}
+          if-no-files-found: error

@@ -1,0 +1,56 @@
+#!/bin/sh
+# Starts HX Unbound. The window runs in a sandbox. Where this Linux lets no program make one of its own, a helper with root's rights is
+# needed (allow-floor.sh gives them); without either, this says so instead of a window that does not come. So it does for a library
+# that this Linux does not have, where ldd can tell.
+# --sandbox-works: only says, by its exit code, whether a sandbox can be made without that helper. PROC: another /proc (tests).
+here=$(CDPATH= cd -- "$(dirname -- "$(readlink -f -- "$0")")" && pwd)
+proc=${PROC:-/proc}
+value() { cat -- "$proc/sys/$1" 2>/dev/null || echo "$2"; }
+
+own_sandbox() {
+  [ "$(value user/max_user_namespaces 1)" != 0 ] &&
+    [ "$(value kernel/unprivileged_userns_clone 1)" != 0 ] &&
+    [ "$(value kernel/apparmor_restrict_unprivileged_userns 0)" != 1 ]
+}
+
+# In the terminal, and in a window where there is one.
+tell() {
+  echo "$1" >&2
+  if [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
+    if command -v zenity >/dev/null 2>&1; then zenity --info --no-markup --title="HX Unbound" --text="$1"
+    elif command -v kdialog >/dev/null 2>&1; then kdialog --title "HX Unbound" --msgbox "$1"
+    elif command -v xmessage >/dev/null 2>&1; then xmessage "$1"
+    fi
+  fi
+}
+
+if [ "${1:-}" = --sandbox-works ]; then own_sandbox; exit; fi
+if ! own_sandbox && ! { [ -u "$here/chrome-sandbox" ] && [ "$(stat -c %u -- "$here/chrome-sandbox")" = 0 ]; }; then
+  tell "HX Unbound needs one command before its first start. In a terminal:
+
+sudo sh '$here/allow-floor.sh'
+
+It lets the editor use the Floor, and its window use a sandbox. After moving the program's folder, run it again."
+  exit 1
+fi
+
+missing=$(LC_ALL=C ldd "$here/hx-unbound-window" 2>/dev/null | sed -n 's/^[[:space:]]*\([^[:space:]]*\) => not found.*/\1/p' | sort -u)
+if [ -n "$missing" ]; then
+  packages=
+  case $missing in *libnss3.so*|*libnssutil3.so*|*libsmime3.so*|*libssl3.so*) packages="$packages
+libnss3" ;; esac
+  case $missing in *libnspr4.so*|*libplc4.so*|*libplds4.so*) packages="$packages
+libnspr4" ;; esac
+  case $missing in *libasound.so*) packages="$packages
+libasound2t64 (libasound2 on an older one)" ;; esac
+  tell "HX Unbound cannot start: this PC does not have these files:
+
+$missing
+
+${packages:+On Debian and Ubuntu they come with these packages:
+$packages
+
+}Install what is missing, then start the program again."
+  exit 1
+fi
+exec "$here/hx-unbound-window" "$@"

@@ -371,8 +371,8 @@ class PageTests(unittest.TestCase):
         page = (SRC / 'workbench.html').read_text(encoding='utf-8')
         self.assertIn("message.kind === 'ampDone'", page)
         self.assertNotIn('2500', source)                        # (no time guess)
-        self.assertIn('ampSendNow(d.row, n, left, replaceAgain)', source)      # 13
-        self.assertIn('ampSendNow(d.row, n, d.variants, replaceAgain)', source)
+        self.assertIn('ampSendNow(d.row, to, left, replaceAgain)', source)      # 13
+        self.assertIn('ampSendNow(d.row, to, d.variants, replaceAgain)', source)
         self.assertIn("'Replace and send '", source)
         self.assertIn('ampUsers = {};', source)                 # 14
         self.assertIn('delete ampUsers[m]', source)
@@ -390,11 +390,11 @@ class StoppedPartOfTheWayOffTests(Base):
 
     def test_a_replace_that_stops_after_one_version_came_off_says_the_floor_may_have_changed(self):
         self.click({'do': 'send', 'num': 7, 'variants': ['original', 'full']}, self.b)
-        self.assertEqual(sorted(self.floor.region), [(7, 1), (7, 5)])
+        self.assertEqual((sorted(self.floor.region), sorted(self.floor.files)), ([(7, 1)], [7]))
         done = len(self.floor.params('DELETE'))
         self.floor.fail.update({('DELETE', done + n): -65 for n in range(2, 6)})
         words, came = self.click({'do': 'send', 'num': 7, 'variants': ['original'], 'replace': True})
-        self.assertEqual(len(self.floor.region), 1)                  # (one of the old amp's two is off)
+        self.assertEqual(len(self.floor.region) + len(self.floor.files), 1)      # (one of the old amp's two is off)
         self.assertFalse(came['ok'])
         self.assertTrue(came['touched'])
 

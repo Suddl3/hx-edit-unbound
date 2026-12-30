@@ -497,8 +497,8 @@ function installTargetBinding(options = {}) {
   let indexReread = null;
   function lastReread() { const found = indexReread; indexReread = null; return found; }
   function markChanged(editor) {
-    // Look sync (docs/LIVE_LOOK.md section 11, settings.json "lookMarksPreset", on unless false): a look
-    // change alone leaves the preset unchanged in HX Edit, whose Save, yellow dot and Undo follow its undo history
+    // Look sync (docs/LIVE_LOOK.md section 11, settings.json "lookMarksPreset", on unless false): a look change alone
+    // leaves the preset unchanged in HX Edit, whose Undo follows its undo history. Its Save does not: isChanged below
     // (live 2026-12-10: undo position 0 greyed, 1 after a knob nudge lit, Ctrl+Z back to 0 greyed again). One EMPTY
     // undo step: HX Edit's own undo open (+0xd4, 0x4ffa80, as setValues uses it: with the top bit it puts a group
     // record in the undo buffer, 0x291700) and close (+0xd8, 0x5044b0) with nothing written between. The close's
@@ -514,6 +514,24 @@ function installTargetBinding(options = {}) {
     open(editor, 0x80000000);
     close(editor, 0);
     return [before, at()];
+  }
+  // HX Edit's own "changed" state of the loaded preset (static study of HX Edit.exe 3.82, 2026-12-28): one byte of its
+  // edit buffer, not the undo position. Its menu command sender (0x35d890) drops Save Preset without a word while the
+  // editor answers "not changed" here (vtable +0x5c, 0x511c80), and its yellow dot asks the same. An edit, or the Floor's
+  // word that its edit buffer is changed, sets it; a save the Floor took, or a load, clears it; an Undo of a whole-preset
+  // step puts back what it was at that step. null: not readable.
+  function isChanged(editor) {
+    if (!editorReady(editor)) return null;
+    const ask = new NativeFunction(editorEntry(editor, 0x5c, 0x511c80, 'changed'), 'uint', ['pointer'], 'thiscall');
+    return (ask(editor) & 0xff) !== 0;                      // (the answer is a byte; the rest of the register is anything)
+  }
+  function setChanged(editor) {
+    // The same state set, by HX Edit's own setter (vtable +0x60, 0x517880: the byte under its lock and nothing else): no
+    // undo step, no value, nothing sent. For a change only the Floor's edit buffer holds (the metronome tile,
+    // docs/FLOOR-SETTINGS.md). Returns what HX Edit then answers.
+    if (!editorReady(editor)) fail('no editor');
+    new NativeFunction(editorEntry(editor, 0x60, 0x517880, 'set-changed'), 'void', ['pointer', 'int'], 'thiscall')(editor, 1);
+    return isChanged(editor);
   }
   function clearUndo(editor) {
     // Look sync (docs/LIVE_LOOK.md section 11, "lookMarksPreset"): takes the look mark back WITHOUT HX Edit's Undo. An
@@ -1039,7 +1057,7 @@ function installTargetBinding(options = {}) {
     }
     return true;
   }
-  return { capture, read, restore, release, peekSlot, peekModel, peekValue, peekGlobal, peekTree, writeTree, recallSnapshot, renameSnapshot, setSnapshotColor, markChanged, clearUndo, setValue, setValues, setIndex, setModel, setModelCapture, addModel, addCapture, lastReread, insertBlock, undo, redo, canRedo, canUndo,
+  return { capture, read, restore, release, peekSlot, peekModel, peekValue, peekGlobal, peekTree, writeTree, recallSnapshot, renameSnapshot, setSnapshotColor, markChanged, isChanged, setChanged, clearUndo, setValue, setValues, setIndex, setModel, setModelCapture, addModel, addCapture, lastReread, insertBlock, undo, redo, canRedo, canUndo,
            removeBlock, dropEngine, moveBlock, moveAcross, moveSplit, selectNode, removeNode, restoreNode, fullRefusal, fullBlock, floorRecordsHeld };
 }
 

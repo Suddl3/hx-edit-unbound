@@ -55,6 +55,25 @@ class ConcurrentWriteTests(unittest.TestCase):
         self.assertIs(Library(folder).lock, Library(str(folder) + '/').lock)         # (the same folder spelled another way)
         self.assertIsNot(Library(folder).lock, Library(other).lock)
 
+    def test_a_write_waits_for_a_program_that_has_the_file_open_for_a_moment(self):
+        # Windows: a virus scanner or an indexer that reads catalog.json makes the replace fail; the update must not be lost
+        library, real, refusals = Library(seeded_folder(self)), Path.replace, [3]
+
+        def busy(self, target):
+            if self.name.startswith('catalog.') and refusals[0]:
+                refusals[0] -= 1
+                raise PermissionError(5, 'in use')
+            return real(self, target)
+        with patch.object(Path, 'replace', busy):
+            library.record_floor_result(IDS[0], 'keep', message='kept')
+            self.assertEqual(library.entries()[IDS[0]]['floorStore']['message'], 'kept')
+            refusals[0] = 1000                                                                   # (one that never lets go is still said)
+            started = time.monotonic()
+            with self.assertRaises(PermissionError):
+                library.record_floor_result(IDS[0], 'keep', message='lost')
+            self.assertLess(time.monotonic() - started, 5)
+        self.assertEqual(sorted(p.name for p in library.folder.glob('catalog.*.tmp')), [])
+
     def test_a_write_has_a_temporary_file_of_its_own(self):
         folder = seeded_folder(self)
         names = []

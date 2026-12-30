@@ -1,0 +1,3 @@
+# Read by Linux and macOS, also from a copy made on Windows: a carriage return would stop them.
+*.sh text eol=lf
+pack/linux/* text eol=lf

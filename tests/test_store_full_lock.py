@@ -91,13 +91,13 @@ function el(tag, cls = '', text = '') {
 const toasts = [], asks = [];
 const toast = t => toasts.push(t), ask = (n, v) => asks.push([n, v]), chainAsk = ask;
 const image = () => el('img'), ICON = {jack: ''}, NEUTRAL = [0, 0, 0], NAM_TINT = [9, 9, 9];
-let picking = null, layout = 'classicplus', costs = {}, shownPanel = '', shownChain = '', lastCategory = '', pickedCategory = '', pickedTab = '', pickedKind = '', pickQuery = '';
+let picking = null, layout = 'classicplus', costs = {}, shownPanel = '', shownChain = '', lastCategory = '', pickedCategory = '', pickedTab = '', pickedStereo = false, pickedKind = '', pickQuery = '';
 const previewNow = () => null, same = (a, b) => !!a && !!b && a.dsp === b.dsp && a.id === b.id, pickBlock = () => {}, liftBlock = () => {};
 const isNam = b => catalog.nam.includes(b.model), isIr = () => false, capture = () => null, kindOf = () => '', title = b => b.model;
 const model = b => catalog.models[b.model] || {name: b.model, tint: NEUTRAL, pictures: []};
 const tint = b => isNam(b) ? NAM_TINT : model(b).tint || NEUTRAL, pictures = b => model(b).pictures || [];
 const smallPictures = b => (model(b).pictures || []).slice().reverse();
-const gearClass = () => [], stagePictures = () => [], drawChain = () => {}, drawPanel = () => {};
+const gearClass = () => [], stagePictures = () => [], drawChain = () => {}, drawPanel = () => {}, metro = {open: false, toggle() {}};
 let YA = 52, YB = 166, TILE_H = 104, TILE_TOP = 52, TAG = 88;
 const g = {width: 800, step: 90, tile: 80, px: k => 40 + 90 * k, gap: k => 40 + 90 * k};
 """
@@ -190,7 +190,7 @@ class LockedPathPageTests(unittest.TestCase):
         start = text.index('function drawChain(force) {')
         cut = text.index('if (!force && key === shownChain) return;', start) + len('if (!force && key === shownChain) return;')
         steps = ('let shown = ' + json.dumps(ENDS) + ';\n'
-                 'const $ = () => ({clientWidth: 900}), getComputedStyle = () => ({paddingLeft: "0", paddingRight: "0"});\n'
+                 'const $ = () => ({clientWidth: 900, classList: {toggle() {}}}), getComputedStyle = () => ({paddingLeft: "0", paddingRight: "0"});\n'
                  'const chainSizes = () => ({TAG: 88}), shownBlocks = () => shown, current = () => null, stageKey = () => "", previewKey = () => "";\n'
                  + text[start:cut].replace('function drawChain(', 'function redraws(') + ' shownChain = key; return true; }\n'
                  'const out = [redraws(false), redraws(false)];\n'

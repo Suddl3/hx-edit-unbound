@@ -115,7 +115,8 @@ class AmpSenderTests(unittest.TestCase):
         self.assertEqual([only for only, _ in self.runs],
                          [floor_amps.step_id(self.a, v) for v in ('original', 'light16', 'full')])
         self.assertEqual({watchdog for _, watchdog in self.runs}, {live.LIVE_WATCHDOG})
-        self.assertEqual(sorted(self.floor.region), [(5, 1), (5, 2), (5, 5)])
+        self.assertEqual(sorted(self.floor.region), [(5, 1), (5, 2)])
+        self.assertEqual(sorted(self.floor.files), [5])             # (the Full, where its block plays it)
         self.assertEqual(floor_amps.amp_queue(self.library), [])
         self.assertIsNotNone(store.summary)
         self.assertIsNone(self.library.progress_of(floor_amps.step_id(self.a, 'live')))

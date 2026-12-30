@@ -223,7 +223,10 @@ the editor now does about it:
 - **LIST clamps its start to 128**, the expanded list included, so a listing of every number cannot page past position
   144. The editor lists one number at a time (at most six entries); its paging now stops at a page with nothing new and
   says how many of the Floor's total are missing (`StoreClient._paged`, `list_region`).
-- **A Full in place 5 is stored and listed but not played yet**: the Floor's AFB still reads file n only.
+- **A Full in place 5 is stored and listed but never played**: the NAM A2 Full block reads file n only. So a Full is sent to
+  file n of its amp's number, with the Lites and the Pedal beside it in their places; a Full found in place 5 alone is To
+  send, and sending it takes the copy in place 5 away. Where file n holds the amp's own Lite from before, the Full is
+  refused with why; a Full that is at another number stays there and is said to be there.
 - **The Floor's Full-only builds say `versions: 1` too** (without the kinds marker). The editor uses the region only
   beside the kinds marker, as before.
 

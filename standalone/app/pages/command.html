@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://app.focus.example; style-src 'unsafe-inline'">
+<title>Command Center, Global EQ and Favourites</title>
+<style>
+  :root { --bg: #0c0d10; --panel: #14161b; --raise: #1c1f26; --raise2: #252933; --line: #2a2e38; --ink: #eceef2; --dim: #8d93a0;
+    --faint: #5a606c; --unbound: #b070e0; color-scheme: dark; }
+  * { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: #444 transparent; }
+  html, body { height: 100%; margin: 0; background: var(--bg); color: var(--ink); overflow: hidden;
+    font: 13px/1.25 Bahnschrift, 'DIN Alternate', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; }
+  body { display: grid; grid-template-rows: 52px auto minmax(0, 1fr); user-select: none; }
+  button, select, input { font: inherit; color: inherit; }
+  button { background: var(--raise); border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; cursor: pointer; }
+  button:hover:not(:disabled) { background: var(--raise2); }
+  button:disabled, select:disabled, input:disabled { opacity: .45; cursor: default; }
+  select, input { height: 32px; border-radius: 8px; background: #0e1014; border: 1px solid var(--line); padding: 0 8px; min-width: 0; }
+  input { user-select: text; }
+  header { display: flex; align-items: center; gap: 10px; padding: 0 14px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  h1 { margin: 0; font-size: 1.3em; font-weight: 600; }
+  header .on { box-shadow: inset 0 -2px 0 var(--unbound); }
+  #preset { flex: 1; min-width: 0; text-align: right; color: var(--dim); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  #notice { min-height: 22px; padding: 3px 14px; color: #ffd9a8; }
+  main { min-height: 0; }
+  #commandView { height: 100%; display: grid; grid-template-columns: minmax(0, 1fr) clamp(320px, 24vw, 460px); }
+  #sources { overflow: auto; padding: 4px 14px 14px; }
+  h2 { margin: 12px 0 6px; font-size: .9em; font-weight: 500; color: var(--faint); text-transform: uppercase; letter-spacing: .04em; }
+  .row { display: grid; grid-template-columns: repeat(auto-fill, minmax(clamp(132px, 11vw, 220px), 1fr)); gap: 8px; }
+  .source { display: grid; gap: 3px; text-align: left; min-height: clamp(72px, calc(22vh - 80px), 190px); align-content: start; padding: 8px 10px; }
+  .source.on { border-color: var(--unbound); box-shadow: 0 0 0 1px var(--unbound); }
+  .source b { font-weight: 600; font-size: 1.1em; display: flex; justify-content: space-between; align-items: center; }
+  .source span { color: var(--dim); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .source.none span { color: var(--faint); }
+  .led { width: 12px; height: 12px; border-radius: 50%; border: 1px solid #555b66; }
+  #inspector, #eqView { overflow: auto; padding: 12px 14px; }
+  #eqView { height: 100%; }
+  #inspector { background: var(--panel); border-left: 1px solid var(--line); }
+  label { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 8px; align-items: center; margin: 6px 0; color: var(--dim); }
+  label > * + * { color: var(--ink); }
+  .note { color: var(--faint); font-size: .9em; line-height: 1.45; }
+  .buttons { display: flex; gap: 8px; margin-top: 14px; }
+  #eq { display: flex; flex-direction: column; min-height: 100%; max-width: 2000px; margin: 0 auto; }
+  #eq > p { margin-top: 0; }
+  .eqTop { display: flex; align-items: center; gap: 10px; }
+  .eqTop label { grid-template-columns: auto 120px; margin: 0; }
+  .eqTop button { min-width: 72px; }
+  #eqPlot { display: block; width: 100%; height: 0; flex: 1 0 220px; max-height: 640px; margin-top: 10px; background: #0e1014; border: 1px solid var(--line); border-radius: 8px; }
+  #eqPlot path { fill: none; vector-effect: non-scaling-stroke; }
+  #eqPlot .grid { stroke: var(--line); }
+  #eqPlot .zero { stroke: var(--faint); }
+  #eqPlot .curve { stroke: var(--unbound); stroke-width: 2; }
+  #eqPlot.off .curve { stroke: var(--faint); }
+  .eqBands { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); column-gap: 24px; }
+  .eqControl { grid-template-columns: 70px minmax(0, 1fr) 64px; }
+  .eqControl input { padding: 0; border: 0; background: none; accent-color: var(--unbound); }
+  .eqControl output { text-align: right; }
+  #favView { height: 100%; overflow: auto; padding: 0 14px 14px; }
+  #favs { max-width: 900px; }
+  @media (min-width: 1200px) { #favs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 32px; align-items: start; max-width: 2000px; margin: 0 auto; } }
+  #favs h2 select { margin-left: 12px; text-transform: none; letter-spacing: normal; }
+  #favs h3 { margin: 10px 0 4px; font-size: .9em; font-weight: 500; color: var(--dim); }
+  #favs .buttons { flex-wrap: wrap; align-items: center; }
+  #favs .question { position: sticky; top: 0; z-index: 1; margin: 14px 0 0; padding: 8px 0; background: var(--bg); }
+  .favRow { display: grid; grid-template-columns: 36px minmax(0, 1fr) minmax(0, 1fr); gap: 10px; align-items: center; width: 100%;
+    text-align: left; margin: 2px 0; }
+  .favRow:has(> .grip) { position: relative; padding-right: 34px; }
+  /* a row's grip: dragged into a folder, it takes the row's file there */
+  .favRow .grip { position: absolute; right: 0; top: 0; bottom: 0; width: 30px; display: grid; place-items: center; font-style: normal; cursor: grab; opacity: 0; }
+  .favRow .grip::after { content: '\2913'; }
+  .favRow:hover .grip, .favRow.on .grip { opacity: .85; }
+  .favRow.on { border-color: var(--unbound); box-shadow: 0 0 0 1px var(--unbound); }
+  .favRow span { color: var(--dim); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .favRow b { font-weight: 500; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  div.favRow { grid-template-columns: 36px minmax(0, 1fr) auto; padding: 0 12px; }
+  [hidden] { display: none !important; }
+  @media (min-width: 1200px) { .eqBands { grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 40px; } }
+  /* a large window: larger text and controls, in the sizes of the Workbench's panels */
+  @media (min-width: 1400px) { html, body { font-size: 14px; } select, input { height: 36px; } button { padding: 8px 14px; }
+    label { grid-template-columns: 112px minmax(0, 1fr); } .eqControl { grid-template-columns: 84px minmax(0, 1fr) 76px; } .eqTop label { grid-template-columns: auto 140px; } }
+  @media (min-width: 2000px) { html, body { font-size: 15px; } select, input { height: 42px; } }
+</style>
+<header>
+  <h1 id="title">Command Center</h1>
+  <button id="tabCommand">Commands</button>
+  <button id="tabGeq">Global EQ</button>
+  <button id="tabFav">Favourites and IRs</button>
+  <span id="preset"></span>
+  <button id="undo">Undo</button>
+  <button id="redo">Redo</button>
+  <button id="back">Back</button>
+</header>
+<div id="notice" role="status"></div>
+<main>
+  <div id="commandView"><div id="sources"></div><aside id="inspector"></aside></div>
+  <div id="eqView" hidden></div>
+  <div id="favView" hidden></div>
+</main>
+<script src="https://app.focus.example/context_menu.js"></script>
+<script src="https://app.focus.example/said_words.js"></script>
+<script src="geq.js"></script>
+<script src="favs.js"></script>
+<script src="command.js"></script>
+</html>

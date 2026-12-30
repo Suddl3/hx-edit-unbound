@@ -1,0 +1,16 @@
+{
+  "name": "hx-unbound-app",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The Workbench and Focus Mode pages in a window of their own",
+  "main": "main.js",
+  "scripts": {
+    "postinstall": "install-electron",
+    "start": "electron .",
+    "test": "node --test --test-concurrency=1 \"tests/*.test.js\""
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "playwright": "1.66.1"
+  }
+}

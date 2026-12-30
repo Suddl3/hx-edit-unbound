@@ -377,6 +377,21 @@ _FOLDER_LOCKS = {}
 _FOLDER_LOCKS_GUARD = Lock()
 
 
+REPLACE_TRIES, REPLACE_PAUSE = 20, 0.05
+
+
+def patiently(step):
+    """step(), tried again while Windows refuses it because another program (a virus scanner, an indexer) has the file open for
+    a moment; one that holds it for over a second is still an error."""
+    for left in range(REPLACE_TRIES - 1, -1, -1):
+        try:
+            return step()
+        except PermissionError:
+            if not left:
+                raise
+            time.sleep(REPLACE_PAUSE)
+
+
 def folder_lock(folder):
     """The one lock for a catalog folder in this process: every Library on it shares it, so a read-modify-write of
     catalog.json is never interleaved with another instance's (the launcher's close session builds its own Library while a
@@ -818,10 +833,10 @@ class Library:
                 handle.flush()
                 os.fsync(handle.fileno())
             if self.catalog.is_file():
-                shutil.copy2(self.catalog, self.backup)
-            temporary.replace(self.catalog)
+                patiently(lambda: shutil.copy2(self.catalog, self.backup))
+            patiently(lambda: temporary.replace(self.catalog))
         finally:
-            temporary.unlink(missing_ok=True)
+            patiently(lambda: temporary.unlink(missing_ok=True))
 
     def add(self, capture, *, name=None, gear=None, source=''):
         """Keep a .nam file; the same capture added twice stays one entry with its first date."""
@@ -899,7 +914,7 @@ class Library:
                 self.pictures.mkdir(parents=True, exist_ok=True)
                 temporary = path.with_suffix('.tmp')
                 temporary.write_bytes(data)
-                temporary.replace(path)
+                patiently(lambda: temporary.replace(path))
         self._publish(ident)
         return ident
 

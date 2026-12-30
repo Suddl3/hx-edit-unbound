@@ -367,7 +367,7 @@ class UnusedVersionsTests(unittest.TestCase):
         start = page.index('function askClearUnused(rows) {')
         asker = page[start:page.index('\nfunction preview128()', start)]
         self.assertIn("el('b', '', 'Slot ' + r.slot)", asker)                       # the question lists the slots
-        self.assertIn("ask('clear', {slots: rows.map(r => r.slot)})", asker)          # only its answer clears
+        self.assertIn("ask('clear', {slots: rows.map(r => r.slot), ...usageSeen()})", asker)          # only its answer clears
 
 
 class NativeSideTests(unittest.TestCase):

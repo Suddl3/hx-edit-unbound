@@ -225,6 +225,19 @@ class DeclaredScriptTests(unittest.TestCase):
         self.assertEqual(self.page_costs({NAM: 32.5, PEDAL: 7.5, KINKY: 5.0}, expression), [32.5, 32.5, 32.5, 7.5, 5.1, 32.5, True, False, 43])
         self.assertEqual(self.page_costs({NAM: 36, PEDAL: 7.5, KINKY: 5.0}, expression), [36, 36, 36, 7.5, 5.1, 36, True, False, 48])
 
+    def test_a_blocks_own_load_counts_where_the_host_says_it(self):
+        # (a Stereo Hall: no figure of HX Edit's; an amp with its cab: the host's 22.5, not the amp's 20)
+        page = (ROOT / 'workbench.html').read_text(encoding='utf-8')
+        pieces = ''.join(page[page.index(at):page.index('\n}', page.index(at)) + 2] + '\n' for at in ('function fitsOn(', 'function room('))
+        expression = ('(() => { globalThis.costKey = b => b.model; const dsp = [{used: 60, budget: 75}, {used: 60, budget: 75}], fullLocked = () => false;\n' + pieces +
+                      ' const hall = {dsp: 0, model: "Hall", load: 16}, amp = {dsp: 0, model: "Amp"};'
+                      ' return [fitsOn(hall, 1), fitsOn({...hall, load: 15}, 1), room({...amp, load: 22.5}).left, room(amp).left]; })()')
+        self.assertEqual(self.page_costs({'Amp': 20}, expression), [False, True, 37.5, 35])
+
+    def test_no_advice_to_measure_what_is_never_measured(self):
+        page = (ROOT / 'workbench.html').read_text(encoding='utf-8')
+        self.assertIn("nam ? 'Not known' : 'Not measured yet (remove it, then Undo)'", page)
+
     def test_the_page_says_a_nam_blocks_figure_is_the_same_for_every_capture(self):
         page = (ROOT / 'workbench.html').read_text(encoding='utf-8')
         self.assertIn("const cost = nam ? costOf(costKey(block)) : Number(costs[costKey(block)]);", page)       # the capture panel

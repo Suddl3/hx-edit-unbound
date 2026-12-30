@@ -119,8 +119,8 @@ class SummaryTests(unittest.TestCase):
                          '1 was already in the library. 4 files could not be added (not a NAM capture): a.nam, b.nam, c.nam and 1 more.')
         self.assertEqual(self.summary({'added': 0, 'same': 0, 'bad': []}), 'No NAM files were found to import.')
         self.assertEqual(self.summary({'added': 2000, 'same': 0, 'bad': [], 'more': True}),
-                         'Added 2000 captures to your NAM library on this PC. Nothing was put on the Floor. That folder has more '
-                         '.nam files than one import takes: the rest were not looked at. Import its subfolders one at a time for those.')
+                         'Added 2000 captures to your NAM library on this PC. Nothing was put on the Floor. There are more '
+                         '.nam files than one import takes: the rest were not looked at. Import them, or the folder\'s subfolders, a part at a time.')
 
 
 class PageTests(unittest.TestCase):

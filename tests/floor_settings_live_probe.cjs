@@ -184,6 +184,13 @@ assert.equal(requests.length, before);
 
 // ---- the Floor's refusal, HX Edit's own codes, a closed link
 for (const code of [-3, -4, -1]) { answer = () => ({rc: code}); assert.deepEqual(sender.request(25, 27, true), {rc: code}); }
+// (the loaded preset's metronome values, number 238: floor_metronome.py; -3 while a preset loads)
+answer = () => ({rc: 0, result: Uint8Array.from([0x82, 0x76, 0xcc, 0xee, 0x77, 0x0c])});
+assert.deepEqual(sender.request(24, 238), {rc: 0, result: '8276ccee770c'});
+answer = () => ({rc: 0});
+assert.deepEqual(sender.request(25, 238, 22), {rc: 0, nil: true});
+answer = () => ({rc: -3});
+assert.deepEqual([sender.request(24, 238), sender.request(25, 238, 0)], [{rc: -3}, {rc: -3}]);
 answer = () => ({rc: -28});
 assert.deepEqual(sender.request(24, 27), {rc: -28, local: 'no answer from the Floor in 5 s'});
 answer = () => ({rc: -1000});

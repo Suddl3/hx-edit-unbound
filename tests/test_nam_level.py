@@ -899,5 +899,15 @@ class LevelPageTests(unittest.TestCase):
         self.assertTrue(sent[-1]['levelPage'])
 
 
+class ApplyWords(unittest.TestCase):
+    """The Apply button says what LevelFlow.apply saves: nothing for the current preset alone, else every preset."""
+
+    def test_the_tooltip_says_that_the_current_preset_is_saved_with_others(self):
+        for page in ('workbench.html', 'library_card.html'):
+            text = (Path(__file__).resolve().parents[1] / 'src' / page).read_text(encoding='utf-8')
+            self.assertNotIn('The current preset is changed but not saved; other presets', text, page)
+            self.assertIn('The current preset alone is changed but not saved; with others, each one is changed and saved', text, page)
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -9,6 +9,7 @@ Everything it reads and writes goes through Focus Mode's own script and checks (
 the same reading of the preset, the same click on HX Edit's chain to select a block, the same writes. This module only
 adds what the page draws with on top of Focus Mode's catalog. Nothing here talks to the device.
 """
+import hashlib
 import json
 import re
 import time
@@ -322,8 +323,16 @@ def library_view(library, problem=None, store=None, migration=None, shown=False,
         amps = amps_with_store(amps, slots_view, kept, entries)
         # (one amp, one number: where an amp is, said as its number on every row's "On the Floor")
         for row in rows:
-            number = ((amps.get('rows') or {}).get(row.get('id')) or {}).get('num')
-            row['floorWhere'] = f'Number {number}' if number else 'Not on the Floor yet'
+            amp = (amps.get('rows') or {}).get(row.get('id')) or {}
+            number = amp.get('num')
+            # (floorNumbers: {version: number} of what is on the Floor, read before floorModels, a v0.10.0 copy to be sent again
+            # with it; a number alone, as a send that waits has, is not on the Floor yet)
+            there = [v for v, held in (amp.get('versions') or {}).items() if held.get('state') in ('floor', 'old', 'damaged', 'damagedx')]
+            row['floorNumbers'] = {**(row.get('floorModels') or {}), **({v: number for v in there} if number else {})}
+            row['onFloor'] = bool(row.get('irSlots')) or bool(row['floorNumbers'])
+            held = ', '.join(str(n) for n in sorted(set(row['floorNumbers'].values())))
+            row['floorWhere'] = (f'Number {held}' if held else f'Goes to number {number}'
+                                 if number and (amp.get('todo') or {}).get('send') else 'Not on the Floor yet')
     uploaded = nam_library.uploaded_pictures(pictures) if pictures else []
     return {'rows': rows, 'problem': problem if isinstance(problem, dict) else None,
             'pictures': {ident: nam_library.uploaded_data_uri(Path(pictures) / f'{ident}.png') for ident in uploaded},
@@ -451,7 +460,9 @@ def amps_with_store(amps, slots_view, kept, entries):
                                                                 else 'An amp this library does not know')),
                                         'state': 'damaged' if spot.get('what') == 'damaged' else 'ok',
                                         'id': spot.get('id') if spot.get('id') in entries else None,
-                                        'kind': 0, 'variant': None, 'kindName': 'Amp versions', 'versions': True})
+                                        'kind': 0, 'variant': None, 'kindName': 'Amp versions', 'versions': True,
+                                        # (no library row: its amp id, which Remove from Floor sends back as a store id)
+                                        **({'cid': spot['amp']} if spot.get('amp') and spot.get('id') not in entries else {})})
         slots_view['slots'].sort(key=lambda slot: slot['idx'])
         taken = there | numbers
         span = (slots_view.get('hi') or 128) - (slots_view.get('lo') or 1) + 1
@@ -496,14 +507,14 @@ def checked_amp(value, entries):
 def checked_store_remove(value):
     """The Floor view's Remove from Floor for a store number with no library row on this PC ({do: storeRemoveNumber,
     value: {idx, cid}}: the number and the store id the page showed there), checked: (number, store id as 16 bytes), or
-    None. Which capture that is, and that it has no library row, is checked again against the Floor's own list when it
-    runs (floor_store_live.remove_number)."""
+    None. For a number that holds an amp's versions only, cid is the amp id (4 bytes). Which capture that is, and that it
+    has no library row, is checked again against the Floor's own list when it runs (floor_store_live.remove_number)."""
     if not isinstance(value, dict) or value.get('do') != 'storeRemoveNumber' or not isinstance(value.get('value'), dict):
         return None
     idx, cid = value['value'].get('idx'), value['value'].get('cid')
     if isinstance(idx, bool) or not isinstance(idx, int) or not 1 <= idx <= 128:
         return None
-    if not isinstance(cid, str) or not re.fullmatch('[0-9a-f]{32}', cid):
+    if not isinstance(cid, str) or not re.fullmatch('[0-9a-f]{32}|[0-9a-f]{8}', cid):
         return None
     return idx, bytes.fromhex(cid)
 
@@ -529,17 +540,17 @@ def checked_settings_chosen(value):
 
 def checked_chosen(value, entries, temp_folder):
     """What the pane's own dialog chose ({kind, id, paths}), checked: (kind, capture id or None, [Path]), or None.
-    nam: .nam files; namFolder: one folder; picture: the PNG the pane made in the temp folder; export: one folder."""
+    nam: .nam files (as many as were picked, and those that cannot be reached too: import_files says so); namFolder: one folder; picture: the PNG the pane made in the temp folder; export: one folder."""
     if not isinstance(value, dict) or value.get('kind') not in CHOOSE:
         return None
     kind, identity, paths = value['kind'], value.get('id'), value.get('paths')
-    if not isinstance(paths, list) or not paths or len(paths) > 500 or not all(isinstance(p, str) and p for p in paths):
+    if not isinstance(paths, list) or not paths or not all(isinstance(p, str) and p for p in paths) or len(paths) > 500 and kind != 'nam':
         return None
     paths = [Path(p) for p in paths]
     if kind in ('picture', 'export') and (not isinstance(identity, str) or identity not in entries):
         return None
     if kind == 'nam':
-        paths = [p for p in paths if p.suffix.lower() == '.nam' and p.is_file()]
+        paths = [p for p in paths if p.suffix.lower() == '.nam' and not p.is_dir()]
     elif kind in ('namFolder', 'export'):
         paths = [p for p in paths[:1] if p.is_dir()]
     elif kind == 'picture':
@@ -549,33 +560,51 @@ def checked_chosen(value, entries, temp_folder):
     return (kind, identity if kind in ('picture', 'export') else None, paths) if paths else None
 
 
-def import_files(library, paths, limit=2000):
+def in_library(library, data):
+    """Whether these bytes of a .nam file are in the library: as a capture of their own or as a kept WAV's original."""
+    identity, entries = hashlib.sha256(data).hexdigest(), library.entries()
+    return identity in entries or any(isinstance(entry, dict) and entry.get('original') == identity for entry in entries.values())
+
+
+def import_files(library, paths, limit=2000, step=None):
     """Add the .nam files (a folder: every .nam in it and its subfolders) to the library, as the library window's
-    Import does: nothing is converted, nothing goes on the Floor. {added, same, bad, more}.
+    Import does: nothing is converted, nothing goes on the Floor. {added, same, bad, more, unread, failed, why, left}.
+    bad: the names of the files that are no captures, or could not be read (these in unread too). failed: how many were
+    not added as the library itself could not take them, why: that error; it ends there, the next ones would fare alike.
+    step(done, of), if given, is called before each file: True stops, and left is how many were not looked at.
     At most limit files: a folder's files are taken as the walk finds them and the walk stops there, so a huge folder
     (a drive, a synced cloud folder) does not hold the worker until all of it is walked; more: there were more files.
     A file larger than a capture can be (nam_library.MAX_NAM_FILE) is not read. (Review of PR #7.)"""
     from itertools import islice
     import nam_library
-    stats = {'added': 0, 'same': 0, 'bad': [], 'more': False}
+    stats = {'added': 0, 'same': 0, 'bad': [], 'more': False, 'unread': [], 'failed': 0, 'why': None, 'left': 0}
     files = []
     for path in paths:
         if len(files) > limit:
             break
         files += sorted(islice(path.rglob('*.nam'), limit + 1 - len(files))) if path.is_dir() else [path]
     stats['more'] = len(files) > limit
-    for path in files[:limit]:
+    files = files[:limit]
+    for done, path in enumerate(files):
+        if step is not None and step(done, len(files)):
+            stats['left'] = len(files) - done
+            break
         try:
             if path.stat().st_size > nam_library.MAX_NAM_FILE:
                 raise ValueError('larger than a NAM capture')
             data = path.read_bytes()
             nam_library.check_nam(data)
-        except (OSError, ValueError):
+        except (OSError, ValueError, RecursionError) as error:      # (RecursionError: JSON of thousands of nested brackets)
             stats['bad'].append(path.name)
+            if isinstance(error, OSError):
+                stats['unread'].append(path.name)
             continue
         try:
             new = library.add_data(data, path.name, source='file', notify=False)[1]
-        except ValueError:          # (already in the library: a kept WAV's original, add_data)
+        except (OSError, ValueError) as error:
+            if not in_library(library, data):       # (else it is a kept WAV's original, add_data)
+                stats.update(failed=len(files) - done, why=error)
+                break
             new = False
         stats['added' if new else 'same'] += 1
     library.changed()

@@ -80,7 +80,8 @@ function toneStoreButtons(offer, versions, libRow) {
   const keys = ['original', ...['light16', 'light14', 'pedal'].filter(k => have.includes(k)), ...(offer.state === 'ready' ? ['full'] : [])];
   return keys.map(key => {
     const name = TONE_PUT.find(p => p[0] === key)[1], status = key === 'full' ? offer : variants[key] || (key === 'original' ? offer.lite : null) || {};
-    const held = libRow ? (key === 'full' ? libRow.floorStore : (libRow.floorLite || {})[key]) || null : null;
+    const at = ((libRow || {}).floorNumbers || {})[key];      // (a version at its amp's number)
+    const held = libRow ? (key === 'full' ? libRow.floorStore : (libRow.floorLite || {})[key]) || (Number.isInteger(at) ? {state: 'on-floor', idx: at} : null) : null;
     const stored = !!held && ['on-floor', 'needs-resend', 'damaged'].includes(held.state) && Number.isInteger(held.idx);
     const going = !!held && !stored && (!!held.live || held.queued === 'send');
     // (an older or damaged copy on the Floor: sent again, as on the capture page)

@@ -8,7 +8,8 @@ Two pieces, both pinned:
   new pins make the editor offer the download again.
 
 HX_EDIT_NAM_TRAIN_PYTHON (a developer's own training Python) counts as the training Python being there.
-ToolsJob downloads what is missing in a thread, reporting each step; Cancel stops it and removes the half-made venv.
+ToolsJob downloads what is missing in a thread, reporting each step; Cancel stops it and removes what is half made. The
+scripts are cloned into a folder of another name first: helix-lt-nam-fit is only ever there whole.
 """
 
 import hashlib
@@ -17,9 +18,13 @@ import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import subprocess
 import sys
 from threading import Thread
+import time
+
+from nam_optimize import fit_folder
 
 ROOT = Path(__file__).resolve().parents[1]
 REQUIREMENTS = ROOT / 'requirements-train.txt'
@@ -27,6 +32,7 @@ FIT_REPO = 'https://github.com/andreidevs/helix-lt-nam.git'
 FIT_COMMIT = '9688e64debf3d667a98ad6cb438346255fc4b0fe'   # dev: "Docs: how NAM Pedal and lighter captures work"
 FIT_FILES = ('nam_refine.py', 'nam_pedal.py', 'nam2ir.py')
 MARKER = 'hx-edit-unbound-tools.json'
+RENAME_TRIES, RENAME_PAUSE = 50, 0.1        # five seconds
 FREE_NEEDED = 3 * 1024 ** 3        # bytes free before the download starts (1.4 GB installed, the downloads beside it)
 NO_WINDOW = subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0
 
@@ -48,11 +54,6 @@ def venv_python():
     return venv() / 'Scripts' / 'python.exe'
 
 
-def fit_folder(converter):
-    """helix-lt-nam-fit beside the converter's checkout (converter = <parent>/helix-lt-nam/tools/nam2ir.py)."""
-    return Path(converter).resolve().parents[2] / 'helix-lt-nam-fit'
-
-
 def requirements_hash():
     try:
         return hashlib.sha256(REQUIREMENTS.read_bytes().replace(b'\r\n', b'\n')).hexdigest()[:16]
@@ -71,8 +72,24 @@ def own_python():
     return named if named and Path(named).is_file() else None
 
 
+def base_there(folder):
+    """Whether the Python a venv was made from is still where it was: without it the venv's own does not start."""
+    try:
+        lines = (Path(folder) / 'pyvenv.cfg').read_text(encoding='utf-8', errors='replace').splitlines()
+    except OSError:
+        return True
+    home = next((value.strip() for name, _, value in (line.partition('=') for line in lines) if name.strip() == 'home'), '')
+    return not home or any((Path(home) / name).is_file() for name in ('python.exe', 'python3', 'python'))
+
+
+def whole(folder):
+    """Whether a training Python is there to its end (its marker is written last) and can start."""
+    folder = Path(folder)
+    return (folder / MARKER).is_file() and (folder / 'Scripts' / 'python.exe').is_file() and base_there(folder)
+
+
 def python_state():
-    """'ready', 'update' (made for other pins) or 'missing'."""
+    """'ready', 'update' (made for other pins, or from a Python that is gone) or 'missing'."""
     if own_python():
         return 'ready'
     try:
@@ -81,7 +98,7 @@ def python_state():
         return 'missing'
     if not venv_python().is_file():
         return 'missing'
-    return 'ready' if kept.get('requirements') == requirements_hash() else 'update'
+    return 'ready' if kept.get('requirements') == requirements_hash() and base_there(venv()) else 'update'
 
 
 def view(converter):
@@ -92,17 +109,45 @@ def view(converter):
 
 
 def base_python():
-    """The Python to make the venv with: the one this editor's .venv was made from."""
+    """The Python to make the venv with: the one this editor's .venv was made from, or that runs it. Never another of the PC's."""
     for candidate in (getattr(sys, '_base_executable', ''), Path(sys.base_prefix) / 'python.exe'):
         if candidate and Path(candidate).is_file() and Path(candidate).name.lower() == 'python.exe':
             return str(candidate)
-    return 'py'
+    return sys.executable
 
 
 def remove():
     """Delete the training Python (the helper scripts are small and stay)."""
     if venv().is_dir():
         shutil.rmtree(venv())
+
+
+def part_folder(converter):
+    """Where the helper scripts are cloned before they are whole."""
+    folder = fit_folder(converter)
+    return folder.with_name(folder.name + '.part')
+
+
+def rename(folder, name):
+    """Windows refuses it while a file in the folder is open, as a virus scanner has the ones just written for a moment."""
+    for attempt in range(RENAME_TRIES):
+        try:
+            Path(folder).replace(name)
+            return
+        except PermissionError:
+            if attempt == RENAME_TRIES - 1:
+                raise
+            time.sleep(RENAME_PAUSE)
+
+
+def remove_checkout(folder):
+    """Delete a clone: Git's own files are read-only, which Windows does not delete."""
+    for path in Path(folder).rglob('*') if Path(folder).is_dir() else ():
+        try:
+            path.chmod(stat.S_IWRITE | stat.S_IREAD | (stat.S_IEXEC if path.is_dir() else 0))
+        except OSError:
+            pass
+    shutil.rmtree(folder, ignore_errors=True)
 
 
 def pip_line(line, state, total):
@@ -190,11 +235,17 @@ class ToolsJob:
         if folder.exists() and not (folder / '.git').exists():
             raise RuntimeError(f'There is a folder {folder} that is not a Git checkout. Move it away, then try again.')
         self.say(text='Getting the helper scripts (helix-lt-nam)')
-        if not folder.exists():
-            self.call(['git', 'clone', '--quiet', '--filter=blob:none', '--no-checkout', FIT_REPO, str(folder)])
-        else:
+        checkout = ['-c', 'advice.detachedHead=false', 'checkout', '--quiet', FIT_COMMIT]
+        if folder.exists():
             self.call(['git', '-C', str(folder), 'fetch', '--quiet', 'origin'])
-        self.call(['git', '-C', str(folder), '-c', 'advice.detachedHead=false', 'checkout', '--quiet', FIT_COMMIT])
+            self.call(['git', '-C', str(folder), *checkout])
+            return
+        part = part_folder(self.converter)
+        remove_checkout(part)
+        part.parent.mkdir(parents=True, exist_ok=True)
+        self.call(['git', 'clone', '--quiet', '--filter=blob:none', '--no-checkout', FIT_REPO, str(part)])
+        self.call(['git', '-C', str(part), *checkout])
+        rename(part, folder)
 
     def python(self):
         target = venv()
@@ -230,6 +281,7 @@ class ToolsJob:
             self.say(running=False, error=str(error), text=str(error))
 
     def clean(self):
-        """A venv without the marker is half-made: remove it so the next try starts clean."""
+        """A venv without the marker is half-made, as the scripts under their first name are: the next try starts clean."""
+        remove_checkout(part_folder(self.converter))
         if venv().is_dir() and not (venv() / MARKER).is_file():
             shutil.rmtree(venv(), ignore_errors=True)

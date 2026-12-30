@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self'">
+<title>First start</title>
+<style>
+  :root { --panel: #15171c; --raise: #1c1f26; --raise2: #252933; --line: #2a2e38; --ink: #eceef2; --dim: #a3a9b5; --unbound: #b070e0; color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 20px; background: #0b0c0f; color: var(--ink); user-select: none;
+         font: 14px/1.5 Bahnschrift, 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; }
+  main { width: min(640px, 100%); padding: 26px 30px; border-radius: 12px; background: var(--panel); box-shadow: 0 0 0 1px #3a3f4b; }
+  h1 { margin: 0 0 10px; font-size: 20px; font-weight: 600; }
+  p { margin: 0 0 12px; }
+  #why { color: #ffcf8a; }
+  ol { margin: 18px 0; padding: 0; list-style: none; display: grid; gap: 10px; }
+  li { display: grid; gap: 8px; justify-items: start; padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; }
+  #found, #driver { padding: 12px 16px; border: 1px solid var(--unbound); border-radius: 10px; }
+  #found { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; background: rgb(176 112 224 / .12); }
+  #driver { border-color: #6b5a35; font-size: 13px; }
+  [hidden] { display: none !important; }
+  small { color: var(--dim); font-size: 13px; }
+  button { min-height: 36px; padding: 0 16px; border: 1px solid var(--unbound); border-radius: 8px; background: rgb(176 112 224 / .22); color: var(--ink); font: inherit; cursor: pointer; }
+  button:hover:enabled { background: rgb(176 112 224 / .36); } button:disabled { opacity: .45; cursor: default; }
+  button.link { min-height: 0; padding: 0; border: 0; background: none; color: #cfa3f0; font-size: inherit; text-decoration: underline; }
+  button.link:hover:enabled { background: none; color: var(--ink); }
+  :focus-visible { outline: 2px solid var(--unbound); outline-offset: 1px; }
+  #note { min-height: 21px; color: #ff9c9c; } #note.busy { color: var(--ink); }
+  footer { color: var(--dim); font-size: 13px; }
+</style>
+<main aria-labelledby="title">
+  <h1 id="title">One thing from Line 6 is missing</h1>
+  <p id="why"></p>
+  <p>The names, values and pictures of the Floor's models are in HX Edit 3.82, Line 6's own editor. This editor takes them from its installer and keeps a copy on this PC. That is done once; HX Edit does not have to be installed.</p>
+  <div id="found" role="status" hidden><b>Found HX Edit's installer in Downloads</b> <button id="use" data-what="use">Use it</button></div>
+  <ol>
+    <li><button id="download" data-what="download">Open Line 6's download page</button>
+      <small>It opens in your browser, at HX Edit 3.82 for Windows. Line 6 asks you to sign in (an account is free) and to accept its terms.</small>
+      <small>Is that page gone? <button class="link" id="software" data-what="software">All of Line 6's downloads</button></small></li>
+    <li><button id="choose" data-what="choose">Choose the installer I downloaded...</button>
+      <small>If it is in your Downloads folder, this page finds it by itself. It is checked to be Line 6's own, and only read, never run.</small></li>
+  </ol>
+  <p id="note" role="status"></p>
+  <section id="driver" hidden>
+    <b>Line 6's USB driver is not on this PC yet.</b> The editor needs it to reach your Floor. Look for Line 6's Helix driver, a small download of its own, among <button class="link" id="drivers" data-what="software">Line 6's downloads</button>.
+    We have not tried a PC that has only that one: if the editor does not find your Floor afterwards, run HX Edit's installer yourself, which brings the driver too.
+  </section>
+  <footer id="maybe" hidden>The Floor needs Line 6's USB driver. A PC that never had a Line 6 editor for the Floor may not have it: look for the Helix driver among Line 6's downloads, or run HX Edit's installer yourself, which brings it too.</footer>
+  <footer id="elsewhere" hidden>HX Edit itself does not run here and is not needed: only files in its installer for Windows are.</footer>
+</main>
+<script src="first_page.js"></script>
+</html>

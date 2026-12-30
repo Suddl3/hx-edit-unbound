@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self'">
+<title>Download</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; height: 100vh; display: flex; align-items: center; gap: 16px; padding: 0 16px; box-sizing: border-box;
+         background: #1b1f24; color: #e6e9ec; border: 1px solid #55606b; font: 14px "Segoe UI", sans-serif; overflow: hidden; }
+  p { flex: 1; margin: 0; }
+  button { font: inherit; padding: 5px 14px; }
+</style>
+<p id="text" role="status"></p>
+<button id="stop">Cancel</button>
+<script src="fetching_page.js"></script>
+</html>

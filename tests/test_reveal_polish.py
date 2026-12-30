@@ -140,7 +140,7 @@ class NewBlockTests(unittest.TestCase):
 
     def test_a5_after_a_choice_the_place_stays_until_the_new_block_is_picked(self):
         page = text('workbench.html')
-        pick = between(page, 'function pickModel(block, symbol, cab) {', '// After a model or a capture is clicked')
+        pick = between(page, 'function pickModel(block, symbol, cab, form) {', '// After a model or a capture is clicked')
         # (no closePicker before the add: that showed the block picked before until HX Edit's reading picked the new one)
         self.assertNotIn('closePicker()', pick)
         self.assertEqual(pick.count('startAdding('), 3)            # (3: a Full card, after putFull asked the add)
@@ -294,7 +294,7 @@ class OneCategoryListTests(unittest.TestCase):
         picker = between(page, 'function drawPicker(block) {', '\n}')
         self.assertIn("models.append(el('h6', '', 'Models'), ...rows.models, el('hr'), ...rows.caps);", picker)
         self.assertIn('if (rows.remove) models.append(el(\'hr\'), rows.remove);', picker)
-        edit = between(page, 'function drawEdit(block) {', 'function editTabs(enabled) {')
+        edit = between(page, 'function drawEdit(block) {', 'function editTabs(')
         self.assertIn("rows.append(...found.models, el('hr'), ...found.caps);", edit)
         self.assertNotIn('kindtabs', page)
         self.assertIn('.pcats { border-right: 1px solid var(--line); display: grid; grid-template-columns: 1fr; min-height: 0; }', page)
@@ -331,7 +331,7 @@ class ClickRuleTests(unittest.TestCase):
         self.assertEqual(page.count("pickRule(block, item, '"), 1)              # (its double-click: a second click, PR #9 P2)
         rule = between(page, 'function pickRule(block, item, how) {', '\n}')
         # a "+": a click adds at once
-        self.assertIn("    item.symbol ? pickModel(block, item.symbol, item.cab) : pickCapture(block, item.capture);\n    return;\n  }", rule)
+        self.assertIn("    item.symbol ? pickModel(block, item.symbol, item.cab, item.form) : pickCapture(block, item.capture);\n    return;\n  }", rule)
         self.assertIn("if (f.full) { toast(", rule)                                        # (one that does not fit: its reason)
         # a click lines up (no ask), a double-click replaces
         click = between(rule, "if (how === 'click') {", '  }\n')
@@ -341,7 +341,7 @@ class ClickRuleTests(unittest.TestCase):
         # Replace is the same one edit as before (pickModel / pickCapture: one ask, the room check, the repeat guard)
         swap = between(page, 'function replaceWith(block, item, f) {', '\n}')
         self.assertIn('if (f.full || f.inUse) return;', swap)
-        self.assertIn('item.symbol ? pickModel(block, item.symbol, item.cab) : pickCapture(block, item.capture);', swap)
+        self.assertIn('item.symbol ? pickModel(block, item.symbol, item.cab, item.form) : pickCapture(block, item.capture);', swap)
         self.assertIn('replaced = {dsp: block.dsp, id: block.id, was: title(block),', swap)
         # Enter replaces with what is lined up
         self.assertIn("if (e.key === 'Enter' && visible && lined && !naming && !e.target.closest('input, textarea, select')) { e.preventDefault(); replaceLined(); return; }", page)
@@ -359,7 +359,7 @@ class ClickRuleTests(unittest.TestCase):
         self.assertIn("'Undo in the top bar puts it back.'", card)
         self.assertIn("hint = 'Click another model to line it up, or close.';", card)
         self.assertNotIn("'Done'", card)
-        params = between(page, 'function editParams(block, list) {', '\nfunction ')
+        params = between(page, 'function editParams(', '\nfunction ')
         self.assertIn("lines.append(...swapBox(block, item, 'line'));", params)
         self.assertIn("'Replaced ' + replaced.was + '.'", params)
         # the lined up choice: a white ring; the one in use: dashed
@@ -538,7 +538,7 @@ class ReplaceNoteTests(unittest.TestCase):
         settle = between(page, 'function settleReplaced() {', '\n}')
         # the block still holds what Replace put there ...
         self.assertIn('const holds = replaced.route !== undefined ? endpointNow(block) === replaced.route', settle)
-        self.assertIn(': replaced.symbol ? block.model === replaced.symbol : isNam(block) && block.slot === replaced.slot;', settle)
+        self.assertIn(': replaced.symbol ? block.model === replaced.symbol && sameForm(replaced, block) : isNam(block) && block.slot === replaced.slot;', settle)
         # ... and that step is HX Edit's last one: the undo position the reading that showed it had
         self.assertIn('if (holds) replaced.at = state.undoAt;', settle)
         self.assertIn('if (!holds || state.undoAt !== replaced.at) replaced = null;', settle)
@@ -547,7 +547,7 @@ class ReplaceNoteTests(unittest.TestCase):
         self.assertIn('addFollow = null; swapAsked = null; replaced = null; toast(message.text);', page)
         self.assertIn('settleReplaced();\n    if (addFollow && catalog) {', page)
         swap = between(page, 'function replaceWith(block, item, f) {', '\n}')
-        self.assertIn('symbol: item.symbol || null, slot: item.capture ? item.capture.slot : null', swap)
+        self.assertIn('symbol: item.symbol || null, form: item.form, slot: item.capture ? item.capture.slot : null', swap)
         # (it never tells the player to press Undo when Redo is what would do it: after an Undo it is gone for good)
         self.assertNotIn("'Undo in the top bar", settle)
 
@@ -754,13 +754,13 @@ class UndoAtOnceTests(unittest.TestCase):
         settle = between(page, 'function settleUndo() {', '\n}')
         self.assertIn('if (state.undoAt !== undoShow.from || Date.now() > undoShow.until) { undoShow = null; return; }', settle)
         # what the Replace and the input/output chooser note as the last step
-        self.assertIn('noteStep(block, item.symbol ? {model: block.model} : {model: block.model, slot: block.slot ?? null},', page)
+        self.assertIn('noteStep(block, item.symbol ? {model: block.model, form: block.form ?? null} : {model: block.model, slot: block.slot ?? null},', page)
         self.assertIn('noteStep(block, {[key]: endpointNow(block) ?? null}, {[key]: route});', page)
         self.assertIn("$('undo').classList.toggle('busy', !!undoBusy && undoBusy.action === 'undo');", page)
         self.assertIn('@media (prefers-reduced-motion: reduce) { .icon.busy { animation: none; } }', page)
         # (a knob's own held value, 600 ms after its last write, gives way to HX Edit's answer on an Undo)
         self.assertIn('held.clear(); snapHeld.clear();', ask)
-        self.assertIn("held.set(key, {value, until: phase === 'begin' || phase === 'move' ? 0 : Date.now() + 600});", text('pane_controls.js'))
+        self.assertIn("hold(key, value, phase === 'begin' || phase === 'move' ? 0 : 600);", text('pane_controls.js'))
 
 
 class LevelsSaysWhatTests(unittest.TestCase):
@@ -1339,7 +1339,7 @@ class NickTryTests(unittest.TestCase):
         page = text('workbench.html')
         self.assertIn("const topMenuOpen = () => !$('presetList').hidden || !$('menu').hidden || !$('snapColors').hidden || !!document.querySelector('body > .modal, body > .sticky');", page)
         sync = between(page, 'function syncTool() {', '\nfunction toolPresentation(')
-        self.assertIn("const hide = topMenuOpen(), place = hide ? {...rect, hide: true} : rect, placed = JSON.stringify(place);", sync)
+        self.assertIn("const hide = topMenuOpen() || !!$('contextMenu'), place = hide ? {...rect, hide: true} : rect, placed = JSON.stringify(place);", sync)
         for opener in ('function openPresets() {', 'function closePresets(keepLook) {', 'function openMenu() {'):
             self.assertIn('syncTool();', between(page, opener, '\n}\n'))
         self.assertIn("function closeMenu() { $('menu').hidden = true; $('menuButton').setAttribute('aria-expanded', 'false'); syncTool(); }", page)
@@ -1502,8 +1502,8 @@ class FreshInstallToneTests(unittest.TestCase):
                 kernel.FreeLibrary(held)
         # both helpers place the SDK through it
         self.assertIn('    place_sdk(build)\n', text('tone_browser.py'))
-        self.assertIn('    place_sdk(build)', text('focus_view.py'))
-        self.assertNotIn('(build / Path(name).name).write_bytes(sdk.read(name))', text('tone_browser.py') + text('focus_view.py'))
+        self.assertIn('    place_sdk(build)', text('focus_pane.py'))
+        self.assertNotIn('(build / Path(name).name).write_bytes(sdk.read(name))', text('tone_browser.py') + text('focus_pane.py'))
 
     def test_j2_a_window_that_could_not_start_says_why_and_try_again_builds_it_again(self):
         preview = text('tone_preview.py')

@@ -1,13 +1,30 @@
 # HX Edit Unbound
 
-**Part of [HX Unbound](https://github.com/Suddl3/hx-unbound).** HX Edit Unbound is Line 6's own HX Edit for the Helix Floor with a modern editor built over it: the **Workbench**. It adds a NAM capture library with gear pictures, TONE3000 browsing and previews, Focus Mode, Level presets and a DSP meter. It is made for [HX Unbound Floor firmware](https://github.com/Suddl3/hx-unbound-floor).
+**Part of [HX Unbound](https://github.com/Suddl3/hx-unbound).** A modern editor for the Helix Floor: the **Workbench**. There are [two ways to run it](#two-editors): as a program of its own on Windows, Linux and macOS, or built over Line 6's own HX Edit on Windows. It adds a NAM capture library with gear pictures, TONE3000 browsing and previews, Focus Mode, Level presets and a DSP meter. It is made for [HX Unbound Floor firmware](https://github.com/Suddl3/hx-unbound-floor).
 
 ![HX Edit Unbound: the Workbench with the block picker open on NAM captures](docs/screenshots/picker-showcase.png)
 <p align="center"><em>The Workbench on a full preset, picking a NAM capture for a new block.</em></p>
 
-> **A test build.** Windows only. It has run on one Helix Floor with HX Unbound Floor firmware. Not tested: stock Floor firmware, the NAM Pedal firmware, other Helix units. [What has run on a Floor](docs/FLOOR-WORKFLOW.md#status-november-26).
+> **Test builds.** Both editors have run on one Helix Floor with HX Unbound Floor firmware. Not tested: stock Floor firmware, the NAM Pedal firmware, other Helix units. [What has run on a Floor](docs/FLOOR-WORKFLOW.md#status-november-26).
+
+## Two editors
+
+| | **The standalone editor** (new, a test) | **HX Edit Unbound** |
+|---|---|---|
+| What it is | A program of its own. HX Edit does not run | Built over Line 6's HX Edit, which runs with it |
+| Systems | **Windows, Linux and macOS** (macOS: not tried with a Floor yet) | Windows |
+| To start | Unpack and open. Once, it reads HX Edit's installer or an installed HX Edit | HX Edit, Python, Git and `setup.ps1` |
+| Layouts | Workbench, Classic+, Rig on stage | the same three, and Classic |
+| Take this one | for a simple start, Linux or a Mac, or one undo list for the editor and the Floor | for the one in use the longest, a Variax, or the Classic layout |
+| Start here | **[The standalone editor](standalone/README.md)** | **[Get started](#get-started)** below |
+
+Both have the same Workbench, Focus Mode and NAM library pages, so [What it adds](#what-it-adds) shows what you get in either; a few details differ, and Levels works on Windows only for now. Both can be on one PC, but only one can be open at a time, because the Floor takes one connection. Presets are on the Floor, so both show the same ones. The standalone editor keeps a NAM library of its own.
+
+The setup, layouts and documents below are written for HX Edit Unbound.
 
 ## Get started
+
+*HX Edit Unbound, on Windows. For the other one: [The standalone editor](standalone/README.md).*
 
 You need: Windows 10 or 11 (64-bit), the official **HX Edit 3.82** installed in its usual folder, **Python 3.10 or newer** (64-bit) and **Git**. A Helix Floor with [HX Unbound Floor](https://github.com/Suddl3/hx-unbound-floor) firmware for the NAM features.
 

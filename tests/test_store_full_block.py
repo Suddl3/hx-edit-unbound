@@ -95,7 +95,7 @@ class FullBlockPageTests(unittest.TestCase):
         script = (source('workbench_layout.js') + source('engine_badge.js') + source('generic_pictures.js') + FAKES +
                   f'const catalog = {json.dumps(catalog)};\nlet lib = {json.dumps(lib)};\n'
                   f'const state = {{blocks: {json.dumps(blocks)}, captures: [{{slot: 1, name: "IR one", icon: "ir_1", gear: "amp"}}], irs: [], values: {{}}}};\n'
-                  'let pickQuery = "", pickedKind = "", pickedCategory = "", pickedTab = "";\n'
+                  'let pickQuery = "", pickedKind = "", pickedCategory = "", pickedTab = "", pickedStereo = false;\n'
                   'const categoryOf = () => "NAM Full", givenPicture = () => null, room = () => null, ask = () => {};\nlet storeAsked = false;\n'
                   + '\n'.join(pieces) + '\n' + look + '\n' + steps)
         return run_node(script)
@@ -284,7 +284,7 @@ class SourceTests(unittest.TestCase):
         draw = draw[draw.index('function drawPanel() {'):]
         self.assertIn('block.fullModel ?? 0', draw[:draw.index('\n}\n')])
         text = source('workbench.html')
-        self.assertIn("block.model, block.slot ?? 0, block.fullModel ?? 0, pickedCategory", text)        # (the picker)
+        self.assertIn("block.model, block.form ?? '', block.slot ?? 0, block.fullModel ?? 0, pickedCategory", text)        # (the picker)
         self.assertIn('target.slot ?? 0, target.fullModel ?? 0, title(target)', text)                     # (Classic+)
         self.assertIn('captureLineWords(block, taken)', text)
 
@@ -330,6 +330,7 @@ class FullPictureTests(unittest.TestCase):
 
 
 ENGINE_FAKES = r'''
+const metro = {open: false, toggle() {}};
 const document = {getElementById: () => panel}, $ = id => document.getElementById(id);
 const panel = {className: '', children: [], style: {removeProperty() {}, setProperty() {}}, classList: {toggle() {}},
                replaceChildren(...items) { this.children = items; }};

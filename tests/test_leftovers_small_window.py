@@ -77,7 +77,11 @@ class SmallWindowTests(unittest.TestCase):
         self.assertEqual(g['tile'], 42)
 
     def test_the_page_uses_the_rule(self):
-        self.assertIn('width = workbenchChainWidth(board.clientWidth - parseFloat(style.paddingLeft)', PAGE)
+        self.assertIn('room = board.clientWidth - parseFloat(style.paddingLeft)', PAGE)
+        self.assertIn('width = workbenchChainWidth(room);', PAGE)
+        # (a chain wider than its room scrolls, however wide the window: a drawer can take the room)
+        self.assertIn("board.classList.toggle('wider', width > Math.ceil(room));", PAGE)
+        self.assertIn('.board.wider { overflow-x: auto;', PAGE)
         self.assertIn('const {end, step, tile} = workbenchChainPlaces(width, TILE_W, X0);', PAGE)
         self.assertNotIn('Math.max(800, board.clientWidth', PAGE)
 

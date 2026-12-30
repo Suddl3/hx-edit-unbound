@@ -131,7 +131,7 @@ def page_prelude(lib, status, extra=''):
               between(text, '// ---- library versions: one name and one choice', '// ---- end of library versions\n')]
     return (FAKE_DOM + 'Object.prototype.setAttribute = function () {};\n'
             'Object.defineProperty(Object.prototype, "childElementCount", {get() { return (this.children || []).length; }});\n' + BADGE + '\n' + LAYOUT + '\n' +
-            f'let lib = {json.dumps(lib)}, floorStatus = {json.dumps(status)}, levelSession = "open", state = {{blocks: []}}, usage = [], catalog = {{models: {{}}}};\n'
+            f'let lib = {json.dumps(lib)}, floorStatus = {json.dumps(status)}, levelSession = "open", state = {{blocks: []}}, usage = [], usageRead = null, usageOpen = () => false, catalog = {{models: {{}}}};\n'
             'const askedAll = [], ask = (...a) => askedAll.push(a), confirmBox = async () => false, chooseLighter = () => {}, chooseLayers = () => {},\n'
             '  setView = () => {}, toast = () => {}, setlistOf = () => 0, current = () => null, isChain = () => false;\n'
             'let drawn = 0; const drawLibrary = () => { drawn++; };\n'
@@ -312,6 +312,14 @@ class ToneTrayTests(unittest.TestCase):
         self.assertEqual([(b['key'], b['ok'], b['on']) for b in found],
                          [('original', False, 'On the Floor: Model 12 (A2 Lite)'), ('full', False, 'Going to the Floor\u2026')])
 
+    def test_a_version_at_its_amps_number(self):
+        offer = dict(OFFER, ownFree={'ac:original': 8, 'ac:full': 8})
+        row = {'id': 'ac', 'floorNumbers': {'original': 8}}
+        found = self.run_tray(f'toneStoreButtons({json.dumps(offer)}, [], {json.dumps(row)})')
+        self.assertEqual([(b['label'], b['ok'], b['on']) for b in found],
+                         [('Put on Floor as A2 Lite \u2192 Model 8', False, 'On the Floor: Model 8 (A2 Lite)'),
+                          ('Put on Floor as Full \u2192 Model 8', True, '')])
+
     def test_an_old_copy_is_put_on_floor_again(self):
         row = {'id': 'ac', 'floorLite': {'original': {'state': 'needs-resend', 'idx': 12}}, 'floorStore': {'state': 'damaged', 'idx': 4, 'queued': 'send'}}
         found = self.run_tray(f'toneStoreButtons({json.dumps(OFFER)}, [], {json.dumps(row)})')
@@ -338,7 +346,7 @@ class ToneTrayTests(unittest.TestCase):
         self.assertIn("'Open in the library'", tray)
         self.assertNotIn("el('select')", tray[tray.index('if (store.lite) {'):tray.index('if (!playing.kept)')])
         self.assertIn('trayFreeWords(!!t.storeBuild, floorFree())', tray)
-        self.assertIn("drawLibrary(); drawDrawer(); drawLiteMigration(); drawTray(); return; }", text)
+        self.assertIn("drawLibrary(); drawDrawer(); drawLiteMigration(); drawTray(); heldOver(); return; }", text)
         preview = (ROOT / 'tone_preview.py').read_text(encoding='utf-8')
         self.assertIn("item['libId'] = kept['id']", preview)
 

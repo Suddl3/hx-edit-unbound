@@ -161,6 +161,10 @@ function workbenchPending(blocks, pending, namEngine) {
     const rest = all.filter(b => b !== block && !(across && there(b)));
     return {blocks: !across && block ? all.map(b => b === block ? moved : b) : rest.concat([moved]), settled: false};
   }
+  if (pending.action === 'remove' && Array.isArray(pending.blocks)) {        // (several at once: workbenchSeveralClick)
+    const left = all.filter(b => !pending.blocks.some(gone => gone.dsp === b.dsp && gone.id === b.id));
+    return {blocks: left, settled: left.length === all.length};
+  }
   if (pending.action === 'remove') {
     if (!all.some(b => b.dsp === pending.dsp && b.id === pending.id)) return {blocks: all, settled: true};
     return {blocks: all.filter(b => !(b.dsp === pending.dsp && b.id === pending.id)), settled: false};
@@ -183,8 +187,9 @@ function workbenchPending(blocks, pending, namEngine) {
 function workbenchAdded(blocks, add, namEngine) {
   if (!add) return null;
   const model = add.slot && !add.symbol ? (typeof add.engine === 'string' ? add.engine : namEngine) : add.symbol;   // (engine: a capture's version)
-  return (Array.isArray(blocks) ? blocks : []).find(b => b && b.dsp === add.dsp && /^block\d{1,2}$/.test(b.id) && b.position === add.place &&
-    b.path === add.lane && b.model === model && (!add.slot || b.slot === add.slot || model === WORKBENCH_FULL)) || null;   // (a Full's Model is its fullModel, not a slot)
+  // (insert: between two blocks, where the others made room for it: the block that was not there before, on either side)
+  return (Array.isArray(blocks) ? blocks : []).find(b => b && b.dsp === add.dsp && /^block\d{1,2}$/.test(b.id) &&
+    (add.insert ? !add.ids.includes(b.id) : b.position === add.place) && b.path === add.lane && b.model === model && (!add.slot || b.slot === add.slot || model === WORKBENCH_FULL)) || null;   // (a Full's Model is its fullModel, not a slot)
 }
 // What the page waits for after it asked for an add: that place, what was asked, the block picked then and the preset.
 // HX Edit can be slow to show a new block (a capture's slot or an IR is set once the block is there: 467b644), so it
@@ -192,7 +197,8 @@ function workbenchAdded(blocks, add, namEngine) {
 const WORKBENCH_ADD_SELECT_MS = 6000;
 const workbenchPresetKey = state => state && state.preset ? state.preset.setlist + ':' + state.preset.number : '';
 function workbenchAddFollow(add, state, now) {
-  return {dsp: add.dsp, lane: add.lane, place: add.place, symbol: add.symbol, slot: add.slot, engine: add.engine,
+  const insert = add.insert ? {insert: true, ids: ((state && state.blocks) || []).filter(b => b.dsp === add.dsp).map(b => b.id)} : {};
+  return {...insert, dsp: add.dsp, lane: add.lane, place: add.place, symbol: add.symbol, slot: add.slot, engine: add.engine,
           was: state && state.selected ? {dsp: state.selected.dsp, id: state.selected.id} : null,
           preset: workbenchPresetKey(state), until: now + WORKBENCH_ADD_SELECT_MS};
 }
@@ -259,6 +265,55 @@ function workbenchPick(block, held, hxSelected, now) {
   return {dsp: block.dsp, id: block.id, from: from.filter(Boolean).slice(-6), until: now + WORKBENCH_PICK_HOLD_MS};
 }
 
+// ---- several blocks chosen at once, where the host can clear them together (state.canPickSeveral) ----------------
+// The set: {key: the load of the preset it was made in, blocks: [{dsp, id, model}], seen: the chain's blocks then}, or
+// null: only the selected block. With a set the selected block is one of it. The NAM Full's engine is never in one: it
+// comes and goes with its Full. A click or a key gives {set, pick}: the block to select now, or null. Pure.
+const workbenchSeveralKey = state => state && state.preset ? workbenchPresetKey(state) + ':' + state.loads : '';
+const workbenchSeveralBlocks = state => ((state && state.blocks) || []).filter(b => b && /^block\d{1,2}$/.test(b.id) && b.model !== WORKBENCH_FULL_ENGINE);
+const workbenchSeveralHas = (list, one) => !!one && list.some(b => b.dsp === one.dsp && b.id === one.id);
+function workbenchSeveralSet(blocks, state) {
+  if (blocks.length < 2) return null;
+  const bare = b => ({dsp: b.dsp, id: b.id, model: b.model});
+  return {key: workbenchSeveralKey(state), blocks: blocks.map(bare), seen: workbenchSeveralBlocks(state).map(bare)};
+}
+// Ctrl+click adds the block, or takes it away; Shift+click (range) takes those from the selected block to it, on the
+// same path: of their lane, or of both lanes when they are in different ones. Where that says nothing, the block alone.
+function workbenchSeveralClick(set, block, range, state) {
+  const chain = workbenchSeveralBlocks(state), now = chain.find(b => workbenchSeveralHas([b], state.selected));
+  const alone = {set: null, pick: now && workbenchSeveralHas([now], block) ? null : block};
+  if (!workbenchSeveralHas(chain, block)) return alone;
+  if (range) {
+    if (!now || now.dsp !== block.dsp || workbenchSeveralHas([now], block)) return alone;
+    const from = Math.min(now.position, block.position), to = Math.max(now.position, block.position);
+    const between = chain.filter(b => b.dsp === now.dsp && b.position >= from && b.position <= to && (now.path !== block.path || b.path === now.path));
+    return {set: workbenchSeveralSet(between, state), pick: null};
+  }
+  const held = set ? set.blocks : now ? [now] : [];
+  if (!workbenchSeveralHas(held, block)) return {set: workbenchSeveralSet(held.concat([block]), state), pick: block};
+  const left = held.filter(b => !workbenchSeveralHas([b], block));
+  if (!left.length) return alone;
+  return {set: workbenchSeveralSet(left, state), pick: workbenchSeveralHas(left, now) ? null : left[left.length - 1]};
+}
+function workbenchSeveralAll(state) {
+  const chain = workbenchSeveralBlocks(state);
+  return {set: workbenchSeveralSet(chain, state), pick: !chain.length || workbenchSeveralHas(chain, state.selected) ? null : chain[0]};
+}
+// The set after a new reading. A block keeps its name when it moves on its path; one that left its path while one like it
+// came to the other has moved there. Names are given again, so a block that is another model now is not the chosen one.
+// Another preset, a new load of it, or another block selected (at the unit, by an undo) ends the set.
+function workbenchSeveralKept(set, state) {
+  if (!set || !workbenchSeveralKey(state) || workbenchSeveralKey(state) !== set.key) return null;
+  const chain = workbenchSeveralBlocks(state), there = b => chain.find(c => c.dsp === b.dsp && c.id === b.id && c.model === b.model);
+  const gone = set.seen.filter(b => !there(b)), come = chain.filter(b => !workbenchSeveralHas(set.seen, b));
+  const moved = b => {
+    const from = gone.filter(g => g.model === b.model), to = come.filter(c => c.model === b.model);
+    return from.length === 1 && to.length === 1 && to[0].dsp !== b.dsp ? to[0] : null;
+  };
+  const blocks = set.blocks.map(b => there(b) || moved(b)).filter(Boolean);
+  return state.selected && !workbenchSeveralHas(blocks, state.selected) ? null : workbenchSeveralSet(blocks, state);
+}
+
 // A model or a capture asked for a block that is asked again before a reading shows the first (a double-click on a row,
 // Nick's habit from Classic, where a double-click replaces): the same choice for the same block within
 // WORKBENCH_SWAP_REPEAT_MS. Asked twice, HX Edit made it twice: two undo steps, and the first Undo seemed to do nothing.
@@ -298,7 +353,16 @@ function workbenchSecondClick(last, key, now) {
 
 function workbenchSwapRepeat(asked, block, choice, now) {
   return !!asked && !!block && !!choice && asked.dsp === block.dsp && asked.id === block.id && now - asked.at < WORKBENCH_SWAP_REPEAT_MS &&
-    (choice.symbol ? asked.symbol === choice.symbol && !!asked.cab === !!choice.cab : asked.slot === choice.slot);
+    (choice.symbol ? asked.symbol === choice.symbol && !!asked.cab === !!choice.cab && sameForm(asked, choice) : asked.slot === choice.slot);
+}
+
+// The forms of a model beside its plain one, where the host can make them (catalog.forms: {symbol: ["stereo" | "legacy" |
+// "dual"]}; HX Edit Unbound's says none). A block, a list's folder and a choice name theirs as form; none or "mono": the plain one.
+const sameForm = (one, other) => [one, other].map(x => x.form && x.form !== 'mono' ? x.form : '').every((form, i, all) => form === all[0]);
+function modelForm(forms, symbol, form) {
+  // What a request says of the form: a model with a stereo one is always asked for by name, else a block would keep its own
+  const own = (forms || {})[symbol] || [];
+  return own.includes(form) ? {form} : own.includes('stereo') ? {form: 'mono'} : {};
 }
 
 function workbenchRedo(track, at, preset, redoing) {
@@ -454,7 +518,7 @@ function workbenchLevelTarget(rows, choice) {
     const number = Number(choice.target.slice(7)), mine = rows.filter(row => row.preset === number && Number.isFinite(row[metric]));
     if (mine.length) {
       const main = mine.reduce((a, b) => count(b) > count(a) ? b : a);
-      return {value: workbenchRound1(main[metric] - workbenchLevelOffset(choice, main)), why: 'as loud as ' + String(number).padStart(3, '0') + ' ' + (main.name || '')};
+      return {value: workbenchRound1(main[metric] - workbenchLevelOffset(choice, main)), why: 'as loud as ' + (choice.numbered ? choice.numbered(number) : String(number).padStart(3, '0')) + ' ' + (main.name || '')};
     }
   }
   const values = rows.map(row => row[metric] - workbenchLevelOffset(choice, row)).filter(Number.isFinite).sort((a, b) => a - b);
@@ -492,12 +556,23 @@ function workbenchLevelChanges(plan) {
 
 // ---- changes that are not saved ------------------------------------------------------------------------------------
 // The loaded preset has changes that were not saved when HX Edit's undo position is no longer where it stood when the
-// preset was loaded, or when a Save was last asked for here (mark: {key: "setlist:number", at}; the page keeps it).
+// preset was loaded, or when a save was last confirmed (mark: {key: "setlist:number", at}; the page keeps it).
 // HX Edit keeps its undo position through a preset load and through a Save (seen live 2026-11-23), so the position
 // alone says nothing. Without a mark for this preset, or a position that could be read, nothing counts as changed.
 function workbenchUnsaved(undoAt, preset, mark) {
   if (!preset || typeof undoAt !== 'number' || !mark || mark.key !== preset || typeof mark.at !== 'number') return false;
   return undoAt !== mark.at;
+}
+
+// A Save asked for here or made in HX Edit itself: the mark moves when the save is confirmed, not when it is asked for.
+// Confirmed: saved {key, at, n}, HX Edit's last save of the loaded preset (focus_view.js state.saved, at: its undo position
+// then), n not seen before; or, with a Save of ours waiting (asked: {key, was: state.changed when asked}), HX Edit's own
+// changed state gone since (changed false: state.changed). `done`: the Save that waited is over.
+function workbenchSavedMark(mark, key, undoAt, saved, seen, asked, changed) {
+  const waiting = !!asked && asked.key === key;
+  if (saved && saved.n !== seen && saved.key === key && Number.isInteger(saved.at)) return {mark: {key, at: saved.at}, done: true};
+  if (waiting && asked.was === true && changed === false && typeof undoAt === 'number') return {mark: {key, at: undoAt}, done: true};
+  return {mark, done: !!asked && !waiting};
 }
 
 // Right after a load HX Edit can add an undo step by itself (live check 2026-11-24 10:40: the block picker's side
@@ -701,10 +776,10 @@ function workbenchVersionPlace(slots, usage, loaded, here) {
 // The Floor slots view's leftovers: the slots holding a lighter version of a library capture (Pedal, Light, Lighter:
 // row.version) that no preset is known to use, the loaded one included (row.here, row.users: slotFacts). An old Lite
 // capture on a Floor whose store holds them (row.old, workbenchLiteSlots) is never one: no block plays it, and it may be
-// its only copy on the Floor until it is in the store (workbenchOldLiteClear).
+// its only copy on the Floor until it is in the store (workbenchOldLiteClear). Nor one whose users are still being read (row.unsure).
 function workbenchUnusedVersions(rows) {
   return (Array.isArray(rows) ? rows : []).filter(r => r && typeof r.version === 'string' && r.version !== 'original' &&
-    !r.here && !(Array.isArray(r.users) && r.users.length) && !r.old);
+    !r.here && !(Array.isArray(r.users) && r.users.length) && !r.old && !r.unsure);
 }
 
 // What the NAM library page and the Captures drawer say besides their captures (v0.7.2): trouble, the library's own
@@ -819,6 +894,21 @@ function workbenchCarryDone(note, key, word, first, now, wait) {
   return now - first > wait;
 }
 
+// An edit for a host that looks at which load it was asked on (state.checksLoads): one that arrives after another is dropped there.
+function workbenchOfLoad(value, state) {
+  return state && state.checksLoads && value && typeof value === 'object' ? {loads: state.loads, ...value} : value;
+}
+
+// Which preset is loaded, and by which load where the host counts them (state.checksLoads): what was changed is gone when it is loaded anew.
+function workbenchLoadWord(state) {
+  if (!state || !state.preset) return '';
+  return state.preset.setlist + ':' + state.preset.number + (state.checksLoads ? '/' + state.loads : '');
+}
+// Another preset, asked for in answer to a question about the loaded one: such a host loads it only while that one is still loaded.
+function workbenchLoadFrom(target, state) {
+  return state && state.checksLoads ? {to: target, loads: state.loads} : target;
+}
+
 // The chain's width: the room the board has for it (leftovers 2026-12-04, item 6). It was at least 800 px, and its eight
 // places at least 90 px each (868 px in all): Rig on stage at 1280x720 with a drawer open has about 738 px, so the
 // chain's right end was cut off (the board hides what is wider). Now eight places of at least 60 px: 628 px in all.
@@ -896,7 +986,7 @@ function workbenchLiteSlots(rows, blocks, liteStore) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { workbenchPreviewBlock, workbenchChainWidth, workbenchChainPlaces, WORKBENCH_CHAIN_LEAST, WORKBENCH_STEP_LEAST, workbenchChainWord, workbenchCarriedMark, workbenchCarryDone, workbenchLookMarks, workbenchLookOnly, workbenchCaptureVersion, WORKBENCH_VERSION_ENGINES, workbenchStoreEngine, workbenchStoreNote, workbenchSceneSettled, WORKBENCH_SCENE_SETTLE_MS, workbenchSwitchSide, workbenchSecondClick, WORKBENCH_DOUBLE_MS, workbenchName, workbenchShape, workbenchPaths, workbenchPending, workbenchRedo, workbenchOwnSteps, workbenchUndoRedo, workbenchSwapRepeat, WORKBENCH_SWAP_REPEAT_MS, workbenchPicked, workbenchPick, WORKBENCH_PICK_HOLD_MS, workbenchSplitNote, workbenchMixNote, workbenchNodeGaps,
+  module.exports = { workbenchOfLoad, workbenchLoadWord, workbenchLoadFrom, workbenchSeveralClick, workbenchSeveralAll, workbenchSeveralKept, workbenchSavedMark, workbenchPreviewBlock, workbenchChainWidth, workbenchChainPlaces, WORKBENCH_CHAIN_LEAST, WORKBENCH_STEP_LEAST, workbenchChainWord, workbenchCarriedMark, workbenchCarryDone, workbenchLookMarks, workbenchLookOnly, workbenchCaptureVersion, WORKBENCH_VERSION_ENGINES, workbenchStoreEngine, workbenchStoreNote, workbenchSceneSettled, WORKBENCH_SCENE_SETTLE_MS, workbenchSwitchSide, workbenchSecondClick, WORKBENCH_DOUBLE_MS, workbenchName, workbenchShape, workbenchPaths, workbenchPending, workbenchRedo, workbenchOwnSteps, workbenchUndoRedo, workbenchSwapRepeat, WORKBENCH_SWAP_REPEAT_MS, workbenchPicked, workbenchPick, WORKBENCH_PICK_HOLD_MS, workbenchSplitNote, workbenchMixNote, workbenchNodeGaps,
                      WORKBENCH_NOTE_GAP, WORKBENCH_NOTE_LEAST, workbenchNoteRoom, WORKBENCH_SIZES,
                      workbenchAdded, WORKBENCH_ADD_SELECT_MS, workbenchPresetKey, workbenchAddFollow, workbenchAddSelect, workbenchView, workbenchRailOn, workbenchUnsaved,
                      WORKBENCH_LAYOUTS, workbenchLayoutOf, workbenchSizes, WORKBENCH_SIDE_FIRST, workbenchSwitch, workbenchPlaces, WORKBENCH_NAME_LIMITS, workbenchNameTyped, workbenchNameDone,
@@ -1131,12 +1221,13 @@ function workbenchLiteRow(row) {
 // ---- a Floor whose capture store holds its captures: what is on the Floor ------------------------------------------
 // On such a Floor a NAM block's Model is a store number, so "on the Floor" is the store, not the User IR slots. A capture
 // is on the Floor when a User IR slot holds it (row.irSlots) or its capture store does (row.floorModels: {variant: store
-// number}, nam_library.floor_models, from the records each whole LIST brings in line).
+// number}, nam_library.floor_models, from the records each whole LIST brings in line); on a Floor with one number per amp,
+// when something is at its number (row.floorNumbers: {version: number}, workbench.library_view).
 function workbenchOnFloor(row) {
   if (!row || typeof row !== 'object') return false;
   if (Array.isArray(row.irSlots) && row.irSlots.length) return true;
   if (row.onFloor === true) return true;
-  const models = row.floorModels && typeof row.floorModels === 'object' ? row.floorModels : {};
+  const held = row.floorNumbers || row.floorModels, models = held && typeof held === 'object' ? held : {};
   return Object.values(models).some(Number.isInteger);
 }
 // The Captures drawer on a Floor whose store holds its Lite captures (storeSlots.lite: workbench.store_slots_view): the
@@ -1197,12 +1288,14 @@ function workbenchStoreRowRefusal(item) {
 // version is a file of its own, at its own Model number: row.floorModels), the original's Full too; a copy still in a User
 // IR slot is from before the store and no block plays it there (said so). Never removable here: the store's own Remove
 // from Floor takes a version off. fullApart: the Full has a row of its own, so the original's says only its own.
+// On a Floor with one number per amp it is the amp's number (row.floorNumbers).
 // {slots: [], models, presets: 0, removable: false, text}.
 function workbenchStoreVersionPlace(row, key, fullApart = false) {
-  const r = row && typeof row === 'object' ? row : {}, models = r.floorModels && typeof r.floorModels === 'object' ? r.floorModels : {};
+  const r = row && typeof row === 'object' ? row : {}, stored = r.floorNumbers || r.floorModels, models = stored && typeof stored === 'object' ? stored : {};
+  const word = r.floorNumbers ? 'Number ' : 'Model ';
   const own = Number.isInteger(models[key]) ? [models[key]] : [];
-  const parts = own.map(n => 'Model ' + n);
-  if (key === 'original' && !fullApart && Number.isInteger(models.full)) parts.push('Full: Model ' + models.full);
+  const parts = own.map(n => word + n);
+  if (key === 'original' && !fullApart && Number.isInteger(models.full)) parts.push('Full: ' + word + models.full);
   const held = key === 'original' ? r.irSlots : (r.versionSlots || {})[key];
   const old = [...new Set((Array.isArray(held) ? held : []).filter(s => Number.isInteger(s) && s >= 1 && s <= 127))].sort((a, b) => a - b);
   const oldWords = old.length ? 'old copy in IR ' + (old.length === 1 ? 'slot ' : 'slots ') + old.join(', ') + ' (no block plays it there)' : '';

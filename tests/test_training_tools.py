@@ -6,11 +6,12 @@ from pathlib import Path
 from queue import Queue
 import re
 import tempfile
-from threading import Event
+from threading import Event, Timer
 import unittest
 from unittest.mock import Mock, patch
 
 import nam_light
+import nam_optimize
 import nam_tools
 import workbench
 from nam_library import Library
@@ -52,8 +53,8 @@ class Place(unittest.TestCase):
         self.env.stop()
         self.temporary.cleanup()
 
-    def scripts(self):
-        tools = nam_tools.fit_folder(self.converter) / 'tools'
+    def scripts(self, folder=None):
+        tools = (folder or nam_tools.fit_folder(self.converter)) / 'tools'
         tools.mkdir(parents=True, exist_ok=True)
         for name in nam_tools.FIT_FILES:
             (tools / name).write_text('', encoding='utf-8')
@@ -78,11 +79,38 @@ class ReadyTests(Place):
         self.assertEqual(nam_tools.venv(), self.local / 'HX Edit NAM' / 'train-venv')
         self.assertEqual(nam_tools.fit_folder(self.converter).name, 'helix-lt-nam-fit')   # where fitter_path looks
 
+    def test_a_folder_named_for_the_scripts_is_used_when_none_is_beside_the_converter(self):
+        named = self.local / 'scripts of its own'
+        with patch.dict(os.environ, {'HX_EDIT_NAM_FIT_DIR': str(named)}):
+            self.assertEqual(nam_tools.fit_folder(self.converter), named)
+            (named / 'tools').mkdir(parents=True)
+            for name in (*nam_tools.FIT_FILES, nam_optimize.FITTER):
+                (named / 'tools' / name).write_text('', encoding='utf-8')
+            self.assertTrue(nam_tools.scripts_ready(self.converter))
+            self.assertEqual(nam_optimize.fitter_path(self.converter), named / 'tools' / nam_optimize.FITTER)
+            self.scripts_beside()
+            self.assertEqual(nam_tools.fit_folder(self.converter), self.converter.resolve().parents[2] / 'helix-lt-nam-fit')
+
+    def scripts_beside(self):
+        (self.converter.parents[2] / 'helix-lt-nam-fit' / 'tools').mkdir(parents=True)
+
     def test_new_pins_offer_the_download_again(self):
         self.scripts()
         self.python(requirements='older')
         self.assertEqual(nam_tools.view(self.converter)['python'], 'update')
         self.assertFalse(nam_tools.view(self.converter)['ready'])
+
+    def test_a_python_whose_base_is_gone_is_downloaded_again(self):
+        self.scripts()
+        self.python()
+        base = Path(self.temporary.name, 'base')
+        (nam_tools.venv() / 'pyvenv.cfg').write_text(f'home = {base}\nversion = 3.12.1\n', encoding='utf-8')
+        self.assertEqual(nam_tools.view(self.converter)['python'], 'update')
+        self.assertFalse(nam_tools.whole(nam_tools.venv()))
+        base.mkdir()
+        (base / 'python.exe').write_text('', encoding='utf-8')
+        self.assertTrue(nam_tools.view(self.converter)['ready'])
+        self.assertTrue(nam_tools.whole(nam_tools.venv()))
 
     def test_a_developers_own_python_counts(self):
         self.scripts()
@@ -148,7 +176,10 @@ class DownloadTests(Place):
             word = 'clone' if 'clone' in command else 'checkout' if 'checkout' in command else \
                 'venv' if 'venv' in command else 'pip' if 'pip' in command else command[1]
             if word == 'clone':
-                self.scripts()
+                self.scripts(Path(command[-1]))
+                kept = Path(command[-1], '.git', 'pack')
+                kept.write_text('', encoding='utf-8')
+                kept.chmod(0o444)                               # (as Git's own files are)
             if word == 'venv':
                 nam_tools.venv_python().parent.mkdir(parents=True, exist_ok=True)
                 nam_tools.venv_python().write_text('', encoding='utf-8')
@@ -181,6 +212,22 @@ class DownloadTests(Place):
         self.assertEqual(events[-1]['done'], True)
         self.assertTrue(nam_tools.view(self.converter)['ready'])
 
+    @unittest.skipUnless(os.name == 'nt', 'only Windows refuses it')
+    def test_scripts_a_virus_scanner_looks_at_are_waited_for(self):
+        """A file of the fresh clone is held open as the folder gets its name."""
+        held, rename = [], nam_tools.rename
+
+        def scanned(folder, name):
+            held.append(open(next(Path(folder, 'tools').iterdir()), encoding='utf-8'))
+            self.assertRaises(PermissionError, Path(folder).replace, name)
+            Timer(0.4, held[0].close).start()
+            rename(folder, name)
+
+        with patch('nam_tools.rename', scanned):
+            events, _ = self.run_job()
+        self.assertTrue(held and events[-1].get('done'), events[-1])
+        self.assertTrue(nam_tools.scripts_ready(self.converter))
+
     def test_only_what_is_missing(self):
         self.scripts()
         events, commands = self.run_job()
@@ -200,6 +247,33 @@ class DownloadTests(Place):
         self.assertTrue(events[-1]['cancelled'])
         self.assertEqual(events[-1]['error'], 'Download cancelled.')
         self.assertFalse(nam_tools.venv().exists())
+
+    def test_a_cancel_or_failure_at_any_step_leaves_no_half_scripts(self):
+        folder = nam_tools.fit_folder(self.converter)
+        for given in ({'cancel_at': 'clone'}, {'cancel_at': 'checkout'}, {'codes': {'checkout': 1}}):
+            with self.subTest(given):
+                events, _ = self.run_job(**given)
+                self.assertIn('error', events[-1])
+                self.assertFalse(nam_tools.scripts_ready(self.converter))
+                self.assertFalse(folder.exists() or nam_tools.part_folder(self.converter).exists())
+
+    def test_the_python_is_made_with_the_editors_own_and_no_other(self):
+        for base, prefix in ((r'P\python.exe', self.temporary.name), ('', self.temporary.name)):
+            with patch.object(nam_tools.sys, '_base_executable', base), patch.object(nam_tools.sys, 'base_prefix', prefix), \
+                    patch.object(nam_tools.sys, 'executable', 'the one that runs'):
+                self.assertEqual(nam_tools.base_python(), 'the one that runs')
+                own = Path(self.temporary.name, 'python.exe')
+                own.write_text('', encoding='utf-8')
+                self.assertEqual(nam_tools.base_python(), str(own))
+                own.unlink()
+
+    def test_what_a_crash_left_of_the_scripts_does_not_count_and_is_replaced(self):
+        self.scripts(nam_tools.part_folder(self.converter))
+        self.assertFalse(nam_tools.scripts_ready(self.converter))
+        events, _ = self.run_job()
+        self.assertTrue(events[-1]['done'])
+        self.assertTrue(nam_tools.scripts_ready(self.converter))
+        self.assertFalse(nam_tools.part_folder(self.converter).exists())
 
     def test_a_folder_that_is_not_a_checkout_is_left_alone(self):
         (nam_tools.fit_folder(self.converter) / 'tools').mkdir(parents=True)

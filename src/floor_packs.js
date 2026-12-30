@@ -4,7 +4,9 @@
 //                            fixes a difference, Show gear as, and every pack on this PC and on the Floor
 //   FloorChip(send, options) one line at the right of the other tabs' row: up to date, look changed (Apply now), behind
 // send(do, more) asks the page's host: "refresh", "send" and "apply" (each asked on the page first: HX Edit closes), "check",
-// "use" {choice}, "artGet" {variant}, "artStop", "restarted" (the player turned the Floor off and on after a send). Every word is here (packsView); the host sends only facts.
+// "use" {choice}, "artGet" {variant}, "artStop", "restarted" (the player turned the Floor off and on after a send), "stop"
+// (the running send, only where the host does it itself: state.within {text: how far it is, stop: it can be stopped}).
+// Every word but within.text is here (packsView); the host sends only facts.
 (function () {
   const doc = typeof document !== 'undefined' ? document : window.document;
   const STYLE = `
@@ -188,7 +190,10 @@
       case 'error':
         card = {calm: true, title: 'Art packs could not read the pictures on this PC.', line: h.message || ''}; break;
       case 'no-tools':
-        card = {calm: true, title: 'HX Edit Unbound can’t reach your Floor from this PC.',
+        // (toolsGet: a host that asks for them and downloads them, at its `check`)
+        card = s.toolsGet ? {calm: true, title: 'The Floor tools are not on this PC.',
+                line: 'They read which pictures your Floor has, and send it pictures and looks. Until they are here, a look you change stays on this PC.',
+                primary: {do: 'check', label: 'Get the Floor tools…'}, quiet: {do: 'sheet', label: 'Floor connection…'}} : {calm: true, title: 'HX Edit Unbound can’t reach your Floor from this PC.',
                 line: 'The tools that talk to the Floor are missing here. Floor connection says what to do.',
                 quiet: {do: 'sheet', label: 'Floor connection…'}}; break;
       case 'unsupported':
@@ -206,6 +211,13 @@
                 quiet: s.connection && s.connection.can_read === false ? {do: 'sheet', label: 'Floor connection…'} : {do: 'check', label: 'Check the Floor now', disabled: !canRead}}; break;
       case 'sending':
         // (a send through HX Edit's link is at work in its own window, maybe behind HX Edit: never a second one, E#72)
+        // (a host that does it itself, s.within, has no such window: how far it is stands here)
+        if (s.within) {
+          card = {calm: true, title: h.work === 'check' ? 'Reading your Floor.' : h.work === 'apply' ? 'The look is going to your Floor.' : 'Your Floor is being updated.',
+                  line: s.within.text || 'It takes a moment.'};
+          if (s.within.stop) card.quiet = {do: 'stop', label: 'Stop the send'};
+          break;
+        }
         card = h.work === 'check' ? {calm: true, title: 'HX Edit is reading your Floor in its own window.', line: 'It takes a moment.'}
              : h.work === 'apply' ? {calm: true, title: 'The look is going to your Floor in its own window.', line: 'It takes a moment.'}
              : {calm: true, title: 'Your Floor is being updated in its own window.',
@@ -521,7 +533,7 @@
           return {tone: 'wait', lead: 'Show gear as waits', rest: ' · needs a picture update', actions: [{do: 'packs', label: 'Art packs'}]};
         return {tone: 'wait', lead: 'Floor is behind', rest: ' · ' + what(), actions: [{do: 'packs', label: 'Art packs'}]};
       case 'stopped': return {tone: 'wait', lead: 'Send stopped', rest: '', actions: [{do: 'packs', label: 'Resume'}]};
-      case 'sending': return {tone: 'wait', lead: c.work === 'check' ? 'Reading your Floor' : c.work === 'apply' ? 'Putting the look on your Floor' : 'Sending to your Floor', rest: ' · in its own window'};
+      case 'sending': return {tone: 'wait', lead: c.work === 'check' ? 'Reading your Floor' : c.work === 'apply' ? 'Putting the look on your Floor' : 'Sending to your Floor', rest: s.within ? '' : ' · in its own window'};
       // (the live look, docs/LIVE_LOOK.md: a change goes to the Floor by itself, then is saved on it; no Apply now)
       case 'live': return c.reading
         ? {tone: 'wait', lead: 'Reading your Floor’s look', rest: ' · your change goes there in a moment'}
@@ -663,7 +675,8 @@
       if (a.do === 'artGet') { send('artGet', {variant: a.variant}); return; }
       send(a.do);
     }
-    const api = {el, state: null};
+    // cancel(): the open question is answered no; whether there was one (Escape, or the page is left)
+    const api = {el, state: null, cancel: () => { const open = local.confirm || local.applyAsk; if (open) act({do: 'cancel'}); return open; }};
     function draw() {
       const v = packsView(api.state || null, local), parts = [];
       // the one sentence and its one button
@@ -769,7 +782,7 @@
     style();
     const el = make('span', 'fchip');
     const local = {applyAsk: false};
-    const api = {el, state: null};
+    const api = {el, state: null, cancel: () => { const open = local.applyAsk; if (open) { local.applyAsk = false; draw(); } return open; }};
     function draw() {
       const v = chipView(api.state, local);
       el.hidden = !v;

@@ -78,6 +78,13 @@ class ClampTests(unittest.TestCase):
         self.assertEqual(clamp(500, 'undefined'), 500)    # (window not known: the 640 px only)
         self.assertEqual(clamp(900, 0), 640)
 
+    def test_a_width_nobody_chose_gives_way_to_the_chain(self):
+        fn = between(page(), 'function setDrawerWidth(width) {', '\n}') + '\n}'
+        fn = fn if fn.startswith('function') else 'function setDrawerWidth(width) {' + fn
+        got = run_js(['workbench_layout.js'], '(() => { let innerWidth, said; const document = {documentElement: {style: {setProperty(_, v) { said = v; }}}}; ' + fn +
+                     '; return [[328, 1600], [328, 1140], [328, 1139], [328, 1114], [undefined, 1114], [328, 1000], [400, 1114]].map(([w, window]) => { innerWidth = window; setDrawerWidth(w); return said; }); })()')
+        self.assertEqual(got, ['328px', '328px', '327px', '302px', '302px', '300px', '400px'])     # (400: dragged, as the player set it)
+
 
 class PageTests(unittest.TestCase):
     def test_the_page_restores_the_kept_width_and_asks_to_keep_a_dragged_one(self):

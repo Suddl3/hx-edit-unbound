@@ -281,9 +281,9 @@ class EngineTests(Base):
         self.assertIn('Lite 16', words)
 
     def test_take_off_clears_damaged_slots_too(self):
-        self.sent(self.a, 5, ['original', 'light16', 'full'])
+        self.sent(self.a, 5, ['original', 'light16', 'light14'])
         self.floor.damage(5, 'light16')
-        self.floor.damage(5, 'full')
+        self.floor.damage(5, 'light14')
         self.reconcile()
         floor_amps.queue_off(self.library, self.a)
         results = self.run_queue()

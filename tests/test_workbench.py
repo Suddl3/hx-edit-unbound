@@ -218,7 +218,7 @@ class ChainTests(unittest.TestCase):
         self.assertNotIn("style.visibility = 'visible'", lift)
         self.assertIn("const oneLane = item => item.dataset.lane === '0' && !item.closest('.grid8').dataset.two;", lift)
         # an empty place of a one-lane path, or a block of its lane A (the dragged one too) where its model fits
-        self.assertIn("laneBranch(near ? (oneLane(near) ? near : null) : over && oneLane(over) && fitsOn(block, Number(over.dataset.dsp)) ? over : null);", lift)
+        self.assertIn("laneBranch(spot ? (oneLane(spot) ? spot : null) : over && oneLane(over) && fitsOn(block, Number(over.dataset.dsp)) ? over : null);", lift)
         self.assertIn("button.dataset.dsp = p.dsp; button.dataset.lane = y === YA ? 0 : 1; button.dataset.place = place;", page)
         branch = page[page.index('function laneBranch('):page.index('function splitFormat(')]
         self.assertIn("y = parseFloat(spot.style.top) + (tile ? TILE_TOP : 0), d = tile ? TILE_H - TILE_TOP : BRANCH_DROP", branch)   # on its bottom edge
@@ -482,7 +482,35 @@ class PresetTests(unittest.TestCase):
         self.assertIn("b.onclick = () => { if (number !== at) loadPreset(presetTarget(number)); };", page)   # the grid
         self.assertIn("loadPreset('previous');", page)                                    # the top bar's arrows
         self.assertIn("loadPreset('next');", page)
-        self.assertEqual(page.count("ask('preset', target)"), 3)        # nothing unsaved; Don't save; after the Save
+        self.assertEqual(page.count("ask('preset', target)"), 2)        # nothing unsaved; after the Save, for HX Edit
+        self.assertEqual(page.count("ask('preset', workbenchLoadFrom(target, state))"), 2)     # Don't save; after the Save, for a host that says what is saved
+
+    @unittest.skipUnless(NODE, 'node is not installed')
+    def test_the_question_before_a_load_is_about_the_preset_it_names(self):
+        page = (ROOT / 'workbench.html').read_text(encoding='utf-8')
+        still = page[page.index('function leavingStill() {'):page.index('function loadPreset(target) {')]
+
+        def closes(then, now, pending=False):
+            return run_js(['workbench_layout.js'], '''(() => {
+              const now = %s, pendingHere = () => %s;
+              const presetWord = () => state && state.preset ? state.preset.setlist + ':' + state.preset.number : '';
+              let closed = 0, state = %s;
+              const leaving = {key: workbenchLoadWord(state), close: () => { closed++; }};
+              %s
+              state = now; leavingStill();
+              return closed;
+            })()''' % (json.dumps(now), json.dumps(pending), json.dumps(then), still))
+        at = lambda number, **more: {'preset': {'setlist': 3, 'number': number}, **more}
+        self.assertEqual(closes(at(32), at(33)), 1)                                        # HX Edit: loaded with a foot meanwhile
+        self.assertEqual(closes(at(32), at(32, undoAt=2)), 0)
+        self.assertEqual(closes(at(32), {'preset': None}), 0)                              # (a reading without a preset)
+        host = dict(checksLoads=True, loads=4, unsaved=True)
+        self.assertEqual(closes(at(32, **host), at(32, **host)), 0)
+        self.assertEqual(closes(at(32, **host), at(33, **{**host, 'loads': 5})), 1)
+        self.assertEqual(closes(at(32, **host), at(32, **{**host, 'loads': 5})), 1)        # the same one loaded anew
+        self.assertEqual(closes(at(32, **host), at(32, **{**host, 'unsaved': False})), 1)  # nothing to ask about any more
+        self.assertEqual(run_js(['workbench_layout.js'], "[workbenchLoadFrom('next', {loads: 4}), workbenchLoadFrom('next', {checksLoads: true, loads: 4})]"),
+                         ['next', {'to': 'next', 'loads': 4}])
 
     @unittest.skipUnless(NODE, 'node is not installed')
     def test_unsaved_is_hx_edits_undo_position_against_where_it_stood_at_the_load_or_the_save(self):
@@ -509,7 +537,9 @@ class PresetTests(unittest.TestCase):
 
         for words in ("'Stay here'", "'Save, then load '", "has unsaved changes"):
             self.assertIn(words, guard)
-        self.assertIn("if (answer === 'drop') ask('preset', target);", guard)
+        self.assertIn("if (answer === 'drop') ask('preset', workbenchLoadFrom(target, state));", guard)
+        self.assertIn("leaving = {key: workbenchLoadWord(state), close: () => done(null)};", guard)
+        self.assertEqual(page.count('leavingStill();'), 1)                                 # (each reading: the question goes with its preset)
         # Save, then the preset: HX Edit's own Save (the top bar's), then the load a moment later (HX Edit gives no
         # sign that a Save is done; 1.5 s was enough live); never when another preset was loaded meanwhile
         # (a preview playing is ended first: the load follows the Save, inside savePreset's `then`; Batch 3, 13:09)
@@ -859,6 +889,50 @@ class LibraryTests(unittest.TestCase):
         with mock.patch.object(nam_library, 'MAX_NAM_FILE', 32), mock.patch.object(Path, 'read_bytes', side_effect=AssertionError('read')):
             stats = workbench.import_files(library, [big])
         self.assertEqual(stats['bad'], ['big.nam'])
+
+    def many(self, folder, count):
+        made = [folder / f'{n}.nam' for n in range(count)]
+        for n, path in enumerate(made):
+            path.write_text(json.dumps({'architecture': 'WaveNet', 'config': {}, 'weights': [n]}))
+        return made
+
+    def test_a_library_that_takes_nothing_is_not_called_a_library_that_has_it(self):
+        from capture_facts import import_summary
+        library, folder = self.library()
+        paths = self.many(folder, 3)
+        workbench.import_files(library, paths[:1])
+        whole = library.catalog.read_bytes()
+        library.catalog.write_bytes(whole[:len(whole) // 2])
+        stats = workbench.import_files(library, paths)
+        self.assertEqual((stats['added'], stats['same'], stats['failed']), (0, 0, 3))
+        self.assertIn('3 files were not added, so keep them: The NAM library catalog is damaged', import_summary(stats))
+        library.catalog.write_bytes(whole)
+        stats = workbench.import_files(library, paths)
+        self.assertEqual((stats['added'], stats['same'], stats['failed']), (2, 1, 0))
+        library.add_data = lambda *given, **more: (_ for _ in ()).throw(PermissionError(13, 'no'))       # (its folder is closed)
+        self.assertEqual(workbench.import_files(library, self.many(folder, 5)[3:])['failed'], 2)
+
+    def test_an_import_goes_on_after_nested_brackets_and_an_unreadable_file_and_can_be_stopped(self):
+        from capture_facts import import_summary
+        library, folder = self.library()
+        paths = self.many(folder, 3)
+        paths[0].write_text('[' * 200000)
+        stats = workbench.import_files(library, [paths[0], folder / 'gone.nam', *paths[1:]])
+        self.assertEqual((stats['added'], stats['bad'], stats['unread']), (2, ['0.nam', 'gone.nam'], ['gone.nam']))
+        said = import_summary(stats)
+        self.assertIn('1 file could not be added (not a NAM capture): 0.nam.', said)
+        self.assertIn('1 file could not be read (gone, locked, or its path is too long): gone.nam.', said)
+        library, _ = self.library()
+        seen = []
+        stats = workbench.import_files(library, paths[1:], step=lambda done, of: seen.append((done, of)) or done == 1)
+        self.assertEqual((seen, stats['added'], stats['left']), ([(0, 2), (1, 2)], 1, 1))
+        self.assertIn('Stopped: 1 file was not looked at. What was added stays.', import_summary(stats))
+
+    def test_any_number_of_captures_can_be_picked(self):
+        library, folder = self.library()
+        found = workbench.checked_chosen({'kind': 'nam', 'paths': [str(folder / f'{n}.nam') for n in range(3000)]}, {}, folder)
+        self.assertEqual(len(found[2]), 3000)
+        self.assertTrue(workbench.import_files(library, found[2], limit=5)['more'])
 
     def test_the_library_deletes_several_captures_at_once(self):
         launcher = (ROOT / 'start-hx-edit-nam.pyw').read_text(encoding='utf-8')
@@ -1238,7 +1312,7 @@ class AssignReadTests(unittest.TestCase):
         self.assertIn("assign = focusAssign((group, key) => targetBinding.peekTree(editor, group, key), chosen, parameters[chosen.model] || []);", script)
         page = (ROOT / 'workbench.html').read_text(encoding='utf-8')
         self.assertNotIn('bypass.disabled = values.disabled = true;', page)
-        self.assertIn("ctl.append(tabs, panelTab === 'bypass' ? bypassView(block, list) : snapshotView(block, list));", page)
+        self.assertIn("ctl.append(tabs, tabView(panelTab, block, list));", page)
 
 class AssignWriteTests(unittest.TestCase):
     """Stage 3 step 2: a block's footswitch and its controls' controllers, written as HX Edit's own tab writes them."""
@@ -1609,6 +1683,15 @@ class ScriptTests(unittest.TestCase):
 
 class WiringTests(unittest.TestCase):
     @unittest.skipUnless(NODE, 'needs Node')
+    def test_the_panel_follows_what_the_library_says_of_the_captures(self):
+        # (how many are on the Floor, and the picked block's own: no preset is read again for either)
+        page = (ROOT / 'workbench.html').read_text(encoding='utf-8')
+        taken = page[page.index("else if (message.type === 'library')"):]
+        self.assertIn('heldOver(); return; }', taken[:taken.index('\n')])
+        self.assertIn('function heldOver() { if (catalog && state && !view.full) drawPanel(); }', page)
+        self.assertIn('nam && panelCapture(block)', page)
+        self.assertIn('target.isPlace ? null : panelCapture(target)', page)
+
     def test_the_pages_own_script_parses(self):
         # (a stray character in an edit once left the page "Waiting for HX Edit" with no rail, 2026-11-23)
         import re
@@ -1667,7 +1750,13 @@ class WiringTests(unittest.TestCase):
             self.assertIn(script, page)
         import re
         asked = set(re.findall(r"(?:ask|chainAsk|askUndo)\('([a-zA-Z]+)'", page + (ROOT / 'pane_controls.js').read_text(encoding='utf-8')))
-        self.assertEqual(asked, {'select', 'set', 'model', 'capture', 'snapshot', 'preset', 'undo', 'redo', 'save', 'menu', 'add', 'remove', 'move', 'moveSplit', 'route', 'assign', 'snapValue', 'splitType', 'ir', 'tool', 'toolPlace', 'toolClose', 'toolDock', 'toolFront', 'pin', 'export', 'look', 'levels', 'prefs', 'unsavedNote', 'library', 'choose', 'tray', 'menuBar', 'rename', 'snapColor', 'setlist', 'clear', 'layout', 'scenePin', 'drawerWidth', 'endpoint', 'floor', 'floorSetting', 'floorSettingsBack'})
+        # ('toolPop': asked only where the host's state says canPopOut; the launcher's window has a Pop out of its own)
+        # ('edit': asked only from the list of all assignments, which only a host that gives one has)
+        # ('resetBlock', 'endSetting', 'tempoSelect': asked only where the host's state has canReset, endSettings, tempoSelect; the launcher's does not)
+        # ('fav': asked only where the host's state says canFavourites; the launcher does not)
+        # ('menuEntry': asked only where the host's state says canMenu; the launcher does not)
+        # ('presetName': asked only where the host's state has pendingName; the launcher's does not)
+        self.assertEqual(asked, {'presetName', 'tempo', 'toolPop', 'edit', 'resetBlock', 'menuEntry', 'fav', 'endSetting', 'tempoSelect', 'select', 'set', 'model', 'capture', 'snapshot', 'preset', 'undo', 'redo', 'save', 'menu', 'add', 'remove', 'move', 'moveSplit', 'route', 'assign', 'snapValue', 'splitType', 'ir', 'tool', 'toolPlace', 'toolClose', 'toolDock', 'toolFront', 'pin', 'export', 'look', 'levels', 'prefs', 'unsavedNote', 'library', 'choose', 'tray', 'menuBar', 'rename', 'snapColor', 'setlist', 'clear', 'layout', 'scenePin', 'drawerWidth', 'endpoint', 'floor', 'floorSetting', 'floorSettingsBack'})
 
     def test_the_menu_is_the_logo_and_holds_the_layout_and_hx_edits_menu_bar(self):
         # Batch 1 (Nick, 2026-11-23): the app icon top left opens the menu, the "Unbound" button is gone, and the menu

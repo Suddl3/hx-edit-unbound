@@ -411,7 +411,7 @@ class BesideFullTests(unittest.TestCase):
 
     def test_the_picker_asks_the_rule(self):
         facts = PAGE[PAGE.index('function choiceFacts('):PAGE.index('// Why a block on path 1 may not become')]
-        self.assertEqual(facts.count('besideFull('), 2)                  # (a model card and a capture card)
+        self.assertEqual(facts.count('besideFull('), 3)                  # (a model card, a capture card and a favourite's)
         self.assertIn("because = inUse ? '' : besideFull(item.symbol, block);", facts)
         # (the Captures drawer's drop or click asks the launcher, which refuses it with the same words, said as a notice)
         self.assertIn("else if (message.type === 'notice') {", PAGE)
@@ -425,8 +425,8 @@ class BesideFullLauncherTests(unittest.TestCase):
     def setUp(self):
         self.addCleanup(focus_view.set_version_captures, None)
         self.addCleanup(focus_view.set_store_captures, False)
-        focus_view.set_store_captures(True, [])
-        focus_view.set_version_captures(Summary({5: (0b110111, 0x1234)}))   # 5: A2 Lite, Lite 16, Pedal, Full
+        focus_view.set_store_captures(True, [SimpleNamespace(idx=5, kind=1, layers=None, state='ok')])      # (the Full: file n)
+        focus_view.set_version_captures(Summary({5: (0b010111, 0x1234)}))   # 5: A2 Lite, Lite 16, Pedal
 
     @staticmethod
     def view(blocks, models=(FULL, ENGINE, LITE, L16, L14, PEDAL)):
@@ -549,8 +549,11 @@ class CheckedTests(unittest.TestCase):
         self.assertEqual(view.checked_version({'dsp': 0, 'id': 'block1', 'slot': 7, 'engine': L14})['engine'], L14)
 
     def test_the_fulls_rules_apply(self):
-        summary = Summary({5: (0b100011, 0x1234)})
-        focus_view.set_version_captures(summary)
+        focus_view.set_version_captures(Summary({5: (0b100010, 0x1234)}))
+        self.assertIsNone(self.view([nam(LITE)]).checked_version({'dsp': 0, 'id': 'block1', 'slot': 5, 'engine': FULL}))
+        # (a Full in the version region: no block plays it; file n is its place)
+        focus_view.set_store_captures(True, [SimpleNamespace(idx=5, kind=1, layers=None, state='ok')])
+        focus_view.set_version_captures(Summary({5: (0b000011, 0x1234)}))
         view = self.view([nam(LITE, dsp=1, place=0)])
         self.assertIsNone(view.checked_version({'dsp': 1, 'id': 'block4', 'slot': 5, 'engine': FULL}))
         self.assertEqual(self.notices(view), [focus_view.FULL_PLACE_SAYS])

@@ -2114,8 +2114,8 @@ class FloorActions:
                 self.post({'running': False, 'count': count, 'folder': str(folder)})
             except (SendError, OSError, ValueError) as error:
                 self.post({'running': False, 'error': str(error)})
+        self.say(f'Downloading {self.art_words()} ({size / 1e6:.0f} MB) …', True)      # (before it starts: it may fail at once)
         threading.Thread(target=run, daemon=True).start()
-        self.say(f'Downloading {self.art_words()} ({size / 1e6:.0f} MB) …', True)
         return True
 
     def art_words(self):

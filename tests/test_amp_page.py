@@ -68,6 +68,10 @@ class HelperTests(unittest.TestCase):
         self.assertEqual(amp_js('ampUsersWords({state: "known", presets: ["031 Clean Verse", "044 Jangle Pop"]}, 7, "Copper Lead 50")'),
                          '2 presets play number 7 (031 Clean Verse, 044 Jangle Pop): they will play Copper Lead 50.')
         self.assertIn('Could not tell', amp_js('ampUsersWords({state: "unknown"}, 7, "X")'))
+        # a free number: said only when presets are known to play it
+        self.assertIn('they will play X', amp_js('ampFreeWords({state: "known", presets: ["031 A", "044 B"]}, 7, "X")'))
+        for answer in ('null', '{state: "unknown"}', '{state: "known", presets: []}'):
+            self.assertEqual(amp_js('ampFreeWords(%s, 7, "X")' % answer), '', answer)
         self.assertIn('Looking for presets', amp_js('ampUsersWords(null, 7, "X")'))
 
     def test_stopped_partway(self):
@@ -76,6 +80,16 @@ class HelperTests(unittest.TestCase):
         out = amp_js(f'ampOutcome({json.dumps(row)}, ["original", "full", "light14"])')
         self.assertEqual((out['done'], out['got'], out['of'], out['bad']), (True, 2, 3, ['light14']))
         self.assertEqual(amp_js(f'ampSentence({json.dumps(out["why"])})'), 'The Floor stopped answering (cable out, or switched off?)')
+
+    def test_a_full_at_another_number_than_its_amps_plays_there_only(self):
+        row = amp(7, original='old', full='away')
+        row['versions']['full'].update(at=6, words='On the Floor at number 6')
+        spot = {'id': 'a', 'name': 'Amp A', 'what': 'amp'}
+        amps = {'shown': True, 'numbers': {'6': spot, '7': spot}, 'rows': {'a': row}}
+        rows = [{'id': 'a', 'name': 'Amp A', 'icon': 'x', 'gear': 'amp'}]
+        got = amp_js(f'[6, 7].map(n => ampOnBlock({json.dumps(amps)}, {json.dumps(rows)}, {{model: "HD2_AmpNAMA2Full", fullModel: n}}))')
+        self.assertEqual([(g['state'], g['missing']) for g in got], [('floor', False), ('away', True)])
+        self.assertEqual(amp_js(f'ampWaiting({json.dumps(row)})'), [])         # (nothing to send)
 
     def test_a_block_plays_its_version_of_the_amp_at_its_number(self):
         amps = {'shown': True, 'numbers': {'9': {'id': 'a', 'name': 'Amp A', 'what': 'amp'}},
@@ -120,7 +134,7 @@ class HookTests(unittest.TestCase):
 
     def test_the_messages_are_the_launchers_checked_ones(self):
         sent = set(re.findall(r"ampAsk\('(\w+)'", SOURCE))
-        self.assertEqual(sent, {'ampSend', 'ampOff', 'ampMove', 'ampUsers'})
+        self.assertEqual(sent, {'ampSend', 'ampOff', 'ampMove', 'ampUsers', 'ampCancel'})
         import workbench
         self.assertTrue(sent <= set(workbench.AMP_EDITS))
 

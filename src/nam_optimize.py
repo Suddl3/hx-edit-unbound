@@ -8,6 +8,7 @@ Floor until it does (PRODUCT-VISION "Optimize: versions of one capture"). Amps g
 """
 
 from hashlib import sha256
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -26,12 +27,18 @@ def version_for(gear):
     return 'pedal' if (gear or '').lower() in PEDAL_GEARS else None
 
 
+def fit_folder(converter):
+    """helix-lt-nam-fit beside the converter's checkout (converter = <parent>/helix-lt-nam/tools/nam2ir.py); when there is
+    none, the folder HX_EDIT_NAM_FIT_DIR names (a program whose own folder is not for writing)."""
+    beside, named = Path(converter).resolve().parents[:3][-1] / 'helix-lt-nam-fit', os.environ.get('HX_EDIT_NAM_FIT_DIR')
+    return Path(named) if named and not (beside / 'tools').is_dir() else beside
+
+
 def fitter_path(converter):
     """The fitter: a pinned helix-lt-nam-fit tool set beside helix-lt-nam when the build has one (its
     helpers are newer than the converter's), else next to the converter."""
-    converter = Path(converter)
-    pinned = converter.parents[2] / 'helix-lt-nam-fit' / 'tools' / FITTER if len(converter.parents) > 2 else None
-    return pinned if pinned is not None and pinned.is_file() else converter.with_name(FITTER)
+    pinned = fit_folder(converter) / 'tools' / FITTER
+    return pinned if pinned.is_file() else Path(converter).with_name(FITTER)
 
 
 def converter_id(fitter):

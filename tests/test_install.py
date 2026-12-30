@@ -14,6 +14,7 @@ REPO = Path(__file__).resolve().parents[1]
 ROOT = REPO / 'src'
 sys.path.insert(0, str(ROOT))
 
+import capture_facts  # noqa: E402
 import tone_browser  # noqa: E402
 import tone_preview  # noqa: E402
 import workbench  # noqa: E402
@@ -93,7 +94,7 @@ class SavedKeyTests(unittest.TestCase):
             self.assertEqual(key({}, saved), '')
             saved.write_text('t3k_pub_with space', encoding='utf-8')
             self.assertEqual(key({}, saved), '')
-        self.assertEqual(tone_preview.KEY_FILE.parts[-2:], ('HX Edit NAM', 'tone3000-publishable-key'))
+        self.assertEqual(capture_facts.KEY_FILE.parts[-2:], ('HX Edit NAM', 'tone3000-publishable-key'))
         source = (ROOT / 'tone_preview.py').read_text(encoding='utf-8')
         self.assertIn('client_id = (self.client_id or publishable_key()).strip()', source)
 

@@ -43,9 +43,10 @@ function engineBadgeNode(variant, make, onlyHere = false) {
 }
 // Every version a capture has, for its card: the original, each version kept on this PC (row.versions) and the Full
 // where this Floor has the NAM A2 Full (full) and the capture can be one (row.fullCapable not false) or its Full is
-// stored; [{key, onFloor}] in ENGINE_BADGE_ORDER (onFloor: that version's own store file is on the Floor).
+// stored; [{key, onFloor}] in ENGINE_BADGE_ORDER (onFloor: that version is on the Floor: its own store file, or
+// at the amp's number, row.floorNumbers).
 function engineBadgeVersions(row, full) {
-  const r = row && typeof row === 'object' ? row : {}, models = r.floorModels && typeof r.floorModels === 'object' ? r.floorModels : {};
+  const r = row && typeof row === 'object' ? row : {}, stored = r.floorNumbers || r.floorModels, models = stored && typeof stored === 'object' ? stored : {};
   const keys = ['original', ...(Array.isArray(r.versions) ? r.versions : []).map(v => v && v.key)];
   if ((full && r.fullCapable !== false) || Number.isInteger(models.full)) keys.push('full');
   return engineBadgeOrder([...new Set(keys)], models).map(key => ({key, onFloor: Number.isInteger(models[key])}));

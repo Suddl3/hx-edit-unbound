@@ -41,7 +41,7 @@
   button:focus-visible, [tabindex]:focus-visible { outline: 2px solid #fff; outline-offset: 3px; border-radius: 6px; }
   [hidden] { display: none !important; }
 
-  .app { --lit: color-mix(in srgb, rgb(var(--tint)) 70%, white); height: 100%; display: grid;
+  .app { --lit: color-mix(in srgb, rgb(var(--tint)) 70%, white); height: 100%; display: grid; grid-template-columns: minmax(0, 1fr);
          grid-template-rows: auto minmax(220px, 1fr) auto; }
 
   /* ---- top bar: back to the editor, preset, snapshot, undo, DSP; the signal chain under it ---------- */
@@ -69,6 +69,14 @@
   .switch .name:hover svg { opacity: 1; }
   .switch .name:disabled { cursor: default; }
   .switch .name:disabled svg { display: none; }
+  .switch .name i { width: 6px; height: 6px; border-radius: 50%; background: #f0c94a; flex: none; }
+  .switch .name i[hidden] { display: none; }
+  .leaving { position: fixed; inset: 0; z-index: 30; background: rgb(0 0 0 / .55); display: grid; place-items: center; }
+  .leaving > div { width: min(480px, calc(100% - 40px)); background: #15171c; border-radius: 12px; box-shadow: 0 0 0 1px #3a3f4b, 0 30px 80px rgb(0 0 0 / .7); padding: 18px 20px; display: grid; gap: 10px; }
+  .leaving h4 { margin: 0; font-size: 17px; font-weight: 600; } .leaving p { margin: 0; line-height: 1.5; color: var(--dim); }
+  .leaving nav { margin-top: 8px; display: flex; gap: 8px; } .leaving nav button:first-child { margin-right: auto; }
+  .leaving nav button { height: 32px; padding: 0 13px; border-radius: 16px; background: rgb(255 255 255 / .1); }
+  .leaving nav button:hover { background: rgb(255 255 255 / .18); } .leaving nav .main { background: #ecebe7; color: #15171c; } .leaving nav .main:hover { background: #fff; }
   .snap { height: 36px; padding: 0 14px 0 6px; border-radius: 18px; display: inline-flex; align-items: center; gap: 9px; font-size: 16px;
           box-shadow: inset 0 0 0 1px rgb(255 255 255 / .16); max-width: 300px; white-space: nowrap; }
   .snap i { font-style: normal; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; flex: none;
@@ -91,6 +99,21 @@
   .pill { height: 32px; padding: 0 13px; border-radius: 16px; font-size: 14px; color: var(--dim);
           box-shadow: inset 0 0 0 1px rgb(255 255 255 / .16); white-space: nowrap; transition: color .15s, box-shadow .15s; }
   .pill:hover { color: var(--ink); }
+  /* the metronome tile (metronome.js) and the lines beside its two controls in the deck */
+  .metro { display: inline-flex; align-items: center; gap: 6px; padding: 0 12px 0 10px; }
+  .metro[hidden] { display: none; }
+  .metro svg { width: 15px; height: 15px; } .metro b { font-weight: 400; color: var(--ink); font-variant-numeric: tabular-nums; }
+  .metro .acc { font-size: 12px; color: #f0c94a; } .metro .acc:empty { display: none; } .metro small { font-size: 12px; }
+  .metro.own small { color: #f0c94a; }
+  .app.metro-open .deck { --tint: 240 201 74; --lit: #f0c94a; } .app.metro-open.off .deck::before { opacity: 1; }
+  .app.metro-open.empty .deck > .controls { visibility: visible; }
+  .metronotes { align-self: center; max-width: 440px; margin-left: 30px; font-size: 14px; line-height: 1.4; }
+  .metronotes, .metronotes > div { display: grid; gap: 8px; justify-items: start; }
+  .metronotes::before { content: 'Metronome'; font-size: 18px; font-weight: 600; }
+  .metronotes p { margin: 0; color: var(--dim); } .metronotes p.warn { color: #f0c94a; } .metronotes p.small { font-size: 12.5px; opacity: .8; }
+  .metronotes .btn { height: 32px; padding: 0 13px; border-radius: 16px; box-shadow: inset 0 0 0 1px rgb(255 255 255 / .3); }
+  .metronotes .btn:hover:not(:disabled) { background: rgb(255 255 255 / .1); } .metronotes .btn:disabled { opacity: .45; }
+  .controls [inert] { opacity: .45; }
   .pill[aria-pressed=true] { color: var(--ink); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .5); }
   .drop { position: absolute; top: 50px; z-index: 8; width: 240px; max-height: 420px; overflow-y: auto; padding: 8px; border-radius: 12px;
           background: rgb(8 8 10 / .94); backdrop-filter: blur(22px); box-shadow: 0 0 0 1px rgb(255 255 255 / .12), 0 24px 60px rgb(0 0 0 / .8); }
@@ -102,9 +125,10 @@
   .drop button.cur { background: rgb(255 255 255 / .1); box-shadow: inset 3px 0 0 #fff; }
   .drop.presets { width: 330px; max-height: min(480px, 100vh - 70px); scrollbar-width: thin; scrollbar-color: #444 transparent; }
   .drop.presets button { grid-template-columns: 42px 1fr; }
-  .toast { position: absolute; left: 50%; top: 112px; z-index: 9; transform: translateX(-50%); max-width: 560px; padding: 10px 16px;
+  .toast { position: absolute; left: 50%; top: 112px; z-index: 9; pointer-events: none; transform: translateX(-50%); width: max-content; max-width: min(560px, 100% - 24px); padding: 10px 16px;
            border-radius: 10px; background: rgb(8 8 10 / .94); box-shadow: 0 0 0 1px rgb(255 255 255 / .16), 0 18px 40px rgb(0 0 0 / .7);
            font-size: 15px; line-height: 1.35; text-align: center; }
+  .toast div + div { margin-top: 7px; padding-top: 7px; border-top: 1px solid rgb(255 255 255 / .16); }
   .toast[hidden] { display: none; }
 
   .chain { display: flex; align-items: flex-start; justify-content: center; gap: 6px; position: relative; padding-top: 2px; margin-top: 8px; min-height: 66px; }
@@ -430,6 +454,34 @@
     .deck { padding-left: 150px; padding-right: 40px; } .bypass { left: 30px; }
     .floor { width: 240px; } .floor .frame { width: 240px; height: 144px; } .lcd { transform: scale(.3); }
     .dsp div { grid-template-columns: auto auto; } .dsp i { display: none; }
+    .bar .row1 { gap: 10px; } .bar-left, .bar-right { gap: 8px; } .dsp { gap: 10px; }
+  }
+  /* a middling window: the preset's name stays whole. The DSP meters give way first (shorter, then none, then less room
+     between things, then the metronome tile's word), and the snapshot's name after them. */
+  @media (min-width: 1241px) and (max-width: 1599px) {
+    #preset { flex: none; } .snap { min-width: 96px; flex: 0 1 auto; }
+    .bar-right { flex-shrink: 100000; } .dsp div { grid-template-columns: auto minmax(0, 72px) auto; }
+  }
+  @media (min-width: 1241px) and (max-width: 1480px) {
+    .dsp div { grid-template-columns: auto auto; } .dsp i { display: none; }
+    .bar .row1 { gap: 10px; } .bar-left, .bar-right { gap: 8px; } .dsp { gap: 10px; }
+  }
+  @media (min-width: 1241px) and (max-width: 1350px) { .metro small { display: none; } }
+  /* a narrow window: the bar's words give way, its buttons stay; a long chain scrolls */
+  @media (max-width: 1240px) {
+    .bar { padding-left: 12px; padding-right: 12px; } .bar .row1 { padding-right: 172px; }
+    .bar-right { flex: none; } .snap { min-width: 0; flex: 0 1 auto; } .switch .name { font-size: 16px; }
+    .dsp { display: grid; gap: 0; font-size: 11.5px; } .metro small { display: none; } .views { gap: 6px; } .pill { padding: 0 10px; font-size: 13px; }
+    .chain { justify-content: safe center; overflow-x: auto; overflow-y: hidden; padding: 8px 6px 0; margin-top: 2px; scrollbar-width: none; }
+    .run, .blk, .mark { flex: none; }
+  }
+  @media (max-width: 1000px) { #lookButton { font-size: 0; gap: 0; } .deck { padding-left: 124px; padding-right: 16px; } .bypass { left: 22px; } .app.looking .floor { display: none; } }
+  /* a low window: the controls scroll beside the switch, and an open list has the room under the bar */
+  @media (max-height: 640px) {
+    .app { grid-template-rows: auto minmax(150px, 1fr) auto; }
+    .deck { min-height: 0; padding-top: 6px; padding-bottom: 6px; }
+    .deck > .controls { max-height: calc(100vh - 300px); overflow-y: auto; padding: 14px 0 4px; scrollbar-width: thin; scrollbar-color: #444 transparent; }
+    .scene.picking, .app.looking .scene { z-index: 4; } .picker, .look { position: fixed; top: 122px; }
   }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; }
@@ -444,7 +496,7 @@
       <div class="bar-left">
         <div class="switch" id="preset" hidden>
           <button class="step" id="presetPrev" title="Previous preset" aria-label="Previous preset"><svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2 4 7l5 5"/></svg></button>
-          <button class="name" id="presetButton" title="Choose a preset" aria-expanded="false"><span class="num" id="presetNum"></span><span id="presetName"></span>
+          <button class="name" id="presetButton" title="Choose a preset" aria-expanded="false"><span class="num" id="presetNum"></span><span id="presetName"></span><i id="edited" title="Changed, and not saved to the Floor" hidden></i>
             <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5l5 5 5-5"/></svg></button>
           <button class="step" id="presetNext" title="Next preset" aria-label="Next preset"><svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 2l5 5-5 5"/></svg></button>
         </div>
@@ -456,6 +508,7 @@
           <button class="icon" id="undo" title="Undo (Ctrl+Z)" aria-label="Undo"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3 2 6l3 3"/><path d="M2 6h7a4 4 0 0 1 0 8H6"/></svg></button>
           <button class="icon" id="redo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 3l3 3-3 3"/><path d="M14 6H7a4 4 0 0 0 0 8h3"/></svg></button>
         </div>
+        <button class="pill metro" id="metro" aria-pressed="false" hidden></button>
         <div class="dsp" id="dsp" aria-label="DSP load"></div>
         <div class="views">
           <button class="pill" id="lookButton" aria-pressed="false" aria-expanded="false" title="Backgrounds and pictures, for this preset or for all" hidden>
@@ -520,6 +573,8 @@
 </div>
 
 <script src="pane_controls.js"></script>
+<script src="said_words.js"></script>
+<script src="metronome.js"></script>
 <script src="workbench_layout.js"></script>
 <script src="generic_pictures.js"></script>
 <script src="floor_packs.js"></script>
@@ -531,7 +586,8 @@ const host = window.chrome && window.chrome.webview;
 const plates = [$('plateA'), $('plateB')];
 let catalog = null, state = null, plateOn = 0, shownPicture = '', shownKey = '', visible = !host;
 
-const ask = (name, value) => { if (host) host.postMessage(JSON.stringify({name, value: value === undefined ? null : value})); };
+// (an Undo or Redo ends what a control keeps showing after the hand set it, pane_controls held: else it shows that for good)
+const ask = (name, value) => { if (name === 'undo' || name === 'redo') held.clear(); if (name === 'save' && state && state.checksLoads) value = {loads: state.loads}; if (host) host.postMessage(JSON.stringify({name, value: value === undefined ? null : ['set', 'model', 'capture', 'add'].includes(name) ? workbenchOfLoad(value, state) : value})); };
 
 // ---- pictures: the gear is cut to its own outline, so it can stand on the scene's floor -------------
 const cut = new Map();                                    // url -> Promise<{canvas, w, h} | null>
@@ -721,7 +777,7 @@ function drawChain() {
     for (const b of group) {
       // (the split and the join have no cell of their own in HX Edit's chain to click)
       const m = model(b), taken = capture(b), item = document.createElement(b.id === 'split' || b.id === 'join' ? 'div' : 'button');
-      if (item.tagName === 'BUTTON') item.onclick = () => ask('select', {dsp: b.dsp, id: b.id});
+      if (item.tagName === 'BUTTON') item.onclick = () => { metro.toggle(false); ask('select', {dsp: b.dsp, id: b.id}); };
       item.className = 'blk' + (b === now ? ' sel' : '') + (b.enabled ? '' : ' off') + (b.path === 1 && /^block/.test(b.id) ? ' low' : '');
       item.style.setProperty('--c', m.tint.join(' '));
       item.title = m.name + (taken ? ', ' + taken.name : '') + (b.enabled ? '' : ' (bypassed)');
@@ -799,11 +855,16 @@ function controlsOf(block) {
   // On a NAM block the capture is the line under the title, not a control (the NAM A2 Full's too, on a store build);
   // the Full's engine has none (read-only, as in the Workbench).
   if (isFullEngine(block)) return [];
-  return model(block).params.filter(p => !((isNam(block) || storeFull(block)) && p.id === 'Index'));
+  return model(block).params.filter(p => !((isNam(block) || storeFull(block)) && p.id === 'Index') && !(block.lacks || []).includes(p.id));
 }
 function wire(el, p, block) {
   // The page's own controls change the block as HX Edit's sliders do (pane_controls.js).
-  wireControl(el, p, block, () => { fill(el, p); drawFloor(block); });
+  const redraw = () => { fill(el, p); drawFloor(block); };
+  wireControl(el, p, block, () => {
+    redraw();
+    // (what was refused goes back: the host that says canAssignHere sends no state then)
+    if (state.canAssignHere && p.id.startsWith('@')) setTimeout(() => { if (el.isConnected) redraw(); }, 700);
+  });
 }
 function control(p) {
   const el = document.createElement('div'); el.className = 'ctl'; el.dataset.id = p.id;
@@ -816,7 +877,7 @@ function control(p) {
 }
 function fill(el, p) {
   const value = valueOf(p.id);
-  el.querySelector('.val').textContent = text(p);
+  showText(el.querySelector('.val'), text(p));
   if (p.kind === 'switch') {
     const up = value === true || (typeof value === 'number' && value === p.max);
     el.querySelector('.lever').classList.toggle('down', !up);
@@ -840,8 +901,33 @@ function fill(el, p) {
   }
   const sync = el.querySelector('.sync'); if (sync) sync.classList.toggle('on', synced(p));
 }
+// The metronome tile (metronome.js): its controls take the block's place in the deck until it is closed or another block
+// is picked
+const metro = Metronome.Controls(ask, () => {
+  metro.fillTile($('metro'));
+  // (only when the deck was the metronome's: a reading that comes while a block's knob is held must not make it again)
+  if (!metro.open && shownKey.startsWith('metro')) { shownKey = ''; $('controls').replaceChildren(); $('bypass').hidden = false; }
+  if (catalog && state) render();
+});
+let metroAt = '';
+const selectedWord = () => state && state.selected ? state.selected.dsp + ':' + state.selected.id : '';
+function drawMetro() {
+  app.classList.toggle('metro-open', metro.open);
+  if (!metro.open) return false;
+  const list = metro.params(), box = $('controls'), key = 'metro' + metro.key();
+  if (key !== shownKey) {
+    shownKey = key;
+    box.className = 'controls';
+    box.replaceChildren(...list.map(p => { const el = control(p); wireControl(el, p, metro.block, () => fill(el, p)); el.inert = metro.locked(); return el; }), metro.notes());
+  }
+  metro.notes();
+  list.forEach((p, i) => fill(box.children[i], p));
+  $('bypass').hidden = true;
+  return true;
+}
 function drawDeck(block) {
-  const list = controlsOf(block), box = $('controls'), key = block.dsp + '|' + block.id + '|' + block.model;
+  if (metro.open) return;
+  const list = controlsOf(block), box = $('controls'), key = block.dsp + '|' + block.id + '|' + block.model + '|' + (block.lacks || '');
   if (key !== shownKey) {                                      // another block: its own set of controls
     shownKey = key; held.clear();
     box.className = 'controls' + (list.length > 11 ? ' s' : list.length > 8 ? ' m' : '');
@@ -855,13 +941,19 @@ function drawDeck(block) {
   $('stompText').textContent = block.enabled ? 'On' : 'Bypassed';
 }
 
+// (a value set here is no longer held: pane_controls.js)
+function heldOver() {
+  if (!catalog || !state) return;
+  if (metro.open) drawMetro(); else if (current()) { drawDeck(current()); drawFloor(current()); }
+}
+
 // ---- what the Floor's Focus View draws: the same scene and picture, and its own first page of six ----
 function drawFloor(block) {
   const m = model(block), sc = catalog.scenes[sceneOf(block).name];
   const small = sc ? (sc.small ? sc.small.picture : sc.pictures[sc.pictures.length - 1]) : '';
   if ($('lcdBg').getAttribute('src') !== small) { if (small) $('lcdBg').src = small; else $('lcdBg').removeAttribute('src'); }
   $('lcdCat').textContent = m.category; $('lcdModel').textContent = m.name;
-  const page = m.params.map(p => ({name: p.name, text: (isNam(block) || storeFull(block)) && p.id === 'Index' ? (capture(block) || {}).name || '' : text(p)}));
+  const page = m.params.filter(p => !(block.lacks || []).includes(p.id)).map(p => ({name: p.name, text: (isNam(block) || storeFull(block)) && p.id === 'Index' ? (capture(block) || {}).name || '' : text(p)}));
   const cols = $('lcdCols');
   while (cols.children.length < Math.min(6, page.length)) cols.insertAdjacentHTML('beforeend', '<div><u></u><s></s></div>');
   while (cols.children.length > Math.min(6, page.length)) cols.lastChild.remove();
@@ -941,13 +1033,13 @@ function fillPicker() {
     return [h, ...mine.map(captureRow)];
   });
   // (cab: a row of Amp+Cab, the amp with its cab: focus_view.amp_cab_list)
-  const modelRow = (symbol, note, cab) => { const m = catalog.models[symbol];
-    return row(m.name, m.pictures, note, symbol === block.model && !!cab === !!block.cab,
-               () => { if (cab) ask('model', {dsp: block.dsp, id: block.id, symbol, cab: true}); else ask('model', {dsp: block.dsp, id: block.id, symbol}); closePicker(); }); };
+  const modelRow = (symbol, note, cab, folder) => { const m = catalog.models[symbol], form = modelForm(catalog.forms, symbol, folder.form);
+    return row(m.name, m.pictures, note, symbol === block.model && !!cab === !!block.cab && sameForm(form, block),
+               () => { if (cab) ask('model', {dsp: block.dsp, id: block.id, symbol, cab: true, ...form}); else if (form.form) ask('model', {dsp: block.dsp, id: block.id, symbol, ...form}); else ask('model', {dsp: block.dsp, id: block.id, symbol}); closePicker(); }); };
   if (query) {                                                // a search looks through every model and capture
     const found = [];
     for (const group of lists) for (const folder of group.folders) for (const symbol of folder.models) {
-      if (catalog.models[symbol].name.toLowerCase().includes(query)) found.push(modelRow(symbol, group.name + (folder.name ? ', ' + folder.name : ''), group.cab));
+      if (catalog.models[symbol].name.toLowerCase().includes(query)) found.push(modelRow(symbol, group.name + (folder.name ? ', ' + folder.name : ''), group.cab, folder));
     }
     found.push(...captureRows());
     rows.append(...found.slice(0, 80));
@@ -960,7 +1052,7 @@ function fillPicker() {
     const group = lists.find(g => g.name === pickedKind) || lists[0];
     for (const folder of group ? group.folders : []) {
       if (group.folders.length > 1) { const h = document.createElement('h3'); h.textContent = folder.name; rows.append(h); }
-      rows.append(...folder.models.map(symbol => modelRow(symbol, '', group.cab)));
+      rows.append(...folder.models.map(symbol => modelRow(symbol, '', group.cab, folder)));
     }
   }
 }
@@ -971,7 +1063,9 @@ let lookOpen = false, lookTab = 'block', lookPart = 'scene', lookLevel = 'block'
 const el = (tag, cls, text) => { const node = document.createElement(tag); if (cls) node.className = cls; if (text !== undefined) node.textContent = text; return node; };
 const sceneThumb = name => { const sc = catalog.scenes[name]; return sc ? (sc.small ? sc.small.picture : sc.pictures[sc.pictures.length - 1]) : ''; };
 const presetRef = () => ({setlist: state.preset.setlist, number: state.preset.number});
-const presetTitle = () => String(state.preset.number).padStart(3, '0') + ' ' + (state.preset.name || '');
+const number3 = n => presetNumber(n, state && state.numbering);   // (pane_controls.js)
+// (state.pendingName: a new name that waits for the next Save)
+const presetTitle = () => number3(state.preset.number) + ' ' + (state.pendingName || state.preset.name || '');
 function thumb(urls, cls) {                                  // the smallest picture that loads
   const img = el('img', cls), list = genericPicturesLast((urls || []).slice().reverse());
   img.alt = ''; img.loading = 'lazy';
@@ -1128,7 +1222,7 @@ function openLook() {
 }
 function closeLook() {
   if (!lookOpen) return;
-  lookOpen = false;
+  lookOpen = false; dropPacksQuestion();
   const panel = $('look'); panel.classList.remove('open'); panel.inert = true;
   app.classList.remove('looking'); $('lookButton').setAttribute('aria-expanded', 'false'); $('lookButton').setAttribute('aria-pressed', 'false');
   place();
@@ -1139,7 +1233,8 @@ let dsp = null;
 function drawBar() {
   const preset = state.preset, names = state.snapshots || [], on = state.snapshot;
   $('preset').hidden = !preset;
-  if (preset) { $('presetNum').textContent = String(preset.number).padStart(3, '0'); $('presetName').textContent = preset.name || ''; }
+  if (preset) { $('presetNum').textContent = number3(preset.number); $('presetName').textContent = state.pendingName || preset.name || ''; }
+  $('edited').hidden = state.unsaved !== true;
   // The list is offered when HX Edit's own preset list could be read for this setlist; the arrows always.
   const listed = !!preset && Array.isArray(state.presets) && state.presets.length > 0;
   $('presetButton').disabled = !listed;
@@ -1149,7 +1244,7 @@ function drawBar() {
   $('snapButton').hidden = !has;
   if (has) { $('snapNum').textContent = on + 1; $('snapName').textContent = names[on] || 'Snapshot ' + (on + 1); }
   else closeSnapshots();
-  $('undo').disabled = state.undo === false;
+  $('undo').disabled = state.undo === false; $('redo').disabled = state.redo === false && !state.lookRedo;
   if (!$('snapList').hidden) fillSnapshots();
 }
 function fillSnapshots() {
@@ -1177,10 +1272,52 @@ function fillPresets() {
     const row = document.createElement('button');
     row.className = index === at ? 'cur' : '';
     row.innerHTML = '<span></span><span></span>';
-    row.firstChild.textContent = String(index).padStart(3, '0'); row.lastChild.textContent = name;
-    row.onclick = () => { if (index !== at) ask('preset', index); closePresets(); };
+    row.firstChild.textContent = number3(index); row.lastChild.textContent = name;
+    row.onclick = () => { closePresets(); if (index !== at) loadPreset(index); };
     return row;
   }));
+}
+// Another preset, asked for here (a number, 'previous' or 'next'). Where the host says that this one has changes that are not saved
+// (state.unsaved), the Workbench's question comes first. "Save, then load": only once the Save is seen, SAVE_WAIT at the least.
+const SAVE_WAIT = 2000, SAVE_GIVES_UP = 8500;
+let leaving = null, savingFrom = 0;                             // (the open question: {key, close}; the Save waited for)
+function loadPreset(target) {
+  if (leaving) return;
+  savingFrom = 0;
+  if (state.unsaved !== true) { ask('preset', target); return; }
+  const there = Number.isInteger(target) ? number3(target) + ' ' + ((state.presets || [])[target] || '') : 'the ' + target + ' preset', key = workbenchLoadWord(state);
+  const shade = document.createElement('div'), box = document.createElement('div'), row = document.createElement('nav'), head = document.createElement('h4'), words = document.createElement('p');
+  const keys = e => {
+    if (['Tab', 'Enter', ' '].includes(e.key)) return;
+    e.stopPropagation(); e.preventDefault();
+    if (e.key === 'Escape') close();
+  };
+  const close = () => { shade.remove(); removeEventListener('keydown', keys, true); app.inert = false; leaving = null; };
+  const button = (text, does) => { const b = document.createElement('button'); b.textContent = text; b.onclick = () => { close(); does(); }; row.append(b); return b; };
+  shade.className = 'leaving'; shade.onclick = e => { if (e.target === shade) close(); };
+  box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'Unsaved changes');
+  head.textContent = presetTitle() + ' has unsaved changes';
+  words.textContent = 'You are loading ' + there + '. What you changed in this preset is lost unless you save it to the Floor first.';
+  button('Stay here', () => {}); button('Don\u2019t save', () => ask('preset', workbenchLoadFrom(target, state)));
+  const save = button('Save, then load ' + (Number.isInteger(target) ? number3(target) : 'it'), () => saveThenLoad(key, target, there));
+  save.className = 'main';
+  box.append(head, words, row); shade.append(box); document.body.append(shade);
+  app.inert = true; leaving = {key, close};
+  addEventListener('keydown', keys, true);
+  save.focus();
+}
+function saveThenLoad(key, target, there) {
+  const began = savingFrom = Date.now();
+  ask('save');
+  toast('Saving, then loading ' + there + '\u2026');
+  const look = () => {
+    if (savingFrom !== began || workbenchLoadWord(state) !== key) return;   // (another preset, or another one asked for)
+    const past = Date.now() - began;
+    if (past >= SAVE_WAIT && state.unsaved !== true) { savingFrom = 0; ask('preset', workbenchLoadFrom(target, state)); }
+    else if (past < SAVE_GIVES_UP) setTimeout(look, 100);
+    else { savingFrom = 0; toast('The other preset was not loaded: this one still has unsaved changes.'); }
+  };
+  look();
 }
 function openPresets() {
   closeSnapshots(); shownPresets = '';
@@ -1196,10 +1333,9 @@ function closePresets() {
 let toastTimer = 0;
 function toast(text) {
   // Something asked for here did not happen (a preset that did not load, a model with no room on its DSP).
-  const line = $('toast');
-  line.textContent = String(text || ''); line.hidden = !line.textContent;
+  const box = $('toast'), stay = sayWords(box, text);
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { line.hidden = true; }, 6000);
+  toastTimer = setTimeout(() => { box.hidden = true; }, stay);
 }
 function drawDsp() {
   // Each DSP's blocks out of what they may use on the Floor (its own meter's figure), coloured as HX Edit Unbound's meter.
@@ -1223,6 +1359,7 @@ function render() {
   $('hint').hidden = !!block;
   drawBar();
   drawChain();
+  drawMetro();
   $('lookButton').hidden = !look;
   if (!block) {
     closePicker();
@@ -1230,7 +1367,7 @@ function render() {
       : state.blocks.some(block => /^block/.test(block.id)) ? 'Select a block above, or on the Floor.'
       : 'This preset has no blocks yet. Pick its input or output above, or add a block in the editor.';
     app.classList.remove('off'); app.style.setProperty('--tint', '152 152 152');
-    showScene(null); shownKey = ''; shownPicture = '';
+    showScene(null); if (!metro.open) shownKey = ''; shownPicture = '';
     drawLook();
     return;
   }
@@ -1252,13 +1389,14 @@ function render() {
 function receive(message) {
   if (!message || typeof message !== 'object') return;
   if (message.type === 'catalog') { catalog = message.catalog; shownKey = ''; shownPicture = ''; shownChain = ''; }
-  else if (message.type === 'state') state = message.state;
+  else if (message.type === 'state') { state = message.state; if (leaving && (workbenchLoadWord(state) !== leaving.key || state.unsaved !== true)) leaving.close(); if (metro.open && selectedWord() !== metroAt) metro.toggle(false); }
+  else if (message.type === 'metronome') { metro.set(message.metronome); return; }
   else if (message.type === 'dsp') { dsp = message.dsp; drawDsp(); return; }
   else if (message.type === 'store') takeStore(message.store);
   else if (message.type === 'floor') { floorState(message.floor); return; }
   else if (message.type === 'look') look = message.look;      // (the scene, the gear and the strip each know when they differ)
   else if (message.type === 'notice') { toast(message.text); return; }
-  else if (message.type === 'shown') { visible = message.shown === true; if (visible) place(); else { closePicker(); closeSnapshots(); closePresets(); closeLook(); $('toast').hidden = true; } return; }
+  else if (message.type === 'shown') { visible = message.shown === true; if (visible) place(); else { if (leaving) leaving.close(); savingFrom = 0; metro.toggle(false); closePicker(); closeSnapshots(); closePresets(); closeLook(); $('toast').hidden = true; } return; }
   else return;
   render();
 }
@@ -1269,14 +1407,16 @@ addEventListener('dragstart', event => event.preventDefault());
 window.focusReceive = receive;                                  // (tests feed the page through this)
 
 $('back').onclick = () => ask('exit');
+$('metro').onclick = () => { metroAt = selectedWord(); metro.toggle(!metro.open); };
+addEventListener('focus', () => { if (visible) metro.focused(); });
 $('undo').onclick = () => ask('undo');
 $('redo').onclick = () => ask('redo');
 $('snapButton').onclick = () => {
   const list = $('snapList');
   if (list.hidden) { closePresets(); fillSnapshots(); list.hidden = false; $('snapButton').setAttribute('aria-expanded', 'true'); $('snapButton').title = ''; } else closeSnapshots();
 };
-$('presetPrev').onclick = () => { closePresets(); ask('preset', 'previous'); };
-$('presetNext').onclick = () => { closePresets(); ask('preset', 'next'); };
+$('presetPrev').onclick = () => { closePresets(); loadPreset('previous'); };
+$('presetNext').onclick = () => { closePresets(); loadPreset('next'); };
 $('presetButton').onclick = () => $('presetList').hidden ? openPresets() : closePresets();
 addEventListener('pointerdown', e => {
   if (!$('snapList').hidden && !e.target.closest('#snapList, #snapButton')) closeSnapshots();
@@ -1290,11 +1430,11 @@ $('lookClose').onclick = closeLook;
 // Art packs (floor_packs.js, the same as every Floor look's): the fourth tab, and its one line in the header (up to date,
 // look changed: Apply now, behind). One state from the launcher, {type: "floor"}; clicks go back as "floor".
 const floorAsk = (doing, more) => ask('floor', {do: doing, ...(more || {})});
-const packsBox = FloorPacks.ArtPacks(floorAsk);
+const packsBox = FloorPacks.ArtPacks(floorAsk), dropPacksQuestion = () => [packsBox.cancel(), floorChip.cancel()].includes(true);   // (whether one was open)
 const floorChip = FloorPacks.FloorChip(floorAsk, {ownPacks: true});   // (the panel's one Art packs button)
 const packsDot = document.createElement('span'); packsDot.className = 'ap-tabdot'; packsDot.hidden = true;
 $('lookPacks').append(packsDot);
-$('lookPacks').onclick = () => { lookTab = lookTab === 'packs' ? 'block' : 'packs'; lookKind = null; drawLook(true); };
+$('lookPacks').onclick = () => { dropPacksQuestion(); lookTab = lookTab === 'packs' ? 'block' : 'packs'; lookKind = null; drawLook(true); };
 $('lookChip').replaceWith(floorChip.el); floorChip.el.id = 'lookChip';
 let floorNow = null;                                           // (the last Art packs state: whether the live look runs)
 function floorState(floor) {
@@ -1329,6 +1469,7 @@ scene.addEventListener('pointermove', e => {
   leanTo((e.clientX - r.left) / r.width * 2 - 1, (e.clientY - r.top) / r.height * 2 - 1);
 });
 scene.addEventListener('pointerleave', () => leanTo(0, 0));
+for (const id of ['undo', 'redo']) $(id).title = keyWords($(id).title);
 // Ctrl+Z: Undo; Ctrl+Y or Ctrl+Shift+Z: Redo (Windows' and HX Edit's own), as the Undo and Redo buttons (the pane's
 // browser keys are off, so nothing else takes them; the redo keys in HX Edit's own window: focus_view.js redoKey, its
 // Ctrl+Z HX Edit's own). One press, one step. A text box keeps its own. {action, key} or null
@@ -1339,12 +1480,16 @@ function undoKey(e) {
   return key === 'y' && !e.shiftKey ? {action: 'redo', key: 'ctrl+y'} : null;
 }
 addEventListener('keydown', e => {
+  // (T taps the tempo where the host's window shares its menu bar, as in the Workbench: panel_keys.js)
+  if (String(e.key).toLowerCase() === 't' && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && visible && state && state.canMenu && !e.target.closest('input, textarea, select')) {
+    e.preventDefault(); if (!e.repeat) ask('menuEntry', 'tap'); return;
+  }
   const step = undoKey(e);
-  if (step && visible && !e.target.closest('input, textarea')) { e.preventDefault(); if (!e.repeat) ask(step.action, {key: step.key}); return; }
+  if (step && visible && !ownsUndo(e.target)) { e.preventDefault(); if (!e.repeat) ask(step.action, {key: step.key}); return; }
   if (e.key !== 'Escape' || !visible) return;
   if (!$('snapList').hidden) closeSnapshots();
   else if (!$('presetList').hidden) closePresets();
-  else if (picking) closePicker(); else if (lookOpen) closeLook(); else ask('exit');          // Escape closes a list first, then Focus Mode
+  else if (picking) closePicker(); else if (lookOpen) { if (!dropPacksQuestion()) closeLook(); } else if (metro.open) metro.toggle(false); else ask('exit');          // Escape closes a list first, then Focus Mode
 });
 addEventListener('resize', place);
 </script>

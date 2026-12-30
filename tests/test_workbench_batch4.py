@@ -193,7 +193,7 @@ class ClassicPlusTests(unittest.TestCase):
         text = page()
         shared = between(text, 'function pickChoices(block) {', 'function drawPicker(block) {')
         picker = between(text, 'function drawPicker(block) {', "// ---- Classic+'s Edit area")
-        edit = between(text, 'function drawEdit(block) {', 'function editTabs(enabled) {')
+        edit = between(text, 'function drawEdit(block) {', 'function editTabs(enabled, block) {')
         # one list of choices, one way to pick: the picker draws cards, Classic+ rows
         for piece in ('pickChoices(', 'pickCategoryRows(', 'pickHead(', 'pickItems('):
             self.assertIn(piece, picker)
@@ -201,12 +201,12 @@ class ClassicPlusTests(unittest.TestCase):
         self.assertIn("pickChoice(block, s, item, 'card')", picker)
         self.assertIn("pickChoice(target, s, item, 'row')", edit)
         # the asks: the same as the picker's always were (a model, a capture, an add at the "+" picked)
-        pick = between(text, 'function pickModel(block, symbol, cab) {', '// The choices shown')
+        pick = between(text, 'function pickModel(block, symbol, cab, form) {', '// The choices shown')
         self.assertIn("chainAsk('add', {dsp: block.dsp, lane: block.lane, place: block.place, symbol, ...withCab});", pick)
         self.assertIn("ask('model', {dsp: block.dsp, id: block.id, symbol, ...withCab});", pick)
         self.assertIn("chainAsk('add', {dsp: block.dsp, lane: block.lane, place: block.place, slot: v.slot, engine: v.engine});", pick)   # (the capture's default version since 2026-12-04: test_leftovers_capture_version)
         self.assertIn("ask('capture', {dsp: block.dsp, id: block.id, slot: v.slot, engine: v.engine});", pick)
-        self.assertIn('item.symbol ? pickModel(block, item.symbol, item.cab) : pickCapture(block, item.capture);', shared)
+        self.assertIn('item.symbol ? pickModel(block, item.symbol, item.cab, item.form) : pickCapture(block, item.capture);', shared)
         # the same DSP room check: the room line, a choice that does not fit marked "full"
         self.assertIn('space: room(block)', shared)
         self.assertIn('full = !inUse && !!space && Number.isFinite(need) && need > space.left + 1e-6;', shared)
@@ -221,10 +221,10 @@ class ClassicPlusTests(unittest.TestCase):
         self.assertIn('if (!target.isPlace) pickHome(target);', text)
         self.assertIn("if (found.remove) rows.append(el('hr'), found.remove);", edit)
         # the Edit area's tabs: Edit | Bypass and controllers | Snapshot values, the Workbench's own tabs' views
-        self.assertIn("[['controls', 'Edit'], ['bypass', 'Bypass and controllers'], ['snaps', 'Snapshot values']]", text)
-        self.assertIn("body = tab === 'bypass' ? bypassView(target, list) : snapshotView(target, list);", edit)
+        self.assertIn("panelTabs('Edit', enabled ? block : null)", text)
+        self.assertIn("body = tabView(tab, target, list);", edit)
         # an input, an output, the split and the mixer: their own card (routing, the split's type) beside the sliders
-        self.assertIn('} else body.append(card(target, false), editParams(target, list));', edit)
+        self.assertIn('} else body.append(card(target, false), editParams(target, list, end));', edit)
 
     def test_every_control_of_the_knob_panel_is_a_slider_or_its_own_widget(self):
         text = page()
@@ -235,7 +235,7 @@ class ClassicPlusTests(unittest.TestCase):
         self.assertIn("const track = el('div', 'track');", row)                         # the rest: a slider
         self.assertIn("if (p.sync) { const sync = el('button', 'sync', 'Sync');", row)  # a time with its tempo sync
         self.assertIn("if (c && c.controller === 19) { const mark = el('i', 'snapmark', 'S');", row)   # moved by snapshots
-        params = between(text, 'function editParams(block, list) {', 'function sliderRow(p) {')
+        params = between(text, 'function editParams(block, list, end) {', 'function sliderRow(p) {')
         # every control the knob panel has (controlsOf), wired the same way (wireControl, setValue for a list)
         self.assertIn("if (isList(p)) { const pick = item.querySelector('select'); pick.onchange = () => { setValue(block, p.id, Number(pick.value), 'single'); pick.blur(); fill(item, p); }; }", params)
         self.assertIn('else wireControl(item, p, block, () => fill(item, p));', params)
@@ -392,7 +392,7 @@ class StageTests(unittest.TestCase):
         self.assertIn('.lay-stage > .insp {', css)
         self.assertIn('.lay-stage > .tool { display: none !important; }', css)
         self.assertNotIn("layout === 'stage' && drawPanel", text)
-        self.assertIn("(panelTab === 'controls' ? '' : ' tabbed')", text)
+        self.assertIn("(panelTab === 'controls' || end ? '' : ' tabbed')", text)
         self.assertIn('.lay-stage > .vw {', css)                                                            # the full views
 
     def test_a_long_name_stays_in_its_own_column(self):
@@ -509,6 +509,16 @@ class AddPicksTheNewBlockTests(unittest.TestCase):
         for way in ('model', 'capture', 'ir'):
             self.assertEqual(out[way][0], {'select': None, 'done': False}, way)                     # not there yet: wait
             self.assertEqual(out[way][1], {'select': {'dsp': 0, 'id': 'block2'}, 'done': True}, way)
+
+    @unittest.skipUnless(NODE, 'node is not installed')
+    def test_an_insert_between_two_blocks_picks_the_new_one_wherever_it_went(self):
+        out = js(ADD % """() => {
+          const follow = workbenchAddFollow({dsp: 0, lane: 0, place: 0, symbol: 'HD2_DistKinkyBoost', insert: true}, reading(), 1000);
+          const made = {dsp: 0, id: 'block2', model: 'HD2_DistKinkyBoost', position: 3, path: 0};
+          return [step(follow, reading()), step(follow, reading([made]))];
+        }""")
+        self.assertEqual(out[0], {'select': None, 'done': False})     # the same model already stands there
+        self.assertEqual(out[1], {'select': {'dsp': 0, 'id': 'block2'}, 'done': True})
 
     @unittest.skipUnless(NODE, 'node is not installed')
     def test_a_slow_add_waits_and_a_wrong_or_refused_one_picks_nothing(self):

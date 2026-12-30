@@ -36,7 +36,7 @@ class NamesTests(Base):
         self.assertTrue(listed[FAR])
         self.assertEqual(self.names(), {FAR: listed[FAR]})
         view = floor_amps.amps_view(self.library, FIRMWARE, self.summary, self.client_.list().data, names=self.names())
-        self.assertEqual(view['numbers']['101'], {'id': None, 'name': listed[FAR], 'what': 'unknown',
+        self.assertEqual(view['numbers']['101'], {'id': None, 'name': listed[FAR], 'what': 'unknown', 'amp': f'{FAR:08x}',
                          'icon': capture_icons.pick(listed[FAR]), 'gear': capture_icons.gear_of(listed[FAR]) or ''})
         self.assertEqual(view['held']['101'], ['original', 'light16', 'light14'])
 

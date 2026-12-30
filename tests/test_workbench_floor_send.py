@@ -1576,6 +1576,23 @@ const chip = P.FloorChip((d, more) => asked.push(more ? [d, more] : [d]), {openP
         self.assertEqual(drawn['chip'], 'Sending to your Floor · in its own window')
         self.assertFalse(drawn['dot'])
 
+    def test_a_host_that_sends_by_itself_says_how_far_it_is_and_can_stop(self):
+        """within: no send window. The card says the host's own words, its button asks "stop", the chip names no window."""
+        def sending(work, **within):
+            return self.state('sending', {'key': 'sending', 'tone': 'wait', 'work': work}, headline={'work': work}, sending=work == 'send',
+                              within=within)
+        drawn = self.draw(sending('send', text='25 %, about 2 min left', stop=True), "find(packs.el, 'Stop the send').onclick();")
+        self.assertIn('Your Floor is being updated.', drawn['text'])
+        self.assertIn('25 %, about 2 min left', drawn['text'])
+        self.assertEqual((drawn['asked'], drawn['chip']), ([['stop']], 'Sending to your Floor'))
+        self.assertNotIn('window', drawn['text'])
+        for work, title in (('check', 'Reading your Floor.'), ('apply', 'The look is going to your Floor.')):
+            drawn = self.draw(sending(work, text='', stop=False))
+            self.assertIn(title + 'It takes a moment.', drawn['text'].replace('. It', '.It'))
+            self.assertNotIn('Stop the send', drawn['buttons'])
+        from focus_view import checked_floor_ask
+        self.assertEqual(checked_floor_ask({'do': 'stop'}), ('stop', None))
+
     def test_each_sentence_has_at_most_one_primary_button(self):
         cases = {
             'in-step': ({'key': 'in-step', 'tone': 'ok', 'source': 'read'}, 'HX Edit and your Floor show the same pictures.', []),
@@ -1863,6 +1880,13 @@ const chip = P.FloorChip((d, more) => asked.push(more ? [d, more] : [d]), {openP
         self.assertIn('Floor tools Not found. Run setup.ps1 again', found['text'])
         self.assertIn('Last reading None yet.', found['text'])
         self.assertTrue(found['chipHidden'])                                       # (no tools: no line in the other tabs)
+
+    def test_a_host_that_downloads_the_tools_offers_them_where_they_are_missing(self):
+        away = {'tools': False, 'live': False, 'hx_edit': True, 'usb': True, 'last': None}
+        found = self.draw(self.state('no-tools', None, connection=away, toolsGet=True), "find(packs.el, 'Get the Floor tools…').onclick();")
+        self.assertEqual(found['asked'], [['check']])
+        self.assertIn('The Floor tools are not on this PC.', found['text'])
+        self.assertNotIn('Get the Floor tools…', self.draw(self.state('no-tools', None, connection=away))['buttons'])
 
     def test_the_sheet_says_what_the_firmware_said(self):
         sheet = "find(packs.el, 'Floor connection…').onclick();"

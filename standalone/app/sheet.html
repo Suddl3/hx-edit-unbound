@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self'">
+<title>Presets</title>
+<style>
+  :root { --panel: #15171c; --raise: #1c1f26; --raise2: #252933; --line: #2a2e38; --ink: #eceef2; --dim: #8d93a0; --unbound: #b070e0; color-scheme: dark; }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; height: 100vh; display: grid; place-items: center; background: rgb(0 0 0 / .55); color: var(--ink); overflow: hidden; user-select: none;
+         font: 13px/1.4 Bahnschrift, 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; }
+  main { display: grid; gap: 12px; padding: 18px 20px; border-radius: 12px; background: var(--panel); box-shadow: 0 0 0 1px #3a3f4b, 0 30px 80px rgb(0 0 0 / .7);
+         width: min(480px, calc(100% - 40px)); max-height: calc(100vh - 40px); }
+  main.wide { width: min(920px, calc(100% - 40px)); height: min(760px, calc(100vh - 40px)); grid-template-rows: auto auto minmax(0, 1fr) auto auto; }
+  h1 { margin: 0; font-size: 17px; font-weight: 600; }
+  label { display: grid; gap: 4px; color: var(--dim); }
+  select, input { height: 34px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: #0e1014; color: var(--ink); font: inherit; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; } .row .space { flex: 1; }
+  button { height: 32px; padding: 0 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--raise); color: var(--ink); font: inherit; cursor: pointer; }
+  button:hover:enabled { background: var(--raise2); } button:disabled { opacity: .45; cursor: default; }
+  button.main { background: rgb(176 112 224 / .22); border-color: var(--unbound); }
+  :focus-visible { outline: 2px solid var(--unbound); outline-offset: 1px; }
+  #grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: 29px; gap: 3px; overflow-y: auto; align-content: start; outline-offset: 3px; }
+  #grid div { display: flex; gap: 7px; padding: 5px 8px; border-radius: 6px; background: var(--raise); cursor: default; white-space: nowrap; overflow: hidden; }
+  #grid div span { color: var(--dim); flex: none; } #grid div b { font-weight: 400; overflow: hidden; text-overflow: ellipsis; }
+  #grid div[aria-selected=true] { background: rgb(176 112 224 / .35); } #grid div.at { box-shadow: inset 0 0 0 1px var(--unbound); }
+  #grid div.before { box-shadow: -3px 0 0 var(--unbound); } #grid div.after { box-shadow: 3px 0 0 var(--unbound); } #grid.dragging div { cursor: grabbing; }
+  #grid div { position: relative; }
+  #grid div.resting { outline: 2px solid var(--unbound); outline-offset: -2px; }
+  /* a row's grip: dragged into a folder, it takes the row's file there */
+  #grid .grip { position: absolute; right: 0; top: 0; bottom: 0; width: 26px; display: grid; place-items: center; font-style: normal; background: var(--raise); color: var(--ink); cursor: grab; opacity: 0; }
+  #grid .grip::after { content: '\2913'; }
+  #grid div:hover .grip, #grid div[aria-selected=true] .grip { opacity: .85; }
+  #grid.dragging .grip { display: none; }
+  #grid div.into { box-shadow: inset 0 0 0 2px var(--unbound); }
+  #grid div.loaded b::after { content: ' (loaded)'; color: var(--dim); }
+  #note { min-height: 18px; margin: 0; color: var(--dim); } #note.bad { color: #ff9c9c; }
+  #lines { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; overflow-y: auto; max-height: 50vh; user-select: text; }
+</style>
+<main id="form" hidden>
+  <h1 id="title"></h1>
+  <div class="row"><label>Setlist <select id="setlist"></select></label><label id="placeLabel">Place <select id="place"></select></label></div>
+  <div id="grid" role="listbox" aria-multiselectable="true" aria-label="Presets" tabindex="0"></div>
+  <label id="nameLabel"><span id="nameWord">Name</span><input id="name" maxlength="16" spellcheck="false" autocomplete="off"></label>
+  <p id="note" role="status"></p>
+  <div class="row">
+    <button id="copy">Copy</button><button id="paste">Paste Here...</button><button id="pasteBefore">Paste Before...</button><button id="pasteAfter">Paste After...</button><button id="rename">Rename...</button><button id="selectAll">Select All</button><button id="import">Import...</button><button id="export">Export...</button><button id="renameSetlist">Rename Setlist...</button>
+    <span class="space"></span><button id="cancel"></button><button id="next" class="main">Save...</button>
+  </div>
+</main>
+<main id="question" hidden role="alertdialog" aria-labelledby="asked">
+  <h1 id="asked"></h1>
+  <ul id="lines"></ul>
+  <div class="row"><span class="space"></span><button id="no">Cancel</button><button id="yes" class="main"></button></div>
+</main>
+<script src="../../src/context_menu.js"></script>
+<script src="../../src/said_words.js"></script>
+<script src="sheet_page.js"></script>
+</html>

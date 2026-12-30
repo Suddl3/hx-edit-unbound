@@ -599,6 +599,15 @@ class PaneDriverTests(unittest.TestCase):
                         model('HD2_AmpNAMLite'), model('HD2_In'), model('HD2_Nope'), model(7),
                         model('HD2_DelayOther', 0, 'inputA'), model('HD2_DelayOther', 0, 'block9'), self.view.checked_model(None)):
             self.assertIsNone(refused)
+        # the form of a model is asked for by name, and only where the host's catalog says it can be made
+        form = lambda symbol, form: self.view.checked_model({'dsp': 0, 'id': 'block2', 'symbol': symbol, 'form': form})
+        self.assertIsNone(form('HD2_DelayOther', 'stereo'))
+        catalog = self.view.catalog()
+        with mock.patch.object(self.view, 'catalog', lambda: {**catalog, 'forms': {'HD2_DelayTest': ['stereo'], 'HD2_DelayOther': ['stereo']}}):
+            self.assertEqual(form('HD2_DelayOther', 'stereo')['form'], 'stereo')
+            self.assertEqual(form('HD2_DelayTest', 'stereo')['form'], 'stereo')               # the same model, its other form
+            self.assertIsNone(form('HD2_DelayTest', 'mono'))
+            self.assertIsNone(form('HD2_DelayOther', 'dual'))
         capture = lambda slot, dsp=1, block='block0': self.view.checked_capture({'dsp': dsp, 'id': block, 'slot': slot})
         self.assertEqual(capture(24), {'action': 'capture', 'dsp': 1, 'id': 'block0', 'slot': 24})
         self.assertEqual(capture(18, 0, 'block2')['slot'], 18)        # another block becomes a NAM block with that capture
@@ -792,7 +801,7 @@ class ScriptTests(unittest.TestCase):
         for piece in ("'preset': view.checked_preset", 'nam_level.load_preset(number)', 'Thread(target=focus_load, args=(value, view), daemon=True).start()'):
             self.assertIn(piece, launcher)
         page = (ROOT / 'focus_view.html').read_text(encoding='utf-8')
-        for piece in ("ask('preset', 'previous')", "ask('preset', 'next')", "ask('preset', index)", "message.type === 'notice'"):
+        for piece in ("loadPreset('previous')", "loadPreset('next')", "loadPreset(index)", "if (state.unsaved !== true) { ask('preset', target); return; }", "message.type === 'notice'"):
             self.assertIn(piece, page)
 
     def test_change_look_asks_the_launcher_which_keeps_it_and_sends_the_looks_back(self):
@@ -832,7 +841,7 @@ class ScriptTests(unittest.TestCase):
         # a background of its own that is the one the block would have anyway is not "its own"
         self.assertIn("if (own && own !== under) return {name: own, from: 'own'};", page)
         # the one Art packs button opens Art packs in the panel, and takes you back
-        self.assertIn("$('lookPacks').onclick = () => { lookTab = lookTab === 'packs' ? 'block' : 'packs'; lookKind = null; drawLook(true); };", page)
+        self.assertIn("$('lookPacks').onclick = () => { dropPacksQuestion(); lookTab = lookTab === 'packs' ? 'block' : 'packs'; lookKind = null; drawLook(true); };", page)
         # a NAM block's big line is its capture's name, the model the small one under it
         for piece in ("title.classList.toggle('named', !!taken);", ".title.named .capture { order: 2;", ".title.named .model { order: 3;"):
             self.assertIn(piece, page)
@@ -879,6 +888,12 @@ class ScriptTests(unittest.TestCase):
         self.assertNotIn('Ctrl+Y', pane)
         self.assertIn('title="Redo (Ctrl+Shift+Z)"', (ROOT / 'focus_view.html').read_text(encoding='utf-8'))
         page = (ROOT / 'focus_view.html').read_text(encoding='utf-8')
+        # each lit only while there is something to take back or bring back (a host that does not say: lit)
+        bar = (ROOT / 'focus_view.html').read_text(encoding='utf-8')
+        line = next(one.strip() for one in bar.splitlines() if "$('undo').disabled" in one)
+        lit = run_js_source('const nodes = {undo: {}, redo: {}}, $ = id => nodes[id], bar = state => { ' + line + ' return [!nodes.undo.disabled, !nodes.redo.disabled]; };',
+                            '[{undo: true, redo: false}, {undo: false, redo: true}, {undo: false, redo: false, lookRedo: true}, {}].map(bar)')
+        self.assertEqual(lit, [[True, False], [False, True], [False, True], [True, True]])
         for piece in ("ask('undo')", "ask('redo')", "ask('snapshot', index)"):
             self.assertIn(piece, page)
 

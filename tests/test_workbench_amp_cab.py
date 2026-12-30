@@ -188,18 +188,18 @@ class AmpCabPageTests(unittest.TestCase):
     def test_the_workbench_carries_the_cab_from_the_row_to_the_ask(self):
         page = (SRC / 'workbench.html').read_text(encoding='utf-8')
         for piece in ("const cab = !query && !!s.group && !!s.group.cab;",
-                      "inUse = item.symbol === block.model && !!item.cab === !!block.cab;",
+                      "inUse = item.symbol === block.model && !!item.cab === !!block.cab && sameForm(item, block);",
                       "ask('model', {dsp: block.dsp, id: block.id, symbol, ...withCab});",
                       "chainAsk('add', {dsp: block.dsp, lane: block.lane, place: block.place, symbol, ...withCab});",
-                      "item.symbol ? pickModel(block, item.symbol, item.cab) : pickCapture(block, item.capture);"):
+                      "item.symbol ? pickModel(block, item.symbol, item.cab, item.form) : pickCapture(block, item.capture);"):
             self.assertIn(piece, page)
         layout = (SRC / 'workbench_layout.js').read_text(encoding='utf-8')
         self.assertIn('asked.symbol === choice.symbol && !!asked.cab === !!choice.cab', layout)
 
     def test_focus_mode_carries_the_cab_too(self):
         page = (SRC / 'focus_view.html').read_text(encoding='utf-8')
-        self.assertIn("if (cab) ask('model', {dsp: block.dsp, id: block.id, symbol, cab: true});", page)
-        self.assertIn("modelRow(symbol, '', group.cab)", page)
+        self.assertIn("if (cab) ask('model', {dsp: block.dsp, id: block.id, symbol, cab: true, ...form});", page)
+        self.assertIn("modelRow(symbol, '', group.cab, folder)", page)
 
     def test_the_script_takes_cab_only_as_true_and_passes_it_on(self):
         script = (SRC / 'focus_view.js').read_text(encoding='utf-8')

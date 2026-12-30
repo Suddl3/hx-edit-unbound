@@ -26,8 +26,35 @@ function ampRow(amps, id) {
   return row && typeof row === 'object' ? row : {num: null, versions: {}, todo: {}, message: '', live: ''};
 }
 const ampState = (row, v) => ((row.versions || {})[v] || {}).state || 'no';
+// The same at one number: a Full can be on the Floor at another number than its amp's (state away, at: where)
+const ampStateAt = (row, v, n) => ampState(row, v) === 'away' && row.versions[v].at === n ? 'floor' : ampState(row, v);
 // The versions an amp has to send (made, not on the Floor, a block here): in the Floor's order
 const ampWaiting = row => AMP_VERSIONS.filter(v => AMP_SENDABLE.includes(ampState(row, v)));
+// Whether anything of an amp is on the Floor: a number alone (a send that waits, one that failed) is not
+const ampThere = row => AMP_VERSIONS.some(v => ['floor', 'old', 'damaged', 'damagedx'].includes(ampState(row, v)));
+// Where an amp is, for the heading of its box. row.takeBack: the number a send goes to that can still be taken back (said
+// by a host that keeps the sends that wait: only then is Take it back shown)
+function ampWhere(row, there = ampThere(row)) {
+  if (there) return 'On the Floor · number ' + row.num + (row.takeBack && row.takeBack !== row.num ? ' · goes to number ' + row.takeBack : '');
+  if (row.takeBack || (row.num && ampGoing(row).length)) return 'Goes to number ' + (row.takeBack || row.num);
+  return 'Not on the Floor yet' + (row.num ? ' · number ' + row.num : '');
+}
+// The number a send goes to is spoken for from the click on, before the next library message (amps.inTurn: a host that
+// sends one after another says so)
+function ampTake(amps, n, row) {
+  if (!amps || !amps.inTurn || !amps.numbers || amps.numbers[String(n)]) return;
+  amps.numbers[String(n)] = {id: row.id, name: row.name, what: 'amp'};
+  if (amps.nextFree === n) { let next = n + 1; while (next <= 128 && amps.numbers[String(next)]) next++; amps.nextFree = next <= 128 ? next : null; }
+}
+// What was sent and is in no library message yet: one drawn before the click reached the host does not free its number
+// (ten seconds at most: a host that is not connected says nothing about the send)
+const ampSent = new Map();
+function ampStillTaken(amps, now = Date.now()) {
+  for (const [id, sent] of ampSent) {
+    if (now - sent.at > 10000 || ampRow(amps, id).num === sent.num) ampSent.delete(id);
+    else ampTake(amps, sent.num, sent.row);
+  }
+}
 const ampGoing = row => AMP_VERSIONS.filter(v => ampState(row, v) === 'going');
 // The list's one button per amp: {words, act: 'pick' | 'send' | 'none', variants}
 function ampButton(row) {
@@ -85,6 +112,8 @@ function ampUsersWords(answer, n, name) {
   const shown = p.slice(0, 3).join(', ') + (p.length > 3 ? ' and ' + (p.length - 3) + ' more' : '');
   return (p.length === 1 ? '1 preset plays' : p.length + ' presets play') + ' number ' + n + ' (' + shown + '): ' + (p.length === 1 ? 'it' : 'they') + ' will play ' + name + '.';
 }
+// A free number that presets play all the same (their capture was taken off, or never sent here): what to say, else ''.
+const ampFreeWords = (answer, n, name) => answer && answer.state === 'known' && (answer.presets || []).length ? ampUsersWords(answer, n, name) : '';
 // Words from the engine, as the start of a sentence
 const ampCap = words => { const w = String(words || '').trim(); return w ? w[0].toUpperCase() + w.slice(1) : ''; };
 const ampSentence = words => { const w = ampCap(words); return w && !/[.?!]\)?$/.test(w) ? w + '.' : w; };
@@ -172,7 +201,7 @@ function ampOnBlock(amps, rows, block, slots) {
     return {num, variant, id: null, name: spot.name || 'Number ' + num, icon: spot.icon || '', gear: spot.gear || '', row: null,
             amp: ampFloorOnlyRow({num, variant: held[0], lacks: true}, variant, held), state: 'absent', missing: true, floorOnly: true};
   }
-  const state = row ? ampState(row, variant) : 'empty';
+  const state = row ? ampStateAt(row, variant, num) : 'empty';
   return {num, variant, id: id || null, name: (libRow && libRow.name) || (spot && spot.name) || 'Number ' + num, icon: libRow ? libRow.icon || '' : '',
           gear: libRow ? libRow.gear || '' : '', row: libRow, amp: row, state, missing: !['floor', 'old'].includes(state)};
 }
@@ -228,7 +257,7 @@ function ampVersionChoices(on, ctx) {
   // send or make is not the last word: a pick opens the check of every amp; the NAM A2 Full holds one amp only)
   const every = ctx.every === true;
   const segments = order.map(v => {
-    const own = ampState(row, v), engine = AMP_VERSION_BLOCK[v], seg = {v, name: AMP_NAMES[v], block: AMP_BLOCKS[v], current: v === current, can: false, why: '', offer: null, plays: ''};
+    const own = ampStateAt(row, v, num), engine = AMP_VERSION_BLOCK[v], seg = {v, name: AMP_NAMES[v], block: AMP_BLOCKS[v], current: v === current, can: false, why: '', offer: null, plays: ''};
     const s = every && !seg.current && ['pc', 'bad', 'damaged', 'make', 'going'].includes(own) ? 'floor' : own;
     if (AMP_LITE_ORDER.includes(v) && mates.length) { const both = ampLightest([v, ...mates]); if (both !== v) seg.plays = both; }
     if (seg.current) { seg.why = ['floor', 'old'].includes(s) ? 'This block plays it' : ampSilentWords(s, AMP_NAMES[v]); return seg; }
@@ -236,6 +265,7 @@ function ampVersionChoices(on, ctx) {
     if (s === 'absent') { seg.why = 'Not on the Floor. Only an amp in your library can be made in another version'; return seg; }
     if (s === 'pc' || s === 'bad' || s === 'damaged') { seg.why = s === 'damaged' ? 'Damaged on the Floor: send it again' : s === 'bad' ? 'Did not arrive on the Floor: send it again' : 'Not on the Floor yet'; seg.offer = 'send'; return seg; }
     if (s === 'damagedx') { seg.why = 'Damaged on the Floor, and not on this PC'; return seg; }
+    if (s === 'away') { seg.why = (row.versions[v].words || 'On the Floor at another number') + ': set the Model of a NAM A2 Full block to it'; return seg; }
     if (s === 'going') { seg.why = 'On its way to the Floor'; return seg; }
     if (s === 'make') { seg.why = 'Not made yet (' + (AMP_MAKE[v] || 'a few minutes') + ' on this PC)'; seg.offer = 'make'; return seg; }
     if (s === 'noblock') { seg.why = 'This Floor has no ' + AMP_BLOCKS[v] + ' block'; return seg; }
@@ -467,9 +497,12 @@ function ampNumberList(anchor, id, current, onPick, off) {
 
 // What a pick of a number in the list does: an amp without one gets the send dialog; one with a number moves (asked
 // first, the presets of both numbers said); null takes it off (asked first)
+// (row.floorNumbers: a copy from before the versions counts too)
+const ampOnFloor = (row, amp) => ampThere(amp) || Object.keys(row.floorNumbers || {}).length > 0;
 async function ampPicked(row, n) {
   const amp = ampRow(lib.amps, row.id);
   if (n === null) {
+    if (amp.takeBack && !ampOnFloor(row, amp)) { ampAsk('ampCancel', row.id); return; }      // (nothing is there yet)
     if (await confirmBox('Take “' + row.name + '” off the Floor? Every version at number ' + amp.num + ' comes off. It stays in your library. A preset known to play number ' + amp.num + ' keeps this from happening, and is named.', 'Take off the Floor')) ampAsk('ampOff', row.id);
     return;
   }
@@ -536,9 +569,16 @@ function ampList(rows) {
   t.append(sum);
   return t;
 }
+function ampBack(row, amp) {
+  const back = el('button', 'btn sm', 'Take it back');
+  back.title = 'It waits to go to number ' + amp.takeBack + '. Taken back, it is not sent.';
+  back.onclick = e => { e.stopPropagation(); ampAsk('ampCancel', row.id); };
+  return back;
+}
 function ampAct(r, amp) {
   const act = el('div', 'act'), what = ampButton(amp);
   act.setAttribute('role', 'cell');
+  if (amp.takeBack) { act.append(ampBack(r, amp)); return act; }
   if (what.act === 'none' && !ampGoing(amp).length) { act.append(el('span', 'ok', what.words)); return act; }
   const b = el('button', 'btn sm' + (what.act === 'send' ? ' pri' : ''), what.words);
   if (what.act === 'none') { b.disabled = true; act.append(b); return act; }
@@ -556,8 +596,8 @@ function ampMeter(meter) {
 
 // ---- the side in Pictures: "On the Floor" for one amp -------------------------------------------------------------------
 function ampSideBox(row) {
-  const amp = ampRow(lib.amps, row.id), box = el('div', 'ampbox'), head = el('div', 'btnrow');
-  head.append(el('h5', '', amp.num ? 'On the Floor · number ' + amp.num : 'Not on the Floor yet'), el('span', 'sp'),
+  const amp = ampRow(lib.amps, row.id), there = ampOnFloor(row, amp), box = el('div', 'ampbox'), head = el('div', 'btnrow');
+  head.append(el('h5', '', ampWhere(amp, there)), el('span', 'sp'),
     ampNumberPick(row.id, amp.num, n => ampPicked(row, n), {label: row.name + ' number', off: true}));
   box.append(head);
   const vl = el('div', 'vl');
@@ -574,7 +614,8 @@ function ampSideBox(row) {
   go.disabled = what.act === 'none';
   go.onclick = () => what.act === 'pick' ? ampSendDialog(row, lib.amps.nextFree) : ampSendNow(row, amp.num, what.variants);
   const line = el('div', 'btnrow'); line.append(go);
-  if (amp.num) { const off = el('button', 'btn', 'Take off the Floor'); off.onclick = () => ampPicked(row, null); line.append(el('span', 'sp'), off); }
+  if (amp.takeBack) { const back = ampBack(row, amp); back.className = 'btn'; line.append(back); }
+  if (amp.num && (there || !amp.takeBack)) { const off = el('button', 'btn', 'Take off the Floor'); off.onclick = () => ampPicked(row, null); line.append(el('span', 'sp'), off); }
   box.append(line);
   if (amp.message) box.append(el('span', 'note2', amp.message));
   return box;
@@ -583,6 +624,7 @@ function ampSideBox(row) {
 // ---- the send dialog (picture 3), its progress and "stopped partway" (picture 4) ---------------------------------------
 let ampDialog = null, ampUsers = {};
 function ampDoneArrived(data) {
+  if (data) ampSent.delete(data.id);
   if (!ampDialog || ampDialog.phase !== 'going' || !data || data.id !== ampDialog.row.id) return;
   ampDialog.said = {ok: !!data.ok, words: String(data.words || ''), queued: !!data.queued, touched: !!data.touched};
   if (ampDialog.draw) ampDialog.draw();
@@ -637,6 +679,7 @@ function ampDrawAsk(d) {
     numrow.append(el('span', 'sp'), free);
   }
   nb.append(numrow);
+  if (!amps.nextFree && !at.own) nb.append(el('small', 'full', 'All ' + (amps.hi || 128) + ' numbers are taken. Pick the one to replace, or take a capture off the Floor first.'));
   if (at.other) {
     const warn = el('div', 'warn'), ww = el('div'), other = at.other.id ? ampLibRow(at.other.id) : null;
     const otherName = at.other.name || (at.other.what === 'damaged' ? 'the damaged files' : 'a capture this library does not know');
@@ -645,7 +688,17 @@ function ampDrawAsk(d) {
     warn.append(other ? image(libPicture(other.icon, other), '', true) : el('span'), ww);
     warn.setAttribute('role', 'note');
     nb.append(warn);
-  } else if (at.free) ampAskUsers(n);
+  } else if (at.free) {
+    const users = ampAskUsers(n), words = ampFreeWords(users, n, row.name);
+    if (!users) nb.append(el('small', 'q', ampUsersWords(null, n, row.name)));   // (reading every preset can take half a minute)
+    if (words) {
+      const warn = el('div', 'warn'), ww = el('div');
+      ww.append(el('b', '', 'Free, but not unused'), el('small', '', words));
+      warn.append(el('span'), ww);
+      warn.setAttribute('role', 'note');
+      nb.append(warn);
+    }
+  }
   const lab = el('span', 'l', 'Number'); r1.append(lab, nb);
   const r2 = el('div', 'row'), vs = el('div');
   vs.style.cssText = 'display:grid;gap:5px';
@@ -681,6 +734,8 @@ function ampDrawAsk(d) {
 // else it waits for the close; the dialog shows each version as it goes and what did not arrive
 function ampSendNow(row, n, variants, replace = false) {
   ampAsk('ampSend', row.id, {num: n, variants: variants.slice(), replace: !!replace});
+  ampSent.set(row.id, {num: n, row, at: Date.now()});
+  ampTake(lib.amps, n, row);
   if (!ampDialog || ampDialog.row.id !== row.id) {
     ampClose();
     const shell = ampShell(row, '');
@@ -718,19 +773,21 @@ function ampDrawGoing(d) {
   const parts = [prog, vs], sf = [];
   // (the number still holds another amp: a send again replaces it again, as the first one did)
   const at = ampAt(lib.amps, n, d.row.id), replaceAgain = !!(d.replace && at.other);
-  const againWords = what => (replaceAgain ? 'Replace and send ' : 'Send ') + what + ' to number ' + n;
+  // (another amp has the number by now, and it was not to be replaced: the next free number is offered, not that one)
+  const free = at.other && !at.own && !d.replace ? lib.amps.nextFree : null, to = free || n;
+  const againWords = what => (replaceAgain ? 'Replace and send ' : 'Send ') + what + ' to number ' + to;
   if (verdict.kind === 'nothing') {
     const stop = el('div', 'stop');
     stop.setAttribute('role', 'alert');
-    stop.append(el('b', '', verdict.words), el('br'), ampNothingWords(n, at.other ? at.other.name || 'what it played' : '', d.said.touched));
+    stop.append(el('b', '', verdict.words), el('br'), ampNothingWords(n, at.other && !(at.other.id && !ampThere(ampRow(lib.amps, at.other.id))) ? at.other.name || 'what it played' : '', d.said.touched));
     parts.push(stop);
-    const retry = replaceAgain || d.said.touched;
+    const retry = replaceAgain || d.said.touched || !!free;
     const close = el('button', retry ? 'btn' : 'btn pri', retry ? 'Later' : 'Close');
     close.onclick = ampClose;
     sf.push(el('div', 'sum', 'Nothing was sent.'), el('span', 'sp'), close);
     if (retry) {                      // (the replace or the move stopped before it was finished: the retry finishes it)
       const again = el('button', 'btn pri', againWords(d.variants.length === 1 ? AMP_NAMES[d.variants[0]] : d.variants.length + ' versions'));
-      again.onclick = () => ampSendNow(d.row, n, d.variants, replaceAgain);
+      again.onclick = () => ampSendNow(d.row, to, d.variants, replaceAgain);
       sf.push(again);
     }
     clearInterval(d.timer);
@@ -743,7 +800,7 @@ function ampDrawGoing(d) {
       'Nothing half-sent stays on the Floor: ' + left.map(v => AMP_BLOCKS[v]).join(' and ') + ' blocks on number ' + n + ' do not play it until ' + left.map(v => AMP_NAMES[v]).join(' and ') + (left.length === 1 ? ' arrives.' : ' arrive.'));
     parts.push(stop);
     const later = el('button', 'btn', 'Later'), again = el('button', 'btn pri', againWords(left.length === 1 ? AMP_NAMES[left[0]] : left.length + ' versions'));
-    later.onclick = ampClose; again.onclick = () => ampSendNow(d.row, n, left, replaceAgain);
+    later.onclick = ampClose; again.onclick = () => ampSendNow(d.row, to, left, replaceAgain);
     sf.push(el('div', 'sum', 'Plug the Floor back in if it stopped answering, then send what is missing.'), el('span', 'sp'), later, again);
     clearInterval(d.timer);
   } else {
@@ -967,14 +1024,14 @@ function ampPickerCards(block, cards, query, seg) {
   // (the Floor's rule, the owner's decision 1: a block's Model only an amp that has the block's version; the others are
   // not offered, as the Floor's Model knob skips them. amp_rule.js, the launcher's table lib.amps.held)
   const table = typeof ampRuleTable === 'function' ? ampRuleTable(amps.held) : null;
-  const offered = all.filter(x => ['floor', 'old'].includes(ampState(x.amp, want)) && (typeof ampRuleOffers !== 'function' || ampRuleOffers(table, x.n, want)));
+  const offered = all.filter(x => ['floor', 'old'].includes(ampStateAt(x.amp, want, x.n)) && (typeof ampRuleOffers !== 'function' || ampRuleOffers(table, x.n, want)));
   const hidden = all.length - offered.length;
   const items = offered.filter(x => !q || x.row.name.toLowerCase().includes(q) || String(x.n) === q)
     .filter(x => typeof pickedKind === 'undefined' || !pickedKind || typeof namKind !== 'function' || namKind(x.row) === pickedKind);
   const g = el('div', 'ag');
   g.setAttribute('role', 'listbox'); g.setAttribute('aria-label', 'Amps by number');
   for (const x of items) {
-    const s = ampState(x.amp, want), has = ['floor', 'old'].includes(s), here = on && on.num === x.n;
+    const s = ampStateAt(x.amp, want, x.n), has = ['floor', 'old'].includes(s), here = on && on.num === x.n;
     const t = el('button', 'at' + (has ? '' : ' miss') + (here ? ' on' : ''));
     t.setAttribute('role', 'option'); t.setAttribute('aria-selected', String(!!here));
     t.append(el('span', 'n', 'Number ' + x.n), image(libPicture(x.row.icon, x.row), '', true, true), el('b', '', x.row.name));
@@ -1006,5 +1063,5 @@ function ampTileMark(block, strip) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = {ampSilentWords, ampVerdict, ampNothingWords, ampChipCounts, ampCap, ampSentence, AMP_VERSIONS, AMP_NAMES, ampsShown, ampRow, ampWaiting, ampButton, ampCell, ampMeterLines, ampAt, ampSum, ampUsersWords, ampOutcome, ampOnBlock, ampFloorList, ampFloorOnlyRow, ampVersionChoices};
+  module.exports = {ampStillTaken, ampThere, ampWhere, ampTake, ampFreeWords, ampSilentWords, ampVerdict, ampNothingWords, ampChipCounts, ampCap, ampSentence, AMP_VERSIONS, AMP_NAMES, ampsShown, ampRow, ampWaiting, ampButton, ampCell, ampMeterLines, ampAt, ampSum, ampUsersWords, ampOutcome, ampOnBlock, ampFloorList, ampFloorOnlyRow, ampVersionChoices};
 }

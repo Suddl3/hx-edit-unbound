@@ -52,7 +52,7 @@ class PageCostTests(unittest.TestCase):
     def test_p2_whether_a_choice_fits_is_counted_as_hx_edit_counts_it(self):
         page = text('workbench.html')
         facts = between(page, 'function choiceFacts(block, space, item) {', '\n}\n')
-        self.assertIn('need = admitOf(item.symbol);', facts)
+        self.assertIn('need = own ?? admitOf(item.symbol);', facts)     # (own: the stereo form's, where the host gives it)
         # (a capture card: the declared figure of the block it goes on, workbenchNamLoad; test_store_full_drag)
         self.assertIn('const cost = kept ? 0 : workbenchNamLoad(loads, engine), need = cost;', facts)
         self.assertEqual(facts.count('full = !inUse && !!space && Number.isFinite(need) && need > space.left + 1e-6;'), 1)

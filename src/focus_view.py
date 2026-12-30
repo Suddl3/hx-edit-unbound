@@ -584,7 +584,7 @@ def tidy_looks(looks, assign, scenes, models):
     return looks
 
 
-FLOOR_ASKS = ('refresh', 'send', 'apply', 'check', 'use', 'artGet', 'artStop', 'restarted', 'show')
+FLOOR_ASKS = ('refresh', 'send', 'apply', 'check', 'use', 'artGet', 'artStop', 'restarted', 'show', 'stop')
 ART_VARIANTS = ('named', 'plain', 'captures')   # floor_send.ART_FILES (the real-gear pack with brand names, or plain), or the full-size capture pictures
 GEAR_CHOICES = ('helix-3d', 'real-3d', 'real-named', 'real-plain')     # nam_catalog.GEAR_CHOICES: Show gear as
 
@@ -594,7 +594,8 @@ def checked_floor_ask(value):
     argument) or None: "refresh" (its state again), "send" (Update your Floor, asked on the page first: HX Edit closes),
     "apply" (Apply now), "check" (Check the Floor again: HX Edit closes for a moment), "use" with a Show gear as choice,
     "artGet" with the variant ("named", "plain" or "captures"), "artStop", "restarted" (Done on "Restart your Floor"),
-    "show" (the running send window in front; never starts one)."""
+    "show" (the running send window in front; never starts one), "stop" (the running send, where the page's own program
+    does it: state.within; there is none in HX Edit)."""
     if not isinstance(value, dict) or value.get('do') not in FLOOR_ASKS:
         return None
     if value['do'] == 'artGet':
@@ -907,29 +908,6 @@ def write_notify(settings=None):
     return (settings or {}).get('focusWriteNotify') is not False
 
 
-def prepare_focus():
-    """FocusView.exe, built beside the TONE3000 pane with the same WebView2 SDK (compiled once per source)."""
-    from tone_browser import SDK_ASSETS, SDK_VERSION, place_sdk
-    source = ROOT / 'focus_view.cs'
-    build = ROOT / 'build' / f'tone-browser-{SDK_VERSION}'
-    exe = build / 'FocusView.exe'
-    if exe.is_file() and (not source.is_file() or exe.stat().st_mtime_ns >= source.stat().st_mtime_ns):
-        return exe
-    place_sdk(build)                      # (shared with the TONE3000 window: only what is missing or differs)
-    compiler = Path(os.environ.get('WINDIR', r'C:\Windows')) / 'Microsoft.NET' / 'Framework' / 'v4.0.30319' / 'csc.exe'
-    references = ['System.Windows.Forms.dll', 'System.Drawing.dll', 'System.Web.Extensions.dll',
-                  *(str(build / Path(name).name) for name in SDK_ASSETS[:2])]
-    temporary = build / 'FocusView-new.exe'
-    result = subprocess.run(
-        [str(compiler), '/nologo', '/target:winexe', '/platform:x86', '/codepage:65001', f'/out:{temporary}',
-         *(f'/reference:{assembly}' for assembly in references), str(source)],
-        capture_output=True, text=True, errors='replace', timeout=45, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
-    if result.returncode:
-        raise OSError(f'Could not build the Focus Mode pane.\n\n{result.stdout.strip()}')
-    temporary.replace(exe)
-    return exe
-
-
 def pane_command(exe, parent, profile, folders, page=PAGE):
     """FocusView.exe <parent window> <profile folder> <page url> <host=folder>… (the Workbench: page workbench.html)"""
     return [str(exe), str(int(parent)), str(profile), _url('app', page),
@@ -974,6 +952,7 @@ class FocusView:
         self.dsp = None
         self.look = look_view(self.settings)             # the defaults and every preset's look (show_look after a change)
         self.floor = None                                # floor_view: Floor look's Art packs (show_floor)
+        self.metronome = None                            # floor_metronome.Metronome.view (show_metronome); None: no tile
         self.store = {}                                  # the capture store as the library sees it (show_store)
         self.worker = Thread(target=self._run, daemon=True)
         self.worker.start()
@@ -1016,6 +995,11 @@ class FocusView:
     def show_floor(self, state):
         """Floor look's Art packs and its one line (floor_send.FloorActions.state) for the page (floor_packs.js)."""
         self.queue.put(('floor', floor_view(state)))
+
+    def show_metronome(self, view):
+        """The loaded preset's metronome values for the page's tile (floor_metronome.Metronome.view, metronome.js); None:
+        no tile."""
+        self.queue.put(('metronome', dict(view) if isinstance(view, dict) else None))
 
     def show_look(self, settings=None):
         """The looks as settings.json has them now, to the page (after a change here or on the Floor look page)."""
@@ -1197,11 +1181,15 @@ class FocusView:
         cab = self._cab(value)
         if not block or not str(block.get('id', '')).startswith('block') or not isinstance(symbol, str) or cab is None:
             return None
-        if symbol not in self._offered(cab) or (symbol == block.get('model') and cab == bool(block.get('cab'))):
+        form = self._form(value, symbol)
+        if symbol not in self._offered(cab) or form is None:
+            return None
+        if (symbol == block.get('model') and cab == bool(block.get('cab'))
+                and self._plain(form or (block.get('form') == 'stereo' and 'stereo')) == self._plain(block.get('form'))):
             return None
         if self._full_refused(block['dsp'], block=block, becomes=symbol):
             return None
-        command = {'action': 'model', 'dsp': block['dsp'], 'id': block['id'], 'symbol': symbol}
+        command = {'action': 'model', 'dsp': block['dsp'], 'id': block['id'], 'symbol': symbol, **({'form': form} if form else {})}
         return {**command, 'cab': True} if cab else command
 
     @staticmethod
@@ -1210,6 +1198,16 @@ class FocusView:
         when what it says is not that."""
         cab = value.get('cab', False) if isinstance(value, dict) else False
         return cab if isinstance(cab, bool) else None
+
+    def _form(self, value, symbol):
+        """The form of the model a request names ('' when it names none; workbench_layout.js modelForm), None when this
+        host cannot make it: the catalog's "forms" has those it can, HX Edit's own page has none."""
+        form, own = value.get('form', ''), (self.catalog().get('forms') or {}).get(symbol) or ()
+        return form if form == '' or form in own or (form == 'mono' and 'stereo' in own) else None
+
+    @staticmethod
+    def _plain(form):
+        return form if form and form != 'mono' else ''
 
     def _offered(self, cab=False):
         """The models HX Edit's picker offers (cab: the amps of its Amp+Cab category)."""
@@ -1550,9 +1548,11 @@ class FocusView:
         if cab is None or (cab and (not isinstance(symbol, str) or slot is not None)):
             return None
         if isinstance(symbol, str) and slot is None:
-            if symbol not in self._offered(cab) or self._full_refused(where[0], becomes=symbol):
+            form = self._form(value, symbol)
+            if form is None or symbol not in self._offered(cab) or self._full_refused(where[0], becomes=symbol):
                 return None
-            return {**command, 'symbol': symbol, 'cab': True} if cab else {**command, 'symbol': symbol}
+            command = {**command, 'symbol': symbol, **({'form': form} if form else {})}
+            return {**command, 'cab': True} if cab else command
         whole = not isinstance(slot, bool) and isinstance(slot, int) and 1 <= slot <= 127
         # (a Lite-store Floor: a capture's store number may be 128 too; _capture_engine checks it against the store's LIST)
         stored = STORE_CAPTURES['lite'] and not isinstance(slot, bool) and isinstance(slot, int) and 1 <= slot <= 128
@@ -1884,6 +1884,7 @@ class FocusView:
 
     # -- the worker: the only thread that touches the pane's process ---------------------------------------------
     def _start(self):
+        from focus_pane import prepare_focus       # (HX Edit's window only)
         exe = self.exe or prepare_focus()
         profile = Path(os.environ.get('LOCALAPPDATA', Path.home())) / 'HX Edit NAM' / self.PROFILE
         profile.mkdir(parents=True, exist_ok=True)
@@ -2030,6 +2031,10 @@ class FocusView:
             self.floor = value
             if self.page_ready:
                 self._write('P', {'type': 'floor', 'floor': value})
+        elif kind == 'metronome':
+            self.metronome = value
+            if self.page_ready:
+                self._write('P', {'type': 'metronome', 'metronome': value})
         elif kind == 'load':
             if self.on and isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 127:
                 self._act('load', value)
@@ -2053,6 +2058,8 @@ class FocusView:
                 self._show_store()
                 if getattr(self, 'floor', None) is not None:
                     self._write('P', {'type': 'floor', 'floor': self.floor})
+                if getattr(self, 'metronome', None) is not None:
+                    self._write('P', {'type': 'metronome', 'metronome': self.metronome})
                 self._place()
                 self._show_state()
                 self._show_dsp()
