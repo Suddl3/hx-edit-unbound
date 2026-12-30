@@ -1512,6 +1512,8 @@ function chainSizes(paths) {
   YA = s.YA; YB = s.YB; TILE_H = s.TILE_H; TILE_TOP = s.TILE_TOP; TILE_W = s.TILE_W; TAG = s.TAG || 0;
   return s;
 }
+// What the NAM blocks are called and drawn with: the library says it, and it can come after the state.
+const chainNames = () => state.blocks.map(capture).map(c => c && [c.slot, c.name, c.icon, c.gear, c.variant]);
 let shownChain = '';
 function geometry(width) {
   // Eight places between the input (left) and the output (right); a gap is where the split or the mixer sits.
@@ -1553,7 +1555,7 @@ function drawChain(force) {
   // (while an add's "Adding ..." card shows, the coming tile is the lit one, not the block picked before)
   const now = picking && picking.adding ? state.blocks.find(b => !picking.insert && b.dsp === picking.dsp && /^block/.test(b.id) && b.position === picking.place && b.path === picking.lane) || {dsp: picking.dsp, id: 'pending'} : current();
   const key = JSON.stringify([width, layout, sizes, paths.map(p => [p.a, p.b, p.from, p.to, p.split, p.join, p.inputB, p.outputB, p.input, p.output].map(x => JSON.stringify(x))),
-                              now && [now.dsp, now.id], several && several.blocks, (state.captures || []).map(c => [c.slot, c.name, c.icon]), (state.irs || []).map(i => [i.slot, i.name]), dsp,
+                              now && [now.dsp, now.id], several && several.blocks, (state.captures || []).map(c => [c.slot, c.name, c.icon]), (state.irs || []).map(i => [i.slot, i.name]), chainNames(), dsp,
                               layout === 'stage' ? stageKey() : null, previewKey(), fullLocked()]);
   if (!force && key === shownChain) return;
   if (dragging) return;                                         // (redrawn when the drag ends)
@@ -7474,7 +7476,7 @@ function receive(message) {
     return;
   }
   else if (message.type === 'toolClosed') { toolClosed(); return; }
-  else if (message.type === 'library') { lib = message.library && typeof message.library === 'object' ? message.library : null; storeRemoving = null; if (lib && lib.amps && typeof ampStillTaken === 'function') ampStillTaken(lib.amps); shownLib = ''; shownDrawer = ''; drawLibrary(); drawDrawer(); drawLiteMigration(); drawTray(); heldOver(); return; }
+  else if (message.type === 'library') { lib = message.library && typeof message.library === 'object' ? message.library : null; storeRemoving = null; if (lib && lib.amps && typeof ampStillTaken === 'function') ampStillTaken(lib.amps); shownLib = ''; shownDrawer = ''; if (catalog && state && !view.full) drawChain(); drawLibrary(); drawDrawer(); drawLiteMigration(); drawTray(); heldOver(); return; }
   else if (message.type === 'session' && message.kind === 'toneEnded') { toneGone(); shownChain = ''; if (state && catalog) drawChain(); return; }
   else if (message.type === 'session' && message.kind === 'tone') { toolArrived(); toneTray = message.data || null; shownTray = ''; drawTray(); drawMini(); drawChain(); return; }
   else if (message.type === 'session' && message.kind === 'toolOpen') { toolArrived(); return; }

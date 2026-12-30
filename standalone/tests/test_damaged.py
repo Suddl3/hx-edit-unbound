@@ -2,6 +2,7 @@
 import json
 
 import editor_doubles  # noqa: F401  (first: it keeps the editor's modules away from the user's folder)
+import preset_samples as S
 import pytest
 import test_area_files as files
 import test_area_levels as levels
@@ -200,6 +201,17 @@ def test_a_backup_keeps_its_bytes_where_hx_edit_sees_an_empty_place(rig):
     assert hxbackup.write(found) == path.read_bytes()
     (rig.folder / 'out').mkdir()
     assert rig.pick('extractBackup', path, rig.folder / 'out')[-1].startswith('Damaged in the backup, so left out: 095 in ONE. 6 presets')
+
+
+def test_a_backup_keeps_the_bytes_of_a_preset_no_file_can_hold(rig):
+    blob = S.blob({**tone_models.sections(), 0: S.chain({1: S.block(999, 0.5)})})
+    rig.fake.presets[0, 1] = StoredPreset('Odd', blob)
+    path = rig.folder / 'f.hxb'
+    said = rig.pick('backup', path)[-1]
+    assert said.startswith('Kept only as raw bytes: 001 in ONE. Backup made: 5 presets')
+    assert 'amaged' not in said and 'could not be read' not in said
+    found = hxbackup.read(path.read_bytes())
+    assert found.setlists[0].damaged == {1: ('Odd', blob)} and found.setlists[0].presets[1] is None and not sent(rig.fake, blob)
 
 
 @pytest.mark.parametrize('held', [{'x': {}}, {'3': {'name': 'A', 'data': 'zz'}}, {'3': 5}, [1]])

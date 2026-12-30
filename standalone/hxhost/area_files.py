@@ -316,8 +316,10 @@ class FilesArea(Area):
         save_backup(paths[0], taken.backup)
         count = sum(preset is not None for setlist in taken.backup.setlists for preset in setlist.presets)
         lost = f" IR slots that could not be read: {', '.join(str(slot + 1) for slot in taken.irs)}." if taken.irs else ""
-        bad = self._damaged(dict(enumerate(taken.backup.setlists)))
-        self.say((f"Damaged, so only kept as raw bytes: {bad}. " if bad else "") + f"Backup made: {_count(count, 'preset')}, {_count(len(taken.backup.irs), 'IR')} and the settings are in {paths[0].name}."
+        bad = spoken([(number, place) for number, setlist in enumerate(taken.backup.setlists) for place in setlist.damaged
+                      if (number, place) not in taken.odd], self._names())
+        odd = f"Kept only as raw bytes: {spoken(taken.odd, self._names())}. " if taken.odd else ""
+        self.say((f"Damaged, so only kept as raw bytes: {bad}. " if bad else "") + odd + f"Backup made: {_count(count, 'preset')}, {_count(len(taken.backup.irs), 'IR')} and the settings are in {paths[0].name}."
                  + self._missing(taken.presets) + lost)
 
     # -- files out of a backup; the Floor is not needed
@@ -544,7 +546,7 @@ class FilesArea(Area):
         save_backup(own, taken.backup)
         # Compared with the file on the disk, which is all there is to go back to.
         now = hxbackup.read(own.read_bytes())
-        if missing := [spot for spot in taken.presets if spot[0] in parts.setlists]:
+        if missing := [spot for spot in (*taken.presets, *taken.odd) if spot[0] in parts.setlists]:
             raise FileProblem(f"Nothing was restored: the backup of now lacks presets that could not be read ({self._listed(missing)}).")
         if parts.irs and taken.irs:
             raise FileProblem("Nothing was restored: the backup of now lacks IRs that could not be read.")

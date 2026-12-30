@@ -192,11 +192,14 @@ class LockedPathPageTests(unittest.TestCase):
         steps = ('let shown = ' + json.dumps(ENDS) + ';\n'
                  'const $ = () => ({clientWidth: 900, classList: {toggle() {}}}), getComputedStyle = () => ({paddingLeft: "0", paddingRight: "0"});\n'
                  'const chainSizes = () => ({TAG: 88}), shownBlocks = () => shown, current = () => null, stageKey = () => "", previewKey = () => "";\n'
+                 'let names = [];\nconst chainNames = () => names;\n'
                  + text[start:cut].replace('function drawChain(', 'function redraws(') + ' shownChain = key; return true; }\n'
                  'const out = [redraws(false), redraws(false)];\n'
-                 'state.blocks = shown; out.push(redraws(false));')
+                 'state.blocks = shown; out.push(redraws(false));\n'
+                 # (the library came after the state: the same blocks, now with their captures' names)
+                 'names = [[10, "Plexi"]]; out.push(redraws(false), redraws(false));')
         found = self.page(ENDS + [block(0, 1, FULL)], steps)['out']
-        self.assertEqual(found, [True, None, True])
+        self.assertEqual(found, [True, None, True, True, None])
 
 
 if __name__ == '__main__':
