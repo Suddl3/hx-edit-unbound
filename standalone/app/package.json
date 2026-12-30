@@ -1,6 +1,6 @@
 {
   "name": "hx-unbound-app",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "The Workbench and Focus Mode pages in a window of their own",
   "main": "main.js",

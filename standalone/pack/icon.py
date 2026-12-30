@@ -1,4 +1,5 @@
-"""The program's own icon, drawn here (a knob on a dark tile), and put into the packaged exe in place of Electron's."""
+"""The program's own icon, HX Unbound's (two chevrons, violet to teal, on a dark tile), drawn here and put into the packaged exe in place of
+Electron's. All lengths are shares of the picture's size, measured on the 1024 px original."""
 from __future__ import annotations
 
 import ctypes
@@ -9,7 +10,9 @@ from pathlib import Path
 
 SIZES = (16, 20, 24, 32, 40, 48, 64, 128, 256)
 ICON, GROUP = 3, 14                                     # the resource types RT_ICON, RT_GROUP_ICON
-TILE, AMBER, WHITE = (24, 29, 38), (255, 171, 46), (242, 244, 247)
+MIDDLE, RIM, EDGE = (33, 30, 47), (24, 21, 33), (44, 42, 53)        # the tile's colour in its middle and at its rim, and its thin edge
+STOPS = ((0.23, (147, 137, 246)), (0.51, (96, 168, 242)), (0.76, (69, 203, 207)))     # the chevrons' colours, from the top left to the bottom right
+STROKE = 0.074
 
 
 def _segment(x: float, y: float, ax: float, ay: float, bx: float, by: float) -> float:
@@ -18,24 +21,35 @@ def _segment(x: float, y: float, ax: float, ay: float, bx: float, by: float) -> 
     return math.hypot(x - ax - share * dx, y - ay - share * dy)
 
 
+def _mix(one: tuple, other: tuple, share: float) -> tuple:
+    return tuple(a + (b - a) * share for a, b in zip(one, other))
+
+
+def _square(x: float, y: float, half: float, round_by: float) -> float:
+    """How far outside a square with round corners a place is."""
+    qx, qy = abs(x) - half + round_by, abs(y) - half + round_by
+    return math.hypot(max(qx, 0), max(qy, 0)) + min(max(qx, qy), 0) - round_by
+
+
+def _paint(along: float) -> tuple:
+    """The chevrons' colour, along: 0 at the top left corner, 1 at the bottom right one."""
+    for (start, one), (end, other) in zip(STOPS, STOPS[1:]):
+        if along < end:
+            return _mix(one, other, max(0.0, (along - start) / (end - start)))
+    return STOPS[-1][1]
+
+
 def _pixel(x: float, y: float, size: int) -> tuple:
     """(r, g, b, a) of the pixel whose middle is at x, y, from the middle of the picture, in shares of its size."""
     cover = lambda distance: max(0.0, min(1.0, 0.5 - distance * size))
-    round_by, half = 0.22, 0.48
-    qx, qy = abs(x) - half + round_by, abs(y) - half + round_by
-    alpha = cover(math.hypot(max(qx, 0), max(qy, 0)) + min(max(qx, qy), 0) - round_by)
-    radius, width = 0.30, 0.10
-    angle = math.degrees(math.atan2(x, -y))             # (0 at the top, clockwise)
-    if abs(angle) <= 135:
-        ring = abs(math.hypot(x, y) - radius) - width / 2
-    else:                                               # (the arc's round ends, the knob's gap at the bottom)
-        end = math.radians(135)
-        ring = math.hypot(abs(x) - radius * math.sin(end), y + radius * math.cos(end)) - width / 2
-    pointer = _segment(x, y, 0.0, 0.0, 0.15, -0.15) - width / 2
-    colour = TILE
-    for distance, paint in ((ring, AMBER), (pointer, WHITE)):
-        share = cover(distance)
-        colour = tuple(c + (p - c) * share for c, p in zip(colour, paint))
+    tile = _square(x, y, 0.4834, 0.207)
+    colour = _mix(EDGE, _mix(MIDDLE, RIM, min(1.0, 2 * math.hypot(x, y))), cover(tile + 0.0147))
+    chevrons = _segment(abs(x), abs(y), 0.0693, 0.0, 0.266, 0.2503) - STROKE / 2       # (the same in each quarter)
+    colour = _mix(colour, _paint((x + y + 1) / 2), cover(chevrons))
+    # (a breath of white around it, for a dark taskbar)
+    inside = cover(tile)
+    alpha = inside + 0.09 * cover(_square(x, y, 0.5, 0.2236)) * (1 - inside)
+    colour = _mix((255, 255, 255), colour, inside / alpha if alpha else 0)
     return (*(round(c) for c in colour), round(255 * alpha))
 
 

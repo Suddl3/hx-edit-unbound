@@ -10,7 +10,7 @@ An editor for the Helix Floor that talks to it directly over USB. Line 6's HX Ed
 | Linux, 64-bit (x64) | `HX-Unbound-...-linux-x64.tar.gz` |
 | Mac with an Apple chip, macOS 14 or newer | `HX-Unbound-...-macos-arm64.zip` |
 
-They are in the [test releases](https://github.com/MuffinMuncher85/hx-edit-unbound/releases). Nothing has to be installed first: no Python, no Git. To build it yourself: [PACK.md](PACK.md).
+They are in the [test releases](https://github.com/Suddl3/hx-edit-unbound/releases). Nothing has to be installed first: no Python, no Git. To build it yourself: [PACK.md](PACK.md).
 
 ## Start on Windows
 
