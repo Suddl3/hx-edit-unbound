@@ -188,5 +188,7 @@ LIST_START_MAX = SLOT_N                 # the Floor clamps LIST's start to this 
                                         # one at 128 again. The editor lists one number at a time; StoreClient._paged stops
                                         # at a page with nothing new and says what is missing
 REGION_REQUEST_KEYS = (P['amp'], P['places'], P['place'])     # sent only to a Floor with versions 1
-# Not played yet by the Floor (db94457): a Full in place 5 is stored and listed, but AFB reads file n only
-# (store_read_version refuses place 5). A Full sent as a version plays once the Floor's AFB learns place 5.
+# Not played by the Floor (db94457, and its main on 2026-12-30): a Full in place 5 is stored and listed, but AFB reads file
+# n only (store_read_version refuses place 5). So the editor sends a Full to file n at its amp's number, beside the amp's
+# other versions in their places (floor_amps._send_full); the Lite feed skips a Full at file n and plays the places.
+# Editors up to v0.12.0-test.5 sent it to place 5, where it is silent: never counted as played (amp_version_rule).

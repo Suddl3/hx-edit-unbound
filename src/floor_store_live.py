@@ -963,6 +963,7 @@ AMP_UNKNOWN = 'Could not tell whether {who} plays number {n}. Nothing was taken 
 AMP_SENT = 'Sent to the Floor: number {n}'
 AMP_PART = '{got} of {of} versions on the Floor at number {n}'
 AMP_OFF = 'Taken off the Floor: number {n}'
+AMP_FULL_STAYS = 'Its Full stays at number {n}. {why}'
 AMP_NOTHING = 'Nothing was sent: {why}'
 AMP_NOT_OFF = 'Not taken off number {n}: {why}'
 
@@ -998,19 +999,26 @@ def amp_queued(live, library, identity, request, firmware, notice, outcome=None)
             before = floor_amps.number_of(entry)
             said = lambda words, ok: (notice(words), outcome is not None and outcome({'ok': ok, 'words': words, 'queued': ok,
                                                                                               'touched': False}))
-            if live is not None and moves(do, before, request.get('num')):
-                refused = AmpSender(live)._refusal(library, identity, firmware)
-                if refused:
-                    said(refused, False)
+            wanted, stays = request, None
+            if live is not None:
+                sender = AmpSender(live)
+                if moves(do, before, request.get('num')):
+                    refused = sender._refusal(library, identity, firmware)
+                    if refused:
+                        said(refused, False)
+                        return
+                wanted, stays = sender._full_stays(library, identity, request, firmware)
+                if stays and not wanted.get('variants'):        # (nor a replace: nothing would take the old amp's place)
+                    said(stays, False)
                     return
             if do == 'send':
-                ok, words = floor_amps.queue_send(library, identity, request.get('num'), request.get('variants') or (),
-                                                  replace=bool(request.get('replace')))
+                ok, words = floor_amps.queue_send(library, identity, wanted.get('num'), wanted.get('variants') or (),
+                                                  replace=bool(wanted.get('replace')))
             elif do == 'move':
                 ok, words = floor_amps.change_number(library, identity, request.get('num'), replace=bool(request.get('replace')))
             else:
                 ok, words = floor_amps.queue_off(library, identity)
-            said(words if not ok else AMP_WAITING, ok)
+            said(words if not ok else f'{AMP_WAITING}. {stays}' if stays else AMP_WAITING, ok)
         except Exception as error:
             _broke(error, notice, outcome)
     thread = threading.Thread(target=work, name=floor_capture_store.QUEUE_THREAD, daemon=True)
@@ -1094,10 +1102,29 @@ class AmpSender:
         """Before a Take off or a change of number: the words while a preset plays the amp's number, or None."""
         import floor_amps
         entry = library.entries().get(identity) or {}
-        number = floor_amps.number_of(entry)
+        return self._played(floor_amps.number_of(entry), floor_amps.VERSION_ORDER, firmware)
+
+    def _full_stays(self, library, identity, request, firmware):
+        """A send of a Full that is at another number now (a v0.10.0 Full kept its own; the Floor holds it once, so it
+        comes off there): (request, None), or while a preset plays it there the request without the Full, and why."""
+        import floor_amps
+        variants = request.get('variants') if isinstance(request, dict) and request.get('do') == 'send' else None
+        if 'full' not in (variants or ()):
+            return request, None
+        entry = library.entries().get(identity) or {}
+        at = floor_amps.full_elsewhere(entry, request.get('num'))
+        if at is None or at == floor_amps.number_of(entry):         # (its amp's own number: a move, asked already)
+            return request, None
+        why = self._played(at, ('full',), firmware)
+        if not why:
+            return request, None
+        return dict(request, variants=[v for v in variants if v != 'full']), AMP_FULL_STAYS.format(n=at, why=why)
+
+    def _played(self, number, variants, firmware):
+        """The words refusing to take these versions off `number` while a preset plays one there, or None."""
         if number is None:
             return None
-        for variant in floor_amps.VERSION_ORDER:
+        for variant in variants:
             if not played_here(firmware, variant):
                 continue
             answer, why = self.live._rpc('floor_store_users', number, variant)
@@ -1119,6 +1146,9 @@ class AmpSender:
             refused = self._refusal(library, identity, firmware)
             if refused:
                 return refused
+        request, stays = self._full_stays(library, identity, request, firmware)
+        if stays and not request['variants']:           # (nor a replace: nothing would take the old amp's place)
+            return stays
         snapshot = floor_amps.json_copy(library.amp_record(identity))     # (a clear or off that fails: as never asked)
         if do == 'send':
             ok, words = floor_amps.queue_send(library, identity, request.get('num'), request.get('variants') or (),
@@ -1164,11 +1194,13 @@ class AmpSender:
             return AMP_OFF.format(n=before)
         if why is not None:
             return not_sent(why, stuck=bool(self.live.stuck))
-        got = sum(1 for v in (record.get('versions') or {}).values() if (v or {}).get('state') == 'on-floor')
+        got = len(floor_amps.on_floor(library.entries().get(identity) or {}))
         failed = [floor_amps.NAMES[v] for v, value in (record.get('versions') or {}).items()
                   if (value or {}).get('state') == 'failed']
         if failed:
             return AMP_PART.format(got=got, of=got + len(failed), n=number) + ': ' + ', '.join(failed) + ' did not arrive'
+        if stays:
+            return f'{AMP_SENT.format(n=number)}. {stays}'
         self.ok = True
         return AMP_SENT.format(n=number)
 
@@ -1225,11 +1257,13 @@ class AmpSender:
                 try:
                     report = live.run(firmware, library, firmware_tools=None, transport=transport, watchdog=live.watchdog,
                                       only=item['id'], requeue=False)
+                    live._keep_list(report)
+                    if report is not None and report.summary is not None:
+                        live.summary = report.summary
                 finally:
+                    # (after what the Floor now holds is kept: this draws the page again, and nothing after the last step
+                    # does; drawn before it, the Version row did not know the version just sent)
                     library.set_floor_progress(key, None)
-                live._keep_list(report)
-                if report is not None and report.summary is not None:
-                    live.summary = report.summary
                 status = next((st for got, _, st in (report.results if report is not None else ()) if got == item['id']),
                               None)
                 live.trace({'type': 'floorStoreLive', 'event': 'amp-step', 'step': item['step'], 'status': status,

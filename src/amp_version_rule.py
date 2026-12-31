@@ -52,13 +52,14 @@ def _number(value):
 
 def versions_from_summary(summary):
     """{number: frozenset(versions)} whole in the version region, from the store's last whole SUMMARY ({number: (mask,
-    amp id)}, its `bad` the damaged places, left out); None when not read."""
+    amp id)}, its `bad` the damaged places, left out); None when not read. The Full's place is left out: the Floor plays a
+    Full from file n only (floor_store_contract), so only the LIST says a number has one (table_from)."""
     from floor_store_contract import VERSION_PLACES
     if not isinstance(summary, dict):
         return None
     bad = getattr(summary, 'bad', None) or {}
-    return {number: frozenset(v for v, place in VERSION_PLACES.items()
-                              if mask & (1 << place) and not bad.get(number, 0) & (1 << place))
+    return {number: frozenset(v for v, place in VERSION_PLACES.items() if v != 'full'
+                              and mask & (1 << place) and not bad.get(number, 0) & (1 << place))
             for number, (mask, _amp) in summary.items()}
 
 

@@ -35,7 +35,11 @@ Offline, against the simulated store; no Floor, no HX Edit run. Pictures of the 
   `floorAmp` record per library row (number, versions, what is still to do); `floorStore` / `floorLite` keep
   describing file n, so an older editor reads the catalog as before. Steps: clear (a replace takes the other amp and a
   foreign file n off first), off, one send per version. Keep what arrived; send again sends what is missing. A v0.10.0
-  copy at file n gives its amp that number (migration) and is not sent again. Two amps at one number and unknown
+  copy at file n gives its amp that number (migration) and is not sent again. **The Full goes to file n at the amp's
+  number, not to place 5** (2026-12-30, `_send_full`): the Floor plays a Full from file n only. An own v0.10.0 copy of
+  another version at file n goes to its place first, then the Full takes the file; a Full at another file n comes off
+  there first (the Floor holds a Full once; the presets on it are asked, `AmpSender._full_stays`); a Full an earlier
+  editor put in place 5 shows as To send and comes off after the new one is in. Two amps at one number and unknown
   captures are shown, never overwritten without the replace.
 - **Live** (`floor_store_live.AmpSender`): one session per step, each with today's one-upload watchdog (34 s), under
   the click's locks, so no watchdog grows. What did not arrive says why; nothing is left queued to go by itself. Take
@@ -88,7 +92,9 @@ before and after (`firmware-tests`). Two or three steps a part:
 1. Start with the Floor on today's firmware: the library and the block panel must look exactly as v0.10.0.
 2. New firmware: the List shows the amps; a v0.10.0 capture shows at its number as On the Floor, nothing is sent.
 3. Send one amp without a number (A2 Lite only) to the next free number; a NAM A2 Lite block on that number plays it.
-4. Send its Full and Lite 16 to the same number; check SUMMARY's mask and each block type.
+4. Send its Full and Lite 16 to the same number; check SUMMARY's mask (bit 0 for the Full, never bit 5) and each block
+   type: the NAM A2 Full block on that number must sound.
+   (Done on a Floor on 2026-12-30: A2 Lite and Full at one number, switched both ways in the Version row, both heard.)
 5. Pull the cable during a Lite 14 send: the dialog says stopped, the versions that arrived still play, nothing
    half-written shows in LIST; send again finishes it.
 6. Replace: send another amp to that number with a preset using it opened in HX Edit; the dialog names it.
@@ -167,7 +173,8 @@ The cable is pulled, the Floor is switched off, or a version is refused:
 - HX Edit finds their amp by the store id it sent them with (`floorStore` / `floorLite` cid). The library shows them as
   that amp's version, "sent before versions" (picture 2).
 - Sending the amp's other versions to that number puts them in their own slots; file n stays. A version of the same
-  kind as file n is not sent again unless the player asks to replace it.
+  kind as file n is not sent again unless the player asks to replace it. The amp's Full needs file n itself: the old
+  copy is then sent to its own place first, and comes off file n for the Full.
 - A capture HX Edit cannot match (sent from another PC, or deleted here) shows as "not in your library". Adding
   versions there means replacing it.
 
@@ -223,7 +230,9 @@ the editor now does about it:
 - **LIST clamps its start to 128**, the expanded list included, so a listing of every number cannot page past position
   144. The editor lists one number at a time (at most six entries); its paging now stops at a page with nothing new and
   says how many of the Floor's total are missing (`StoreClient._paged`, `list_region`).
-- **A Full in place 5 is stored and listed but not played yet**: the Floor's AFB still reads file n only.
+- **A Full in place 5 is stored and listed but not played**: the Floor's AFB reads file n only. So the editor sends the
+  Full to file n at the amp's number. A Full there and the versions in their places play side by side: the Lite feed
+  takes a Full at file n as nothing for it. Editors up to v0.12.0-test.5 sent it to place 5, where it was silent.
 - **The Floor's Full-only builds say `versions: 1` too** (without the kinds marker). The editor uses the region only
   beside the kinds marker, as before.
 
@@ -504,7 +513,7 @@ The owner's decisions of 2026-12-20 to 22, as the Floor's Version knob has them 
 | Replacing another amp at a number: one button with a clear warning, or "take it off first" | **One button with the warning** (picture 3) |
 | A send that stops partway: keep what arrived, or take the whole amp back off | **Keep what arrived**; each version is complete and plays |
 | Make missing versions as part of Send | **No**: send what is made, offer Make; training takes minutes and needs extra tools |
-| Also write file n for new amps, so they play after a downgrade | **No**: one rule (file n is for v0.10.0 captures only) |
+| Also write file n for new amps, so they play after a downgrade | **No**: file n is for v0.10.0 captures and the amp's Full, which plays from nowhere else |
 | Versions a Floor build has no block for | **Not sent**, as today; with one firmware every build has every block |
 
 **Why the list.** The amp is where the player already works: the library. One row shows the number, every version and

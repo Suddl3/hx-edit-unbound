@@ -1,5 +1,11 @@
 # What's new
 
+## Next release
+
+- **Fixed, NAM Full on the Floor**: with the v0.11.0 firmware, a Full sent from the library went to a place where the Floor stores it but no block plays it, and picking **Full** in a block's Version row did nothing. The Full now goes where a NAM A2 Full block plays it, under the same number as the capture's Lite versions, so the block keeps its number when you switch, and the switch goes through. A Full you sent before shows as **To send**: send it once more. No new firmware is needed.
+- **Fixed, "Only on this PC"**: in the NAM library, a capture's versions said so while they were on the Floor (firmware v0.11.0). Each version now says its number, its badge is lit, and the capture counts under **On the Floor**.
+- **A Full sent with v0.10.0** kept a number of its own and still plays there. Sending it again moves it to the number of its Lite versions. While a preset plays it at the old number, it stays there and the editor names the preset.
+
 ## December 28: v0.11.0, one firmware with everything in it
 
 This goes with the new HX Unbound Floor firmware: one build, with its options as settings on the Floor. The Floor side is work by headnoodle, savedadodo and Suddl3; in the editor, headnoodle made the Unbound settings page (#88) and the slot memory fix (#90), and tmuka the multi-select (#77) and the two Workbench additions (#89). Thank you all.

@@ -99,6 +99,22 @@ class StoreViewScriptTests(unittest.TestCase):
         found = js(f'workbenchStoreVersionPlace({json.dumps(row)}, "original")')
         self.assertEqual(found['text'], 'On the Floor: Model 3 · Full: Model 4')
 
+    def test_versions_that_share_a_number_say_number(self):
+        row = {'id': 'x', 'irSlots': [], 'floorModels': {'original': 3, 'full': 3}}
+        found = js(f'["original", "light16", "full"].map(k => workbenchStoreVersionPlace({json.dumps(row)}, k, true, "Number").text)')
+        self.assertEqual(found, ['On the Floor: Number 3', 'Only on this PC', 'On the Floor: Number 3'])
+
+    def test_the_version_on_the_block_is_its_own_kind_where_versions_share_a_number(self):
+        row = json.dumps({'floorModels': {'original': 3, 'light16': 3, 'full': 3}})
+        found = js(f'["HD2_AmpNAMLite", "HD2_AmpNAMLite16", "HD2_AmpNAMLite14", "HD2_AmpNAMA2Full", "HD2_AmpUSDoubleNrm"]'
+                   f'.map(m => workbenchStoreOnBlock({row}, m, 3, true))')
+        self.assertEqual(found, ['original', 'light16', None, 'full', None])
+        self.assertIsNone(js(f'workbenchStoreOnBlock({row}, "HD2_AmpNAMLite", 4, true)'))
+        # (a store with a number of its own per version: the one at the number, as before)
+        apart = json.dumps({'floorModels': {'original': 3, 'light16': 8, 'full': 3}})
+        self.assertEqual(js(f'[[3, "HD2_AmpNAMLite"], [8, "HD2_AmpNAMLite"], [3, "HD2_AmpNAMA2Full"], [8, "HD2_AmpNAMA2Full"]]'
+                            f'.map(([n, m]) => workbenchStoreOnBlock({apart}, m, n))'), ['original', 'light16', 'full', None])
+
     def test_an_old_ir_slot_copy_is_said_as_old(self):
         row = {'id': 'x', 'irSlots': [12], 'floorModels': {}}
         found = js(f'workbenchStoreVersionPlace({json.dumps(row)}, "original")')
@@ -122,7 +138,7 @@ class StoreViewScriptTests(unittest.TestCase):
         text = page()
         self.assertIn('const onFloor = row => workbenchOnFloor(row);', text)
         self.assertIn('workbenchStoreCaptures(lib && lib.storeSlots, lib && lib.rows)', text)
-        self.assertIn('workbenchStoreVersionPlace(row, v.key, fullRow)', text)
+        self.assertIn('workbenchStoreVersionPlace(row, v.key, fullRow, storeWord())', text)
         # (a capture's "On the Floor" line says where it is in the store, not "Not on the Floor yet")
         self.assertIn("row.floorWhere && row.floorWhere !== 'Not on the Floor' ? row.floorWhere", text)
 

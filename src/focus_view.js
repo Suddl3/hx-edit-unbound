@@ -25,6 +25,14 @@ const FOCUS_IR_MODEL = /^HD2_ImpulseResponse\d{3,4}[A-Za-z]*$/;
 // The NAM A2 Full (a store build with the Full): the Workbench's Captures drawer adds it on path 1 with its Model, a store
 // number 1 to 128, as one undo step (focus_view.checked_add; the Floor puts its engine on path 2 itself)
 const FOCUS_FULL_MODEL = 'HD2_AmpNAMA2Full';
+// The block a "capture" command may name (engine): none (the block's own), a Lite or Pedal block, or the NAM A2 Full, on
+// path 1 and only as the Workbench's Version switch (keep: focus_view.checked_version, swap's fullVersion). Until
+// 2026-12-30 the Full was turned away where the command comes in, without a word: the Version row said "Switching…" and
+// nothing followed.
+function focusCaptureEngine(value, namEngines) {
+  return value.engine === undefined || namEngines.includes(value.engine) ||
+    (value.engine === FOCUS_FULL_MODEL && value.keep === true && value.dsp === 0);
+}
 const FOCUS_FULL_ENGINE = 'HD2_AmpNAMEngine';
 const FOCUS_ENGINE_KEPT = 'The NAM A2 Full is gone and the Floor has removed its engine, but HX Edit still shows the engine on path 2. Select it and click \u201cRemove the unused engine\u201d.';
 
@@ -2092,7 +2100,7 @@ function installFocusView(options, parts) {
                  ((value.action === 'model' && typeof value.symbol === 'string' && modelSymbol.test(value.symbol) && !namEngines.includes(value.symbol) &&
                    [undefined, true].includes(value.cab)) ||
                   (value.action === 'capture' && Number.isInteger(value.slot) && value.slot >= 1 && value.slot <= captureLast &&
-                   (value.engine === undefined || namEngines.includes(value.engine))))) {
+                   focusCaptureEngine(value, namEngines)))) {
         writes.push({action: value.action, dsp: value.dsp, id: value.id, symbol: value.symbol, slot: value.slot, engine: value.engine});
         if (value.action === 'model' && value.cab === true) writes[writes.length - 1].cab = true;   // (an Amp+Cab row)
         // (the Version row's switch, focus_view.checked_version: the knobs kept in the same undo step, swap; it was

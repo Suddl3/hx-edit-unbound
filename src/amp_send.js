@@ -26,6 +26,8 @@ function ampRow(amps, id) {
   return row && typeof row === 'object' ? row : {num: null, versions: {}, todo: {}, message: '', live: ''};
 }
 const ampState = (row, v) => ((row.versions || {})[v] || {}).state || 'no';
+// What the engine adds about a version to send (floor_amps.full_note: a Full on the Floor where no block plays it), or ''
+const ampNote = (row, v) => String(((row.versions || {})[v] || {}).note || '');
 // The versions an amp has to send (made, not on the Floor, a block here): in the Floor's order
 const ampWaiting = row => AMP_VERSIONS.filter(v => AMP_SENDABLE.includes(ampState(row, v)));
 const ampGoing = row => AMP_VERSIONS.filter(v => ampState(row, v) === 'going');
@@ -172,7 +174,8 @@ function ampOnBlock(amps, rows, block, slots) {
     return {num, variant, id: null, name: spot.name || 'Number ' + num, icon: spot.icon || '', gear: spot.gear || '', row: null,
             amp: ampFloorOnlyRow({num, variant: held[0], lacks: true}, variant, held), state: 'absent', missing: true, floorOnly: true};
   }
-  const state = row ? ampState(row, variant) : 'empty';
+  // (at another number than the amp's own, what that number holds says it: a v0.10.0 Full that kept a number of its own)
+  const state = !row ? 'empty' : row.num !== num && Array.isArray(held) && held.includes(variant) ? 'floor' : ampState(row, variant);
   return {num, variant, id: id || null, name: (libRow && libRow.name) || (spot && spot.name) || 'Number ' + num, icon: libRow ? libRow.icon || '' : '',
           gear: libRow ? libRow.gear || '' : '', row: libRow, amp: row, state, missing: !['floor', 'old'].includes(state)};
 }
@@ -234,7 +237,7 @@ function ampVersionChoices(on, ctx) {
     if (seg.current) { seg.why = ['floor', 'old'].includes(s) ? 'This block plays it' : ampSilentWords(s, AMP_NAMES[v]); return seg; }
     if (every && v === 'full') { seg.why = 'A Full holds one amp at a time: turn Amp per snapshot off first'; return seg; }
     if (s === 'absent') { seg.why = 'Not on the Floor. Only an amp in your library can be made in another version'; return seg; }
-    if (s === 'pc' || s === 'bad' || s === 'damaged') { seg.why = s === 'damaged' ? 'Damaged on the Floor: send it again' : s === 'bad' ? 'Did not arrive on the Floor: send it again' : 'Not on the Floor yet'; seg.offer = 'send'; return seg; }
+    if (s === 'pc' || s === 'bad' || s === 'damaged') { seg.why = s === 'damaged' ? 'Damaged on the Floor: send it again' : s === 'bad' ? 'Did not arrive on the Floor: send it again' : ampNote(row, v) || 'Not on the Floor yet'; seg.offer = 'send'; return seg; }
     if (s === 'damagedx') { seg.why = 'Damaged on the Floor, and not on this PC'; return seg; }
     if (s === 'going') { seg.why = 'On its way to the Floor'; return seg; }
     if (s === 'make') { seg.why = 'Not made yet (' + (AMP_MAKE[v] || 'a few minutes') + ' on this PC)'; seg.offer = 'make'; return seg; }
@@ -516,6 +519,7 @@ function ampList(rows) {
       if (c.pip) cell.append(ampPip(v, c.pip));
       cell.append(el('span', 'w', c.words));
       cell.title = AMP_NAMES[v] + ': ' + (c.words === '—' ? 'not for this amp' : c.words);
+      if (ampNote(amp, v)) cell.title += ' · ' + ampNote(amp, v);
       cell.setAttribute('role', 'cell');
       if (c.cls === 'bad') cell.title += ' · ' + (((amp.versions || {})[v] || {}).why || '');
       if (c.cls === 'make') { cell.title = 'Make the ' + AMP_NAMES[v] + ' version on this PC (' + AMP_MAKE[v] + ')'; cell.setAttribute('aria-label', 'Make ' + AMP_NAMES[v]); cell.onclick = () => ampMake(r, v); }
@@ -656,7 +660,7 @@ function ampDrawAsk(d) {
     box.checked = d.ticked.has(v) || s === 'floor' || s === 'old';
     box.disabled = !AMP_SENDABLE.includes(s);
     box.onchange = () => { if (box.checked) d.ticked.add(v); else d.ticked.delete(v); d.draw(); };
-    const said = {floor: 'On the Floor at number ' + amp.num, old: 'On the Floor at number ' + amp.num, pc: 'For ' + AMP_BLOCKS[v] + ' blocks', bad: 'Did not arrive last time: send it again', damaged: 'Damaged on the Floor: sending it replaces it', damagedx: 'Damaged on the Floor, and not on this PC',
+    const said = {floor: 'On the Floor at number ' + amp.num, old: 'On the Floor at number ' + amp.num, pc: ampNote(amp, v) || 'For ' + AMP_BLOCKS[v] + ' blocks', bad: 'Did not arrive last time: send it again', damaged: 'Damaged on the Floor: sending it replaces it', damagedx: 'Damaged on the Floor, and not on this PC',
                   going: 'Being sent', make: 'Not made yet: make it first, ' + (AMP_MAKE[v] || 'a few minutes') + ' on this PC', noblock: 'This Floor has no ' + AMP_BLOCKS[v] + ' block',
                   no: v === 'pedal' ? 'Not for amps' : 'Not for pedals'}[s] || '';
     words.append(el('b', '', AMP_NAMES[v]), el('small', '', said));
@@ -788,7 +792,7 @@ function ampPanel(block) {
   } else if (!on.missing) {
     const p = el('p', 'plays'); p.append(ampBadge(on.variant), 'This ' + blockName + ' block plays its ' + name + '.'); box.append(p);
   } else if (on.amp) {
-    const sil = el('div', 'silent'), why = {pc: 'It is on this PC, but not sent to number ' + on.num + ' yet.', bad: 'It is on this PC, but its send to number ' + on.num + ' did not arrive.',
+    const sil = el('div', 'silent'), why = {pc: ampNote(on.amp, on.variant) ? ampSentence(ampNote(on.amp, on.variant)) : 'It is on this PC, but not sent to number ' + on.num + ' yet.', bad: 'It is on this PC, but its send to number ' + on.num + ' did not arrive.',
       damaged: 'Its file at number ' + on.num + ' is damaged. Send it again from this PC to replace it.', damagedx: 'Its file at number ' + on.num + ' is damaged, and this PC has no copy to send. Take the amp off, or replace it.',
       going: 'It is on its way to number ' + on.num + '.', make: 'It is not made yet: make it on this PC first.', noblock: 'This Floor has no ' + blockName + ' block.',
       absent: 'The Floor has no ' + name + ' of it, and it is not in your library.',

@@ -5102,7 +5102,9 @@ function libPicture(ident, row) {
 // them there, not in IR slots)
 const onFloor = row => workbenchOnFloor(row);
 // The Model numbers of a capture's copies in the Floor's capture store, as a short line ("Model 3, 8"), '' for none
-const storeModelsWords = row => { const n = [...new Set(Object.values((row && row.floorModels) || {}).filter(Number.isInteger))].sort((a, b) => a - b); return n.length ? 'Model ' + n.join(', ') : ''; };
+// ("Number 3" on a Floor where an amp's versions share one number, as the rest of its row says it: amp_send.js)
+const storeWord = () => typeof ampsOn === 'function' && ampsOn() ? 'Number' : 'Model';
+const storeModelsWords = row => { const n = [...new Set(Object.values((row && row.floorModels) || {}).filter(Number.isInteger))].sort((a, b) => a - b); return n.length ? storeWord() + ' ' + n.join(', ') : ''; };
 const libDate = when => { const d = new Date(when + 'T12:00:00'); return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString(undefined, {day: 'numeric', month: 'short'}); };
 function libRows() {
   const rows = ((lib && lib.rows) || []).filter(row =>
@@ -5338,10 +5340,8 @@ function libVersions(row) {
   const onBlock = (() => {
     const slot = fs.block_slot, model = fs.block_model, slots = row.versionSlots || {};
     if (!Number.isInteger(slot)) return null;
-    if (storeFloor) {      // (a store number is one file of one version: the one at the block's Model number)
-      if (model === 'HD2_AmpNAMA2Full') return (row.floorModels || {}).full === slot ? 'full' : null;
-      const held = Object.entries(row.floorModels || {}).find(([key, n]) => key !== 'full' && n === slot);
-      return held ? held[0] : null;
+    if (storeFloor) {      // (the version at the block's Model number; where versions share one, the block's own)
+      return workbenchStoreOnBlock(row, model, slot, storeWord() === 'Number');
     }
     const version = {HD2_AmpNAMPedal: 'pedal', HD2_AmpNAMLite16: 'light16', HD2_AmpNAMLite14: 'light14'}[model];
     if (version) return (slots[version] || []).includes(slot) ? version : null;
@@ -5367,10 +5367,11 @@ function libVersions(row) {
     const verdict = v.key === 'original' || v.key === 'full' ? 'as it came' : v.quality === 'same' ? 'sounds the same' : v.quality === 'different' ? 'may sound different' : 'not compared';
     // where it lives: on the Floor (its slot and the presets seen using it) or only on this PC (workbenchVersionPlace)
     // (a Floor whose store holds its captures: this version's own store file and its Model number, workbenchStoreVersionPlace)
-    const place = storeFloor ? workbenchStoreVersionPlace(row, v.key, fullRow)
+    const place = storeFloor ? workbenchStoreVersionPlace(row, v.key, fullRow, storeWord())
       : workbenchVersionPlace(v.key === 'original' ? row.irSlots : (row.versionSlots || {})[v.key], usage, loadedPreset, blockSlots);
     const where = el('small', 'vplace' + (place.slots.length || (place.models || []).length ? ' floor' : ''), place.text);
-    where.title = storeFloor ? 'Each version is its own file in the Floor’s capture store, at its own Model number: Put on Floor (above) puts the chosen one there.'
+    where.title = storeFloor && storeWord() === 'Number' ? 'A capture’s versions share one number on the Floor. Send them with the button above.'
+      : storeFloor ? 'Each version is its own file in the Floor’s capture store, at its own Model number: Put on Floor (above) puts the chosen one there.'
       : place.slots.length ? 'Presets opened in this editor that use ' + (place.slots.length === 1 ? 'this slot' : 'these slots') + '; presets not opened here are not known.' : 'Kept in the library on this PC. Put on block puts it on the Floor.';
     // (the block it plays in, so the original is not read as the Full: workbenchVersionBlock)
     // (on a store Floor its block's badge in front, the Full's too where the original is a Full: engine_badge.js)
@@ -5654,7 +5655,7 @@ function libSide(row) {
   const foot = el('div', 'foot'), exp = el('button', 'btn', 'Export…'), remove = el('button', 'btn danger', 'Delete from this PC…'), sp = el('span', 'sp');
   exp.title = 'Copy the capture’s .nam file to a folder of your choice'; exp.onclick = () => ask('choose', {kind: 'export', id: row.id});
   remove.title = 'Delete it from the library on this PC. The Floor keeps what it has: its slot is not cleared.';
-  remove.onclick = async () => { if (await confirmBox('Delete “' + row.name + '” from the library on this PC? Its file and its versions are deleted here. ' + (slots.length ? 'The Floor keeps it in slot ' + slots.join(', ') + ': that slot is not cleared.' : storeModelsWords(row) ? 'The Floor keeps it in its capture store (' + storeModelsWords(row) + '). To take it off, use Remove from Floor first, or later on its Model number under Floor slots.' : 'It is not on the Floor.'), 'Delete')) libAsk('remove', row); };
+  remove.onclick = async () => { if (await confirmBox('Delete “' + row.name + '” from the library on this PC? Its file and its versions are deleted here. ' + (slots.length ? 'The Floor keeps it in slot ' + slots.join(', ') + ': that slot is not cleared.' : storeModelsWords(row) ? 'The Floor keeps it in its capture store (' + storeModelsWords(row) + '). To take it off, use ' + (storeWord() === 'Number' ? 'Take off the Floor first.' : 'Remove from Floor first, or later on its Model number under Floor slots.') : 'It is not on the Floor.'), 'Delete')) libAsk('remove', row); };
   foot.append(sp, exp, remove);
   side.append(hero, body, foot);
   return side;
@@ -6527,7 +6528,7 @@ function drawTray() {
     else if (stored(it)) {
       const models = libOf(it).floorModels;
       sub.textContent = 'in your library';
-      act.append(el('span', 'ok', '\u2713 ' + engineBadgeOrder(Object.keys(models), models).map(k => 'Model ' + models[k] + ' (' + ENGINE_STORE_NAMES[k] + ')').join(', ')));
+      act.append(el('span', 'ok', '\u2713 ' + engineBadgeOrder(Object.keys(models), models).map(k => storeWord() + ' ' + models[k] + ' (' + ENGINE_STORE_NAMES[k] + ')').join(', ')));
     }
     else { sub.textContent = it.kept ? 'in your library' : 'heard, not kept'; }
     if (it.gear) sub.textContent = (catalog && lib && lib.gears && lib.gears[it.gear] ? lib.gears[it.gear] : it.gear) + ' \u00b7 ' + sub.textContent;

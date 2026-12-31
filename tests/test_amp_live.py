@@ -115,7 +115,7 @@ class AmpSenderTests(unittest.TestCase):
         self.assertEqual([only for only, _ in self.runs],
                          [floor_amps.step_id(self.a, v) for v in ('original', 'light16', 'full')])
         self.assertEqual({watchdog for _, watchdog in self.runs}, {live.LIVE_WATCHDOG})
-        self.assertEqual(sorted(self.floor.region), [(5, 1), (5, 2), (5, 5)])
+        self.assertEqual((sorted(self.floor.region), sorted(self.floor.files)), ([(5, 1), (5, 2)], [5]))
         self.assertEqual(floor_amps.amp_queue(self.library), [])
         self.assertIsNotNone(store.summary)
         self.assertIsNone(self.library.progress_of(floor_amps.step_id(self.a, 'live')))
@@ -157,6 +157,40 @@ class AmpSenderTests(unittest.TestCase):
         words, _ = self.click({'do': 'off'})
         self.assertEqual(words, 'Taken off the Floor: number 5')
         self.assertEqual(self.floor.region, {})
+
+    def test_a_full_at_another_number_stays_there_while_a_preset_plays_it(self):
+        self.click({'do': 'send', 'num': 5, 'variants': ['original']})
+        self.floor.put_file(40, bytes.fromhex(self.a)[:16], 'full')
+        self.library.reconcile_floor_list(StoreClient(self.floor, AMPS, time_cap=None).list().data)
+        self.users, self.asked = {'state': 'known', 'presets': ['031 Clean Verse'], 'beside': 0}, []
+        stays = live.AMP_FULL_STAYS.format(n=40, why=live.AMP_USED.format(n=40, who='031 Clean Verse'))
+        words, _ = self.click({'do': 'send', 'num': 5, 'variants': ['full']})
+        self.assertEqual((words, self.asked), (stays, [(40, 'full')]))
+        words, _ = self.click({'do': 'send', 'num': 5, 'variants': ['light16', 'full']})     # (the rest goes)
+        self.assertEqual(words, 'Sent to the Floor: number 5. ' + stays)
+        self.assertEqual((sorted(self.floor.region), sorted(self.floor.files)), ([(5, 1), (5, 2)], [40]))
+        self.users = {'state': 'known', 'presets': [], 'beside': 0}
+        words, _ = self.click({'do': 'send', 'num': 5, 'variants': ['full']})
+        self.assertEqual((words, sorted(self.floor.files)), ('Sent to the Floor: number 5', [5]))
+
+    def test_a_replace_with_only_a_full_that_has_to_stay_takes_nothing_off(self):
+        self.click({'do': 'send', 'num': 7, 'variants': ['original']}, self.b)
+        self.floor.put_file(40, bytes.fromhex(self.a)[:16], 'full')
+        self.library.reconcile_floor_list(StoreClient(self.floor, AMPS, time_cap=None).list().data)
+        self.library.change_amp(self.a, lambda record: {'num': 7, 'versions': {}, 'todo': {}})
+        self.users = {'state': 'known', 'presets': ['031 Clean Verse'], 'beside': 0}
+        words, _ = self.click({'do': 'send', 'num': 7, 'variants': ['full'], 'replace': True})
+        self.assertEqual(words, live.AMP_FULL_STAYS.format(n=40, why=live.AMP_USED.format(n=40, who='031 Clean Verse')))
+        self.assertEqual((sorted(self.floor.region), sorted(self.floor.files)), ([(7, 1)], [40]))
+
+    def test_the_page_drawn_last_knows_every_version_just_sent(self):
+        for variants in (['original', 'full'], ['original', 'light16']):
+            sender, store = self.sender()
+            drawn = []
+            self.library.subscribe(lambda: drawn.append(floor_amps.amps_view(
+                self.library, FIRMWARE, store.summary, store.listed)['held'].get('5')))
+            sender.click(self.library, self.a, {'do': 'send', 'num': 5, 'variants': variants}, FIRMWARE, lambda words: None).join(60)
+            self.assertTrue(set(variants) <= set(drawn[-1]), (variants, drawn[-1]))
 
     def test_change_number_is_refused_too_while_a_preset_plays_it(self):
         self.click({'do': 'send', 'num': 5, 'variants': ['original']})

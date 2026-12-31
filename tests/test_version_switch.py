@@ -426,7 +426,9 @@ class BesideFullLauncherTests(unittest.TestCase):
         self.addCleanup(focus_view.set_version_captures, None)
         self.addCleanup(focus_view.set_store_captures, False)
         focus_view.set_store_captures(True, [])
-        focus_view.set_version_captures(Summary({5: (0b110111, 0x1234)}))   # 5: A2 Lite, Lite 16, Pedal, Full
+        focus_view.set_version_captures(Summary({5: (0b010111, 0x1234)}))   # 5: A2 Lite, Lite 16, Pedal, its Full at file 5
+        focus_view.set_store_captures(True, [SimpleNamespace(idx=5, kind=1, layers=None, state='ok')])
+        self.addCleanup(focus_view.set_store_captures, False)
 
     @staticmethod
     def view(blocks, models=(FULL, ENGINE, LITE, L16, L14, PEDAL)):
@@ -551,6 +553,10 @@ class CheckedTests(unittest.TestCase):
     def test_the_fulls_rules_apply(self):
         summary = Summary({5: (0b100011, 0x1234)})
         focus_view.set_version_captures(summary)
+        view = self.view([nam(LITE)])                                                  # (a Full in place 5 plays nowhere)
+        self.assertIsNone(view.checked_version({'dsp': 0, 'id': 'block1', 'slot': 5, 'engine': FULL}))
+        self.assertEqual(self.notices(view), ['Number 5 has no Full. Nothing was changed.'])
+        focus_view.set_store_captures(True, [SimpleNamespace(idx=5, kind=1, layers=None, state='ok')])    # (file 5 does)
         view = self.view([nam(LITE, dsp=1, place=0)])
         self.assertIsNone(view.checked_version({'dsp': 1, 'id': 'block4', 'slot': 5, 'engine': FULL}))
         self.assertEqual(self.notices(view), [focus_view.FULL_PLACE_SAYS])
@@ -598,6 +604,21 @@ class LinksTests(unittest.TestCase):
         source = (pure[:pure.index('function installFocusView(')] + f'\nconst FROM = {json.dumps(LITE)}, REFUSED = {json.dumps(refused)}, BAD = {json.dumps(bad)}, FOOT = {json.dumps(foot_lost)}, tree = {json.dumps(tree)};\n'
                   + LINKS_FAKE + own + f"let error = null; try {{ swap({{action: 'capture', dsp: 0, id: 'block1', slot: 5, engine: {json.dumps(to)}, keep: {json.dumps(keep)}}}); }} catch (e) {{ error = e.message; }}\n")
         return js(source, '{writes, tree, error, trace: sent.filter(m => m.stage === "version-links")}')
+
+    def test_every_version_the_launcher_asks_for_gets_in_and_is_the_blocks_type_after(self):
+        # (from the launcher's command to the type written: the Full was turned away in between, on a Floor 2026-12-30)
+        pure = self.FOCUS.replace("'use strict';", '')
+        own = pure[:pure.index('function installFocusView(')] + '\nconst nams = ' + json.dumps([LITE, L16, L14, PEDAL]) + ';\n'
+        asked = lambda **value: js(own, f'focusCaptureEngine({json.dumps(value)}, nams)')
+        for engine in (LITE, L16, L14, PEDAL, FULL):
+            self.assertTrue(asked(action='capture', dsp=0, id='block1', slot=5, engine=engine, keep=True), engine)
+        self.assertTrue(asked(action='capture', dsp=0, id='block1', slot=5))
+        self.assertFalse(asked(action='capture', dsp=0, id='block1', slot=5, engine=FULL))                # (a plain capture swap)
+        self.assertFalse(asked(action='capture', dsp=1, id='block1', slot=5, engine=FULL, keep=True))     # (path 1 only)
+        self.assertFalse(asked(action='capture', dsp=0, id='block1', slot=5, engine='HD2_DelaySimple', keep=True))
+        command = self.FOCUS[self.FOCUS.index("(value.action === 'capture' && Number.isInteger(value.slot)"):]
+        self.assertLess(command.index('focusCaptureEngine(value, namEngines)'), command.index('writes.push('))
+        self.assertEqual(self.swap(to=FULL)['writes'][0], ['type', FULL])
 
     def test_a_pedal_on_the_model_comes_back_with_its_two_amps(self):
         got = self.swap({'Index': {'controller': 1, 'min': 5, 'max': 12}})

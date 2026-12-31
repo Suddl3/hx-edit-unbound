@@ -303,8 +303,9 @@ class PageTests(unittest.TestCase):
         text = page()
         self.assertNotIn('Remove from Floor takes it off', text)
         self.assertNotIn('Remove from Floor takes it off', (ROOT / 'library_card.html').read_text(encoding='utf-8'))
-        self.assertIn("'The Floor keeps it in its capture store (' + storeModelsWords(row) + '). To take it off, use Remove "
-                      "from Floor first, or later on its Model number under Floor slots.'", text)
+        self.assertIn("'The Floor keeps it in its capture store (' + storeModelsWords(row) + '). To take it off, use ' + "
+                      "(storeWord() === 'Number' ? 'Take off the Floor first.' : 'Remove from Floor first, or later on its "
+                      "Model number under Floor slots.')", text)
 
 
 if __name__ == '__main__':

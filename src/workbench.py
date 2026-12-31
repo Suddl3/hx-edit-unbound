@@ -319,11 +319,16 @@ def library_view(library, problem=None, store=None, migration=None, shown=False,
         except Exception:
             slots_view['oldInStore'], slots_view['oldNotOffered'] = [], []
     if isinstance(amps, dict):
+        import floor_amps
         amps = amps_with_store(amps, slots_view, kept, entries)
         # (one amp, one number: where an amp is, said as its number on every row's "On the Floor")
         for row in rows:
             number = ((amps.get('rows') or {}).get(row.get('id')) or {}).get('num')
             row['floorWhere'] = f'Number {number}' if number else 'Not on the Floor yet'
+            # (and which of its versions are there: the v0.10.0 records alone miss those in their places, so their rows
+            # said "Only on this PC" beside "On the Floor")
+            row['floorModels'] = floor_amps.shown_models(entries.get(row.get('id')), number)
+            row['onFloor'] = bool(row.get('irSlots')) or bool(row['floorModels'])
     uploaded = nam_library.uploaded_pictures(pictures) if pictures else []
     return {'rows': rows, 'problem': problem if isinstance(problem, dict) else None,
             'pictures': {ident: nam_library.uploaded_data_uri(Path(pictures) / f'{ident}.png') for ident in uploaded},

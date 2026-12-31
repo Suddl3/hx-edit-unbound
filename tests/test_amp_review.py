@@ -112,6 +112,11 @@ class SendToAnotherNumberTests(Base):
         self.assertTrue(came['ok'])
 
 
+def set_full(library, identity, number):
+    """A row's Full on the Floor at `number` from v0.10.0, as the LIST left its record."""
+    library.record_floor_result(identity, 'done', state='on-floor', idx=number)
+
+
 class QueuedTests(Base):
     """2. Without HX Edit's link: as Remove from Floor (floor_store_live.click): with a LiveStore whose script is not in
     place the presets are asked first all the same; with none, nothing can be asked and it is queued."""
@@ -135,6 +140,14 @@ class QueuedTests(Base):
             self.assertFalse(came and came['ok'])
             self.assertEqual(self.record()['todo'], {}, request)
             self.assertEqual(self.record()['num'], 5)
+
+    def test_a_full_that_has_to_come_off_another_number_is_asked_first(self):
+        set_full(self.library, self.a, 40)
+        words, came = self.queued({'do': 'send', 'num': 5, 'variants': ['full']}, self.store(ready=False))
+        stays = live.AMP_FULL_STAYS.format(n=40, why=live.AMP_USED.format(n=40, who='031 Clean Verse'))
+        self.assertEqual((words, came['ok'], self.record()['todo']), (stays, False, {}))
+        words, came = self.queued({'do': 'send', 'num': 5, 'variants': ['light16', 'full']}, self.store(ready=False))
+        self.assertEqual((words, self.record()['todo']['send']), (f'{live.AMP_WAITING}. {stays}', ['light16']))
 
     def test_without_any_live_store_it_is_queued_as_remove_from_floor_is(self):
         words, came = self.queued({'do': 'off'}, None)
@@ -390,11 +403,11 @@ class StoppedPartOfTheWayOffTests(Base):
 
     def test_a_replace_that_stops_after_one_version_came_off_says_the_floor_may_have_changed(self):
         self.click({'do': 'send', 'num': 7, 'variants': ['original', 'full']}, self.b)
-        self.assertEqual(sorted(self.floor.region), [(7, 1), (7, 5)])
+        self.assertEqual((sorted(self.floor.region), sorted(self.floor.files)), ([(7, 1)], [7]))
         done = len(self.floor.params('DELETE'))
         self.floor.fail.update({('DELETE', done + n): -65 for n in range(2, 6)})
         words, came = self.click({'do': 'send', 'num': 7, 'variants': ['original'], 'replace': True})
-        self.assertEqual(len(self.floor.region), 1)                  # (one of the old amp's two is off)
+        self.assertEqual(len(self.floor.region) + len(self.floor.files), 1)     # (one of the old amp's two is off)
         self.assertFalse(came['ok'])
         self.assertTrue(came['touched'])
 

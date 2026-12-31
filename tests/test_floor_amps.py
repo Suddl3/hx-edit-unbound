@@ -133,18 +133,20 @@ class SendTests(Base):
         results = self.run_all(client, seen=seen)
         self.assertTrue(all(r.ok for _, r in results), results)
         self.assertEqual(seen, ['original', 'light16', 'light14', 'full'])
-        self.assertEqual(sorted(floor.region), [(5, 1), (5, 2), (5, 3), (5, 5)])
+        self.assertEqual(sorted(floor.region), [(5, 1), (5, 2), (5, 3)])
         self.assertEqual({f['amp'] for f in floor.region.values()}, {floor_amps.amp_id(self.a)})
-        self.assertEqual(floor.files, {})                                   # (file n is for v0.10.0 captures only)
+        self.assertEqual({n: f['kind'] for n, f in floor.files.items()}, {5: 1})    # (the Full: file 5, which plays it)
         begins = floor.params('BEGIN')
         self.assertEqual([b[P['idx']] for b in begins], [5] * 4)
-        self.assertTrue(all(b[P['amp']] == floor_amps.amp_id(self.a) for b in begins))
+        self.assertEqual([b.get(P['amp']) for b in begins], [floor_amps.amp_id(self.a)] * 3 + [None])
         self.assertEqual(floor.ops().count('COMMIT'), 4)
-        self.assertTrue(all(p.get(P['places']) == 1 and p.get(P['idx']) == 5 for p in floor.params('LIST')))
         record = self.record(self.a)
         self.assertEqual(record['num'], 5)
         self.assertEqual({v: r['state'] for v, r in record['versions'].items()},
-                         dict.fromkeys(['original', 'light16', 'light14', 'full'], 'on-floor'))
+                         dict.fromkeys(['original', 'light16', 'light14'], 'on-floor'))
+        entry = self.library.entries()[self.a]
+        self.assertEqual((entry['floorStore']['state'], entry['floorStore']['idx']), ('on-floor', 5))
+        self.assertEqual(floor_amps.on_floor(entry), {'original', 'light16', 'light14', 'full'})
         self.assertEqual(record['todo'], {})
         self.assertEqual(floor.gate_log().count(1), 4)                      # (each write armed for itself, then locked)
 
@@ -188,7 +190,7 @@ class StoppedTests(Base):
         result = floor_amps.run_step(StoreClient(floor, AMPS, time_cap=None), self.library, items[2], convert=convert(),
                                      requeue=False)
         self.assertFalse(result.ok)
-        self.assertNotIn((9, 5), floor.region)                              # (no COMMIT: nothing half-sent stays)
+        self.assertEqual(floor.files, {})                                   # (no COMMIT: nothing half-sent stays)
         record = self.record(self.a)
         self.assertEqual({v: r['state'] for v, r in record['versions'].items()},
                          {'original': 'on-floor', 'light14': 'on-floor', 'full': 'failed'})
@@ -202,8 +204,10 @@ class StoppedTests(Base):
         floor_amps.queue_send(self.library, self.a, 9, ['full'])
         results = self.run_all(StoreClient(floor, AMPS, time_cap=None))
         self.assertTrue(all(r.ok for _, r in results))
-        self.assertIn((9, 5), floor.region)
-        self.assertEqual(self.record(self.a)['versions']['full']['state'], 'on-floor')
+        self.assertIn(9, floor.files)
+        self.assertNotIn('full', self.record(self.a)['versions'])            # (the failure's words end there)
+        view = floor_amps.amps_view(self.library, FIRMWARE)['rows'][self.a]['versions']
+        self.assertEqual(view['full'], {'state': 'old', 'words': 'On the Floor'})
 
     def test_at_a_start_a_version_that_did_not_go_stays_queued(self):
         floor = FakeFloor(versions=True, fail={('BEGIN', 2): 'silent', ('BEGIN', 3): 'silent'})
@@ -230,10 +234,7 @@ class ReplaceTests(Base):
         self.client_, _ = self.client(self.floor)
         floor_amps.queue_send(self.library, self.b, 7, ['original', 'full'])
         self.run_all(self.client_)
-        # (and B's v0.10.0 A2 Lite at file 7, from before)
-        cid = b'\x77' * 16
-        self.floor.put_file(7, cid, 'original')
-        set_record(self.library, self.b, 'floorLite', {'original': {'state': 'on-floor', 'idx': 7, 'cid': cid.hex()}})
+        self.assertEqual(self.floor.files[7]['kind'], 1)                     # (B's Full: file 7)
 
     def test_another_amp_at_the_number_is_refused_without_replace(self):
         floor_amps.queue_send(self.library, self.a, 7, ['original'])
@@ -249,10 +250,10 @@ class ReplaceTests(Base):
         self.assertTrue(all(r.ok for _, r in results), results)
         self.assertEqual(sorted(self.floor.region), [(7, 1), (7, 2)])
         self.assertEqual({f['amp'] for f in self.floor.region.values()}, {floor_amps.amp_id(self.a)})
-        self.assertNotIn(7, self.floor.files)                               # (file 7 held the old amp's A2 Lite)
+        self.assertNotIn(7, self.floor.files)                               # (file 7 held the old amp's Full)
         self.assertIn(self.b, self.library.entries())
         self.assertIsNone(self.record(self.b))                              # (the old amp has no number now)
-        self.assertNotIn('floorLite', self.library._read()[self.b])         # (nor its v0.10.0 copy's record)
+        self.assertNotIn('floorStore', self.library._read()[self.b])        # (nor its Full's record)
         self.assertEqual(self.record(self.a)['num'], 7)
 
     def test_a_replace_that_stopped_taking_the_old_amp_off_is_finished_first(self):
@@ -283,7 +284,7 @@ class ReplaceTests(Base):
 class OffAndMoveTests(Base):
     def test_take_off_removes_every_version_and_its_own_file_n(self):
         client, floor = self.client()
-        floor_amps.queue_send(self.library, self.a, 5, ['original', 'full'])
+        floor_amps.queue_send(self.library, self.a, 5, ['original'])
         self.run_all(client)
         cid = b'\x55' * 16
         floor.put_file(5, cid, 'light16')
@@ -345,15 +346,27 @@ class OldCaptureTests(Base):
 
     def test_its_other_versions_go_to_their_slots_and_file_n_stays(self):
         floor_amps.migrate(self.library)
+        floor_amps.queue_send(self.library, self.a, 20, ['original', 'light16'])
+        self.assertTrue(all(r.ok for _, r in self.run_all(self.client_)))
+        self.assertEqual(sorted(self.floor.region), [(20, 2)])               # (the A2 Lite is file 20's: not sent again)
+        self.assertEqual(self.floor.files[20]['cid'], self.cid)
+
+    def test_its_full_takes_file_n_once_the_old_copy_has_its_own_place(self):
+        floor_amps.migrate(self.library)
         view = floor_amps.amps_view(self.library, FIRMWARE)['rows'][self.a]
         self.assertEqual(view['num'], 20)
         self.assertTrue(view['old'])
         self.assertEqual(view['versions']['original']['state'], 'old')
-        floor_amps.queue_send(self.library, self.a, 20, ['original', 'light16', 'full'])
+        floor_amps.queue_send(self.library, self.a, 20, ['light16', 'full'])
+        # (the A2 Lite is file 20's, where the Full goes: it is sent to its place too, first)
+        self.assertEqual([i['step'] for i in floor_amps.amp_queue(self.library)], ['original', 'light16', 'full'])
         results = self.run_all(self.client_)
-        self.assertTrue(all(r.ok for _, r in results))
-        self.assertEqual(sorted(self.floor.region), [(20, 2), (20, 5)])     # (the A2 Lite is file 20's: not sent again)
-        self.assertIn(20, self.floor.files)
+        self.assertTrue(all(r.ok for _, r in results), results)
+        self.assertEqual(sorted(self.floor.region), [(20, 1), (20, 2)])
+        self.assertEqual((sorted(self.floor.files), self.floor.files[20]['kind']), ([20], 1))
+        entry = self.library.entries()[self.a]
+        self.assertNotIn('floorLite', entry)                                 # (its old copy is off)
+        self.assertEqual(floor_amps.on_floor(entry), {'original', 'light16', 'full'})
 
     def test_a_downgrade_reads_the_catalog_as_before(self):
         floor_amps.migrate(self.library)
@@ -381,6 +394,172 @@ class OldCaptureTests(Base):
         self.floor.put_file(20, self.cid, 'original')
         view = floor_amps.amps_view(self.library, FIRMWARE, self.client_.summary().data, self.client_.list().data)
         self.assertTrue(view['numbers']['20'].get('two'))
+
+
+class FullTests(Base):
+    """The Full goes to file n at its amp's number, the only file a NAM A2 Full block plays; never to place 5."""
+
+    def full(self, identity=None):
+        return bytes.fromhex(identity or self.a)[:16]
+
+    def held(self):
+        return floor_amps.amps_view(self.library, FIRMWARE, self.client_.summary().data, self.client_.list().data)['held']
+
+    def row(self):
+        return floor_amps.amps_view(self.library, FIRMWARE, self.client_.summary().data,
+                                    self.client_.list().data)['rows'][self.a]
+
+    def setUp(self):
+        super().setUp()
+        self.client_, self.floor = self.client()
+
+    def from_before(self, number):
+        """a's v0.10.0 Full, at a number of its own."""
+        self.floor.put_file(number, self.full(), 'full')
+        self.library.reconcile_floor_list(self.client_.list().data)
+
+    def test_the_number_holds_the_full_beside_the_lites(self):
+        floor_amps.queue_send(self.library, self.a, 5, ['original', 'full'])
+        self.assertTrue(all(r.ok for _, r in self.run_all(self.client_)))
+        self.assertEqual(self.held(), {'5': ['original', 'full']})
+        self.assertFalse(self.row()['old'])                                 # (a Full there is not "sent before versions")
+        before = self.floor.commits
+        floor_amps.queue_send(self.library, self.a, 5, ['original', 'full'])
+        self.assertTrue(all(r.ok for _, r in self.run_all(self.client_)))
+        self.assertEqual(self.floor.commits, before)                        # (there already: not sent again)
+
+    def shown(self):
+        """a's library row as the page gets it: (its versions on the Floor, on the Floor at all, its "On the Floor" line)."""
+        import workbench
+        view = workbench.library_view(self.library, amps=floor_amps.amps_view(
+            self.library, FIRMWARE, self.client_.summary().data, self.client_.list().data))
+        row = next(row for row in view['rows'] if row['id'] == self.a)
+        return row['floorModels'], row['onFloor'], row['floorWhere']
+
+    def test_the_library_row_says_which_versions_are_on_the_floor(self):
+        self.assertEqual(self.shown(), ({}, False, 'Not on the Floor yet'))
+        floor_amps.queue_send(self.library, self.a, 5, ['original'])
+        self.run_all(self.client_)
+        self.assertEqual(self.shown(), ({'original': 5}, True, 'Number 5'))
+        self.floor.put_version(5, 'full', self.full(), amp=floor_amps.amp_id(self.a))
+        floor_amps.reconcile(self.library, self.client_.summary().data)
+        self.assertEqual(self.shown()[0], {'original': 5})                  # (in place 5 no block plays it)
+        floor_amps.queue_send(self.library, self.a, 5, ['full'])
+        self.run_all(self.client_)
+        self.assertEqual(self.shown()[0], {'original': 5, 'full': 5})
+
+    def test_the_library_row_keeps_a_v0_10_0_full_at_its_own_number(self):
+        floor_amps.queue_send(self.library, self.a, 5, ['original'])
+        self.run_all(self.client_)
+        self.from_before(9)
+        self.assertEqual(self.shown()[0], {'original': 5, 'full': 9})
+
+    def test_one_an_earlier_editor_sent_to_place_5_is_to_send_again_and_comes_off(self):
+        floor_amps.queue_send(self.library, self.a, 5, ['original'])
+        self.run_all(self.client_)
+        self.floor.put_version(5, 'full', self.full(), amp=floor_amps.amp_id(self.a))
+        floor_amps.reconcile(self.library, self.client_.summary().data)
+        self.assertEqual(self.held(), {'5': ['original']})                  # (never counted as a Full that plays)
+        self.assertEqual(self.row()['versions']['full'], {'state': 'pc', 'words': 'To send', 'note': floor_amps.FULL_UNPLAYED})
+        floor_amps.queue_send(self.library, self.a, 5, ['full'])
+        self.assertTrue(all(r.ok for _, r in self.run_all(self.client_)))
+        self.assertEqual((sorted(self.floor.region), sorted(self.floor.files)), ([(5, 1)], [5]))
+        self.assertNotIn('full', self.record(self.a)['versions'])
+        self.assertEqual(self.row()['versions']['full'], {'state': 'old', 'words': 'On the Floor'})
+
+    def test_a_send_that_failed_stays_said_while_place_5_holds_the_old_one(self):
+        floor_amps.queue_send(self.library, self.a, 5, ['original'])
+        self.run_all(self.client_)
+        self.floor.put_version(5, 'full', self.full(), amp=floor_amps.amp_id(self.a))
+        self.floor.fail[('BEGIN', 2)] = self.floor.fail[('BEGIN', 3)] = 'silent'
+        floor_amps.queue_send(self.library, self.a, 5, ['full'])
+        self.assertFalse(self.run_all(self.client_)[0][1].ok)
+        floor_amps.reconcile(self.library, self.client_.summary().data)
+        self.assertEqual(self.row()['versions']['full']['state'], 'bad')
+        self.assertIn((5, 5), self.floor.region)                            # (nothing comes off before the new one is in)
+
+    def test_a_v0_10_0_full_at_its_own_number_moves_to_its_amps(self):
+        floor_amps.queue_send(self.library, self.a, 5, ['original'])
+        self.run_all(self.client_)
+        self.from_before(40)
+        self.assertEqual(self.row()['num'], 5)
+        self.assertEqual(self.row()['versions']['full']['note'], floor_amps.FULL_MOVES.format(m=40, n=5))
+        floor_amps.queue_send(self.library, self.a, 5, ['full'])
+        self.assertTrue(all(r.ok for _, r in self.run_all(self.client_)))
+        self.assertEqual(sorted(self.floor.files), [5])                     # (the Floor holds one copy of a Full)
+        self.assertEqual(self.library.entries()[self.a]['floorStore']['idx'], 5)
+
+    def test_one_at_a_number_the_record_did_not_know_is_not_taken_off(self):
+        self.floor.put_file(40, self.full(), 'full')                        # (nobody was asked who plays 40)
+        floor_amps.queue_send(self.library, self.a, 5, ['original', 'full'])
+        results = self.run_all(self.client_)
+        self.assertEqual((results[1][1].status, results[1][1].message), ('refused', floor_amps.FULL_AT.format(m=40, n=5)))
+        self.assertEqual(sorted(self.floor.files), [40])
+
+    def test_a_full_only_amp_from_v0_10_0_keeps_its_number_and_its_full(self):
+        self.from_before(40)
+        floor_amps.migrate(self.library)
+        self.assertEqual(self.record(self.a)['num'], 40)
+        floor_amps.queue_send(self.library, self.a, 40, ['original'])
+        self.assertTrue(all(r.ok for _, r in self.run_all(self.client_)))
+        self.assertEqual(self.held(), {'40': ['original', 'full']})
+
+    def test_another_captures_file_at_the_number_is_never_touched(self):
+        floor_amps.queue_send(self.library, self.a, 5, ['original'])
+        self.run_all(self.client_)
+        self.floor.put_file(5, b'\x66' * 16, 'original')
+        floor_amps.queue_send(self.library, self.a, 5, ['full'])
+        self.assertEqual(self.run_all(self.client_)[0][1].status, 'other-amp')
+        self.assertEqual(self.floor.files[5]['cid'], b'\x66' * 16)
+
+    def test_the_old_copy_stays_while_its_version_has_no_place(self):
+        cid = b'\x20' * 16
+        self.floor.put_file(5, cid, 'original')
+        set_record(self.library, self.a, 'floorLite', {'original': {'state': 'on-floor', 'idx': 5, 'cid': cid.hex()}})
+        floor_amps.queue_send(self.library, self.a, 5, ['full'])
+        full = floor_amps.amp_queue(self.library)[-1]
+        result = floor_amps.run_step(self.client_, self.library, full, convert=convert(), requeue=False)
+        self.assertEqual((result.status, result.message), ('refused', floor_amps.FULL_ROOM.format(n=5, name='A2 Lite')))
+        self.assertEqual(self.floor.files[5]['cid'], cid)
+
+    def test_an_old_copy_this_pc_cannot_send_again_is_not_taken_off_for_the_full(self):
+        set_record(self.library, self.b, 'floorLite', {'light16': {'state': 'on-floor', 'idx': 5, 'cid': '20' * 16}})
+        ok, words = floor_amps.queue_send(self.library, self.b, 5, ['full'])
+        self.assertEqual((ok, words), (False, floor_amps.FULL_NO_COPY.format(n=5, name='Lite 16')))
+
+    def test_a_conversion_that_fails_takes_nothing_off(self):
+        floor_amps.queue_send(self.library, self.a, 5, ['original'])
+        self.run_all(self.client_)
+        self.from_before(40)
+        floor_amps.queue_send(self.library, self.a, 5, ['full'])
+
+        def broken(identity, variant):
+            raise ValueError('The original .nam is gone')
+        result = floor_amps.run_step(self.client_, self.library, floor_amps.amp_queue(self.library)[0], convert=broken)
+        self.assertEqual(result.status, 'refused')
+        self.assertEqual(sorted(self.floor.files), [40])
+
+    def test_a_damaged_full_is_replaced(self):
+        self.from_before(5)
+        self.floor.files[5]['state'] = 1
+        self.library.reconcile_floor_list(self.client_.list().data)
+        set_record(self.library, self.a, 'floorStore', {'state': 'damaged', 'idx': 5})
+        floor_amps.queue_send(self.library, self.a, 5, ['full'])
+        results = self.run_all(self.client_)
+        self.assertTrue(all(r.ok for _, r in results), results)
+        self.assertEqual(self.floor.files[5]['state'], 0)
+
+    def test_a_move_and_a_take_off_carry_the_full(self):
+        floor_amps.queue_send(self.library, self.a, 5, ['original', 'full'])
+        self.run_all(self.client_)
+        floor_amps.change_number(self.library, self.a, 9)
+        self.assertEqual([i['step'] for i in floor_amps.amp_queue(self.library)], ['off', 'original', 'full'])
+        self.assertTrue(all(r.ok for _, r in self.run_all(self.client_)))
+        self.assertEqual(self.held(), {'9': ['original', 'full']})
+        floor_amps.queue_off(self.library, self.a)
+        self.run_all(self.client_)
+        self.assertEqual((self.floor.region, self.floor.files), ({}, {}))
+        self.assertIsNone(floor_amps.number_of(self.library.entries()[self.a]))
 
 
 class NoVersionRegionTests(Base):
@@ -461,8 +640,10 @@ class SessionTests(Base):
         floor_amps.queue_send(self.library, self.a, 5, ['original', 'full'])
         report = self.session(floor)
         self.assertEqual([status for _, _, status in report.results], ['ok', 'ok'])
-        self.assertEqual(sorted(floor.region), [(5, 1), (5, 5)])
-        self.assertEqual(report.summary, {5: (0b100010, floor_amps.amp_id(self.a))})
+        self.assertEqual((sorted(floor.region), sorted(floor.files)), ([(5, 1)], [5]))
+        self.assertEqual(report.summary, {5: (0b000011, floor_amps.amp_id(self.a))})
+        # (and the LIST of the same session leaves the Full's record as the send wrote it)
+        self.assertEqual(self.library.entries()[self.a]['floorStore']['idx'], 5)
         self.assertEqual(floor_amps.amp_queue(self.library), [])
 
     def test_one_step_alone(self):

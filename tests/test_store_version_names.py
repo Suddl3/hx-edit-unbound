@@ -124,7 +124,7 @@ class DefaultWordsTests(unittest.TestCase):
 
 def page_prelude(lib, status, extra=''):
     text = page()
-    pieces = [between(text, 'const unitShare = units =>', ';\n'), between(text, 'function liteSlotPage()', '\n'),
+    pieces = [between(text, 'const storeWord = () =>', ';\n'), between(text, 'const unitShare = units =>', ';\n'), between(text, 'function liteSlotPage()', '\n'),
               between(text, 'function badged(tag, cls, name, badges)', '\n'),
               text[text.index('const STORE_VARIANTS'):text.index("// A capture's versions (stage 5 part 3)")],
               between(text, 'const VERSION_INFO = {', '\nfunction chooseLighter(')[:-len('\nfunction chooseLighter(')],
