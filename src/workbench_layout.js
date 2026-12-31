@@ -729,6 +729,30 @@ function workbenchLibraryWords(lib, total, shown, words) {
 }
 // The firmware notice (workbench.firmware_notice: the Floor did not say which firmware it runs this launch), until its
 // OK: '' when there is none, or it was dismissed (the same words).
+// An installed editor's update line (options.update: app_update.Updates.view): {text, buttons: [[words, value, main]]},
+// or null when there is nothing to say (also in a clone, which has no options.update).
+function workbenchUpdateNote(update) {
+  if (!update || typeof update !== 'object') return null;
+  const which = 'HX Edit Unbound ' + String(update.version || '');
+  if (update.state === 'checking') return {text: 'Looking for an update\u2026', buttons: []};
+  if (update.state === 'current') return {text: 'HX Edit Unbound ' + String(update.mine || '') + ' is the newest version.', buttons: [['OK', 'later']]};
+  if (update.state === 'available') return {text: which + ' is available. HX Edit closes for the update and opens again.',
+                                            buttons: [['Update', 'install', true], ['What\u2019s new', 'notes'], ['Later', 'later']]};
+  if (update.state === 'downloading') return {text: 'Downloading ' + which + ': ' + Math.floor(100 * (Number(update.part) || 0)) + '%', buttons: []};
+  if (update.state === 'ready') return {text: which + ' is ready. It is installed when HX Edit closes.', buttons: []};
+  if (update.state === 'failed') return {text: String(update.text || 'The update did not work.'),
+                                         buttons: [...(update.version ? [['Try again', 'install', true]] : []), ['OK', 'later']]};
+  return null;
+}
+
+// The Floor's firmware next to what this editor was made for (options.firmwareCheck, floor_version.py), where the line
+// above it has nothing to say: {text, button}, or null.
+function workbenchFirmwareCheck(options) {
+  const check = options && typeof options === 'object' ? options.firmwareCheck : null;
+  return check && typeof check === 'object' && typeof check.text === 'string' && check.text
+    ? {text: check.text, button: typeof check.button === 'string' ? check.button : ''} : null;
+}
+
 function workbenchFirmwareNote(options, dismissed) {
   const text = options && typeof options === 'object' && typeof options.firmwareNotice === 'string' ? options.firmwareNotice : '';
   return text && text !== dismissed ? text : '';
@@ -914,7 +938,7 @@ if (typeof module !== 'undefined' && module.exports) {
                      workbenchPendingNamed, workbenchPendingHere, WORKBENCH_LOAD_SETTLE_MS, workbenchSettledMark, WORKBENCH_PREVIEW_END_MS, workbenchPreviewMark, workbenchPreviewOn, WORKBENCH_PREVIEW_END_WAIT_MS, WORKBENCH_PREVIEW_STEP_MS, workbenchSaveHold, WORKBENCH_BACK_MS,
 
  WORKBENCH_BACK_TRIES, workbenchBackAsk, workbenchSetlistName, workbenchSetlistCount, workbenchSlotRows, workbenchSlotCount, workbenchFreeRanges, workbenchSlotUsers, workbenchLoadedUse, workbenchVersionPlace, workbenchUnusedVersions, workbenchStatusOwner, workbenchStatusFor,
-                     workbenchLevelKey, workbenchLevelTarget, workbenchLevelPlan, workbenchLevelChanges, workbenchLibraryWords, workbenchFirmwareNote };
+                     workbenchLevelKey, workbenchLevelTarget, workbenchLevelPlan, workbenchLevelChanges, workbenchLibraryWords, workbenchFirmwareNote, workbenchUpdateNote };
 }
 // The Floor slots view's Clear there: an old Lite capture (row.old) only when the store's last LIST shows the
 // same capture, id and kind, at its number (storeSlots.oldInStore: workbench.old_lites_in_store, which checked_clear
@@ -1247,6 +1271,12 @@ function workbenchStoreMeterLines(storeSlots, oldLite, where) {
   const old = Number.isInteger(oldLite) && oldLite > 0 ? oldLite : 0;
   return {...meter, lines: (meter.read ? [mine + ' in your library \u00b7 ' + (slots.length - mine) + ' only on the Floor'] : [])
     .concat(old ? [old + ' old Lite capture' + (old === 1 ? '' : 's') + ' in IR slots can be cleared under ' + where + '.'] : [])};
+}
+// How many captures the Floor's store holds that this library has not (sent from another PC): beside "On the Floor", which
+// counts this library's own. 0 while the store is not read.
+function workbenchStoreElsewhere(storeSlots) {
+  if (!storeSlots || typeof storeSlots !== 'object' || storeSlots.state !== 'read' || !Array.isArray(storeSlots.slots)) return 0;
+  return storeSlots.slots.filter(s => s && Number.isInteger(s.idx) && !(typeof s.id === 'string' && s.id)).length;
 }
 function workbenchStoreMeter(storeSlots) {
   if (!storeSlots || typeof storeSlots !== 'object' || storeSlots.lite !== true) return null;

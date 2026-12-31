@@ -86,6 +86,28 @@ class MeasurerTests(unittest.TestCase):
         self.assertFalse(lines[3]['ok'])
         self.assertEqual(len(lines), 4)
 
+    def test_the_floors_audio_is_found_under_the_names_windows_gives_it(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        import nam_level_measure as measure
+        ks, wasapi = {'name': 'Windows WDM-KS'}, {'name': 'Windows WASAPI'}
+        device = lambda name, api=0, ins=8, outs=8: {'name': name, 'hostapi': api, 'max_input_channels': ins, 'max_output_channels': outs}
+        def find(devices, name=measure.DEVICE_IN, kind='input'):
+            sd = SimpleNamespace(query_devices=lambda: devices, query_hostapis=lambda api: (ks, wasapi)[api])
+            with patch.dict(sys.modules, sounddevice=sd):
+                return measure.find_device(name, kind)
+        speakers = device('Speakers (Realtek)', ins=0)
+        usual = device('Digital Audio Interface (Line 6 Helix)', outs=0)
+        other = device('Analog (Line 6 Helix)', outs=0)
+        self.assertEqual(find([speakers, other, usual]), 2)                     # the usual name first
+        self.assertEqual(find([speakers, device('Digital Audio Interface (2- Line 6 Helix)', outs=0)]), 1)
+        self.assertEqual(find([device('Digitale Audioschnittstelle (Line 6 Helix)', outs=0)]), 0)
+        self.assertEqual(find([usual, device('Lautsprecher (2- Line 6 Helix)', ins=0)], measure.DEVICE_OUT, 'output'), 1)
+        with self.assertRaisesRegex(RuntimeError, r'Windows shows: Line \(Line 6 Helix\), Windows WASAPI, 2\.'):
+            find([speakers, device('Line (Line 6 Helix)', api=1, ins=2)])
+        with self.assertRaisesRegex(RuntimeError, "driver installed"):
+            find([speakers])
+
     def test_meter_keeps_one_process(self):
         import io
 

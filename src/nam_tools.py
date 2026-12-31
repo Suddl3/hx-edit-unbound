@@ -99,10 +99,29 @@ def base_python():
     return 'py'
 
 
+def train_base():
+    return home() / 'train-python'
+
+
+def own_base():
+    """An installed editor's own Python, copied for the training venv: a venv runs from the Python it was made with, and
+    an update removes the installed version's after a while (app_install.drop_old_versions). Without the editor's packages."""
+    import app_install
+    here, target = app_install.installed(ROOT), train_base()
+    if not here:
+        return base_python()
+    shutil.rmtree(target, ignore_errors=True)
+    packages = Path(here['folder']) / 'runtime' / 'Lib' / 'site-packages'
+    shutil.copytree(Path(here['folder']) / 'runtime', target,
+                    ignore=lambda folder, names: names if Path(folder) == packages else [])
+    return str(target / 'python.exe')
+
+
 def remove():
     """Delete the training Python (the helper scripts are small and stay)."""
-    if venv().is_dir():
-        shutil.rmtree(venv())
+    for folder in (venv(), train_base()):
+        if folder.is_dir():
+            shutil.rmtree(folder)
 
 
 def pip_line(line, state, total):
@@ -207,7 +226,7 @@ class ToolsJob:
             shutil.rmtree(target)
         target.parent.mkdir(parents=True, exist_ok=True)
         self.say(text='Making the training Python')
-        self.call([base_python(), '-m', 'venv', str(target)])
+        self.call([own_base(), '-m', 'venv', str(target)])
         self.say(text='Getting the training packages (PyTorch and Neural Amp Modeler, a few minutes)')
         self.call([str(venv_python()), '-m', 'pip', 'install', '--disable-pip-version-check', '--no-input',
                    '--progress-bar', 'off', '-r', str(REQUIREMENTS)],
@@ -233,3 +252,4 @@ class ToolsJob:
         """A venv without the marker is half-made: remove it so the next try starts clean."""
         if venv().is_dir() and not (venv() / MARKER).is_file():
             shutil.rmtree(venv(), ignore_errors=True)
+            shutil.rmtree(train_base(), ignore_errors=True)

@@ -388,7 +388,7 @@ class ScenePinTests(unittest.TestCase):
         self.assertIsNone(checked_scene_pin('false'))
         self.assertIsNone(checked_scene_pin(0))
         launcher = text('start-hx-edit-nam.pyw')
-        self.assertIn("'scenePin': scene_pin_kept()}", launcher)
+        self.assertIn("'scenePin': scene_pin_kept(),", launcher)
         self.assertIn("if name == 'scenePin':", launcher)
         self.assertIn('nam_catalog.save_setting(SCENE_PIN, choice)', launcher)
 

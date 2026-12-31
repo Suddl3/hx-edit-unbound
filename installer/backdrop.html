@@ -1,0 +1,29 @@
+<!doctype html><meta charset="utf-8">
+<!-- The backdrop of the setup and the first-start window, drawn from the Workbench's own logo and chain; docs/INSTALLER.md
+     has the command that makes src/unbound-backdrop.png of it.
+     596 x 432 at 100 %; the right side stays empty for the setup's own text and buttons. -->
+<style>
+  body { margin: 0; width: 596px; height: 432px; overflow: hidden; background: #0c0d10; color: #eceef2; font-family: Bahnschrift, 'Segoe UI'; }
+  .side { position: absolute; inset: 0 auto 0 0; width: 201px; border-right: 1px solid #22252e; overflow: hidden;
+          background: radial-gradient(260px 220px at 50% 30%, #231f31, transparent 75%), #111217; }
+  .mark { position: absolute; left: 60px; top: 82px; width: 80px; height: 80px; filter: drop-shadow(0 10px 22px rgb(0 0 0 / .6)); }
+  .name { position: absolute; top: 184px; width: 100%; text-align: center; font-size: 21px; font-weight: 600; font-stretch: 88%; }
+  .sub { position: absolute; top: 212px; width: 100%; text-align: center; font-size: 10.5px; letter-spacing: .42em; text-indent: .42em; color: #b070e0; }
+  .chain { position: absolute; left: 0; bottom: 40px; width: 201px; height: 60px; }
+</style>
+<div class="side">
+  <svg class="mark" viewBox="0 0 32 32" fill="none"><defs>
+    <linearGradient id="x" x1="6" y1="6" x2="26" y2="26" gradientUnits="userSpaceOnUse"><stop stop-color="#9b84f6"/><stop offset=".5" stop-color="#5fa8f2"/><stop offset="1" stop-color="#3fd3c8"/></linearGradient>
+    <radialGradient id="t" cx=".5" cy=".45" r=".7"><stop stop-color="#231f31"/><stop offset="1" stop-color="#14121c"/></radialGradient></defs>
+    <rect x=".5" y=".5" width="31" height="31" rx="7" fill="url(#t)" stroke="rgb(255 255 255 / .12)" stroke-width=".5"/>
+    <path d="M7.5 8l6.3 8-6.3 8M24.5 8l-6.3 8 6.3 8" stroke="url(#x)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  <div class="name">HX Edit</div><div class="sub">UNBOUND</div>
+  <svg class="chain" viewBox="0 0 201 60" fill="none">
+    <path d="M0 30H201" stroke="#3a3f4b"/>
+    <g fill="#111217" stroke="#3a3f4b"><circle cx="27" cy="30" r="7" stroke-dasharray="2.4 2"/><circle cx="174" cy="30" r="7" stroke-dasharray="2.4 2"/></g>
+    <path d="M27 27.2v5.6M24.2 30h5.6M174 27.2v5.6M171.2 30h5.6" stroke="#5a606c"/>
+    <g stroke-width="1.2"><rect x="49" y="17" width="28" height="26" rx="5" fill="#16191d" stroke="#2fa58c"/><rect x="87" y="17" width="28" height="26" rx="5" fill="#1d1826" stroke="#b070e0"/><rect x="125" y="17" width="28" height="26" rx="5" fill="#16191f" stroke="#4a7fc0"/></g>
+    <g stroke-width="2" stroke-linecap="round"><path d="M58.8 34.2a6 6 0 1 1 8.4 0" stroke="#2fa58c"/><path d="M96.8 34.2a6 6 0 1 1 8.4 0" stroke="#b070e0"/><path d="M134.8 34.2a6 6 0 1 1 8.4 0" stroke="#4a7fc0"/></g>
+    <g stroke="#eceef2" stroke-width="1.6" stroke-linecap="round"><path d="M63 29.5v-3M101 29.5l2.2-2M139 29.5l-2.2-2"/></g>
+  </svg>
+</div>

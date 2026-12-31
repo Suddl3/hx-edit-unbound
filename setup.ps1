@@ -41,7 +41,7 @@ $HxEditHash = 'f7faac4996164f9039c9ae3ca8d85cd135c5bceae8a511c8921a1244046cab66'
 $ConverterRepo = 'https://github.com/andreidevs/helix-lt-nam.git'
 $ConverterCommit = 'c94834768546393420692794fdbb27c9cc31d718'
 $Packages = @('frida==17.5.2', 'msgpack==1.2.4', 'numpy', 'pillow==13.0.0', 'sounddevice==0.5.6', 'soundfile==0.14.0',
-              'pyusb==1.3.1', 'libusb-package==1.0.30.1')
+              'pyusb==1.3.1', 'libusb-package==1.0.30.1', 'truststore==0.10.5')
 $FloorToolsRepo = 'https://github.com/Suddl3/hx-unbound-floor.git'   # Send to Floor's tools (helix-floor/floor/auto)
 # The Floor tools this editor was tested with: a commit on hx-unbound-floor main. A release changes only this line.
 # A new checkout is put on it, an older one is brought up to it, a newer one is left as it is (step 5b).

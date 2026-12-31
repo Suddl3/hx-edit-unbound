@@ -1,0 +1,100 @@
+name: installer
+
+# The Windows setup file (docs/INSTALLER.md). Publishing a release builds it from the release's own tag, installs and
+# uninstalls it once, and attaches it to that release; editors offer an update only once the file is there. A PR that
+# changes what goes into it builds and tries it too, and keeps the file with the run for two weeks.
+on:
+  release:
+    types: [published]
+  pull_request:
+    paths:
+      - installer/**
+      - setup.ps1
+      - src/build-windows.py
+      - src/windows-launcher.cs
+      - src/first_start.py
+      - src/app_install.py
+      - src/app_update.py
+      - .github/workflows/installer.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    # (the art and bridge releases are not versions of the editor)
+    if: github.event_name != 'release' || startsWith(github.event.release.tag_name, 'v')
+    runs-on: windows-latest
+    timeout-minutes: 30
+    outputs:
+      name: ${{ steps.version.outputs.name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+      - run: python -m pip install -r requirements-dev.txt
+      - name: The version
+        id: version
+        shell: pwsh
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+          RUN: ${{ github.run_number }}
+        run: |
+          $version = if ($env:TAG) { $env:TAG.Substring(1) } else { "0.0.0-test.$([int]$env:RUN % 10000)" }
+          if ($version -notmatch '^\d{1,4}\.\d{1,4}\.\d{1,4}(-test\.\d{1,4})?$') { throw "Not a version: $version" }
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "name=HX-Edit-Unbound-Setup-$version.exe" >> $env:GITHUB_OUTPUT
+      - name: Build
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: python src/build-windows.py $env:VERSION
+      - name: Install it, look, uninstall it
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          NAME: ${{ steps.version.outputs.name }}
+        run: |
+          $app = Join-Path $env:RUNNER_TEMP 'app'
+          function Run($file, $arguments) {
+            $done = Start-Process $file -ArgumentList $arguments -PassThru -Wait
+            if ($done.ExitCode -ne 0) { throw "$file ended with $($done.ExitCode)" }
+          }
+          Run "src/build/installer/$env:NAME" '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SHORTCUT=0', "/DIR=`"$app`""
+          if ((Get-Content "$app/current.txt" -Raw).Trim() -ne $env:VERSION) { throw 'current.txt names another version' }
+          $folder = "$app/versions/$env:VERSION"
+          & "$folder/runtime/python.exe" -c "import sys; sys.path.insert(0, sys.argv[1]); import app_install, app_update, first_start, floor_send, nam_tools; assert app_install.trust_as_windows_does(); print(app_install.installed())" "$folder/editor/src"
+          if ($LASTEXITCODE -ne 0) { throw 'The installed editor does not load' }
+          Run "$app/unins000.exe" '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
+          Start-Sleep 3
+          if (Test-Path "$app/versions") { throw 'The uninstall left the versions folder' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: setup
+          path: src/build/installer/${{ steps.version.outputs.name }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+  attach:
+    # (the one step that may write: it runs nothing from the repository)
+    if: github.event_name == 'release'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: setup
+      - name: Attach it to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+          NAME: ${{ needs.build.outputs.name }}
+        run: gh release upload "$TAG" "$NAME" --repo "$GITHUB_REPOSITORY"

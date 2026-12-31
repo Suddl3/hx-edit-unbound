@@ -181,7 +181,7 @@ def name_copy(resources, real, custom_path=None):
     top; kept in res/gear-names.json. Returns the record."""
     resources = Path(resources)
     real_names = read_names(REAL_NAMES) if real else {}
-    custom = read_custom_names(custom_path or ROOT / 'custom-names.csv')
+    custom = read_custom_names(custom_path or custom_names_file())
     names = {**real_names, **custom}
     before = rename_stock_models(resources, names) if names else {}
     record = {'names': 'real' if real else 'helix',
@@ -213,8 +213,14 @@ def names_overlay(resources, names, custom_path=None):
     if names == 'helix':
         stock = record.get('stock')
         return dict(stock) if isinstance(stock, dict) else {}
-    custom = read_custom_names(custom_path or ROOT / 'custom-names.csv')
+    custom = read_custom_names(custom_path or custom_names_file())
     return {symbol.rstrip('\0'): name.rstrip('\0') for symbol, name in read_names(REAL_NAMES).items() if symbol not in custom}
+
+
+def custom_names_file():
+    """custom-names.csv beside the code (a clone), else in HX Edit NAM: an installed editor's updates leave that one alone."""
+    beside = ROOT / 'custom-names.csv'
+    return beside if beside.is_file() else SETTINGS.with_name('custom-names.csv')
 
 
 def read_custom_names(default_path):

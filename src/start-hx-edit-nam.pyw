@@ -14,6 +14,9 @@ import time
 
 ROOT = Path(__file__).resolve().parent
 # helix-lt-nam's converter: inside a built package (beside src), else beside the repository folder
+INSTALLED = None    # app_install.installed: this launch is an installed editor's (None: a clone), set by main
+UPDATES = None      # its app_update.Updates, once HX Edit is up
+FLOOR_VERSION = None   # whether that firmware is what this editor was made for (floor_version.Check), for the Workbench
 FLOOR_SEEN = None   # the Floor's firmware profile for this launch (floor_firmware.detect), set by the launcher
 FLOOR_SETTINGS = None   # the Floor settings page's view for this launch (floor_settings.page_view), in memory only;
                         # None: no page (not a Floor launch, not a Helix Floor)
@@ -505,6 +508,9 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
     focus = None
     workbench = None
     frame = None
+    on_store_live = []          # the library's page drawn again once the store's script is in HX Edit (its buttons wait for that)
+    on_classic = []             # what HX Edit's own window (Classic) says for a few seconds, having no page for it
+    meter_seen = [False]        # the DSP meter has had its place in HX Edit's window (those words show there)
     after_resume = []           # what runs once HX Edit is running (the Workbench, when it was left on)
     # Look sync (gear_follow, docs/LIVE_LOOK.md): what HX Edit shows of the gear now, gear_follow.follow's answer. The copy
     # holds SHOWN until its next start; the Workbench and Focus Mode follow a newer reading at once (follow_floor).
@@ -920,17 +926,43 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     return view
                 except Exception:
                     return FLOOR_SETTINGS
+            def update_changed():
+                if workbench is not None and not detached.is_set():
+                    workbench.show_options(menu_options())
+                for step in on_classic:
+                    step()
+            updates = start_updates(update_changed)
             def menu_options():
                 # (firmwareNotice: the Floor did not say which firmware it runs this launch; one line on the page until OK)
                 return {'level': bool(preview.level), 'menuRow': frame.menu_ok, 'menuBar': menu_bar_kept(), 'layout': layout_kept(),
                         'firmwareNotice': firmware_note, 'realNames': names_real(), 'namesFromFloor': names_from_floor(), 'namesNote': names_note(),
                         # (floorSettings: the Floor settings page, read at this start: floor_settings.page_view; None: no page)
-                        'floorSettings': FLOOR_SETTINGS if settings_change is None and unbound_files is None else settings_page(), 'drawerWidth': drawer_width_kept(), 'scenePin': scene_pin_kept()}
+                        'floorSettings': FLOOR_SETTINGS if settings_change is None and unbound_files is None else settings_page(), 'drawerWidth': drawer_width_kept(), 'scenePin': scene_pin_kept(),
+                        # (an installed editor's update line, app_update; None: a clone, updated with git)
+                        'update': updates.view() if updates is not None else None,
+                        # (floor_version: stock, older or newer firmware on the Floor; None without a Floor profile)
+                        'firmwareCheck': FLOOR_VERSION.view() if FLOOR_VERSION is not None else None}
             def frame_show():
                 try:
                     frame.apply(focus_on[0] or workbench_on[0], menu_bar_kept())
                 except Exception as error:
                     trace({'type': 'windowFrame', 'event': 'failed', 'error': str(error)})
+            classic_said = set()
+            def classic_lines():
+                """The firmware line and the update line in Classic, once each per launch: in the DSP meter's place for a few
+                seconds (the Workbench and the other layouts keep theirs until they are answered)."""
+                if meter is None or not meter_seen[0] or workbench_on[0] or focus_on[0]:
+                    return
+                update = updates.view() if updates is not None else {}
+                for words in (FLOOR_VERSION.classic() if FLOOR_VERSION is not None else '',
+                              f"HX Edit Unbound {update['version']} is out: see the Workbench"
+                              if update.get('state') == 'available' else ''):
+                    if words and words not in classic_said:
+                        classic_said.add(words)
+                        trace({'type': 'startup', 'event': 'classic-line', 'said': words})
+                        meter.receive({'type': 'dspNotice', 'text': words})
+                        return                           # (one at a time: the next when the meter is placed again)
+            on_classic.append(classic_lines)
             def workbench_show():
                 shown = workbench_on[0] and not focus_on[0]
                 if not shown and preview is not None and preview.bounds_override is not None:
@@ -958,6 +990,8 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                 metronome_pane()
                 if notice:
                     meter.receive({'type': 'dspNotice', 'text': notice})
+                else:
+                    classic_lines()
             def focus_mode(on, notice=None):
                 if on and (focus is None or focus_missing[0]):
                     on, notice = False, 'Focus Mode is not available in this copy.'
@@ -1660,6 +1694,14 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                         nam_catalog.save_setting(DRAWER_WIDTH, choice)
                         workbench.show_options(menu_options())
                     return
+                if name == 'update':                     # (the update line's buttons and the menu's Check for updates)
+                    if updates is not None:
+                        updates.act(value)
+                    return
+                if name == 'firmware':                   # (the firmware line's buttons and the menu's Floor firmware)
+                    if FLOOR_VERSION is not None and FLOOR_VERSION.act(value):
+                        workbench.show_options(menu_options())
+                    return
                 if name == 'menu':
                     # The page's Editor | Focus switch and its Unbound menu. The tools are panels of HX Edit's own
                     # screen, which the pane would cover: the Workbench steps aside for them.
@@ -1724,6 +1766,8 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                     trace({'type': 'floorUnbound', 'event': 'unavailable', 'error': f'{type(error).__name__}'[:80]})
             if workbench is not None:
                 workbench.on_action = workbench_action
+                if updates is not None and nam_catalog.load_settings().get('updateCheck') is not False:
+                    updates.check()
                 workbench.show_options(menu_options())
                 if settings_change is not None:
                     # (a change's steps and its end drawn on the page as they come)
@@ -1748,6 +1792,7 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                         except (OSError, ValueError) as error:
                             trace({'type': 'workbench', 'event': 'library-view-failed', 'error': str(error)})
                     library.subscribe(library_changed)
+                    on_store_live.append(library_changed)
                     if lite_migration is not None:   # (its Review and Move redraw the page as they go)
                         lite_migration.changed_callback = library_changed
                     library_changed()
@@ -1793,6 +1838,11 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                 metronome.note(payload)
             if live_store is not None:
                 live_store.note(payload)
+                if payload.get('type') == 'floorStoreLive' and payload.get('event') in ('ready', 'unavailable'):
+                    # (the page was drawn before this, its "Read the Floor's store" grey; nothing else drew it again on a
+                    # PC whose library has few captures: a tester, 2026-12-29)
+                    for step in on_store_live:
+                        step()
                 if (payload.get('type') == 'floorStoreLive' and payload.get('event') == 'ready' and library is not None
                         and os.environ.get('HX_UNBOUND_LIVE_SELF_CHECK') == '1'):
                     # one read-only LIST through HX Edit, compared with this start's (trace.log: self-check)
@@ -1819,6 +1869,10 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
                 sidebar.receive(payload)
             if meter:
                 meter.receive(payload)
+                if payload.get('type') == 'dspMeterLayout' and payload.get('visible') is True:
+                    meter_seen[0] = True
+                    for step in on_classic:
+                        step()
             if focus:
                 focus.receive(payload)
             if workbench:
@@ -2160,6 +2214,18 @@ def floor_start_work():
     return work
 
 
+def start_updates(on_change):
+    """An installed editor's update line (app_update.Updates), kept in UPDATES for the close; None in a clone."""
+    global UPDATES
+    if INSTALLED is None:
+        return None
+    import app_update
+    import floor_send
+    app_update.drop_setups(INSTALLED['version'])
+    UPDATES = app_update.Updates(INSTALLED, on_change, floor_send.close_hx_edit, trace=trace)
+    return UPDATES
+
+
 def prepared_workspace():
     """Where this launch's HX Edit copy is prepared: a new temporary folder under build/, or with HX_EDIT_COPY_DIR set
     (test launches) that one fixed folder, emptied first. A fixed folder keeps HX Edit's path the same from launch to
@@ -2181,11 +2247,28 @@ def prepared_workspace():
 
 
 def main():
-    global FLOOR_SEEN, FLOOR_SETTINGS, FLOOR_SETTINGS_READ, FLOOR_SETTINGS_KEEP, SHOWN, SIM_STORE
+    global FLOOR_SEEN, FLOOR_VERSION, FLOOR_SETTINGS, FLOOR_SETTINGS_READ, FLOOR_SETTINGS_KEEP, SHOWN, SIM_STORE, INSTALLED
     if not claim_launch():
         # A second start while one is running or still starting: show that one instead of starting another.
         show_running_editor()
         return
+    # An installed editor (app_install): its first start's window, and the versions two updates back are deleted.
+    import app_install
+    app_install.trust_as_windows_does()         # (before anything downloads)
+    INSTALLED = app_install.installed()
+    if INSTALLED is not None:
+        import first_start
+        if first_start.needed(INSTALLED) and not first_start.run(INSTALLED):
+            return
+        dropped = app_install.drop_old_versions(INSTALLED)
+        trace({'type': 'startup', 'event': 'installed', 'version': INSTALLED['version'], 'dropped': dropped})
+        gone = app_install.missing_parts(INSTALLED)
+        if gone is not None:                    # (an antivirus took one of the windows' own programs)
+            words, starts = gone
+            trace({'type': 'startup', 'event': 'parts-missing', 'starts': starts, 'said': words})
+            message(words, 0x30 if starts else 0x10)     # MB_ICONWARNING, MB_ICONERROR
+            if not starts:
+                return
     drop_look_draft('start')                    # (left by a session that ended without its close: not saved)
     import frida
     from nam_catalog import prepare_copy
@@ -2270,7 +2353,11 @@ def main():
                 settings_read = floor_settings.Reading()
             except Exception as error:
                 trace({'type': 'floorSettings', 'event': 'unavailable', 'error': f'{type(error).__name__}: {error}'[:200]})
-            FLOOR_SEEN = floor = floor_firmware.detect(CONVERTER.parent, then=settings_read.take if settings_read else None)
+            import floor_version
+            FLOOR_VERSION = floor_version.Check()
+            FLOOR_SEEN = floor = floor_firmware.detect(CONVERTER.parent, then=settings_read.take if settings_read else None,
+                                                       said=FLOOR_VERSION.said)
+            trace({'type': 'startup', 'event': 'floor-firmware', 'state': FLOOR_VERSION.settle(floor)})
             SIM_STORE = dev_sim_store()
             if SIM_STORE is not None:          # (developer only: a Floor with the version region, simulated)
                 FLOOR_SEEN = floor = SIM_STORE.firmware(floor)
@@ -2340,6 +2427,8 @@ def main():
     drop_look_draft('close')
     if args.floor_reference:
         close_floor_jobs()
+    if UPDATES is not None:                     # (an update the player asked for: its setup file, now that all is done)
+        UPDATES.run_setup()
 
 
 if __name__ == '__main__':

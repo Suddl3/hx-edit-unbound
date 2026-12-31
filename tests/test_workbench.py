@@ -1667,7 +1667,9 @@ class WiringTests(unittest.TestCase):
             self.assertIn(script, page)
         import re
         asked = set(re.findall(r"(?:ask|chainAsk|askUndo)\('([a-zA-Z]+)'", page + (ROOT / 'pane_controls.js').read_text(encoding='utf-8')))
-        self.assertEqual(asked, {'select', 'set', 'model', 'capture', 'snapshot', 'preset', 'undo', 'redo', 'save', 'menu', 'add', 'remove', 'move', 'moveSplit', 'route', 'assign', 'snapValue', 'splitType', 'ir', 'tool', 'toolPlace', 'toolClose', 'toolDock', 'toolFront', 'pin', 'export', 'look', 'levels', 'prefs', 'unsavedNote', 'library', 'choose', 'tray', 'menuBar', 'rename', 'snapColor', 'setlist', 'clear', 'layout', 'scenePin', 'drawerWidth', 'endpoint', 'floor', 'floorSetting', 'floorSettingsBack'})
+        self.assertEqual(asked, {'select', 'set', 'model', 'capture', 'snapshot', 'preset', 'undo', 'redo', 'save', 'menu', 'add', 'remove', 'move', 'moveSplit', 'route', 'assign', 'snapValue', 'splitType', 'ir', 'tool', 'toolPlace', 'toolClose', 'toolDock', 'toolFront', 'pin', 'export', 'look', 'levels', 'prefs', 'unsavedNote', 'library', 'choose', 'tray', 'menuBar', 'rename', 'snapColor', 'setlist', 'clear', 'layout', 'scenePin', 'drawerWidth', 'endpoint', 'floor', 'floorSetting', 'floorSettingsBack',
+                                 'update',         # (an installed editor's: app_update.Updates.act)
+                                 'firmware'})      # (the firmware line's: floor_version.Check.act)
 
     def test_the_menu_is_the_logo_and_holds_the_layout_and_hx_edits_menu_bar(self):
         # Batch 1 (Nick, 2026-11-23): the app icon top left opens the menu, the "Unbound" button is gone, and the menu
@@ -1685,7 +1687,9 @@ class WiringTests(unittest.TestCase):
         self.assertIn("() => ask('menuBar', !options.menuBar))] : []),", menu)
         # (R8, 2026-11-27: Check Floor slots, the one action in the menu; the Workbench stays shown for it)
         self.assertIn("item('Check Floor slots',", menu)
-        self.assertIn("() => ask('menu', 'checkSlots')));", menu)
+        self.assertIn("() => ask('menu', 'checkSlots')),", menu)
+        # (an installed editor's last entry; a clone has no options.update)
+        self.assertIn("...(options.update ? [el('hr'), item('Check for updates',", menu)
         for gone in ("'focus'", "'level'", "'look'", "'library'", "setView("):
             self.assertNotIn(gone, menu[:menu.index('// ---- the layouts (Batch 4)')])
         self.assertIn("$('toFocus').onclick = () => ask('menu', 'focus');", page)      # Focus Mode: the Editor | Focus switch

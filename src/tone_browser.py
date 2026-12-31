@@ -175,32 +175,38 @@ def stock_editor_exe():
     return None
 
 
-def prepare_browser():
+def prepare_browser(own_icon=None):
+    """ToneBrowser.exe, compiled once per source. own_icon: an .ico to use in place of HX Edit's own icon (a package,
+    which must not carry Line 6's: build-windows.py)."""
     source = ROOT / 'tone_browser.cs'
     build = ROOT / 'build' / f'tone-browser-{SDK_VERSION}'
     exe = build / 'ToneBrowser.exe'
     if exe.is_file() and (not source.is_file() or exe.stat().st_mtime_ns >= source.stat().st_mtime_ns):
         return exe
+    from app_install import compile_part, installed, part_removed
+    if installed():                         # (an install carries it: gone means taken away)
+        raise ToneError(str(part_removed(exe, 'the TONE3000 window')))
     place_sdk(build)
     compiler = Path(os.environ['WINDIR']) / 'Microsoft.NET' / 'Framework' / 'v4.0.30319' / 'csc.exe'
     references = ['System.Windows.Forms.dll', 'System.Drawing.dll', 'System.Web.Extensions.dll']
     references.extend(str(build / Path(name).name) for name in SDK_ASSETS[:2])
     icon = build / 'ToneBrowser.ico'
-    stock = stock_editor_exe()
-    if stock is not None:
+    stock = stock_editor_exe() if own_icon is None else None
+    if own_icon is not None:
+        icon.write_bytes(Path(own_icon).read_bytes())
+    elif stock is not None:
         write_browser_icon(stock, icon)
     if not icon.is_file():
         raise ToneError('HX Edit 3.82 was not found, so the TONE3000 window has no icon. Install Line 6 HX Edit 3.82 '
                         'in its default folder (or set HX_EDIT_SOURCE_DIRECTORY to where it is).')
     temporary = build / 'ToneBrowser-new.exe'
-    result = subprocess.run(
-        [str(compiler), '/nologo', '/target:winexe', '/platform:x86', '/codepage:65001', f'/out:{temporary}',
-         f'/win32icon:{icon}', f'/resource:{icon},ToneBrowser.ico',
-         *(f'/reference:{assembly}' for assembly in references), str(source)],
-        capture_output=True, text=True, errors='replace', timeout=30, creationflags=subprocess.CREATE_NO_WINDOW,
-    )
-    if result.returncode:
-        raise ToneError(f'Could not build the TONE3000 pane.\n\n{result.stdout.strip()}')
+    try:
+        compile_part([str(compiler), '/nologo', '/target:winexe', '/platform:x86', '/codepage:65001', f'/out:{temporary}',
+                      f'/win32icon:{icon}', f'/resource:{icon},ToneBrowser.ico',
+                      *(f'/reference:{assembly}' for assembly in references), str(source)],
+                     temporary, 'the TONE3000 window', 30)
+    except OSError as error:
+        raise ToneError(str(error)) from error
     temporary.replace(exe)
     return exe
 

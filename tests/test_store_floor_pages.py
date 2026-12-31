@@ -365,6 +365,19 @@ class StoreMeterTests(unittest.TestCase):
         self.assertNotIn('IRs use the IR slots', text)
         self.assertIn("'Captures and IRs share the Floor’s 128 IR slots.'", text)
 
+    def test_captures_from_another_pc_are_counted_beside_on_the_floor(self):
+        # (a tester with two computers, 2026-12-29: "On the Floor 0" with 60 captures there)
+        ss = dict(SS, slots=[{'idx': n, 'id': 'c%d' % n if n <= 2 else None} for n in range(1, 61)])
+        self.assertEqual(js(f'[workbenchStoreElsewhere({json.dumps(ss)}), workbenchStoreElsewhere({json.dumps(dict(ss, state="not-read"))}), '
+                            'workbenchStoreElsewhere(null)]'), [58, 0, 0])
+        self.assertIn("fr('Only on the Floor', elsewhere,", page())
+
+    def test_the_library_is_drawn_again_when_the_link_is_ready(self):
+        launcher = (ROOT / 'start-hx-edit-nam.pyw').read_text(encoding='utf-8')
+        self.assertIn('on_store_live.append(library_changed)', launcher)
+        ready = launcher[launcher.index('live_store.note(payload)'):]
+        self.assertLess(ready.index("payload.get('event') in ('ready', 'unavailable')"), ready.index('for step in on_store_live:'))
+
     def test_badges_go_in_one_order_everywhere(self):
         source = (ROOT / 'engine_badge.js').read_text(encoding='utf-8')
         found = json.loads(run_js([], f'(() => {{ {source}\nreturn JSON.stringify([engineBadgeKeys({{full: 4, original: 3}}), '

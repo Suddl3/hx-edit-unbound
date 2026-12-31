@@ -13,6 +13,7 @@ import subprocess
 from threading import Event, Lock, Thread
 from time import monotonic
 
+from app_install import compile_part
 from nam_library import GEARS, INSTRUMENTS, VERSIONS, instrument_of
 
 
@@ -32,11 +33,9 @@ def prepare_sidebar(destination=None):
     if not compiler.is_file():
         raise OSError('The .NET Framework compiler needed for the NAM sidebar is unavailable')
     output.parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run([str(compiler), '/nologo', '/target:winexe', '/platform:x86', '/codepage:65001',
-                    '/r:System.Windows.Forms.dll', '/r:System.Drawing.dll', '/r:System.Web.Extensions.dll',
-                    '/out:' + str(output), str(source)], check=True, timeout=45,
-                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                   creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+    compile_part([str(compiler), '/nologo', '/target:winexe', '/platform:x86', '/codepage:65001',
+                  '/r:System.Windows.Forms.dll', '/r:System.Drawing.dll', '/r:System.Web.Extensions.dll',
+                  '/out:' + str(output), str(source)], output, 'the NAM library and the DSP meter', 45)
     stamp.write_text(digest + '\n', encoding='ascii')
     return output
 

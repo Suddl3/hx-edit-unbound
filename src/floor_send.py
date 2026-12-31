@@ -425,6 +425,8 @@ def models_folder(settings=None, out=None):
     out.mkdir(parents=True, exist_ok=True)
     stock = HERE / 'helix_model_icons' / 'hxedit'
     sharp = ROOT / 'art' / 'helix-gear-art'          # setup.ps1's art pack: the 3D renders at full size
+    if not sharp.is_dir():
+        sharp = DATA / 'art' / 'helix-gear-art'      # (an installed editor's: first_start.get_pictures)
     counts = {'real': 0, '3d': 0}
     for name, entry in table.items():
         source = real / f"{entry['render']}.png" if real else None
