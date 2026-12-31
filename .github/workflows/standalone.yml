@@ -5,6 +5,8 @@ name: standalone editor
 # (--no-hx-edit: the first page, and every module the program loads). No Floor is there: HXU_NO_USB is set for all of it.
 on:
   workflow_dispatch:
+  push:
+    branches: [build/standalone-pr111]      # this test branch only
 
 permissions:
   contents: read
