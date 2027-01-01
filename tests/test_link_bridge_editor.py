@@ -136,6 +136,16 @@ class LinkChoiceTests(unittest.TestCase):
         with mock.patch.dict(os.environ, {'HX_LINK': 'pipe'}):
             self.assertEqual(floor_send.tool_env({})['HX_LINK'], 'usb')     # (never picked up from outside)
 
+    def test_floor_pid_setting_reaches_the_tools_env(self):
+        self.assertEqual(floor_send.tool_env({'floorPid': 0x424A})['HX_PID'], '0x424a')
+        self.assertEqual(floor_send.tool_env({'floorPid': '0x424A'})['HX_PID'], '0x424a')
+        self.assertEqual(floor_send.tool_env({'floorPid': '424a'})['HX_PID'], '0x424a')
+        for bad in ('bogus', -1, 0x10000):
+            self.assertNotIn('HX_PID', floor_send.tool_env({'floorPid': bad}))
+        with mock.patch.dict(os.environ):
+            os.environ.pop('HX_PID', None)
+            self.assertNotIn('HX_PID', floor_send.tool_env({}))
+
     def test_run_tool_passes_the_link_on(self):
         class Done:
             stdout = iter(['{"event": "done"}\n'])

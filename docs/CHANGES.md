@@ -5,6 +5,7 @@
 - **Fixed, NAM Full on the Floor**: with the v0.11.0 firmware, a Full sent from the library went to a place where the Floor stores it but no block plays it, and picking **Full** in a block's Version row did nothing. The Full now goes where a NAM A2 Full block plays it, under the same number as the capture's Lite versions, so the block keeps its number when you switch, and the switch goes through. A Full you sent before shows as **To send**: send it once more. No new firmware is needed.
 - **Fixed, "Only on this PC"**: in the NAM library, a capture's versions said so while they were on the Floor (firmware v0.11.0). Each version now says its number, its badge is lit, and the capture counts under **On the Floor**.
 - **A Full sent with v0.10.0** kept a number of its own and still plays there. Sending it again moves it to the number of its Lite versions. While a preset plays it at the old number, it stays there and the editor names the preset.
+- **Helix LT**: the Floor tools behind Floor look and Send to Floor can be pinned to the connected unit with the `floorPid` setting (e.g. `"floorPid": "0x424A"` for an LT, `"0x4248"` for a Floor); without it they open the one HX that is connected, as before.
 
 ## December 28: v0.11.0, one firmware with everything in it
 
