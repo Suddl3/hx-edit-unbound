@@ -30,6 +30,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Callable, Mapping, Optional
 
+from . import automarks
 from .preset import (Items, Leaf, NO_CONTROLLER, Node, PLACES, Preset, PresetError, lane_place, leaf, leaf_like, node_of,
                      raw_of)
 from .protocol import ENGINE_MODEL
@@ -83,6 +84,9 @@ def _calls_used(path: tuple) -> bool:
 def _apply(preset: Preset, changes: Any) -> Preset:
     start, others = preset, False
     for path, before, after in changes:
+        if path == automarks.SECTION:
+            preset = automarks.again(preset, before, after)
+            continue
         try:
             now = preset.node(path)
         except KeyError:
@@ -189,6 +193,7 @@ class Clip:
     element: Node
     enabled: bool
     left_out: bool = False                          # the snapshots leave its bypass alone
+    auto: int = 0                                   # its Auto mark
 
 
 # ------------------------------------------------------------------------------------------------- the edits
@@ -276,6 +281,8 @@ def change_model(preset: Preset, grid: int, element: Any, name: str = '') -> Edi
         _drop_value_uses(draft, grid)
         _rename(draft, grid, name)
         draft.set(_element(grid) + (20, 10), before.enabled)
+        if before.model != draft.preset.block(grid).model:
+            automarks.put(draft, {grid: 0})
     now = draft.preset.block(grid)
     if before:
         return draft.edit('model', Command('set_model', {'block': grid, 'model': now.model, 'cab': now.cab}))
@@ -291,6 +298,7 @@ def clear(preset: Preset, grid: int) -> Edit:
     _block(preset, grid)
     draft = _Draft(preset)
     draft.put(_element(grid), EMPTY)
+    automarks.put(draft, {grid: 0})
     _forget(draft, grid)
     _snapshot_bypass(draft, grid, True, everywhere=True)
     whole = _leave_out(draft, grid, False)
@@ -325,6 +333,7 @@ def _changed_places(preset: Preset, source: int, target: int) -> _Draft:
     draft = _Draft(preset)
     draft.put(_element(target), preset.node(_element(source)))
     draft.put(_element(source), preset.node(_element(target)))
+    automarks.put(draft, {source: automarks.mark(preset, target), target: automarks.mark(preset, source)})
     _follow(draft, {source: target, target: source})
     for n in range(len(preset.snapshots())):
         here, there = ((10, 10, n, 3, grid) for grid in (source, target))
@@ -340,7 +349,7 @@ def _changed_places(preset: Preset, source: int, target: int) -> _Draft:
 
 
 def copy(preset: Preset, grid: int) -> Clip:
-    return Clip(preset.node(_element(grid)), _block(preset, grid).enabled, preset.left_out(grid))
+    return Clip(preset.node(_element(grid)), _block(preset, grid).enabled, preset.left_out(grid), automarks.mark(preset, grid))
 
 
 def paste(preset: Preset, clip: Clip, grid: int, name: str = '') -> Edit:
@@ -348,6 +357,7 @@ def paste(preset: Preset, clip: Clip, grid: int, name: str = '') -> Edit:
     before = preset.block(grid)
     draft = _Draft(preset)
     _place(draft, grid, clip.element)
+    automarks.put(draft, {grid: clip.auto})
     if before:
         if before.model != draft.preset.block(grid).model:
             _drop_value_uses(draft, grid)

@@ -11,13 +11,14 @@ from collections.abc import Callable, Iterable
 from dataclasses import replace
 from typing import Any, Optional
 
-from . import edits
+from . import automarks, edits
+from . import edits_assign as assign
 from .area import Area
 from .catalog import LOOPER
 from .dspload import FULL, DspLoad
-from .edits import Edit
-from .preset import Preset, grid_of, lane_place, leaf_like
-from .protocol import K
+from .edits import Edit, _Draft
+from .preset import Preset, grid_of, lane_place
+from .protocol import NO_CC, K, Source
 from .userdefaults import UserDefaults
 from .view import SessionView
 from .wire import from_name
@@ -89,7 +90,7 @@ class EditArea(Area):
         # To or from a Full by the Floor's own command: it puts the engine on path 2, or takes it away.
         held = dict(zip(self.shown.models[old.model].value_ids, old.values))
         knobs = [_value(grid, n, held[key]) for n, key in enumerate(new.value_ids) if key in held]
-        self._change(self._block(grid, engine, False, self._form_at(grid)), *knobs)
+        self._change(self._block(grid, engine, False, self._form_at(grid)), *knobs, *_links(self.session.view.preset, grid))
 
     def _ir(self, value: Any) -> None:
         if asked := self.rules.checked_ir(value):
@@ -231,11 +232,37 @@ def _value(grid: int, param: int, value: Any, half: int = 0) -> Make:
     return lambda p: edits.set_value(p, grid, param, value, half)
 
 
+def _links(preset: Preset, grid: int) -> list[Make]:
+    """What moves the block's values, as preset has it, put back after the Floor took it off with the model: pedals, MIDI,
+    footswitches with their own label, colour and kind, and whether the snapshots leave the value alone. What snapshots
+    move the page puts back with every value."""
+    makes: list[Make] = []
+    uses = {(use.param, use.switch): use for use in preset.switches() if use.grid == grid and use.kind == "value"}
+    for c in preset.controllers():
+        if c.grid != grid or c.param is None or c.source == Source.SNAPSHOTS:
+            continue
+        use = uses.get((c.param, c.source - Source.FIRST_SWITCH))
+        label = use.label if use and not use.own_label else ""
+        makes += [lambda p, c=c, label=label: assign.set_controller(p, grid, c.param, c.source, c.low, c.high, NO_CC if c.cc is None else c.cc,
+                                                                    label=label),
+                  lambda p, c=c: assign.set_low(p, grid, c.param, c.low), lambda p, c=c: assign.set_high(p, grid, c.param, c.high)]
+        if c.left_out:
+            makes.append(lambda p, c=c: assign.set_snapshot_control(p, grid, c.param, False))
+        if use and use.own_label:
+            makes.append(lambda p, use=use: assign.label_switch(p, use.switch, use.label))
+        if use and use.own_colour is not None:
+            makes.append(lambda p, use=use: assign.colour_switch(p, use.switch, use.own_colour))
+        if use and use.momentary:
+            makes.append(lambda p, use=use: assign.set_momentary(p, use.switch, True))
+    return makes
+
+
 def renumbered(preset: Preset, grid: int, model: int) -> Edit:
-    """The block with another model number, and nothing else of the preset changed."""
-    path = Preset.path_of(grid) + (20, 24, 25)
-    old = preset.node(path)
-    return Edit("version", ((path, old, leaf_like(old, model)),))
+    """The block with another model number, no longer on Auto, and nothing else of the preset changed."""
+    draft = _Draft(preset)
+    draft.set(Preset.path_of(grid) + (20, 24, 25), model)
+    automarks.put(draft, {grid: 0})
+    return draft.edit("version")
 
 
 def making_room(preset: Preset, grid: int, first: Optional[int] = None) -> Optional[tuple[int, list[Make]]]:

@@ -350,10 +350,12 @@ function liteStoreIrParameters(irParameters, liteStore) {
 }
 
 // The blocks whose Model is a number of the Floor's capture store, and the versions each plays there
-// (floor_store_contract.BLOCK_VARIANTS). profile.storeModels: those that do on this Floor (floor_firmware.store_models;
+// (floor_store_contract.BLOCK_VARIANTS; profile.storePlays: this Floor's own table where it is another,
+// floor_firmware.plays_table). profile.storeModels: those that do on this Floor (floor_firmware.store_models;
 // none on a Floor without a store: nothing below is recorded or asked there).
 const STORE_BLOCK_PLAYS = {HD2_AmpNAMA2Full: ['full'], HD2_AmpNAMLite: ['original', 'light16', 'light14'],
                            HD2_AmpNAMLite16: ['light16', 'light14'], HD2_AmpNAMLite14: ['light14'], HD2_AmpNAMPedal: ['pedal']};
+const STORE_LITES = ['HD2_AmpNAMLite', 'HD2_AmpNAMLite16', 'HD2_AmpNAMLite14'];
 function storeModelsOf(storeModels) {
   return Array.isArray(storeModels) ? storeModels.filter(model => Object.hasOwn(STORE_BLOCK_PLAYS, model)) : [];
 }
@@ -368,8 +370,14 @@ function presetStoreNumbers(tree, storeModels) {
   return out;
 }
 // The models (of storeModels) whose blocks play this version of a store capture ('full', 'original', 'light16', …).
-function storeModelsPlaying(variant, storeModels) {
-  return storeModelsOf(storeModels).filter(model => STORE_BLOCK_PLAYS[model].includes(variant));
+function storeModelsPlaying(variant, storeModels, plays) {
+  return storeModelsOf(storeModels).filter(model => ((plays || STORE_BLOCK_PLAYS)[model] || []).includes(variant));
+}
+// Those among blocks of these types on one path: with several Lite types there the Floor may give a block a lighter
+// version than its own, so `able` counts, the models that can play it (floor_firmware.block_plays, mixed); else `models`.
+function storeModelsBeside(types, models, able) {
+  const there = types.filter(type => typeof type === 'string').map(type => type.replace(/(Mono|Stereo)$/, ''));
+  return STORE_LITES.filter(type => there.includes(type)).length > 1 ? able : models;
 }
 // Whether a record of store numbers ({model: [numbers]}) has this number on one of these models.
 function storeRecordUses(store, number, models) {
@@ -384,13 +392,16 @@ function presetLabel(entry, setlist) {
 // How many blocks of the edit buffer, unsaved edits included, play store number `number` with a block of `models`:
 // read as the Workbench reads the chain (peek(dsp, place, key): HX Edit's own values, target_binding peekValue), so a
 // block just added or changed counts before any save. A reader that fails counts nothing (the tree's read still stands).
-function editStoreUses(peek, number, models) {
+// able: storeModelsBeside's.
+function editStoreUses(peek, number, models, able = models) {
   let count = 0;
   try {
     for (const dsp of [0, 1]) {
+      const types = Array.from({length: 16}, (_, index) => peek(dsp, 'block' + index, '@model'));
+      const counted = storeModelsBeside(types, models, able);
       for (let index = 0; index < 16; index++) {
-        const model = peek(dsp, 'block' + index, '@model');
-        if (typeof model !== 'string' || !(models.includes(model) || models.includes(model.replace(/(Mono|Stereo)$/, '')))) continue;
+        const model = types[index];
+        if (typeof model !== 'string' || !(counted.includes(model) || counted.includes(model.replace(/(Mono|Stereo)$/, '')))) continue;
         if (peek(dsp, 'block' + index, 'Index') === number) count++;
       }
     }
@@ -404,19 +415,25 @@ function editStoreUses(peek, number, models) {
 // {state: 'unknown', reason, preset?}, as slotUsers says it for a slot: beside counts the loaded preset's blocks and
 // snapshots on it now (slotRefsBeside); presets are the other opened presets that do (a record without store numbers,
 // made before they were kept, is not known to: as a preset never opened here), and the loaded one when it did as last
-// saved. An opened preset whose tree was never read (store null) makes it unknown.
-function storeUsersOf(number, models, header, entries, tree, saved, unread = 'unreadable') {
+// saved. An opened preset whose tree was never read (store null) makes it unknown. able: storeModelsBeside's; a record
+// does not say the paths, so several Lite types anywhere in a recorded preset count as on one.
+function storeUsersOf(number, models, header, entries, tree, saved, unread = 'unreadable', able = models) {
   const here = header.setlist + ':' + header.preset, users = [];
+  const recorded = store => !!store && storeRecordUses(store, number, storeModelsBeside(Object.keys(store), models, able));
   for (const [key, entry] of entries) {
     if (key === here) continue;
     if (entry.store === null) return {state: 'unknown', reason: 'unread-preset', preset: presetLabel(entry, header.setlist)};
-    if (storeRecordUses(entry.store, number, models)) users.push(entry);
+    if (recorded(entry.store)) users.push(entry);
   }
   if (!tree) return {state: 'unknown', reason: unread};
-  const beside = slotRefsBeside(tree, Object.fromEntries(models.map(model => [model, ['Index']])), number, null, null);
+  let beside = 0;
+  for (const dsp of ['dsp0', 'dsp1']) {
+    const counted = storeModelsBeside(Object.values(tree[dsp] || {}).map(node => node && node['@model']), models, able);
+    beside += slotRefsBeside({globalNodes: tree.globalNodes, [dsp]: tree[dsp]}, Object.fromEntries(counted.map(model => [model, ['Index']])), number, null, null);
+  }
   users.sort((a, b) => a.setlist - b.setlist || a.preset - b.preset);
   const presets = users.map(entry => presetLabel(entry, header.setlist));
-  if (!beside && saved && saved.key === here && storeRecordUses(saved.store, number, models)) {
+  if (!beside && saved && saved.key === here && recorded(saved.store)) {
     presets.unshift(presetLabel(header, null) + ' (as saved)');
   }
   return {state: 'known', presets, beside};
@@ -2903,9 +2920,9 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
     // last saved. Unknown: the loaded preset cannot be read or named right now, or an opened preset was never read.
     // peek: the edit buffer's reader (target_binding peekValue): editing, its blocks on the number now (editStoreUses).
     storeUsers(number, variant, peek = null) {
-      const models = storeModelsPlaying(variant, storeModels);
+      const models = storeModelsPlaying(variant, storeModels, profile.storePlays), able = storeModelsPlaying(variant, storeModels);
       if (!Number.isInteger(number) || number < 1 || number > 128 || !models.length) return {state: 'unknown', reason: 'bad-number'};
-      const editing = typeof peek === 'function' ? editStoreUses(peek, number, models) : 0;
+      const editing = typeof peek === 'function' ? editStoreUses(peek, number, models, able) : 0;
       let header = null;
       try { header = currentPresetHeader(); } catch (_) { header = null; }
       if (header) lastPresetHeader = {setlist: header.setlist, preset: header.preset, name: header.name || ''};
@@ -2913,7 +2930,7 @@ function installNamView(profiles, savedSidebarWidth = 0, irParameters = {}, prof
       if (!header) return {state: 'unknown', reason: 'no-header', editing};
       const raw = readCurrentPreset(true, true);
       return {...storeUsersOf(number, models, header, [...presetUses], raw?.tree ? raw.tree : null, storeSaved,
-                              String(raw?.reason || 'unreadable')), editing};
+                              String(raw?.reason || 'unreadable'), able), editing};
     },
     editBuffer: () => presetEditor,     // (the loaded preset's edit buffer, for target_binding's reads; NULL before one)
     modelSlot: () => hasActiveModel() ? getValue(activeModel) + 1 : null,

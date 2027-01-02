@@ -222,6 +222,37 @@ class PanelTests(unittest.TestCase):
         got = page(VIEW + "all(v, x => x.attrs.role === 'switch')[0].click(); snapTurnOn(b());", 'asked', model=FULL, on=False)
         self.assertEqual(got, [])
 
+    FULLS = {A: dict(FLOOR, full='floor'), B: dict(FLOOR, full='floor'), C: dict(FLOOR, full='floor')}
+    HELD = "lib.amps.held = {5: ['original', 'full'], 12: ['original', 'full'], 23: ['original', 'full']};\n"
+
+    def test_a_full_whose_amp_changes_per_snapshot_is_listed(self):
+        """The Floor's Version knob can make such a block a Full and keeps its amps per snapshot: they are shown, not changed here."""
+        got = page(VIEW, SHOWN, model=FULL, amps=self.FULLS)
+        self.assertEqual(len(got['rows']), 8)
+        self.assertIn('BRIT50 Plexi Crunch', got['rows'][1])
+        self.assertNotIn('one amp at a time', got['text'])
+        self.assertEqual((got['sw'][0]['checked'], got['sw'][0]['disabled']), ('true', True))
+        got = page(VIEW, "all(v, x => /Change the amp/.test(x.attrs['aria-label'] || '')).map(x => x.disabled)", model=FULL, amps=self.FULLS)
+        self.assertEqual(got, [True] * 8)
+        got = page("const p = ampPanel(b());", 'text(p)', model=FULL, amps=self.FULLS)
+        self.assertIn('Amp on this block Per snapshot', got)
+        self.assertIn('12 BRIT50 Plexi Crunch snapshots 2 · 3 · 7', got)
+        self.assertIn('All 3 amps have a Full on the Floor.', got)
+        self.assertNotIn('Change amp in', got)
+        self.assertIn('Change amp Open the NAM library', got)
+
+    def test_such_a_full_goes_back_to_a_lite_with_every_amp(self):
+        body = self.HELD + "const r = ampVersionRow(b(), ampCapture(b())); const seg = all(r, x => x.dataset && x.dataset.v === 'original')[0]; seg.click();"
+        got = page(body, "{dis: seg.attrs['aria-disabled'] || null, to: snapCheck && snapCheck.to, rule: snapRule(b(), 'original').check, amp: snapRule(b(), 'original').amp}", model=FULL, amps=self.FULLS)
+        self.assertEqual((got['dis'], got['to'], got['amp']), (None, 'original', 12))
+        self.assertEqual((got['rule']['ok'], got['rule']['unread']), (True, False))
+        got = page(body + "snapSwitch(b(), 'HD2_AmpNAMLite');", 'asked', model=FULL, amps=self.FULLS)
+        self.assertEqual(got[0][0], 'version')
+        self.assertEqual((got[0][1]['slot'], got[0][1]['engine']), (12, 'HD2_AmpNAMLite'))
+        lacks = self.HELD.replace("23: ['original', 'full']", "23: ['full']")
+        got = page(lacks, "snapRule(b(), 'original').check", model=FULL, amps=self.FULLS)
+        self.assertEqual((got['ok'], got['blocking']), (False, [3, 4]))
+
     def test_only_on_a_version_floor(self):
         got = page('lib.amps.shown = false;' + VIEW, '{v: v === null, panel: snapAmpsPanel(b()) === null, on: snapAmpsOn(b())}')
         self.assertEqual(got, {'v': True, 'panel': True, 'on': False})
@@ -886,7 +917,7 @@ class FloorOnlyTests(unittest.TestCase):
         self.assertEqual(page('', at), [['floor', 'A2 Lite on the Floor'], ['floor', 'Lite 16 on the Floor']])
 
     def test_the_rule_matches_the_launchers(self):
-        # (amp_send.js AMP_PLAYS is floor_store_contract.BLOCK_VARIANTS, which the launcher's capture check uses)
+        # (amp_send.js AMP_PLAYS is floor_store_contract.BLOCK_VARIANTS; a Floor with another rule sends its table, amps.plays)
         from floor_store_contract import BLOCK_VARIANTS
         got = node_eval(AMP.replace("'use strict';", ''), 'AMP_PLAYS')
         self.assertEqual({k: tuple(v) for k, v in got.items()}, BLOCK_VARIANTS)

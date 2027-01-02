@@ -557,6 +557,8 @@ def run_editor(exe, workspace, device, profiles, firmware='plain', *, floor_refe
             # (a Floor with a capture store: the blocks whose Model is a store number there, so the record of opened
             # presets keeps the numbers they play and a Remove from Floor can say which use it. Absent without a store)
             options['storeModels'] = list(floor_firmware.store_models(FLOOR_SEEN))
+            if floor_firmware.plays_table(FLOOR_SEEN):      # (what each plays here, where it is not the script's own table)
+                options['storePlays'] = floor_firmware.plays_table(FLOOR_SEEN)
         before, initialize, after = '', '', ''
         if navigation:
             options.update(navigation=True, nativeDiscovery=True, payloadMetadata=library.payload_metadata())

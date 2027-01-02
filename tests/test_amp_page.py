@@ -197,6 +197,22 @@ class FullNumberTests(unittest.TestCase):
             self.assertEqual(self.at_9(held, {'original': 5, 'full': 9})[0], ['other', True])
         self.assertEqual(amp_js('ampSilentWords("other", "A2 Lite")'), 'No A2 Lite at this number')
 
+    def test_auto_alone_draws_the_panel_again(self):
+        """Auto going on or off on the Floor changes nothing else of the block: both panels' keys hold it."""
+        page = (ROOT / 'workbench.html').read_text(encoding='utf-8')
+        for name, kind in (('block', 'block'), ('target', 'edit')):
+            key = page.split(f"const key = JSON.stringify(['{kind}', {name}.dsp", 1)[1].split('\n', 1)[0]
+            self.assertIn(f'!!{name}.auto,', key)
+
+    def test_the_version_row_of_a_block_on_auto_says_so(self):
+        on = {'num': 9, 'variant': 'original', 'row': {'id': 'a'}, 'amp': amp(9, original='floor', full='floor')}
+        for auto in (True, False):
+            block = {'dsp': 0, 'id': 'block1', **({'auto': True} if auto else {})}
+            got = amp_js(f'ampVersionChoices({json.dumps({**on, "state": "floor"})}, {{block: {json.dumps(block)}, blocks: []}})')
+            self.assertEqual(got['auto'], auto)
+            current = next(s for s in got['segments'] if s['current'])
+            self.assertEqual(current['why'], 'This block plays it' + (', chosen by Auto: another Model may play another version' if auto else ''))
+
     def test_the_version_row_says_why_a_full_has_to_be_sent_again(self):
         row = amp(9, original='floor', full='pc')
         row['versions']['full']['note'] = 'On the Floor where no block plays it: send it again'

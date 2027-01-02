@@ -95,6 +95,9 @@ class FloorFirmware:
     # older format) or 'editor' (a newer format). `store` is then None, so no 0x13 request ever reaches it; the library
     # says why (store_status). Learned only from a live answer, never saved.
     store_update: str = field(default=None, compare=False)
+    # Whether a NAM block of this firmware plays captures of its own type only (block_plays). Learned only from a live
+    # answer, by its settings table (says_own_types), never remembered; False where it is not known: the wider rule.
+    own_types: bool = field(default=False, compare=False)
 
     @property
     def nam_load(self):
@@ -166,6 +169,20 @@ def profile(settings=None):
     return FloorFirmware()
 
 
+# The setting "Version Knob / Types" (hx-unbound-floor settings.py, version_knob.types), in the settings table of a build
+# that has it. Its firmware gives a NAM block captures of its own type only. Nothing else in the 0x4f answer says so: a
+# build with that rule but without the setting (one without the version knob) is not recognised, and counts as not known.
+OWN_TYPES_SETTING = 0xF2
+
+
+def says_own_types(reply):
+    """Whether a 0x4f reply's settings table ("set", its bytes) has OWN_TYPES_SETTING; False for no table, or one that
+    cannot be read."""
+    import floor_unbound
+    table, _ = floor_unbound.from_identity(reply)
+    return table is not None and OWN_TYPES_SETTING in table.settings
+
+
 NAM_ID, PEDAL_ID, LITE16_ID, LITE14_ID = 380, 768, 516, 572
 FULL_ID, ENGINE_ID = 383, 517           # the A2 Full block and its engine, as the Full-capable builds list them in 0x4f
 FULL_COSTS = (1, 9000)                  # sane bounds for their declared costs (the Floor's budget is 9000 a DSP): the cost goes
@@ -187,7 +204,8 @@ def from_identity(reply):
     not understand (a newer format, no NAM block): the caller then keeps the configured profile. The `store` table (builds
     with the capture store) is what says there is a store: it becomes FloorFirmware.store when it is the store format this
     editor writes (floor_store_contract.STORE_FMT); a store of another format leaves `store` None and says which side must
-    update in FloorFirmware.store_update. The reply's `ver` plays no part."""
+    update in FloorFirmware.store_update. The reply's `ver` plays no part. "set" (the settings table) must be the bytes it
+    came as (_identity): it says which captures a block plays (own_types)."""
     if not isinstance(reply, dict) or reply.get('fmt') != IDENTIFY_FMT or not isinstance(reply.get('blocks'), list):
         return None
     costs = {}
@@ -208,7 +226,7 @@ def from_identity(reply):
         store, update = _store_from(reply.get('store')), store_update_of(reply.get('store'))
         full, engine = (_sane_cost(costs.get(block), FULL_COSTS) for block in (FULL_ID, ENGINE_ID))
         return replace(from_dict(data, 'floor'), store=store if update is None else None, full=full is not None,
-                       engine=engine is not None, store_update=update,
+                       engine=engine is not None, store_update=update, own_types=says_own_types(reply),
                        full_cost=100 if full is None else full, engine_cost=7500 if engine is None else engine)
     except ValueError:
         return None
@@ -352,7 +370,7 @@ def store_kinds(table):
 # What a Lite variant needs of the Floor (lite_store_status), by the firmware's own block list: its own block
 # (VARIANT_BLOCKS: a Light 16 / Lighter 14 version saves DSP only where the build has NAM Lite 16 / 14, so a build
 # without that block does not offer it), and then it plays in every block of the build that plays it
-# (floor_store_contract.BLOCK_VARIANTS: a NAM Lite n block plays any capture of at most n layers). BLOCK_FLAGS: the
+# (block_plays). BLOCK_FLAGS: the
 # blocks that play from the store, smallest first, with the FloorFirmware flag that says the build has one (None: NAM
 # A2 Lite, which every profile from the Floor has: from_identity needs it); BLOCK_NAMES: the names the editor shows.
 VARIANT_BLOCKS = {'original': NAM_SYMBOL, 'light16': LITE16_SYMBOL, 'light14': LITE14_SYMBOL, 'pedal': PEDAL_SYMBOL}
@@ -381,13 +399,27 @@ def store_takes(firmware, variant):
     return VARIANTS[variant][0] in getattr(store, 'kinds', (KIND_FULL,))
 
 
+def block_plays(firmware, block, mixed=False):
+    """The versions this block plays from this Floor's store, its own first; () for a block that plays none. On a
+    firmware with the rule (own_types) its own only. Any other, or one that is not known: also the lighter Lite ones
+    (BLOCK_VARIANTS). mixed: another Lite type is on the block's path: the Floor holds one version a number there, the
+    heaviest the lightest of them plays, so with the rule too a block may play a lighter one."""
+    plays = BLOCK_VARIANTS.get(block, ())
+    return plays[:1] if getattr(firmware, 'own_types', False) and not mixed else plays
+
+
+def plays_table(firmware):
+    """{block: [versions]} (block_plays) for the pages, whose own copy is BLOCK_VARIANTS: None where that is right."""
+    return {block: list(block_plays(firmware, block)) for block in BLOCK_VARIANTS} if getattr(firmware, 'own_types', False) else None
+
+
 def store_blocks(firmware, variant):
-    """The blocks of this build that play a store capture of this variant (BLOCK_VARIANTS), smallest first, so the
+    """The blocks of this build that play a store capture of this variant (block_plays), smallest first, so the
     variant's own block leads. None at all when the build lacks the variant's own block (VARIANT_BLOCKS): the version
     is not offered there."""
     if not has_block(firmware, VARIANT_BLOCKS[variant]):
         return ()
-    return tuple(block for block in BLOCK_FLAGS if variant in BLOCK_VARIANTS[block] and has_block(firmware, block))
+    return tuple(block for block in BLOCK_FLAGS if variant in block_plays(firmware, block) and has_block(firmware, block))
 
 
 def store_block(firmware, variant, bound=None):
@@ -517,7 +549,7 @@ def ask_floor(firmware_tools, *, find=None, opener=None, timeout=1.5, then=None)
             channel = Channel(link, timeout=timeout, **EDITOR)
             try:
                 reply = channel.request(INFO_COMMAND)
-                found = from_identity(_text(reply))
+                found = from_identity(_identity(reply))
                 if found is not None and then is not None:
                     try:
                         then(channel, path, _identity(reply))
@@ -630,7 +662,7 @@ def detect(firmware_tools, *, ask=None, settings=None, then=None):
 def record(resources, firmware):
     """Write the profile a prepared copy's catalog was built with into its res folder."""
     data = {k: v for k, v in asdict(firmware).items()
-            if k not in ('source', 'store', 'full', 'engine', 'full_cost', 'engine_cost', 'store_update')}
+            if k not in ('source', 'store', 'full', 'engine', 'full_cost', 'engine_cost', 'store_update', 'own_types')}
     if firmware.full and firmware.engine:      # (only then: a copy for any other Floor keeps the record it always had)
         data.update(full=True, full_cost=firmware.full_cost, engine_cost=firmware.engine_cost)
     Path(resources, RECORD).write_text(json.dumps(data, indent=2) + '\n', encoding='utf-8')
