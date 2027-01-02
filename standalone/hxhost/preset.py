@@ -125,6 +125,11 @@ class Pairs:
         self.get(key)
         return Pairs(tuple((k, node if k.value == key else v) for k, v in self.items), self.wide)
 
+    def add(self, key: int, node: 'Node') -> 'Pairs':
+        """With a small number's key that is not there yet, before the first higher one."""
+        at = next((i for i, (name, _) in enumerate(self.items) if name.value > key), len(self.items))
+        return Pairs(self.items[:at] + ((_FIXED[key], node),) + self.items[at:], self.wide)
+
 
 Node = Union[Leaf, Items, Pairs]
 
@@ -470,6 +475,11 @@ class Preset:
                 raise KeyError(path)
             return at.put(rest[0], put(at.get(rest[0]), rest[1:]))
         return Preset(put(self._sections, tuple(path)))
+
+    def with_section(self, key: int, node: Node) -> 'Preset':
+        """The same preset with this section, which it may not have yet."""
+        there = any(name.value == key for name, _ in self._sections.items)
+        return self.replace((key,), node) if there else Preset(self._sections.add(key, node))
 
     # ------------------------------------------------------------------ the chain
 
