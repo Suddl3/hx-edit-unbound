@@ -393,6 +393,19 @@ def _word(value: Any) -> str:
     return value.rstrip('\0') if isinstance(value, str) else ''
 
 
+def with_name(blob: bytes) -> bytes:
+    """The loaded preset as the Floor sends it, with the name "l6-helix" in its place. With Preset Spillover on the stock
+    firmware (3.80) reads the stored preset's path 2 into the memory it builds the answer in, over the name it has written
+    there (the table it writes again, the name not): the first 10 bytes are path 2's, all after them is right. Only bytes
+    whose table says they are a preset are changed."""
+    name = leaf(MAGIC).raw
+    start = len(name) + 51
+    if blob[len(name):len(name) + 3] != b'\xda\x00\x30' or len(blob) <= start or blob.startswith(name):
+        return blob
+    places = struct.unpack_from('<12I', blob, len(name) + 3)
+    return name + blob[len(name):] if places[0] == start and max(places) <= len(blob) else blob
+
+
 class Preset:
     """A preset that never changes: replace() gives another one. Equal bytes, equal preset."""
 

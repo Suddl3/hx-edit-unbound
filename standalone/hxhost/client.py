@@ -14,6 +14,7 @@ from . import irfile
 from .errors import FloorError, LinkLost, OtherPreset, Refused
 from .notices import Notice, PresetLoaded, PresetLoads, SettingChanged, parse_notice
 from .placeword import place_word
+from .preset import with_name
 from .protocol import BLOCK_TYPE, BYPASS_CONTROLLER, LOOPER_KIND, LOOPER_TYPE, NO_CC, TEMPO_SETTING, Ed, K, Lib, Service, Source
 from .transport import Transport
 from .wire import from_name, to_name, unpack
@@ -413,7 +414,7 @@ class FloorClient:
     def read_edit_buffer(self) -> bytes:
         with self._whole:
             blob = self._believed(lambda: self._editor(Ed.READ_BUFFER), "the loaded preset")
-        return _blob(blob)
+        return with_name(_blob(blob))
 
     def write_edit_buffer(self, blob: bytes, check: Check = None) -> None:
         """Returns when the Floor has finished loading it. Storage is not touched. It waits for whoever has the Floor to himself."""

@@ -94,3 +94,24 @@ def test_real_presets_are_served():
             assert Preset.decode(c.read_edit_buffer()).current_snapshot == n
     c.close()
     assert time.monotonic() - started < 20
+
+
+SPILLOVER_START = bytes.fromhex("01 82 15 00 16 dc 00 14 82 13")      # (as read from a Floor)
+
+
+def test_the_loaded_preset_is_read_with_preset_spillover_on(client):
+    """With Preset Spillover on the stock firmware reads the stored preset's path 2 into the memory the answer is built in,
+    after the name is written there: path 2's first bytes stand where the name belongs, the rest is whole."""
+    fake, c = client
+    whole = c.read_edit_buffer()
+    fake.buffer = SPILLOVER_START + whole[10:]
+    assert c.read_edit_buffer() == whole
+    assert Preset.decode(c.read_edit_buffer()).encode() == whole            # (and so it is written back)
+
+
+def test_only_a_preset_gets_its_name_back(client):
+    fake, c = client
+    whole = c.read_edit_buffer()
+    for other in (SPILLOVER_START + whole[11:], SPILLOVER_START + whole[10:13] + b"\0" * 48 + whole[61:], b"\1" * 4000):
+        fake.buffer = other
+        assert c.read_edit_buffer() == other
