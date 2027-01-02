@@ -1474,7 +1474,7 @@ class TonePreview:
             """Put on block (Use / Load, the sidebar, a drop, the Versions list) on a Floor whose capture store holds its
             NAM Lite captures: the variant's store number (put_in_store: sent through HX Edit first when it is not in the
             store), then the block's model and Model knob to it (tone_view installStore). No IR slot is used. The block
-            keeps its model when it plays the variant (a Lighter 14 capture on a NAM Lite 16 or NAM A2 Lite block), else
+            keeps its model when it plays the variant on this Floor (floor_firmware.block_plays), else
             it becomes the smallest block of this build that does (floor_firmware.store_block)."""
             try:
                 number = put_in_store(self.live_store, self.library, self.floor, identity, variant, status,

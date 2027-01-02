@@ -2520,7 +2520,7 @@ function drawPanel() {
   }
   if (picking) { drawPicker(block); return; }
   const list = controlsOf(block), nam = !!capture(block), panelTab = tabNow(block), end = endTab(block);
-  const key = JSON.stringify(['block', block.dsp, block.id, block.model, block.lacks, block.enabled, !!block.snapshotOff, block.slot ?? 0, block.fullModel ?? 0, title(block), nam && panelCapture(block), irOn(block) && irOn(block).name, dsp && dsp[block.dsp], costOf(costKey(block)) || null,
+  const key = JSON.stringify(['block', block.dsp, block.id, block.model, block.lacks, block.enabled, !!block.snapshotOff, !!block.auto, block.slot ?? 0, block.fullModel ?? 0, title(block), nam && panelCapture(block), irOn(block) && irOn(block).name, dsp && dsp[block.dsp], costOf(costKey(block)) || null,
                               panelTab, endTabs(block).map(tab => tab.key), end ? endKey(end) : panelTab === 'controls' ? null : [state.assign, state.assignments, state.snapshots, state.snapshot, state.values, list.map(p => valueOf(p.id))]]);
   panel.style.setProperty('--c', tint(block).join(' '));
   panel.classList.toggle('off', !block.enabled);
@@ -3459,7 +3459,7 @@ function drawEdit(block) {
   const chain = target.isPlace || isChain(target), list = target.isPlace ? [] : controlsOf(target);
   const s = chain ? pickChoices(target) : null, tab = target.isPlace ? 'controls' : tabNow(target), end = target.isPlace ? null : endTab(target);
   const assignKey = state.assign ? list.map(p => (state.assign.controls[p.id] || {}).controller ?? 0) : null;
-  const key = JSON.stringify(['edit', target.dsp, target.id, target.lane ?? '', target.place ?? '', target.model, target.form ?? '', target.enabled, !!target.snapshotOff, target.slot ?? 0, target.fullModel ?? 0, title(target), target.isPlace ? null : panelCapture(target),
+  const key = JSON.stringify(['edit', target.dsp, target.id, target.lane ?? '', target.place ?? '', target.model, target.form ?? '', target.enabled, !!target.snapshotOff, !!target.auto, target.slot ?? 0, target.fullModel ?? 0, title(target), target.isPlace ? null : panelCapture(target),
                               tab, target.isPlace ? null : endTabs(target).map(t => t.key), end ? endKey(end) : tab === 'controls' ? assignKey : [state.assign, state.assignments, state.snapshots, state.snapshot, state.values, list.map(p => valueOf(p.id))],
                               chain ? [pickedCategory, pickedTab, pickedStereo, pickedKind, pickQuery, pickedTab === 'favourites' && favourites, s.space, s.found.read, s.captures.map(c => [c.slot, c.name, c.icon, c.gear, c.state]), lined, replaced] : null,
                               irOn(target) && irOn(target).name, dsp && dsp[target.dsp], target.isPlace ? null : costOf(costKey(target)) || null, (state.irs || []).length]);

@@ -152,15 +152,16 @@ function ampNothingWords(n, still, touched) {
 const ampSilentWords = (state, name) => state === 'damaged' || state === 'damagedx' ? name + ' is damaged on the Floor' : 'No ' + name + (state === 'other' ? ' at this number' : ' on the Floor');
 // A NAM block on a version Floor: {num, variant, id, name, icon, gear, state, words} or null (an amp this library does
 // not know: the icon and gear floor_amps.amps_view picked from its name)
-// The versions a block of this type plays from the Floor's own list (file n), as the launcher's capture check takes them
-// (floor_store_contract.BLOCK_VARIANTS): an A2 Lite block plays a number whose file holds an A2 Lite, a Lite 16 or a Lite 14
+// The versions a block of this type plays from the Floor's own list (file n), its own first (floor_store_contract.
+// BLOCK_VARIANTS): right for a Floor whose blocks play the lighter Lite versions too. Any other Floor's own table is
+// amps.plays (floor_firmware.plays_table), then each ampFloorOnly's `table`.
 const AMP_PLAYS = {HD2_AmpNAMLite: ['original', 'light16', 'light14'], HD2_AmpNAMLite16: ['light16', 'light14'], HD2_AmpNAMLite14: ['light14'],
                    HD2_AmpNAMPedal: ['pedal'], HD2_AmpNAMA2Full: ['full']};
 // An amp this library does not know, that the Floor's own list (lib.storeSlots: its LIST, file n, place 0) shows at
 // `num` in a version a block of `model` plays: {num, name, variant, kindName}, else null. (A v0.10.0 capture at file n
 // counts as on the Floor in its listed version: floor_amps.old_copies; with no library record nothing else is known.)
-function ampFloorOnly(slots, num, model) {
-  const plays = AMP_PLAYS[model] || [];
+function ampFloorOnly(slots, num, model, table) {
+  const plays = (table || AMP_PLAYS)[model] || [];
   const list = slots && slots.state === 'read' && Array.isArray(slots.slots) ? slots.slots : [];
   const slot = list.find(x => x && x.idx === num && (x.state || 'ok') === 'ok' && plays.includes(x.variant));
   return slot ? {num, name: String(slot.name || ''), variant: slot.variant, kindName: slot.kindName || ''} : null;
@@ -198,7 +199,7 @@ function ampOnBlock(amps, rows, block, slots) {
   const spot = (amps.numbers || {})[String(num)] || null, id = spot && spot.id;
   const libRow = id ? (rows || []).find(r => r && r.id === id) : null, row = id ? ampRow(amps, id) : null;
   // (an amp known only from the Floor's own list: at this number, played as this block's version)
-  const only = !libRow && spot && spot.what !== 'damaged' ? ampFloorOnly(slots, num, block.model) : null;
+  const only = !libRow && spot && spot.what !== 'damaged' ? ampFloorOnly(slots, num, block.model, amps.plays) : null;
   const held = (amps.held || {})[String(num)];
   if (only) {
     return {num, variant, id: null, name: only.name || (spot && spot.name) || 'Number ' + num, icon: spot.icon || '', gear: spot.gear || '', row: null,
@@ -263,12 +264,13 @@ function ampVersionChoices(on, ctx) {
   const pct = units => Math.max(0, Math.round(100 * units / ctx.room.budget)) + '%';
   // (every: the block plays another amp per snapshot, snapshot_amps.js: a version is for every amp, so this amp's own
   // send or make is not the last word: a pick opens the check of every amp; the NAM A2 Full holds one amp only)
-  const every = ctx.every === true;
+  // (auto: the block chooses its version itself on the Floor, by its Model; a pick here fixes it)
+  const every = ctx.every === true, auto = !!block && block.auto === true;
   const segments = order.map(v => {
     const own = v === current && on.state ? on.state : ampState(row, v), engine = AMP_VERSION_BLOCK[v], seg = {v, name: AMP_NAMES[v], block: AMP_BLOCKS[v], current: v === current, can: false, why: '', offer: null, plays: ''};
     const s = every && !seg.current && ['pc', 'bad', 'damaged', 'make', 'going'].includes(own) ? 'floor' : own;
     if (AMP_LITE_ORDER.includes(v) && mates.length) { const both = ampLightest([v, ...mates]); if (both !== v) seg.plays = both; }
-    if (seg.current) { seg.why = ['floor', 'old'].includes(s) ? 'This block plays it' : ampSilentWords(s, AMP_NAMES[v]); return seg; }
+    if (seg.current) { seg.why = (['floor', 'old'].includes(s) ? 'This block plays it' : ampSilentWords(s, AMP_NAMES[v])) + (auto ? ', chosen by Auto: another Model may play another version' : ''); return seg; }
     if (every && v === 'full') { seg.why = 'A Full holds one amp at a time: turn Amp per snapshot off first'; return seg; }
     if (s === 'absent') { seg.why = 'Not on the Floor. Only an amp in your library can be made in another version'; return seg; }
     if (s === 'pc' || s === 'bad' || s === 'damaged') { seg.why = s === 'damaged' ? 'Damaged on the Floor: send it again' : s === 'bad' ? 'Did not arrive on the Floor: send it again' : ampNote(row, v) || 'Not on the Floor yet'; seg.offer = 'send'; return seg; }
@@ -301,7 +303,7 @@ function ampVersionChoices(on, ctx) {
   const lightest = mates.length ? ampLightest([current, ...mates]) : null;
   const note = lightest ? (mates.length === 1 ? 'Two Lite blocks' : (mates.length + 1) + ' Lite blocks') + ' of this amp on DSP ' + (block.dsp + 1) +
     ': the Floor loads its lightest version, ' + AMP_NAMES[lightest] + ', and they all play it.' : '';
-  return {num, current, segments, note: mates.length === 1 ? note.replace('and they all play it', 'and both play it') : note, busy: !!ctx.pending, every};
+  return {num, current, segments, note: mates.length === 1 ? note.replace('and they all play it', 'and both play it') : note, busy: !!ctx.pending, every, auto};
 }
 // A switch in flight, after a reading of the chain: {pending, said}. pending {dsp, id, from, to, at} stays until the block
 // is seen on the type asked (said: ''), seen on another type than both (a change made on the Floor or in HX Edit: that
@@ -920,7 +922,7 @@ function ampVersionRow(block, on) {
   const facts = ampVersionFacts(block, on);
   if (!facts) return null;
   const pending = ampVersionPending(block);
-  const box = el('div', 'vsw-box'), seg = el('div', 'vsw'), label = el('span', 'vsw-l', 'Version'), options_ = [];
+  const box = el('div', 'vsw-box'), seg = el('div', 'vsw'), label = el('span', 'vsw-l', facts.auto ? 'Version: Auto' : 'Version'), options_ = [];
   label.id = 'vswLabel-' + block.dsp + '-' + block.id;
   seg.setAttribute('role', 'listbox'); seg.setAttribute('aria-labelledby', label.id); seg.setAttribute('aria-orientation', 'horizontal');
   seg.style.setProperty('--n', String(facts.segments.length));

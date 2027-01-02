@@ -348,6 +348,31 @@ def test_a_version_asked_by_the_page(desk, engine, commands):
     assert desk.chain()[1] == 'HD2_AmpNAMLite' and desk.preset.block(1).values == [7, 0.875, 0.5]
 
 
+def test_to_a_full_and_back_keeps_the_pedal_and_the_footswitch(desk):
+    """The Floor takes what moves the values off with the model: for another version of the same amp it is put back."""
+    from hxhost import edits_assign as assign
+    from hxhost.protocol import Source
+    desk.ask('capture', {'dsp': 0, 'id': 'block0', 'slot': 7})
+    switch = Source.FIRST_SWITCH + 6
+    for make in (lambda p: assign.set_controller(p, 1, 1, Source.EXP1, 0.0, 1.0), lambda p: assign.set_low(p, 1, 1, 0.25),
+                 lambda p: assign.set_high(p, 1, 1, 0.75), lambda p: assign.set_controller(p, 1, 2, switch, 0.0, 1.0, label='Bass'),
+                 lambda p: assign.label_switch(p, 6, 'BOOST'), lambda p: assign.set_snapshot_control(p, 1, 2, False)):
+        desk.session.ask(lambda make=make: desk.session.edit(make(desk.preset)))
+    desk.ask('nothing')
+
+    def moved():
+        return ({(c.param, c.source, c.low, c.high, c.left_out) for c in desk.preset.controllers() if c.grid == 1},
+                [(u.switch, u.label, u.own_label, u.param) for u in desk.preset.switches() if u.grid == 1 and u.kind == 'value'])
+    before = moved()
+    assert before == ({(1, Source.EXP1, 0.25, 0.75, False), (2, switch, 0.0, 1.0, True)}, [(6, 'BOOST', True, 2)])
+    desk.area.rules.checked_version = lambda value: value
+    for engine in ('HD2_AmpNAMA2Full', 'HD2_AmpNAMLite'):
+        desk.ask('version', {'dsp': 0, 'id': 'block0', 'slot': 7, 'engine': engine})
+        assert desk.chain()[1] == engine and moved() == before
+    desk.ask('undo')
+    assert desk.chain()[1] == 'HD2_AmpNAMA2Full' and moved() == before
+
+
 def test_every_request_with_every_area_writes_only_the_loaded_place(tmp_path):
     """Each name of the contract with many values: only Save and rename may write storage, and only where the Floor is.
     What is asked of the other places is never confirmed here, so nothing is written there."""

@@ -61,9 +61,9 @@ VARIANTS = {'full': (KIND_FULL, None), 'original': (KIND_LITE, LAYERS_ORIGINAL),
             'light14': (KIND_LITE, LAYERS_LIGHTER), 'pedal': (KIND_PEDAL, LAYERS_PEDAL)}
 LITE_VARIANTS = ('original', 'light16', 'light14', 'pedal')
 LITE_PLEN = 8192                                        # a kind 2 / 3 store file's payload: the IR slot's data chunk
-# The block that plays each variant and what its Model knob steps through (a Lite n block plays any capture
-# of at most n layers, so NAM Lite 16 also takes Lighter 14 captures; "own class only" is not decided). The picker
-# offers a block exactly these.
+# The blocks that play from the store and what each can play, its own variant first (a Lite n block's kernel plays any
+# capture of at most n layers). What a block plays on the connected Floor: floor_firmware.block_plays, never this table
+# alone (a firmware may give a block its own variant only).
 BLOCK_VARIANTS = {'HD2_AmpNAMA2Full': ('full',), 'HD2_AmpNAMLite': ('original', 'light16', 'light14'),
                   'HD2_AmpNAMLite16': ('light16', 'light14'), 'HD2_AmpNAMLite14': ('light14',),
                   'HD2_AmpNAMPedal': ('pedal',)}

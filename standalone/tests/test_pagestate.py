@@ -82,6 +82,17 @@ def test_the_chain(catalog):
     assert at(state, 1, 'split')['values'] == {'BalanceA': 0.5, 'BalanceB': 0.5, 'bypass': False}
 
 
+@pytest.mark.parametrize('marks, shown', [({}, [False, False]), ({1: 4, 2: 1}, [True, True]), ({1: 1, 2: 4}, [False, False]), ({1: 4}, [True, False])])
+def test_a_block_that_chooses_its_version_itself_says_so(catalog, marks, shown):
+    """(a mark counts only while the block is the version it was marked as)"""
+    parts = sections()
+    parts[0] = chain({1: block(71, 4), 2: block(11, .5, 9)})
+    body = b'HXUM\1\2\0\0' + sum(mark << 3 * (grid - 1) for grid, mark in marks.items()).to_bytes(12, 'little') + bytes(3)
+    parts[13] = (body + bytes([sum(body) & 255])).decode('ascii')
+    state = pagestate.state(view(parts), catalog)
+    assert [at(state, 0, name).get('auto', False) for name in ('block0', 'block1')] == shown
+
+
 def test_nam_full_and_ir_blocks_name_their_number(catalog):
     parts = sections()
     parts[0] = chain({1: block(71, 4), 2: block(70, 9)})

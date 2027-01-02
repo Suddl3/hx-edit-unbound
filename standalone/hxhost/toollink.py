@@ -143,11 +143,12 @@ def read_floor(transport: Transport, reading: object = None, unsaid: Callable[[s
     except AnswerTimeout:
         unsaid("silent")
         return None
-    firmware = floor_firmware.from_identity(floor_firmware._text(reply))
+    identity = floor_firmware._identity(reply)
+    firmware = floor_firmware.from_identity(identity)
     if firmware is None:
         unsaid("strange")
     if firmware is not None and reading is not None:
-        reading.take(channel, floor_settings.FLOOR_PRODUCT, floor_firmware._identity(reply))
+        reading.take(channel, floor_settings.FLOOR_PRODUCT, identity)
     return firmware
 
 

@@ -771,7 +771,7 @@ class LibraryArea(Area):
         another one, or its amp's older Lite 16 or Lite 14 from where it goes."""
         amps, entry = module("floor_amps"), self._shelf.entries().get(identity) or {}
         return asked["do"] == "send" and "full" in asked["variants"] and \
-            (amps.full_elsewhere(entry, asked["num"]) is not None or bool(amps.full_silences(entry, asked["num"])))
+            (amps.full_elsewhere(entry, asked["num"]) is not None or bool(amps.full_silences(entry, asked["num"], self._store.firmware)))
 
     def _goes_with(self, identity: str, request: dict) -> list[str]:
         """The versions a send converts: an older copy that is where the Full goes gets a place of its own first."""

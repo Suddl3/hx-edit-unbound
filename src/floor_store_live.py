@@ -1130,10 +1130,15 @@ class AmpSender:
         return {'state': state, 'presets': list(dict.fromkeys(found))}
 
     def _refusal(self, library, identity, firmware):
-        """Before a Take off or a change of number: the words while a preset plays the amp's number, or None."""
+        """Before a Take off or a change of number: the words while a preset plays the amp's number, or None. Where a
+        block plays its own type only (firmware.own_types), a block whose type is not there is silent already: only the
+        versions the number may hold are asked about."""
         import floor_amps
         entry = library.entries().get(identity) or {}
-        return self._played(floor_amps.number_of(entry), floor_amps.VERSION_ORDER, firmware)
+        number, variants = floor_amps.number_of(entry), floor_amps.VERSION_ORDER
+        if number is not None and getattr(firmware, 'own_types', False):
+            variants = floor_amps.may_hold(entry, number, self.live.summary, self.live.listing()[0])
+        return self._played(number, variants, firmware)
 
     def _full_stays(self, library, identity, request, firmware):
         """A Full that takes something from a preset: one at another number now (a v0.10.0 Full kept its own; the Floor
@@ -1152,7 +1157,7 @@ class AmpSender:
             why = self._played(at, ('full',), firmware)
             if why:
                 return dict(request, variants=left), AMP_FULL_STAYS.format(n=at, why=why)
-        why = self._played(number, floor_amps.full_silences(entry, number), firmware)
+        why = self._played(number, floor_amps.full_silences(entry, number, firmware), firmware)
         if why:
             along = floor_amps.full_comes(entry, number, left)
             return dict(request, variants=[] if along else left), AMP_FULL_WAITS.format(

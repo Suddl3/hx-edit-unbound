@@ -8,6 +8,7 @@ import math
 import re
 from typing import Any, Iterable, Iterator, NamedTuple, Optional
 
+from . import automarks
 from .blockids import BlockIds
 from .catalog import Catalog, Model, Param
 from .dspload import load_of
@@ -198,6 +199,8 @@ class _Chain:
                 node.more['slot'] = slot
             if node.symbol == NAM_FULL:
                 node.more['fullModel'] = slot
+            if node.symbol in automarks.VERSIONS and automarks.mark(self.view.preset, block.grid) == automarks.VERSIONS[node.symbol]:
+                node.more['auto'] = True
             out.append(node)
         return sorted(out, key=lambda node: int(node.id[5:]))
 

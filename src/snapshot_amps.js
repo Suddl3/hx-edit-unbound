@@ -56,13 +56,13 @@ function snapControls(assign, keys, count) {
 // snapshot that is on and live: the block's own number (block.slot), as the grid shows the live value there.
 function snapAmpRead(assign, block, count, now) {
   const model = snapControls(assign, [SNAP_MODEL], count)[SNAP_MODEL];
-  const live = block ? snapNumber(block.slot) : null;
+  const live = block ? snapPlays(block) : null;
   const numbers = model.values.map((v, s) => s === now && live !== null ? live : snapNumber(v));
   return {on: model.snap, numbers, read: !!assign};
 }
 // An amp the library does not know, at a number in the Floor's own list (lib.storeSlots), as a block of `variant`'s
-// type plays it: amp_send.js ampFloorOnly (the same rule as the launcher's capture check)
-const snapFloorOnly = (slots, num, variant) => typeof ampFloorOnly === 'function' ? ampFloorOnly(slots, num, SNAP_VERSION_BLOCK[variant]) : null;
+// type plays it on this Floor (amps.plays): amp_send.js ampFloorOnly
+const snapFloorOnly = (slots, num, variant, amps) => typeof ampFloorOnly === 'function' ? ampFloorOnly(slots, num, SNAP_VERSION_BLOCK[variant], (amps || {}).plays) : null;
 const snapListed = (slots, num) => !!(slots && slots.state === 'read' && (slots.slots || []).some(x => x && x.idx === num && (x.state || 'ok') === 'ok'));
 // Who is at a number for this block's version: {num, id, name, icon, row, amp, state, floorOnly, other}. slots: the
 // Floor's own list (lib.storeSlots), for an amp only the Floor knows. An amp can be at two numbers (its old IR-slot copy
@@ -74,7 +74,7 @@ function snapAt(amps, rows, num, variant, slots) {
   if (!spot) return {num, id: null, name: 'Nothing at No. ' + num, state: 'empty'};
   const row = spot.id ? (rows || []).find(r => r && r.id === spot.id) || null : null;
   if (!row && spot.what !== 'damaged' && snapListed(slots, num)) {
-    const only = snapFloorOnly(slots, num, variant), any = (slots.slots || []).find(x => x && x.idx === num);
+    const only = snapFloorOnly(slots, num, variant, amps), any = (slots.slots || []).find(x => x && x.idx === num);
     return {num, id: null, name: spot.name || (any && any.name) || 'Number ' + num, icon: spot.icon || '', state: only ? 'floor' : 'absent', row: null, floorOnly: true};
   }
   if (!row) return {num, id: spot.id || null, name: spot.name || 'Not in your library', state: 'unknown', row: null};
@@ -138,7 +138,7 @@ function snapAmpChoices(amps, rows, variant, query, slots) {
   // (the amps only the Floor's own list knows, that this block plays: by their Floor name and number)
   const known = new Set((rows || []).filter(r => r && r.id).map(r => r.id));
   for (const slot of (slots && slots.state === 'read' && slots.slots) || []) {
-    if (!slot || (slot.id && known.has(slot.id)) || !snapFloorOnly(slots, slot.idx, variant) || slot.variant !== variant || !offers(slot.idx)) continue;
+    if (!slot || (slot.id && known.has(slot.id)) || !snapFloorOnly(slots, slot.idx, variant, amps) || slot.variant !== variant || !offers(slot.idx)) continue;
     const spot = amps && amps.numbers ? amps.numbers[String(slot.idx)] : null;
     if (spot && spot.id && known.has(spot.id)) continue;
     const name = String((spot && spot.name) || slot.name || 'Number ' + slot.idx);
@@ -342,6 +342,8 @@ let snapPresetSeen = '';    // the preset of the last reading: what was said (an
 let snapTokens = 0;
 const snapToken = () => 'sa' + Date.now().toString(36) + '-' + (++snapTokens);
 const snapKey = block => block.dsp + ':' + block.id;
+// The number a NAM block plays: a Lite block's slot, the NAM A2 Full's Model (fullModel, focus_view.js)
+const snapPlays = block => snapNumber(block.model === SNAP_FULL_BLOCK ? block.fullModel : block.slot);
 const snapOf = (x, block) => !!(x && block && x.dsp === block.dsp && x.id === block.id);
 const snapCount = () => Math.min(8, ((typeof state !== 'undefined' && state && state.snapshots) || []).length);
 const snapNames = () => ((typeof state !== 'undefined' && state && state.snapshots) || []).slice(0, 8);
@@ -356,7 +358,7 @@ function snapRule(block, v) {
   const assign = snapAssign(block), model = ((assign && assign.controls) || {})[SNAP_MODEL] || {};
   const table = ampRuleTable(typeof lib !== 'undefined' && lib && lib.amps ? lib.amps.held : null);
   const amps = Array.from({length: 8}, (_, s) => { const x = assign && Array.isArray(assign.snapshots) ? assign.snapshots[s] : null; return x && x.values ? x.values[SNAP_MODEL] : null; });
-  const amp = snapNumber(block.slot);
+  const amp = snapPlays(block);
   const check = ampRuleCheck(v, {amps, table, perSnapshot: model.controller === SNAP_BY, playing: snapNow(), live: amp,
     snapshotEdits: ampRuleSnapshotEdits(typeof options !== 'undefined' && options ? options.floorSettings : null),
     controllers: (() => { const p = ((typeof catalog !== 'undefined' && catalog && catalog.models && catalog.models[block.model] || {}).params || []).find(x => x.id === SNAP_MODEL) || {};
@@ -386,7 +388,7 @@ function snapSwitchLoses(assign, now, live) {
     return ((assign || {}).snapshots || []).some((_, s) => s !== now && at(s)[key] !== undefined && at(s)[key] !== null && !snapSame(at(s)[key], here));
   });
 }
-const snapLiveValues = block => ({...((typeof state !== 'undefined' && state && state.values) || {}), [SNAP_MODEL]: block.slot});
+const snapLiveValues = block => ({...((typeof state !== 'undefined' && state && state.values) || {}), [SNAP_MODEL]: snapPlays(block)});
 // A block's assignments as the player has them now. HX Edit's record of the snapshot that is on may still have the
 // values of when it was recalled, so what plays now goes over it (the grid shows it so too); set (the state before a
 // switch): also what was set in the grid in another snapshot and is not in the record yet (workbench.html snapHeld).
@@ -448,7 +450,7 @@ function snapState(block) {
           slots: (typeof ampFloorList === 'function' ? ampFloorList(lib.storeSlots, lib.amps) : lib.storeSlots) || null};
 }
 // Whether the block plays an amp per snapshot (amp_send.js asks: its Version row, its panel)
-function snapAmpsOn(block) { const s = snapState(block); return !!(s && s.kind === 'lite' && s.read.on); }
+function snapAmpsOn(block) { const s = snapState(block); return !!(s && s.read.on); }
 const snapBusy = block => !!(snapJobNow && snapOf(snapJobNow, block));
 
 // ---- asking jobs ----------------------------------------------------------------------------------------------------------
@@ -466,7 +468,7 @@ function snapAsk(block, kind, job, extra) {
 function snapTurnOn(block) {
   const s = snapState(block);
   if (!s || s.kind !== 'lite' || s.read.on || snapBusy(block)) return false;
-  snapAsk(block, 'on', {controllers: {[SNAP_MODEL]: SNAP_BY}}, {playing: snapNumber(block.slot)});
+  snapAsk(block, 'on', {controllers: {[SNAP_MODEL]: SNAP_BY}}, {playing: snapPlays(block)});
   return true;
 }
 // Turn it off, keeping `num`: the controller back to None, then that number written where the player is
@@ -475,7 +477,7 @@ function snapTurnOff(block, num) {
   if (!s || !s.read.on || snapBusy(block) || snapNumber(num) === null) return false;
   const now = snapNow();
   snapKeep = null;
-  const steps = num !== snapNumber(block.slot) && now !== null ? [{snapshot: now, values: {[SNAP_MODEL]: num}}] : [];
+  const steps = num !== snapPlays(block) && now !== null ? [{snapshot: now, values: {[SNAP_MODEL]: num}}] : [];
   snapAsk(block, 'off', {controllers: {[SNAP_MODEL]: 0}, steps}, {keep: num, before: {numbers: s.read.numbers.slice()}});
   return true;
 }
@@ -529,11 +531,11 @@ function snapSwitch(block, engine, before, put) {
     snapRedraw();
     return false;
   }
-  const keep = before || {kind: 'block', model: block.model, slot: block.slot, assign: snapPlaying(block, assign, snapMovedKeys(assign), true), plain: snapPlain(block, assign)};
+  const keep = before || {kind: 'block', model: block.model, slot: snapPlays(block), assign: snapPlaying(block, assign, snapMovedKeys(assign), true), plain: snapPlain(block, assign)};
   snapCheck = null; snapSaid = null;
   snapJobNow = {token: null, kind: before ? 'putback' : 'version', dsp: block.dsp, id: block.id, phase: 'switching', at: Date.now(), preset: snapPreset(), to: engine, before: keep,
                 put: put || null};
-  if (engine !== block.model) ask('version', {dsp: block.dsp, id: block.id, slot: block.slot, engine});
+  if (engine !== block.model) ask('version', {dsp: block.dsp, id: block.id, slot: snapPlays(block), engine});
   else snapAfterSwitch(block);
   snapRedraw();
   return true;
@@ -585,12 +587,12 @@ function snapVerify(block) {
   }
   if (job.kind === 'off') {
     if (read.on) say('refused', 'HX Edit did not turn Amp per snapshot off.');
-    else if (snapNumber(block.slot) !== job.keep) say('problem', 'The block plays No. ' + block.slot + ', not No. ' + job.keep + '.');
+    else if (snapPlays(block) !== job.keep) say('problem', 'The block plays No. ' + snapPlays(block) + ', not No. ' + job.keep + '.');
     else snapSaid = null;
     return;
   }
   if (job.kind === 'change') {
-    const n = job.s === snapNow() ? snapNumber(block.slot) : read.numbers[job.s];
+    const n = job.s === snapNow() ? snapPlays(block) : read.numbers[job.s];
     if (job.failed && job.failed.length) say('refused', 'Not changed in ' + (names[job.s] || 'that snapshot') + ': HX Edit did not ' + (job.failed[0].why === 'not-landed' ? 'reach that snapshot.' : 'take the amp.'));
     else if (n !== job.num) say('problem', 'The amp in ' + (names[job.s] || 'that snapshot') + ' reads No. ' + (n === null ? '?' : n) + ', not No. ' + job.num + '. Check it on the Floor.');
     else snapSaid = null;
@@ -784,14 +786,14 @@ function snapKnobsVersionPick(block, seg) {
   return true;
 }
 async function snapKnobsSwitch(block, engine) {
-  const assign = snapAssign(block), names = snapMovedKeys(assign).map(snapLabel(block)), {model, slot} = block, preset = snapPreset(), to = SNAP_V[SNAP_ENGINES[engine]];
+  const assign = snapAssign(block), names = snapMovedKeys(assign).map(snapLabel(block)), {model} = block, plays = snapPlays(block), preset = snapPreset(), to = SNAP_V[SNAP_ENGINES[engine]];
   if (!snapSwitchForgets(block) && typeof confirmBox === 'function') {
     const steps = snapRestorePlan(assign, null, snapCount()).steps, list = names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1] : names[0];
     if (!(await confirmBox('Switches this block to ' + to + ', then puts ' + list + ' back in every snapshot. ' + snapStepWords(steps, snapNow(), snapNames()) + ' Turn down first.', 'Switch'))) return false;
   }
   // (the block as it is after the answer: another one, another preset or a change made on the Floor meanwhile is not switched)
   const now = state && (state.blocks || []).find(b => b && snapOf(b, block));
-  if (!now || now.model !== model || now.slot !== slot || snapPreset() !== preset || !snapAssign(now) || snapBusy(now)) return false;
+  if (!now || now.model !== model || snapPlays(now) !== plays || snapPreset() !== preset || !snapAssign(now) || snapBusy(now)) return false;
   snapRow = snapKey(now);
   return snapSwitch(now, engine);
 }
@@ -806,13 +808,13 @@ function snapLed(s) {
   return look && look.rgb ? look.rgb : null;
 }
 function snapSwitchButton(block, st) {
-  const b = el('button', 'sa-sw'), on = st.kind === 'lite' && st.read.on;
+  const b = el('button', 'sa-sw'), on = st.read.on;
   b.setAttribute('role', 'switch'); b.setAttribute('aria-checked', String(on));
   b.append(el('span', '', 'Amp per snapshot'), el('i'));
   b.title = st.kind === 'full' ? 'A Full holds one amp at a time.' : 'Give this block its own amp in each snapshot.';
   b.disabled = st.kind === 'full' || snapBusy(block) || !st.assign;
   b.onclick = () => {
-    if (on) { snapKeep = {dsp: block.dsp, id: block.id, keep: snapNumber(block.slot)}; snapRedraw(); }
+    if (on) { snapKeep = {dsp: block.dsp, id: block.id, keep: snapPlays(block)}; snapRedraw(); }
     else snapTurnOn(block);
   };
   return b;
@@ -829,7 +831,7 @@ function snapAmpsView(block) {
   const sum = el('span', 'sum', !st.read.on ? '' : checking ? 'Switching this block to ' + SNAP_V[checking.to] + ': checking its ' + snapPlural(used.length, 'amp', 'amps') : snapSummary(st.read));
   head.append(el('b', '', st.read.on ? 'Amp in each snapshot' : 'Amp'), sum, snapSwitchButton(block, st));
   box.append(head);
-  if (st.kind === 'full') {
+  if (st.kind === 'full' && !st.read.on) {
     const line = el('div', 'sa-off'); line.append(el('b', '', st.on.name), 'A Full holds one amp at a time.'); box.append(line);
     return box;
   }
@@ -845,7 +847,7 @@ function snapAmpsView(block) {
       const vs = el('span', 'vs ' + l.cls), pip = el('i'); pip.style.setProperty('--pip', SNAP_PIP[checking ? checking.to : st.variant]); vs.append(pip, el('span', '', l.words));
       const change = el('button', 'btn sm'); change.innerHTML = 'Change' + SNAP_CARET;
       change.setAttribute('aria-label', 'Change the amp in ' + l.name); change.setAttribute('aria-haspopup', 'listbox');
-      change.disabled = snapBusy(block) || !!checking;
+      change.disabled = st.kind === 'full' || snapBusy(block) || !!checking;
       change.onclick = e => { if (e && e.stopPropagation) e.stopPropagation(); snapPop = {dsp: block.dsp, id: block.id, s: l.s, ask: null, copy: null, query: ''}; snapOpenPop(block, change); };
       change.dataset.s = String(l.s);
       r.append(el('span', 'i', String(l.s + 1)), sn, pic, el('span', 'an', l.at.name), el('span', 'no', l.num === null ? '' : 'No. ' + l.num), vs, change);
@@ -859,13 +861,13 @@ function snapAmpsView(block) {
   if (said) box.append(said);
   const wrap = el('div'); wrap.style.cssText = 'display:grid;gap:8px;min-width:0';
   wrap.append(box);
-  if (st.read.on) wrap.append(el('p', 'sa-note', checking ? 'Each amp needs ' + (checking.to === 'original' ? 'an ' : 'a ') + SNAP_V[checking.to] + ' on the Floor before the block can switch. Nothing changes until you press Switch.'
+  if (st.read.on) wrap.append(el('p', 'sa-note', st.kind === 'full' && !checking ? 'The Full plays these amps. To change them, switch this block to a Lite version first.' : checking ? 'Each amp needs ' + (checking.to === 'original' ? 'an ' : 'a ') + SNAP_V[checking.to] + ' on the Floor before the block can switch. Nothing changes until you press Switch.'
                                                           : snapForgets() ? SNAP_FORGETS + '. After a Change, save the preset before you go to another snapshot, or set Snapshot Edits to Recall in Settings.'
                                                           : 'Change switches to that snapshot so you hear the amp. Every amp plays as ' + SNAP_V[st.variant] + ', this block’s version.'));
   return wrap;
 }
 function snapKeepBox(block, used) {
-  const box = el('div', 'sa-keep'), opts = el('div', 'opts'), playing = snapNumber(block.slot);
+  const box = el('div', 'sa-keep'), opts = el('div', 'opts'), playing = snapPlays(block);
   box.setAttribute('role', 'group'); box.setAttribute('aria-label', 'Keep which amp?');
   box.append(el('b', '', 'Keep which amp?'));
   const order = [...used.filter(a => a.num === playing), ...used.filter(a => a.num !== playing)];
@@ -997,7 +999,7 @@ function snapCopyBox(block, st, box) {
 // snapshots, the Version row's header "For every amp", its check, and "Change amp in <snapshot>". null otherwise.
 function snapAmpsPanel(block) {
   const st = snapState(block);
-  if (!st || st.kind !== 'lite' || !st.read.on) return null;
+  if (!st || !st.read.on) return null;
   const used = snapAmpsUsed(st.read, st.amps, st.rows, st.variant, st.slots), side = el('div', 'sa-side');
   for (const a of used) {
     const r = el('div', 'r');
@@ -1008,7 +1010,7 @@ function snapAmpsPanel(block) {
   const summary = missing.length ? snapPlural(missing.length, 'amp has', 'amps have') + ' no ' + SNAP_V[st.variant] + ' on the Floor.'
                                  : (used.length === 1 ? 'Its amp has ' : 'All ' + used.length + ' amps have ') + (st.variant === 'original' ? 'an ' : 'a ') + SNAP_V[st.variant] + ' on the Floor.';
   const check = snapCheck && snapOf(snapCheck, block) ? snapCheckBox(block, st) : null;
-  return {side, summary, check, change: 'Change amp in ' + (snapNames()[snapNow()] || 'this snapshot')};
+  return {side, summary, check, change: st.kind === 'full' ? 'Change amp' : 'Change amp in ' + (snapNames()[snapNow()] || 'this snapshot')};
 }
 function snapCheckBox(block, st) {
   const c = snapCheck, check = snapVersionCheck(st.read, st.amps, st.rows, c.to, st.slots), box = el('div', 'sa-check');

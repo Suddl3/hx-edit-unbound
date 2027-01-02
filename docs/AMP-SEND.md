@@ -120,7 +120,7 @@ before and after (`firmware-tests`). Two or three steps a part:
 | Per-version records on the PC | `floorStore` (Full) and `floorLite` (each Lite variant) in the catalog | become one amp record (below) |
 | The next free number, keeping numbers the Lite migration needs | `fresh_number`, `_migration_numbers` | the number offered for a new amp |
 | Version badges and their order (A2, L16, L14, Pedal, Full; solid on the Floor, outlined on this PC) | `engine_badge.js` | every amp row, tile and panel |
-| Which block plays which version | `BLOCK_VARIANTS` in `floor_store_contract.py` | the block panel and picker |
+| Which block plays which version | `floor_firmware.block_plays` (for the pages `plays_table`), from `BLOCK_VARIANTS` in `floor_store_contract.py` | the block panel, the snapshots, Put on block, who plays a number |
 | A simulated Floor store with faults to inject (dropped replies, locked gate, unmounted store) | `tests/test_floor_capture_store.py` (`FakeFloor`) | the first thing to extend |
 | Library page, Floor slots tab, block picker, "Capture on this block" panel | `workbench.html` | pictures 1 to 6 change these, nothing new in the frame |
 
@@ -182,8 +182,20 @@ The cable is pulled, the Floor is switched off, or a version is refused:
 - Sending the amp's other versions to that number puts them in their own slots; file n stays. A version of the same
   kind as file n is not sent again unless it was made again since. The amp's Full needs file n itself: the old
   copy is then sent to its own place first, and comes off file n for the Full.
-- A block plays its own version's place, and from file n any version of `BLOCK_VARIANTS`: an A2 Lite block an older Lite 16
-  or Lite 14 there, a Lite 16 block a Lite 14. So before a Full takes file n from an older Lite 16 or Lite 14, the presets
+- What a block plays depends on the Floor's firmware (`floor_firmware.block_plays`):
+  - **Its own type only**, where the 0x4f answer's settings table has "Version Knob / Types" (vid 0xF2;
+    `FloorFirmware.own_types`). On a number without its type the block is silent: the panel, the tile and the snapshots say
+    which version is missing, Put on block changes the block to the version's own, and a block does not count as playing
+    a version that is not its own when something comes off the Floor. One exception: with several Lite types on one path
+    the Floor holds one version a number there, so a block may be given a lighter one than its own, and then counts.
+    HX Edit's record of the presets opened before does not hold their paths: there several Lite types anywhere in the
+    preset count as on one path. The standalone editor reads the presets and goes by the path. The panel, the tile and
+    the snapshots do not look at the path: they say that the block's own version is missing.
+  - **Also the lighter Lite versions** (`BLOCK_VARIANTS`) is what the editor goes by on every other Floor: an A2 Lite block
+    a Lite 16 or Lite 14, a Lite 16 block a Lite 14. A build without the version knob does not have the setting, so it
+    counts here whatever its blocks do.
+- A block plays its own version's place, and from file n any version it plays. On a Floor where a Lite block plays the
+  lighter versions too, before a Full takes file n from an older Lite 16 or Lite 14, the presets
   with such a block on that number are asked (`floor_amps.full_silences`, `AmpSender._full_stays`): while one plays it, or
   they cannot be read, the Full is not sent, the page names the preset, and a move that would bring the Full does not start.
   Not asked: a block whose own version is in its place already, and an older A2 Lite or Pedal, which only the block of
@@ -299,9 +311,10 @@ region (164,096 sectors) comes before any Floor write.
    nothing writes them today.
    *Answered: free per their read of the writer and the CRC checks; not every reader traced.*
 9. **What a block plays when its version is missing**: its own version's slot, then file n if that holds a kind the
-   block plays; else nothing of it (silence or dry signal: open). Question: may a NAM Lite 16 block play the same amp's Lite 14 (it can play 14-layer
-   captures today, `BLOCK_VARIANTS`)? See open decisions.
-   *Open: silence or dry signal not settled; the Floor side tests it in RAM. The editor promises neither.*
+   block plays; else nothing of it. Whether a Lite block plays a lighter version goes by the firmware (see "What a block
+   plays" above, `floor_firmware.block_plays`).
+   *A firmware whose blocks play their own type only is silent there. On any other the editor promises neither silence nor
+   dry signal.*
 10. **File n beside version slots of another amp**: an old editor (or old firmware) can still write file n. The Floor
     cannot check it (file n has no amp id). LIST must show both, so HX Edit can say "number 7 holds two amps" and offer
     to fix it.
@@ -337,7 +350,7 @@ knob (its Model knob today). Planned for the same release as "one amp, one numbe
   own and has no Workbench panel. One row of segments (the version's colour square and its name, the block's own
   marked), listbox and option roles, one tab stop, arrows / Home / End move, Enter or Space picks, as the number
   picker. Fits at 1366 x 768 and at 1366 at 125 % in the three layouts (`tests/test_version_switch.py` FitTests, Edge).
-- **What it does.** The number stays, the block's type changes (`BLOCK_VARIANTS`): the same change the Floor's knob
+- **What it does.** The number stays, the block's type changes: the same change the Floor's knob
   makes, so nothing new is stored in a preset and each side can show the other's change. The page asks `version`
   {dsp, id, slot, engine}; the launcher checks it (`focus_view.checked_version`: a NAM block of the chain, the number
   it has now, a version whole at that number in the last SUMMARY (`set_version_captures`, damaged slots left out) or a
@@ -450,8 +463,9 @@ DESIGN.md` (Option A), with the owner's changes below. Pictures of the built pan
 - **Amps only the Floor knows** (first live run, 2026-12-20, a fresh empty library): an amp the Floor's own list
   (LIST, file n, place 0: `lib.storeSlots`) shows at a number in a version this block plays is offered by its Floor name
   and number, "not in library", and the panel says "On the Floor, not in your library" and that the block plays it. The
-  rule is the launcher's capture check (`floor_store_contract.BLOCK_VARIANTS`, `amp_send.js` AMP_PLAYS): an A2 Lite block
-  plays a file holding an A2 Lite, Lite 16 or Lite 14; a Lite 16 block a Lite 16 or Lite 14; a Lite 14 block a Lite 14.
+  rule is the Floor's (`amps.plays`, `floor_firmware.plays_table`): each block its own type only. Without that table
+  (`amp_send.js` AMP_PLAYS, `BLOCK_VARIANTS`) an A2 Lite block plays a file holding an A2 Lite, Lite 16 or Lite 14; a
+  Lite 16 block a Lite 16 or Lite 14; a Lite 14 block a Lite 14.
   Its other versions are greyed "Not on the Floor. Only an amp in your library can be made in another version." Its
   tile reads plain "NAM": the kind comes from the library's gear, which the Floor's list does not carry.
 - **Fixed on the way.** The HX Edit side dropped `keep` from a capture ask in its own check, so the Version row's
@@ -493,7 +507,7 @@ The owner's decisions of 2026-12-20 to 22, as the Floor's Version knob has them 
 - **A block's Model** only an amp whose number holds the block's version: the block's amp picker and the
   amp-per-snapshot picker list only those; the launcher's capture, add and snapshot-job checks refuse the rest
   ("Number 9 has no Lite 16. Nothing was changed."). No lighter version a bigger block could play: an A2 Lite block is
-  never given a number holding only a Lite 16 (this was allowed before, `AMP_PLAYS`).
+  never given a number holding only a Lite 16, whatever its Floor would play of it.
 - **By name**: an amp picked for a new place or another block comes in as A2 Lite; a NAM Lite block keeps its type and
   needs that version (`ampRulePick`). So does an amp whose Full is on the Floor, which the store's list shows as a Full
   row: it goes on as the Full where a Full can go, else as that A2 Lite, and the page says why (`workbenchFullAsAmp`).

@@ -249,8 +249,8 @@ class PresetScanTests(unittest.TestCase):
     def run_js(self, expression):
         source = (ROOT / 'nam_view.js').read_text(encoding='utf-8')
         code = '\n'.join(js(name, source) for name in (
-            'STORE_BLOCK_PLAYS', 'storeModelsOf', 'presetIrSlotsLenient', 'presetStoreNumbers', 'storeModelsPlaying',
-            'storeRecordUses', 'presetLabel', 'slotRefsBeside', 'storeUsersOf', 'editStoreUses'))
+            'STORE_BLOCK_PLAYS', 'STORE_LITES', 'storeModelsOf', 'presetIrSlotsLenient', 'presetStoreNumbers', 'storeModelsPlaying',
+            'storeModelsBeside', 'storeRecordUses', 'presetLabel', 'slotRefsBeside', 'storeUsersOf', 'editStoreUses'))
         run = subprocess.run(['node', '-e', code + f'\nconsole.log(JSON.stringify({expression}));'], capture_output=True,
                              text=True, encoding='utf-8', timeout=15)
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)

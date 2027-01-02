@@ -192,16 +192,18 @@ def in_the_way(entry, number):
     return None
 
 
-def full_silences(entry, number):
+def full_silences(entry, number, firmware=None):
     """The versions whose own blocks play the amp's older Lite 16 or Lite 14 at file `number`, where its Full goes: an A2
-    Lite block plays both, a Lite 16 block the Lite 14 (BLOCK_VARIANTS). Once that copy has its own place, only the block of
+    Lite block plays both, a Lite 16 block the Lite 14, on a Floor where a block plays more than its own type
+    (floor_firmware.block_plays; elsewhere ()). Once that copy has its own place, only the block of
     its own version is sure to play it. Left out: a version whole in its place, which its block plays. () when the copy is
     an A2 Lite or a Pedal, or there is none: no other block plays those."""
+    import floor_firmware
     there = in_the_way(entry, number)
     record = entry.get('floorAmp') if isinstance(entry, dict) and isinstance(entry.get('floorAmp'), dict) else {}
     placed = {v for v, value in (record.get('versions') or {}).items()
               if record.get('num') == number and (value or {}).get('state') == 'on-floor'}
-    own = {plays[0] for plays in BLOCK_VARIANTS.values() if there in plays}
+    own = {plays[0] for plays in (floor_firmware.block_plays(firmware, block) for block in BLOCK_VARIANTS) if there in plays}
     return tuple(v for v in VERSION_ORDER if v in own - placed - {there})
 
 
@@ -255,6 +257,19 @@ def copies_at(entry, number):
     import nam_library
     records = {v: nam_library._record_of(entry, v) or {} for v in VERSION_ORDER}
     return [v for v, record in records.items() if record.get('idx') == number and record.get('state') in FILE_N_STATES]
+
+
+def may_hold(entry, number, summary, listed):
+    """The versions that may play at an amp's number, in VERSION_ORDER: what the Floor's last whole SUMMARY and LIST show
+    there, and what the amp's record has there; every version while one of the two is not read."""
+    import amp_version_rule
+    if summary is None or listed is None:
+        return VERSION_ORDER
+    table = amp_version_rule.table_from(amp_version_rule.versions_from_summary(summary), amp_version_rule.listed_variants(listed))
+    record = entry.get('floorAmp') if isinstance(entry.get('floorAmp'), dict) else {}
+    there = set(copies_at(entry, number)) | amp_version_rule.holds(table, number)
+    there |= {v for v, value in (record.get('versions') or {}).items() if (value or {}).get('state') in HELD}
+    return tuple(v for v in VERSION_ORDER if v in there)
 
 
 def older_copy(entry, variant, number):
@@ -428,7 +443,8 @@ def default_convert(library, identity, variant, timeout=None):
         path = library.original_path(identity)
         if path is None:
             raise ValueError('The original .nam is gone: cannot send it')
-        return floor_capture_store._default_convert(path, 25.0 if timeout is None else timeout)
+        made = floor_capture_store._default_convert(path, 25.0 if timeout is None else timeout)
+        return floor_capture_store.library_named(library, identity, path, made)
     import floor_lite_store
     return floor_lite_store.from_library(library, identity, variant,
                                          timeout=floor_lite_store.CONVERT_TIMEOUT if timeout is None else timeout)
@@ -874,6 +890,7 @@ def amps_view(library, firmware, summary=None, listed=None, *, problem=None, kep
     last whole SUMMARY ({number: (mask, amp id)}) or None (not read: the numbers come from the catalog only); listed: the
     last whole LIST of file n ([StoreEntry]) or None; kept: numbers the Lite migration still needs; names: the Floor's own
     names of the amps this library does not know ({amp id: name}, floor_capture_store.amp_names)."""
+    import floor_firmware
     import nam_library
     entries = entries if entries is not None else library.entries()
     offered = blocks_here(firmware)
@@ -935,7 +952,8 @@ def amps_view(library, firmware, summary=None, listed=None, *, problem=None, kep
     used = set(numbers)
     free = next((n for n in range(1, 129) if n not in used and n not in set(kept or ())), None)
     import amp_version_rule
-    return {'shown': True, 'read': summary is not None, 'problem': str(problem) if problem else None,
+    plays = floor_firmware.plays_table(firmware)    # (what each block plays here, where it is not the page's own table)
+    return {**({'plays': plays} if plays else {}), 'shown': True, 'read': summary is not None, 'problem': str(problem) if problem else None,
             'lo': 1, 'hi': 128, 'rows': rows,
             # (the Floor's version rule's table, amp_version_rule / amp_rule.js: what each number holds; None not read)
             'held': amp_version_rule.held_view(summary, listed),
