@@ -58,10 +58,12 @@ def put(draft: Any, marks: dict) -> None:
 
 def again(preset: Preset, before: Leaf, after: Leaf) -> Preset:
     """An edit's change of the marks, done or undone: only the marks it changed. The rest of the section is the Floor's and may
-    have changed since; a preset that has lost the section stays without."""
+    have changed since. The Floor drops a section that holds nothing: when this edit took the preset's last mark, undoing it brings
+    the section back, if the marks were all it held. Otherwise a preset that has lost the section stays without."""
     data = _known(preset.metronome)
-    if not data:
-        return preset
     old, new = (_bits(leaf.raw[1:]) for leaf in (before, after))
+    if not data:
+        only_marks = new and not old and after.raw[1:][5] == SET
+        return preset.with_section(SECTION[0], after) if only_marks and preset.metronome is None else preset
     theirs = sum(7 << at for at in range(0, 8 * (LAST - FIRST), 3) if (old ^ new) >> at & 7)
     return preset.replace(SECTION, _with(data, _bits(data) & ~theirs | new & theirs))

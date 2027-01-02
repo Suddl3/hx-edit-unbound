@@ -125,3 +125,30 @@ def test_an_undo_after_the_section_went(preset):
     edit = E.swap(preset, ONE, OTHER)
     bare = P.Preset.decode(S.blob())
     assert edit.undo(E.swap(bare, ONE, OTHER).do(bare)).encode() == bare.encode()
+
+
+def without_section(preset):
+    """The preset as the Floor gives it back once its section holds nothing: without it."""
+    return P.Preset(P.Pairs(tuple((key, node) for key, node in preset._sections.items if key.value != 13), preset._sections.wide))
+
+
+@pytest.mark.parametrize('make', [
+    lambda p: E.change_model(p, ONE, p.node(E._element(OTHER))),
+    lambda p: E.clear(p, ONE),
+], ids=['another version', 'clear'])
+def test_an_undo_brings_back_the_presets_only_mark(make):
+    """The edit took the last mark, so the Floor dropped the section."""
+    preset = with_section(section({ONE: 1}, flags=2))
+    edit = make(preset)
+    now = without_section(edit.do(preset))
+    assert now.metronome is None
+    back = edit.undo(now)
+    assert back.encode() == preset.encode() and M.mark(back, ONE) == 1
+    assert P.Preset.decode(back.encode()).encode() == back.encode()
+    assert M.mark(edit.do(back), ONE) == 0
+
+
+def test_a_section_with_metronome_values_that_went_is_not_brought_back():
+    preset = with_section(section({ONE: 1}, flags=3))
+    edit = E.clear(preset, ONE)
+    assert edit.undo(without_section(edit.do(preset))).metronome is None
