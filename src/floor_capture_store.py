@@ -1241,6 +1241,16 @@ def _default_convert(path, timeout):
     return floor_raw_converter.to_raw_v1(path, timeout=timeout)
 
 
+def library_named(library, identity, path, made):
+    """(raw, meta) of a Full as the converter made it, named as a Lite is (floor_lite_store.from_library): the library's
+    name of the capture, else its file's. Never the name inside the .nam, which the converter gives: authors leave it as
+    "wet", or the same in every file."""
+    import floor_lite_store
+    raw, meta = made
+    name = (library._read().get(identity) or {}).get('name') or path.stem
+    return raw, dict(meta, name=floor_lite_store.store_name(name))
+
+
 def _default_convert_lite(library, item, timeout=None):
     """A Lite variant's store file (raw, meta) from the library (floor_lite_store.from_library: its source converted, in at
     most `timeout` seconds; None: floor_lite_store.CONVERT_TIMEOUT)."""
@@ -1345,7 +1355,7 @@ def run_store_session(floor, library, *, firmware_tools, transport=None, convert
                 report.results.append((item['id'], 'send', 'gone'))
                 continue
             try:
-                converted[item['id']] = converter(item['path'])
+                converted[item['id']] = library_named(library, item['id'], item['path'], converter(item['path']))
             except floor_raw_converter.NamRawError:                      # not an A2 Full (another ValueError is a failure, not this)
                 record(item, 'drop', message=NOT_A2_FULL_MESSAGE)
                 report.results.append((item['id'], 'send', 'refused'))

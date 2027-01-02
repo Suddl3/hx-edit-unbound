@@ -443,7 +443,8 @@ def default_convert(library, identity, variant, timeout=None):
         path = library.original_path(identity)
         if path is None:
             raise ValueError('The original .nam is gone: cannot send it')
-        return floor_capture_store._default_convert(path, 25.0 if timeout is None else timeout)
+        made = floor_capture_store._default_convert(path, 25.0 if timeout is None else timeout)
+        return floor_capture_store.library_named(library, identity, path, made)
     import floor_lite_store
     return floor_lite_store.from_library(library, identity, variant,
                                          timeout=floor_lite_store.CONVERT_TIMEOUT if timeout is None else timeout)
